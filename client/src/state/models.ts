@@ -1,0 +1,126 @@
+import { useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/api/client.ts';
+import { modelSettingsQuery, modelsQuery, presetsQuery, providersQuery, queryClient, refreshModels } from '@/api/queries.ts';
+import type { ModelInfo, ModelSettings, Params, Preset } from '@/types.ts';
+import { get, guard, set, useStore, type TestResult } from '@/state/store.ts';
+
+// Model value meaning "let the server pick a model for each reply".
+export const AUTO = 'auto';
+export const setModel = (model: string) => set({ model });
+export const setProvider = (providerId: string) => set({ providerId });
+
+// ---------- model / provider hooks ----------
+export function useModels() {
+  const providerId = useStore((s) => s.providerId);
+  const q = useQuery(modelsQuery(providerId));
+  return { models: q.data ?? [], error: q.error?.message ?? null, loading: q.isFetching };
+}
+
+export function useSelectedModel(): ModelInfo | undefined {
+  const model = useStore((s) => s.model);
+  return useModels().models.find((m) => m.id === model);
+}
+
+export function useCurrentProvider() {
+  const providerId = useStore((s) => s.providerId);
+  return useQuery(providersQuery).data?.find((p) => p.id === providerId);
+}
+
+// For event handlers that run outside render.
+export const selectedModel = () => {
+  const { providerId, model } = get();
+  return queryClient.getQueryData(modelsQuery(providerId).queryKey)?.find((m) => m.id === model);
+};
+export const currentProvider = () => queryClient.getQueryData(providersQuery.queryKey)?.find((p) => p.id === get().providerId);
+
+// Keeps providerId/model pointing at something that exists once the lists arrive.
+export function useModelSync() {
+  const providerId = useStore((s) => s.providerId);
+  const { data: providers } = useQuery(providersQuery);
+  const { data: models } = useQuery(modelsQuery(providerId));
+  useEffect(() => {
+    if (providers?.length && !providers.some((p) => p.id === providerId)) set({ providerId: providers[0].id });
+  }, [providers, providerId]);
+  useEffect(() => {
+    if (!models) return;
+    const chat = models.filter((m) => m.type !== 'embedding');
+    if (get().model !== AUTO && !chat.some((m) => m.id === get().model)) set({ model: chat.find((m) => m.loaded.length)?.id ?? chat[0]?.id ?? '' });
+  }, [models]);
+}
+
+export const loadModels = () => refreshModels(get().providerId);
+
+// ---------- model settings (system prompt + params per model, '*' = defaults for every model) ----------
+export async function saveModelSettings(v: ModelSettings) {
+  await guard(async () => queryClient.setQueryData(modelSettingsQuery.queryKey, await api<ModelSettings[]>('/model-settings', 'PUT', v)));
+}
+
+// One-time move of the old browser-only prompt/params to the server, as the defaults for every model (unless set there).
+export function useLegacySettings() {
+  const legacy = useStore((s) => s.legacy);
+  useEffect(() => {
+    if (!legacy) return;
+    void (async () => {
+      const list = await queryClient.fetchQuery(modelSettingsQuery).catch(() => null);
+      if (!list) return;
+      if (!list.some((x) => x.providerId === '*')) await saveModelSettings({ providerId: '*', model: '*', ...legacy });
+      set({ legacy: null });
+    })();
+  }, [legacy]);
+}
+
+// ---------- presets ----------
+const setPresets = (list: Preset[]) => queryClient.setQueryData(presetsQuery.queryKey, list);
+
+export async function savePreset(name: string, systemPrompt: string, params: Params) {
+  await guard(async () => setPresets(await api<Preset[]>('/presets', 'POST', { name, system_prompt: systemPrompt, params })));
+}
+
+export async function deletePreset(id: string) {
+  await guard(async () => setPresets(await api<Preset[]>(`/presets/${id}`, 'DELETE')));
+}
+
+// Starred models are listed first and preferred by Auto.
+export async function toggleStar(model: string, starred: boolean) {
+  const { providerId } = get();
+  queryClient.setQueryData(modelsQuery(providerId).queryKey, (list) => list?.map((m) => (m.id === model ? { ...m, starred } : m)));
+  await guard(() => api(`/providers/${providerId}/stars`, 'PUT', { model, starred }));
+  void refreshModels(providerId);
+}
+
+export const starredFirst = <T extends { starred?: boolean }>(list: T[]) => [...list].sort((a, b) => +!!b.starred - +!!a.starred);
+
+// ---------- LM Studio models ----------
+export async function loadModel(body: { model: string; context_length?: number; flash_attention?: boolean; offload_kv_cache_to_gpu?: boolean }) {
+  await guard(() => api(`/providers/${get().providerId}/load`, 'POST', body));
+  await loadModels();
+}
+
+export async function unloadModel(instance_id: string) {
+  await guard(() => api(`/providers/${get().providerId}/unload`, 'POST', { instance_id }));
+  await loadModels();
+}
+
+export const testKey = (providerId: string, model: string) => `${providerId}:${model}`;
+
+// Sends a tiny real request; the result shows whether the model actually answers right now.
+export async function testModel(model: string, providerId = get().providerId): Promise<TestResult> {
+  const key = testKey(providerId, model);
+  set((s) => ({ tests: { ...s.tests, [key]: { status: 'busy' } } }));
+  type Res = { ok: boolean; ms: number; reply?: string; error?: string };
+  const r = await api<Res>(`/providers/${providerId}/test-model`, 'POST', { model }).catch((e: Error): Res => ({ ok: false, ms: 0, error: e.message }));
+  const result: TestResult = r.ok ? { status: 'ok', ms: r.ms, reply: r.reply ?? '' } : { status: 'error', ms: r.ms, error: r.error ?? 'Error' };
+  set((s) => ({ tests: { ...s.tests, [key]: result } }));
+  return result;
+}
+
+// Three at a time: fast enough for a long 9router list without flooding the router.
+export async function testModels(models: string[], providerId = get().providerId) {
+  const queue = [...models];
+  await Promise.all(
+    Array.from({ length: 3 }, async () => {
+      for (let m = queue.shift(); m; m = queue.shift()) await testModel(m, providerId);
+    }),
+  );
+}

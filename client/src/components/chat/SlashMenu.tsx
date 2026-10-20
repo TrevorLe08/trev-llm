@@ -1,0 +1,56 @@
+import { useNavigate } from 'react-router';
+import { Loader2, Minimize2, Puzzle } from 'lucide-react';
+import type { Skill } from '@/types.ts';
+import { cn } from '@/lib/utils';
+
+// Built-in slash commands; only offered at the start of the message.
+export const COMMANDS = [{ name: 'compact', description: 'Summarize the chat so far to free up context (add instructions after it)' }];
+export type Option = { kind: 'command' | 'skill'; name: string; description: string; dir?: string };
+
+// Names containing the query, those starting with it first.
+export const ranked = <T extends { name: string }>(list: T[], q: string) =>
+  list.filter((s) => s.name.toLowerCase().includes(q)).sort((a, b) => Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)));
+
+export default function SlashMenu({ options, active, skills, onHover, onPick }: { options: Option[]; active: number; skills: Skill[] | null; onHover: (i: number) => void; onPick: (o: Option) => void }) {
+  const navigate = useNavigate();
+  return (
+    <div
+      id="skill-menu"
+      role="listbox"
+      aria-label="Commands and skills"
+      className="absolute right-0 bottom-full left-0 z-20 mb-2 max-h-72 overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg"
+    >
+      {options.map((o, i) => (
+        <div key={`${o.kind}-${o.dir ?? o.name}`}>
+          {(i === 0 || options[i - 1].kind !== o.kind) && (
+            <div className="px-2 py-1 text-xs font-medium text-muted-foreground">{o.kind === 'command' ? 'Commands' : 'Skills'}</div>
+          )}
+          <button
+            id={`slash-opt-${i}`}
+            role="option"
+            aria-selected={i === active}
+            onMouseDown={(e) => e.preventDefault()} // keep focus in the textarea
+            onMouseEnter={() => onHover(i)}
+            onClick={() => onPick(o)}
+            className={cn('flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left', i === active && 'bg-accent text-accent-foreground')}
+          >
+            {o.kind === 'command' ? <Minimize2 className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> : <Puzzle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+            <span className="min-w-0">
+              <span className="block text-sm font-medium">/{o.name}</span>
+              {o.description && <span className="block truncate text-xs text-muted-foreground">{o.description}</span>}
+            </span>
+          </button>
+        </div>
+      ))}
+      {skills && !options.length && (
+        <div className="px-2 py-2 text-sm text-muted-foreground">
+          {skills.some((s) => s.enabled) ? 'No matching skills.' : 'No skills are enabled.'}{' '}
+          <button className="text-primary underline-offset-4 hover:underline" onMouseDown={(e) => e.preventDefault()} onClick={() => navigate('/skills')}>
+            Manage skills
+          </button>
+        </div>
+      )}
+      {!skills && <Loader2 className="m-2 size-4 animate-spin text-muted-foreground" />}
+    </div>
+  );
+}

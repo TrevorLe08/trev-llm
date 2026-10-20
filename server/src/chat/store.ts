@@ -1,0 +1,63 @@
+import { randomUUID } from 'node:crypto';
+import { all, get, run, type AttachmentRow, type ConversationRow, type MessageRow } from '../core/db.ts';
+import { HttpError } from '../core/http.ts';
+import { activeJob } from '../core/jobs.ts';
+import { children, pathTo } from './tree.ts';
+
+export const getConversation = (id: string) => {
+  const c = get<ConversationRow>('SELECT * FROM conversations WHERE id = ?', id);
+  if (!c) throw new HttpError(404, 'Chat not found');
+  return c;
+};
+
+export const getMessage = (id: string) => {
+  const m = get<MessageRow>('SELECT * FROM messages WHERE id = ?', id);
+  if (!m) throw new HttpError(404, 'Message not found');
+  return m;
+};
+
+export const allMessages = (conversationId: string) =>
+  all<MessageRow>('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at, rowid', conversationId);
+
+const toConversation = (c: ConversationRow) => ({ ...c, params: JSON.parse(c.params_json), params_json: undefined });
+
+// The visible branch, each message carrying its sibling ids for the "< 2/3 >" switcher.
+export function view(id: string) {
+  const c = getConversation(id);
+  const msgs = allMessages(id);
+  return {
+    conversation: toConversation(c),
+    messages: pathTo(msgs, c.leaf_id).map(({ attachments_json, stats_json, steps_json, ...m }) => ({
+      ...m,
+      attachments: JSON.parse(attachments_json),
+      stats: stats_json ? JSON.parse(stats_json) : null,
+      steps: steps_json ? JSON.parse(steps_json) : null,
+      siblings: children(msgs, m.parent_id).map((s) => s.id),
+    })),
+    active: activeJob(id)?.id ?? null, // assistant message still being generated; the client re-attaches to it
+  };
+}
+
+export const setLeaf = (conversationId: string, leafId: string | null) =>
+  run('UPDATE conversations SET leaf_id = ?, updated_at = ? WHERE id = ?', leafId, Date.now(), conversationId);
+
+export const attachmentsOf = (m: MessageRow): { id: string }[] => JSON.parse(m.attachments_json);
+
+export function loadAttachments(ids: string[]) {
+  if (!ids.length) return [];
+  const rows = all<AttachmentRow>(`SELECT * FROM attachments WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids);
+  if (rows.length !== ids.length) throw new HttpError(400, 'Attachment not found');
+  return rows;
+}
+
+export function insertUser(conv: ConversationRow, parentId: string | null, content: string, attachmentIds: string[]) {
+  const files = loadAttachments(attachmentIds).map(({ id, name, mime }) => ({ id, name, mime }));
+  if (!content.trim() && !files.length) throw new HttpError(400, 'Empty message');
+  const id = randomUUID();
+  run(
+    'INSERT INTO messages (id, conversation_id, parent_id, role, content, attachments_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    id, conv.id, parentId, 'user', content, JSON.stringify(files), Date.now(),
+  );
+  if (!parentId) run('UPDATE conversations SET title = ? WHERE id = ?', (content.trim().split('\n')[0] || files[0].name).slice(0, 50), conv.id);
+  return id;
+}

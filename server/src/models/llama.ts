@@ -1,0 +1,299 @@
+// llama.cpp managed by this app: one `llama-server` in router mode, started on demand, bound to 127.0.0.1 with a
+// random API key. Models come from GGUF files found in the configured folders (LM Studio's layout works) and from
+// llama.cpp's own download cache. Load settings per model (like LM Studio's) are written to the router's preset file.
+import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { z } from 'zod';
+import { DATA_DIR, all, get, run } from '../core/db.ts';
+import { HttpError } from '../core/http.ts';
+
+const DIR = path.join(DATA_DIR, 'llama');
+const PRESET = path.join(DIR, 'models.ini');
+
+// ---------- settings (binary, model folders, how many models may be loaded, GPU) ----------
+export const Settings = z.object({
+  binary: z.string().max(1000).default(''), // empty = find it (winget / PATH)
+  modelDirs: z.array(z.string().max(1000)).max(20).default([]),
+  modelsMax: z.number().int().min(1).max(8).default(1), // 8 GB VRAM fits one model comfortably
+  device: z.string().max(200).default(''), // e.g. "Vulkan0"; empty = llama.cpp decides
+});
+export type Settings = z.infer<typeof Settings>;
+
+const getSetting = (key: string) => get<{ value: string }>('SELECT value FROM llama_settings WHERE key = ?', key)?.value;
+export const settings = (): Settings => Settings.parse(JSON.parse(getSetting('settings') ?? '{}'));
+export function saveSettings(s: Settings) {
+  run('INSERT INTO llama_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', 'settings', JSON.stringify(s));
+}
+
+// ---------- load settings per model ('*' = defaults for every model) ----------
+const num = z.number().finite();
+const int = z.number().int();
+const CACHE = z.enum(['f32', 'f16', 'bf16', 'q8_0', 'q4_0', 'q4_1', 'iq4_nl', 'q5_0', 'q5_1']);
+// Keys are llama-server arguments as written in a preset file; only these can be set from the web.
+export const LoadConfig = z
+  .object({
+    'ctx-size': int.min(0).max(4_194_304),
+    'n-gpu-layers': z.union([int.min(0).max(999), z.enum(['auto', 'all'])]),
+    threads: int.min(1).max(256),
+    'batch-size': int.min(1).max(65_536),
+    'ubatch-size': int.min(1).max(65_536),
+    parallel: int.min(1).max(64),
+    'flash-attn': z.enum(['auto', 'on', 'off']),
+    'cache-type-k': CACHE,
+    'cache-type-v': CACHE,
+    'no-kv-offload': z.boolean(),
+    'load-mode': z.enum(['auto', 'none', 'mmap', 'mlock']),
+    'reasoning-budget': int.min(-1).max(1_000_000),
+    'rope-freq-base': num.positive(),
+    'rope-freq-scale': num.positive(),
+    // "key = value" lines for anything else (advanced, like LM Studio's argument override)
+    extra: z
+      .string()
+      .max(4000)
+      .refine((s) => s.split('\n').every((l) => !l.trim() || /^[A-Za-z0-9_-]+\s*=\s*[^\r\n[\]]*$/.test(l.trim())), 'Each line must look like: option-name = value'),
+  })
+  .partial();
+export type LoadConfig = z.infer<typeof LoadConfig>;
+
+export const loadConfigs = () =>
+  Object.fromEntries(all<{ model: string; args_json: string }>('SELECT * FROM llama_config').map((r) => [r.model, LoadConfig.parse(JSON.parse(r.args_json))]));
+
+export function saveLoadConfig(model: string, c: LoadConfig) {
+  if (!Object.keys(c).length) return void run('DELETE FROM llama_config WHERE model = ?', model);
+  run('INSERT INTO llama_config (model, args_json) VALUES (?, ?) ON CONFLICT (model) DO UPDATE SET args_json = excluded.args_json', model, JSON.stringify(c));
+}
+
+// ---------- model files ----------
+export interface LocalModel {
+  id: string;
+  path: string;
+  mmproj?: string; // vision projector found next to it
+  sizeBytes: number;
+}
+
+// GGUF files under the folders (any depth up to 4, so LM Studio's publisher/repo/file layout works).
+// Projectors (mmproj*) and extra shards are not models of their own.
+export function scanModels(dirs = settings().modelDirs): LocalModel[] {
+  const found: LocalModel[] = [];
+  const walk = (dir: string, depth: number) => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    const mmproj = entries.find((e) => e.isFile() && /^mmproj.*\.gguf$/i.test(e.name));
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory() && depth < 4) walk(p, depth + 1);
+      else if (e.isFile() && /\.gguf$/i.test(e.name) && !/^mmproj/i.test(e.name) && !/-0000[2-9]-of-|-000[1-9]\d-of-/.test(e.name))
+        found.push({ id: e.name.replace(/(-00001-of-\d+)?\.gguf$/i, ''), path: p, mmproj: mmproj && path.join(dir, mmproj.name), sizeBytes: statSync(p).size });
+    }
+  };
+  for (const d of dirs) walk(d, 0);
+  // the same file name in two folders: tell them apart by folder
+  const seen = new Map<string, number>();
+  for (const m of found) seen.set(m.id, (seen.get(m.id) ?? 0) + 1);
+  return found.map((m) => (seen.get(m.id)! > 1 ? { ...m, id: `${path.basename(path.dirname(m.path))}/${m.id}` } : m));
+}
+
+const iniValue = (v: unknown) => String(v).replace(/[\r\n]/g, ' ');
+const section = (c: LoadConfig) => {
+  const { extra, ...args } = c;
+  return [...Object.entries(args).map(([k, v]) => `${k} = ${iniValue(v)}`), ...(extra ?? '').split('\n').map((l) => l.trim()).filter(Boolean)];
+};
+
+// The router's preset file: defaults for every model, then one section per local model file.
+export function presetText(models = scanModels(), configs = loadConfigs(), s = settings()) {
+  const { '*': base = {}, ...own } = configs;
+  const lines = ['version = 1', '', '[*]', ...(s.device ? [`device = ${iniValue(s.device)}`] : []), ...section({ 'ctx-size': 8192, ...base }), ''];
+  for (const m of models) {
+    lines.push(`[${m.id}]`, `model = ${m.path.replaceAll('\\', '/')}`);
+    if (m.mmproj) lines.push(`mmproj = ${m.mmproj.replaceAll('\\', '/')}`);
+    lines.push(...section(own[m.id] ?? {}), '');
+  }
+  return lines.join('\n');
+}
+
+// ---------- the llama-server process ----------
+const CANDIDATES = () => {
+  const local = process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local');
+  const winget = path.join(local, 'Microsoft', 'WinGet', 'Packages');
+  const pkgs = existsSync(winget) ? readdirSync(winget).filter((d) => d.startsWith('ggml.llamacpp')).map((d) => path.join(winget, d, 'llama-server.exe')) : [];
+  return [path.join(local, 'Microsoft', 'WinGet', 'Links', 'llama-server.exe'), ...pkgs];
+};
+
+export function findBinary(s = settings()): string | null {
+  if (s.binary) return existsSync(s.binary) ? s.binary : null;
+  const hit = CANDIDATES().find((p) => existsSync(p));
+  if (hit) return hit;
+  try {
+    return execFileSync(process.platform === 'win32' ? 'where.exe' : 'which', ['llama-server'], { encoding: 'utf8' }).split(/\r?\n/)[0].trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+interface Router {
+  proc: ChildProcess;
+  url: string; // http://127.0.0.1:port
+  key: string;
+}
+let router: Router | null = null;
+let starting: Promise<Router> | null = null; // one start at a time, however many requests ask
+const PID_FILE = path.join(DIR, 'router.pid');
+
+// A router left behind by a previous run of this app (killed hard) would keep its model in VRAM: stop it,
+// but only if that PID is still a llama-server.
+function killStale() {
+  if (!existsSync(PID_FILE)) return;
+  const pid = Number(readFileSync(PID_FILE, 'utf8'));
+  try {
+    const out = execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true });
+    if (/llama-server/i.test(out)) process.kill(pid);
+  } catch {
+    // not Windows, or already gone
+  }
+  rmSync(PID_FILE, { force: true });
+}
+const logTail: string[] = [];
+const remember = (chunk: Buffer) => {
+  logTail.push(...chunk.toString().split(/\r?\n/).filter(Boolean));
+  logTail.splice(0, Math.max(0, logTail.length - 200));
+};
+export const recentLog = () => logTail.slice(-60);
+
+const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const s = createServer();
+    s.unref();
+    s.on('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as { port: number };
+      s.close(() => resolve(port));
+    });
+  });
+
+// Starts the router if it is not running and waits until it answers.
+export function ensureRouter(): Promise<Router> {
+  if (router && router.proc.exitCode === null) return Promise.resolve(router);
+  starting ??= start().finally(() => (starting = null));
+  return starting;
+}
+
+async function start(): Promise<Router> {
+  const s = settings();
+  const bin = findBinary(s);
+  if (!bin) throw new HttpError(400, 'llama-server not found. Install llama.cpp (winget install ggml.llamacpp) or set its path on the Models page.');
+  mkdirSync(DIR, { recursive: true });
+  killStale();
+  writeFileSync(PRESET, presetText(scanModels(s.modelDirs), loadConfigs(), s));
+  const port = await freePort();
+  const key = randomBytes(24).toString('hex'); // the router allows any web origin; the key keeps other sites out
+  const proc = spawn(bin, ['--host', '127.0.0.1', '--port', String(port), '--api-key', key, '--models-preset', PRESET, '--models-max', String(s.modelsMax)], {
+    cwd: DIR,
+    windowsHide: true,
+  });
+  if (proc.pid) writeFileSync(PID_FILE, String(proc.pid));
+  proc.stdout?.on('data', remember);
+  proc.stderr?.on('data', remember);
+  proc.on('exit', () => {
+    if (router?.proc === proc) router = null;
+  });
+  const url = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 100; i++) {
+    if (proc.exitCode !== null) throw new HttpError(502, `llama-server exited (code ${proc.exitCode}): ${logTail.slice(-3).join(' | ')}`);
+    const ok = await fetch(`${url}/health`, { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.ok, () => false);
+    if (ok) return (router = { proc, url, key });
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  proc.kill();
+  throw new HttpError(504, 'llama-server did not start in time (20s)');
+}
+
+export function stopRouter() {
+  router?.proc.kill();
+  router = null;
+  rmSync(PID_FILE, { force: true });
+}
+process.on('exit', stopRouter);
+
+export const routerInfo = () => (router && router.proc.exitCode === null ? { running: true, url: router.url, pid: router.proc.pid } : { running: false });
+
+// Calls the router's own API (model management); errors come back as HttpError with llama.cpp's message.
+export async function routerApi<T>(p: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const r = await ensureRouter();
+  const res = await fetch(`${r.url}${p}`, {
+    method: init.method ?? (init.body ? 'POST' : 'GET'),
+    headers: { Authorization: `Bearer ${r.key}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+    body: init.body ? JSON.stringify(init.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new HttpError(res.status, data?.error?.message ?? `llama-server returned ${res.status}`);
+  return data as T;
+}
+
+// After model folders or load settings change: rewrite the presets and let the router re-read them.
+// A loaded model whose settings changed is unloaded by the router and loads again with the new ones on next use.
+export async function applyPresets() {
+  mkdirSync(DIR, { recursive: true });
+  writeFileSync(PRESET, presetText());
+  if (routerInfo().running) await routerApi('/models?reload=1');
+}
+
+// GPUs llama.cpp can use, from `llama-server --list-devices`.
+export function listDevices(): { id: string; name: string }[] {
+  const bin = findBinary();
+  if (!bin) return [];
+  try {
+    const out = execFileSync(bin, ['--list-devices'], { encoding: 'utf8', timeout: 15_000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    return [...out.matchAll(/^\s*(\S+): (.+)$/gm)].map((m) => ({ id: m[1], name: m[2].trim() }));
+  } catch (err) {
+    const out = String((err as { stdout?: string }).stdout ?? '');
+    return [...out.matchAll(/^\s*(\S+): (.+)$/gm)].map((m) => ({ id: m[1], name: m[2].trim() }));
+  }
+}
+
+export const routerKey = async () => {
+  const r = await ensureRouter();
+  return { baseURL: `${r.url}/v1`, apiKey: r.key };
+};
+
+// Follows the router's event stream for one model while it loads: progress 0..100, then `loaded`.
+// Returns a stop function (call it once tokens arrive or the request fails).
+export function watchLoad(model: string, on: { progress: (pct: number) => void; loaded: () => void }): () => void {
+  const ac = new AbortController();
+  let last = -1;
+  void (async () => {
+    try {
+      const r = await ensureRouter();
+      const res = await fetch(`${r.url}/models/sse`, { headers: { Authorization: `Bearer ${r.key}` }, signal: ac.signal });
+      const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        buf += value;
+        const lines = buf.split('\n');
+        buf = lines.pop()!;
+        for (const line of lines) {
+          if (!line.startsWith('data:')) continue;
+          const e = JSON.parse(line.slice(5)) as { model?: string; data?: { status?: string; progress?: { value?: number } } };
+          if (e.model !== model) continue;
+          if (e.data?.status === 'loaded') return on.loaded();
+          const v = e.data?.progress?.value;
+          if (typeof v === 'number' && Math.round(v * 100) !== last) on.progress((last = Math.round(v * 100)));
+        }
+      }
+    } catch {
+      // stopped, or the router went away: the reply itself reports real errors
+    } finally {
+      ac.abort();
+    }
+  })();
+  return () => ac.abort();
+}

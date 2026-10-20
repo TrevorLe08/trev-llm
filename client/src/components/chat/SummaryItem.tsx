@@ -1,0 +1,68 @@
+import { useState } from 'react';
+import { ChevronDown, Minimize2, RefreshCw, Trash2 } from 'lucide-react';
+import { deleteMessage, regenerate } from '@/state/chat.ts';
+import type { Message } from '@/types.ts';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { ask } from '@/components/layout/AskDialog.tsx';
+import Markdown from '@/components/chat/Markdown.tsx';
+import { Elapsed } from '@/components/chat/Thinking.tsx';
+import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
+
+// A /compact summary: a divider in the chat that opens to show the summary the model now gets instead of the
+// messages above it.
+export default function SummaryItem({ m, content, live, busy }: { m: Message; content: string; live: { startedAt: number; phase?: { label: string } } | null; busy: boolean }) {
+  const [open, setOpen] = useState(false);
+  const from = m.stats?.promptTokens;
+  const to = m.stats?.completionTokens;
+  const label = live
+    ? content ? 'Compacting…' : (live.phase?.label ?? 'Compacting…')
+    : content ? `Conversation compacted${from && to ? ` · ${fmtTokens(from)} → ${fmtTokens(to)} tokens` : ''}` : 'Compaction failed';
+  return (
+    <div data-msg={m.id} className="group scroll-mt-4">
+      <div className="flex items-center gap-3 text-xs text-muted-foreground">
+        <div className="h-px flex-1 bg-border" />
+        <button
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          disabled={!content}
+          className="flex items-center gap-1.5 rounded-full border bg-background px-3 py-1 hover:bg-accent disabled:cursor-default disabled:hover:bg-background"
+          title="The model now gets this summary instead of the messages above"
+        >
+          <Minimize2 className="size-3.5" /> {label}
+          {live && <Elapsed start={live.startedAt} />}
+          {content && <ChevronDown className={cn('size-3.5 transition-transform', (open || live) && 'rotate-180')} />}
+        </button>
+        <div className="flex flex-1 items-center gap-1">
+          <div className="h-px flex-1 bg-border" />
+          {!live && (
+            <span className="flex opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+              <Button variant="ghost" size="icon-xs" disabled={busy} onClick={() => void regenerate(m.id)} aria-label="Write the summary again" title="Write the summary again">
+                <RefreshCw />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="text-destructive hover:text-destructive"
+                disabled={busy}
+                aria-label="Delete summary"
+                title="Delete summary"
+                onClick={async () => {
+                  const ok = await ask({ title: 'Delete summary?', description: 'The summary and every message after it will be deleted.', confirm: 'Delete', destructive: true });
+                  if (ok !== null) void deleteMessage(m.id);
+                }}
+              >
+                <Trash2 />
+              </Button>
+            </span>
+          )}
+        </div>
+      </div>
+      {(open || live) && content && (
+        <div className="mt-3 rounded-lg border bg-muted/30 px-4 py-3">
+          <Markdown text={content} />
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
 import type { ChatCompletionTool } from 'openai/resources/chat/completions';
-import { get, run } from '../db.ts';
+import { get, run } from '../core/db.ts';
 import { connect, listServers, resultText } from './mcp.ts';
 import { readSkillFile, runSkillScript, scanSkills } from './skills.ts';
 

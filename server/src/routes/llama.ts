@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { existsSync } from 'node:fs';
 import { z } from 'zod';
-import { HttpError } from '../http.ts';
+import { HttpError } from '../core/http.ts';
 import {
   LoadConfig,
   Settings,
@@ -18,7 +18,7 @@ import {
   scanModels,
   settings,
   stopRouter,
-} from '../llama.ts';
+} from '../models/llama.ts';
 
 export const llama = Router();
 

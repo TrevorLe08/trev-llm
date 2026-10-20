@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import { Toaster as Sonner, type ToasterProps } from 'sonner';
-import { useStore } from '@/store';
+import { useStore } from '@/state/store';
 
 // shadcn's version reads next-themes; this app keeps the theme in its store.
 function Toaster(props: ToasterProps) {

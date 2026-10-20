@@ -40,9 +40,20 @@ Gõ `/compact` (có thể thêm yêu cầu phía sau, ví dụ `/compact giữ l
 ## Cấu trúc
 
 - `server/` — Express 5 + `node:sqlite`. Dữ liệu ở `server/data/` (app.db + file đính kèm).
-- `client/` — React 19 + Vite + Tailwind v4 + zustand.
+  - `src/core/` — DB, lỗi HTTP, job chạy nền (SSE), kiểm tra mạng.
+  - `src/models/` — provider, Auto, cài đặt từng model, llama.cpp, đọc GGUF, tách `<think>`.
+  - `src/chat/` — sinh câu trả lời: `generate.ts` (Auto, vòng tool, lưu kết quả), `stream.ts` (đọc stream + watchdog), `history.ts` (dựng tin nhắn gửi model), `store.ts` (truy vấn hội thoại), `context.ts`, `tree.ts`, `schema.ts`.
+  - `src/tools/` — MCP và skills.
+  - `src/routes/` — các router Express, chỉ nhận request và gọi các module trên.
+  - Test nằm cạnh module (`*.test.ts`).
+- `client/` — React 19 + Vite + Tailwind v4 + zustand. Import trong client dùng `@/…` (= `client/src/`).
+  - `src/api/` — gọi server (`client.ts`: `api`, `sse`), các query TanStack, trạng thái mạng, llama.cpp.
+  - `src/state/` — zustand: `store.ts` (cài đặt giao diện, theme), `chat.ts` (gửi / stream / stop / nhánh), `models.ts` (chọn model, test, preset).
+  - `src/pages/` — mỗi route một trang (`router.tsx` nối chúng lại).
+  - `src/components/` — `chat/`, `layout/`, `models/`, `mcp/`, `skills/`, `profile/`; `ui/` là shadcn.
+  - `src/lib/` — hàm thuần + test.
 
 ## Lệnh
 
-- `pnpm test` — test của server (tách `<think>`, cây tin nhắn).
+- `pnpm test` — test của server và client.
 - `pnpm build` — typecheck server, build client.

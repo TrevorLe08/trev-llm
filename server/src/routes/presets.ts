@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { all, run } from '../db.ts';
-import { Params } from './chat.ts';
+import { all, run } from '../core/db.ts';
+import { Params } from '../chat/schema.ts';
 
 export const presets = Router();
 

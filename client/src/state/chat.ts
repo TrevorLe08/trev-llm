@@ -1,0 +1,193 @@
+import { api, sse } from '@/api/client.ts';
+import { conversationQuery, queryClient, refreshConversations, setConversation } from '@/api/queries.ts';
+import { isLocal, isOnline } from '@/api/network.ts';
+import type { ConvView, Round, ToolCall } from '@/types.ts';
+import { get, guard, set, showError } from '@/state/store.ts';
+import { AUTO, currentProvider, loadModels, selectedModel } from '@/state/models.ts';
+
+export const roundsText = (rounds: Round[]) =>
+  rounds
+    .map((r) => r.content)
+    .filter(Boolean)
+    .join('\n\n');
+
+let abort: AbortController | null = null;
+
+// ---------- conversations ----------
+// Opening a conversation restores the provider, model and settings it was last used with.
+export function applyConversationSettings(v: ConvView) {
+  const c = v.conversation;
+  if (c.provider_id) set({ providerId: c.provider_id, ...(c.model && { model: c.model }) });
+}
+
+export async function renameConversation(id: string, title: string) {
+  await guard(async () => {
+    setConversation(await api<ConvView>(`/conversations/${id}`, 'PATCH', { title }));
+    await refreshConversations();
+  });
+}
+
+export async function deleteConversation(id: string) {
+  await guard(async () => {
+    await api(`/conversations/${id}`, 'DELETE');
+    queryClient.removeQueries({ queryKey: conversationQuery(id).queryKey });
+    await refreshConversations();
+  });
+}
+
+async function stream(path: string, body: object) {
+  const { providerId, model, toolsEnabled, shareProfile, profile, effort } = get();
+  if (!model) return showError('No model selected');
+  const p = currentProvider();
+  if (!isOnline() && !isLocal(p)) return showError(`No internet connection: ${p?.name ?? 'this provider'} can't be reached. Local models (LM Studio, llama.cpp) still work.`);
+  const user = shareProfile ? { name: profile.name, bio: profile.bio } : undefined; // email stays in the browser
+  // the server fits it to the model that answers (Auto's pick too)
+  const pick = effort && (model === AUTO || selectedModel()?.reasoning?.length) ? effort : undefined;
+  await follow(path, { providerId, model, tools: toolsEnabled, user, effort: pick, ...body }); // prompt + params: the server uses the model's saved settings
+}
+
+// Re-attaches to a reply the server is still generating (after a reload, or coming back to that chat).
+export async function resume(conversationId: string, messageId: string) {
+  if (get().streaming) return;
+  // It may have finished in between: then just load the final state.
+  await follow(`/messages/${messageId}/stream`, null, () => void queryClient.invalidateQueries({ queryKey: conversationQuery(conversationId).queryKey }));
+}
+
+// Reads a reply's event stream into the store. With a body it starts the reply; without, it follows one already running.
+async function follow(path: string, body: object | null, onFail: (message: string) => void = showError) {
+  const ac = new AbortController();
+  abort = ac;
+
+  // Tokens arrive far faster than the screen refreshes: buffer them and apply once per frame.
+  // contentAt/reasoningAt: server time of the first buffered piece of each (timers stay right when replaying)
+  let buffered: { content: string; reasoning: string; contentAt?: number; reasoningAt?: number } = { content: '', reasoning: '' };
+  let frame = 0;
+  const flush = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    const { content, reasoning, contentAt = Date.now(), reasoningAt = Date.now() } = buffered;
+    buffered = { content: '', reasoning: '' };
+    if (content || reasoning)
+      lastRound((r) => {
+        const thinkStart = r.thinkStart ?? (reasoning ? reasoningAt : undefined);
+        // thinking ends with the first answer text of the turn
+        const thinkMs = r.thinkMs ?? (content && thinkStart !== undefined ? contentAt - thinkStart : undefined);
+        return { ...r, content: r.content + content, reasoning: (r.reasoning ?? '') + reasoning, thinkStart, thinkMs };
+      }, reasoning);
+    if (content || reasoning) clearPhase(); // tokens are flowing: the thinking block / text says what happens now
+  };
+  // Rounds are only ever appended to or updated at the end, so this rebuilds just the last one.
+  const lastRound = (fn: (r: Round) => Round, reasoning = '') =>
+    set((s) =>
+      s.streaming
+        ? { streaming: { ...s.streaming, reasoning: s.streaming.reasoning + reasoning, rounds: [...s.streaming.rounds.slice(0, -1), fn(s.streaming.rounds.at(-1)!)] } }
+        : {},
+    );
+
+  const clearPhase = () => set((s) => (s.streaming?.phase ? { streaming: { ...s.streaming, phase: undefined } } : {}));
+
+  try {
+    await sse(path, body, ac.signal, (event, data, at) => {
+      if (event === 'delta') {
+        if (data.content) buffered.contentAt ??= at;
+        if (data.reasoning) buffered.reasoningAt ??= at;
+        buffered.content += data.content ?? '';
+        buffered.reasoning += data.reasoning ?? '';
+        frame ||= requestAnimationFrame(flush);
+        return;
+      }
+      flush(); // keep order: text written before a tool call shows before its card
+      if (event === 'start') {
+        setConversation(data);
+        set({ streaming: { conversationId: data.conversation.id, id: data.messages.at(-1).id, reasoning: '', rounds: [{ content: '', calls: [] }], startedAt: at } });
+        void refreshConversations(); // sidebar shows this chat as busy
+      } else if (event === 'phase') {
+        // progress updates of one phase (same key) keep its timer running
+        set((s) => {
+          if (!s.streaming) return {};
+          const prev = s.streaming.phase;
+          const since = data.key && prev && prev.key === data.key ? prev.at : at;
+          return { streaming: { ...s.streaming, phase: { label: data.label, key: data.key, at: since } } };
+        });
+      } else if (event === 'tool') {
+        clearPhase();
+        const call = data as ToolCall;
+        lastRound((r) => ({
+          ...r,
+          thinkMs: r.thinkMs ?? (r.thinkStart !== undefined ? at - r.thinkStart : undefined), // a tool call also ends thinking
+          calls: r.calls.some((c) => c.id === call.id) ? r.calls.map((c) => (c.id === call.id ? call : c)) : [...r.calls, call],
+        }));
+      } else if (event === 'round') set((s) => (s.streaming ? { streaming: { ...s.streaming, rounds: [...s.streaming.rounds, { content: '', calls: [] }] } } : {}));
+      else if (event === 'model') set((s) => (s.streaming ? { streaming: { ...s.streaming, model: data.model } } : {}));
+      else if (event === 'error') showError(data.message);
+      else if (event === 'done' && data) setConversation(data); // null: the chat was deleted meanwhile
+    });
+  } catch (e) {
+    if (!ac.signal.aborted) onFail((e as Error).message);
+  } finally {
+    flush();
+    // After Stop the server saves the partial reply; mirror it locally to avoid racing that save.
+    const st = get().streaming;
+    if (ac.signal.aborted && st)
+      queryClient.setQueryData(conversationQuery(st.conversationId).queryKey, (v) =>
+        v && {
+          ...v,
+          messages: v.messages.map((m) =>
+            m.id === st.id
+              ? { ...m, model: st.model ?? m.model, content: roundsText(st.rounds), reasoning: st.reasoning, steps: st.rounds.some((r) => r.calls.length) ? st.rounds : null, stats: { finishReason: 'stopped' } }
+              : m,
+          ),
+        },
+      );
+    set({ streaming: null });
+    abort = null;
+    void refreshConversations();
+    void loadModels(); // model error flags may have changed; with LM Studio, JIT loading may have changed what's loaded
+  }
+}
+
+// Stop happens on the server (the reply keeps running when this page goes away); the stream then ends with `done`.
+// Only if the server can't be reached is the local stream cut.
+export async function stop() {
+  const st = get().streaming;
+  if (st) await api(`/messages/${st.id}/stop`, 'POST').catch(() => abort?.abort());
+}
+
+// Answers a pending tool call; the server is waiting on it inside the open stream.
+export async function decideTool(messageId: string, callId: string, decision: 'allow' | 'always' | 'deny') {
+  await guard(() => api('/tool-calls/decide', 'POST', { messageId, callId, decision }));
+}
+
+// Without a conversation, creates one first and reports its id (the caller moves the URL there).
+export async function send(conversationId: string | undefined, content: string, attachmentIds: string[], onCreated?: (id: string) => void) {
+  let id = conversationId;
+  if (!id) {
+    const v = await guard(() => api<ConvView>('/conversations', 'POST'));
+    if (!v) return;
+    setConversation(v);
+    id = v.conversation.id;
+    onCreated?.(id);
+  }
+  await stream(`/conversations/${id}/messages`, { content, attachmentIds });
+}
+
+export const regenerate = (messageId: string) => stream(`/messages/${messageId}/regenerate`, {});
+
+// /compact [instructions]: the model summarizes the chat; later replies send the summary instead of the messages before it.
+export const compact = (conversationId: string, instructions: string) => stream(`/conversations/${conversationId}/compact`, { instructions });
+
+export const editAndSend = (messageId: string, content: string, attachmentIds: string[]) =>
+  stream(`/messages/${messageId}/edit`, { content, attachmentIds });
+
+export async function editInPlace(messageId: string, content: string) {
+  await guard(async () => setConversation(await api<ConvView>(`/messages/${messageId}`, 'PATCH', { content })));
+}
+
+export async function deleteMessage(messageId: string) {
+  await guard(async () => setConversation(await api<ConvView>(`/messages/${messageId}`, 'DELETE')));
+}
+
+export async function switchBranch(conversationId: string, messageId: string) {
+  if (get().streaming) return;
+  await guard(async () => setConversation(await api<ConvView>(`/conversations/${conversationId}/leaf`, 'PUT', { messageId })));
+}

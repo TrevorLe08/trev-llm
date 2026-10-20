@@ -1,7 +1,7 @@
 import express, { type ErrorRequestHandler } from 'express';
 import multer from 'multer';
 import { ZodError } from 'zod';
-import { HttpError } from './http.ts';
+import { HttpError } from './core/http.ts';
 import { chat } from './routes/chat.ts';
 import { conversations, messages } from './routes/conversations.ts';
 import { presets } from './routes/presets.ts';
@@ -10,7 +10,7 @@ import { tools } from './routes/tools.ts';
 import { modelSettings } from './routes/model-settings.ts';
 import { llama } from './routes/llama.ts';
 import { uploads } from './routes/uploads.ts';
-import { internetUp } from './network.ts';
+import { internetUp } from './core/network.ts';
 
 const PORT = Number(process.env.API_PORT ?? 3001); // not PORT: dev tools set that for the Vite side
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;

@@ -1,12 +1,14 @@
 import { createBrowserRouter, Navigate } from 'react-router';
-import { ChatPage, Layout, RouteError } from './App.tsx';
-import { conversationQuery, mcpQuery, modelsQuery, providersQuery, queryClient, skillsQuery } from './queries.ts';
-import { useStore } from './store.ts';
-import McpSettings from './components/McpSettings.tsx';
-import SkillDetail from './components/SkillDetail.tsx';
-import SkillSettings from './components/SkillSettings.tsx';
-import ModelsPage from './pages/Models.tsx';
-import SettingsPage from './pages/Settings.tsx';
+import { Layout } from '@/pages/Layout.tsx';
+import { ChatPage } from '@/pages/ChatPage.tsx';
+import { RouteError } from '@/pages/RouteError.tsx';
+import { conversationQuery, mcpQuery, modelsQuery, providersQuery, queryClient, skillsQuery } from '@/api/queries.ts';
+import { useStore } from '@/state/store.ts';
+import McpSettings from '@/pages/McpPage.tsx';
+import SkillDetail from '@/pages/SkillDetailPage.tsx';
+import SkillSettings from '@/pages/SkillsPage.tsx';
+import ModelsPage from '@/pages/ModelsPage.tsx';
+import SettingsPage from '@/pages/SettingsPage.tsx';
 
 // Loaders start fetching before the page renders; only a conversation is awaited (no empty flash, 404 -> error page).
 const prefetchModels = () => {

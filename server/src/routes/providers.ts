@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { all, run, type ProviderRow } from '../db.ts';
-import { getProvider, listModels, listModelsWithState, lmstudio, openaiClient } from '../providers.ts';
-import { HttpError, friendlyError } from '../http.ts';
-import { clearModelError, noteModelError } from '../model-errors.ts';
-import { routerApi } from '../llama.ts';
+import { all, run, type ProviderRow } from '../core/db.ts';
+import { getProvider, listModels, listModelsWithState, lmstudio, openaiClient } from '../models/providers.ts';
+import { HttpError, friendlyError } from '../core/http.ts';
+import { clearModelError, noteModelError } from '../models/model-errors.ts';
+import { routerApi } from '../models/llama.ts';
 
 export const providers = Router();
 

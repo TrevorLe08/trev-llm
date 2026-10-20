@@ -1,0 +1,266 @@
+import { useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Loader2, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { deletePreset, saveModelSettings, savePreset } from '@/state/models.ts';
+import { modelSettingsQuery, presetsQuery } from '@/api/queries.ts';
+import type { ModelSettings, Params } from '@/types.ts';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Slider } from '@/components/ui/slider';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
+import { ask } from '@/components/layout/AskDialog.tsx';
+
+type NumKey = Exclude<keyof Params, 'stop' | 'json_schema' | 'reasoning_effort'>;
+const EFFORTS = [
+  ['default', 'Default'],
+  ['none', 'Off'],
+  ['low', 'Low'],
+  ['medium', 'Medium'],
+  ['high', 'High'],
+] as const;
+// `def` is only the slider's resting position; an unset param is not sent, so the model's own default applies.
+const DEFS: { key: NumKey; label: string; min?: number; max?: number; step?: number; def?: number; lmsOnly?: boolean }[] = [
+  { key: 'temperature', label: 'Temperature', min: 0, max: 2, step: 0.05, def: 0.8 },
+  { key: 'top_p', label: 'Top P', min: 0, max: 1, step: 0.01, def: 0.95 },
+  { key: 'top_k', label: 'Top K', min: 0, max: 200, step: 1, def: 40, lmsOnly: true },
+  { key: 'min_p', label: 'Min P', min: 0, max: 1, step: 0.01, def: 0.05, lmsOnly: true },
+  { key: 'repeat_penalty', label: 'Repeat penalty', min: 0.5, max: 2, step: 0.01, def: 1.1, lmsOnly: true },
+  { key: 'presence_penalty', label: 'Presence penalty', min: -2, max: 2, step: 0.1, def: 0 },
+  { key: 'frequency_penalty', label: 'Frequency penalty', min: -2, max: 2, step: 0.1, def: 0 },
+  { key: 'max_tokens', label: 'Max tokens' },
+  { key: 'seed', label: 'Seed' },
+];
+
+const Section = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section className="space-y-3">
+    <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
+    {children}
+  </section>
+);
+
+const num = (v: string) => (v.trim() === '' || Number.isNaN(+v) ? undefined : +v);
+
+export interface ConfigTarget {
+  providerId: string; // '*' for the defaults of every model
+  model: string;
+  title: string;
+  lmstudio: boolean; // show the LM Studio-only samplers
+}
+
+// Settings for one model (or the defaults for all), edited as a draft and saved on "Save". Empty = inherit.
+export default function ModelConfigDialog({ target, onClose }: { target: ConfigTarget | null; onClose: () => void }) {
+  // the form starts from the saved values, so it waits for them
+  const { data: all } = useQuery({ ...modelSettingsQuery, enabled: !!target });
+  return (
+    <Dialog open={!!target} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-4 sm:max-w-2xl">
+        {target && (all ? <Form key={`${target.providerId}:${target.model}`} target={target} all={all} onClose={onClose} /> : <Loader2 className="m-auto size-5 animate-spin text-muted-foreground" />)}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Form({ target, all, onClose }: { target: ConfigTarget; all: ModelSettings[]; onClose: () => void }) {
+  const { data: presets = [] } = useQuery(presetsQuery);
+  const isAll = target.providerId === '*';
+  const saved = all.find((s) => s.providerId === target.providerId && s.model === target.model);
+  const base: ModelSettings | undefined = isAll ? undefined : all.find((s) => s.providerId === '*');
+  const [systemPrompt, setSystemPrompt] = useState(saved?.systemPrompt ?? '');
+  const [params, setParams] = useState<Params>(saved?.params ?? {});
+  const set = (patch: Partial<Params>) => setParams((p) => ({ ...p, ...patch }));
+  // What applies when a field is left empty: the defaults for every model (shown as placeholders), else the model's own.
+  const inherited = (k: keyof Params) => base?.params[k];
+
+  const row = (d: (typeof DEFS)[number]) => {
+    const fallback = inherited(d.key) as number | undefined;
+    return (
+      <div key={d.key} className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor={`cfg-${d.key}`} className="font-normal">
+            {d.label}
+          </Label>
+          <Input
+            id={`cfg-${d.key}`}
+            type="number"
+            step={d.step ?? 1}
+            min={d.min}
+            max={d.max}
+            className="h-7 w-24 text-right"
+            placeholder={fallback?.toString() ?? d.def?.toString() ?? 'auto'}
+            value={params[d.key] ?? ''}
+            onChange={(e) => set({ [d.key]: num(e.target.value) })}
+          />
+        </div>
+        {d.def !== undefined && (
+          <Slider
+            min={d.min}
+            max={d.max}
+            step={d.step}
+            value={[params[d.key] ?? fallback ?? d.def]}
+            onValueChange={([v]) => set({ [d.key]: v })}
+            className={cn(params[d.key] === undefined && 'opacity-40')}
+            aria-label={d.label}
+          />
+        )}
+      </div>
+    );
+  };
+
+  const save = async () => {
+    // unset fields are dropped, so they keep following the defaults
+    const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== '')) as Params;
+    await saveModelSettings({ providerId: target.providerId, model: target.model, systemPrompt, params: clean });
+    onClose();
+  };
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle className="break-all">{target.title}</DialogTitle>
+        <DialogDescription>
+          {isAll
+            ? 'Applies to every model, except what that model configures itself.'
+            : `Empty = use "Defaults for all models" (shown dimmed), or else the model's own default.`}
+        </DialogDescription>
+      </DialogHeader>
+
+      <div className="-mx-6 min-h-0 flex-1 space-y-6 overflow-y-auto px-6">
+        <Section title="Preset">
+          <div className="flex gap-2">
+            <Select
+              value=""
+              onValueChange={(id) => {
+                const p = presets.find((x) => x.id === id);
+                if (!p) return;
+                setSystemPrompt(p.system_prompt);
+                setParams(p.params);
+              }}
+              disabled={!presets.length}
+            >
+              <SelectTrigger className="flex-1" aria-label="Apply preset">
+                <SelectValue placeholder={presets.length ? 'Apply preset…' : 'No presets yet'} />
+              </SelectTrigger>
+              <SelectContent>
+                {presets.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              variant="outline"
+              onClick={async () => {
+                const name = await ask({ title: 'Save preset', description: 'Save the system prompt and parameters being edited.', input: '', confirm: 'Save' });
+                if (name) void savePreset(name, systemPrompt, params);
+              }}
+            >
+              <Save /> Save preset
+            </Button>
+          </div>
+          {presets.length > 0 && (
+            <ul className="flex flex-wrap gap-1.5">
+              {presets.map((p) => (
+                <li key={p.id} className="flex items-center gap-0.5 rounded-md border pl-2 text-xs text-muted-foreground">
+                  {p.name}
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={async () => {
+                      if ((await ask({ title: `Delete preset "${p.name}"?`, confirm: 'Delete', destructive: true })) !== null) void deletePreset(p.id);
+                    }}
+                    aria-label={`Delete preset ${p.name}`}
+                  >
+                    <Trash2 />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+
+        <Section title="System prompt">
+          <Textarea
+            className="max-h-64 min-h-28"
+            value={systemPrompt}
+            onChange={(e) => setSystemPrompt(e.target.value)}
+            placeholder={base?.systemPrompt || 'You are a helpful assistant…'}
+            aria-label="System prompt"
+          />
+        </Section>
+
+        <Section title="Generation">
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="cfg-reasoning" className="font-normal">
+              Reasoning
+            </Label>
+            <Select value={params.reasoning_effort ?? 'default'} onValueChange={(v) => set({ reasoning_effort: v === 'default' ? undefined : (v as Params['reasoning_effort']) })}>
+              <SelectTrigger id="cfg-reasoning" size="sm" className="w-40">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {EFFORTS.map(([v, text]) => (
+                  <SelectItem key={v} value={v}>
+                    {text}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {DEFS.filter((d) => !d.lmsOnly).map(row)}
+          <div className="space-y-2">
+            <Label htmlFor="cfg-stop" className="font-normal">
+              Stop strings <span className="text-xs text-muted-foreground">(one per line, up to 4)</span>
+            </Label>
+            <Textarea
+              id="cfg-stop"
+              className="min-h-14 font-mono"
+              value={(params.stop ?? []).join('\n')}
+              onChange={(e) => {
+                const stop = e.target.value.split('\n').slice(0, 4);
+                set({ stop: stop.some(Boolean) ? stop : undefined });
+              }}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="cfg-schema" className="font-normal">
+              Structured output <span className="text-xs text-muted-foreground">(JSON schema)</span>
+            </Label>
+            <Textarea
+              id="cfg-schema"
+              className="min-h-20 font-mono text-xs md:text-xs"
+              placeholder='{"type":"object","properties":{…}}'
+              value={params.json_schema ?? ''}
+              onChange={(e) => set({ json_schema: e.target.value.trim() ? e.target.value : undefined })}
+            />
+          </div>
+        </Section>
+
+        {/* Only LM Studio understands these; the server never sends them to other providers. */}
+        {(target.lmstudio || isAll) && <Section title={isAll ? 'LM Studio only (others ignore these)' : 'LM Studio only'}>{DEFS.filter((d) => d.lmsOnly).map(row)}</Section>}
+      </div>
+
+      <DialogFooter className="sm:justify-between">
+        <Button
+          variant="ghost"
+          onClick={() => {
+            setSystemPrompt('');
+            setParams({});
+          }}
+        >
+          <RotateCcw /> Clear all (use defaults)
+        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={() => void save()}>Save</Button>
+        </div>
+      </DialogFooter>
+    </>
+  );
+}

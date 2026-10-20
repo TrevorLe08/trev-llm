@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { extractText } from 'unpdf';
-import { get, run, UPLOAD_DIR, type AttachmentRow } from '../db.ts';
-import { HttpError } from '../http.ts';
+import { get, run, UPLOAD_DIR, type AttachmentRow } from '../core/db.ts';
+import { HttpError } from '../core/http.ts';
 
 export const uploads = Router();
 

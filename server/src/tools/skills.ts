@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
 import path from 'node:path';
 import { unzipSync } from 'fflate';
 import YAML from 'yaml';
-import { all, SKILLS_DIR } from '../db.ts';
-import { HttpError } from '../http.ts';
+import { all, SKILLS_DIR } from '../core/db.ts';
+import { HttpError } from '../core/http.ts';
 
 // A skill is a folder with SKILL.md (YAML front matter: name, description) plus any scripts/, references/, assets/…
 export interface Skill {

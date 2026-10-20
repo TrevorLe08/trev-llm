@@ -1,0 +1,299 @@
+import type { Response } from 'express';
+import { randomUUID } from 'node:crypto';
+import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import { get, run, type ConversationRow } from '../core/db.ts';
+import { HttpError, friendlyError } from '../core/http.ts';
+import { emit, endJob, startJob, watch } from '../core/jobs.ts';
+import { AUTO, MAX_AUTO_TRIES, coolDown, needOf, rankModels } from '../models/auto.ts';
+import { clearModelError, noteModelError } from '../models/model-errors.ts';
+import { settingsFor } from '../models/model-settings.ts';
+import { effortParams, getProvider, listModels, listModelsWithState, type ModelInfo } from '../models/providers.ts';
+import { ThinkSplitter } from '../models/reasoning.ts';
+import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, type Round } from '../tools/index.ts';
+import { aboutUser, estTokens, splitContext, sum, toolParts, type ContextParts } from './context.ts';
+import { toApiMessages, toolCallParams } from './history.ts';
+import { waitPhase } from './phase.ts';
+import { Params, apiParams, type Settings } from './schema.ts';
+import { allMessages, attachmentsOf, loadAttachments, setLeaf, view } from './store.ts';
+import { streamRound } from './stream.ts';
+import { afterSummary, pathTo } from './tree.ts';
+
+const MAX_TOOL_ROUNDS = 50; // back-to-back tool rounds before the model must answer with what it has
+
+// Model-facing: what /compact asks for. The reply becomes a 'summary' message that replaces everything before it.
+const COMPACT_PROMPT =
+  'Summarize our whole conversation so far (including any earlier summary in the system prompt) so that it can replace the full history. ' +
+  'Keep: my goals and requests, decisions made, important facts, code, file paths, names and numbers, tool results that matter, and open tasks or next steps. ' +
+  'Be concise but complete; use short headings and bullet points. Write in the language of the conversation. Output only the summary.';
+
+// Streams one assistant reply under `parentId` as SSE:
+// start(view) -> (delta* -> [tool* -> round])* -> [error] -> done(view). Tool calls wait for the user's approval.
+// With `compact`, the reply is a /compact summary instead (no tools), stored with role 'summary'.
+export async function generate(res: Response, conv: ConversationRow, parentId: string, s: Settings, compact?: { instructions: string }) {
+  const provider = getProvider(s.providerId);
+  const history = pathTo(allMessages(conv.id), parentId);
+
+  // The settings a reply with model `m` uses (for "auto", until a model is picked: the defaults for every model).
+  const cfgFor = (m: string) => {
+    const saved = settingsFor(provider.id, m);
+    return { systemPrompt: (s.systemPrompt ?? saved.systemPrompt).trim(), params: Params.parse({ ...saved.params, ...s.params }) };
+  };
+  const saveCfg = (c: ReturnType<typeof cfgFor>) =>
+    run('UPDATE conversations SET system_prompt = ?, params_json = ? WHERE id = ?', c.systemPrompt, JSON.stringify(c.params), conv.id);
+
+  const assistantId = randomUUID();
+  const auto = s.model === AUTO;
+  run(
+    'INSERT INTO messages (id, conversation_id, parent_id, role, model, auto, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    assistantId, conv.id, parentId, compact ? 'summary' : 'assistant', s.model, auto ? 1 : 0, Date.now(),
+  );
+  run(
+    'UPDATE conversations SET provider_id = ?, model = ?, leaf_id = ?, updated_at = ? WHERE id = ?',
+    provider.id, s.model, assistantId, Date.now(), conv.id,
+  );
+  let cfg = cfgFor(s.model);
+  saveCfg(cfg); // what this chat was answered with, kept for reference
+
+  // The reply runs as a job: this request is just its first viewer, leaving the page does not stop it.
+  const job = startJob(assistantId, conv.id);
+  watch(job, res);
+  const send = (event: string, data: unknown) => emit(job, event, data);
+  send('start', view(conv.id));
+  const { ac } = job;
+  try {
+    await reply();
+  } catch (err) {
+    // Unexpected failure outside the model call: never leave a job hanging as "active".
+    run("DELETE FROM messages WHERE id = ? AND content = ''", assistantId);
+    setLeaf(conv.id, parentId);
+    send('error', { message: friendlyError(err, provider.name) });
+  }
+  endJob(job, () => (get('SELECT 1 FROM conversations WHERE id = ?', conv.id) ? view(conv.id) : null)); // null: chat was deleted meanwhile
+
+  async function reply() {
+    // After `start`, so the UI shows the reply box while slow MCP servers start up.
+    const withTools = s.tools && !compact;
+    if (withTools) send('phase', { label: 'Starting tools (MCP, skills)…' });
+    const toolset = withTools ? await buildToolset() : null;
+    const useTools = !!toolset?.defs.length;
+    // Only messages after the latest /compact summary are sent; the summary goes into the system message.
+    const { summary, rest } = afterSummary(history);
+    const earlier = summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;
+    // The system message is built per request: with Auto, the picked model's own prompt applies.
+    const messages = toApiMessages(rest, '', useTools);
+    if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
+    const about = aboutUser(s.user);
+    const systemMessages = (): ChatCompletionMessageParam[] => {
+      const text = [cfg.systemPrompt, about, earlier, useTools ? toolset!.prompt : ''].filter(Boolean).join('\n\n');
+      return text ? [{ role: 'system', content: text }] : [];
+    };
+    const parts: ContextParts = {
+      system: estTokens(cfg.systemPrompt) + estTokens(about),
+      ...toolParts(useTools ? toolset : null),
+      chat: 0,
+      summary: estTokens(earlier),
+      files: 0,
+      images: 0,
+    };
+    for (const m of rest) {
+      parts.chat += estTokens(m.content) + estTokens(m.steps_json ?? '');
+      for (const f of loadAttachments(attachmentsOf(m).map((a) => a.id)))
+        if (f.mime.startsWith('image/')) parts.images++;
+        else parts.files += estTokens(f.text ?? '');
+    }
+
+    for (const e of toolset?.errors ?? []) send('error', { message: e });
+
+    const splitter = new ThinkSplitter();
+    const t0 = Date.now();
+    const rounds: Round[] = [{ content: '', calls: [] }];
+    let reasoning = '';
+    let ttft: number | undefined;
+    let usage: { prompt_tokens: number; completion_tokens: number } | undefined; // of the latest round
+    let completionTokens = 0;
+    let genMs = 0; // time spent streaming, excluding time waiting on tools/approvals
+    let finish: string | null = null;
+    let error: string | undefined;
+    let thinkStart: number | undefined; // first thinking token of the current round
+    const endThinking = () => {
+      const round = rounds.at(-1)!;
+      if (thinkStart !== undefined && round.thinkMs === undefined) round.thinkMs = Date.now() - thinkStart;
+    };
+    const add = (c: string, r: string) => {
+      if (!c && !r) return;
+      ttft ??= Date.now() - t0;
+      const round = rounds.at(-1)!;
+      if (r) {
+        round.reasoning = (round.reasoning ?? '') + r;
+        thinkStart ??= Date.now();
+      }
+      if (c) endThinking();
+      round.content += c;
+      reasoning += r;
+      send('delta', { content: c, reasoning: r });
+    };
+    const apiMessages = [...messages];
+
+    // Auto: the model is picked here (after `start`, so a failure lands in the normal error path) and announced
+    // with a `model` event before any text. A model that fails before writing anything is swapped for the next one.
+    let model = s.model;
+    let candidates: string[] = [];
+    let infos: ModelInfo[] | undefined; // the model list, needed to fit the picked reasoning to each model
+    const useModel = (m: string) => {
+      model = m;
+      cfg = cfgFor(m);
+      parts.system = estTokens(cfg.systemPrompt) + estTokens(about);
+      saveCfg(cfg);
+      run('UPDATE messages SET model = ? WHERE id = ?', m, assistantId);
+      send('model', { id: assistantId, model: m });
+    };
+
+    let stopPhase = () => {};
+
+    for (let attempt = 1; ; attempt++) {
+      try {
+        if (model === AUTO) {
+          send('phase', { label: 'Auto is picking a model…' });
+          const lastUser = history.findLast((m) => m.role === 'user')?.content ?? '';
+          const promptTokens = parts.system + sum(parts.mcp) + sum(parts.skills) + parts.chat + parts.files + parts.images * 1000;
+          const need = needOf(lastUser, { images: parts.images > 0, promptTokens, maxTokens: cfg.params.max_tokens, reasoningEffort: cfg.params.reasoning_effort });
+          const sticky = history.findLast((m) => m.role === 'assistant' && m.auto && m.content)?.model;
+          infos = await listModelsWithState(provider);
+          candidates = rankModels(infos, need, provider, sticky);
+          if (!candidates.length)
+            throw new HttpError(
+              400,
+              provider.kind !== 'openai'
+                ? `Auto only picks models already loaded in ${provider.name} (with vision when sending images). Load a model on the Models page first.`
+                : 'Auto found no suitable model (needs vision for images and enough context for the chat; models reporting errors are skipped — press Test on the Models page to retry them).',
+            );
+          useModel(candidates[0]);
+        }
+        if (s.effort && !infos) infos = await listModels(provider).catch(() => []);
+        let wrapUp = false; // tool limit reached: one last round, tools off, to write the answer
+        for (let step = 1; ; step++) {
+          const body = {
+            model,
+            messages: [...systemMessages(), ...apiMessages],
+            stream: true,
+            stream_options: { include_usage: true },
+            ...apiParams(cfg.params, provider.kind),
+            ...effortParams(infos?.find((i) => i.id === model), s.effort, provider.kind),
+            ...(useTools && { tools: toolset!.defs, ...(wrapUp && { tool_choice: 'none' }) }),
+          } as ChatCompletionCreateParamsStreaming;
+          const started = Date.now();
+          usage = undefined;
+          stopPhase = await waitPhase(provider, model, send);
+          if (wrapUp) send('phase', { label: `Tool limit reached (${MAX_TOOL_ROUNDS} rounds): writing the answer from what was found…` });
+          const streamed = await streamRound(
+            provider,
+            body,
+            ac.signal,
+            () => stopPhase(), // first chunk: the model is answering
+            (c, r) => {
+              const split = splitter.push(c);
+              add(split.content, r + split.reasoning);
+            },
+          );
+          usage = streamed.usage;
+          finish = streamed.finish ?? finish;
+          stopPhase();
+          const tail = splitter.flush();
+          add(tail.content, tail.reasoning);
+          endThinking(); // a turn may think and then only call tools
+          thinkStart = undefined;
+          genMs += Date.now() - started;
+          completionTokens += usage?.completion_tokens ?? 0;
+
+          const calls = streamed.calls;
+          if (!calls.length || !useTools) break;
+          if (wrapUp) {
+            error = `Stopped: the AI kept calling tools after the ${MAX_TOOL_ROUNDS}-round limit.`;
+            break;
+          }
+          if (step > MAX_TOOL_ROUNDS) {
+            // These last calls are not run; the model answers from the results it already has.
+            wrapUp = true;
+            apiMessages.push({ role: 'user', content: 'Tool call limit reached. Do not call any more tools: answer now from the results so far, in the language of my earlier messages.' });
+            rounds.push({ content: '', calls: [] });
+            send('round', {});
+            continue;
+          }
+
+          const round = rounds.at(-1)!;
+          round.calls = calls.map((c) => ({ id: c.id || randomUUID(), name: c.name, args: c.args || '{}', status: 'pending', extra: c.extra }));
+          apiMessages.push({ role: 'assistant', content: round.content || null, tool_calls: toolCallParams(round.calls) });
+          for (const c of round.calls) {
+            const key = approvalKey(toolset!, c);
+            if (key && !isAlwaysAllowed(key)) {
+              send('tool', c); // pending: the client shows Allow / Deny
+              const d = await waitDecision(`${assistantId}/${c.id}`, ac.signal);
+              if (d === 'always') allowAlways(key);
+              if (d === 'deny') Object.assign(c, { status: 'denied', result: 'Người dùng từ chối chạy tool này.' });
+            }
+            if (c.status !== 'denied') {
+              c.status = 'running';
+              c.startedAt = Date.now();
+              send('tool', c);
+              const r = await runTool(toolset!, c, ac.signal);
+              Object.assign(c, { status: r.ok ? 'done' : 'error', result: r.text, ms: Date.now() - c.startedAt });
+            }
+            send('tool', c);
+            apiMessages.push({ role: 'tool', tool_call_id: c.id, content: c.result ?? '' });
+            if (ac.signal.aborted) break;
+          }
+          if (ac.signal.aborted) break;
+          rounds.push({ content: '', calls: [] });
+          send('round', {});
+        }
+        break;
+      } catch (err) {
+        stopPhase();
+        const flagged = model !== AUTO ? noteModelError(provider.id, model, err) : null;
+        const why = friendlyError(err, provider.name);
+        const msg = flagged ? `Model ${model} ${flagged.label}: ${why}` : model !== AUTO ? `${model}: ${why}` : why;
+        const next = candidates[candidates.indexOf(model) + 1];
+        const nothingYet = ttft === undefined && rounds.length === 1 && !rounds[0].calls.length;
+        if (auto && model !== AUTO && next && nothingYet && attempt < MAX_AUTO_TRIES && !ac.signal.aborted) {
+          if (!flagged) coolDown(provider.id, model); // flagged models stay out of Auto until they work again
+          send('error', { message: `${msg}. Switching to ${next}.` });
+          useModel(next);
+          continue;
+        }
+        if (!ac.signal.aborted) error = msg;
+        break;
+      }
+    }
+
+    if (!error && model !== AUTO) clearModelError(provider.id, model);
+
+    // Always persist what was generated, including after Stop.
+    const content = rounds
+      .map((r) => r.content)
+      .filter(Boolean)
+      .join('\n\n');
+    const steps = rounds.some((r) => r.calls.length) ? JSON.stringify(rounds.filter((r) => r.content || r.calls.length || r.reasoning)) : null;
+    const totalMs = Date.now() - t0;
+    const genSec = (genMs - (ttft ?? 0)) / 1000;
+    if (!content && !reasoning && !steps && error) {
+      run('DELETE FROM messages WHERE id = ?', assistantId);
+      setLeaf(conv.id, parentId);
+    } else {
+      const stats = {
+        context: splitContext(parts, usage?.prompt_tokens),
+        promptTokens: usage?.prompt_tokens,
+        completionTokens: completionTokens || undefined,
+        tokensPerSec: completionTokens && genSec > 0 ? completionTokens / genSec : undefined,
+        ttftMs: ttft,
+        thinkMs: rounds.reduce((n, r) => n + (r.thinkMs ?? 0), 0) || undefined,
+        totalMs,
+        finishReason: ac.signal.aborted ? 'stopped' : (finish ?? undefined),
+      };
+      run(
+        'UPDATE messages SET content = ?, reasoning = ?, stats_json = ?, steps_json = ? WHERE id = ?',
+        content, reasoning, JSON.stringify(stats), steps, assistantId,
+      );
+    }
+    if (error) send('error', { message: error });
+  }
+}

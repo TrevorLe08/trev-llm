@@ -1,0 +1,76 @@
+import type { Toolset } from '../tools/index.ts';
+
+// What the prompt is made of, in estimated tokens. Providers only report the total, so the split is estimated.
+export interface Item {
+  name: string;
+  tokens: number;
+}
+
+export interface ContextParts {
+  system: number;
+  mcp: Item[]; // one per MCP tool definition
+  skills: Item[]; // one per skill line, plus the shared skill tools + instructions
+  chat: number;
+  summary?: number; // /compact summary standing in for the earlier messages
+  files: number;
+  images: number; // count, their token cost is unknown up front
+}
+
+export interface ContextSplit {
+  system: number;
+  mcp: number;
+  skills: number;
+  chat: number;
+  summary: number;
+  files: number;
+  images: number; // tokens
+  imageCount: number;
+  mcpItems: Item[];
+  skillItems: Item[];
+  estimated: boolean; // true when the provider gave no prompt_tokens to calibrate against
+}
+
+// The user's profile as a system-prompt section, so the model knows who it is talking to.
+export function aboutUser(u?: { name?: string; bio?: string }) {
+  const lines = [u?.name?.trim() && `Tên: ${u.name.trim()}`, u?.bio?.trim() && `Giới thiệu: ${u.bio.trim()}`].filter(Boolean);
+  return lines.length ? `Thông tin về người dùng:\n${lines.join('\n')}` : '';
+}
+
+// Rough tokenizer-free estimate: ~4 ASCII chars per token, ~2 for other scripts (Vietnamese diacritics, CJK…).
+export function estTokens(s: string): number {
+  let ascii = 0;
+  let other = 0;
+  for (const ch of s) ch.charCodeAt(0) < 128 ? ascii++ : other++;
+  return ascii / 4 + other / 2;
+}
+
+export const sum = (items: Item[]) => items.reduce((n, i) => n + i.tokens, 0);
+
+// Tool definitions are re-sent with every request. MCP tools count one by one; skills count as their line in the
+// tool prompt, plus one shared item for skill_read/skill_run and the instructions around the list.
+export function toolParts(t: Toolset | null): Pick<ContextParts, 'mcp' | 'skills'> {
+  if (!t) return { mcp: [], skills: [] };
+  const defs = t.defs.map((d) => ({ name: 'function' in d ? d.function.name : '', tokens: estTokens(JSON.stringify(d)) }));
+  const mcp = defs.filter((d) => d.name.startsWith('mcp__'));
+  const lines = t.skillLines.map((l) => ({ name: l.name, tokens: estTokens(l.line) }));
+  const shared = sum(defs.filter((d) => !d.name.startsWith('mcp__'))) + estTokens(t.prompt) - sum(lines);
+  return { mcp, skills: shared > 0 ? [{ name: 'skill_read + skill_run + instructions', tokens: shared }, ...lines] : lines };
+}
+
+// Scales the text estimates so the parts add up to the real prompt_tokens; whatever text can't explain goes to images.
+export function splitContext(p: ContextParts, promptTokens?: number): ContextSplit {
+  const text = p.system + sum(p.mcp) + sum(p.skills) + p.chat + (p.summary ?? 0) + p.files;
+  const images = promptTokens && p.images ? Math.max(0, promptTokens - text) : 0;
+  const k = !promptTokens ? 1 : text ? (promptTokens - images) / text : 0;
+  const scale = (items: Item[]) => items.map((i) => ({ name: i.name, tokens: Math.round(i.tokens * k) })).sort((a, b) => b.tokens - a.tokens);
+  const mcpItems = scale(p.mcp);
+  const skillItems = scale(p.skills);
+  const system = Math.round(p.system * k);
+  const files = Math.round(p.files * k);
+  const summary = Math.round((p.summary ?? 0) * k);
+  const mcp = sum(mcpItems);
+  const skills = sum(skillItems);
+  // chat takes the rounding remainder (and template overhead) so the total is exact
+  const chat = promptTokens ? promptTokens - images - system - mcp - skills - files - summary : Math.round(p.chat);
+  return { system, mcp, skills, chat, summary, files, images, imageCount: p.images, mcpItems, skillItems, estimated: !promptTokens };
+}

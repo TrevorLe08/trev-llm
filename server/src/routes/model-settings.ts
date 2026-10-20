@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { ALL, listSettings, saveSettings } from '../model-settings.ts';
-import { getProvider } from '../providers.ts';
-import { Params } from './chat.ts';
+import { ALL, listSettings, saveSettings } from '../models/model-settings.ts';
+import { getProvider } from '../models/providers.ts';
+import { Params } from '../chat/schema.ts';
 
 export const modelSettings = Router();
 
