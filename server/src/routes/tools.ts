@@ -1,0 +1,167 @@
+import { Router } from 'express';
+import multer from 'multer';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { all, run } from '../db.ts';
+import { HttpError } from '../http.ts';
+import { decide } from '../tools/index.ts';
+import { disconnect, getServer, listServers, status, type McpRow } from '../tools/mcp.ts';
+import { checkSkill, installFiles, installZip, listSkillFiles, readSkillText, removeSkill, scanSkills } from '../tools/skills.ts';
+
+export const tools = Router();
+
+// ---------- MCP servers ----------
+const McpBody = z.discriminatedUnion('transport', [
+  z.object({
+    transport: z.literal('stdio'),
+    name: z.string().trim().min(1).max(60),
+    command: z.string().trim().min(1),
+    args: z.array(z.string()).default([]),
+    env: z.record(z.string(), z.string()).default({}),
+    enabled: z.boolean().default(true),
+  }),
+  z.object({
+    transport: z.literal('http'),
+    name: z.string().trim().min(1).max(60),
+    url: z.url({ protocol: /^https?$/ }),
+    headers: z.record(z.string(), z.string()).default({}),
+    enabled: z.boolean().default(true),
+  }),
+]);
+type McpBody = z.infer<typeof McpBody>;
+
+// env values and headers may hold secrets: the client only sees their keys.
+const publicServer = (r: McpRow) => ({
+  id: r.id,
+  name: r.name,
+  transport: r.transport,
+  command: r.command,
+  args: JSON.parse(r.args_json) as string[],
+  envKeys: Object.keys(JSON.parse(r.env_json)),
+  url: r.url,
+  headerKeys: Object.keys(JSON.parse(r.headers_json)),
+  enabled: !!r.enabled,
+});
+
+function save(id: string, b: McpBody, prev?: McpRow) {
+  // Empty values mean "keep what was saved" so the UI never needs to know the secrets.
+  const merge = (saved: string | undefined, next: Record<string, string>) => {
+    const old: Record<string, string> = saved ? JSON.parse(saved) : {};
+    return JSON.stringify(Object.fromEntries(Object.entries(next).map(([k, v]) => [k, v === '' && k in old ? old[k] : v])));
+  };
+  const stdio = b.transport === 'stdio';
+  run(
+    `INSERT INTO mcp_servers (id, name, transport, command, args_json, env_json, url, headers_json, enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET name = excluded.name, transport = excluded.transport, command = excluded.command, args_json = excluded.args_json,
+       env_json = excluded.env_json, url = excluded.url, headers_json = excluded.headers_json, enabled = excluded.enabled`,
+    id, b.name, b.transport,
+    stdio ? b.command : '', JSON.stringify(stdio ? b.args : []), stdio ? merge(prev?.env_json, b.env) : '{}',
+    stdio ? '' : b.url, stdio ? '{}' : merge(prev?.headers_json, b.headers), b.enabled ? 1 : 0,
+  );
+}
+
+tools.get('/mcp', async (_req, res) => {
+  const rows = listServers();
+  res.json(await Promise.all(rows.map(async (r) => ({ ...publicServer(r), status: await status(r) }))));
+});
+
+tools.post('/mcp', (req, res) => {
+  const id = randomUUID();
+  save(id, McpBody.parse(req.body));
+  res.json({ id });
+});
+
+// Claude Desktop / LM Studio style: { "mcpServers": { "name": { "command", "args", "env" } | { "url", "headers" } } }
+tools.post('/mcp/import', (req, res) => {
+  const { mcpServers } = z.object({ mcpServers: z.record(z.string(), z.record(z.string(), z.unknown())) }).parse(req.body);
+  const names: string[] = [];
+  for (const [name, cfg] of Object.entries(mcpServers)) {
+    save(randomUUID(), McpBody.parse({ ...cfg, name, transport: cfg.url ? 'http' : 'stdio' }));
+    names.push(name);
+  }
+  res.json({ added: names });
+});
+
+tools.put('/mcp/:id', async (req, res) => {
+  const prev = getServer(req.params.id);
+  if (!prev) throw new HttpError(404, 'MCP server not found');
+  save(prev.id, McpBody.parse(req.body), prev);
+  await disconnect(prev.id); // reconnect with the new settings on next use
+  res.json({ ok: true });
+});
+
+tools.delete('/mcp/:id', async (req, res) => {
+  await disconnect(req.params.id);
+  run('DELETE FROM mcp_servers WHERE id = ?', req.params.id);
+  res.json({ ok: true });
+});
+
+// ---------- Skills ----------
+const findSkill = (name: string) => {
+  const s = scanSkills().find((x) => x.name === name);
+  if (!s) throw new HttpError(404, `No skill named "${name}"`);
+  return s;
+};
+// busboy decodes filenames as latin1; browsers send utf8.
+const utf8Name = (n: string) => Buffer.from(n, 'latin1').toString('utf8');
+
+tools.get('/skills', (_req, res) => {
+  res.json({ skills: scanSkills().map((s) => ({ ...s, issues: checkSkill(s) })) });
+});
+
+const zip = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024, files: 1 } });
+tools.post('/skills/upload', zip.single('file'), (req, res) => {
+  if (!req.file) throw new HttpError(400, 'No .zip file selected');
+  res.json({ installed: installZip(new Uint8Array(req.file.buffer), utf8Name(req.file.originalname)) });
+});
+
+// A folder picked in the browser: each part's filename is its relative path ("my-skill/scripts/a.py").
+const MAX_FOLDER = 100 * 1024 * 1024;
+const folder = multer({ storage: multer.memoryStorage(), preservePath: true, limits: { fileSize: 20 * 1024 * 1024, files: 2000 } });
+tools.post(
+  '/skills/upload-folder',
+  (req, _res, next) => next(Number(req.headers['content-length'] ?? 0) > MAX_FOLDER ? new HttpError(413, 'The folder is larger than 100 MB') : undefined),
+  folder.array('files'),
+  (req, res) => {
+    const parts = (req.files as Express.Multer.File[] | undefined) ?? [];
+    if (!parts.length) throw new HttpError(400, 'The folder is empty');
+    const files = Object.fromEntries(parts.map((f) => [utf8Name(f.originalname).replaceAll('\\', '/'), new Uint8Array(f.buffer)]));
+    res.json({ installed: installFiles(files, 'skill') });
+  },
+);
+
+tools.get('/skills/:name/files', (req, res) => {
+  res.json({ files: listSkillFiles(findSkill(req.params.name)) });
+});
+
+tools.get('/skills/:name/file', (req, res) => {
+  const p = z.string().min(1).parse(req.query.path);
+  res.json(readSkillText(findSkill(req.params.name), p));
+});
+
+tools.put('/skills/enabled', (req, res) => {
+  const { dir, enabled } = z.object({ dir: z.string(), enabled: z.boolean() }).parse(req.body);
+  run(enabled ? 'DELETE FROM skill_disabled WHERE dir = ?' : 'INSERT OR IGNORE INTO skill_disabled VALUES (?)', dir);
+  res.json({ ok: true });
+});
+
+tools.delete('/skills', (req, res) => {
+  removeSkill(z.object({ dir: z.string() }).parse(req.body).dir);
+  res.json({ ok: true });
+});
+
+// ---------- approvals ----------
+tools.post('/tool-calls/decide', (req, res) => {
+  const { messageId, callId, decision } = z.object({ messageId: z.string(), callId: z.string(), decision: z.enum(['allow', 'always', 'deny']) }).parse(req.body);
+  if (!decide(`${messageId}/${callId}`, decision)) throw new HttpError(404, 'This tool call is no longer awaiting approval');
+  res.json({ ok: true });
+});
+
+tools.get('/tool-allow', (_req, res) => {
+  res.json(all<{ key: string }>('SELECT key FROM tool_allow ORDER BY key').map((r) => r.key));
+});
+
+tools.delete('/tool-allow', (req, res) => {
+  run('DELETE FROM tool_allow WHERE key = ?', z.object({ key: z.string() }).parse(req.body).key);
+  res.json({ ok: true });
+});

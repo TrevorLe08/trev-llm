@@ -1,0 +1,195 @@
+import type { ChatCompletionTool } from 'openai/resources/chat/completions';
+import { get, run } from '../db.ts';
+import { connect, listServers, resultText } from './mcp.ts';
+import { readSkillFile, runSkillScript, scanSkills } from './skills.ts';
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  args: string; // raw JSON string from the model
+  status: 'pending' | 'running' | 'done' | 'error' | 'denied';
+  result?: string;
+  extra?: unknown; // provider extras (e.g. Gemini thought signatures) that must be echoed back
+  startedAt?: number; // when it started running (after approval)
+  ms?: number; // how long it ran
+}
+
+// One model turn: the text it wrote, then the tools it called (empty for the final answer).
+export interface Round {
+  content: string;
+  calls: ToolCall[];
+  reasoning?: string; // this turn's thinking, so the UI can show it between tool calls
+  thinkMs?: number; // how long that thinking took
+}
+
+type Args = Record<string, unknown>;
+interface Entry {
+  def: ChatCompletionTool;
+  approvalKey: (args: Args) => string | null; // null = safe, runs without asking
+  run: (args: Args, signal: AbortSignal) => Promise<{ ok: boolean; text: string }>;
+}
+
+export interface Toolset {
+  defs: ChatCompletionTool[];
+  prompt: string; // appended to the system prompt
+  entries: Map<string, Entry>;
+  errors: string[]; // MCP servers that failed to connect
+  skillLines: { name: string; line: string }[]; // each enabled skill's line in `prompt`, for the context breakdown
+}
+
+const MAX_RESULT = 50_000;
+
+// OpenAI function names: ^[a-zA-Z0-9_-]{1,64}$, and they must be unique.
+function fnName(raw: string, taken: Map<string, Entry>) {
+  const base = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60);
+  let name = base;
+  for (let i = 2; taken.has(name); i++) name = `${base}_${i}`;
+  return name;
+}
+
+export async function buildToolset(): Promise<Toolset> {
+  const entries = new Map<string, Entry>();
+  const errors: string[] = [];
+
+  await Promise.all(
+    listServers()
+      .filter((s) => s.enabled)
+      .map(async (s) => {
+        try {
+          const { client, tools } = await connect(s);
+          for (const t of tools) {
+            const name = fnName(`mcp__${s.name}__${t.name}`, entries);
+            entries.set(name, {
+              def: { type: 'function', function: { name, description: `[MCP ${s.name}] ${t.description ?? ''}`.slice(0, 1024), parameters: t.inputSchema } },
+              approvalKey: () => name,
+              run: async (args, signal) => {
+                const r = await client.callTool({ name: t.name, arguments: args }, undefined, { signal, timeout: 300_000 });
+                return { ok: !r.isError, text: resultText(r.content) || JSON.stringify(r.structuredContent ?? '') };
+              },
+            });
+          }
+        } catch (err) {
+          errors.push(`MCP "${s.name}" could not connect: ${(err as Error).message}`);
+        }
+      }),
+  );
+
+  const skills = scanSkills().filter((s) => s.enabled);
+  const skillLines = skills.map((s) => ({ name: s.name, line: `- ${s.name}: ${s.description}` }));
+  let prompt = '';
+  if (skills.length) {
+    const names = skills.map((s) => s.name);
+    const pick = (a: Args) => {
+      const s = skills.find((x) => x.name === a.skill);
+      if (!s) throw new Error(`Không có skill "${String(a.skill)}". Các skill: ${names.join(', ')}`);
+      return s;
+    };
+    const skillProp = { type: 'string', enum: names, description: 'Skill name' };
+    entries.set('skill_read', {
+      def: {
+        type: 'function',
+        function: {
+          name: 'skill_read',
+          description: 'Read a skill. Without path: returns its file list and SKILL.md. With path: reads that file (or lists that folder) inside the skill.',
+          parameters: { type: 'object', properties: { skill: skillProp, path: { type: 'string', description: 'Path relative to the skill folder, e.g. references/api.md' } }, required: ['skill'] },
+        },
+      },
+      approvalKey: () => null, // read-only, confined to the skill folder
+      run: async (a) => ({ ok: true, text: readSkillFile(pick(a), a.path ? String(a.path) : undefined) }),
+    });
+    entries.set('skill_run', {
+      def: {
+        type: 'function',
+        function: {
+          name: 'skill_run',
+          description: 'Run a script from a skill folder (python, node, powershell, bash, cmd by extension). Working directory is the skill folder. Returns exit code, stdout, stderr.',
+          parameters: {
+            type: 'object',
+            properties: {
+              skill: skillProp,
+              script: { type: 'string', description: 'Script path relative to the skill folder, e.g. scripts/convert.py' },
+              args: { type: 'array', items: { type: 'string' }, description: 'Command-line arguments' },
+            },
+            required: ['skill', 'script'],
+          },
+        },
+      },
+      approvalKey: (a) => `skill_run:${String(a.skill)}/${String(a.script)}`,
+      run: (a) => runSkillScript(pick(a), String(a.script), Array.isArray(a.args) ? a.args.map(String) : []),
+    });
+    // Model-facing. Small local models skip steps and guess arguments unless told plainly, so the rules are explicit.
+    prompt = [
+      '# Skills',
+      'A skill is a folder of expert instructions (SKILL.md) for one kind of task, with optional scripts/, references/ and assets/. Following a skill gives far better results than working from memory.',
+      '',
+      'How to use skills:',
+      '1. Pick: before answering, compare the request with the descriptions below. If one fits (even partly), use it. If none fits, answer normally without mentioning skills.',
+      '2. Read first: call skill_read(skill) and read the whole SKILL.md before doing anything else. Do not start the task from the description alone.',
+      '3. Follow it: do the steps in the order SKILL.md gives them. Its rules ("always", "never", "must", formats, file names) override your own habits.',
+      '4. Open what it points to: when SKILL.md says to read a file for your case (references/…, a template, a schema), read it with skill_read(skill, path). Skip files that are not relevant to this request.',
+      '5. Scripts: run them with skill_run exactly as SKILL.md shows. If the arguments are unclear, read the script with skill_read or run it with --help first; never invent options.',
+      '6. Check results: read the script output. If it failed, read the error, fix the cause (arguments, input file, missing step) and retry; do not report success you have not seen.',
+      '7. When unsure what the skill wants, re-read the relevant part of SKILL.md instead of guessing.',
+      '8. In the answer, say briefly which skill you used and what you did; do not paste the whole SKILL.md.',
+      '',
+      'Available skills (name: what it does and when to use it):',
+      ...skillLines.map((s) => s.line),
+    ].join('\n');
+  }
+
+  return { defs: [...entries.values()].map((e) => e.def), prompt, entries, errors, skillLines };
+}
+
+function parseArgs(raw: string): Args | null {
+  try {
+    const v = raw.trim() ? JSON.parse(raw) : {};
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+// Key the user approves, or null when the call needs no approval (or can't run anyway).
+export function approvalKey(ts: Toolset, c: ToolCall): string | null {
+  const e = ts.entries.get(c.name);
+  const args = parseArgs(c.args);
+  return e && args ? e.approvalKey(args) : null;
+}
+
+export async function runTool(ts: Toolset, c: ToolCall, signal: AbortSignal): Promise<{ ok: boolean; text: string }> {
+  const e = ts.entries.get(c.name);
+  if (!e) return { ok: false, text: `Không có tool tên ${c.name}` };
+  const args = parseArgs(c.args);
+  if (!args) return { ok: false, text: `Tham số không phải JSON object hợp lệ: ${c.args}` };
+  try {
+    const r = await e.run(args, signal);
+    return { ok: r.ok, text: r.text.length > MAX_RESULT ? `${r.text.slice(0, MAX_RESULT)}\n…[đã cắt]` : r.text };
+  } catch (err) {
+    return { ok: false, text: (err as Error).message };
+  }
+}
+
+// --- approvals: the SSE stream waits here until the user clicks Allow/Deny (or disconnects) ---
+export type Decision = 'allow' | 'always' | 'deny';
+const waiting = new Map<string, (d: Decision) => void>();
+
+export function waitDecision(key: string, signal: AbortSignal): Promise<Decision> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve('deny');
+    const done = (d: Decision) => {
+      waiting.delete(key);
+      resolve(d);
+    };
+    waiting.set(key, done);
+    signal.addEventListener('abort', () => done('deny'), { once: true });
+  });
+}
+
+export function decide(key: string, d: Decision): boolean {
+  const r = waiting.get(key);
+  r?.(d);
+  return !!r;
+}
+
+export const isAlwaysAllowed = (key: string) => !!get('SELECT 1 FROM tool_allow WHERE key = ?', key);
+export const allowAlways = (key: string) => run('INSERT OR IGNORE INTO tool_allow VALUES (?)', key);

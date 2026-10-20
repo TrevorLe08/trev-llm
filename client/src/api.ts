@@ -1,0 +1,41 @@
+export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const isForm = body instanceof FormData;
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: body && !isForm ? { 'Content-Type': 'application/json' } : undefined,
+    body: isForm ? body : body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `Error ${res.status}`);
+  return data as T;
+}
+
+// Request answered with Server-Sent Events: POST with a body, GET without (EventSource can't POST).
+// `at`: when the server sent the event (its `id`), so replayed events keep their real times.
+export async function sse(path: string, body: unknown, signal: AbortSignal, on: (event: string, data: any, at: number) => void) {
+  const res = await fetch(`/api${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error ?? `Error ${res.status}`);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buf += value;
+    for (let i = buf.indexOf('\n\n'); i >= 0; i = buf.indexOf('\n\n')) {
+      const block = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      const event = /^event: (.*)$/m.exec(block)?.[1];
+      const data = /^data: (.*)$/m.exec(block)?.[1];
+      const id = Number(/^id: (\d+)$/m.exec(block)?.[1]);
+      if (event && data) on(event, JSON.parse(data), id || Date.now());
+    }
+  }
+}

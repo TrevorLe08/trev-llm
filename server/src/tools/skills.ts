@@ -1,0 +1,242 @@
+import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { unzipSync } from 'fflate';
+import YAML from 'yaml';
+import { all, SKILLS_DIR } from '../db.ts';
+import { HttpError } from '../http.ts';
+
+// A skill is a folder with SKILL.md (YAML front matter: name, description) plus any scripts/, references/, assets/…
+export interface Skill {
+  name: string;
+  description: string;
+  dir: string;
+  enabled: boolean;
+}
+
+const MAX_READ = 100_000;
+const MAX_OUTPUT = 30_000;
+const RUN_TIMEOUT = 120_000;
+
+function readMeta(dir: string) {
+  const file = path.join(dir, 'SKILL.md');
+  if (!existsSync(file)) return null;
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(file, 'utf8'))?.[1];
+  let meta: { name?: unknown; description?: unknown } = {};
+  try {
+    meta = (fm && YAML.parse(fm)) || {};
+  } catch {
+    // broken front matter: fall back to the folder name
+  }
+  return { name: String(meta.name ?? path.basename(dir)), description: String(meta.description ?? '').trim() };
+}
+
+// Every skill lives in its own folder under data/skills (installed from a .zip or an uploaded folder).
+export function scanSkills(): Skill[] {
+  const disabled = new Set(all<{ dir: string }>('SELECT dir FROM skill_disabled').map((r) => r.dir));
+  const seen = new Set<string>();
+  const out: Skill[] = [];
+  for (const d of readdirSync(SKILLS_DIR, { withFileTypes: true })) {
+    if (!d.isDirectory()) continue;
+    const dir = path.join(SKILLS_DIR, d.name);
+    const meta = readMeta(dir);
+    if (!meta) continue;
+    // The model addresses skills by name, so names must be unique.
+    let name = meta.name;
+    for (let i = 2; seen.has(name); i++) name = `${meta.name}-${i}`;
+    seen.add(name);
+    out.push({ ...meta, name, dir, enabled: !disabled.has(dir) });
+  }
+  return out;
+}
+
+// Resolves `rel` inside the skill folder and refuses anything that escapes it (../, absolute paths, symlinks out).
+function inside(dir: string, rel = '.') {
+  const base = realpathSync(dir);
+  const target = path.resolve(base, rel);
+  if (!existsSync(target)) throw new HttpError(404, `No such file: ${rel}`);
+  const real = realpathSync(target);
+  if (real !== base && !real.startsWith(base + path.sep)) throw new HttpError(400, `Path is outside the skill: ${rel}`);
+  return real;
+}
+
+function listTree(dir: string, base = dir, depth = 0, out: string[] = []): string[] {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (out.length >= 300) break;
+    const p = path.join(dir, e.name);
+    out.push(path.relative(base, p).replaceAll('\\', '/') + (e.isDirectory() ? '/' : ''));
+    if (e.isDirectory() && depth < 4 && !['node_modules', '.git', '__pycache__'].includes(e.name)) listTree(p, base, depth + 1, out);
+  }
+  return out;
+}
+
+export const listSkillFiles = (skill: Skill) => listTree(skill.dir);
+
+// Things that make a skill hard for the AI to pick or follow, shown on the Skills page.
+export interface SkillIssue {
+  level: 'error' | 'warn' | 'info';
+  text: string;
+}
+
+const WHEN = /\b(use (it |this )?(when|for|to|if)|when (the )?(user|you|asked)|whenever|trigger)|dùng (khi|cho|để)|sử dụng khi|khi (người dùng|user|cần|muốn)/i;
+const MENTION = /(?:^|[\s`'"(\[])((?:scripts|references|assets|templates)\/[\w./-]*\w)/g;
+
+export function checkSkill(skill: Skill): SkillIssue[] {
+  const issues: SkillIssue[] = [];
+  const add = (level: SkillIssue['level'], text: string) => issues.push({ level, text });
+  const d = skill.description;
+  if (!d) add('error', 'No description: the AI only sees the name, so it will rarely pick this skill. Add `description` to the front matter.');
+  else {
+    if (d.length < 40) add('warn', `The description is very short (${d.length} characters): say what the skill does and when to use it.`);
+    else if (!WHEN.test(d)) add('warn', 'The description does not say when to use the skill (e.g. "Use when the user asks for …"). The AI decides from this line alone.');
+    if (d.length > 1024) add('warn', 'The description is over 1024 characters; it is sent with every message, so keep it to one or two sentences.');
+  }
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(skill.name)) add('warn', `The name "${skill.name}" has spaces, capitals or symbols, which makes /${skill.name} awkward to type. Use lowercase-with-dashes.`);
+
+  const body = readFileSync(path.join(skill.dir, 'SKILL.md'), 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+  if (!body.trim()) add('error', 'SKILL.md has no instructions after the front matter.');
+  const lines = body.split('\n').length;
+  if (lines > 500) add('warn', `SKILL.md is long (${lines} lines), and small models lose track. Keep the steps in SKILL.md and move details into references/.`);
+
+  const files = listTree(skill.dir).filter((f) => !f.endsWith('/'));
+  const mentioned = new Set([...body.matchAll(MENTION)].map((m) => m[1]));
+  for (const m of mentioned)
+    if (!files.some((f) => f === m || f.startsWith(`${m}/`))) add('error', `SKILL.md mentions ${m}, which is not in the skill folder.`);
+  const unused = files.filter((f) => /^(scripts|references)\//.test(f) && !body.includes(f) && !body.includes(path.posix.basename(f)));
+  if (unused.length)
+    add('info', `Never mentioned in SKILL.md, so the AI won't know when to use ${unused.length === 1 ? 'it' : 'them'}: ${unused.slice(0, 5).join(', ')}${unused.length > 5 ? ` and ${unused.length - 5} more` : ''}.`);
+  for (const f of files.filter((f) => f.startsWith('scripts/') && /\.\w+$/.test(f)))
+    if (/\.(py|js|mjs|cjs|ts|ps1|sh|bat|cmd|rb|pl|php|lua|go|rs|java|exe)$/i.test(f) && !INTERPRETERS[path.extname(f).toLowerCase()])
+      add('warn', `${f} can't be run here (supported: ${Object.keys(INTERPRETERS).join(' ')}).`);
+  return issues;
+}
+
+// One file's text, for the skill viewer and skill_read. Binary files (images, fonts…) are reported, not dumped.
+export function readSkillText(skill: Skill, rel: string): { text: string; binary: boolean; size: number } {
+  const target = inside(skill.dir, rel);
+  if (statSync(target).isDirectory()) throw new HttpError(400, `${rel} is a folder`);
+  const buf = readFileSync(target);
+  const binary = buf.subarray(0, 8000).includes(0);
+  const text = binary ? '' : buf.toString('utf8');
+  return { text: text.length > MAX_READ ? `${text.slice(0, MAX_READ)}\n…[đã cắt, file dài ${text.length} ký tự]` : text, binary, size: buf.length };
+}
+
+export function readSkillFile(skill: Skill, rel?: string): string {
+  const target = inside(skill.dir, rel || 'SKILL.md');
+  if (statSync(target).isDirectory()) return `Thư mục ${rel}:\n${listTree(target, skill.dir).join('\n')}`;
+  const { text, binary, size } = readSkillText(skill, rel || 'SKILL.md');
+  if (binary) return `${rel} là file nhị phân (${size} byte), không đọc dạng chữ được.`;
+  const head = rel && rel !== 'SKILL.md' ? '' : `Skill folder files:\n${listTree(skill.dir).join('\n')}\n\n--- SKILL.md ---\n`;
+  return head + text;
+}
+
+// "/skill-name rest of message" (picked from the slash menu) -> the skill's SKILL.md inlined ahead of the request,
+// so the model follows it even if it would not have called skill_read itself. Unknown names stay plain text.
+// "/name" of an enabled skill, anywhere in the message as a word of its own (start or after whitespace, so paths and
+// URLs never match). Each named skill is inlined once; a leading "/name" is taken off the request text.
+export const SKILL_TOKEN = /(?<=^|\s)\/(\S+)/g;
+
+export function expandSkillCommand(text: string, skills: Skill[]): string {
+  const used = new Map<string, string>();
+  for (const [, name] of text.matchAll(SKILL_TOKEN)) {
+    const skill = skills.find((s) => s.enabled && s.name === name);
+    if (!skill || used.has(name)) continue;
+    try {
+      used.set(name, readSkillFile(skill));
+    } catch {
+      // unreadable skill: leave its "/name" as plain text
+    }
+  }
+  if (!used.size) return text;
+  const lead = /^\/(\S+)[ \t]*\n?/.exec(text);
+  const rest = (lead && used.has(lead[1]) ? text.slice(lead[0].length) : text).trim();
+  const names = [...used.keys()].map((n) => `"${n}"`).join(', ');
+  return [
+    `Người dùng gọi skill ${names}. SKILL.md đầy đủ nằm ngay bên dưới: đọc hết rồi làm đúng các bước theo thứ tự, tuân thủ mọi quy tắc trong đó. ` +
+      'File khác trong skill (references/…, template) đọc bằng skill_read khi SKILL.md bảo cần; script chạy bằng skill_run đúng như SKILL.md ghi, không tự đoán tham số, và kiểm tra kết quả trước khi báo xong. ' +
+      'Nếu không có tool, hãy nói rõ người dùng cần chạy gì.',
+    ...[...used].map(([name, body]) => `<skill name="${name}">\n${body}\n</skill>`),
+    rest || '(Người dùng chưa ghi thêm yêu cầu — hãy hỏi họ cần gì với skill này.)',
+  ].join('\n\n');
+}
+
+const INTERPRETERS: Record<string, (file: string) => [string, string[]]> = {
+  '.py': (f) => ['python', [f]],
+  '.js': (f) => [process.execPath, [f]],
+  '.mjs': (f) => [process.execPath, [f]],
+  '.cjs': (f) => [process.execPath, [f]],
+  '.ts': (f) => [process.execPath, [f]],
+  '.ps1': (f) => ['powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', f]],
+  '.sh': (f) => ['bash', [f]],
+  '.bat': (f) => ['cmd', ['/c', f]],
+  '.cmd': (f) => ['cmd', ['/c', f]],
+};
+
+// Runs a script from the skill folder (cwd = the skill folder). Only called after the user approved it.
+export function runSkillScript(skill: Skill, script: string, args: string[] = []): Promise<{ ok: boolean; text: string }> {
+  const file = inside(skill.dir, script);
+  const interp = INTERPRETERS[path.extname(file).toLowerCase()];
+  if (!interp) return Promise.resolve({ ok: false, text: `Không biết cách chạy file ${script}. Hỗ trợ: ${Object.keys(INTERPRETERS).join(' ')}` });
+  const [cmd, base] = interp(file);
+  return new Promise((resolve) => {
+    execFile(
+      cmd,
+      [...base, ...args],
+      { cwd: skill.dir, timeout: RUN_TIMEOUT, maxBuffer: 10 * 1024 * 1024, windowsHide: true, env: { ...process.env, SKILL_DIR: skill.dir, PYTHONIOENCODING: 'utf-8' } },
+      (err, stdout, stderr) => {
+        const code = err ? ((err as { code?: number | string }).code ?? 1) : 0;
+        const killed = (err as { killed?: boolean } | null)?.killed;
+        const text = [`exit code: ${killed ? `timeout sau ${RUN_TIMEOUT / 1000}s` : code}`, stdout && `stdout:\n${stdout}`, stderr && `stderr:\n${stderr}`]
+          .filter(Boolean)
+          .join('\n')
+          .slice(0, MAX_OUTPUT);
+        resolve({ ok: !err, text });
+      },
+    );
+  });
+}
+
+const safeName = (s: string) => s.replace(/[^\w.-]+/g, '-').replace(/^[.-]+/, '').slice(0, 80) || 'skill';
+
+export const installZip = (buf: Uint8Array, zipName: string) => installFiles(unzipSync(buf), zipName.replace(/\.zip$/i, ''));
+
+// Installs every skill (folder holding SKILL.md) found in files keyed by relative path ("my-skill/scripts/a.py"),
+// coming from a .zip or an uploaded folder, into data/skills/<folder>. Returns the folder names.
+export function installFiles(files: Record<string, Uint8Array>, fallbackName: string): string[] {
+  const paths = Object.keys(files).filter((p) => !p.endsWith('/') && !p.startsWith('__MACOSX/'));
+  if (paths.length > 2000) throw new HttpError(400, 'Too many files (max 2000)');
+  // Outermost SKILL.md folders only; a SKILL.md nested inside another skill belongs to that skill.
+  const roots = paths
+    .filter((p) => /(^|\/)SKILL\.md$/.test(p))
+    .map((p) => p.slice(0, -'SKILL.md'.length))
+    .sort((a, b) => a.length - b.length)
+    .filter((r, i, arr) => !arr.slice(0, i).some((o) => r.startsWith(o)));
+  if (!roots.length) throw new HttpError(400, 'SKILL.md not found');
+  // Plan every write first so a bad entry rejects the whole zip before anything touches disk.
+  const plan = roots.map((prefix) => {
+    const folder = safeName(prefix ? path.basename(prefix) : fallbackName);
+    const dest = path.join(SKILLS_DIR, folder);
+    const writes = paths
+      .filter((x) => x.startsWith(prefix))
+      .map((p) => {
+        const out = path.resolve(dest, p.slice(prefix.length));
+        if (!out.startsWith(dest + path.sep)) throw new HttpError(400, `Invalid path: ${p}`); // zip-slip
+        return [out, files[p]] as const;
+      });
+    return { folder, dest, writes };
+  });
+  for (const { dest, writes } of plan) {
+    rmSync(dest, { recursive: true, force: true });
+    for (const [out, data] of writes) {
+      mkdirSync(path.dirname(out), { recursive: true });
+      writeFileSync(out, data);
+    }
+  }
+  return plan.map((p) => p.folder);
+}
+
+export function removeSkill(dir: string) {
+  const real = path.resolve(dir);
+  if (path.dirname(real) !== SKILLS_DIR) throw new HttpError(400, 'Not a skill folder');
+  rmSync(real, { recursive: true, force: true });
+}

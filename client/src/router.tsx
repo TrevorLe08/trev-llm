@@ -1,0 +1,53 @@
+import { createBrowserRouter, Navigate } from 'react-router';
+import { ChatPage, Layout, RouteError } from './App.tsx';
+import { conversationQuery, mcpQuery, modelsQuery, providersQuery, queryClient, skillsQuery } from './queries.ts';
+import { useStore } from './store.ts';
+import McpSettings from './components/McpSettings.tsx';
+import SkillDetail from './components/SkillDetail.tsx';
+import SkillSettings from './components/SkillSettings.tsx';
+import ModelsPage from './pages/Models.tsx';
+import SettingsPage from './pages/Settings.tsx';
+
+// Loaders start fetching before the page renders; only a conversation is awaited (no empty flash, 404 -> error page).
+const prefetchModels = () => {
+  void queryClient.prefetchQuery(providersQuery);
+  void queryClient.prefetchQuery(modelsQuery(useStore.getState().providerId));
+  return null;
+};
+
+const Page = ({ children }: { children: React.ReactNode }) => (
+  <div className="flex-1 overflow-y-auto p-6">
+    <div className="mx-auto max-w-3xl">{children}</div>
+  </div>
+);
+
+export const router = createBrowserRouter([
+  {
+    path: '/',
+    element: <Layout />,
+    children: [
+      { index: true, element: <Navigate to="/chat" replace /> },
+      { path: 'chat', element: <ChatPage /> },
+      {
+        path: 'chat/:conversationId',
+        element: <ChatPage />,
+        errorElement: <RouteError />,
+        loader: async ({ params }) => {
+          await queryClient.ensureQueryData(conversationQuery(params.conversationId!));
+          return null;
+        },
+      },
+      { path: 'models', element: <ModelsPage />, loader: prefetchModels },
+      { path: 'mcp', element: <Page children={<McpSettings />} />, loader: () => (void queryClient.prefetchQuery(mcpQuery), null) },
+      {
+        path: 'skills',
+        element: <Page children={<SkillSettings />} />,
+        loader: () => (void queryClient.prefetchQuery(skillsQuery), null),
+      },
+      { path: 'skills/:name', element: <SkillDetail />, loader: () => (void queryClient.prefetchQuery(skillsQuery), null) },
+      { path: 'settings', element: <Navigate to="/settings/providers" replace /> },
+      { path: 'settings/:tab', element: <SettingsPage />, loader: () => (void queryClient.prefetchQuery(providersQuery), null) },
+      { path: '*', element: <Navigate to="/chat" replace /> },
+    ],
+  },
+]);

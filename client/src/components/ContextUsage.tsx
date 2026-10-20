@@ -1,0 +1,102 @@
+import { ChevronRight } from 'lucide-react';
+import type { Stats } from '../types.ts';
+import { cn } from '@/lib/utils';
+
+type Item = { name: string; tokens: number };
+
+export const fmtTokens = (n: number) =>
+  n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${+(n / 1000).toFixed(n >= 1e5 ? 0 : 1)}k` : String(Math.round(n));
+
+// "mcp__exa__web_search_exa" -> "exa · web_search_exa"
+const toolLabel = (name: string) => name.replace(/^mcp__(.+?)__/, '$1 · ');
+
+function List({ title, items, color, total }: { title: string; items: Item[]; color: string; total: number }) {
+  return (
+    <details className="group">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md py-1 hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+        <span className="flex-1">{title}</span>
+        <span className="text-muted-foreground tabular-nums">{items.length}</span>
+      </summary>
+      <ul className="mt-1 mb-2 ml-5 space-y-1 border-l pl-3">
+        {items.map((i) => (
+          <li key={i.name} className="flex items-center gap-2">
+            <span className={cn('size-1.5 shrink-0 rounded-full', color)} />
+            <span className="min-w-0 flex-1 truncate" title={i.name}>
+              {toolLabel(i.name)}
+            </span>
+            <span className="text-muted-foreground tabular-nums">{fmtTokens(i.tokens)}</span>
+            <span className="w-10 text-right text-muted-foreground tabular-nums">{((i.tokens / total) * 100).toFixed(1)}%</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+// Context of the last reply: what its prompt was made of + the reply itself, against the model's context window.
+export default function ContextUsage({ stats, ctx }: { stats?: Stats; ctx?: number }) {
+  if (!stats) return <p className="text-xs text-muted-foreground">Send a message to see how tokens are used.</p>;
+  const split = stats.context;
+  const rows = [
+    ...(split
+      ? [
+          { label: 'Messages', tokens: split.chat, color: 'bg-blue-500' },
+          { label: 'Summary (/compact)', tokens: split.summary ?? 0, color: 'bg-teal-500' },
+          { label: 'System prompt', tokens: split.system, color: 'bg-violet-500' },
+          { label: 'MCP tools', tokens: split.mcp ?? 0, color: 'bg-emerald-500' },
+          { label: 'Skills', tokens: split.skills ?? 0, color: 'bg-orange-500' },
+          { label: 'Attachments', tokens: split.files, color: 'bg-yellow-500' },
+          { label: `Images (${split.imageCount})`, tokens: split.images, color: 'bg-pink-500' },
+        ]
+      : [{ label: 'Input', tokens: stats.promptTokens ?? 0, color: 'bg-blue-500' }]),
+    { label: 'Last reply', tokens: stats.completionTokens ?? 0, color: 'bg-sky-400' },
+  ].filter((r) => r.tokens > 0);
+  const used = rows.reduce((n, r) => n + r.tokens, 0);
+  const total = Math.max(ctx ?? used, used, 1);
+  const pct = (n: number) => `${((n / total) * 100).toFixed(1)}%`;
+  const free = ctx ? Math.max(0, ctx - used) : 0;
+
+  return (
+    <div className="space-y-3 text-xs">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-sm font-medium">{ctx ? `${+((used / ctx) * 100).toFixed(used / ctx < 0.1 ? 1 : 0)}% used` : `${fmtTokens(used)} tokens`}</span>
+        {ctx && (
+          <span className="text-muted-foreground tabular-nums">
+            {fmtTokens(used)} / {fmtTokens(ctx)}
+          </span>
+        )}
+      </div>
+      <div className="flex h-1.5 gap-px overflow-hidden rounded-full bg-muted">
+        {rows.map((r) => (
+          <div key={r.label} className={r.color} style={{ width: `${(r.tokens / total) * 100}%` }} title={`${r.label}: ${r.tokens.toLocaleString()}`} />
+        ))}
+      </div>
+      <ul className="space-y-1.5">
+        {rows.map((r) => (
+          <li key={r.label} className="flex items-center gap-2">
+            <span className={cn('size-2.5 shrink-0 rounded-[3px]', r.color)} />
+            <span className="flex-1">{r.label}</span>
+            <span className="text-muted-foreground tabular-nums">{fmtTokens(r.tokens)}</span>
+            <span className="w-10 text-right font-medium tabular-nums">{pct(r.tokens)}</span>
+          </li>
+        ))}
+        {ctx && (
+          <li className="flex items-center gap-2">
+            <span className="size-2.5 shrink-0 rounded-[3px] bg-muted-foreground/25" />
+            <span className="flex-1">Free</span>
+            <span className={cn('tabular-nums', free / ctx < 0.1 ? 'text-destructive' : 'text-muted-foreground')}>{fmtTokens(free)}</span>
+            <span className="w-10 text-right font-medium tabular-nums">{pct(free)}</span>
+          </li>
+        )}
+      </ul>
+      {!!(split?.mcpItems?.length || split?.skillItems?.length) && (
+        <div className="border-t pt-2">
+          {!!split.mcpItems?.length && <List title="MCP tools" items={split.mcpItems} color="bg-emerald-500" total={total} />}
+          {!!split.skillItems?.length && <List title="Skills" items={split.skillItems} color="bg-orange-500" total={total} />}
+        </div>
+      )}
+      <p className="text-[11px] text-muted-foreground">{split?.estimated ? 'Estimated: the provider reports no token counts.' : 'Total from the provider; the breakdown is estimated.'}</p>
+    </div>
+  );
+}

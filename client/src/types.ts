@@ -1,0 +1,201 @@
+export interface Provider {
+  id: string;
+  name: string;
+  kind: 'lmstudio' | 'openai' | 'llamacpp'; // llamacpp: run by this app, no address/key
+  base_url: string;
+  hasKey: boolean;
+}
+
+export interface ModelInfo {
+  id: string;
+  type?: string;
+  name?: string;
+  params?: string | null;
+  quant?: string | null;
+  sizeBytes?: number;
+  format?: string | null;
+  vision?: boolean;
+  maxContext?: number | null;
+  loaded: { id: string; contextLength?: number }[];
+  state?: string; // llama.cpp: unloaded | loading | loaded | sleeping | downloading | incomplete | failed
+  starred?: boolean; // favourite: listed first, preferred by Auto
+  error?: { at: number; status?: number; label: string; message: string }; // last error this model answered with
+  reasoning?: Effort[]; // reasoning_effort values it takes; absent = no reasoning control
+}
+
+export type Effort = 'none' | 'low' | 'medium' | 'high';
+
+export interface Params {
+  temperature?: number;
+  top_p?: number;
+  top_k?: number;
+  min_p?: number;
+  repeat_penalty?: number;
+  max_tokens?: number;
+  seed?: number;
+  presence_penalty?: number;
+  frequency_penalty?: number;
+  stop?: string[];
+  json_schema?: string;
+  reasoning_effort?: 'none' | 'low' | 'medium' | 'high';
+}
+
+export interface Attachment {
+  id: string;
+  name: string;
+  mime: string;
+}
+
+export interface Stats {
+  // estimated split of promptTokens; missing on replies made before this existed
+  context?: {
+    system: number;
+    mcp?: number; // MCP tool definitions; missing on older replies
+    skills?: number;
+    chat: number;
+    summary?: number; // /compact summary sent in place of earlier messages
+    files: number;
+    images: number;
+    imageCount: number;
+    mcpItems?: { name: string; tokens: number }[];
+    skillItems?: { name: string; tokens: number }[];
+    estimated: boolean;
+  };
+  promptTokens?: number;
+  completionTokens?: number;
+  tokensPerSec?: number;
+  ttftMs?: number;
+  thinkMs?: number; // total thinking time
+  totalMs?: number;
+  finishReason?: string;
+}
+
+export interface ToolCall {
+  id: string;
+  name: string; // mcp__<server>__<tool>, skill_read, skill_run
+  args: string;
+  status: 'pending' | 'running' | 'done' | 'error' | 'denied';
+  result?: string;
+  startedAt?: number; // when it started running (server clock, same machine)
+  ms?: number; // how long it ran
+}
+
+// One model turn of a tool-using reply: its text, then the tools it called.
+export interface Round {
+  content: string;
+  calls: ToolCall[];
+  reasoning?: string; // this turn's thinking
+  thinkMs?: number; // how long it thought
+  thinkStart?: number; // live only: when this turn started thinking
+}
+
+export interface McpServer {
+  id: string;
+  name: string;
+  transport: 'stdio' | 'http';
+  command: string;
+  args: string[];
+  envKeys: string[];
+  url: string;
+  headerKeys: string[];
+  enabled: boolean;
+  status: { state: 'ok' | 'error' | 'off'; error?: string; tools: { name: string; description: string }[] };
+}
+
+export interface Skill {
+  name: string;
+  description: string;
+  dir: string;
+  enabled: boolean;
+  issues?: { level: 'error' | 'warn' | 'info'; text: string }[]; // what may make it hard for the AI to pick or follow
+}
+
+export interface Message {
+  conversation_id: string;
+  id: string;
+  parent_id: string | null;
+  role: 'user' | 'assistant' | 'summary'; // summary: written by /compact, replaces the messages before it for the model
+  content: string;
+  reasoning: string;
+  model: string | null;
+  auto?: number; // 1 = model picked by Auto
+  attachments: Attachment[];
+  stats: Stats | null;
+  steps: Round[] | null;
+  siblings: string[];
+}
+
+export interface Conversation {
+  id: string;
+  title: string;
+  provider_id: string | null;
+  model: string | null;
+  system_prompt: string;
+  params: Params;
+  leaf_id: string | null;
+}
+
+export interface ConvView {
+  conversation: Conversation;
+  messages: Message[];
+  active?: string | null; // assistant message the server is still generating
+}
+
+export interface ConvSummary {
+  id: string;
+  title: string;
+  model: string | null;
+  updated_at: number;
+  active?: boolean; // the server is still writing a reply in it
+}
+
+// System prompt + params saved for one model ('*', '*' = the defaults for every model).
+export interface ModelSettings {
+  providerId: string;
+  model: string;
+  systemPrompt: string;
+  params: Params;
+}
+
+export interface Preset {
+  id: string;
+  name: string;
+  system_prompt: string;
+  params: Params;
+}
+
+// llama.cpp run by this app (see server/src/llama.ts).
+export interface LlamaSettings {
+  binary: string; // '' = find it
+  modelDirs: string[];
+  modelsMax: number;
+  device: string; // '' = llama.cpp decides
+}
+
+export interface LlamaStatus {
+  settings: LlamaSettings;
+  binary: string | null; // the llama-server actually used
+  devices: { id: string; name: string }[];
+  router: { running: boolean; url?: string; pid?: number };
+  files: number; // GGUF files found in the folders
+  log: string[];
+}
+
+// Load settings for one model, as llama-server arguments; empty = default.
+export interface LlamaLoadConfig {
+  'ctx-size'?: number;
+  'n-gpu-layers'?: number | 'auto' | 'all';
+  threads?: number;
+  'batch-size'?: number;
+  'ubatch-size'?: number;
+  parallel?: number;
+  'flash-attn'?: 'auto' | 'on' | 'off';
+  'cache-type-k'?: string;
+  'cache-type-v'?: string;
+  'no-kv-offload'?: boolean;
+  'load-mode'?: 'auto' | 'none' | 'mmap' | 'mlock';
+  'reasoning-budget'?: number;
+  'rope-freq-base'?: number;
+  'rope-freq-scale'?: number;
+  extra?: string;
+}

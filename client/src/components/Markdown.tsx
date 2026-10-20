@@ -1,0 +1,78 @@
+import { memo, useEffect, useState, type ComponentProps, type ReactElement } from 'react';
+import ReactMarkdown, { type ExtraProps } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import { bundledLanguages, bundledLanguagesAlias, codeToHtml } from 'shiki';
+import { Check, Copy } from 'lucide-react';
+import { normalizeMath } from '@/lib/math';
+import remarkBr from '@/lib/remark-br';
+
+// Light colours are inlined; index.css swaps in the --shiki-dark ones under .dark.
+const THEMES = { light: 'one-light', dark: 'one-dark-pro' };
+
+// Shiki uses VS Code's grammars (JSX comments, template strings… all right) and loads each language on first use.
+function CodeBlock({ children }: ComponentProps<'pre'> & ExtraProps) {
+  const code = children as ReactElement<{ className?: string; children?: string }>;
+  const lang = /language-(\S+)/.exec(code?.props?.className ?? '')?.[1];
+  const text = String(code?.props?.children ?? '').replace(/\n$/, '');
+  const [html, setHtml] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const known = !!lang && (lang in bundledLanguages || lang in bundledLanguagesAlias);
+    codeToHtml(text, { lang: known ? lang : 'text', themes: THEMES })
+      .then((h) => alive && setHtml(h))
+      .catch(() => {}); // keep the plain fallback
+    return () => {
+      alive = false;
+    };
+  }, [text, lang]);
+
+  return (
+    <div className="not-prose my-3 overflow-hidden rounded-lg border bg-[#fafafa] text-[14px] dark:border-white/10 dark:bg-[#282c34]">
+      <div className="flex items-center justify-between bg-[#eaeaeb] px-3 py-1 text-xs text-[#696c77] dark:bg-[#21252b] dark:text-[#7f848e]">
+        <span>{lang ?? 'text'}</span>
+        <button
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-black/5 hover:text-[#383a42] dark:hover:bg-white/10 dark:hover:text-[#abb2bf]"
+          onClick={() => {
+            void navigator.clipboard.writeText(text);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          }}
+        >
+          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      {html ? (
+        // Shiki escapes the code itself, so this HTML is safe to inject.
+        <div className="leading-relaxed [&_pre]:overflow-x-auto [&_pre]:p-4" dangerouslySetInnerHTML={{ __html: html }} />
+      ) : (
+        <pre className="overflow-x-auto p-4 leading-relaxed text-[#383a42] dark:text-[#abb2bf]">
+          <code>{text}</code>
+        </pre>
+      )}
+    </div>
+  );
+}
+
+// Bordered, horizontally scrollable table so a wide table doesn't push the chat column sideways.
+function Table({ node: _node, ...props }: ComponentProps<'table'> & ExtraProps) {
+  return (
+    <div className="my-3 overflow-x-auto rounded-lg border">
+      <table {...props} />
+    </div>
+  );
+}
+
+export default memo(function Markdown({ text }: { text: string }) {
+  return (
+    <div className="prose prose-neutral dark:prose-invert max-w-none leading-relaxed prose-headings:mt-5 prose-headings:mb-2 prose-p:my-2 prose-blockquote:my-3 prose-ol:my-2 prose-ul:my-2 prose-li:my-0.5 prose-table:my-0 prose-th:bg-muted/60 prose-th:px-3 prose-th:py-2 prose-td:px-3 prose-td:py-2 prose-td:align-top prose-tr:border-border prose-thead:border-border prose-code:rounded prose-code:bg-muted prose-code:px-1.5 prose-code:py-0.5 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none [&_.katex-display]:my-3 [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_blockquote_p]:before:content-none [&_blockquote_p]:after:content-none [&_li>p]:my-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0">
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath, remarkBr]} rehypePlugins={[rehypeKatex]} components={{ pre: CodeBlock, table: Table }}>
+        {normalizeMath(text)}
+      </ReactMarkdown>
+    </div>
+  );
+});

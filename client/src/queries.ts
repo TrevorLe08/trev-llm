@@ -1,0 +1,38 @@
+import { QueryClient, queryOptions } from '@tanstack/react-query';
+import { api } from './api.ts';
+import type { ConvSummary, ConvView, LlamaLoadConfig, LlamaStatus, McpServer, ModelInfo, ModelSettings, Preset, Provider, Skill } from './types.ts';
+
+// Server data lives here (cached, shared, refetched on demand); zustand keeps only UI state and the live stream.
+export const queryClient = new QueryClient({
+  // networkMode 'always': every request goes to our own local server, so the browser being offline must not pause them
+  defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: false, retry: 1, networkMode: 'always' }, mutations: { networkMode: 'always' } },
+});
+
+export const providersQuery = queryOptions({ queryKey: ['providers'], queryFn: () => api<Provider[]>('/providers') });
+
+export const modelsQuery = (providerId: string) =>
+  queryOptions({ queryKey: ['models', providerId], queryFn: () => api<ModelInfo[]>(`/providers/${providerId}/models`), enabled: !!providerId, staleTime: 10_000 });
+
+export const conversationsQuery = (q: string) =>
+  queryOptions({ queryKey: ['conversations', q], queryFn: () => api<ConvSummary[]>(`/conversations${q ? `?q=${encodeURIComponent(q)}` : ''}`) });
+
+export const conversationQuery = (id: string) =>
+  queryOptions({ queryKey: ['conversation', id], queryFn: () => api<ConvView>(`/conversations/${id}`), staleTime: Infinity }); // only changes through this app
+
+export const presetsQuery = queryOptions({ queryKey: ['presets'], queryFn: () => api<Preset[]>('/presets') });
+
+// Listing MCP servers connects to each one, so it can be slow: keep it cached and refresh on request.
+export const mcpQuery = queryOptions({ queryKey: ['mcp'], queryFn: () => api<McpServer[]>('/mcp'), staleTime: 60_000 });
+
+export const skillsQuery = queryOptions({ queryKey: ['skills'], queryFn: async () => (await api<{ skills: Skill[] }>('/skills')).skills });
+
+export const toolAllowQuery = queryOptions({ queryKey: ['tool-allow'], queryFn: () => api<string[]>('/tool-allow') });
+
+export const modelSettingsQuery = queryOptions({ queryKey: ['model-settings'], queryFn: () => api<ModelSettings[]>('/model-settings') });
+
+export const llamaQuery = queryOptions({ queryKey: ['llama'], queryFn: () => api<LlamaStatus>('/llama') });
+export const llamaConfigQuery = queryOptions({ queryKey: ['llama-config'], queryFn: () => api<Record<string, LlamaLoadConfig>>('/llama/config') });
+
+export const setConversation = (v: ConvView) => queryClient.setQueryData(conversationQuery(v.conversation.id).queryKey, v);
+export const refreshConversations = () => queryClient.invalidateQueries({ queryKey: ['conversations'] });
+export const refreshModels = (providerId: string) => queryClient.invalidateQueries({ queryKey: ['models', providerId] });
