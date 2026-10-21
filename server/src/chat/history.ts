@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { ChatCompletionContentPart, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
-import { UPLOAD_DIR, type MessageRow } from '../core/db.ts';
+import type { ChatCompletionContentPart, ChatCompletionContentPartImage, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import { UPLOAD_DIR, type AttachmentRow, type MessageRow } from '../core/db.ts';
 import { expandSkillCommand, scanSkills } from '../tools/skills.ts';
 import type { Round, ToolCall } from '../tools/index.ts';
 import { attachmentsOf, loadAttachments } from './store.ts';
@@ -33,6 +33,11 @@ function assistantHistory(m: MessageRow, nativeTools: boolean): ChatCompletionMe
   );
 }
 
+export const imagePart = (f: AttachmentRow): ChatCompletionContentPartImage => ({
+  type: 'image_url',
+  image_url: { url: `data:${f.mime};base64,${readFileSync(path.join(UPLOAD_DIR, f.id)).toString('base64')}` },
+});
+
 export function toApiMessages(history: MessageRow[], systemPrompt: string, nativeTools: boolean): ChatCompletionMessageParam[] {
   const out: ChatCompletionMessageParam[] = systemPrompt.trim() ? [{ role: 'system', content: systemPrompt }] : [];
   const skills = history.some((m) => m.role === 'user' && m.content.includes('/')) ? scanSkills() : [];
@@ -51,8 +56,7 @@ export function toApiMessages(history: MessageRow[], systemPrompt: string, nativ
     let text = content;
     for (const f of files) {
       if (f.mime.startsWith('image/')) {
-        const b64 = readFileSync(path.join(UPLOAD_DIR, f.id)).toString('base64');
-        parts.push({ type: 'image_url', image_url: { url: `data:${f.mime};base64,${b64}` } });
+        parts.push(imagePart(f));
       } else {
         text += `\n\n--- File: ${f.name} ---\n${f.text ?? ''}`;
       }

@@ -102,7 +102,8 @@
   input,
   textarea,
   [contenteditable='true'],
-  [data-msg] {
+  [data-msg],
+  [data-selectable] {
     user-select: text;
   }
   [data-msg] button {

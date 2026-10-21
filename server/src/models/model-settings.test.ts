@@ -9,7 +9,7 @@ const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 const { ALL, listSettings, saveSettings, settingsFor } = await import('./model-settings.ts');
 const { db } = await import('../core/db.ts');
-const { effortParams, lmsEfforts } = await import('./providers.ts');
+const { effortParams } = await import('./providers.ts');
 after(() => {
   db.close();
   rmSync(dataDir, { recursive: true, force: true });
@@ -28,18 +28,11 @@ test('a model uses its own settings over the defaults for every model', () => {
   assert.deepEqual(listSettings().map((s) => s.model), [ALL]);
 });
 
-test('lmsEfforts maps LM Studio reasoning options to reasoning_effort values', () => {
-  assert.deepEqual(lmsEfforts(['off', 'on']), ['none']);
-  assert.deepEqual(lmsEfforts(['off', 'low', 'medium', 'high']), ['none', 'low', 'medium', 'high']);
-  assert.equal(lmsEfforts(['on']), undefined);
-  assert.equal(lmsEfforts(undefined), undefined);
-});
-
 test('effortParams fits the chat-box reasoning to each model', () => {
   const m = (reasoning?: ('none' | 'low' | 'medium' | 'high')[]) => ({ id: 'x', loaded: [], reasoning });
   assert.deepEqual(effortParams(m(['none', 'low', 'high']), 'high', 'openai'), { reasoning_effort: 'high' });
   assert.deepEqual(effortParams(m(['low', 'medium', 'high']), 'none', 'openai'), { reasoning_effort: 'low' }); // can't stop: lowest
-  assert.deepEqual(effortParams(m(['none']), 'high', 'lmstudio'), {}); // level it doesn't take: model's own default
+  assert.deepEqual(effortParams(m(['none']), 'high', 'openai'), {}); // level it doesn't take: model's own default
   assert.deepEqual(effortParams(m(['none']), 'none', 'llamacpp'), { chat_template_kwargs: { enable_thinking: false } });
   assert.deepEqual(effortParams(m(['none']), 'low', 'llamacpp'), {});
   assert.deepEqual(effortParams(m(), 'none', 'openai'), {}); // no reasoning control

@@ -1,9 +1,11 @@
 export interface Provider {
   id: string;
   name: string;
-  kind: 'lmstudio' | 'openai' | 'llamacpp'; // llamacpp: run by this app, no address/key
+  kind: 'openai' | 'llamacpp'; // llamacpp: run by this app, no address/key
   base_url: string;
   hasKey: boolean;
+  location: 'local' | 'cloud'; // local: runs on this computer, prompts never leave it
+  icon: string; // picked by the user: "lobe:<logo>" or an emoji; '' = guessed from the name (lib/model-icons.ts)
 }
 
 export interface ModelInfo {
@@ -19,6 +21,7 @@ export interface ModelInfo {
   loaded: { id: string; contextLength?: number }[];
   state?: string; // llama.cpp: unloaded | loading | loaded | sleeping | downloading | incomplete | failed
   starred?: boolean; // favourite: listed first, preferred by Auto
+  icon?: string; // picked by the user: "lobe:<logo>" or an emoji; absent = guessed from the name (lib/model-icons.ts)
   error?: { at: number; status?: number; label: string; message: string }; // last error this model answered with
   reasoning?: Effort[]; // reasoning_effort values it takes; absent = no reasoning control
 }
@@ -54,6 +57,7 @@ export interface Stats {
     skills?: number;
     chat: number;
     summary?: number; // /compact summary sent in place of earlier messages
+    project?: number; // the project's instructions + files
     files: number;
     images: number;
     imageCount: number;
@@ -78,6 +82,9 @@ export interface ToolCall {
   result?: string;
   startedAt?: number; // when it started running (server clock, same machine)
   ms?: number; // how long it ran
+  file?: { id: string; path: string }; // a project file the call created (project_create_file)
+  // delegate: each helper task it ran; while it runs, `running` and what the helper is doing (`step`)
+  helpers?: { helper: string; model: string; ok: boolean; ms: number; tokens?: number; running?: boolean; step?: string }[];
 }
 
 // One model turn of a tool-using reply: its text, then the tools it called.
@@ -133,6 +140,7 @@ export interface Conversation {
   system_prompt: string;
   params: Params;
   leaf_id: string | null;
+  project_id: string | null;
 }
 
 export interface ConvView {
@@ -145,8 +153,41 @@ export interface ConvSummary {
   id: string;
   title: string;
   model: string | null;
+  project_id: string | null;
   updated_at: number;
   active?: boolean; // the server is still writing a reply in it
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string; // what the project is for
+  local_only: number; // 1 = its chats may only use local providers
+  instructions: string;
+  created_at: number;
+  updated_at: number;
+  chats?: number; // in the list only
+  active_at?: number; // in the list only: latest change to the project or one of its chats
+}
+
+// A project's page: its files (text only) and the tokens they add to every message.
+export interface ProjectView {
+  project: Project;
+  // path: inside the project, e.g. src/a.ts; ai: created by the AI in a chat (listed apart, not sent whole)
+  files: { id: string; name: string; path: string; mime: string; size: number; ai: boolean; tokens: number }[];
+  folders: string[]; // folders the user made (they may be empty)
+  helpers: Helper[];
+  tokens: number;
+}
+
+// A fixed model a project's chats may hand work to (delegate). It only reads the project files.
+export interface Helper {
+  name: string; // what the main model calls it by: a-z, 0-9, - and _
+  providerId: string;
+  model: string;
+  when: string; // shown to the main model: when to use it
+  instructions: string; // added to the helper's own system prompt
+  effort?: Effort; // how much it thinks; unset = the model's own settings
 }
 
 // System prompt + params saved for one model ('*', '*' = the defaults for every model).

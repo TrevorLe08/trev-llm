@@ -92,10 +92,10 @@ function Panel({ st, onDefaults }: { st: LlamaStatus; onDefaults: () => void }) 
                 </Button>
               </li>
             ))}
-            {!draft.modelDirs.length && <li className="text-xs text-muted-foreground">No folders yet. Add the LM Studio models folder to reuse downloaded files.</li>}
+            {!draft.modelDirs.length && <li className="text-xs text-muted-foreground">No folders yet. Add a folder with .gguf files (files downloaded with another app work too).</li>}
           </ul>
           <div className="flex gap-2">
-            <Input value={dir} onChange={(e) => setDir(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addDir()} placeholder="e.g. E:\.lmstudio\models" aria-label="Add model folder" />
+            <Input value={dir} onChange={(e) => setDir(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addDir()} placeholder="e.g. E:\models" aria-label="Add model folder" />
             <Button variant="outline" onClick={addDir} disabled={!dir.trim()}>
               <FolderPlus /> Add
             </Button>

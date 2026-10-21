@@ -18,8 +18,5 @@ for (const e of ['online', 'offline']) window.addEventListener(e, () => void que
 export const useOnline = () => useQuery(networkQuery).data ?? true;
 export const isOnline = () => queryClient.getQueryData(networkQuery.queryKey) ?? true;
 
-// Runs on this computer, so it works without internet. 9router and other OpenAI-compatible servers are online
-// services (9router itself is local but forwards to the internet).
-// shortcut: an OpenAI-compatible provider counts as local only on Ollama's port 11434; add a per-provider flag if more appear.
-export const isLocal = (p: Pick<Provider, 'kind' | 'base_url'> | undefined) =>
-  !!p && (p.kind !== 'openai' || /:11434(\/|$)/.test(p.base_url));
+// Runs on this computer (Settings → Providers → "Where it runs"): works offline, and prompts never leave the machine.
+export const isLocal = (p: Pick<Provider, 'location'> | undefined) => p?.location === 'local';

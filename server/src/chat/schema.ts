@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ProviderRow } from '../core/db.ts';
+import { vendorParams, vendorOf } from '../models/vendors.ts';
 
 export const Params = z
   .object({
@@ -25,6 +26,21 @@ export const Params = z
   .partial();
 export type Params = z.infer<typeof Params>;
 
+const Level = z.enum(['default', 'more', 'less']);
+// How the user wants answers written (like ChatGPT's personalization); turned into text by styleGuide().
+export const Style = z
+  .object({
+    tone: z.enum(['default', 'professional', 'friendly', 'candid', 'quirky', 'efficient', 'nerdy', 'cynical']),
+    warmth: Level,
+    enthusiasm: Level,
+    emoji: Level,
+    visual: Level,
+    headers: Level,
+    instructions: z.string().max(5000),
+  })
+  .partial();
+export type Style = z.infer<typeof Style>;
+
 export const Settings = z.object({
   providerId: z.string(),
   model: z.string().min(1, 'No model selected'),
@@ -34,6 +50,7 @@ export const Settings = z.object({
   tools: z.boolean().default(false), // offer MCP + skill tools to the model
   user: z.object({ name: z.string().max(60), bio: z.string().max(1000) }).partial().optional(), // profile from the browser
   effort: z.enum(['none', 'low', 'medium', 'high']).optional(), // reasoning picked in the chat box (Auto too)
+  style: Style.optional(), // Settings → Personalization
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -42,14 +59,16 @@ export const SendBody = Settings.extend({
   attachmentIds: z.array(z.string()).max(20).default([]),
 });
 
-// Only LM Studio understands the llama.cpp-style samplers; strict upstreams behind 9router would reject them.
-export function apiParams({ top_k, min_p, repeat_penalty, json_schema, stop, ...std }: Params, kind: ProviderRow['kind']) {
-  return {
+// Only llama.cpp understands its own samplers (top_k, min_p, repeat_penalty); strict upstreams behind 9router would reject them.
+// OpenAI, Gemini and Claude used directly get the fields in the form each takes (models/vendors.ts).
+export function apiParams({ top_k, min_p, repeat_penalty, json_schema, stop, ...std }: Params, provider: Pick<ProviderRow, 'kind' | 'base_url'>) {
+  const { kind } = provider;
+  return vendorParams(vendorOf(provider), {
     ...std,
     ...(stop?.length && { stop }),
     ...(kind !== 'openai' && { top_k, min_p, repeat_penalty }),
     ...(json_schema && {
       response_format: { type: 'json_schema' as const, json_schema: { name: 'response', strict: true, schema: JSON.parse(json_schema) } },
     }),
-  };
+  });
 }

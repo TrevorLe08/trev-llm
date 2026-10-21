@@ -1,6 +1,6 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query';
 import { api } from '@/api/client.ts';
-import type { ConvSummary, ConvView, LlamaLoadConfig, LlamaStatus, McpServer, ModelInfo, ModelSettings, Preset, Provider, Skill } from '@/types.ts';
+import type { ConvSummary, ConvView, LlamaLoadConfig, LlamaStatus, McpServer, ModelInfo, ModelSettings, Preset, Project, ProjectView, Provider, Skill } from '@/types.ts';
 
 // Server data lives here (cached, shared, refetched on demand); zustand keeps only UI state and the live stream.
 export const queryClient = new QueryClient({
@@ -18,6 +18,12 @@ export const conversationsQuery = (q: string) =>
 
 export const conversationQuery = (id: string) =>
   queryOptions({ queryKey: ['conversation', id], queryFn: () => api<ConvView>(`/conversations/${id}`), staleTime: Infinity }); // only changes through this app
+
+export const projectsQuery = queryOptions({ queryKey: ['projects'], queryFn: () => api<Project[]>('/projects') });
+export const projectQuery = (id: string) => queryOptions({ queryKey: ['project', id], queryFn: () => api<ProjectView>(`/projects/${id}`) });
+
+export const privacyQuery = queryOptions({ queryKey: ['privacy'], queryFn: () => api<{ localOnly: boolean }>('/settings/privacy') });
+export const authQuery = queryOptions({ queryKey: ['auth'], queryFn: () => api<{ enabled: boolean; unlocked: boolean }>('/auth') });
 
 export const presetsQuery = queryOptions({ queryKey: ['presets'], queryFn: () => api<Preset[]>('/presets') });
 

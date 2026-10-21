@@ -1,0 +1,1104 @@
+import type { HelpLang } from './sections.ts';
+
+// The Help guides (Markdown), one per section id and language. Button and menu names are written as they appear in the app.
+// ![alt](help:name) is a screenshot: HelpPage swaps it for /help-img/<name>-light|dark.png to match the theme.
+export const GUIDES: Record<string, Record<HelpLang, string>> = {
+  'quick-start': {
+    vi: `Trev AI không tự mang theo model. Bạn nối nó với một **provider** (nơi model chạy), rồi chọn model để chat. Có ba cách:
+
+- **API key của hãng:** OpenAI, Google Gemini, Anthropic Claude, OpenRouter. Nhanh nhất, trả tiền theo lượng dùng tùy gói của hãng.
+- **Model chạy trên máy bạn:** llama.cpp (app tự bật khi cần) hoặc một server có sẵn như Ollama. Chạy offline, tin nhắn không ra khỏi máy.
+- **Cổng trung gian như 9router:** một địa chỉ duy nhất gom nhiều model.
+
+## Bước 1. Thêm provider
+
+Vào **Settings → Providers → Add provider**. Ô **Service** là danh sách làm sẵn:
+
+![Danh sách Service khi thêm provider](help:provider-service)
+
+Chọn một hãng thì app tự điền tên, loại và địa chỉ, bạn chỉ còn dán API key:
+
+![Form thêm provider Google Gemini](help:provider-add)
+
+1. **Service:** chọn OpenAI, Google Gemini, Anthropic Claude hoặc OpenRouter. Chọn **Other** cho 9router hoặc server khác (mặc định \`http://localhost:20128/v1\`).
+2. **Name:** tên hiển thị, sửa tùy ý. Icon bên trái ô Name đổi được (xem phần [Models và icon](/help/models)).
+3. **API key:** dòng nhỏ dưới ô có link **Get an API key** dẫn thẳng tới trang lấy key của hãng. Key chỉ lưu trên máy này và không bao giờ gửi ngược về trình duyệt.
+4. **Where it runs:** *Internet (cloud)* hay *This computer (local)*. Việc này quyết định quyền riêng tư, xem [Riêng tư](/help/privacy). Hãng online luôn là cloud.
+5. Bấm **Add**, rồi **Test connection** để chắc key và địa chỉ đúng.
+
+> Dùng Ollama: chọn **Other**, đặt Base URL là \`http://localhost:11434/v1\`. Cổng 11434 được nhận là Local. Dùng model \`.gguf\` trực tiếp thì không cần provider này: chọn provider **llama.cpp** và xem [Models và icon](/help/models).
+
+## Bước 2. Chọn provider và model
+
+Ở thanh trên cùng, ô bên trái là **provider**, ô bên phải là **model**:
+
+![Danh sách model ở thanh trên](help:model-picker)
+
+- **Auto** tự chọn model hợp với từng tin nhắn (ưu tiên model bạn gắn sao ⭐).
+- Chữ **Online** cho biết máy đang có internet. Khi mất mạng, provider cloud bị khóa và chỉ còn model local.
+- Nút **bình thí nghiệm** gửi thử một tin ngắn để biết model có trả lời được không, nên bấm trước khi chat dài.
+- Nút **thanh trượt** mở cài đặt riêng của model (system prompt, tham số).
+- Nút ở góc phải bật tắt **panel bên phải** (Context, công cụ, file đã gửi).
+
+> Một chat luôn dùng một provider. Ô provider có biểu tượng ổ khóa nghĩa là chat này đã gắn với provider đó; muốn dùng provider khác thì mở chat mới.
+
+## Bước 3. Chat
+
+![Một cuộc chat](help:chat)
+
+Gõ tin nhắn ở ô dưới cùng. **Enter** để gửi, **Shift + Enter** để xuống dòng. Dòng nhỏ dưới ô nhập cho biết tin nhắn đi đâu (Local hay Cloud và tới provider nào). Chat tự đặt tên và nằm ở danh sách **Chats** bên trái.
+
+## Làm quen thanh bên
+
+![Thanh bên](help:sidebar)
+
+- **New chat** mở cuộc chat mới, nút bên cạnh thu gọn thanh bên.
+- **Search** (hoặc **Ctrl + K**) tìm chat, project và trang. Xem [Chat hiệu quả](/help/chat).
+- **Projects:** mỗi project là một thư mục chat có chung hướng dẫn và file nguồn, xem [Projects](/help/projects). Nút thư mục có dấu + tạo project mới.
+- **Chats:** mỗi dòng có menu **…** để **Rename**, **Move to project** hoặc **Delete**.
+- **Manage** mở Models, MCP, Skills và Settings. **Profile** ở dưới cùng mở hồ sơ của bạn.
+
+## Làm gì tiếp theo
+
+- Muốn chat tốt hơn: [Chat hiệu quả](/help/chat).
+- Muốn đỡ tốn tiền và token: [Token và context](/help/context).
+- Làm việc dài với tài liệu: [Projects](/help/projects).
+`,
+    en: `Trev AI does not come with models. You connect it to a **provider** (where a model runs) and pick a model to chat with. There are three ways:
+
+- **A company's API key:** OpenAI, Google Gemini, Anthropic Claude, OpenRouter. The quickest; you pay by usage, depending on the company's plan.
+- **Models on your own computer:** llama.cpp (the app starts it when needed) or a server you already run such as Ollama. Works offline; messages never leave the computer.
+- **A gateway like 9router:** one address that gathers many models.
+
+## Step 1. Add a provider
+
+Go to **Settings → Providers → Add provider**. The **Service** field is a ready-made list:
+
+![The Service list when adding a provider](help:provider-service)
+
+Pick a company and the app fills in the name, type and address; you only paste the API key:
+
+![The form for adding Google Gemini](help:provider-add)
+
+1. **Service:** OpenAI, Google Gemini, Anthropic Claude or OpenRouter. Pick **Other** for 9router or another server (default \`http://localhost:20128/v1\`).
+2. **Name:** the display name, change it freely. The icon left of Name can be changed too (see [Models and icons](/help/models)).
+3. **API key:** the small line under the field has a **Get an API key** link to the company's key page. The key is stored on this computer only and is never sent back to the browser.
+4. **Where it runs:** *Internet (cloud)* or *This computer (local)*. This drives your privacy, see [Privacy](/help/privacy). Online companies are always cloud.
+5. Press **Add**, then **Test connection** to make sure the key and address work.
+
+> Using Ollama: pick **Other** and set the Base URL to \`http://localhost:11434/v1\`. Port 11434 is recognised as Local. For \`.gguf\` files you don't need this: choose the **llama.cpp** provider and see [Models and icons](/help/models).
+
+## Step 2. Pick a provider and a model
+
+In the top bar, the left box is the **provider** and the right box is the **model**:
+
+![The model list in the top bar](help:model-picker)
+
+- **Auto** picks a model that suits each message (models you starred ⭐ come first).
+- **Online** shows the computer has internet. When offline, cloud providers are locked and only local models remain.
+- The **flask** button sends a short test message to see whether the model answers; press it before a long chat.
+- The **sliders** button opens that model's own settings (system prompt, parameters).
+- The button at the far right shows or hides the **right panel** (Context, tools, files sent).
+
+> A chat always stays on one provider. A padlock on the provider box means this chat is tied to it; open a new chat to use another provider.
+
+## Step 3. Chat
+
+![A chat](help:chat)
+
+Type in the box at the bottom. **Enter** sends, **Shift + Enter** starts a new line. The small line under the box says where the message goes (Local or Cloud, and to which provider). The chat names itself and appears in the **Chats** list on the left.
+
+## Get to know the sidebar
+
+![The sidebar](help:sidebar)
+
+- **New chat** opens a fresh chat; the button next to it collapses the sidebar.
+- **Search** (or **Ctrl + K**) finds chats, projects and pages. See [Chatting well](/help/chat).
+- **Projects:** a project is a folder of chats that share instructions and source files, see [Projects](/help/projects). The folder button with a + makes a new one.
+- **Chats:** every row has a **…** menu with **Rename**, **Move to project** and **Delete**.
+- **Manage** opens Models, MCP, Skills and Settings. **Profile** at the bottom opens your profile.
+
+## What next
+
+- Better chats: [Chatting well](/help/chat).
+- Spend fewer tokens and less money: [Tokens and context](/help/context).
+- Long work with documents: [Projects](/help/projects).
+`,
+  },
+
+  chat: {
+    vi: `Phần này gom những thứ bạn dùng mỗi ngày ở ô nhập tin nhắn.
+
+![Ô nhập tin nhắn](help:composer)
+
+## Gửi và đính kèm
+
+- **Enter** gửi, **Shift + Enter** xuống dòng.
+- Nút **kẹp giấy** (hoặc kéo thả file vào ô chat) để đính kèm. Nhận ảnh và tài liệu (PDF, Word, Excel, PowerPoint, txt, md, csv), tối đa 20 MB mỗi file.
+- Ảnh chỉ model có khả năng nhìn (vision) mới đọc được. Model không có vision thì app báo khi bạn gửi.
+- Code hoặc cả thư mục thì đưa vào **project** thay vì đính kèm, xem [Projects](/help/projects).
+- Gửi file bằng model **cloud** sẽ hỏi lại trước vì file rời khỏi máy.
+
+## Thinking (mức suy nghĩ)
+
+Nút **Thinking** chọn model nghĩ nhiều hay ít trước khi trả lời: **Off / Low / Medium / High**, hoặc **Default** (theo cài đặt của model). Chỉ hiện với model có hỗ trợ suy nghĩ.
+
+- Câu hỏi đơn giản (dịch, sửa chính tả, tóm tắt ngắn): Off hoặc Low cho nhanh và rẻ.
+- Toán, lập trình khó, lập luận nhiều bước: Medium hoặc High.
+- Phần suy nghĩ tính vào token, nên High luôn tốn hơn.
+
+## Tools và Profile
+
+- **Tools on/off:** cho phép model dùng MCP và skill. Mỗi lần chạy lệnh hoặc gọi MCP đều hiện thẻ hỏi **Allow / Always allow / Deny**. Xem [MCP](/help/mcp) và [Skills](/help/skills). Model phải hỗ trợ tool calling.
+- **Profile on/off:** gửi hay không gửi tên và bio của bạn kèm tin nhắn. Với model cloud, mặc định chỉ gửi khi bạn cho phép ở Settings → Privacy, xem [Riêng tư](/help/privacy).
+
+## Gõ / để gọi lệnh và skill
+
+Gõ \`/\` ở bất kỳ đâu trong tin nhắn (đầu ô hoặc sau dấu cách), danh sách gợi ý hiện ra. **Tab** hoặc **Enter** chọn nhanh.
+
+![Danh sách lệnh và skill khi gõ /](help:slash)
+
+- **/compact** tóm tắt chat để giải phóng context, xem [Token và context](/help/context). Có thể thêm yêu cầu phía sau, ví dụ \`/compact giữ lại các quyết định về code\`.
+- **/tên-skill** gọi một skill bạn đã cài, xem [Skills](/help/skills).
+- **/helper** (chỉ trong chat của project có helper) tự tay giao việc cho một helper, xem [Helpers](/help/helpers).
+
+## Sửa tin nhắn, nhánh và trả lời lại
+
+- **Sửa tin nhắn** của bạn không ghi đè: nó tạo một **nhánh** mới. Mũi tên **‹ ›** dưới tin nhắn để chuyển giữa các nhánh, nên bạn thử câu hỏi khác mà không mất câu trả lời cũ.
+- **Regenerate** bắt model trả lời lại câu hỏi đó, cũng thành nhánh mới.
+- **Stop** dừng câu trả lời đang chạy, phần đã viết được giữ lại. Dừng giữa chừng một việc của helper thì helper dừng luôn.
+
+## Tìm kiếm nhanh
+
+Bấm ô **Search** ở thanh bên hoặc nhấn **Ctrl + K** ở bất kỳ đâu:
+
+![Hộp tìm kiếm](help:search)
+
+- Chưa gõ gì: hiện **Recents** (chat gần đây) và **Actions** (New chat, New project).
+- Khi gõ: tìm trong tiêu đề **và nội dung** các chat, tên project và các trang (Models, MCP, Skills, Settings, Help).
+- Các tab **All / Chats / Projects / Pages** lọc theo loại. Phím **Tab** đổi tab, **↑ ↓** di chuyển, **Enter** mở, **Esc** đóng.
+
+## Panel bên phải
+
+Nút ở góc trên phải bật tắt panel. Nó cho biết chat đã dùng bao nhiêu token, skill nào, công cụ nào và file nào đã được gửi. Chi tiết ở [Token và context](/help/context).
+
+## Mẹo
+
+- Mỗi chủ đề một chat. Chat dài và lẫn nhiều thứ làm model chậm, tốn token và dễ nhầm.
+- Nói rõ vai trò, định dạng và độ dài mong muốn ở ngay tin đầu. Muốn luôn như vậy thì dùng [Cá nhân hóa](/help/personalization) hoặc Instructions của project.
+- Không hài lòng với câu trả lời? Sửa câu hỏi cho cụ thể hơn thay vì nhắn thêm nhiều lượt sửa.
+`,
+    en: `This part covers what you use every day around the message box.
+
+![The message box](help:composer)
+
+## Sending and attaching
+
+- **Enter** sends, **Shift + Enter** starts a new line.
+- The **paperclip** button (or dropping files on the chat box) attaches. Images and documents are accepted (PDF, Word, Excel, PowerPoint, txt, md, csv), up to 20 MB each.
+- Only models that can see (vision) read images. For a model without vision the app tells you when you send.
+- Code or whole folders belong in a **project**, not attachments, see [Projects](/help/projects).
+- Sending files to a **cloud** model asks first, since the files leave your computer.
+
+## Thinking
+
+The **Thinking** button sets how much the model thinks before answering: **Off / Low / Medium / High**, or **Default** (the model's own setting). It only shows for models that support thinking.
+
+- Simple questions (translation, spell check, short summaries): Off or Low, faster and cheaper.
+- Maths, hard coding, multi-step reasoning: Medium or High.
+- Thinking counts as tokens, so High always costs more.
+
+## Tools and Profile
+
+- **Tools on/off:** lets the model use MCP servers and skills. Every command or MCP call shows a card asking **Allow / Always allow / Deny**. See [MCP](/help/mcp) and [Skills](/help/skills). The model must support tool calling.
+- **Profile on/off:** whether your name and bio go with the message. For cloud models they are only sent when you allow it in Settings → Privacy, see [Privacy](/help/privacy).
+
+## Type / for commands and skills
+
+Type \`/\` anywhere in a message (at the start or after a space) and suggestions appear. **Tab** or **Enter** picks one.
+
+![The command and skill list after typing /](help:slash)
+
+- **/compact** summarises the chat to free up context, see [Tokens and context](/help/context). You can add a request after it, e.g. \`/compact keep the code decisions\`.
+- **/skill-name** runs a skill you installed, see [Skills](/help/skills).
+- **/helper** (only in a project chat whose project has helpers) hands a task to a helper yourself, see [Helpers](/help/helpers).
+
+## Editing, branches and regenerating
+
+- **Editing** one of your messages does not overwrite it: it starts a new **branch**. The **‹ ›** arrows under a message switch between branches, so you can try another question without losing the old answer.
+- **Regenerate** makes the model answer that question again, also as a new branch.
+- **Stop** ends the running answer; what was written is kept. Stopping in the middle of a helper's work stops the helper too.
+
+## Quick search
+
+Click **Search** in the sidebar or press **Ctrl + K** anywhere:
+
+![The search box](help:search)
+
+- Nothing typed yet: **Recents** (latest chats) and **Actions** (New chat, New project).
+- While typing: searches chat titles **and message text**, project names and pages (Models, MCP, Skills, Settings, Help).
+- The **All / Chats / Projects / Pages** tabs filter by kind. **Tab** changes tab, **↑ ↓** moves, **Enter** opens, **Esc** closes.
+
+## The right panel
+
+The button at the top right shows or hides it. It tells you how many tokens the chat used, which skills, tools and files were involved. Details in [Tokens and context](/help/context).
+
+## Tips
+
+- One topic per chat. Long chats about many things are slower, cost more and confuse the model.
+- State the role, format and length you want in the first message. To make that permanent use [Personalization](/help/personalization) or a project's Instructions.
+- Not happy with an answer? Edit the question to be more specific instead of sending many correction turns.
+`,
+  },
+
+  context: {
+    vi: `Mỗi lần bạn gửi tin, model nhận lại **toàn bộ** cuộc trò chuyện (cộng hướng dẫn hệ thống, file, công cụ). Chat càng dài thì mỗi tin càng tốn token, càng chậm, và cuối cùng chạm giới hạn của model. Panel **Context** giúp bạn nhìn thấy điều đó.
+
+![Panel Context](help:context)
+
+## Đọc ô Context
+
+- Dòng đầu: phần trăm đã dùng và **đã dùng / giới hạn** (ví dụ \`2k / 1M\`).
+- Thanh màu và danh sách bên dưới chia ra từng phần: **Messages**, **Summary (/compact)**, **System prompt**, **Project files**, **MCP tools**, **Skills**, **Attachments**, **Images**, rồi **Last reply** (câu trả lời gần nhất) và **Free** (còn trống).
+- Dòng chú thích nhỏ: *Total from the provider; the breakdown is estimated.* Tổng số do provider báo, còn cách chia ra là ước lượng.
+
+Panel còn có **Skills used**, **Tools used** và một mục cuối: **Files sent** ở chat thường, hoặc **Helper context** ở chat của project (chat project không đính kèm file). **Helper context** cho biết mỗi helper đã làm bao nhiêu việc và tốn bao nhiêu token; số này **không** nằm trong thanh Context ở trên.
+
+## Giới hạn của model lấy từ đâu
+
+| Provider | Giới hạn context |
+|---|---|
+| Google Gemini | Lấy từ danh sách model riêng của Google |
+| Anthropic Claude | Lấy từ \`max_input_tokens\` |
+| OpenRouter | Provider báo sẵn |
+| llama.cpp | Theo cấu hình nạp model |
+| OpenAI | **Không công bố** trong danh sách model, nên chỉ hiện số token đã dùng |
+
+## Dùng /compact khi chat dài
+
+Khi thanh Context đầy dần, gõ **/compact** (có thể thêm yêu cầu, ví dụ \`/compact giữ lại các quyết định về code\`).
+
+- Model tóm tắt cuộc trò chuyện. Từ tin sau, nó chỉ nhận **bản tóm tắt + tin mới**, nên rẻ và nhanh hơn.
+- Bản tóm tắt hiện thành dải *Conversation compacted*, bấm vào để đọc. Các tin phía trên bị làm mờ nhưng vẫn xem lại được.
+- Muốn lấy lại toàn bộ lịch sử: sửa một tin nhắn nằm trước điểm gộp để rẽ nhánh.
+
+## Cách tiết kiệm token
+
+1. **Mỗi chủ đề một chat.** Đây là cách hiệu quả nhất.
+2. **Việc dễ dùng model nhỏ hoặc local** (dịch, tóm tắt ngắn); để model mạnh cho việc khó. Gắn sao ⭐ các model bạn tin dùng, Auto sẽ ưu tiên chúng.
+3. **Thinking thấp** cho câu hỏi đơn giản, xem [Chat hiệu quả](/help/chat).
+4. **Tài liệu dùng nhiều lần** đưa vào [project](/help/projects) thay vì đính kèm lại mỗi chat.
+5. **Tắt Tools** khi không cần: danh sách công cụ MCP và skill cũng chiếm context (dòng *MCP tools* và *Skills*).
+6. **Đừng dán cả file lớn** khi chỉ cần vài đoạn.
+7. Với project nhiều file: để model tự tìm file bằng công cụ thay vì gửi nguyên văn, xem [Projects](/help/projects).
+`,
+    en: `Every time you send a message, the model receives the **whole** conversation again (plus system instructions, files and tools). The longer a chat gets, the more tokens each message costs, the slower it is, and in the end it hits the model's limit. The **Context** panel makes this visible.
+
+![The Context panel](help:context)
+
+## Reading the Context panel
+
+- Top line: the percentage used and **used / limit** (for example \`2k / 1M\`).
+- The coloured bar and the list below split it into parts: **Messages**, **Summary (/compact)**, **System prompt**, **Project files**, **MCP tools**, **Skills**, **Attachments**, **Images**, then **Last reply** and **Free**.
+- The small note: *Total from the provider; the breakdown is estimated.* The total comes from the provider, the split is an estimate.
+
+The panel also lists **Skills used**, **Tools used** and a last section: **Files sent** in a normal chat, or **Helper context** in a project chat (project chats take no attachments). **Helper context** shows how many tasks each helper did and how many tokens it spent; those are **not** part of the Context bar above.
+
+## Where a model's limit comes from
+
+| Provider | Context limit |
+|---|---|
+| Google Gemini | From Google's own model list |
+| Anthropic Claude | From \`max_input_tokens\` |
+| OpenRouter | Reported by the provider |
+| llama.cpp | From the model's load settings |
+| OpenAI | **Not published** in the model list, so only tokens used are shown |
+
+## Use /compact in long chats
+
+When the Context bar fills up, type **/compact** (optionally with a request, e.g. \`/compact keep the code decisions\`).
+
+- The model summarises the conversation. From the next message it only receives the **summary + new messages**, which is cheaper and faster.
+- The summary appears as a *Conversation compacted* strip you can click to read. Messages above it are dimmed but still viewable.
+- To get the full history back: edit a message from before the compaction point to branch off.
+
+## Ways to save tokens
+
+1. **One topic per chat.** The most effective habit.
+2. **Easy jobs on small or local models** (translation, short summaries); keep strong models for hard work. Star ⭐ the models you trust and Auto prefers them.
+3. **Low Thinking** for simple questions, see [Chatting well](/help/chat).
+4. **Documents you reuse** go in a [project](/help/projects) instead of being attached to every chat.
+5. **Turn Tools off** when you don't need them: the MCP and skill lists also take context (the *MCP tools* and *Skills* rows).
+6. **Don't paste a whole large file** when a few paragraphs will do.
+7. For projects with many files: let the model search them with tools instead of sending everything, see [Projects](/help/projects).
+`,
+  },
+
+  projects: {
+    vi: `Dùng **project** khi bạn làm một việc dài với cùng tài liệu và cùng cách làm (luận văn, một codebase, một môn học). Project gom ba thứ: hướng dẫn chung, file nguồn, và các chat liên quan.
+
+![Trang project](help:project)
+
+Tạo project bằng nút thư mục có dấu + ở mục **Projects** trên thanh bên. Danh sách tất cả project ở **Projects** (bấm chữ để mở).
+
+## Instructions
+
+Bấm **Edit** ở khung **Instructions** để dặn AI cách làm việc trong **mọi chat của project**: vai trò, giọng văn, ngôn ngữ trả lời, điều cần tránh, cách trích nguồn.
+
+> Ví dụ: "Bạn là cố vấn luận văn của tôi. Trả lời bằng tiếng Việt học thuật, nêu tên file nguồn khi dùng, và nói rõ nếu nguồn không có thông tin."
+
+## Sources (file nguồn)
+
+![Cột bên phải của trang project](help:project-side)
+
+Bấm **Add** ở **Sources** để thêm file hoặc cả **folder**, hoặc kéo thả vào trang.
+
+- Nhận PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), text, Markdown, CSV, code, LaTeX và ảnh. Không đọc chữ trong bản scan; không hỗ trợ .doc/.xls/.ppt đời cũ.
+- Tối đa 1000 file, 200 MB mỗi project. Folder giữ nguyên cấu trúc và hiện dạng cây. Tự bỏ qua \`node_modules\`, \`.git\`, \`dist\`, \`build\`, \`.venv\`…
+- Rê chuột vào file hoặc folder để đổi tên (gõ đường dẫn có folder để chuyển file vào folder). **New folder** tạo folder, kể cả folder rỗng.
+- Dòng chú thích dưới danh sách cho biết tổng số file và số token (ví dụ *3 files · ~85 tokens of text*).
+
+### Model đọc file nguồn như thế nào
+
+- Nếu toàn bộ nguồn vừa trong **một nửa context** của model (tối đa khoảng 100k token), chúng được **gửi nguyên văn** kèm mỗi tin.
+- Nếu nhiều hơn, model chỉ thấy danh sách file và **tự tìm, tự mở** bằng công cụ (\`project_search\`, \`project_read\`, \`project_list\`). Cần model hỗ trợ tool calling; công cụ này luôn bật trong chat của project, không cần nút Tools.
+- Ảnh: tối đa 10 ảnh và model có vision thì gửi kèm; nhiều hơn thì model tự mở từng ảnh khi cần.
+
+## Created by AI (file do AI tạo)
+
+Trong chat của project, AI có thể **lưu file mới** (script, báo cáo Markdown, CSV…).
+
+- AI **chỉ tạo mới**, không bao giờ sửa hay xóa file của bạn. Trùng tên thì file mới thành \`a (2).py\`.
+- Nhờ sửa một file thì AI tạo **bản sao đã sửa** cạnh bản gốc và nói đã đổi gì. Thấy ổn thì bạn tự xóa bản cũ.
+- Bấm vào file để **xem** (code có tô màu), **tải về**, hoặc **Use as a source** để biến nó thành file nguồn.
+- Tải một script do AI viết (.bat, .ps1, .sh, .py, .js, .html…) sẽ hỏi lại. **Hãy đọc code trước khi chạy**: tài liệu nguồn có thể chứa chỉ dẫn độc hại nhắm vào AI.
+
+## Chat trong project
+
+- Ô nhập ở đầu trang project mở chat mới ngay trong project. Chat có địa chỉ riêng dạng \`/projects/…/chat/…\`.
+- Chat trong project **không đính kèm file**: kéo file vào ô chat thì file được thêm vào Sources.
+- Chat thường có thể chuyển vào project (menu **…** → **Move to project**), nhưng **không chuyển ngược ra** hay sang project khác.
+- **Xóa project thì xóa luôn các chat bên trong.**
+
+## Local only cho project
+
+Công tắc **Local only** ở đầu cột phải: khi bật, chat của project chỉ dùng được model local. Dùng khi nguồn là tài liệu riêng tư. Xem [Riêng tư](/help/privacy).
+
+## Mẹo
+
+- Một project cho một đề tài; chat mới cho mỗi câu hỏi lớn.
+- Đặt tên file nguồn rõ ràng (\`chuong-2-solar.md\` tốt hơn \`final2.md\`) vì AI chọn file theo tên.
+- Việc nặng đọc tài liệu: dùng [Helpers](/help/helpers) để model rẻ đọc thay.
+`,
+    en: `Use a **project** for long work on the same documents and the same way of working (a thesis, a codebase, a course). A project gathers three things: shared instructions, source files and the related chats.
+
+![A project page](help:project)
+
+Make one with the folder button with a + in the **Projects** section of the sidebar. All projects are listed under **Projects** (click the word).
+
+## Instructions
+
+Click **Edit** on the **Instructions** card to tell the AI how to work in **every chat of the project**: role, tone, answer language, what to avoid, how to cite.
+
+> Example: "You are my thesis advisor. Answer in clear academic English, name the source file when you use one, and say so when the sources do not cover a question."
+
+## Sources
+
+![The right column of a project page](help:project-side)
+
+Click **Add** under **Sources** to add files or whole **folders**, or drag and drop onto the page.
+
+- Accepted: PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), text, Markdown, CSV, code, LaTeX and images. Text inside scans is not read; old .doc/.xls/.ppt are not supported.
+- Up to 1000 files and 200 MB per project. Folders keep their structure and show as a tree. \`node_modules\`, \`.git\`, \`dist\`, \`build\`, \`.venv\`… are skipped.
+- Hover a file or folder to rename it (type a path with a folder to move a file into it). **New folder** makes a folder, even an empty one.
+- The note under the list shows the file count and tokens (e.g. *3 files · ~85 tokens of text*).
+
+### How the model reads the sources
+
+- If all sources fit in **half of the model's context** (up to about 100k tokens), they are **sent whole** with each message.
+- If there is more, the model only sees the file list and **searches and opens files itself** with tools (\`project_search\`, \`project_read\`, \`project_list\`). This needs a model with tool calling; these tools are always on in project chats, no Tools button needed.
+- Images: up to 10 are sent along when the model has vision; with more, the model opens them one by one when needed.
+
+## Created by AI
+
+In a project chat the AI can **save new files** (scripts, Markdown reports, CSV…).
+
+- The AI **only creates new files** and never changes or deletes yours. On a name clash the new one becomes \`a (2).py\`.
+- Asked to change a file, it writes an **edited copy** next to the original and says what changed. If you like it, delete the old one yourself.
+- Click a file to **view** it (code is highlighted), **download** it, or **Use as a source** to turn it into a source file.
+- Downloading a script the AI wrote (.bat, .ps1, .sh, .py, .js, .html…) asks first. **Read the code before running it**: source documents can hide instructions aimed at the AI.
+
+## Chats in a project
+
+- The box at the top of the project page starts a new chat inside it. These chats have their own address like \`/projects/…/chat/…\`.
+- Chats in a project **take no attachments**: files dropped on the chat box are added to Sources.
+- A normal chat can be moved in (menu **…** → **Move to project**), but it **cannot be moved out** or to another project.
+- **Deleting a project deletes its chats too.**
+
+## Local only for a project
+
+The **Local only** switch at the top of the right column: when on, the project's chats can only use local models. Use it when the sources are private. See [Privacy](/help/privacy).
+
+## Tips
+
+- One project per topic; a new chat for each big question.
+- Name source files clearly (\`chapter-2-solar.md\` beats \`final2.md\`), since the AI picks files by name.
+- Heavy document reading: use [Helpers](/help/helpers) so a cheap model reads for you.
+`,
+  },
+
+  helpers: {
+    vi: `**Helper** là một model cố định mà AI chính của project có thể **giao việc** cho. Ví dụ AI chính là model mạnh (đắt), còn helper là model rẻ hoặc chạy trên máy bạn để đọc và tóm tắt tài liệu dài. Mỗi project có tối đa **5 helper**.
+
+![Cột bên phải của project, mục Helpers](help:project-side)
+
+## Thêm một helper
+
+Ở trang project, mục **Helpers** → **Add**. Bấm vào một helper có sẵn để sửa.
+
+![Hộp thoại helper](help:helper-dialog)
+
+- **Name:** tên ngắn, chỉ gồm chữ thường không dấu, số, \`-\` và \`_\` (ví dụ \`reader\`). Bạn và AI gọi helper bằng tên này.
+- **Provider** và **Model:** model sẽ làm việc. Chọn giống ô chọn model ở trang chủ.
+- **When to use it:** *quan trọng nhất*. Một câu cho AI chính biết khi nào nên dùng helper này, ví dụ "đọc và tóm tắt tài liệu dài".
+- **Instructions for the helper** (tùy chọn): dặn riêng cho helper, ví dụ "tóm tắt trung thực, giữ nguyên số liệu".
+- **Thinking** (với model biết suy nghĩ): mức suy nghĩ riêng cho helper. Để Default thì theo cài đặt của model.
+- **Test:** gửi thử để chắc model chạy được. **Delete:** xóa helper.
+
+## Dùng helper trong chat
+
+Trong chat của project có hai cách:
+
+- **Để AI tự quyết:** cứ giao việc, AI chính chọn helper theo ô **When to use it**. Hoặc nói thẳng: *"Nhờ reader đọc chương 1–3 rồi tóm tắt"*. AI có thể không gọi helper.
+- **Tự tay gọi bằng /helper:** gõ \`/helper\`, chọn tên helper trong danh sách hiện ra, rồi viết việc cần làm: \`/helper reader Tóm tắt chương 2 thành ba ý\`. Helper **chắc chắn chạy** với đúng việc bạn viết, không phụ thuộc AI chính có muốn gọi hay không. Kết quả của helper được đưa cho AI chính, AI chính viết câu trả lời cuối.
+
+Về \`/helper\`:
+
+- Chỉ có trong chat của **project có helper dùng được**. Chat thường không có lệnh này: gõ \`/helper\` ở đó chỉ là chữ thường và AI không biết helper là gì.
+- Helper **không thấy cuộc trò chuyện**, nên hãy viết việc cho đầy đủ: tên file, câu hỏi, dạng câu trả lời mong muốn. Muốn AI chính chuyển nguyên văn kết quả thì ghi vào việc, ví dụ "…trả lời đúng nguyên văn của helper".
+- Gõ sai tên helper, thiếu việc, hoặc project chưa có helper thì app báo lỗi kèm danh sách tên đúng và **không gửi gì đi**.
+- Mỗi lần gọi một helper. Muốn nhiều helper cùng lúc thì để AI chính tự gọi.
+- Giao việc cho helper cloud từ chat local vẫn hỏi lại trước như thường lệ. **Stop** dừng cả helper.
+
+- AI chính gọi helper bằng công cụ \`delegate\`, tối đa **3 việc chạy song song** mỗi lần. Helper tự đọc file nguồn rồi trả chữ về, AI chính viết câu trả lời cuối cho bạn.
+- Khi đang chạy, thẻ công cụ hiện mỗi helper đang làm gì (ví dụ *read notes.md…*). Xong thì hiện thời gian và số token. Mục **Helper context** ở panel bên phải cộng việc và token theo từng helper trong chat đó.
+- **Stop** dừng cả helper.
+
+## Giới hạn và an toàn
+
+- Helper **chỉ đọc**: không tạo hay sửa file, không gọi helper khác, không dùng MCP hay skill.
+- Mỗi việc tối đa 8 vòng công cụ, 5 phút và 20.000 ký tự kết quả; mỗi câu trả lời tối đa 12 việc.
+- Chat dùng model **local** mà giao việc cho helper **cloud** sẽ hiện thẻ hỏi lại, vì file nguồn sẽ ra ngoài qua helper.
+- Project bật **Local only** không lưu được helper cloud. Bật Local only sau khi đã có helper cloud thì helper đó hiện **Blocked** và chat bỏ qua nó. Nhãn **Missing** nghĩa là provider của helper đã bị xóa: hãy chọn lại.
+
+## Khi nào nên dùng
+
+- **Nên:** AI chính mạnh/đắt, helper rẻ hoặc local, việc là đọc nhiều tài liệu hoặc kiểm tra chéo.
+- **Không nên:** project nhỏ. Mỗi helper đọc lại file riêng nên **tổng token tăng**; chỉ có lợi khi helper rẻ hơn rõ rệt.
+- Đặt **Thinking** thấp cho helper đọc hiểu đơn giản.
+`,
+    en: `A **helper** is a fixed model the project's main AI can **hand tasks to**. For example the main AI is a strong (pricey) model and a helper is a cheap or local one that reads and summarises long documents. A project can have up to **5 helpers**.
+
+![The project's right column, Helpers section](help:project-side)
+
+## Add a helper
+
+On the project page, **Helpers** → **Add**. Click an existing helper to edit it.
+
+![The helper dialog](help:helper-dialog)
+
+- **Name:** a short name of lowercase letters (no accents), digits, \`-\` and \`_\` (for example \`reader\`). You and the AI call the helper by it.
+- **Provider** and **Model:** the model that will do the work. Pick it like the model box on the home page.
+- **When to use it:** *the most important field*. One sentence telling the main AI when to use this helper, e.g. "read and summarise long documents".
+- **Instructions for the helper** (optional): specific orders, e.g. "summarise faithfully, keep numbers exact".
+- **Thinking** (for thinking models): the helper's own level. Default follows the model's settings.
+- **Test:** sends a test to make sure the model works. **Delete:** removes the helper.
+
+## Using helpers in a chat
+
+In a project chat there are two ways:
+
+- **Let the AI decide:** just give the task and the main AI picks a helper by **When to use it**. Or say it outright: *"Have reader go through chapters 1–3 and summarise"*. The AI may still choose not to call a helper.
+- **Call one yourself with /helper:** type \`/helper\`, pick a helper's name from the list, then write the task: \`/helper reader Summarise chapter 2 in three points\`. The helper **definitely runs** with exactly the task you wrote, whether or not the main AI would have called it. The helper's result goes to the main AI, which writes the final answer.
+
+About \`/helper\`:
+
+- It only exists in a **project chat with a usable helper**. A normal chat has no such command: typing \`/helper\` there is just text, and the AI doesn't know what helpers are.
+- A helper **does not see the conversation**, so write the task in full: file names, the question, the form of answer. To have the main AI pass the result on unchanged, say so in the task, e.g. "…reply with the helper's answer word for word".
+- A wrong helper name, a missing task, or a project without helpers gives an error with the right names and **sends nothing**.
+- One helper per call. For several at once, let the main AI call them.
+- Handing work to a cloud helper from a local chat still asks first, as usual. **Stop** stops the helper too.
+
+- The main AI calls helpers with the \`delegate\` tool, up to **3 tasks in parallel** per call. A helper reads the sources itself and sends text back; the main AI writes the final answer to you.
+- While running, the tool card shows what each helper is doing (e.g. *read notes.md…*). When done it shows time and tokens. The **Helper context** section of the right panel adds tasks and tokens per helper for that chat.
+- **Stop** stops the helper too.
+
+## Limits and safety
+
+- Helpers are **read-only**: they never create or change files, call other helpers, or use MCP or skills.
+- Each task has at most 8 tool rounds, 5 minutes and 20,000 characters of output; each answer at most 12 tasks.
+- In a chat on a **local** model, handing work to a **cloud** helper shows a card asking first, since the sources would leave the computer.
+- A **Local only** project cannot save a cloud helper. Turning Local only on after a cloud helper exists marks it **Blocked** and chats skip it. **Missing** means the helper's provider was deleted: pick another.
+
+## When to use them
+
+- **Good:** a strong/pricey main AI, cheap or local helpers, jobs that read lots of documents or cross-check facts.
+- **Not worth it:** small projects. Each helper re-reads the files itself, so **total tokens go up**; it only pays off when the helper is clearly cheaper.
+- Give simple reading helpers a low **Thinking** level.
+`,
+  },
+
+  models: {
+    vi: `Trang **Models** (Manage → Models) là nơi bạn xem, thử và chỉnh từng model của một provider.
+
+![Trang Models](help:models)
+
+Góc trên bên phải chọn **provider**. Mỗi dòng là một model.
+
+## Các nút trên mỗi dòng
+
+- **⭐ (sao):** đánh dấu model bạn tin dùng. Model có sao nằm đầu danh sách và **Auto** ưu tiên chúng.
+- **Max context:** giới hạn context của model (xem [Token và context](/help/context)).
+- **Test:** gửi thử một tin ngắn, kết quả hiện ở cột Test (chạy được, lỗi key, hết quota, lỗi mạng…). **Test all** thử cả danh sách; với llama.cpp chỉ thử các model đang nạp, vì thử model chưa nạp sẽ nạp nó (vài GB).
+- **Settings:** system prompt và tham số **riêng cho model đó** (temperature, top_p, độ dài tối đa…). **Defaults for all models** áp dụng cho mọi model chưa chỉnh riêng.
+- **Chat:** mở chat mới với model này.
+- **Reload:** tải lại danh sách model từ provider.
+
+## Icon cho model và provider
+
+Mỗi model có icon để nhận ra hãng. App tự đoán theo tên (\`gemini…\` → Gemini, \`gpt…\` → OpenAI…), không đoán được thì hiện hình robot. Bạn đổi được:
+
+![Chọn icon cho model](help:icon-picker)
+
+1. Bấm icon ở bên cạnh ngôi sao.
+2. Tab **Logos** là logo các hãng; tab **Emoji** để chọn emoji (có bộ chọn sẵn, hoặc gõ/dán emoji bất kỳ).
+3. **Auto** quay lại icon tự đoán.
+
+Icon hiện ở trang Models, ô chọn model, avatar câu trả lời và ô chọn model của helper. **Provider** cũng có icon, chọn y như vậy: Settings → Providers → bấm icon bên trái ô **Name**.
+
+## Model chạy trên máy với llama.cpp
+
+Chọn provider **llama.cpp** để chạy file \`.gguf\` ngay trên máy. App tự bật \`llama-server\` khi cần và tắt cùng app.
+
+1. Cài llama.cpp (ví dụ \`winget install ggml.llamacpp\`).
+2. Ở trang Models với provider llama.cpp, thêm **thư mục chứa file .gguf** (file tải bằng app khác cũng dùng được) và chọn **GPU**, rồi lưu.
+3. Model được nạp khi bạn chat hoặc bấm **Load** (có hiện % tiến độ).
+4. **Load settings** của từng model chỉnh context, GPU offload, batch, Flash Attention, KV cache… Đổi khi model đang nạp thì lần dùng sau model tự nạp lại.
+5. Có card NVIDIA thì dùng bản CUDA của llama.cpp sẽ đọc prompt nhanh hơn rõ.
+
+Nhóm tham số **llama.cpp only** (Top K, Min P, Repeat penalty) trong Settings chỉ llama.cpp dùng; các provider khác bỏ qua.
+
+## Mẹo
+
+- Gắn sao 2–3 model bạn hay dùng; chat thường ngày cứ để **Auto**.
+- Đổi model giữa chừng được trong cùng provider; model mới sẽ nhận toàn bộ lịch sử.
+- Model báo lỗi ở thanh trên? Bấm bình thí nghiệm để xem lý do, xem [Xử lý sự cố](/help/troubleshooting).
+`,
+    en: `The **Models** page (Manage → Models) is where you view, test and tune each model of a provider.
+
+![The Models page](help:models)
+
+The top right picks the **provider**. Each row is a model.
+
+## Buttons on each row
+
+- **⭐ (star):** marks models you trust. Starred models come first and **Auto** prefers them.
+- **Max context:** the model's context limit (see [Tokens and context](/help/context)).
+- **Test:** sends a short message; the result shows in the Test column (works, bad key, out of quota, network error…). **Test all** tries the whole list; for llama.cpp it only tests loaded models, since testing an unloaded one would load it (several GB).
+- **Settings:** system prompt and parameters **for that model only** (temperature, top_p, max length…). **Defaults for all models** applies to every model you haven't tuned.
+- **Chat:** starts a new chat with this model.
+- **Reload:** reloads the model list from the provider.
+
+## Icons for models and providers
+
+Every model has an icon so you can tell the company. The app guesses from the name (\`gemini…\` → Gemini, \`gpt…\` → OpenAI…), and shows a robot when it can't. You can change it:
+
+![Picking an icon for a model](help:icon-picker)
+
+1. Click the icon next to the star.
+2. The **Logos** tab has company logos; the **Emoji** tab has emoji (a ready set, or type/paste any emoji).
+3. **Auto** goes back to the guessed icon.
+
+Icons appear on the Models page, the model box, answer avatars and the helper's model box. **Providers** get icons too, picked the same way: Settings → Providers → click the icon left of **Name**.
+
+## Local models with llama.cpp
+
+Choose the **llama.cpp** provider to run \`.gguf\` files on this computer. The app starts \`llama-server\` when needed and stops it with the app.
+
+1. Install llama.cpp (for example \`winget install ggml.llamacpp\`).
+2. On the Models page with the llama.cpp provider, add the **folder with your .gguf files** (files downloaded with another app work too) and pick a **GPU**, then save.
+3. A model loads when you chat or press **Load** (a progress % is shown).
+4. A model's **Load settings** set context, GPU offload, batch, Flash Attention, KV cache… Changing them while it's loaded makes it reload on next use.
+5. With an NVIDIA card, llama.cpp's CUDA build reads prompts much faster.
+
+The **llama.cpp only** group (Top K, Min P, Repeat penalty) in Settings is used by llama.cpp alone; other providers ignore it.
+
+## Tips
+
+- Star the 2–3 models you use most; for everyday chat leave it on **Auto**.
+- You can switch models mid-chat within the same provider; the new model receives the whole history.
+- A model shows an error in the top bar? Press the flask to see why, see [Troubleshooting](/help/troubleshooting).
+`,
+  },
+
+  privacy: {
+    vi: `Trev AI cho bạn biết **tin nhắn của bạn đi đâu** và cho bạn chặn nó khi cần.
+
+![Tab Privacy trong Settings](help:privacy)
+
+## Local và Cloud
+
+Mỗi provider mang nhãn:
+
+- **Local** (khiên xanh): chạy trên máy này, dữ liệu không ra ngoài.
+- **Cloud** (đám mây cam): gửi qua internet tới công ty cung cấp.
+
+Nhãn lấy từ **Where it runs** khi thêm provider (Settings → Providers). Hãng online (OpenAI, Gemini, Claude, OpenRouter) luôn là cloud. **9router tính là cloud** vì nó chuyển tiếp lên các model online, kể cả khi chạy trên máy bạn. Danh sách "Where your providers run" ở tab Privacy cho cái nhìn tổng; sai thì sửa ở tab Providers.
+
+Dưới ô nhập chat luôn có một dòng cho biết tin nhắn đi đâu. Gửi **file đính kèm** hoặc mở chat của project có file nguồn bằng model cloud sẽ **hỏi lại trước**.
+
+## Local only
+
+- **Cho cả app:** Settings → Privacy → **Local only mode**. Khi bật, server từ chối mọi yêu cầu tới provider cloud: chỉ model trên máy này trả lời.
+- **Cho một project:** công tắc **Local only** ở cột phải của trang project. Chat của project chỉ dùng được model local. Chat đã dùng model cloud thì không chuyển vào project Local only được.
+
+## Hồ sơ và hướng dẫn cá nhân
+
+Tên, bio và custom instructions của bạn **chỉ gửi cho model local**. Muốn gửi cho cả model cloud, bật **Share profile & custom instructions with cloud models**. Giọng văn, emoji và các lựa chọn định dạng thì luôn được gửi. Xem [Cá nhân hóa](/help/personalization).
+
+## Khóa app
+
+Settings → Privacy → **App lock**: đặt mật khẩu (ít nhất 6 ký tự). Khi đã đặt, app và cả API chỉ mở sau khi nhập mật khẩu, nên người khác dùng chung máy không đọc được chat. Khởi động lại server là khóa lại.
+
+- Khóa app **không mã hóa dữ liệu trên ổ đĩa**. Muốn mã hóa thì bật BitLocker / Device encryption của Windows.
+- Quên mật khẩu: chạy lệnh dưới đây trong thư mục dự án.
+
+\`\`\`bash
+pnpm --dir server reset-lock
+\`\`\`
+
+## Dữ liệu được xóa như thế nào
+
+- Xóa chat, tin nhắn hoặc project thì xóa luôn file đính kèm không còn dùng, và SQLite ghi đè vùng dữ liệu đã xóa.
+- File tải lên mà chưa gửi sẽ tự xóa sau 1 ngày.
+- API key lưu trên máy (không mã hóa) và không bao giờ gửi về trình duyệt.
+- Ảnh từ trang web khác trong câu trả lời của AI chỉ tải khi bạn bấm **Load**, để địa chỉ ảnh không mang dữ liệu của bạn ra ngoài.
+
+## Gợi ý dùng
+
+- Tài liệu riêng tư (hợp đồng, hồ sơ cá nhân): project **Local only** + model llama.cpp hoặc Ollama.
+- Việc bình thường: cloud cho chất lượng cao, nhưng nhớ dòng "đi đâu" dưới ô chat.
+`,
+    en: `Trev AI shows you **where your messages go** and lets you block it.
+
+![The Privacy tab in Settings](help:privacy)
+
+## Local and Cloud
+
+Every provider carries a label:
+
+- **Local** (green shield): runs on this computer, data stays here.
+- **Cloud** (orange cloud): sent over the internet to the company.
+
+The label comes from **Where it runs** when you add a provider (Settings → Providers). Online companies (OpenAI, Gemini, Claude, OpenRouter) are always cloud. **9router counts as cloud** because it forwards to online models, even when it runs on your computer. The "Where your providers run" list on the Privacy tab gives the overview; if one is wrong, fix it on the Providers tab.
+
+Under the chat box a line always says where the message goes. Sending **attachments**, or opening a project chat that has source files, with a cloud model **asks first**.
+
+## Local only
+
+- **For the whole app:** Settings → Privacy → **Local only mode**. When on, the server refuses every request to a cloud provider: only models on this computer answer.
+- **For one project:** the **Local only** switch in the project page's right column. The project's chats can only use local models. A chat that already used a cloud model can't join a Local only project.
+
+## Your profile and personal instructions
+
+Your name, bio and custom instructions **only go to local models**. To send them to cloud models too, turn on **Share profile & custom instructions with cloud models**. Tone, emoji and format choices are always sent. See [Personalization](/help/personalization).
+
+## App lock
+
+Settings → Privacy → **App lock**: set a password (at least 6 characters). Once set, the app and its API open only after the password, so other people on a shared computer can't read your chats. Restarting the server locks it again.
+
+- App lock does **not encrypt data on disk**. For that turn on Windows BitLocker / Device encryption.
+- Forgot the password: run this in the project folder.
+
+\`\`\`bash
+pnpm --dir server reset-lock
+\`\`\`
+
+## How data is deleted
+
+- Deleting a chat, message or project also deletes attachments nothing else uses, and SQLite overwrites the freed data.
+- Uploaded files that were never sent are deleted after 1 day.
+- API keys are stored on this computer (not encrypted) and never sent back to the browser.
+- Images from other websites in an AI answer only load when you press **Load**, so the image address can't carry your data out.
+
+## Suggested use
+
+- Private documents (contracts, personal records): a **Local only** project + a llama.cpp or Ollama model.
+- Everyday work: cloud for top quality, but keep an eye on the "where it goes" line under the chat box.
+`,
+  },
+
+  personalization: {
+    vi: `Cá nhân hóa gồm hai nơi trong **Settings**: **Profile** (bạn là ai) và **Personalization** (AI nên viết thế nào).
+
+## Profile
+
+Settings → **Profile**: tên, ảnh đại diện, email và **bio** (vài dòng về bạn: nghề, sở thích, cách bạn muốn được trả lời). AI dùng thông tin này để trả lời đúng người hơn.
+
+- Nút **Profile on/off** dưới ô chat bật hoặc tắt việc gửi hồ sơ cho AI trong từng lúc.
+- Với model **cloud**, tên và bio chỉ được gửi khi bạn cho phép ở Settings → Privacy, xem [Riêng tư](/help/privacy).
+
+## Personalization
+
+![Tab Personalization](help:personalization)
+
+Settings → **Personalization** chỉnh cách AI viết, áp dụng cho **mọi chat và mọi model**, có hiệu lực ngay:
+
+- **Base style and tone:** giọng chung của câu trả lời.
+- **Warmth:** độ ấm áp, đồng cảm.
+- **Enthusiasm:** độ hào hứng.
+- **Emoji:** tần suất dùng emoji.
+- **Visual answers:** bảng, sơ đồ, ví dụ minh họa.
+- **Headers and lists:** tiêu đề và gạch đầu dòng thay cho đoạn văn.
+- **Custom instructions:** khung chữ tự do (tối đa 5000 ký tự). Khi mâu thuẫn với các lựa chọn bên trên thì **custom instructions thắng**.
+- **Reset** đưa mọi thứ về mặc định.
+
+> Ví dụ custom instructions: "Nói chuyện thân mật như bạn bè. Với câu hỏi lập trình thì chính xác và có cấu trúc. Nếu tôi sai, cứ nói thẳng."
+
+## Giao diện sáng / tối
+
+Nút ở góc trên bên phải trang Settings (**Dark mode** / **Light mode**) đổi giao diện.
+
+## Khác với Instructions của project
+
+Personalization áp dụng cho **mọi chat**. **Instructions** của [project](/help/projects) chỉ áp dụng cho chat trong project đó và nên nói về công việc cụ thể (vai trò, nguồn, cách trích dẫn). Dùng cả hai cùng lúc được.
+`,
+    en: `Personalisation lives in two places in **Settings**: **Profile** (who you are) and **Personalization** (how the AI should write).
+
+## Profile
+
+Settings → **Profile**: name, avatar, email and **bio** (a few lines about you: your work, interests, how you like to be answered). The AI uses this to answer the right person.
+
+- The **Profile on/off** button under the chat box turns sending your profile on or off at any moment.
+- For **cloud** models your name and bio are only sent when you allow it in Settings → Privacy, see [Privacy](/help/privacy).
+
+## Personalization
+
+![The Personalization tab](help:personalization)
+
+Settings → **Personalization** tunes how the AI writes, for **every chat and every model**, applied right away:
+
+- **Base style and tone:** the overall voice of answers.
+- **Warmth:** how caring and empathetic it sounds.
+- **Enthusiasm:** how energetic it sounds.
+- **Emoji:** how often it uses emoji.
+- **Visual answers:** tables, diagrams and worked examples.
+- **Headers and lists:** headings and bullet points instead of paragraphs.
+- **Custom instructions:** a free text box (up to 5000 characters). When it disagrees with the options above, **custom instructions win**.
+- **Reset** returns everything to default.
+
+> Example custom instructions: "Talk to me casually, like a friend. For coding questions be precise and structured. If I'm wrong, say so directly."
+
+## Light / dark theme
+
+The button at the top right of Settings (**Dark mode** / **Light mode**) switches the theme.
+
+## Not the same as a project's Instructions
+
+Personalization applies to **every chat**. A [project's](/help/projects) **Instructions** only apply to chats in that project and should describe the specific job (role, sources, how to cite). You can use both at once.
+`,
+  },
+
+  mcp: {
+    vi: `**MCP** (Model Context Protocol) là cách nối công cụ ngoài cho AI: đọc thư mục trên máy, tra cứu web, gọi một dịch vụ… Mỗi máy chủ MCP cung cấp một bộ công cụ mà model có thể gọi.
+
+Vào **Manage → MCP**. Công cụ chỉ được đưa cho AI khi nút **Tools** ở ô chat đang bật, và model phải hỗ trợ tool calling.
+
+## Thêm một máy chủ MCP
+
+Bấm **Add server**:
+
+![Hộp thoại Add MCP server](help:mcp-add)
+
+- **Name:** tên bạn đặt.
+- **Transport:**
+  - **stdio (local command):** app chạy một lệnh trên máy. Điền **Command** (ví dụ \`npx\`) và **Arguments** mỗi dòng một tham số (ví dụ \`-y\`, \`@modelcontextprotocol/server-filesystem\`, rồi đường dẫn thư mục cho phép đọc).
+  - **HTTP:** kết nối tới một URL (Streamable HTTP), kèm header nếu cần.
+- **Environment variables:** mỗi dòng \`KEY=value\`, dùng cho API key của máy chủ đó. Để trống khi sửa nghĩa là giữ giá trị đã lưu.
+
+Đã có sẵn cấu hình kiểu Claude Desktop? Bấm **Import JSON** rồi dán khối \`mcpServers\`. **Recheck** kiểm tra lại kết nối các máy chủ.
+
+> Ví dụ: cho AI đọc một thư mục tài liệu bằng máy chủ \`@modelcontextprotocol/server-filesystem\` với \`npx\` làm Command.
+
+## Quyền: luôn được hỏi trước
+
+Mỗi lần AI gọi một công cụ MCP, trong chat hiện thẻ hỏi:
+
+- **Allow:** cho lần này.
+- **Always allow:** cho công cụ đó từ nay, không hỏi nữa.
+- **Deny:** từ chối; AI được báo là bị từ chối.
+
+Các công cụ bạn đã chọn "Always allow" xem và gỡ ở **Settings → Tool permissions**.
+
+## An toàn
+
+- Máy chủ stdio chạy **với quyền của bạn** trên máy này. Chỉ thêm máy chủ bạn tin tưởng và cấp thư mục tối thiểu cần thiết.
+- Nội dung công cụ trả về (trang web, file) có thể chứa chỉ dẫn độc hại nhắm vào AI. Đọc kỹ thẻ hỏi trước khi bấm Always allow.
+- Công cụ làm danh sách công cụ gửi kèm mỗi tin nên **tốn context** (dòng *MCP tools* trong panel Context). Tắt **Tools** khi không cần, xem [Token và context](/help/context).
+`,
+    en: `**MCP** (Model Context Protocol) is a way to plug outside tools into the AI: read a folder on your computer, look things up on the web, call a service… Each MCP server provides a set of tools the model can call.
+
+Go to **Manage → MCP**. Tools are only offered to the AI when the **Tools** button in the chat box is on, and the model must support tool calling.
+
+## Add an MCP server
+
+Click **Add server**:
+
+![The Add MCP server dialog](help:mcp-add)
+
+- **Name:** whatever you like.
+- **Transport:**
+  - **stdio (local command):** the app runs a command on this computer. Fill **Command** (e.g. \`npx\`) and **Arguments**, one per line (e.g. \`-y\`, \`@modelcontextprotocol/server-filesystem\`, then the folder it may read).
+  - **HTTP:** connects to a URL (Streamable HTTP), with headers if needed.
+- **Environment variables:** one \`KEY=value\` per line, for that server's API key. Leaving it empty when editing keeps the saved value.
+
+Already have a Claude Desktop style config? Click **Import JSON** and paste the \`mcpServers\` block. **Recheck** tests the servers' connections again.
+
+> Example: let the AI read a documents folder with the \`@modelcontextprotocol/server-filesystem\` server and \`npx\` as the Command.
+
+## Permissions: you are always asked first
+
+Every time the AI calls an MCP tool, a card appears in the chat:
+
+- **Allow:** for this time.
+- **Always allow:** for that tool from now on, no more asking.
+- **Deny:** refuse; the AI is told it was denied.
+
+Tools you set to "Always allow" are listed, and removable, in **Settings → Tool permissions**.
+
+## Safety
+
+- A stdio server runs **with your rights** on this computer. Only add servers you trust and give them the smallest folder they need.
+- What a tool returns (web pages, files) can contain instructions aimed at the AI. Read the card before pressing Always allow.
+- The tool list is sent with every message, so it **costs context** (the *MCP tools* row in the Context panel). Turn **Tools** off when you don't need them, see [Tokens and context](/help/context).
+`,
+  },
+
+  skills: {
+    vi: `**Skill** là một "quy trình" bạn dạy cho AI: một thư mục có file \`SKILL.md\` mô tả cách làm một loại việc (ví dụ tóm tắt biên bản họp theo mẫu của bạn), kèm script hoặc tài liệu nếu cần.
+
+Vào **Manage → Skills**:
+
+![Trang Skills](help:skills)
+
+## Thêm skill
+
+- **Upload file .zip:** một hay nhiều skill trong một file zip (tối đa 50 MB).
+- **Upload folder:** chọn thư mục skill, hoặc thư mục chứa nhiều skill (tối đa 100 MB).
+- Skill trùng tên thư mục sẽ **thay thế** skill cũ. Các thư mục \`node_modules\`, \`.git\`, \`__pycache__\`, \`.venv\` bị bỏ qua.
+
+## Một skill trông như thế nào
+
+\`\`\`text
+meeting-notes/
+  SKILL.md        <- bắt buộc
+  scripts/        <- tùy chọn
+  references/     <- tùy chọn
+  assets/         <- tùy chọn
+\`\`\`
+
+\`SKILL.md\` mở đầu bằng front matter:
+
+\`\`\`text
+---
+name: meeting-notes
+description: Turns a raw meeting transcript into decisions, action items and owners. Use when the user pastes meeting notes or asks for a summary of a meeting.
+---
+Summarize the transcript as: Decisions, Action items (owner, due date), Open questions.
+\`\`\`
+
+**\`description\` là quan trọng nhất:** AI chỉ thấy tên và dòng mô tả này để quyết định có dùng skill hay không. Hãy viết nó nói rõ **skill làm gì** và **khi nào dùng** ("Use when…"). Mô tả thiếu hoặc quá ngắn sẽ bị app cảnh báo ngay trong trang chi tiết của skill (bấm vào skill để xem mô tả, cảnh báo và từng file).
+
+## Dùng skill
+
+- Trong chat, gõ \`/\` rồi chọn skill, hoặc gõ thẳng \`/meeting-notes\` ở đầu tin nhắn hoặc sau một dấu cách. Nút **Tools** cần đang bật.
+- AI đọc skill bằng công cụ \`skill_read\` và chạy script (nếu có) bằng \`skill_run\` (python, node, powershell, bash, cmd; thư mục làm việc là thư mục skill).
+- **Công tắc** bên phải mỗi skill bật/tắt nó; **thùng rác** xóa skill.
+
+## Quyền
+
+Đọc file trong skill không cần hỏi. **Chạy script thì luôn hỏi trước** (**Allow / Always allow / Deny**), xem [MCP](/help/mcp). Chỉ cài skill bạn tin: script chạy với quyền của bạn trên máy này.
+
+## Mẹo
+
+- Một skill một việc, mô tả ngắn gọn một hai câu.
+- Skill thừa nên tắt đi: danh sách skill cũng chiếm context (dòng *Skills* trong panel Context).
+- Gặp quy trình lặp lại hằng tuần (báo cáo, review, soạn email theo mẫu)? Đó là ứng viên tốt cho skill.
+`,
+    en: `A **skill** is a "routine" you teach the AI: a folder with a \`SKILL.md\` file describing how to do one kind of job (for example summarising meeting minutes in your template), with scripts or documents if needed.
+
+Go to **Manage → Skills**:
+
+![The Skills page](help:skills)
+
+## Add a skill
+
+- **Upload file .zip:** one or more skills in a zip file (up to 50 MB).
+- **Upload folder:** pick a skill folder, or a folder holding several skills (up to 100 MB).
+- A skill with the same folder name **replaces** the old one. \`node_modules\`, \`.git\`, \`__pycache__\` and \`.venv\` are skipped.
+
+## What a skill looks like
+
+\`\`\`text
+meeting-notes/
+  SKILL.md        <- required
+  scripts/        <- optional
+  references/     <- optional
+  assets/         <- optional
+\`\`\`
+
+\`SKILL.md\` starts with front matter:
+
+\`\`\`text
+---
+name: meeting-notes
+description: Turns a raw meeting transcript into decisions, action items and owners. Use when the user pastes meeting notes or asks for a summary of a meeting.
+---
+Summarize the transcript as: Decisions, Action items (owner, due date), Open questions.
+\`\`\`
+
+**The \`description\` matters most:** the AI only sees the name and this line to decide whether to use the skill. Make it say **what the skill does** and **when to use it** ("Use when…"). A missing or very short description gets a warning on the skill's detail page (click a skill to see its description, warnings and every file).
+
+## Using a skill
+
+- In a chat, type \`/\` and pick a skill, or type \`/meeting-notes\` at the start of a message or after a space. The **Tools** button must be on.
+- The AI reads the skill with the \`skill_read\` tool and runs scripts (if any) with \`skill_run\` (python, node, powershell, bash, cmd; the working directory is the skill folder).
+- The **switch** at the right of each skill turns it on or off; the **bin** deletes it.
+
+## Permissions
+
+Reading files inside a skill needs no asking. **Running a script always asks first** (**Allow / Always allow / Deny**), see [MCP](/help/mcp). Only install skills you trust: scripts run with your rights on this computer.
+
+## Tips
+
+- One skill, one job, with a one or two sentence description.
+- Switch off skills you don't use: the skill list also takes context (the *Skills* row in the Context panel).
+- A routine you repeat weekly (reports, reviews, email templates)? A good candidate for a skill.
+`,
+  },
+
+  troubleshooting: {
+    vi: `Các tình huống hay gặp và cách xử lý.
+
+## Model không trả lời hoặc báo lỗi
+
+1. Ở thanh trên, bấm nút **bình thí nghiệm** (hoặc **Test** ở trang **Models**) để xem lý do.
+2. Thường gặp:
+   - **Key sai hoặc hết hạn:** vào Settings → Providers, dán lại API key, **Save**, rồi **Test connection**.
+   - **Hết quota hoặc hết tiền:** kiểm tra gói và số dư ở trang của hãng.
+   - **Lỗi mạng:** xem chữ **Online** ở thanh trên; khi mất mạng, provider cloud bị khóa.
+3. Thử một model khác của cùng provider, hoặc để **Auto** chọn.
+
+## Không thấy model nào trong danh sách
+
+- Bấm **Reload** ở trang Models để tải lại danh sách.
+- Kiểm tra **Base URL** của provider (thường kết thúc bằng \`/v1\`) rồi **Test connection**.
+- 9router hoặc Ollama phải **đang chạy** trên máy. llama.cpp thì cần thêm thư mục chứa file \`.gguf\` ở trang Models.
+- Danh sách của OpenAI và Gemini đã bỏ các model không chat được (embedding, giọng nói, tạo ảnh).
+
+## Không thấy ô Context hoặc giới hạn
+
+Với **OpenAI**, giới hạn context không có trong danh sách model nên chỉ hiện số token đã dùng, xem [Token và context](/help/context).
+
+## Câu trả lời dừng ngang
+
+Khung vàng dưới câu trả lời cho biết lý do:
+
+- **Cut off (output limit):** model chạm giới hạn đầu ra hoặc đầy context. Tăng **Max tokens** trong Settings của model, hoặc gõ **/compact**. Nút **Continue** bảo model viết tiếp.
+- **Connection closed:** nhà cung cấp hoặc cổng trung gian (9router…) đóng kết nối giữa chừng mà không báo lỗi. App tự nhờ model viết tiếp tối đa 2 lần; nếu vẫn đứt thì hiện khung này. Bấm **Continue** hoặc **Regenerate**; lỗi này thường là nhất thời ở phía nhà cung cấp.
+- **Content filter:** bộ lọc nội dung của nhà cung cấp chặn. Thử diễn đạt lại câu hỏi hoặc đổi model.
+
+## Công cụ, skill hay helper không chạy
+
+- Bật nút **Tools** ở ô chat. Model phải hỗ trợ **tool calling**; model không hỗ trợ sẽ không gọi được công cụ.
+- Thẻ hỏi **Allow / Deny** đang chờ bạn trả lời? AI chờ cho tới khi bạn chọn.
+- Helper hiện **Blocked** hoặc **Missing**: xem [Helpers](/help/helpers).
+
+## Provider cloud bị từ chối
+
+Có thể **Local only** đang bật (cho cả app ở Settings → Privacy, hoặc cho project). Tắt nó hoặc chọn model local, xem [Riêng tư](/help/privacy).
+
+## Quên mật khẩu khóa app
+
+Chạy trong thư mục dự án:
+
+\`\`\`bash
+pnpm --dir server reset-lock
+\`\`\`
+
+## Đổi cổng chạy
+
+Mặc định giao diện chạy ở cổng 7331 và API ở 7332. Đổi cổng API bằng biến môi trường \`API_PORT\`.
+
+## Vẫn chưa được?
+
+Thử mở chat mới, tải lại trang (F5), hoặc khởi động lại \`pnpm dev\`. Dữ liệu chat nằm trong thư mục \`server/data\` nên khởi động lại không làm mất chat.
+`,
+    en: `Common situations and what to do.
+
+## A model doesn't answer or shows an error
+
+1. In the top bar press the **flask** button (or **Test** on the **Models** page) to see why.
+2. Usual causes:
+   - **Wrong or expired key:** go to Settings → Providers, paste the API key again, **Save**, then **Test connection**.
+   - **Out of quota or credit:** check the plan and balance on the company's site.
+   - **Network error:** look at **Online** in the top bar; when offline, cloud providers are locked.
+3. Try another model of the same provider, or let **Auto** choose.
+
+## No models in the list
+
+- Press **Reload** on the Models page.
+- Check the provider's **Base URL** (usually ends in \`/v1\`) and **Test connection**.
+- 9router or Ollama must be **running** on your computer. llama.cpp needs a folder with \`.gguf\` files added on the Models page.
+- OpenAI's and Gemini's lists leave out models that can't chat (embeddings, speech, image generation).
+
+## No Context limit shown
+
+For **OpenAI** the context limit isn't in the model list, so only tokens used are shown, see [Tokens and context](/help/context).
+
+## An answer stops halfway
+
+The yellow box under the answer says why:
+
+- **Cut off (output limit):** the model hit its output limit or the context was full. Raise **Max tokens** in the model's Settings, or type **/compact**. **Continue** asks the model to write on.
+- **Connection closed:** the provider or a gateway (9router…) closed the connection mid-answer without an error. The app asks the model to carry on up to 2 times itself; if it still breaks you see this box. Press **Continue** or **Regenerate**; it is usually a temporary problem on the provider's side.
+- **Content filter:** the provider's content filter stopped it. Try rewording the question or another model.
+
+## Tools, skills or helpers don't run
+
+- Turn the **Tools** button on in the chat box. The model must support **tool calling**; otherwise it can't call tools.
+- Is an **Allow / Deny** card waiting? The AI waits until you choose.
+- A helper shows **Blocked** or **Missing**: see [Helpers](/help/helpers).
+
+## A cloud provider is refused
+
+**Local only** may be on (for the whole app in Settings → Privacy, or for the project). Turn it off or pick a local model, see [Privacy](/help/privacy).
+
+## Forgot the app lock password
+
+Run in the project folder:
+
+\`\`\`bash
+pnpm --dir server reset-lock
+\`\`\`
+
+## Changing the ports
+
+By default the interface runs on port 7331 and the API on 7332. Change the API port with the \`API_PORT\` environment variable.
+
+## Still stuck?
+
+Try a new chat, reload the page (F5), or restart \`pnpm dev\`. Chat data lives in the \`server/data\` folder, so restarting does not lose chats.
+`,
+  },
+};

@@ -54,7 +54,7 @@ const Row = ({ id, label, help, children }: { id: string; label: string; help?: 
   </div>
 );
 
-// LM Studio-style load settings for one llama.cpp model (or the defaults for all), saved into the router's presets.
+// Load settings for one llama.cpp model (or the defaults for all), saved into the router's presets.
 export default function LlamaLoadDialog({ target, onClose }: { target: LoadTarget | null; onClose: () => void }) {
   // the form starts from the saved values, so it waits for them
   const { data: configs } = useQuery({ ...llamaConfigQuery, enabled: !!target });

@@ -1,6 +1,6 @@
 import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
-import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import type { ChatCompletionContentPart, ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { get, run, type ConversationRow } from '../core/db.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { emit, endJob, startJob, watch } from '../core/jobs.ts';
@@ -9,22 +9,28 @@ import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { effortParams, getProvider, listModels, listModelsWithState, type ModelInfo } from '../models/providers.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
-import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, type Round } from '../tools/index.ts';
-import { aboutUser, estTokens, splitContext, sum, toolParts, type ContextParts } from './context.ts';
+import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round } from '../tools/index.ts';
+import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, type ContextParts } from './context.ts';
 import { toApiMessages, toolCallParams } from './history.ts';
+import { helperCommand, helperTools } from './helpers.ts';
+import { fileBudget, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
 import { allMessages, attachmentsOf, loadAttachments, setLeaf, view } from './store.ts';
-import { streamRound } from './stream.ts';
+import { cutOff, streamRound, type PendingCall } from './stream.ts';
 import { afterSummary, pathTo } from './tree.ts';
 
 const MAX_TOOL_ROUNDS = 50; // back-to-back tool rounds before the model must answer with what it has
+const MAX_RESUMES = 2; // times a reply whose stream the upstream closed early is asked to carry on, before it is left cut off
 
 // Model-facing: what /compact asks for. The reply becomes a 'summary' message that replaces everything before it.
 const COMPACT_PROMPT =
   'Summarize our whole conversation so far (including any earlier summary in the system prompt) so that it can replace the full history. ' +
   'Keep: my goals and requests, decisions made, important facts, code, file paths, names and numbers, tool results that matter, and open tasks or next steps. ' +
   'Be concise but complete; use short headings and bullet points. Write in the language of the conversation. Output only the summary.';
+
+// Model-facing: sent after a reply that was cut off by a dropped connection.
+const RESUME_PROMPT = 'Your last reply was cut off. Continue exactly where you stopped, without repeating anything and without any preamble.';
 
 // Streams one assistant reply under `parentId` as SSE:
 // start(view) -> (delta* -> [tool* -> round])* -> [error] -> done(view). Tool calls wait for the user's approval.
@@ -74,17 +80,31 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // After `start`, so the UI shows the reply box while slow MCP servers start up.
     const withTools = s.tools && !compact;
     if (withTools) send('phase', { label: 'Starting tools (MCP, skills)…' });
-    const toolset = withTools ? await buildToolset() : null;
+    // Project chats always get the project file tools ("Tools" in the chat box is for MCP and skills),
+    // and delegate when the project has helper models.
+    let info: ModelInfo | undefined; // the answering model, once known: its context size and vision shape the project part
+    const helpers = conv.project_id && !compact ? helperTools(conv.project_id, provider) : { entries: [], prompt: '' };
+    const toolset = withEntries(
+      withTools ? await buildToolset() : null,
+      conv.project_id && !compact ? [...projectTools(conv.project_id, () => info?.vision !== false), ...helpers.entries] : [],
+    );
     const useTools = !!toolset?.defs.length;
+    // "/helper <name> <task>" ending the chat: the user runs that helper, so the first round is this delegate call,
+    // made here instead of by the model, and the model's first words come after the helper's answer.
+    const last = history.at(-1);
+    const cmd = conv.project_id && !compact && last?.role === 'user' ? helperCommand(last.content) : null;
+    const forcedCall: PendingCall | undefined =
+      cmd?.name && cmd.task && helpers.entries.length ? { id: randomUUID(), name: 'delegate', args: JSON.stringify({ tasks: [{ helper: cmd.name, task: cmd.task }] }) } : undefined;
     // Only messages after the latest /compact summary are sent; the summary goes into the system message.
     const { summary, rest } = afterSummary(history);
     const earlier = summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;
     // The system message is built per request: with Auto, the picked model's own prompt applies.
     const messages = toApiMessages(rest, '', useTools);
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
-    const about = aboutUser(s.user);
+    const about = [aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
+    let project = projectContext(conv.project_id, fileBudget(), true); // until the model is known
     const systemMessages = (): ChatCompletionMessageParam[] => {
-      const text = [cfg.systemPrompt, about, earlier, useTools ? toolset!.prompt : ''].filter(Boolean).join('\n\n');
+      const text = [cfg.systemPrompt, project.text, helpers.prompt, about, earlier, useTools ? toolset!.prompt : ''].filter(Boolean).join('\n\n');
       return text ? [{ role: 'system', content: text }] : [];
     };
     const parts: ContextParts = {
@@ -92,6 +112,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       ...toolParts(useTools ? toolset : null),
       chat: 0,
       summary: estTokens(earlier),
+      project: estTokens(project.text) + estTokens(helpers.prompt),
       files: 0,
       images: 0,
     };
@@ -101,6 +122,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         if (f.mime.startsWith('image/')) parts.images++;
         else parts.files += estTokens(f.text ?? '');
     }
+    const chatImages = parts.images;
+    parts.images += project.images.length;
 
     for (const e of toolset?.errors ?? []) send('error', { message: e });
 
@@ -113,6 +136,9 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     let completionTokens = 0;
     let genMs = 0; // time spent streaming, excluding time waiting on tools/approvals
     let finish: string | null = null;
+    let cut: ReturnType<typeof cutOff>; // how the last round ended, when not normally
+    let resumes = 0;
+    let resumeAt: number | undefined; // apiMessages length before the first "carry on" request
     let error: string | undefined;
     let thinkStart: number | undefined; // first thinking token of the current round
     const endThinking = () => {
@@ -155,7 +181,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         if (model === AUTO) {
           send('phase', { label: 'Auto is picking a model…' });
           const lastUser = history.findLast((m) => m.role === 'user')?.content ?? '';
-          const promptTokens = parts.system + sum(parts.mcp) + sum(parts.skills) + parts.chat + parts.files + parts.images * 1000;
+          const promptTokens = parts.system + sum(parts.mcp) + sum(parts.skills) + parts.chat + (parts.project ?? 0) + parts.files + parts.images * 1000;
           const need = needOf(lastUser, { images: parts.images > 0, promptTokens, maxTokens: cfg.params.max_tokens, reasoningEffort: cfg.params.reasoning_effort });
           const sticky = history.findLast((m) => m.role === 'assistant' && m.auto && m.content)?.model;
           infos = await listModelsWithState(provider);
@@ -169,34 +195,44 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             );
           useModel(candidates[0]);
         }
-        if (s.effort && !infos) infos = await listModels(provider).catch(() => []);
+        if ((s.effort || conv.project_id) && !infos) infos = await listModels(provider).catch(() => []);
+        info = infos?.find((i) => i.id === model);
+        if (conv.project_id) {
+          project = projectContext(conv.project_id, fileBudget(info), info?.vision !== false);
+          parts.project = estTokens(project.text) + estTokens(helpers.prompt);
+          parts.images = chatImages + project.images.length;
+        }
         let wrapUp = false; // tool limit reached: one last round, tools off, to write the answer
         for (let step = 1; ; step++) {
+          const forced = step === 1 ? forcedCall : undefined;
           const body = {
             model,
-            messages: [...systemMessages(), ...apiMessages],
+            messages: [...systemMessages(), ...withProjectImages(apiMessages, project.images)],
             stream: true,
             stream_options: { include_usage: true },
-            ...apiParams(cfg.params, provider.kind),
+            ...apiParams(cfg.params, provider),
             ...effortParams(infos?.find((i) => i.id === model), s.effort, provider.kind),
             ...(useTools && { tools: toolset!.defs, ...(wrapUp && { tool_choice: 'none' }) }),
           } as ChatCompletionCreateParamsStreaming;
           const started = Date.now();
           usage = undefined;
-          stopPhase = await waitPhase(provider, model, send);
+          stopPhase = forced || resumeAt !== undefined ? () => {} : await waitPhase(provider, model, send); // a carry-on request has its own label
           if (wrapUp) send('phase', { label: `Tool limit reached (${MAX_TOOL_ROUNDS} rounds): writing the answer from what was found…` });
-          const streamed = await streamRound(
-            provider,
-            body,
-            ac.signal,
-            () => stopPhase(), // first chunk: the model is answering
-            (c, r) => {
-              const split = splitter.push(c);
-              add(split.content, r + split.reasoning);
-            },
-          );
+          const streamed = forced
+            ? { calls: [forced], finish: null }
+            : await streamRound(
+                provider,
+                body,
+                ac.signal,
+                () => stopPhase(), // first chunk: the model is answering
+                (c, r) => {
+                  const split = splitter.push(c);
+                  add(split.content, r + split.reasoning);
+                },
+              );
           usage = streamed.usage;
           finish = streamed.finish ?? finish;
+          cut = cutOff(streamed);
           stopPhase();
           const tail = splitter.flush();
           add(tail.content, tail.reasoning);
@@ -204,6 +240,19 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           thinkStart = undefined;
           genMs += Date.now() - started;
           completionTokens += usage?.completion_tokens ?? 0;
+
+          // The upstream (a gateway, or the model's own server) sometimes closes a stream early without an error. Ask the
+          // model to carry on from what it wrote; its words go on in the same round, so the answer reads as one.
+          if (cut === 'dropped' && resumes < MAX_RESUMES && !ac.signal.aborted) {
+            resumes++;
+            const written = rounds.at(-1)!.content;
+            resumeAt ??= apiMessages.length;
+            apiMessages.length = resumeAt; // a second try replaces the first one's request, not stacks on it
+            if (written) apiMessages.push({ role: 'assistant', content: written }, { role: 'user', content: RESUME_PROMPT });
+            send('phase', { label: `${provider.name} closed the connection early: asking the model to carry on (${resumes}/${MAX_RESUMES})…` });
+            continue;
+          }
+          resumeAt = undefined;
 
           const calls = streamed.calls;
           if (!calls.length || !useTools) break;
@@ -223,6 +272,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           const round = rounds.at(-1)!;
           round.calls = calls.map((c) => ({ id: c.id || randomUUID(), name: c.name, args: c.args || '{}', status: 'pending', extra: c.extra }));
           apiMessages.push({ role: 'assistant', content: round.content || null, tool_calls: toolCallParams(round.calls) });
+          const shown: ChatCompletionContentPart[] = []; // images tools opened, for a message after the results
           for (const c of round.calls) {
             const key = approvalKey(toolset!, c);
             if (key && !isAlwaysAllowed(key)) {
@@ -235,13 +285,17 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               c.status = 'running';
               c.startedAt = Date.now();
               send('tool', c);
-              const r = await runTool(toolset!, c, ac.signal);
+              const r = await runTool(toolset!, c, ac.signal, (p) => send('tool', Object.assign(c, p)));
               Object.assign(c, { status: r.ok ? 'done' : 'error', result: r.text, ms: Date.now() - c.startedAt });
+              if (r.image) shown.push({ type: 'text', text: `${c.name} result:` }, r.image);
+              if (r.file) c.file = r.file;
+              if (r.helpers) c.helpers = r.helpers;
             }
             send('tool', c);
             apiMessages.push({ role: 'tool', tool_call_id: c.id, content: c.result ?? '' });
             if (ac.signal.aborted) break;
           }
+          if (shown.length) apiMessages.push({ role: 'user', content: shown });
           if (ac.signal.aborted) break;
           rounds.push({ content: '', calls: [] });
           send('round', {});
@@ -274,6 +328,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       .join('\n\n');
     const steps = rounds.some((r) => r.calls.length) ? JSON.stringify(rounds.filter((r) => r.content || r.calls.length || r.reasoning)) : null;
     const totalMs = Date.now() - t0;
+    if (!error && !ac.signal.aborted && cut === 'dropped' && !content && !reasoning && !steps) error = `${provider.name} closed the connection before sending an answer.`;
     const genSec = (genMs - (ttft ?? 0)) / 1000;
     if (!content && !reasoning && !steps && error) {
       run('DELETE FROM messages WHERE id = ?', assistantId);
@@ -287,7 +342,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         ttftMs: ttft,
         thinkMs: rounds.reduce((n, r) => n + (r.thinkMs ?? 0), 0) || undefined,
         totalMs,
-        finishReason: ac.signal.aborted ? 'stopped' : (finish ?? undefined),
+        finishReason: ac.signal.aborted ? 'stopped' : (cut ?? finish ?? undefined), // 'length' | 'content_filter' | 'dropped' show a notice under the answer
       };
       run(
         'UPDATE messages SET content = ?, reasoning = ?, stats_json = ?, steps_json = ? WHERE id = ?',

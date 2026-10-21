@@ -1,0 +1,57 @@
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/api/client.ts';
+import { privacyQuery, projectQuery, projectsQuery, queryClient } from '@/api/queries.ts';
+import { ask } from '@/components/layout/AskDialog.tsx';
+import { useCurrentProvider } from '@/state/models.ts';
+import { showError, useStore } from '@/state/store.ts';
+import type { Provider } from '@/types.ts';
+
+// Ends this browser's session and drops everything loaded, so nothing stays readable behind the lock screen.
+export async function lockApp() {
+  try {
+    await api('/auth/lock', 'POST');
+  } catch (e) {
+    return showError((e as Error).message);
+  }
+  queryClient.clear();
+  useStore.setState({ locked: true });
+}
+
+export async function unlockApp(password: string) {
+  await api('/auth/unlock', 'POST', { password });
+  useStore.setState({ locked: false });
+  await queryClient.invalidateQueries();
+}
+
+// Why a cloud provider may not be used here, or null. The server enforces the same rules (chat/privacy.ts);
+// this only lets the UI say so before sending.
+export function useCloudBlock(projectId?: string | null) {
+  const localOnly = useQuery(privacyQuery).data?.localOnly ?? false;
+  const project = useQuery(projectsQuery).data?.find((p) => p.id === projectId);
+  return localOnly ? 'Local only mode is on (Settings → Privacy)' : project?.local_only ? `Project "${project.name}" is local only` : null;
+}
+
+// Where the next message goes: the current provider, whether it is a cloud one, and what blocks it.
+export function useDestination(projectId?: string | null) {
+  const provider = useCurrentProvider();
+  const rule = useCloudBlock(projectId);
+  const cloud = provider?.location === 'cloud';
+  return { provider, cloud, blocked: cloud ? rule : null };
+}
+
+// Asked before files first go to a cloud model: attached ones, or a project's files when a chat in it starts.
+// Resolves false when the user cancels.
+export async function confirmCloudSend(provider: Provider | undefined, files: number, projectId?: string) {
+  if (provider?.location !== 'cloud') return true;
+  const projectFiles = projectId ? (queryClient.getQueryData(projectQuery(projectId).queryKey)?.files.length ?? 0) : 0;
+  if (!files && !projectFiles) return true;
+  const what = [files && `${files} attached file${files > 1 ? 's' : ''}`, projectFiles && `this project's ${projectFiles} file${projectFiles > 1 ? 's' : ''} (the AI may read any of them)`]
+    .filter(Boolean)
+    .join(' and ');
+  const ok = await ask({
+    title: `Send files to ${provider.name}?`,
+    description: `${provider.name} is a cloud provider: ${what} will leave this computer. Use a local model for anything sensitive.`,
+    confirm: 'Send',
+  });
+  return ok !== null;
+}

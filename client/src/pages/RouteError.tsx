@@ -9,7 +9,7 @@ export function RouteError() {
       <p className="text-lg font-semibold">Could not open this page</p>
       <p className="max-w-md text-sm text-muted-foreground">{err?.message ?? 'Unknown error'}</p>
       <Button asChild>
-        <Link to="/chat">Back to a new chat</Link>
+        <Link to="/">Back to a new chat</Link>
       </Button>
     </div>
   );

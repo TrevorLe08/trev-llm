@@ -24,7 +24,7 @@ export default function ImportDialog({ onClose, onSaved }: { onClose: () => void
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Import JSON config</DialogTitle>
-          <DialogDescription>Paste an "mcpServers" block like Claude Desktop / LM Studio (mcp.json).</DialogDescription>
+          <DialogDescription>Paste an "mcpServers" block like Claude Desktop (mcp.json).</DialogDescription>
         </DialogHeader>
         <Textarea
           value={text}

@@ -18,8 +18,8 @@ test('auto: hard requirements filter, sticky stays first', () => {
   assert.deepEqual(rankModels(models, need('ảnh này là gì', { images: true }), p), ['gemini/flash-lite', 'gemini/gemini-pro']);
   assert.ok(!rankModels(models, need('x', { promptTokens: 40_000 }), p).includes('mistral/codestral-latest')); // context too small
   assert.equal(rankModels(models, need('sửa code'), p, 'gemini/gemini-pro')[0], 'gemini/gemini-pro');
-  // LM Studio: only loaded models
-  assert.deepEqual(rankModels([m('a'), m('b', { loaded: [{ id: 'b' }] })], need('x'), { id: 'l', kind: 'lmstudio' }), ['b']);
+  // llama.cpp: only loaded models
+  assert.deepEqual(rankModels([m('a'), m('b', { loaded: [{ id: 'b' }] })], need('x'), { id: 'l', kind: 'llamacpp' }), ['b']);
 });
 
 test('auto: a failed model cools down', () => {

@@ -5,25 +5,34 @@ import { HttpError } from '../core/http.ts';
 import { getJob, watch } from '../core/jobs.ts';
 import { getProvider } from '../models/providers.ts';
 import { generate } from '../chat/generate.ts';
+import { checkHelperCommand } from '../chat/helpers.ts';
 import { SendBody, Settings } from '../chat/schema.ts';
-import { allMessages, getConversation, getMessage, insertUser } from '../chat/store.ts';
+import { allMessages, attachmentsOf, getConversation, getMessage, insertUser } from '../chat/store.ts';
 import { afterSummary, pathTo } from '../chat/tree.ts';
+import { assertMayUse } from '../chat/privacy.ts';
 
 export const chat = Router();
 
 // A conversation stays on the provider it started with (mixing them re-sends the whole history to another backend).
-// Only if that provider was deleted may the chat move on.
+// Only if that provider was deleted may the chat move on. Local-only rules apply on top (see privacy.ts).
 function checkProvider(conv: ConversationRow, providerId: string) {
-  getProvider(providerId);
+  assertMayUse(getProvider(providerId), conv);
   if (!conv.provider_id || conv.provider_id === providerId) return;
   const old = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', conv.provider_id);
   if (old) throw new HttpError(400, `This chat uses provider "${old.name}". Start a new chat to use another provider.`);
+}
+
+// Chats in a project take no attachments: files belong to the project. An edit may keep those its original had.
+function checkAttachments(conv: ConversationRow, ids: string[], kept: string[] = []) {
+  if (conv.project_id && ids.some((id) => !kept.includes(id))) throw new HttpError(400, 'Chats in a project take no attachments: add the file to the project instead');
 }
 
 chat.post('/conversations/:id/messages', async (req, res) => {
   const b = SendBody.parse(req.body);
   const conv = getConversation(req.params.id);
   checkProvider(conv, b.providerId);
+  checkAttachments(conv, b.attachmentIds);
+  checkHelperCommand(conv, b.content);
   const userId = insertUser(conv, conv.leaf_id, b.content, b.attachmentIds);
   await generate(res, conv, userId, b);
 });
@@ -55,6 +64,8 @@ chat.post('/messages/:id/edit', async (req, res) => {
   if (m.role !== 'user') throw new HttpError(400, 'Only your own messages can be edited and resent');
   const conv = getConversation(m.conversation_id);
   checkProvider(conv, b.providerId);
+  checkAttachments(conv, b.attachmentIds, attachmentsOf(m).map((a) => a.id));
+  checkHelperCommand(conv, b.content);
   const userId = insertUser(conv, m.parent_id, b.content, b.attachmentIds);
   await generate(res, conv, userId, b);
 });

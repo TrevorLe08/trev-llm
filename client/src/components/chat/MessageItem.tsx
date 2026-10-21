@@ -1,19 +1,29 @@
 import { memo, useState } from 'react';
-import { Bot, Loader2, Sparkles, Check, ChevronLeft, ChevronRight, Copy, Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, Loader2, Sparkles, Check, ChevronLeft, ChevronRight, Copy, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { useStore } from '@/state/store.ts';
-import { deleteMessage, editAndSend, editInPlace, regenerate, switchBranch, roundsText } from '@/state/chat.ts';
-import { AUTO } from '@/state/models.ts';
+import { deleteMessage, editAndSend, editInPlace, regenerate, send, switchBranch, roundsText } from '@/state/chat.ts';
+import { AUTO, useModels } from '@/state/models.ts';
+import ModelIcon from '@/components/models/ModelIcon.tsx';
 import type { Message } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn, fmtDuration } from '@/lib/utils';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { FileChip } from '@/components/chat/FileChip.tsx';
+import ZoomImage from '@/components/chat/ZoomImage.tsx';
 import Markdown from '@/components/chat/Markdown.tsx';
 import Thinking, { Elapsed } from '@/components/chat/Thinking.tsx';
 import { UserAvatar } from '@/components/profile/Profile.tsx';
 import StepsGroup from '@/components/chat/StepsGroup.tsx';
 import SummaryItem from '@/components/chat/SummaryItem.tsx';
+import CreatedFiles from '@/components/projects/CreatedFiles.tsx';
+
+// Shown under an answer that did not end normally (stats.finishReason, set by the server).
+const CUT: Record<string, string> = {
+  length: 'The answer was cut off: the model reached its output limit, or the context was full. Raise "Max tokens" in the model\'s Settings, or free up room with /compact.',
+  content_filter: "The provider's content filter stopped this answer.",
+  dropped: 'The connection closed before the answer was finished.',
+};
 
 // memo: while a reply streams, only that message re-renders (it subscribes to the stream itself), not the whole history.
 export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: boolean }) {
@@ -27,6 +37,7 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
   const usedTools = !!rounds?.some((r) => r.calls.length);
   const reasoning = live?.reasoning ?? m.reasoning;
   const model = live?.model ?? m.model;
+  const icon = useModels().models.find((x) => x.id === model)?.icon; // picked on the Models page (current provider's list)
   const isUser = m.role === 'user';
   const idx = m.siblings.indexOf(m.id);
   // Tool replies show each turn's thinking between its tool calls; older ones only have one block for all of it.
@@ -65,7 +76,7 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
       {isUser && <UserAvatar className="size-9 text-sm" />}
       {!isUser && (
         <div className="flex size-9 shrink-0 items-center justify-center rounded-full border bg-muted">
-          <Bot className="size-5 text-muted-foreground" />
+          <ModelIcon model={model && model !== AUTO ? model : ''} icon={icon} className="size-5" />
         </div>
       )}
       <div className={cn('flex min-w-0 flex-1 flex-col gap-1.5', isUser && 'items-end')}>
@@ -93,7 +104,7 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
           <div className="flex flex-wrap justify-end gap-2">
             {m.attachments.map((a) =>
               a.mime.startsWith('image/') ? (
-                <img key={a.id} src={`/api/uploads/${a.id}`} alt={a.name} className="max-h-48 rounded-lg border" />
+                <ZoomImage key={a.id} src={`/api/uploads/${a.id}`} alt={a.name} className="max-h-48 rounded-lg border" />
               ) : (
                 <FileChip key={a.id} name={a.name} />
               ),
@@ -123,6 +134,7 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
               <div className="flex flex-col gap-2">
                 <StepsGroup rounds={steps} messageId={m.id} live={!!live} perRound={perRound} />
                 {answer && <Markdown text={answer} />}
+                {rounds && <CreatedFiles conversationId={m.conversation_id} rounds={rounds} />}
               </div>
             ) : content ? (
               <Markdown text={content} />
@@ -143,6 +155,18 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
                 <span>{live.phase.label}</span>
                 <Elapsed start={live.phase.at} />
               </div>
+            )}
+          </div>
+        )}
+
+        {!live && !editing && !isUser && CUT[m.stats?.finishReason ?? ''] && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+            <AlertTriangle className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1">{CUT[m.stats!.finishReason!]}</span>
+            {isLast && (
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void send(m.conversation_id, 'Continue from where you stopped.', [])}>
+                Continue
+              </Button>
             )}
           </div>
         )}

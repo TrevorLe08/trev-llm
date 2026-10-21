@@ -1,6 +1,7 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { defaultLocation } from './location.ts';
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? path.join(import.meta.dirname, '../../data')); // DATA_DIR: run a test instance on separate data
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
@@ -12,6 +13,7 @@ export const db = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
 db.exec(`
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
+PRAGMA secure_delete = ON; -- deleted chats and files are overwritten in the database file, not just unlinked
 CREATE TABLE IF NOT EXISTS providers (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL,
   base_url TEXT NOT NULL, api_key TEXT NOT NULL DEFAULT ''
@@ -47,33 +49,71 @@ CREATE TABLE IF NOT EXISTS tool_allow (key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS llama_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS llama_config (model TEXT PRIMARY KEY, args_json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS model_settings (provider_id TEXT NOT NULL, model TEXT NOT NULL, system_prompt TEXT NOT NULL DEFAULT '', params_json TEXT NOT NULL DEFAULT '{}', PRIMARY KEY (provider_id, model));
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, instructions TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS project_files (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, attachment_id TEXT NOT NULL,
+  added_at INTEGER NOT NULL, PRIMARY KEY (project_id, attachment_id)
+);
+-- folders the user made in a project (folders holding files need no row)
+CREATE TABLE IF NOT EXISTS project_folders (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, path TEXT NOT NULL, PRIMARY KEY (project_id, path)
+);
+CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS model_stars (provider_id TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY (provider_id, model));
+CREATE TABLE IF NOT EXISTS model_icons (provider_id TEXT NOT NULL, model TEXT NOT NULL, icon TEXT NOT NULL, PRIMARY KEY (provider_id, model));
 `);
 // Tool-using replies store their rounds (text + tool calls) here; added after the first release.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('messages', 'steps_json')) db.exec('ALTER TABLE messages ADD COLUMN steps_json TEXT');
 // 1 = the model of this reply was picked by "auto".
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('messages', 'auto')) db.exec('ALTER TABLE messages ADD COLUMN auto INTEGER NOT NULL DEFAULT 0');
+// Chats grouped into a project (added later); NULL = not in a project.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'project_id')) db.exec('ALTER TABLE conversations ADD COLUMN project_id TEXT');
+// What the project is for ("What are you trying to achieve?"); added after projects shipped.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'description')) db.exec("ALTER TABLE projects ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+// 'local' | 'cloud': whether prompts to this provider leave the computer; '' until filled in below.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'location')) db.exec("ALTER TABLE providers ADD COLUMN location TEXT NOT NULL DEFAULT ''");
+// 1 = chats in this project may only use local providers.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'local_only')) db.exec('ALTER TABLE projects ADD COLUMN local_only INTEGER NOT NULL DEFAULT 0');
+// Where the file sits in the project ("src/app.ts" for a folder upload); '' = at the top, under its own name.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('project_files', 'path')) db.exec("ALTER TABLE project_files ADD COLUMN path TEXT NOT NULL DEFAULT ''");
+// 1 = written by the AI (project_create_file): listed apart and not sent whole, until the user makes it a source.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('project_files', 'ai')) db.exec('ALTER TABLE project_files ADD COLUMN ai INTEGER NOT NULL DEFAULT 0');
+// The icon the user picked for a provider ("lobe:<logo>" or an emoji); '' = guessed from its name in the browser.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'icon')) db.exec("ALTER TABLE providers ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
+// The models the project's chats may hand work to (chat/helpers.ts), as a JSON array.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'helpers_json')) db.exec("ALTER TABLE projects ADD COLUMN helpers_json TEXT NOT NULL DEFAULT '[]'");
 
 export const all = <T>(sql: string, ...params: SQLInputValue[]) => db.prepare(sql).all(...params) as T[];
 export const get = <T>(sql: string, ...params: SQLInputValue[]) => db.prepare(sql).get(...params) as T | undefined;
 export const run = (sql: string, ...params: SQLInputValue[]) => db.prepare(sql).run(...params);
 
 if (!get('SELECT 1 FROM providers LIMIT 1')) {
-  run(`INSERT INTO providers VALUES ('lmstudio', 'LM Studio', 'lmstudio', 'http://localhost:1234/v1', '')`);
-  run(`INSERT INTO providers VALUES ('9router', '9router', 'openai', 'http://localhost:20128/v1', '')`);
+  run(`INSERT INTO providers (id, name, kind, base_url) VALUES ('9router', '9router', 'openai', 'http://localhost:20128/v1')`);
 }
+// LM Studio is no longer supported: its providers go, with what was saved per model for them. Chats that used one stay
+// readable and may continue on another provider.
+for (const { id } of db.prepare("SELECT id FROM providers WHERE kind = 'lmstudio'").all() as { id: string }[])
+  for (const table of ['providers', 'model_settings', 'model_stars', 'model_icons']) db.prepare(`DELETE FROM ${table} WHERE ${table === 'providers' ? 'id' : 'provider_id'} = ?`).run(id);
 // llama.cpp run by this app (added later): created once, so deleting it sticks.
 if (!get("SELECT 1 FROM llama_settings WHERE key = 'seeded'")) {
-  run(`INSERT OR IGNORE INTO providers VALUES ('llamacpp', 'llama.cpp', 'llamacpp', '', '')`);
+  run(`INSERT OR IGNORE INTO providers (id, name, kind, base_url) VALUES ('llamacpp', 'llama.cpp', 'llamacpp', '')`);
   run("INSERT INTO llama_settings (key, value) VALUES ('seeded', '1')");
 }
+// Providers from before the Local/Cloud label (and the seeds above) get their guessed location once.
+for (const p of all<{ id: string; kind: string; base_url: string }>("SELECT id, kind, base_url FROM providers WHERE location = ''"))
+  run('UPDATE providers SET location = ? WHERE id = ?', defaultLocation(p.kind, p.base_url), p.id);
 
 export interface ProviderRow {
   id: string;
   name: string;
-  kind: 'lmstudio' | 'openai' | 'llamacpp'; // llamacpp: base_url/api_key unused, the app runs the server
+  kind: 'openai' | 'llamacpp'; // llamacpp: base_url/api_key unused, the app runs the server
   base_url: string;
   api_key: string;
+  location: 'local' | 'cloud';
+  icon: string;
 }
 export interface ConversationRow {
   id: string;
@@ -83,6 +123,17 @@ export interface ConversationRow {
   system_prompt: string;
   params_json: string;
   leaf_id: string | null;
+  project_id: string | null;
+  created_at: number;
+  updated_at: number;
+}
+export interface ProjectRow {
+  id: string;
+  name: string;
+  description: string;
+  instructions: string;
+  local_only: number; // 1 = local providers only
+  helpers_json: string; // Helper[] (chat/helpers.ts)
   created_at: number;
   updated_at: number;
 }

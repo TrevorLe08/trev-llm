@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { all, get, run, type AttachmentRow, type ConversationRow, type MessageRow } from '../core/db.ts';
+import { rmSync } from 'node:fs';
+import path from 'node:path';
+import { UPLOAD_DIR, all, db, get, run, type AttachmentRow, type ConversationRow, type MessageRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { children, pathTo } from './tree.ts';
@@ -41,7 +43,27 @@ export function view(id: string) {
 export const setLeaf = (conversationId: string, leafId: string | null) =>
   run('UPDATE conversations SET leaf_id = ?, updated_at = ? WHERE id = ?', leafId, Date.now(), conversationId);
 
-export const attachmentsOf = (m: MessageRow): { id: string }[] => JSON.parse(m.attachments_json);
+export const attachmentsOf = (m: Pick<MessageRow, 'attachments_json'>): { id: string }[] => JSON.parse(m.attachments_json);
+
+// Ids of the files attached anywhere in these messages.
+export const attachmentIdsOf = (rows: Pick<MessageRow, 'attachments_json'>[]) => [...new Set(rows.flatMap((r) => attachmentsOf(r).map((a) => a.id)))];
+
+// Deletes uploads that no message or project uses any more: the row (with the text read from the file) and the file.
+export function dropUnusedAttachments(ids: string[]) {
+  for (const id of ids) {
+    if (get('SELECT 1 FROM messages WHERE attachments_json LIKE ?', `%"${id}"%`) || get('SELECT 1 FROM project_files WHERE attachment_id = ?', id)) continue;
+    run('DELETE FROM attachments WHERE id = ?', id);
+    rmSync(path.join(UPLOAD_DIR, id), { force: true });
+  }
+}
+
+// After a delete: write the overwritten pages back (secure_delete) and empty the write-ahead log, so deleted chats
+// don't linger in it.
+export const flushDeleted = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+
+// Uploads picked in the chat box but never sent are dropped after a day.
+export const sweepUnsentUploads = () =>
+  dropUnusedAttachments(all<{ id: string }>('SELECT id FROM attachments WHERE created_at < ?', Date.now() - 24 * 3600_000).map((a) => a.id));
 
 export function loadAttachments(ids: string[]) {
   if (!ids.length) return [];

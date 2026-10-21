@@ -1,0 +1,50 @@
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import type { Request, RequestHandler, Response } from 'express';
+import { getSetting, setSetting } from './settings.ts';
+
+// Optional app lock: with a password set, the API answers only a browser that unlocked it (session cookie).
+// It keeps other programs and people on this computer out; it does not encrypt the data on disk.
+// Sessions live in memory, so restarting the server locks the app again.
+const COOKIE = 'webgenai_session';
+const sessions = new Set<string>();
+
+export const lockEnabled = () => !!getSetting('lock_hash');
+
+const hash = (password: string, salt: Buffer) => scryptSync(password, salt, 32);
+
+export function setPassword(password: string | null) {
+  const salt = randomBytes(16);
+  setSetting('lock_hash', password === null ? null : `${salt.toString('hex')}:${hash(password, salt).toString('hex')}`);
+  sessions.clear(); // a new or removed password ends every session
+}
+
+export function checkPassword(password: string) {
+  const [salt, stored] = (getSetting('lock_hash') ?? '').split(':');
+  if (!stored) return false;
+  return timingSafeEqual(hash(password, Buffer.from(salt, 'hex')), Buffer.from(stored, 'hex'));
+}
+
+const tokenOf = (req: Request) =>
+  req.headers.cookie
+    ?.split(/;\s*/)
+    .find((c) => c.startsWith(`${COOKIE}=`))
+    ?.slice(COOKIE.length + 1);
+
+export const isUnlocked = (req: Request) => !lockEnabled() || sessions.has(tokenOf(req) ?? '');
+
+export function startSession(res: Response) {
+  const token = randomBytes(32).toString('hex');
+  sessions.add(token);
+  res.setHeader('Set-Cookie', `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/`);
+}
+
+export function endSession(req: Request, res: Response) {
+  sessions.delete(tokenOf(req) ?? '');
+  res.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
+}
+
+// Mounted on /api: everything but /api/auth needs an unlocked session once a password is set.
+export const requireUnlocked: RequestHandler = (req, res, next) => {
+  if (req.path.startsWith('/auth') || isUnlocked(req)) return next();
+  res.status(401).json({ error: 'The app is locked', locked: true });
+};

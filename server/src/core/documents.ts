@@ -1,0 +1,93 @@
+import { strFromU8, unzipSync } from 'fflate';
+import { HttpError } from './http.ts';
+
+// Word, PowerPoint and Excel files (.docx .pptx .xlsx) are zips of XML; this pulls their text out so any model can read them.
+// The old binary formats (.doc .xls .ppt) are not supported.
+// shortcut: plain text only, no regard for styles, images, charts, comments or speaker notes; use a real parser if layout matters.
+export const OFFICE_EXT = /\.(docx|pptx|xlsx)$/i;
+// Text and code files read as they are (uploads) and the kinds of file the AI may create in a project.
+export const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|jsonl|ipynb|xml|html?|css|scss|js|jsx|ts|tsx|mjs|cjs|py|java|kt|c|h|cpp|hpp|cs|go|rs|rb|php|swift|sh|ps1|bat|sql|ya?ml|toml|ini|cfg|conf|properties|env|log|tex|bib|rst|srt|vtt|lua|r|dart|scala|vue|svelte)$/i;
+export const OFFICE_MIME: Record<string, string> = {
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
+
+// Zip bomb guard: a small upload can unpack to gigabytes, so a part that is too big once unpacked is refused unread.
+const MAX_PART = 50 * 1024 * 1024;
+
+const ENTITY: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const unxml = (s: string) =>
+  s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, e: string) =>
+    e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENTITY[e.toLowerCase()],
+  );
+
+const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
+const numberOf = (name: string) => +(/(\d+)\.xml$/.exec(name)?.[1] ?? 0);
+
+// Paragraphs of a Word (`w`) or PowerPoint (`a`) part: the text runs of each, tabs and line breaks kept.
+// Tables come out one cell per line.
+function paragraphs(xml: string, ns: 'w' | 'a') {
+  const token = new RegExp(`<${ns}:t(?:\\s[^>]*)?>([^<]*)</${ns}:t>|<${ns}:(tab|br)\\b[^>]*/>`, 'g');
+  return xml
+    .split(`</${ns}:p>`)
+    .map((p) => [...p.matchAll(token)].map((m) => (m[2] ? (m[2] === 'tab' ? '\t' : '\n') : unxml(m[1]))).join(''))
+    .filter((p) => p.trim());
+}
+
+// The text of one shared string / inline string: all its runs, without the phonetic guide.
+const runsOf = (si: string) => unxml([...si.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '').matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((m) => m[1]).join(''));
+
+const column = (ref: string) => [...(/^[A-Z]+/i.exec(ref)?.[0] ?? 'A').toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+
+function sheets(parts: Record<string, Uint8Array>) {
+  const read = (name: string) => (parts[name] ? strFromU8(parts[name]) : '');
+  const shared = [...read('xl/sharedStrings.xml').matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map((m) => runsOf(m[1]));
+  const targets = new Map(
+    [...read('xl/_rels/workbook.xml.rels').matchAll(/<Relationship\b[^>]*>/g)].map((m) => [attr(m[0], 'Id'), (attr(m[0], 'Target') ?? '').replace(/^\/?(xl\/)?/, 'xl/')]),
+  );
+  const named = [...read('xl/workbook.xml').matchAll(/<sheet\b[^>]*>/g)].map((m) => ({ name: unxml(attr(m[0], 'name') ?? ''), file: targets.get(attr(m[0], 'r:id')) ?? '' }));
+  return named
+    .filter((s) => parts[s.file])
+    .map(({ name, file }) => {
+      const rows = [...read(file).matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)].map((row) => {
+        const cells: string[] = [];
+        for (const c of row[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+          const type = attr(c[1], 't');
+          const v = /<v>([^<]*)<\/v>/.exec(c[2] ?? '')?.[1] ?? '';
+          const value = type === 'inlineStr' ? runsOf(c[2] ?? '') : type === 's' ? (shared[+v] ?? '') : type === 'b' ? (v === '1' ? 'TRUE' : 'FALSE') : unxml(v);
+          if (value) cells[column(attr(c[1], 'r') ?? '')] = value.replace(/\s+/g, ' ');
+        }
+        return Array.from(cells, (v) => v ?? '').join('\t');
+      });
+      return `## Sheet: ${name}\n${rows.filter((r) => r.trim()).join('\n')}`;
+    })
+    .join('\n\n');
+}
+
+// The text of an Office file; `maxPart` is only lowered by tests.
+export function officeText(data: Uint8Array, name: string, maxPart = MAX_PART): string {
+  const kind = /\.(docx|pptx|xlsx)$/i.exec(name)?.[1].toLowerCase();
+  const wanted = (n: string) =>
+    kind === 'docx' ? n === 'word/document.xml' : kind === 'pptx' ? /^ppt\/slides\/slide\d+\.xml$/.test(n) : /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/.test(n);
+  let parts: Record<string, Uint8Array>;
+  try {
+    parts = unzipSync(data, {
+      filter: (f) => {
+        if (!wanted(f.name)) return false;
+        if (f.originalSize > maxPart) throw new HttpError(400, `${name} is too large once unpacked`);
+        return true;
+      },
+    });
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(400, `${name} is not a valid ${kind} file`);
+  }
+  if (kind === 'docx') return paragraphs(strFromU8(parts['word/document.xml'] ?? new Uint8Array()), 'w').join('\n');
+  if (kind === 'pptx')
+    return Object.keys(parts)
+      .sort((a, b) => numberOf(a) - numberOf(b))
+      .map((n) => `## Slide ${numberOf(n)}\n${paragraphs(strFromU8(parts[n]), 'a').join('\n')}`)
+      .join('\n\n');
+  return sheets(parts);
+}

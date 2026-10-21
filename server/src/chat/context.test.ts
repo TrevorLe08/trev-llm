@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aboutUser, estTokens, splitContext } from './context.ts';
+import { aboutUser, estTokens, splitContext, styleGuide } from './context.ts';
 
 test('context split adds up to the real prompt_tokens', () => {
   assert.equal(estTokens('abcd'), 1);
@@ -15,6 +15,16 @@ test('context split adds up to the real prompt_tokens', () => {
   assert.deepEqual([b.chat, b.images, b.imageCount, b.estimated], [100, 500, 2, false]);
   // no usage from the provider: raw estimates, flagged
   assert.equal(splitContext({ system: 1.4, mcp: [], skills: [], chat: 2, files: 0, images: 0 }).estimated, true);
+});
+
+test('styleGuide turns the personalization settings into prompt rules; defaults add nothing', () => {
+  assert.equal(styleGuide(undefined), '');
+  assert.equal(styleGuide({ tone: 'default', warmth: 'default', instructions: '  ' }), '');
+  const g = styleGuide({ tone: 'friendly', emoji: 'less', headers: 'more', instructions: ' Gọi tôi là bro ' });
+  assert.match(g, /^Response style the user chose:\n- Be warm and chatty/);
+  assert.match(g, /\n- Do not use emoji\.\n- Organise answers with headings/);
+  assert.match(g, /custom instructions \(they take priority over the style above\):\nGọi tôi là bro$/);
+  assert.equal(styleGuide({ instructions: 'x' }), "The user's custom instructions (they take priority over the style above):\nx");
 });
 
 test('aboutUser puts the profile into the system prompt, empty when there is none', () => {

@@ -1,0 +1,271 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import express, { type ErrorRequestHandler } from 'express';
+
+// Isolated data dir; must be set before db.ts is loaded.
+const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
+process.env.DATA_DIR = dataDir;
+const { db, get, run, UPLOAD_DIR } = await import('../core/db.ts');
+const { HttpError } = await import('../core/http.ts');
+const { projects } = await import('../routes/projects.ts');
+const { conversations } = await import('../routes/conversations.ts');
+const { chat } = await import('../routes/chat.ts');
+const { helperTools } = await import('./helpers.ts');
+const { projectFiles } = await import('./projects.ts');
+
+// OpenAI-compatible mock: `reply` decides each answer from the request body; every request is kept in `seen`.
+type Body = { model: string; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[]; tool_choice?: string; reasoning_effort?: string };
+type Chunk = { content?: string; call?: { name: string; args: unknown }; drop?: boolean }; // drop: the stream closes with no finish reason and no usage
+let reply: (b: Body) => Chunk = () => ({ content: 'ok' });
+const seen: Body[] = [];
+const mock = http.createServer((req, res) => {
+  if (req.url!.endsWith('/models')) return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'small', object: 'model', capabilities: { reasoning: true, thinkingCanDisable: true } }] }));
+  let raw = '';
+  req.on('data', (d) => (raw += d));
+  req.on('end', () => {
+    const b = JSON.parse(raw) as Body;
+    seen.push(b);
+    if (b.model === 'slow') return; // never answers: only Stop ends it
+    const r = reply(b);
+    const delta = r.call
+      ? { role: 'assistant', tool_calls: [{ index: 0, id: `c${seen.length}`, type: 'function', function: { name: r.call.name, arguments: JSON.stringify(r.call.args) } }] }
+      : { role: 'assistant', content: r.content };
+    const chunk = (c: unknown) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: b.model, ...(c as object) })}\n\n`;
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.write(chunk({ choices: [{ index: 0, delta }] }));
+    if (r.drop) return void res.end();
+    res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: r.call ? 'tool_calls' : 'stop' }] }));
+    res.write(chunk({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 20 } }));
+    res.end('data: [DONE]\n\n');
+  });
+});
+mock.listen(0);
+const mockUrl = `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`;
+
+const app = express().use(express.json()).use('/projects', projects).use('/conversations', conversations).use('/', chat);
+app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
+const server = app.listen(0);
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+after(() => {
+  server.close();
+  mock.closeAllConnections();
+  mock.close();
+  db.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+const call = async (method: string, url: string, body?: unknown) => {
+  const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: r.status, data: await r.json() };
+};
+const provider = (id: string, location: 'local' | 'cloud') =>
+  run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', id, id.toUpperCase(), 'openai', mockUrl, '', location);
+provider('lm', 'local');
+provider('cloud', 'cloud');
+const lm = get<Parameters<typeof helperTools>[1]>('SELECT * FROM providers WHERE id = ?', 'lm')!;
+const cloud = get<Parameters<typeof helperTools>[1]>('SELECT * FROM providers WHERE id = ?', 'cloud')!;
+const newProject = async (name: string) => (await call('POST', '/projects', { name })).data.project.id as string;
+const delegate = (projectId: string, parent = lm) => new Map(helperTools(projectId, parent).entries).get('delegate');
+const go = (projectId: string, tasks: unknown) => delegate(projectId)!.run({ tasks }, new AbortController().signal);
+
+test('helpers are saved per project; bad lists and cloud helpers in a local-only project are refused', async () => {
+  const id = await newProject('Config');
+  const v = (await call('PATCH', `/projects/${id}`, { helpers: [{ name: 'reader', providerId: 'lm', model: 'small' }] })).data;
+  assert.deepEqual(v.helpers, [{ name: 'reader', providerId: 'lm', model: 'small', when: '', instructions: '' }]);
+
+  const h = (name: string, providerId = 'lm') => ({ name, providerId, model: 'small' });
+  assert.equal((await call('PATCH', `/projects/${id}`, { helpers: [h('a'), h('a')] })).status, 400);
+  assert.equal((await call('PATCH', `/projects/${id}`, { helpers: ['a', 'b', 'c', 'd', 'e', 'f'].map((n) => h(n)) })).status, 400);
+  assert.equal((await call('PATCH', `/projects/${id}`, { helpers: [h('Reader X')] })).status, 400);
+  assert.match((await call('PATCH', `/projects/${id}`, { helpers: [h('x', 'gone')] })).data.error, /no longer exists/);
+  assert.match((await call('PATCH', `/projects/${id}`, { localOnly: true, helpers: [h('x', 'cloud')] })).data.error, /local only/);
+  assert.equal((await call('GET', `/projects/${id}`)).data.helpers.length, 1); // unchanged by the refused ones
+
+  // A cloud helper saved earlier is kept when Local only goes on, but chats leave it out.
+  await call('PATCH', `/projects/${id}`, { localOnly: false, helpers: [h('big', 'cloud')] });
+  assert.ok(delegate(id));
+  assert.equal((await call('PATCH', `/projects/${id}`, { localOnly: true })).status, 200);
+  assert.deepEqual(helperTools(id, lm), { entries: [], prompt: '' });
+});
+
+test('delegate runs helpers side by side with read-only project tools and returns their answers', async () => {
+  const id = await newProject('Thesis');
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'n', 'notes.md', 'text/plain', 17, 'The answer is 42.', Date.now());
+  writeFileSync(path.join(UPLOAD_DIR, 'n'), 'The answer is 42.');
+  await call('POST', `/projects/${id}/files`, { files: [{ id: 'n' }] });
+  await call('PATCH', `/projects/${id}`, { helpers: [{ name: 'reader', providerId: 'lm', model: 'small', when: 'reading long files', instructions: 'Be brief.' }] });
+  assert.match(helperTools(id, lm).prompt, /- reader \(small\): reading long files/);
+
+  seen.length = 0;
+  reply = (b) => {
+    const tool = b.messages.find((m) => m.role === 'tool');
+    return tool ? { content: `Found: ${String(tool.content)}` } : { call: { name: 'project_read', args: { path: 'notes.md' } } };
+  };
+  const r = await go(id, [
+    { helper: 'reader', task: 'What is the answer?' },
+    { helper: 'reader', task: 'Again, please.' },
+  ]);
+  assert.equal(r.ok, true);
+  assert.equal(r.text.match(/Found: The answer is 42\./g)?.length, 2);
+  assert.equal(r.helpers?.length, 2);
+  assert.equal(r.helpers?.[0].tokens, 240); // two rounds of 120
+
+  const first = seen[0];
+  assert.equal(first.model, 'small');
+  assert.deepEqual(first.tools?.map((t) => t.function.name).sort(), ['project_list', 'project_read', 'project_search']);
+  assert.match(String(first.messages[0].content), /Instructions for you:\nBe brief\.[\s\S]*- notes\.md/);
+  assert.equal(projectFiles(id).length, 1); // nothing created
+
+  // While it runs, the chat sees each helper's step; the last report is the finished state.
+  const reports: unknown[] = [];
+  await delegate(id)!.run({ tasks: [{ helper: 'reader', task: 'x' }] }, new AbortController().signal, (p) => reports.push(p.helpers));
+  assert.deepEqual(
+    reports.map((r) => (r as { running?: boolean; step?: string }[]).map((h) => (h.running ? h.step : 'done'))),
+    [['starting'], ['read notes.md'], ['done']],
+  );
+
+  assert.match((await go(id, [{ helper: 'nobody', task: 'x' }])).text, /No helper "nobody"/);
+  assert.match((await go(id, [1, 2, 3, 4].map(() => ({ helper: 'reader', task: 'x' })))).text, /1 to 3 tasks/);
+});
+
+test('a helper that keeps calling tools must answer after 8 rounds; a reply runs at most 12 tasks', async () => {
+  const id = await newProject('Limits');
+  await call('PATCH', `/projects/${id}`, { helpers: [{ name: 'busy', providerId: 'lm', model: 'small' }] });
+  seen.length = 0;
+  reply = (b) => (b.tool_choice === 'none' ? { content: 'done at last' } : { call: { name: 'project_list', args: {} } });
+  const r = await go(id, [{ helper: 'busy', task: 'Look around' }]);
+  assert.equal(r.text, '## Task 1 · busy\ndone at last');
+  assert.equal(seen.length, 9);
+  assert.equal(seen.at(-1)!.tool_choice, 'none');
+
+  reply = () => ({ content: 'ok' });
+  const d = delegate(id)!;
+  const three = { tasks: [1, 2, 3].map(() => ({ helper: 'busy', task: 'x' })) };
+  for (let i = 0; i < 4; i++) assert.equal((await d.run(three, new AbortController().signal)).ok, true);
+  assert.match((await d.run({ tasks: [{ helper: 'busy', task: 'x' }] }, new AbortController().signal)).text, /limit reached/);
+});
+
+test("a helper thinks as much as it was set to, or as its model's own settings say", async () => {
+  const id = await newProject('Effort');
+  const h = { name: 'thinker', providerId: 'lm', model: 'small' };
+  reply = () => ({ content: 'ok' });
+  for (const [effort, sent] of [['low', 'low'], [undefined, undefined]] as const) {
+    await call('PATCH', `/projects/${id}`, { helpers: [{ ...h, effort }] });
+    seen.length = 0;
+    await go(id, [{ helper: 'thinker', task: 'x' }]);
+    assert.equal(seen[0].reasoning_effort, sent);
+  }
+  assert.equal((await call('PATCH', `/projects/${id}`, { helpers: [{ ...h, effort: 'max' }] })).status, 400);
+});
+
+test('Stop ends a helper that is still waiting for its model', async () => {
+  const id = await newProject('Stop');
+  await call('PATCH', `/projects/${id}`, { helpers: [{ name: 'slow', providerId: 'lm', model: 'slow' }] });
+  const ac = new AbortController();
+  setTimeout(() => ac.abort(), 200);
+  const t0 = Date.now();
+  const r = await delegate(id)!.run({ tasks: [{ helper: 'slow', task: 'x' }] }, ac.signal);
+  assert.equal(r.text, '## Task 1 · slow (failed)\nStopped.');
+  assert.ok(Date.now() - t0 < 3000);
+});
+
+test('handing work to a cloud helper from a local chat asks first', async () => {
+  const id = await newProject('Mixed');
+  await call('PATCH', `/projects/${id}`, {
+    helpers: [
+      { name: 'near', providerId: 'lm', model: 'small' },
+      { name: 'far', providerId: 'cloud', model: 'big' },
+    ],
+  });
+  const key = (parent: typeof lm, helpers: string[]) => delegate(id, parent)!.approvalKey({ tasks: helpers.map((helper) => ({ helper, task: 'x' })) });
+  assert.equal(key(lm, ['near']), null);
+  assert.equal(key(lm, ['near', 'far']), 'delegate:cloud/big');
+  assert.equal(key(cloud, ['far']), null); // the chat itself already goes to the cloud
+
+  run('DELETE FROM providers WHERE id = ?', 'cloud');
+  assert.doesNotMatch(helperTools(id, lm).prompt, /far/); // a helper whose provider is gone is left out
+});
+
+// Sends a message (the reply streams as SSE, so only the status and the stored chat matter here).
+const say = async (conv: string, content: string) => {
+  const r = await fetch(`${base}/conversations/${conv}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: 'lm', model: 'main', content }) });
+  const text = await r.text();
+  return { status: r.status, error: r.status === 200 ? '' : (JSON.parse(text).error as string), text };
+};
+const messages = async (conv: string) => (await call('GET', `/conversations/${conv}`)).data.messages as { role: string; content: string; steps?: { calls: { name: string; args: string; status: string }[] }[] }[];
+
+test('/helper runs the helper the user picked, and the main model never decides it', async () => {
+  const id = await newProject('Forced');
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'f', 'notes.md', 'text/plain', 17, 'The answer is 42.', Date.now());
+  writeFileSync(path.join(UPLOAD_DIR, 'f'), 'The answer is 42.');
+  await call('POST', `/projects/${id}/files`, { files: [{ id: 'f' }] });
+  await call('PATCH', `/projects/${id}`, { helpers: [{ name: 'reader', providerId: 'lm', model: 'small' }] });
+  const conv = (await call('POST', '/conversations', { projectId: id })).data.conversation.id as string;
+
+  seen.length = 0;
+  reply = (b) => {
+    const tool = b.messages.findLast((m) => m.role === 'tool');
+    if (b.model === 'small') return tool ? { content: `Found: ${String(tool.content)}` } : { call: { name: 'project_read', args: { path: 'notes.md' } } };
+    return { content: `Main: ${tool ? String(tool.content) : 'no helper result'}` }; // the main model would never call delegate itself
+  };
+  assert.equal((await say(conv, '/helper READER What is the answer?')).status, 200);
+  const answer = (await messages(conv)).find((m) => m.role === 'assistant')!;
+  const c = answer.steps![0].calls[0];
+  assert.equal(c.name, 'delegate');
+  assert.equal(c.status, 'done');
+  assert.deepEqual(JSON.parse(c.args), { tasks: [{ helper: 'reader', task: 'What is the answer?' }] });
+  assert.match(answer.content, /Main: ## Task 1 · reader\nFound: The answer is 42\./);
+  const mainCalls = seen.filter((b) => b.model === 'main');
+  assert.equal(mainCalls.length, 1); // one request, and it already carried the helper's answer
+  assert.ok(mainCalls[0].messages.some((m) => m.role === 'tool'));
+  assert.match(String(mainCalls[0].messages[0].content), /starting a message with "\/helper <name> <task>"/);
+
+  // What cannot run is refused with what would work, and nothing is saved.
+  const before = (await messages(conv)).length;
+  for (const bad of ['/helper', '/helper reader', '/helper nobody hi']) assert.match((await say(conv, bad)).error, /Use \/helper <name> <task>\. Helpers here: reader\./);
+  assert.equal((await messages(conv)).length, before);
+  const bare = (await call('POST', '/conversations', { projectId: await newProject('No helpers') })).data.conversation.id as string;
+  assert.match((await say(bare, '/helper reader hi')).error, /no helper/);
+});
+
+test('outside a project /helper is plain text and the model is told nothing about helpers', async () => {
+  const conv = (await call('POST', '/conversations')).data.conversation.id as string;
+  seen.length = 0;
+  reply = () => ({ content: 'Sorry, I do not know that command.' });
+  assert.equal((await say(conv, '/helper reader read my notes')).status, 200);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].tools, undefined);
+  assert.deepEqual(seen[0].messages, [{ role: 'user', content: '/helper reader read my notes' }]);
+});
+
+test('a stream the upstream closes early is carried on, up to twice, as one answer', async () => {
+  const conv = (await call('POST', '/conversations')).data.conversation.id as string;
+  seen.length = 0;
+  reply = (b) => (b.messages.at(-1)?.role === 'user' && /cut off/.test(String(b.messages.at(-1)!.content)) ? { content: 'ld!' } : { content: 'Hello wor', drop: true });
+  const sent = await say(conv, 'Say hello');
+  assert.equal(sent.status, 200);
+  assert.match(sent.text, /carry on \(1\/2\)/); // the wait is labelled as that, not as a fresh "Waiting for…"
+  assert.equal(sent.text.match(/Waiting for/g)?.length, 1);
+  const answer = (await call('GET', `/conversations/${conv}`)).data.messages.find((m: { role: string }) => m.role === 'assistant');
+  assert.equal(answer.content, 'Hello world!');
+  assert.equal(answer.stats.finishReason, 'stop');
+  assert.equal(seen.length, 2);
+  assert.deepEqual(seen[1].messages.slice(-2).map((m) => m.role), ['assistant', 'user']); // what it wrote so far, then "carry on"
+  assert.equal(seen[1].messages.at(-2)!.content, 'Hello wor');
+
+  // Still dropping after two tries: what was written stays, flagged as cut off.
+  const again = (await call('POST', '/conversations')).data.conversation.id as string;
+  seen.length = 0;
+  reply = () => ({ content: 'ab', drop: true });
+  await say(again, 'Say hello');
+  const cutMsg = (await call('GET', `/conversations/${again}`)).data.messages.find((m: { role: string }) => m.role === 'assistant');
+  assert.equal(seen.length, 3); // the first try and two resumes
+  assert.equal(cutMsg.content, 'ababab');
+  assert.equal(cutMsg.stats.finishReason, 'dropped');
+  assert.equal(seen[2].messages.filter((m) => m.role === 'assistant').length, 1); // the second resume replaced the first, it did not stack
+});

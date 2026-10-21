@@ -1,12 +1,17 @@
 import { useEffect, useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
-import { Boxes, Check, ChevronUp, Loader2, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
-import { setTheme, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
+import { Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Lock, Folder, FolderInput, FolderOpen, FolderPlus, Loader2, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
+import { setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
 import { deleteConversation, renameConversation } from '@/state/chat.ts';
-import { conversationsQuery } from '@/api/queries.ts';
+import { moveConversation } from '@/state/projects.ts';
+import { chatPath } from '@/lib/paths.ts';
+import type { ConvSummary, Project } from '@/types.ts';
+import NewProjectDialog from '@/components/projects/NewProjectDialog.tsx';
+import SearchDialog from '@/components/layout/SearchDialog.tsx';
+import { authQuery, conversationsQuery, projectsQuery } from '@/api/queries.ts';
+import { lockApp } from '@/state/privacy.ts';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -29,6 +34,8 @@ const MANAGE = [
   ['/settings', Settings, 'Settings'],
 ] as const;
 
+const MAX_NESTED = 5; // chats shown under a project in the sidebar; the rest are on its page
+
 const navClass = ({ isActive }: { isActive: boolean }, extra = '') =>
   cn(buttonVariants({ variant: 'ghost', size: extra ? 'default' : 'icon' }), 'hover:bg-sidebar-accent', isActive && 'bg-sidebar-accent text-sidebar-accent-foreground', extra);
 
@@ -44,6 +51,7 @@ function ManageMenu({ rail }: { rail?: boolean }) {
   const active = MANAGE.some(([to]) => pathname.startsWith(to)) && pathname !== '/settings/profile';
   const theme = useStore((s) => s.theme);
   const dark = useStore((s) => s.dark);
+  const lockOn = useQuery(authQuery).data?.enabled;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className={cn(navClass({ isActive: active }, rail ? '' : 'w-full justify-start'), 'data-[state=open]:bg-sidebar-accent')} aria-label="Manage" title="Models, MCP, Skills, Settings">
@@ -76,25 +84,141 @@ function ManageMenu({ rail }: { rail?: boolean }) {
             ))}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+        {lockOn && (
+          <DropdownMenuItem onSelect={() => void lockApp()}>
+            <Lock /> Lock app
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+// The open chat, plain (/chat/:id) or in a project (/projects/:projectId/chat/:id).
+function useOpenChatId() {
+  const plain = useMatch('/chat/:conversationId');
+  const inProject = useMatch('/projects/:projectId/chat/:conversationId');
+  return (plain ?? inProject)?.params.conversationId;
+}
+
+// One chat in the sidebar (top level or nested under its project), with its rename / move / delete menu.
+// Only a plain chat can be moved into a project; a project chat stays in its project.
+function ChatRow({ c, projects }: { c: ConvSummary; projects: Project[] }) {
+  const currentId = useOpenChatId();
+  const streamingId = useStore((s) => s.streaming?.conversationId);
+  const navigate = useNavigate();
+  return (
+    <li className={cn('group flex items-center rounded-md hover:bg-sidebar-accent', c.id === currentId && 'bg-sidebar-accent')}>
+      <Link to={chatPath(c.id, c.project_id)} className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-sm" title={c.title} aria-current={c.id === currentId ? 'page' : undefined}>
+        {(c.active || c.id === streamingId) && <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" aria-label="AI is replying" />}
+        <span className="truncate">{c.title}</span>
+      </Link>
+      {/* modal={false}: a modal menu closing while the ask dialog opens leaves the page unclickable */}
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="mr-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+            aria-label={`Options for ${c.title}`}
+          >
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        {/* keep focus in the ask dialog instead of returning it to the menu button */}
+        <DropdownMenuContent align="start" onCloseAutoFocus={(e) => e.preventDefault()}>
+          <DropdownMenuItem
+            onSelect={async () => {
+              const title = await ask({ title: 'Rename chat', input: c.title, confirm: 'Save' });
+              if (title) void renameConversation(c.id, title);
+            }}
+          >
+            <Pencil /> Rename
+          </DropdownMenuItem>
+          {!c.project_id && projects.length > 0 && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <FolderInput /> Move to project
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {projects.map((p) => (
+                  <DropdownMenuItem
+                    key={p.id}
+                    onSelect={async () => {
+                      const ok = await ask({
+                        title: `Move to ${p.name}?`,
+                        description: `"${c.title}" becomes a chat of this project for good: it cannot be taken out again.`,
+                        confirm: 'Move',
+                      });
+                      if (ok === null || !(await moveConversation(c.id, p.id))) return;
+                      if (c.id === currentId) navigate(chatPath(c.id, p.id), { replace: true });
+                    }}
+                  >
+                    <Folder /> <span className="max-w-48 truncate">{p.name}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={async () => {
+              const ok = await ask({ title: 'Delete chat?', description: `"${c.title}" will be deleted permanently.`, confirm: 'Delete', destructive: true });
+              if (ok === null) return;
+              if (c.id === currentId) navigate(c.project_id ? `/projects/${c.project_id}` : '/');
+              void deleteConversation(c.id);
+            }}
+          >
+            <Trash2 /> Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </li>
+  );
+}
+
+// Chevron that hides or shows a sidebar section.
+function FoldToggle({ id, label, open }: { id: string; label: string; open: boolean }) {
+  return (
+    <button
+      className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+      onClick={() => toggleFold(id)}
+      aria-expanded={open}
+      aria-label={`${open ? 'Hide' : 'Show'} ${label}`}
+      title={open ? `Hide ${label}` : `Show ${label}`}
+    >
+      <ChevronDown className={cn('size-3.5 transition-transform', !open && '-rotate-90')} />
+    </button>
   );
 }
 
 export default function Sidebar() {
   const showSidebar = useStore((s) => s.showSidebar);
   const width = useStore((s) => s.sidebarWidth);
-  const currentId = useMatch('/chat/:conversationId')?.params.conversationId;
+  const currentId = useOpenChatId();
+  const currentProject = useMatch('/projects/:projectId')?.params.projectId;
+  const onChat = !!useMatch('/') || !!currentId; // new chat (/) or an open one
   const navigate = useNavigate();
-  const [q, setQ] = useState('');
-  const [search, setSearch] = useState('');
+  const [searching, setSearching] = useState(false);
   useEffect(() => {
-    const t = setTimeout(() => setSearch(q.trim()), 300);
-    return () => clearTimeout(t);
-  }, [q]);
-  // keepPreviousData: the list stays put while a new search loads instead of flashing empty
-  const { data: list = [] } = useQuery({ ...conversationsQuery(search), placeholderData: keepPreviousData });
-  const streamingId = useStore((s) => s.streaming?.conversationId);
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearching(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const { data: all = [] } = useQuery(conversationsQuery(''));
+  const { data: projects = [] } = useQuery(projectsQuery);
+  // Chats in a project are listed on its page; the search finds them too.
+  const list = all.filter((c) => !c.project_id);
+  const [creating, setCreating] = useState(false);
+  const searchDialog = <SearchDialog open={searching} onOpenChange={setSearching} onNewProject={() => setCreating(true)} />;
+  const folded = useStore((s) => s.folded);
+  const projectsOpen = !folded.includes('projects');
+  const chatsOpen = !folded.includes('chats');
   const userName = useStore((s) => s.profile.name);
 
   // Collapsed: a thin icon rail so navigation and "new chat" stay one click away.
@@ -103,21 +227,32 @@ export default function Sidebar() {
       // the shell animates its width (see .panel-anim); the content inside keeps its own width and is clipped meanwhile
       <div style={{ width: 56 }} className="panel-anim shrink-0 overflow-hidden">
       <aside className="flex h-full w-14 flex-col items-center gap-1 border-r border-sidebar-border bg-sidebar py-3 text-sidebar-foreground">
+        <Link to="/" className="mb-1 text-xl leading-none" aria-label="Trev AI" title="Trev AI">
+          🍌
+        </Link>
         <Button variant="ghost" size="icon" onClick={toggleSidebar} aria-label="Open sidebar" title="Open sidebar">
           <PanelLeftOpen />
         </Button>
         <Button size="icon" asChild>
-          <Link to="/chat" aria-label="New chat" title="New chat">
+          <Link to="/" aria-label="New chat" title="New chat">
             <Plus />
           </Link>
         </Button>
+        <Button variant="ghost" size="icon" onClick={() => setSearching(true)} aria-label="Search" title="Search (Ctrl+K)">
+          <Search />
+        </Button>
         <nav className="mt-auto flex flex-col gap-1">
-          <NavLink to="/chat" className={(s) => navClass(s)} aria-label="Chat" title="Chat">
+          <NavLink to="/" className={() => navClass({ isActive: onChat })} aria-label="Chat" title="Chat">
             <MessageSquare />
+          </NavLink>
+          <NavLink to="/help" className={navClass} aria-label="Help" title="Help">
+            <CircleHelp />
           </NavLink>
           <ManageMenu rail />
         </nav>
       </aside>
+      {searchDialog}
+      <NewProjectDialog open={creating} onOpenChange={setCreating} />
       </div>
     );
 
@@ -125,9 +260,15 @@ export default function Sidebar() {
     <div style={{ width }} className="panel-anim shrink-0 overflow-hidden">
     <aside style={{ width }} className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
       <div className="space-y-2 p-3">
+        <Link to="/" className="flex items-center gap-2 px-1 pb-1 font-semibold">
+          <span className="text-xl leading-none" aria-hidden>
+            🍌
+          </span>
+          Trev AI
+        </Link>
         <div className="flex gap-1">
           <Button asChild className="min-w-0 flex-1">
-            <Link to="/chat">
+            <Link to="/">
               <Plus /> New chat
             </Link>
           </Button>
@@ -135,67 +276,111 @@ export default function Sidebar() {
             <PanelLeftClose />
           </Button>
         </div>
-        <div className="relative">
-          <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input className="pl-8" placeholder="Search chats…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search chats" />
-        </div>
+        <button
+          onClick={() => setSearching(true)}
+          className="group flex h-9 w-full cursor-pointer items-center gap-2 rounded-md border border-input px-2.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent"
+          aria-label="Search"
+          title="Search (Ctrl+K)"
+        >
+          <Search className="size-4" />
+          <span className="flex-1 text-left">Search…</span>
+          <kbd className="text-xs opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">Ctrl K</kbd>
+        </button>
       </div>
-      <div className="px-4 pb-1 text-xs font-medium text-muted-foreground">Chats</div>
-      <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <>
+          <div className="flex items-center justify-between pr-2 pl-2 pb-1 text-xs font-medium text-muted-foreground">
+            <span className="flex min-w-0 items-center gap-0.5">
+              <FoldToggle id="projects" label="projects" open={projectsOpen} />
+              <Link to="/projects" className="hover:text-foreground" title="All projects">
+                Projects
+              </Link>
+            </span>
+            <Button variant="ghost" size="icon-xs" onClick={() => setCreating(true)} aria-label="New project" title="New project">
+              <FolderPlus />
+            </Button>
+          </div>
+          {projectsOpen && (
+          <ul className="mb-3 space-y-0.5 px-2">
+            {projects.map((p) => {
+              const inside = all.filter((c) => c.project_id === p.id);
+              const open = !folded.includes(`project:${p.id}`);
+              return (
+                <li key={p.id}>
+                  <div className={cn('flex items-center rounded-md hover:bg-sidebar-accent', p.id === currentProject && 'bg-sidebar-accent')}>
+                    {/* the folder icon shows or hides this project's chats */}
+                    {inside.length > 0 ? (
+                      <button
+                        className="ml-1 flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                        onClick={() => toggleFold(`project:${p.id}`)}
+                        aria-expanded={open}
+                        aria-label={`${open ? 'Hide' : 'Show'} chats in ${p.name}`}
+                        title={open ? 'Hide chats' : 'Show chats'}
+                      >
+                        {open ? <FolderOpen className="size-4" /> : <Folder className="size-4" />}
+                      </button>
+                    ) : (
+                      <FolderOpen className="mx-2.5 size-4 shrink-0 text-muted-foreground" />
+                    )}
+                    <Link to={`/projects/${p.id}`} className="min-w-0 flex-1 py-1.5 pr-2 text-sm" aria-current={p.id === currentProject ? 'page' : undefined} title={p.name}>
+                      <span className="block truncate">{p.name}</span>
+                    </Link>
+                  </div>
+                  {inside.length > 0 && open && (
+                    // its chats, newest first, on a guide line like a tree
+                    <ul className="ml-4 space-y-0.5 border-l border-sidebar-border pl-2">
+                      {inside.slice(0, MAX_NESTED).map((c) => (
+                        <ChatRow key={c.id} c={c} projects={projects} />
+                      ))}
+                      {inside.length > MAX_NESTED && (
+                        <li>
+                          <Link to={`/projects/${p.id}`} className="block rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground">
+                            View all {inside.length} chats
+                          </Link>
+                        </li>
+                      )}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
+            {!projects.length && (
+              <li>
+                <button className="w-full rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-sidebar-accent" onClick={() => setCreating(true)}>
+                  New project
+                </button>
+              </li>
+            )}
+          </ul>
+          )}
+        </>
+      <div className="flex items-center pr-2 pl-2 pb-1 text-xs font-medium text-muted-foreground">
+        <FoldToggle id="chats" label="chats" open={chatsOpen} />
+        Chats
+      </div>
+      {chatsOpen && (
+      <ul className="space-y-0.5 px-2 pb-2">
         {list.map((c) => (
-          <li key={c.id} className={cn('group flex items-center rounded-md hover:bg-sidebar-accent', c.id === currentId && 'bg-sidebar-accent')}>
-            <Link to={`/chat/${c.id}`} className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-sm" title={c.title} aria-current={c.id === currentId ? 'page' : undefined}>
-              {(c.active || c.id === streamingId) && <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" aria-label="AI is replying" />}
-              <span className="truncate">{c.title}</span>
-            </Link>
-            {/* modal={false}: a modal menu closing while the ask dialog opens leaves the page unclickable */}
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="mr-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
-                  aria-label={`Options for ${c.title}`}
-                >
-                  <MoreHorizontal />
-                </Button>
-              </DropdownMenuTrigger>
-              {/* keep focus in the ask dialog instead of returning it to the menu button */}
-              <DropdownMenuContent align="start" onCloseAutoFocus={(e) => e.preventDefault()}>
-                <DropdownMenuItem
-                  onSelect={async () => {
-                    const title = await ask({ title: 'Rename chat', input: c.title, confirm: 'Save' });
-                    if (title) void renameConversation(c.id, title);
-                  }}
-                >
-                  <Pencil /> Rename
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  variant="destructive"
-                  onSelect={async () => {
-                    const ok = await ask({ title: 'Delete chat?', description: `"${c.title}" will be deleted permanently.`, confirm: 'Delete', destructive: true });
-                    if (ok === null) return;
-                    if (c.id === currentId) navigate('/chat');
-                    void deleteConversation(c.id);
-                  }}
-                >
-                  <Trash2 /> Delete
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </li>
+          <ChatRow key={c.id} c={c} projects={projects} />
         ))}
-        {!list.length && <li className="px-2 py-4 text-center text-sm text-muted-foreground">{search ? 'No results' : 'No chats yet'}</li>}
+        {!list.length && <li className="px-2 py-4 text-center text-sm text-muted-foreground">No chats yet</li>}
       </ul>
+      )}
+      </div>
       <nav className="space-y-0.5 border-t border-sidebar-border p-2">
-        <NavLink to="/chat" className={(s) => navClass(s, 'w-full justify-start')}>
+        <NavLink to="/" className={() => navClass({ isActive: onChat }, 'w-full justify-start')}>
           <MessageSquare /> Chat
+        </NavLink>
+        <NavLink to="/help" className={(s) => navClass(s, 'w-full justify-start')}>
+          <CircleHelp /> Help
         </NavLink>
         <ManageMenu />
         <NavLink to="/settings/profile" className={(s) => navClass(s, 'w-full justify-start px-3')} title="Your profile">
           <UserAvatar className="-mx-0.5 size-5 text-[10px]" /> <span className="truncate">{userName || 'Profile'}</span>
         </NavLink>
       </nav>
+      {searchDialog}
+      <NewProjectDialog open={creating} onOpenChange={setCreating} />
     </aside>
     </div>
   );

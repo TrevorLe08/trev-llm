@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, Loader2, Moon, Plus, Sun, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, Moon, Plus, Sun, XCircle } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, NavLink, useParams } from 'react-router';
@@ -16,22 +16,41 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { ToolPermissions } from '@/components/skills/ToolPermissions.tsx';
 import { ProfileSettings } from '@/components/profile/Profile.tsx';
+import { PersonalizationSettings } from '@/components/profile/Personalization.tsx';
 import { cn } from '@/lib/utils';
+import { guessLocation, isPlainRemote } from '@/lib/location';
+import { PrivacySettings } from '@/components/privacy/PrivacySettings.tsx';
+import IconPicker from '@/components/models/IconPicker.tsx';
+import { providerIconFor } from '@/lib/model-icons.ts';
 import { toast } from 'sonner';
 
 type Status = { kind: 'busy' } | { kind: 'ok' | 'error'; text: string } | null;
+
+// AI companies used directly with your own API key. All take OpenAI-style requests; the server smooths over the
+// differences (server/src/models/vendors.ts) and knows them by address.
+const PRESETS = [
+  { name: 'OpenAI', url: 'https://api.openai.com/v1', keys: 'https://platform.openai.com/api-keys' },
+  { name: 'Google Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai', keys: 'https://aistudio.google.com/apikey' },
+  { name: 'Anthropic Claude', url: 'https://api.anthropic.com/v1', keys: 'https://platform.claude.com/settings/keys' },
+  { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1', keys: 'https://openrouter.ai/keys' },
+];
+const OTHER = 'Other'; // any OpenAI-compatible server; starts at 9router's address
 
 function ProviderForm({ p, onDone }: { p?: Provider; onDone?: () => void }) {
   const [name, setName] = useState(p?.name ?? '');
   const [kind, setKind] = useState<Provider['kind']>(p?.kind ?? 'openai');
   const [baseUrl, setBaseUrl] = useState(p?.base_url ?? 'http://localhost:20128/v1');
   const [key, setKey] = useState('');
+  const [icon, setIcon] = useState(p?.icon ?? ''); // '' = guessed from the name and address
+  const [location, setLocation] = useState<Provider['location'] | null>(p?.location ?? null); // null: follow the guess
+  const where = kind === 'llamacpp' ? 'local' : (location ?? guessLocation(kind, baseUrl));
   const [status, setStatus] = useState<Status>(null);
+  const preset = kind === 'openai' ? PRESETS.find((x) => x.url === baseUrl.replace(/\/+$/, '')) : undefined;
   const id = p?.id ?? 'new';
 
   const save = async (apiKey: string | undefined = key || undefined) => {
     try {
-      await api(p ? `/providers/${p.id}` : '/providers', p ? 'PUT' : 'POST', kind === 'llamacpp' ? { name, kind } : { name, kind, base_url: baseUrl, api_key: apiKey });
+      await api(p ? `/providers/${p.id}` : '/providers', p ? 'PUT' : 'POST', kind === 'llamacpp' ? { name, icon, kind } : { name, icon, kind, base_url: baseUrl, api_key: apiKey, location: where });
       setKey('');
       toast.success(`Saved ${name}`);
       await loadProviders();
@@ -58,10 +77,55 @@ function ProviderForm({ p, onDone }: { p?: Provider; onDone?: () => void }) {
 
   return (
     <div className="space-y-4 rounded-xl border bg-card p-5 shadow-xs">
+      {!p && (
+        <div className="grid gap-2 sm:max-w-xs">
+          <Label htmlFor="service-new">Service</Label>
+          <Select
+            value={preset?.name ?? OTHER}
+            onValueChange={(v) => {
+              const x = PRESETS.find((y) => y.name === v);
+              setName(x?.name ?? '');
+              setKind('openai');
+              setBaseUrl(x?.url ?? 'http://localhost:20128/v1');
+              setLocation(x ? 'cloud' : null);
+            }}
+          >
+            <SelectTrigger id="service-new" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PRESETS.map((x) => (
+                <SelectItem key={x.name} value={x.name}>
+                  {x.name}
+                </SelectItem>
+              ))}
+              <SelectItem value={OTHER}>Other (9router or another server)</SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">Pick a company to use your own API key with it; Other fills in 9router's address.</p>
+        </div>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid gap-2">
           <Label htmlFor={`name-${id}`}>Name</Label>
-          <Input id={`name-${id}`} value={name} onChange={(e) => setName(e.target.value)} />
+          <div className="flex items-center gap-2">
+            <IconPicker
+              name={name || 'new provider'}
+              icon={icon}
+              guess={providerIconFor({ name, base_url: baseUrl, kind })}
+              onPick={async (v) => {
+                setIcon(v ?? '');
+                if (!p) return; // a new provider saves it with Add
+                try {
+                  await api(`/providers/${p.id}/icon`, 'PUT', { icon: v });
+                  await loadProviders();
+                } catch (e) {
+                  showError((e as Error).message);
+                }
+              }}
+            />
+            <Input id={`name-${id}`} value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
         </div>
         <div className="grid gap-2">
           <Label htmlFor={`kind-${id}`}>Type</Label>
@@ -70,8 +134,7 @@ function ProviderForm({ p, onDone }: { p?: Provider; onDone?: () => void }) {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="lmstudio">LM Studio</SelectItem>
-              <SelectItem value="openai">OpenAI-compatible (9router…)</SelectItem>
+              <SelectItem value="openai">OpenAI-compatible</SelectItem>
               <SelectItem value="llamacpp">llama.cpp (run by this app)</SelectItem>
             </SelectContent>
           </Select>
@@ -86,6 +149,26 @@ function ProviderForm({ p, onDone }: { p?: Provider; onDone?: () => void }) {
           <Label htmlFor={`url-${id}`}>Base URL</Label>
           <Input id={`url-${id}`} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
           <p className="text-xs text-muted-foreground">OpenAI-compatible URL, usually ending in /v1.</p>
+          {isPlainRemote(baseUrl) && (
+            <p className="flex gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> http:// to another machine: the API key and every message cross the network unencrypted. Use https:// if the server supports it.
+            </p>
+          )}
+        </div>
+        <div className="grid gap-2 sm:col-span-2">
+          <Label htmlFor={`where-${id}`}>Where it runs</Label>
+          <Select value={where} onValueChange={(v) => setLocation(v as Provider['location'])}>
+            <SelectTrigger id={`where-${id}`} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="local">This computer (local): prompts never leave it</SelectItem>
+              <SelectItem value="cloud">Internet (cloud): messages and files are sent out</SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            Gateways like 9router run on this computer but forward to online models, so they count as cloud. Local-only projects and mode refuse cloud providers.
+          </p>
         </div>
         <div className="grid gap-2 sm:col-span-2">
           <Label htmlFor={`key-${id}`}>API key</Label>
@@ -95,8 +178,16 @@ function ProviderForm({ p, onDone }: { p?: Provider; onDone?: () => void }) {
             autoComplete="off"
             value={key}
             onChange={(e) => setKey(e.target.value)}
-            placeholder={p?.hasKey ? '•••••••• (saved — type to replace)' : 'Optional'}
+            placeholder={p?.hasKey ? '•••••••• (saved — type to replace)' : preset ? 'Required' : 'Optional'}
           />
+          {preset && (
+            <p className="text-xs text-muted-foreground">
+              Kept on this computer only, never sent to the browser again.{' '}
+              <a href={preset.keys} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">
+                Get an API key from {preset.name} <ExternalLink className="size-3" />
+              </a>
+            </p>
+          )}
         </div>
         </>
         )}
@@ -137,7 +228,9 @@ function ProviderForm({ p, onDone }: { p?: Provider; onDone?: () => void }) {
 const TABS = [
   ['providers', 'Providers'],
   ['permissions', 'Tool permissions'],
+  ['privacy', 'Privacy'],
   ['profile', 'Profile'],
+  ['personalization', 'Personalization'],
 ] as const;
 
 export default function SettingsPage() {
@@ -173,7 +266,9 @@ export default function SettingsPage() {
           ))}
         </div>
         {tab === 'permissions' && <ToolPermissions />}
+        {tab === 'privacy' && <PrivacySettings />}
         {tab === 'profile' && <ProfileSettings />}
+        {tab === 'personalization' && <PersonalizationSettings />}
         {tab === 'providers' && <section className="space-y-3">
           <h2 className="font-medium">Providers</h2>
           {providers.map((p) => (

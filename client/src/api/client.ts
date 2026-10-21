@@ -1,3 +1,8 @@
+import { useStore } from '@/state/store.ts';
+
+// The server refuses everything but /auth while the app lock is on: show the lock screen.
+const noteLocked = (status: number, data: { locked?: boolean }) => status === 401 && data.locked && useStore.setState({ locked: true });
+
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const isForm = body instanceof FormData;
   const res = await fetch(`/api${path}`, {
@@ -6,13 +11,16 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     body: isForm ? body : body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? `Error ${res.status}`);
+  if (!res.ok) {
+    noteLocked(res.status, data);
+    throw new Error(data.error ?? `Error ${res.status}`);
+  }
   return data as T;
 }
 
 // Request answered with Server-Sent Events: POST with a body, GET without (EventSource can't POST).
 // `at`: when the server sent the event (its `id`), so replayed events keep their real times.
-export async function sse(path: string, body: unknown, signal: AbortSignal, on: (event: string, data: any, at: number) => void) {
+export async function sse(path: string, body: unknown, signal: AbortSignal, on: (event: string, data: any, at: number) => void | Promise<void>) {
   const res = await fetch(`/api${path}`, {
     method: body ? 'POST' : 'GET',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
@@ -21,6 +29,7 @@ export async function sse(path: string, body: unknown, signal: AbortSignal, on: 
   });
   if (!res.ok || !res.body) {
     const data = await res.json().catch(() => ({}));
+    noteLocked(res.status, data);
     throw new Error(data.error ?? `Error ${res.status}`);
   }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -35,7 +44,7 @@ export async function sse(path: string, body: unknown, signal: AbortSignal, on: 
       const event = /^event: (.*)$/m.exec(block)?.[1];
       const data = /^data: (.*)$/m.exec(block)?.[1];
       const id = Number(/^id: (\d+)$/m.exec(block)?.[1]);
-      if (event && data) on(event, JSON.parse(data), id || Date.now());
+      if (event && data) await on(event, JSON.parse(data), id || Date.now()); // a handler may hold the stream back (state/chat.ts lets text out smoothly)
     }
   }
 }

@@ -36,14 +36,16 @@ export async function deleteConversation(id: string) {
 }
 
 async function stream(path: string, body: object) {
-  const { providerId, model, toolsEnabled, shareProfile, profile, effort } = get();
+  const { providerId, model, toolsEnabled, shareProfile, shareWithCloud, profile, effort, style } = get();
   if (!model) return showError('No model selected');
   const p = currentProvider();
-  if (!isOnline() && !isLocal(p)) return showError(`No internet connection: ${p?.name ?? 'this provider'} can't be reached. Local models (LM Studio, llama.cpp) still work.`);
-  const user = shareProfile ? { name: profile.name, bio: profile.bio } : undefined; // email stays in the browser
+  if (!isOnline() && !isLocal(p)) return showError(`No internet connection: ${p?.name ?? 'this provider'} can't be reached. Local models (llama.cpp) still work.`);
+  // Who you are and your custom instructions go to local models only, unless allowed in Settings → Privacy.
+  const personal = isLocal(p) || shareWithCloud;
+  const user = shareProfile && personal ? { name: profile.name, bio: profile.bio } : undefined; // email stays in the browser
   // the server fits it to the model that answers (Auto's pick too)
   const pick = effort && (model === AUTO || selectedModel()?.reasoning?.length) ? effort : undefined;
-  await follow(path, { providerId, model, tools: toolsEnabled, user, effort: pick, ...body }); // prompt + params: the server uses the model's saved settings
+  await follow(path, { providerId, model, tools: toolsEnabled, user, effort: pick, style: personal ? style : { ...style, instructions: '' }, ...body }); // prompt + params: the server uses the model's saved settings
 }
 
 // Re-attaches to a reply the server is still generating (after a reload, or coming back to that chat).
@@ -62,11 +64,15 @@ async function follow(path: string, body: object | null, onFail: (message: strin
   // contentAt/reasoningAt: server time of the first buffered piece of each (timers stay right when replaying)
   let buffered: { content: string; reasoning: string; contentAt?: number; reasoningAt?: number } = { content: '', reasoning: '' };
   let frame = 0;
-  const flush = () => {
+  const flush = () => apply(buffered.content, true);
+  // Puts `text` (a start of the buffered answer text; all of it with `all`) on screen with all the buffered thinking text, and keeps the rest.
+  const apply = (text: string, all = false) => {
     cancelAnimationFrame(frame);
     frame = 0;
-    const { content, reasoning, contentAt = Date.now(), reasoningAt = Date.now() } = buffered;
-    buffered = { content: '', reasoning: '' };
+    const { reasoning, contentAt = Date.now(), reasoningAt = Date.now() } = buffered;
+    const content = all ? buffered.content : text;
+    buffered = { content: buffered.content.slice(content.length), reasoning: '', contentAt: buffered.content.length > content.length ? buffered.contentAt : undefined, reasoningAt: undefined };
+    if (!buffered.content) for (const done of waiting.splice(0)) done();
     if (content || reasoning)
       lastRound((r) => {
         const thinkStart = r.thinkStart ?? (reasoning ? reasoningAt : undefined);
@@ -84,19 +90,42 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         : {},
     );
 
+  // Providers send text in uneven bursts (a gateway may hold it back, then hand over a paragraph at once), and showing
+  // each burst whole looks jerky. So the text is let out at a pace that follows the backlog: a trickle when little
+  // waits, everything within about a fifth of a second when a lot does.
+  const waiting: (() => void)[] = [];
+  const tick = () => {
+    frame = 0;
+    const text = buffered.content;
+    let n = Math.min(text.length, Math.max(2, Math.ceil(text.length / 12)));
+    if (n < text.length && /[\uD800-\uDBFF]/.test(text[n - 1])) n++; // not between the halves of one emoji
+    apply(text.slice(0, n));
+    if (buffered.content) frame = requestAnimationFrame(tick);
+  };
+  // Resolves once the buffered text is all on screen (at once if Stop was pressed or the tab is hidden and frames stop).
+  const drained = () =>
+    new Promise<void>((done) => {
+      if (!buffered.content || ac.signal.aborted) {
+        flush();
+        return done();
+      }
+      waiting.push(done);
+      setTimeout(flush, 1500);
+    });
+
   const clearPhase = () => set((s) => (s.streaming?.phase ? { streaming: { ...s.streaming, phase: undefined } } : {}));
 
   try {
-    await sse(path, body, ac.signal, (event, data, at) => {
+    await sse(path, body, ac.signal, async (event, data, at) => {
       if (event === 'delta') {
         if (data.content) buffered.contentAt ??= at;
         if (data.reasoning) buffered.reasoningAt ??= at;
         buffered.content += data.content ?? '';
         buffered.reasoning += data.reasoning ?? '';
-        frame ||= requestAnimationFrame(flush);
+        frame ||= requestAnimationFrame(tick);
         return;
       }
-      flush(); // keep order: text written before a tool call shows before its card
+      await drained(); // keep order: text written before a tool call shows before its card
       if (event === 'start') {
         setConversation(data);
         set({ streaming: { conversationId: data.conversation.id, id: data.messages.at(-1).id, reasoning: '', rounds: [{ content: '', calls: [] }], startedAt: at } });
@@ -120,7 +149,11 @@ async function follow(path: string, body: object | null, onFail: (message: strin
       } else if (event === 'round') set((s) => (s.streaming ? { streaming: { ...s.streaming, rounds: [...s.streaming.rounds, { content: '', calls: [] }] } } : {}));
       else if (event === 'model') set((s) => (s.streaming ? { streaming: { ...s.streaming, model: data.model } } : {}));
       else if (event === 'error') showError(data.message);
-      else if (event === 'done' && data) setConversation(data); // null: the chat was deleted meanwhile
+      else if (event === 'done' && data) {
+        setConversation(data); // null: the chat was deleted meanwhile
+        // the AI may have created files in the project
+        if (data.conversation.project_id) void queryClient.invalidateQueries({ queryKey: ['project', data.conversation.project_id] });
+      }
     });
   } catch (e) {
     if (!ac.signal.aborted) onFail((e as Error).message);
@@ -142,7 +175,7 @@ async function follow(path: string, body: object | null, onFail: (message: strin
     set({ streaming: null });
     abort = null;
     void refreshConversations();
-    void loadModels(); // model error flags may have changed; with LM Studio, JIT loading may have changed what's loaded
+    void loadModels(); // model error flags may have changed, and so may what llama.cpp has loaded
   }
 }
 
@@ -158,13 +191,14 @@ export async function decideTool(messageId: string, callId: string, decision: 'a
   await guard(() => api('/tool-calls/decide', 'POST', { messageId, callId, decision }));
 }
 
-// Without a conversation, creates one first and reports its id (the caller moves the URL there).
-export async function send(conversationId: string | undefined, content: string, attachmentIds: string[], onCreated?: (id: string) => void) {
+// Without a conversation, creates one first (inside `projectId` if given) and reports its id (the caller moves the URL there).
+export async function send(conversationId: string | undefined, content: string, attachmentIds: string[], onCreated?: (id: string) => void, projectId?: string) {
   let id = conversationId;
   if (!id) {
-    const v = await guard(() => api<ConvView>('/conversations', 'POST'));
+    const v = await guard(() => api<ConvView>('/conversations', 'POST', { projectId }));
     if (!v) return;
     setConversation(v);
+    if (projectId) void queryClient.invalidateQueries({ queryKey: ['projects'] }); // chat counts
     id = v.conversation.id;
     onCreated?.(id);
   }

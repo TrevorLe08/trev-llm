@@ -1,49 +1,65 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { ArrowUp, Loader2, Minimize2, Paperclip, Puzzle, Square, Upload, UserRound, Wrench, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { ArrowUp, Bot, Cloud, Loader2, Minimize2, Paperclip, Puzzle, ShieldCheck, Square, UserRound, Wrench, X } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { showError, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
 import { compact, send, stop } from '@/state/chat.ts';
 import { selectedModel } from '@/state/models.ts';
-import { skillsQuery } from '@/api/queries.ts';
+import { conversationQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
+import { confirmCloudSend, useDestination } from '@/state/privacy.ts';
+import { addProjectFiles } from '@/state/projects.ts';
 import type { Attachment } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { insertSlash, slashAt } from '@/lib/slash';
-import { ACCEPT, FileChip, rejectReason } from '@/components/chat/FileChip.tsx';
-import SlashMenu, { COMMANDS, ranked, type Option } from '@/components/chat/SlashMenu.tsx';
+import { chatPath } from '@/lib/paths.ts';
+import { insertSlash, insertWord, slashAt } from '@/lib/slash';
+import { CHAT_ACCEPT, FileChip, rejectReason } from '@/components/chat/FileChip.tsx';
+import { projectFilesOnly } from '@/components/projects/NewProjectDialog.tsx';
+import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.tsx';
+import SlashMenu, { COMMANDS, HELPER_COMMAND, ranked, type Option } from '@/components/chat/SlashMenu.tsx';
 import EffortPicker from '@/components/chat/EffortPicker.tsx';
 
-const hasFiles = (e: { dataTransfer: DataTransfer | null }) => !!e.dataTransfer?.types.includes('Files');
 
-export default function Composer({ conversationId }: { conversationId?: string }) {
+// `projectId`: a new chat started here is created in that project.
+export default function Composer({ conversationId, projectId, placeholder }: { conversationId?: string; projectId?: string; placeholder?: string }) {
   const toolsEnabled = useStore((s) => s.toolsEnabled);
   const shareProfile = useStore((s) => s.shareProfile);
+  const shareWithCloud = useStore((s) => s.shareWithCloud);
+  const chatProject = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId }).data?.conversation.project_id;
+  const inProject = projectId ?? chatProject ?? undefined; // files dropped here go to this project, not into a message
+  const { provider, cloud, blocked } = useDestination(inProject);
+  const helpers = useQuery({ ...projectQuery(inProject ?? ''), enabled: !!inProject }).data?.helpers ?? []; // /helper only exists in a project
   const navigate = useNavigate();
   const streaming = useStore((s) => !!s.streaming);
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Attachment[]>([]);
   const [pending, setPending] = useState<string[]>([]); // names still uploading
-  const [dragging, setDragging] = useState(false);
-  const depth = useRef(0); // dragenter/leave also fire for children; count to know when we really left
+  const [adding, setAdding] = useState(''); // progress of files going to the project
   const fileInput = useRef<HTMLInputElement>(null);
   const uploading = pending.length > 0;
   const area = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [below, setBelow] = useState(false); // the slash menu opens under the box when the box sits too high for it above
 
   // Slash menu: a "/word" being typed anywhere (start of the text or after a space) lists skills; at the very start
-  // it also lists commands. The server inlines each named skill's SKILL.md; commands run here.
+  // it also lists commands. The server inlines each named skill's SKILL.md; commands run here. After "/helper " the
+  // project's helpers are listed instead.
   const { data: skills = null, refetch: refetchSkills } = useQuery(skillsQuery);
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState(false); // Esc pressed
   const at = slashAt(text, caret);
   const slash = at?.query;
-  const menuOpen = !!at && !dismissed;
+  const helperArg = helpers.length && !/\S/.test(text[caret] ?? ' ') ? /^\s*\/helper\s+(\S*)$/i.exec(text.slice(0, caret)) : null;
+  const helperOptions: Option[] = helperArg ? ranked(helpers, helperArg[1].toLowerCase()).map((h) => ({ kind: 'helper', name: h.name, description: h.when || h.model, providerId: h.providerId, model: h.model })) : [];
+  const menuOpen = (!!at || helperOptions.length > 0) && !dismissed;
   const q = slash?.toLowerCase() ?? '';
-  const commands = menuOpen && at.start === 0 ? ranked(COMMANDS, q) : [];
-  const skillMatches = menuOpen ? ranked((skills ?? []).filter((s) => s.enabled), q) : [];
-  const options: Option[] = [...commands.map((c) => ({ ...c, kind: 'command' as const })), ...skillMatches.map((s) => ({ ...s, kind: 'skill' as const }))];
+  const commands = menuOpen && at?.start === 0 ? ranked(helpers.length ? [...COMMANDS, HELPER_COMMAND] : COMMANDS, q) : [];
+  const skillMatches = menuOpen && at ? ranked((skills ?? []).filter((s) => s.enabled), q) : [];
+  const options: Option[] = helperOptions.length ? helperOptions : [...commands.map((c) => ({ ...c, kind: 'command' as const })), ...skillMatches.map((s) => ({ ...s, kind: 'skill' as const }))];
+  const running = helpers.find((h) => new RegExp(`^\\s*/helper\\s+${h.name}(\\s|$)`, 'i').test(text)); // "/helper reader …" typed in full
   // Same rule as the server's expandSkillCommand: "/name" of an enabled skill as a word of its own.
   const named = new Set([...text.matchAll(/(?<=^|\s)\/(\S+)/g)].map((m) => m[1]));
   const picked = skills?.filter((s) => s.enabled && named.has(s.name)) ?? [];
@@ -51,14 +67,19 @@ export default function Composer({ conversationId }: { conversationId?: string }
   useEffect(() => {
     if (menuOpen) void refetchSkills(); // pick up skills added in another tab
   }, [menuOpen, refetchSkills]);
+  useEffect(() => {
+    const r = box.current?.getBoundingClientRect();
+    if (menuOpen && r) setBelow(r.top < 300 && innerHeight - r.bottom > r.top); // 300: the menu's height plus a margin
+  }, [menuOpen]);
   // Typing after Esc brings the menu back; Esc only hides it for the current text.
   useEffect(() => {
     setActive(0);
     setDismissed(false);
-  }, [slash]);
+  }, [slash, helperArg?.[1]]);
   const pick = (o: Option) => {
-    if (!at) return;
-    const r = insertSlash(text, at, o.name);
+    // a helper's name replaces the word after "/helper "; anything else replaces the "/word" being typed
+    const r = o.kind === 'helper' && helperArg ? insertWord(text, caret - helperArg[1].length, helperArg[1].length, o.name) : at && insertSlash(text, at, o.name);
+    if (!r) return;
     setText(r.text);
     setCaret(r.caret);
     requestAnimationFrame(() => {
@@ -67,24 +88,14 @@ export default function Composer({ conversationId }: { conversationId?: string }
     });
   };
 
-  // A file dropped outside the box would make the browser open it and leave the chat.
-  useEffect(() => {
-    const block = (e: DragEvent) => hasFiles(e) && e.preventDefault();
-    window.addEventListener('dragover', block);
-    window.addEventListener('drop', block);
-    return () => {
-      window.removeEventListener('dragover', block);
-      window.removeEventListener('drop', block);
-    };
-  }, []);
-
   const upload = async (list: FileList | File[]) => {
     const all = [...list];
     if (!all.length) return;
-    const rejected = all.map(rejectReason).filter((r): r is string => !!r);
+    if (inProject) return addToProject(inProject, all);
+    const rejected = all.map((f) => rejectReason(f, true)).filter((r): r is string => !!r);
     rejected.forEach(showError);
-    let arr = all.filter((f) => !rejectReason(f));
-    // LM Studio and 9router report vision support; when a provider doesn't (undefined), allow.
+    let arr = all.filter((f) => !rejectReason(f, true));
+    // llama.cpp and 9router report vision support; when a provider doesn't (undefined), allow.
     if (arr.some((f) => f.type.startsWith('image/')) && selectedModel()?.vision === false) {
       showError('The selected model does not support images (not a vision model).');
       arr = arr.filter((f) => !f.type.startsWith('image/'));
@@ -107,16 +118,31 @@ export default function Composer({ conversationId }: { conversationId?: string }
     );
   };
 
-  const submit = () => {
+  // A project's chats share its files, so a file given to one of them goes to the project.
+  const addToProject = async (id: string, list: File[]) => {
+    const ok = projectFilesOnly(list);
+    if (!ok.length) return;
+    setAdding(`Adding 0/${ok.length} to the project…`);
+    const n = await addProjectFiles(id, ok, (done) => setAdding(`Adding ${done}/${ok.length} to the project…`));
+    setAdding('');
+    if (n) toast.success(`Added ${n} file${n > 1 ? 's' : ''} to the project`);
+  };
+
+  const { dragging, dropProps } = useFileDrop((list) => void upload(list), !!inProject);
+
+  const submit = async () => {
     if (streaming || uploading || (!text.trim() && !files.length)) return;
     if (!useStore.getState().model) return showError('No model selected');
+    if (blocked) return showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`);
     if (command) {
       if (!conversationId) return showError('Nothing to compact yet: start a chat first.');
       void compact(conversationId, text.trimStart().slice(command.name.length + 1).trim());
       setText('');
       return;
     }
-    void send(conversationId, text, files.map((f) => f.id), (id) => navigate(`/chat/${id}`));
+    // a project's files go along once its first chat starts; attached files every time they are new
+    if (!(await confirmCloudSend(provider, files.length, conversationId ? undefined : projectId))) return;
+    void send(conversationId, text, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId)), projectId);
     setText('');
     setFiles([]);
   };
@@ -124,46 +150,30 @@ export default function Composer({ conversationId }: { conversationId?: string }
   return (
     <div className="px-4 pb-4">
       <div
+        ref={box}
         className={cn(
           'relative mx-auto max-w-5xl rounded-2xl border bg-card shadow-sm transition-[color,box-shadow,border-color] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 dark:bg-input/20',
-          dragging && 'border-dashed border-primary ring-[3px] ring-primary/30 focus-within:border-primary',
+          dragging && `${DROP_RING} focus-within:border-primary`,
         )}
-        onDragEnter={(e) => {
-          if (!hasFiles(e)) return;
-          depth.current++;
-          setDragging(true);
-        }}
-        onDragLeave={(e) => {
-          if (!hasFiles(e)) return;
-          if (--depth.current <= 0) {
-            depth.current = 0;
-            setDragging(false);
-          }
-        }}
-        onDragOver={(e) => {
-          if (!hasFiles(e)) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'copy';
-        }}
-        onDrop={(e) => {
-          if (!hasFiles(e)) return;
-          e.preventDefault();
-          depth.current = 0;
-          setDragging(false);
-          void upload(e.dataTransfer.files);
-        }}
+        {...dropProps}
       >
-        {menuOpen && <SlashMenu options={options} active={active} skills={skills} onHover={setActive} onPick={pick} />}
-        {dragging && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-2xl bg-primary/10 text-sm font-medium text-primary backdrop-blur-[1px]">
-            <Upload className="size-5" /> Drop files here to attach
+        {menuOpen && <SlashMenu options={options} active={active} skills={skills} below={below} onHover={setActive} onPick={pick} />}
+        {dragging && <DropOverlay label={inProject ? 'Drop files or folders to add them to the project' : 'Drop files here to attach'} className="rounded-2xl" />}
+        {adding && (
+          <div className="flex items-center gap-1.5 px-3 pt-3 text-xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" /> {adding}
           </div>
         )}
-        {(command || picked.length > 0) && (
+        {(command || running || picked.length > 0) && (
           <div className="flex flex-wrap gap-1.5 px-3 pt-3">
             {command && (
               <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-xs font-medium text-primary" title={command.description}>
                 <Minimize2 className="size-3.5" /> Compact this chat
+              </span>
+            )}
+            {running && (
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-xs font-medium text-primary" title={running.when || running.model}>
+                <Bot className="size-3.5" /> Run helper {running.name} yourself
               </span>
             )}
             {picked.map((s) => (
@@ -199,7 +209,7 @@ export default function Composer({ conversationId }: { conversationId?: string }
           aria-controls={menuOpen ? 'skill-menu' : undefined}
           aria-activedescendant={menuOpen && options.length ? `slash-opt-${active}` : undefined}
           value={text}
-          placeholder="Message… (Enter to send, Shift+Enter for a new line, / for commands and skills, drop files here)"
+          placeholder={placeholder ?? 'Message… (Enter to send, Shift+Enter for a new line, / for commands and skills, drop files here)'}
           aria-label="Message"
           className="field-sizing-content block max-h-60 min-h-12 w-full resize-none bg-transparent px-4 py-3 text-sm outline-none placeholder:text-muted-foreground"
           onChange={(e) => {
@@ -226,7 +236,7 @@ export default function Composer({ conversationId }: { conversationId?: string }
             }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              submit();
+              void submit();
             }
           }}
           onPaste={(e) => {
@@ -237,27 +247,31 @@ export default function Composer({ conversationId }: { conversationId?: string }
           }}
         />
         <div className="flex items-center gap-1 px-2 pb-2">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => fileInput.current?.click()}
-            disabled={uploading}
-            aria-label="Attach files"
-            title="Attach images, PDFs, text / code files (up to 20 MB)"
-          >
-            {uploading ? <Loader2 className="animate-spin" /> : <Paperclip />}
-          </Button>
-          <input
-            ref={fileInput}
-            type="file"
-            multiple
-            hidden
-            accept={ACCEPT}
-            onChange={(e) => {
-              if (e.target.files) void upload(e.target.files);
-              e.target.value = '';
-            }}
-          />
+          {!inProject && (
+            <>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => fileInput.current?.click()}
+                disabled={uploading}
+                aria-label="Attach files"
+                title="Attach images or documents: PDF, Word, Excel, PowerPoint, text, Markdown, CSV (up to 20 MB). Code and folders go in a project."
+              >
+                {uploading ? <Loader2 className="animate-spin" /> : <Paperclip />}
+              </Button>
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                hidden
+                accept={CHAT_ACCEPT}
+                onChange={(e) => {
+                  if (e.target.files) void upload(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+            </>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -273,7 +287,11 @@ export default function Composer({ conversationId }: { conversationId?: string }
             size="sm"
             onClick={toggleShareProfile}
             aria-pressed={shareProfile}
-            title={shareProfile ? 'The AI gets your profile name + bio (Settings → Profile). Click to turn off.' : 'The AI does not know who you are. Click to send your name + bio.'}
+            title={
+              !shareProfile ? 'The AI does not know who you are. Click to send your name + bio.'
+              : cloud && !shareWithCloud ? `Local models get your profile name + bio; ${provider?.name} (cloud) does not (Settings → Privacy). Click to turn off.`
+              : 'The AI gets your profile name + bio (Settings → Profile). Click to turn off.'
+            }
             className={cn('h-8 gap-1.5 px-2 text-xs', shareProfile ? 'text-primary' : 'text-muted-foreground')}
           >
             <UserRound /> Profile {shareProfile ? 'on' : 'off'}
@@ -285,12 +303,27 @@ export default function Composer({ conversationId }: { conversationId?: string }
               <Square className="fill-current" />
             </Button>
           ) : (
-            <Button size="icon-sm" className="rounded-full" onClick={submit} disabled={uploading || (!text.trim() && !files.length)} aria-label="Send">
+            <Button size="icon-sm" className="rounded-full" onClick={() => void submit()} disabled={uploading || (!text.trim() && !files.length)} aria-label="Send">
               <ArrowUp />
             </Button>
           )}
         </div>
       </div>
+      {provider && (
+        <p
+          className={cn(
+            'mx-auto mt-1.5 flex max-w-5xl items-center gap-1.5 px-2 text-xs',
+            blocked ? 'text-destructive' : cloud ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground',
+          )}
+        >
+          {cloud ? <Cloud className="size-3.5 shrink-0" /> : <ShieldCheck className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-500" />}
+          {blocked
+            ? `${blocked}: ${provider.name} is a cloud provider, pick a local one`
+            : cloud
+              ? `Cloud · messages and files are sent to ${provider.name}`
+              : `Local · stays on this computer (${provider.name})`}
+        </p>
+      )}
     </div>
   );
 }

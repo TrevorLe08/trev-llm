@@ -1,0 +1,99 @@
+import { api } from '@/api/client.ts';
+import { projectQuery, queryClient, refreshConversations, setConversation } from '@/api/queries.ts';
+import type { Attachment, ConvView, Helper, ProjectView } from '@/types.ts';
+import { guard, showError } from '@/state/store.ts';
+import { relPath } from '@/components/chat/FileDrop.tsx';
+
+// Project actions; each keeps the project page and the sidebar lists in sync with the server.
+const refreshProjects = () => queryClient.invalidateQueries({ queryKey: ['projects'] });
+const setProject = (v: ProjectView) => queryClient.setQueryData(projectQuery(v.project.id).queryKey, v);
+
+export async function createProject(name: string, description = '') {
+  const v = await guard(() => api<ProjectView>('/projects', 'POST', { name, description }));
+  if (!v) return;
+  setProject(v);
+  void refreshProjects();
+  return v.project.id;
+}
+
+export async function updateProject(id: string, patch: { name?: string; description?: string; instructions?: string; localOnly?: boolean; helpers?: Helper[] }) {
+  const v = await guard(() => api<ProjectView>(`/projects/${id}`, 'PATCH', patch));
+  if (!v) return false;
+  setProject(v);
+  void refreshProjects();
+  return true;
+}
+
+// Uploads one file per request, a few at a time, so a file the server can't read is skipped instead of sinking the
+// rest; then adds the uploaded ones to the project with their folder paths. Returns how many were added.
+export async function addProjectFiles(id: string, files: File[], onProgress?: (done: number) => void) {
+  const added: { id: string; path: string }[] = [];
+  const failed: string[] = [];
+  let next = 0;
+  let done = 0;
+  const worker = async () => {
+    while (next < files.length) {
+      const f = files[next++];
+      const form = new FormData();
+      form.append('files', f);
+      try {
+        const [a] = await api<Attachment[]>('/uploads', 'POST', form);
+        added.push({ id: a.id, path: relPath(f) });
+      } catch (e) {
+        failed.push((e as Error).message);
+      }
+      onProgress?.(++done);
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, worker));
+  if (failed.length) showError(failed.length === 1 ? failed[0] : `${failed.length} files skipped: ${failed.slice(0, 3).join('; ')}${failed.length > 3 ? '…' : ''}`);
+  if (!added.length) return 0;
+  const v = await guard(() => api<ProjectView>(`/projects/${id}/files`, 'POST', { files: added }));
+  if (!v) return 0;
+  setProject(v);
+  return added.length;
+}
+
+export async function fileToSource(id: string, attachmentId: string) {
+  const v = await guard(() => api<ProjectView>(`/projects/${id}/files/${attachmentId}/to-source`, 'POST'));
+  if (v) setProject(v);
+  return !!v;
+}
+
+export async function renameProjectFile(id: string, attachmentId: string, path: string) {
+  await guard(async () => setProject(await api<ProjectView>(`/projects/${id}/files/${attachmentId}`, 'PATCH', { path })));
+}
+
+export async function createProjectFolder(id: string, path: string) {
+  await guard(async () => setProject(await api<ProjectView>(`/projects/${id}/folders`, 'POST', { path })));
+}
+
+export async function renameProjectFolder(id: string, from: string, to: string) {
+  await guard(async () => setProject(await api<ProjectView>(`/projects/${id}/folders/rename`, 'POST', { from, to })));
+}
+
+export async function removeProjectFolder(id: string, folder: string) {
+  await guard(async () => setProject(await api<ProjectView>(`/projects/${id}/files/remove-folder`, 'POST', { folder })));
+}
+
+export async function removeProjectFile(id: string, attachmentId: string) {
+  await guard(async () => setProject(await api<ProjectView>(`/projects/${id}/files/${attachmentId}`, 'DELETE')));
+}
+
+export async function deleteProject(id: string) {
+  const ok = await guard(() => api(`/projects/${id}`, 'DELETE'));
+  if (ok === undefined) return false;
+  queryClient.removeQueries({ queryKey: projectQuery(id).queryKey });
+  queryClient.removeQueries({ queryKey: ['conversation'] }); // some of them were deleted with it
+  await Promise.all([refreshProjects(), refreshConversations()]);
+  return true;
+}
+
+// Puts a plain chat into a project (for good: a project chat never leaves it). Returns whether it moved.
+export async function moveConversation(conversationId: string, projectId: string) {
+  const v = await guard(() => api<ConvView>(`/conversations/${conversationId}`, 'PATCH', { projectId }));
+  if (!v) return false;
+  setConversation(v);
+  await Promise.all([refreshProjects(), refreshConversations()]);
+  return true;
+}

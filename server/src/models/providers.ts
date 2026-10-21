@@ -4,6 +4,7 @@ import { HttpError, friendlyError } from '../core/http.ts';
 import { modelError, type ModelError } from './model-errors.ts';
 import { routerApi, routerKey, scanModels } from './llama.ts';
 import { canStopThinking } from './gguf.ts';
+import { geminiLimits, isChatModel, modelId, vendorHeaders, vendorOf } from './vendors.ts';
 
 export function getProvider(id: string): ProviderRow {
   const p = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', id);
@@ -14,24 +15,7 @@ export function getProvider(id: string): ProviderRow {
 // For llama.cpp the app's own router is started if needed; its address and key are only known at run time.
 export async function openaiClient(p: ProviderRow) {
   const { baseURL, apiKey } = p.kind === 'llamacpp' ? await routerKey() : { baseURL: p.base_url, apiKey: p.api_key || 'none' };
-  return new OpenAI({ baseURL, apiKey, maxRetries: 0 });
-}
-
-// LM Studio native REST API lives at the server root, not under /v1.
-export async function lmstudio<T>(p: ProviderRow, path: string, body?: unknown): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(new URL(path, new URL(p.base_url).origin), {
-      method: body ? 'POST' : 'GET',
-      headers: { 'Content-Type': 'application/json', ...(p.api_key && { Authorization: `Bearer ${p.api_key}` }) },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  } catch (err) {
-    throw new HttpError(502, friendlyError(err, p.name));
-  }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new HttpError(res.status, data?.error?.message ?? data?.error ?? `${p.name} returned ${res.status}`);
-  return data as T;
+  return new OpenAI({ baseURL, apiKey, maxRetries: 0, defaultHeaders: vendorHeaders(vendorOf(p), p.api_key) });
 }
 
 export interface ModelInfo {
@@ -49,29 +33,11 @@ export interface ModelInfo {
   starred?: boolean; // the user's favourites; Auto picks these first
   error?: ModelError; // last error this model answered with
   reasoning?: Effort[]; // reasoning_effort values the model takes; absent = no reasoning control
+  icon?: string; // picked by the user: "lobe:<logo>" or an emoji; absent = guessed from the name in the browser
 }
 
 export type Effort = 'none' | 'low' | 'medium' | 'high';
 const EFFORTS: Effort[] = ['none', 'low', 'medium', 'high'];
-
-// LM Studio lists off/on/low/medium/high. "on" has no reasoning_effort equivalent, so it is left to the model's default.
-export function lmsEfforts(allowed?: string[]): Effort[] | undefined {
-  const list = EFFORTS.filter((e) => allowed?.includes(e === 'none' ? 'off' : e));
-  return list.length ? list : undefined;
-}
-
-interface LmsModel {
-  type: string;
-  key: string;
-  display_name: string;
-  params_string: string | null;
-  quantization: { name: string | null } | null;
-  size_bytes: number;
-  format: string | null;
-  max_context_length: number | null;
-  capabilities?: { vision?: boolean; reasoning?: { allowed_options?: string[] } };
-  loaded_instances: { id: string; config?: { context_length?: number } }[];
-}
 
 interface RouterModel {
   id: string;
@@ -101,35 +67,28 @@ export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
       };
     });
   }
-  if (p.kind === 'lmstudio') {
-    try {
-      const { models } = await lmstudio<{ models: LmsModel[] }>(p, '/api/v1/models');
-      return models.map((m) => ({
-        id: m.key,
-        type: m.type,
-        name: m.display_name,
-        params: m.params_string,
-        quant: m.quantization?.name,
-        sizeBytes: m.size_bytes,
-        format: m.format,
-        vision: m.capabilities?.vision ?? false,
-        maxContext: m.max_context_length,
-        loaded: m.loaded_instances.map((i) => ({ id: i.id, contextLength: i.config?.context_length })),
-        reasoning: lmsEfforts(m.capabilities?.reasoning?.allowed_options),
-      }));
-    } catch {
-      // Older LM Studio (< 0.4) has no /api/v1; fall back to the OpenAI-compatible list.
-    }
-  }
   try {
-    const list = await (await openaiClient(p)).models.list();
+    const vendor = vendorOf(p);
+    // Anthropic's list comes in pages of 20 unless asked for more
+    const list = await (await openaiClient(p)).models.list(vendor === 'anthropic' ? { query: { limit: 1000 } } : undefined);
     // 9router adds capabilities/context_length to the OpenAI model list; plain OpenAI servers don't.
-    type Extra = { capabilities?: { vision?: boolean; reasoning?: boolean; thinkingCanDisable?: boolean }; context_length?: number };
-    return list.data.map((m) => {
-      const x = m as typeof m & Extra;
-      const reasoning = x.capabilities?.reasoning ? EFFORTS.slice(x.capabilities.thinkingCanDisable ? 0 : 1) : undefined;
-      return { id: m.id, vision: x.capabilities?.vision, maxContext: x.context_length, loaded: [], reasoning };
-    });
+    // Anthropic names its models in display_name and gives max_input_tokens; its capabilities are shaped differently.
+    type Extra = {
+      capabilities?: { vision?: boolean; reasoning?: boolean; thinkingCanDisable?: boolean; image_input?: { supported?: boolean } };
+      context_length?: number;
+      max_input_tokens?: number | null;
+      display_name?: string;
+    };
+    const limits = vendor === 'gemini' ? await geminiLimits(p.api_key) : new Map<string, { context: number; chat: boolean }>();
+    return list.data
+      .filter((m) => isChatModel(vendor, m.id) && limits.get(modelId(m.id))?.chat !== false)
+      .map((m) => {
+        const x = m as typeof m & Extra;
+        const reasoning = x.capabilities?.reasoning ? EFFORTS.slice(x.capabilities.thinkingCanDisable ? 0 : 1) : undefined;
+        const vision = x.capabilities?.vision ?? x.capabilities?.image_input?.supported;
+        const maxContext = x.context_length ?? x.max_input_tokens ?? limits.get(modelId(m.id))?.context ?? undefined;
+        return { id: modelId(m.id), name: x.display_name, vision, maxContext: maxContext || undefined, loaded: [], reasoning };
+      });
   } catch (err) {
     throw new HttpError(502, friendlyError(err, p.name));
   }
@@ -145,8 +104,9 @@ export function effortParams(info: ModelInfo | undefined, effort: Effort | undef
   return value ? { reasoning_effort: value } : {};
 }
 
-// The model list plus what the app knows about each model: starred by the user, last error.
+// The model list plus what the app knows about each model: starred by the user, its icon, last error.
 export async function listModelsWithState(p: ProviderRow): Promise<ModelInfo[]> {
   const stars = new Set(all<{ model: string }>('SELECT model FROM model_stars WHERE provider_id = ?', p.id).map((r) => r.model));
-  return (await listModels(p)).map((m) => ({ ...m, starred: stars.has(m.id), error: modelError(p.id, m.id) }));
+  const icons = new Map(all<{ model: string; icon: string }>('SELECT model, icon FROM model_icons WHERE provider_id = ?', p.id).map((r) => [r.model, r.icon]));
+  return (await listModels(p)).map((m) => ({ ...m, starred: stars.has(m.id), icon: icons.get(m.id), error: modelError(p.id, m.id) }));
 }

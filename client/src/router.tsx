@@ -1,20 +1,33 @@
-import { createBrowserRouter, Navigate } from 'react-router';
+import { createBrowserRouter, Navigate, redirect, type LoaderFunctionArgs } from 'react-router';
 import { Layout } from '@/pages/Layout.tsx';
 import { ChatPage } from '@/pages/ChatPage.tsx';
 import { RouteError } from '@/pages/RouteError.tsx';
-import { conversationQuery, mcpQuery, modelsQuery, providersQuery, queryClient, skillsQuery } from '@/api/queries.ts';
+import { conversationQuery, mcpQuery, modelsQuery, projectsQuery, providersQuery, queryClient, skillsQuery } from '@/api/queries.ts';
 import { useStore } from '@/state/store.ts';
 import McpSettings from '@/pages/McpPage.tsx';
 import SkillDetail from '@/pages/SkillDetailPage.tsx';
 import SkillSettings from '@/pages/SkillsPage.tsx';
 import ModelsPage from '@/pages/ModelsPage.tsx';
+import ProjectPage from '@/pages/ProjectPage.tsx';
+import ProjectsPage from '@/pages/ProjectsPage.tsx';
 import SettingsPage from '@/pages/SettingsPage.tsx';
+import HelpPage from '@/pages/HelpPage.tsx';
+import HelpSectionPage from '@/pages/HelpSectionPage.tsx';
+import { chatPath } from '@/lib/paths.ts';
 
 // Loaders start fetching before the page renders; only a conversation is awaited (no empty flash, 404 -> error page).
 const prefetchModels = () => {
   void queryClient.prefetchQuery(providersQuery);
   void queryClient.prefetchQuery(modelsQuery(useStore.getState().providerId));
   return null;
+};
+
+// A chat opens only at its own address: a plain chat at /chat/:id, a project chat under its project.
+// Old links (/chat/:id of a project chat) and wrong project ids are sent to the right one.
+const loadChat = async ({ params, request }: LoaderFunctionArgs) => {
+  const { conversation } = await queryClient.ensureQueryData(conversationQuery(params.conversationId!));
+  const want = chatPath(conversation.id, conversation.project_id);
+  return new URL(request.url).pathname === want ? null : redirect(want);
 };
 
 const Page = ({ children }: { children: React.ReactNode }) => (
@@ -28,17 +41,12 @@ export const router = createBrowserRouter([
     path: '/',
     element: <Layout />,
     children: [
-      { index: true, element: <Navigate to="/chat" replace /> },
-      { path: 'chat', element: <ChatPage /> },
-      {
-        path: 'chat/:conversationId',
-        element: <ChatPage />,
-        errorElement: <RouteError />,
-        loader: async ({ params }) => {
-          await queryClient.ensureQueryData(conversationQuery(params.conversationId!));
-          return null;
-        },
-      },
+      { index: true, element: <ChatPage /> }, // new chat; sending moves to /chat/:id
+      { path: 'chat', element: <Navigate to="/" replace /> }, // old address of the new-chat page
+      { path: 'chat/:conversationId', element: <ChatPage />, errorElement: <RouteError />, loader: loadChat },
+      { path: 'projects/:projectId/chat/:conversationId', element: <ChatPage />, errorElement: <RouteError />, loader: loadChat },
+      { path: 'projects', element: <ProjectsPage />, loader: () => (void queryClient.prefetchQuery(projectsQuery), null) },
+      { path: 'projects/:projectId', element: <ProjectPage />, loader: prefetchModels },
       { path: 'models', element: <ModelsPage />, loader: prefetchModels },
       { path: 'mcp', element: <Page children={<McpSettings />} />, loader: () => (void queryClient.prefetchQuery(mcpQuery), null) },
       {
@@ -49,7 +57,9 @@ export const router = createBrowserRouter([
       { path: 'skills/:name', element: <SkillDetail />, loader: () => (void queryClient.prefetchQuery(skillsQuery), null) },
       { path: 'settings', element: <Navigate to="/settings/providers" replace /> },
       { path: 'settings/:tab', element: <SettingsPage />, loader: () => (void queryClient.prefetchQuery(providersQuery), null) },
-      { path: '*', element: <Navigate to="/chat" replace /> },
+      { path: 'help', element: <HelpPage /> },
+      { path: 'help/:section', element: <HelpSectionPage /> },
+      { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
 ]);

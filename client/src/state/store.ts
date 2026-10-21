@@ -17,8 +17,11 @@ interface Streaming {
 interface State {
   showParams: boolean;
   showSidebar: boolean;
+  folded: string[]; // parts the user hid: sidebar 'projects', 'chats', `project:<id>` (its chats); chat panel `info:<section>`
   toolsEnabled: boolean;
   shareProfile: boolean; // send profile name + bio to the model
+  shareWithCloud: boolean; // also send profile + custom instructions to cloud models (off: local models only)
+  locked: boolean; // the server answered "app locked": show the lock screen
   effort: Effort | ''; // reasoning picked in the chat box; '' = the model's settings
   sidebarWidth: number;
   paramsWidth: number;
@@ -29,6 +32,7 @@ interface State {
   // Prompt/params saved in this browser before they moved to per-model settings on the server; uploaded once, then cleared.
   legacy: { systemPrompt: string; params: Params } | null;
   profile: Profile;
+  style: Style;
   streaming: Streaming | null;
   tests: Record<string, TestResult>; // key: `${providerId}:${model}`, kept for this session only
 }
@@ -41,6 +45,20 @@ export interface Profile {
   bio: string;
 }
 
+// How the AI should write (Settings → Personalization); sent with every message, 'default' adds nothing.
+export type Level = 'default' | 'more' | 'less';
+export type Tone = 'default' | 'professional' | 'friendly' | 'candid' | 'quirky' | 'efficient' | 'nerdy' | 'cynical';
+export interface Style {
+  tone: Tone;
+  warmth: Level;
+  enthusiasm: Level;
+  emoji: Level;
+  visual: Level;
+  headers: Level;
+  instructions: string;
+}
+export const DEFAULT_STYLE: Style = { tone: 'default', warmth: 'default', enthusiasm: 'default', emoji: 'default', visual: 'default', headers: 'default', instructions: '' };
+
 export type TestResult = { status: 'busy' } | { status: 'ok'; ms: number; reply: string } | { status: 'error'; ms: number; error: string };
 
 export type Theme = 'light' | 'dark' | 'system';
@@ -52,25 +70,29 @@ export const useStore = create<State>()(
     (): State => ({
       showParams: true,
       showSidebar: true,
+      folded: [],
       toolsEnabled: true,
       shareProfile: true,
+      shareWithCloud: false,
+      locked: false,
       effort: '',
       sidebarWidth: 256,
       paramsWidth: 320,
       theme: 'system',
       dark: OS_DARK.matches,
-      providerId: 'lmstudio',
+      providerId: '9router',
       model: '',
       legacy: null,
       profile: { name: '', avatar: '', email: '', bio: '' },
+      style: DEFAULT_STYLE,
       streaming: null,
       tests: {},
     }),
     {
       name: 'web-genai',
       version: 2,
-      partialize: ({ showParams, showSidebar, toolsEnabled, shareProfile, effort, sidebarWidth, paramsWidth, theme, providerId, model, legacy, profile }) =>
-        ({ showParams, showSidebar, toolsEnabled, shareProfile, effort, sidebarWidth, paramsWidth, theme, providerId, model, legacy, profile }),
+      partialize: ({ showParams, showSidebar, folded, toolsEnabled, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, theme, providerId, model, legacy, profile, style }) =>
+        ({ showParams, showSidebar, folded, toolsEnabled, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, theme, providerId, model, legacy, profile, style }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
       // Before v2 a light/dark choice was stored as `dark`.
       migrate: (old, version) => {
@@ -99,6 +121,8 @@ export async function guard<T>(fn: () => Promise<T>): Promise<T | undefined> {
 export const showError = (message: string) => void toast.error(message);
 export const toggleParams = () => set((s) => ({ showParams: !s.showParams }));
 export const saveProfile = (profile: Profile) => set({ profile });
+export const setStyle = (patch: Partial<Style>) => set((s) => ({ style: { ...s.style, ...patch } }));
+export const toggleFold = (key: string) => set((s) => ({ folded: s.folded.includes(key) ? s.folded.filter((k) => k !== key) : [...s.folded, key] }));
 export const toggleSidebar = () => set((s) => ({ showSidebar: !s.showSidebar }));
 export const setSidebarWidth = (sidebarWidth: number) => set({ sidebarWidth });
 export const setParamsWidth = (paramsWidth: number) => set({ paramsWidth });
@@ -106,4 +130,5 @@ export const setTheme = (theme: Theme) => set({ theme, dark: resolveDark(theme) 
 OS_DARK.addEventListener('change', () => get().theme === 'system' && set({ dark: OS_DARK.matches }));
 export const setEffort = (effort: Effort | '') => set({ effort });
 export const toggleShareProfile = () => set((s) => ({ shareProfile: !s.shareProfile }));
+export const setShareWithCloud = (shareWithCloud: boolean) => set({ shareWithCloud });
 export const toggleTools = () => set((s) => ({ toolsEnabled: !s.toolsEnabled }));

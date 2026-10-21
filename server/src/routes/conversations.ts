@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { all, run, type ConversationRow } from '../core/db.ts';
+import { all, get, run, type ConversationRow, type MessageRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
-import { allMessages, getConversation, getMessage, setLeaf, view } from '../chat/store.ts';
+import { allMessages, attachmentIdsOf, dropUnusedAttachments, flushDeleted, getConversation, getMessage, setLeaf, view } from '../chat/store.ts';
+import { getProject } from '../chat/projects.ts';
 import { children, descend } from '../chat/tree.ts';
 
 export const conversations = Router();
@@ -20,13 +21,15 @@ conversations.get('/', (req, res) => {
         `%${q}%`,
       )
     : all<ConversationRow>('SELECT * FROM conversations ORDER BY updated_at DESC');
-  res.json(rows.map(({ id, title, model, updated_at }) => ({ id, title, model, updated_at, active: !!activeJob(id) })));
+  res.json(rows.map(({ id, title, model, project_id, updated_at }) => ({ id, title, model, project_id, updated_at, active: !!activeJob(id) })));
 });
 
-conversations.post('/', (_req, res) => {
+conversations.post('/', (req, res) => {
+  const { projectId } = z.object({ projectId: z.string().min(1).optional() }).parse(req.body ?? {});
+  if (projectId) getProject(projectId);
   const id = randomUUID();
   const now = Date.now();
-  run('INSERT INTO conversations (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)', id, 'New chat', now, now);
+  run('INSERT INTO conversations (id, title, project_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', id, 'New chat', projectId ?? null, now, now);
   res.json(view(id));
 });
 
@@ -34,16 +37,30 @@ conversations.get('/:id', (req, res) => {
   res.json(view(req.params.id));
 });
 
+// Rename, or move into / out of a project (projectId null).
 conversations.patch('/:id', (req, res) => {
-  const { title } = z.object({ title: z.string().trim().min(1).max(200) }).parse(req.body);
-  run('UPDATE conversations SET title = ? WHERE id = ?', title, getConversation(req.params.id).id);
+  const b = z.object({ title: z.string().trim().min(1).max(200), projectId: z.string().min(1) }).partial().parse(req.body);
+  const c = getConversation(req.params.id);
+  // A project chat belongs to its project for good; only a plain chat can join one.
+  if (b.projectId !== undefined && c.project_id && b.projectId !== c.project_id) throw new HttpError(400, 'A chat in a project stays in that project');
+  if (b.title !== undefined) run('UPDATE conversations SET title = ? WHERE id = ?', b.title, c.id);
+  if (b.projectId) {
+    // a chat already answered by a cloud model can't join a local-only project: its history has left the computer
+    const p = getProject(b.projectId);
+    const cloud = c.provider_id && get('SELECT 1 FROM providers WHERE id = ? AND location = ?', c.provider_id, 'cloud');
+    if (p.local_only && cloud) throw new HttpError(400, `"${p.name}" is local only, and this chat already uses a cloud provider`);
+  }
+  if (b.projectId !== undefined) run('UPDATE conversations SET project_id = ? WHERE id = ?', b.projectId, c.id);
   res.json(view(req.params.id));
 });
 
+// Deletes the chat with its files (unless another chat or a project still uses them).
 conversations.delete('/:id', (req, res) => {
-  // shortcut: uploaded files stay in data/uploads after their chat is deleted; add cleanup if disk use matters.
   activeJob(req.params.id)?.ac.abort();
+  const files = attachmentIdsOf(allMessages(req.params.id));
   run('DELETE FROM conversations WHERE id = ?', req.params.id);
+  dropUnusedAttachments(files);
+  flushDeleted();
   res.json({ ok: true });
 });
 
@@ -68,11 +85,11 @@ messages.patch('/:id', (req, res) => {
 // Deletes the message and everything below it.
 messages.delete('/:id', (req, res) => {
   const m = getMessage(req.params.id);
-  run(
-    `WITH RECURSIVE sub(id) AS (SELECT ? UNION ALL SELECT messages.id FROM messages JOIN sub ON messages.parent_id = sub.id)
-     DELETE FROM messages WHERE id IN (SELECT id FROM sub)`,
-    m.id,
-  );
+  const below = `WITH RECURSIVE sub(id) AS (SELECT ? UNION ALL SELECT messages.id FROM messages JOIN sub ON messages.parent_id = sub.id)`;
+  const files = attachmentIdsOf(all<MessageRow>(`${below} SELECT attachments_json FROM messages WHERE id IN (SELECT id FROM sub)`, m.id));
+  run(`${below} DELETE FROM messages WHERE id IN (SELECT id FROM sub)`, m.id);
+  dropUnusedAttachments(files);
+  flushDeleted();
   const msgs = allMessages(m.conversation_id);
   const sibling = children(msgs, m.parent_id).at(-1);
   setLeaf(m.conversation_id, sibling ? descend(msgs, sibling.id) : m.parent_id);

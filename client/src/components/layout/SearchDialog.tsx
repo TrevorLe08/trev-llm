@@ -1,0 +1,202 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router';
+import { Boxes, CircleHelp, Folder, FolderPlus, MessageSquare, Plug, Plus, Puzzle, Search, Settings } from 'lucide-react';
+import { conversationsQuery, projectsQuery } from '@/api/queries.ts';
+import { chatPath } from '@/lib/paths.ts';
+import { cn } from '@/lib/utils';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+
+type Kind = 'chat' | 'project' | 'page' | 'action';
+interface Item {
+  key: string;
+  kind: Kind;
+  label: string;
+  hint?: string;
+  icon: ReactNode;
+  run: () => void;
+}
+interface Section {
+  kind: Kind;
+  title?: string;
+  items: Item[];
+}
+
+const TABS = [
+  ['all', 'All'],
+  ['chat', 'Chats'],
+  ['project', 'Projects'],
+  ['page', 'Pages'],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
+const PAGES = [
+  ['/projects', Folder, 'Projects'],
+  ['/models', Boxes, 'Models'],
+  ['/mcp', Plug, 'MCP'],
+  ['/skills', Puzzle, 'Skills'],
+  ['/settings', Settings, 'Settings'],
+  ['/help', CircleHelp, 'Help'],
+] as const;
+
+const RECENTS = 6; // chats shown before anything is typed
+const PER_SECTION = 6; // per kind on the "All" tab once a query is typed
+const SECTION_TITLE: Record<Kind, string> = { chat: 'Chats', project: 'Projects', page: 'Pages', action: 'Actions' };
+
+// Search palette: chats (their titles and messages, searched by the server), projects, pages, and quick actions.
+export default function SearchDialog({ open, onOpenChange, onNewProject }: { open: boolean; onOpenChange: (open: boolean) => void; onNewProject: () => void }) {
+  const navigate = useNavigate();
+  const [q, setQ] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [tab, setTab] = useState<Tab>('all');
+  const [active, setActive] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(q.trim()), 200);
+    return () => clearTimeout(t);
+  }, [q]);
+  useEffect(() => {
+    if (open) return;
+    setQ('');
+    setDebounced('');
+    setTab('all');
+  }, [open]);
+  useEffect(() => setActive(0), [q, debounced, tab]);
+
+  // keepPreviousData: the list stays put while a new search loads instead of flashing empty
+  const { data: chats = [] } = useQuery({ ...conversationsQuery(debounced), placeholderData: keepPreviousData, enabled: open });
+  const { data: projects = [] } = useQuery({ ...projectsQuery, enabled: open });
+
+  const sections = useMemo((): Section[] => {
+    const go = (to: string) => () => {
+      onOpenChange(false);
+      navigate(to);
+    };
+    const needle = q.trim().toLowerCase();
+    const match = (s: string) => !needle || s.toLowerCase().includes(needle);
+    const projectName = new Map(projects.map((p) => [p.id, p.name]));
+    const actions: Item[] = [
+      { key: 'a:chat', kind: 'action', label: 'New chat', icon: <Plus />, run: go('/') },
+      {
+        key: 'a:project',
+        kind: 'action',
+        label: 'New project',
+        icon: <FolderPlus />,
+        run: () => {
+          onOpenChange(false);
+          onNewProject();
+        },
+      },
+    ];
+    const all: Record<Kind, Item[]> = {
+      // the server already filtered the chats by `debounced`; until it catches up the previous list stays
+      chat: chats.map((c) => ({
+        key: `c:${c.id}`,
+        kind: 'chat',
+        label: c.title,
+        hint: (c.project_id && projectName.get(c.project_id)) || undefined,
+        icon: <MessageSquare />,
+        run: go(chatPath(c.id, c.project_id)),
+      })),
+      project: projects.filter((p) => match(p.name)).map((p) => ({ key: `p:${p.id}`, kind: 'project', label: p.name, icon: <Folder />, run: go(`/projects/${p.id}`) })),
+      page: PAGES.filter(([, , name]) => match(name)).map(([to, Icon, name]) => ({ key: `g:${to}`, kind: 'page', label: name, icon: <Icon />, run: go(to) })),
+      action: actions.filter((a) => match(a.label)),
+    };
+    if (tab !== 'all') return [{ kind: tab, items: all[tab] }];
+    if (!needle)
+      return [
+        { kind: 'chat', title: 'Recents', items: all.chat.slice(0, RECENTS) },
+        { kind: 'action', items: all.action },
+      ];
+    return (['chat', 'project', 'page', 'action'] as Kind[]).map((kind) => ({ kind, items: all[kind].slice(0, PER_SECTION) }));
+  }, [q, tab, chats, projects, navigate, onOpenChange, onNewProject]);
+
+  const flat = sections.flatMap((s) => s.items);
+
+  useEffect(() => {
+    listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [active, flat.length]);
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (flat.length) setActive((a) => (a + (e.key === 'ArrowDown' ? 1 : -1) + flat.length) % flat.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      flat[active]?.run();
+    } else if (e.key === 'Tab') {
+      e.preventDefault(); // Tab / Shift+Tab step through the types
+      const i = TABS.findIndex(([id]) => id === tab);
+      setTab(TABS[(i + (e.shiftKey ? -1 : 1) + TABS.length) % TABS.length][0]);
+    }
+  };
+
+  let index = -1;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="top-[20%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl" onKeyDown={onKeyDown} aria-describedby={undefined}>
+        <DialogTitle className="sr-only">Search</DialogTitle>
+        <div className="flex items-center gap-2 px-4 pt-4">
+          <Search className="size-4 shrink-0 text-muted-foreground" />
+          <input
+            autoFocus
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search chats, projects and pages…"
+            aria-label="Search"
+            className="min-w-0 flex-1 bg-transparent py-1 pr-6 text-base outline-hidden placeholder:text-muted-foreground"
+          />
+        </div>
+        <div className="flex gap-1 border-b px-3 py-2" role="tablist" aria-label="Type">
+          {TABS.map(([id, label]) => (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => setTab(id)}
+              className={cn('cursor-pointer rounded-md px-2.5 py-1 text-sm text-muted-foreground transition-colors hover:text-foreground', tab === id && 'bg-muted font-medium text-foreground')}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div ref={listRef} className="max-h-[50dvh] min-h-24 overflow-y-auto p-2" role="listbox" aria-label="Results">
+          {!flat.length && <p className="px-3 py-6 text-center text-sm text-muted-foreground">No results</p>}
+          {sections.map(
+            (s) =>
+              s.items.length > 0 && (
+                <div key={s.kind} className="mb-1">
+                  {tab === 'all' && <div className="px-3 pt-2 pb-1 text-xs font-medium text-muted-foreground">{s.title ?? SECTION_TITLE[s.kind]}</div>}
+                  {s.items.map((it) => {
+                    const i = ++index;
+                    return (
+                      <button
+                        key={it.key}
+                        role="option"
+                        aria-selected={i === active}
+                        data-active={i === active}
+                        onClick={it.run}
+                        onMouseMove={() => i !== active && setActive(i)}
+                        className={cn('flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-left text-sm [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground', i === active && 'bg-muted')}
+                      >
+                        {it.icon}
+                        <span className="truncate">{it.label}</span>
+                        {it.hint && <span className="shrink-0 text-muted-foreground">· {it.hint}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              ),
+          )}
+        </div>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 border-t px-4 py-2 text-xs text-muted-foreground">
+          <span>↑↓ move</span>
+          <span>↵ open</span>
+          <span>Tab change type</span>
+          <span>Esc close</span>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

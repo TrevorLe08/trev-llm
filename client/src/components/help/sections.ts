@@ -1,0 +1,26 @@
+import { Boxes, Bot, CircleHelp, FolderKanban, Gauge, MessageSquare, Plug, Puzzle, Rocket, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
+
+export type HelpLang = 'vi' | 'en';
+
+export interface HelpSection {
+  id: string; // the address: /help/<id>
+  icon: LucideIcon;
+  title: Record<HelpLang, string>;
+  summary: Record<HelpLang, string>;
+}
+
+// In reading order. The guides' text is in guides.ts, under the same ids.
+export const SECTIONS: HelpSection[] = [
+  { id: 'quick-start', icon: Rocket, title: { vi: 'Bắt đầu nhanh', en: 'Quick start' }, summary: { vi: 'Thêm provider, chọn model và gửi tin nhắn đầu tiên.', en: 'Add a provider, pick a model and send your first message.' } },
+  { id: 'chat', icon: MessageSquare, title: { vi: 'Chat hiệu quả', en: 'Chatting well' }, summary: { vi: 'Đính kèm, Thinking, Tools, lệnh /, nhánh và tìm kiếm.', en: 'Attachments, Thinking, Tools, / commands, branches and search.' } },
+  { id: 'context', icon: Gauge, title: { vi: 'Token và context', en: 'Tokens and context' }, summary: { vi: 'Đọc ô Context, dùng /compact và tiết kiệm token.', en: 'Read the Context panel, use /compact and save tokens.' } },
+  { id: 'projects', icon: FolderKanban, title: { vi: 'Projects', en: 'Projects' }, summary: { vi: 'Instructions, Sources và file do AI tạo cho việc dài hơi.', en: 'Instructions, Sources and AI-made files for long work.' } },
+  { id: 'helpers', icon: Bot, title: { vi: 'Helpers (model phụ)', en: 'Helpers' }, summary: { vi: 'Cho AI chính giao việc cho các model khác.', en: 'Let the main AI hand tasks to other models.' } },
+  { id: 'models', icon: Boxes, title: { vi: 'Models và icon', en: 'Models and icons' }, summary: { vi: 'Sao, Test, cài đặt từng model, icon và llama.cpp.', en: 'Stars, Test, per-model settings, icons and llama.cpp.' } },
+  { id: 'privacy', icon: ShieldCheck, title: { vi: 'Riêng tư', en: 'Privacy' }, summary: { vi: 'Local và Cloud, Local only, khóa app.', en: 'Local vs Cloud, Local only, app lock.' } },
+  { id: 'personalization', icon: Sparkles, title: { vi: 'Cá nhân hóa', en: 'Personalization' }, summary: { vi: 'Hồ sơ, giọng văn và custom instructions.', en: 'Profile, tone and custom instructions.' } },
+  { id: 'mcp', icon: Plug, title: { vi: 'MCP', en: 'MCP' }, summary: { vi: 'Nối công cụ ngoài cho AI và kiểm soát quyền.', en: 'Connect outside tools and control permissions.' } },
+  { id: 'skills', icon: Puzzle, title: { vi: 'Skills', en: 'Skills' }, summary: { vi: 'Dạy AI một quy trình, gọi bằng /tên-skill.', en: 'Teach the AI a routine, call it with /skill-name.' } },
+  { id: 'troubleshooting', icon: CircleHelp, title: { vi: 'Xử lý sự cố', en: 'Troubleshooting' }, summary: { vi: 'Model không trả lời, không thấy model, quên mật khẩu…', en: 'Model will not answer, no models listed, forgot password…' } },
+];
+

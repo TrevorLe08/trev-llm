@@ -6,6 +6,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { AskDialog } from '@/components/layout/AskDialog.tsx';
 import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
 import Sidebar from '@/components/layout/Sidebar.tsx';
+import LockScreen from '@/components/privacy/LockScreen.tsx';
 
 // App shell shared by every page: sidebar, the routed page, dialogs and toasts.
 export function Layout() {
@@ -15,6 +16,16 @@ export function Layout() {
   useModelSync();
   useLegacySettings();
   useEffect(() => void document.documentElement.classList.toggle('dark', dark), [dark]);
+  const locked = useStore((s) => s.locked);
+
+  // App lock: nothing of the app (not even chat titles in the sidebar) until it is unlocked.
+  if (locked)
+    return (
+      <div className="flex h-full">
+        <LockScreen />
+        <Toaster richColors closeButton position="bottom-right" />
+      </div>
+    );
 
   return (
     <div className="flex h-full">

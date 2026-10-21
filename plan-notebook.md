@@ -1,0 +1,225 @@
+# Kế hoạch: làm "NotebookLM" trong Trev AI
+
+- **Lập:** 21/10/2026. **Trạng thái:** chưa bắt đầu (chưa viết dòng code nào cho phần này).
+- **Cách dùng file này:** làm **từng cột mốc một**, đúng thứ tự. Xong cột mốc nào thì **sửa hết lỗi nặng của nó** rồi mới mở cột mốc tiếp theo. Mỗi cột mốc có ô đánh dấu, mục "Số đo" và "Lỗi" để ghi lại tại chỗ, nên đọc file này là biết đang ở đâu.
+- **Nghiên cứu nền (đọc khi cần hiểu vì sao):** [beta/notebooklm-rag.md](beta/notebooklm-rag.md) (truy xuất, trích dẫn, chi phí) và [beta/notebooklm-studio.md](beta/notebooklm-studio.md) (9 đầu ra Studio). Cuối hai file đó có mục "Cập nhật 21/10/2026" về máy thật và Haiku.
+- **Chưa đăng ký Claude API.** Kế hoạch này làm được hoàn toàn bằng **Gemini miễn phí (qua 9router)** và **Gemma 4 E4B local** (`google_gemma-4-E4B-it-IQ4_XS`). Haiku 5.5 chỉ vào ở cột mốc 10, sau khi bạn đăng ký.
+
+## Quy tắc chung
+
+**Cổng cuối mỗi cột mốc** (phải đạt hết mới sang cột mốc sau):
+1. `pnpm test` và `pnpm build` qua.
+2. Chạy thử **thật** trong app (không chỉ test tự động) trên tài liệu học thật của bạn.
+3. Ghi lỗi tìm được vào mục "Lỗi" của cột mốc. **Lỗi nặng** (mất dữ liệu, trả lời sai mà tự tin, treo, vỡ chức năng cũ) phải sửa xong. **Lỗi nhẹ** ghi lại và để sau.
+4. Điền "Số đo" của cột mốc (token, thời gian, tỷ lệ đúng).
+5. Đánh dấu xong ở bảng tiến độ.
+6. Commit **khi bạn đồng ý** (một commit cho mỗi cột mốc).
+
+**Cách làm code** (theo nếp của dự án):
+- Dùng `pnpm`, không dùng `npm`.
+- Logic mới có điều kiện/vòng lặp/trình phân tích thì kèm test (server: `tsx --test`, client: `node --test`).
+- File dự án lẫn CRLF/LF: giữ nguyên kiểu xuống dòng của từng file, kiểm `git ls-files --eol` trước khi commit.
+- Chữ trên giao diện và chú thích code theo ngôn ngữ app đang dùng (hiện là tiếng Anh).
+- Không ghi cứng tên model trong code; chọn qua cài đặt (tên model đổi nhanh).
+- Chạy thử trong app: dùng server và dữ liệu **riêng** (cổng khác, thư mục dữ liệu khác), không đụng dữ liệu chat thật.
+
+**Cần từ bạn (làm sớm nhất có thể, vì nhiều cột mốc cần):**
+- 2 đến 3 **tài liệu học thật** (PDF, 50 đến 300 trang, ít nhất một cái tiếng Việt).
+- Với mỗi tài liệu: **10 đến 15 câu hỏi** bạn thật sự sẽ hỏi, kèm đáp án đúng và trang đúng (có vài câu mà tài liệu **không** có đáp án). Đây là "bộ câu hỏi mẫu" dùng để đo từ cột mốc 3.
+
+## Bảng tiến độ
+
+| # | Cột mốc | Xong |
+|---|---|---|
+| 0 | Chốt nền và đo mốc ban đầu | [ ] |
+| 1 | PDF giữ số trang | [ ] |
+| 2 | Chia đoạn + tìm kiếm BM25 | [ ] |
+| 3 | Truy xuất sẵn (chế độ "Chọn lọc") | [ ] |
+| 4 | Trích dẫn kiểm chứng được | [ ] |
+| 5 | Đường ống Studio chung | [ ] |
+| 6 | Flashcards + Quiz | [ ] |
+| 7 | Báo cáo + Bảng dữ liệu | [ ] |
+| 8 | Embedding (chỉ làm nếu BM25 chưa đủ) | [ ] |
+| 9 | Tóm tắt sẵn + chế độ "Tổng quan" | [ ] |
+| 10 | Đường gọi API gốc của Claude (sau khi đăng ký) | [ ] |
+| 11 | Bản đồ tư duy | [ ] |
+| 12 | Bản trình bày (.pptx) | [ ] |
+| 13 | Âm thanh (kịch bản + giọng đọc) | [ ] |
+| 14 | Infographic, Video (tùy chọn) | [ ] |
+
+Đường chính là **0 đến 7**: đã đủ để dùng đi học (chat có nguồn, trích dẫn, ôn bằng thẻ và quiz, báo cáo, bảng). Từ 8 trở đi mỗi cột mốc **độc lập**, làm cái nào thấy cần.
+
+---
+
+## Cột mốc 0: Chốt nền và đo mốc ban đầu
+
+**Mục tiêu:** có điểm xuất phát sạch để so sánh, và không mất công trình đang dở.
+
+**Việc:**
+- Hiện **rất nhiều thay đổi chưa commit** (kể từ commit `82af311`). Chốt chúng thành commit trước khi làm gì mới (khi bạn đồng ý).
+- `pnpm test` và `pnpm build` qua.
+- Đo **mốc ban đầu** với cách hiện tại (gửi nguyên văn hoặc `project_search`): với tài liệu thật và bộ câu hỏi mẫu, ghi **số token mỗi câu**, thời gian đến chữ đầu, và trả lời đúng/sai bằng mắt.
+
+**Cổng:** có commit nền, có bảng số đo mốc.
+
+**Số đo (21/10/2026):** `pnpm test` server 54/54 và client 23/23 qua; `pnpm build` qua (chỉ cảnh báo chunk client lớn hơn 500 kB, có từ trước, không phải lỗi). Mốc token/thời gian của cách hiện tại **chưa đo**: cần tài liệu thật và bộ câu hỏi mẫu của bạn (xem "Cần từ bạn").  **Lỗi:** không thấy lỗi mới; tệp `client/tsconfig.tsbuildinfo` là sản phẩm build nên đã thêm `*.tsbuildinfo` vào `.gitignore`.
+
+## Cột mốc 1: PDF giữ số trang
+
+**Vì sao:** hiện PDF trích bằng `mergePages: true` (`server/src/routes/uploads.ts`), mất ranh giới trang, nên không thể trích dẫn "trang 47".
+
+**Việc:**
+- Trích PDF theo từng trang (`mergePages: false`), lưu văn bản **kèm số trang** (ví dụ dấu phân trang trong cột `text` hoặc bảng riêng; chọn cách ít đụng code cũ nhất).
+- Văn bản mà các nơi khác đang dùng (`projectContext`, `project_read`, xem file) **không đổi hành vi** (không hiện dấu phân trang thô cho model nếu không cần).
+- Tệp đã tải lên trước đây: có đường **trích lại từ tệp gốc trong `uploads/`** (không bắt tải lại).
+- Test: PDF mẫu nhiều trang, số trang đúng; tệp cũ trích lại được.
+
+**Kiểm tra tay:** tải lên PDF thật của bạn, xác nhận số trang khớp (ví dụ nội dung trang 12 nằm đúng chỗ).
+
+**Cổng:** chức năng cũ (chat project, đọc file, tìm kiếm) chạy y như trước; số trang đúng trên cả hai tài liệu thật.
+
+**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+
+## Cột mốc 2: Chia đoạn + tìm kiếm BM25
+
+**Việc:**
+- Bảng mới `rag_chunks` và `rag_fts` (FTS5, `remove_diacritics 2`) trong `server/src/core/db.ts` (schema ở [beta/notebooklm-rag.md](beta/notebooklm-rag.md) mục 6.3).
+- Làm sạch khi nạp: bỏ header/footer lặp, số trang trơ trọi.
+- Chia đoạn khoảng 300 đến 500 token, cắt theo đề mục/đoạn văn, chồng lấn 10 đến 15%; mỗi đoạn mang tệp, thứ tự, trang, đề mục. File mới ví dụ `server/src/rag/ingest.ts` và `search.ts`.
+- Nạp **chạy nền**, hiện tiến độ trong trang project (`ProjectPage.tsx`); xóa tệp thì xóa đoạn; tệp cũ có thể nạp lại.
+- Nâng công cụ `project_search` dùng BM25 (hiện chỉ tìm chuỗi con, không xếp hạng).
+- Test: chia đoạn (độ dài, chồng lấn, giữ trang), tìm không dấu ("tich phan" ra "Tích phân"), xóa tệp dọn sạch.
+
+**Kiểm tra tay:** với bộ câu hỏi mẫu, đo **tỷ lệ đoạn đúng nằm trong top 8** của BM25.
+
+**Cổng:** tỷ lệ đó đo được và ghi lại; nạp tài liệu 300 trang không treo app; chat project cũ vẫn chạy.
+
+**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+
+## Cột mốc 3: Truy xuất sẵn (chế độ "Chọn lọc")
+
+**Việc:**
+- Khi project có chỉ mục, `projectContext()` (`server/src/chat/projects.ts`) đưa **các đoạn truy xuất** (ngân sách 4k đến 8k token) thay cho nguyên văn hoặc vòng công cụ.
+- Công tắc theo project hoặc theo chat: **Chọn lọc** / **Toàn văn** (như cũ). Mặc định: Toàn văn nếu tài liệu nhỏ, Chọn lọc nếu lớn.
+- Hiện trong khung thông tin chat số token tài liệu đã gửi (cùng kiểu "Helper context").
+- Mô hình local (Gemma E4B) dùng ngân sách nhỏ hơn model lớn; ngân sách lấy theo context của model đang dùng.
+- Test: chọn đoạn theo ngân sách, không vượt, không trùng; chế độ Toàn văn không đổi.
+
+**Kiểm tra tay:** bộ câu hỏi mẫu, đo so với mốc cột mốc 0: **token mỗi câu giảm bao nhiêu** và **tỷ lệ trả lời đúng có giảm không**. Thử với Gemini miễn phí và Gemma local.
+
+**Cổng:** token giảm rõ rệt và độ đúng không giảm đáng kể; câu hỏi mà tài liệu không có thì model nói "không có" (không bịa).
+
+**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+
+## Cột mốc 4: Trích dẫn kiểm chứng được
+
+**Việc:**
+- Mỗi đoạn trong prompt có mã `[n]` kèm tệp, trang, đề mục. Hướng dẫn model: chỉ dựa vào các đoạn, trích bằng `[n]`, nói rõ khi nguồn không có.
+- **Kiểm tra sau khi sinh:** mã `[n]` phải nằm trong số đoạn đã gửi; mã sai thì gắn cảnh báo, không im lặng.
+- Giao diện: bấm `[n]` mở đúng tệp/trang trong trình xem file có sẵn.
+- Test: bắt được mã không tồn tại; nhiều mã trong một câu; không có mã.
+
+**Kiểm tra tay:** trên bộ câu hỏi mẫu, đếm **trích dẫn sai/bịa**.
+
+**Cổng:** trích dẫn sai bị chặn hoặc cảnh báo; bấm mở đúng trang.
+
+**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+
+> Sau cột mốc 4 là chat-với-tài-liệu đã dùng được. Nên **dùng thật vài ngày** trước khi sang Studio, ghi lại điều phiền vào "Lỗi".
+
+## Cột mốc 5: Đường ống Studio chung
+
+**Việc:**
+- Bảng `studio_outputs` (loại, tiêu đề, nội dung JSON/Markdown, model, token, nguồn, thời gian) và route tạo/liệt kê/xóa.
+- Một hàm chung: lấy đầu vào (nguồn đã chọn, cắt theo ngân sách) → gọi model một lượt → **kiểm khuôn JSON** → hỏng thì **thử lại tối đa 2 lần** có kèm lỗi → lưu.
+- Xử lý model bị cắt giữa chừng hoặc 503 (JSON dở dang là hỏng, thử lại chứ không "nối tiếp").
+- Tab "Studio" trong trang project: chọn nguồn, nút tạo, danh sách đầu ra, hiện model và token.
+- Test: khuôn đúng/sai, thử lại, hết lượt thử thì báo lỗi rõ, dữ liệu không rác.
+
+**Cổng:** tạo được một đầu ra thử (ví dụ danh sách đơn giản) từ nguồn thật, hỏng thì báo lỗi dễ hiểu, không ảnh hưởng chat.
+
+**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+
+## Cột mốc 6: Flashcards + Quiz
+
+**Việc:** khuôn JSON, giao diện thẻ lật và ôn tập, quiz chọn đáp án + chấm điểm + giải thích; mỗi mục có **trích dẫn** và app **kiểm câu trích có nằm trong nguồn**; xuất CSV cho thẻ.
+
+**Kiểm tra tay:** lấy 20 câu quiz/thẻ từ 2 tài liệu thật, **đối chiếu tay** với nguồn: đếm sai đáp án, sai trích dẫn, và xem có trải đều tài liệu không. Thử với Gemini miễn phí và Gemma local; ghi **tỷ lệ JSON hợp lệ ngay lần đầu** của từng model.
+
+**Cổng:** tỷ lệ sai đáp án chấp nhận được (bạn quyết ngưỡng sau khi thấy số đo); các mục không kiểm chứng được bị đánh dấu.
+
+**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+
+## Cột mốc 7: Báo cáo + Bảng dữ liệu
+
+**Việc:** báo cáo Markdown có trích dẫn (mẫu: tóm tắt, study guide, FAQ), vẽ bằng `Markdown` có sẵn, xuất `.md`; bảng dữ liệu `{cột, hàng, trích dẫn}`, xuất CSV. Tài liệu lớn hơn ngân sách thì **báo rõ** phần nào đã dùng (tóm tắt sẵn có ở cột mốc 9).
+
+**Cổng:** như các cột mốc trên (kiểm tay trên tài liệu thật, ghi số đo và lỗi).
+
+**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+
+> **Hết đường chính (0 đến 7).** Dừng lại dùng thật, rồi mới chọn cột mốc tiếp.
+
+---
+
+## Cột mốc 8: Embedding (chỉ làm nếu BM25 chưa đủ)
+
+**Điều kiện làm:** số đo ở cột mốc 3 cho thấy BM25 **bỏ sót** nhiều câu hỏi diễn đạt khác từ khóa. Nếu không bỏ sót đáng kể, **bỏ qua cột mốc này**.
+
+**Việc:** thử embedding (`bge-m3` local qua llama.cpp, hoặc API embedding của Gemini); lưu vector trong SQLite (`rag_vectors`); gộp BM25 + vector bằng RRF. **Trước tiên kiểm:** llama.cpp trong app có nạp được model embedding **cùng lúc** với model chat không, và `bge-m3` trên **tiếng Việt thật** có hơn BM25 không.
+
+**Cổng:** so sánh có số đo với chỉ BM25; giữ nếu thắng rõ, bỏ nếu không.
+
+**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+
+## Cột mốc 9: Tóm tắt sẵn + chế độ "Tổng quan"
+
+**Việc:** khi nạp, tóm tắt từng chương/mốc 5 đến 10 trang (một lần, bằng model rẻ/miễn phí), lưu lại, có thể tóm tắt tiếp (map-reduce). Chế độ **Tổng quan** cho câu hỏi tổng hợp xuyên tài liệu. Báo cáo/quiz/flashcards cho tài liệu lớn dùng các bản tóm tắt này. (Tùy chọn: bước tách câu hỏi trung gian.)
+
+**Cổng:** câu hỏi tổng quan trên bộ mẫu trả lời tốt hơn chế độ Chọn lọc; tóm tắt không bịa (kiểm tay vài chương).
+
+**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+
+## Cột mốc 10: Đường gọi API gốc của Claude (sau khi bạn đăng ký)
+
+**Điều kiện:** bạn đã đăng ký Claude API và có khóa.
+
+**Vì sao:** app gọi Claude qua lớp tương thích OpenAI, mà lớp đó **bỏ qua `response_format`/`strict`, không có prompt caching, không trả thinking**. Gọi API gốc để có JSON đúng schema và cache.
+
+**Việc:**
+- Kiểm bằng khóa thật: Haiku 5.5 chạy được chat hiện tại (stream, công cụ, ảnh).
+- Thêm provider gọi API gốc (hoặc chế độ cho Anthropic) hỗ trợ structured outputs và prompt caching; Studio dùng đường này khi có.
+- **Đo:** token tư duy có bị tính vào output không; chi phí thật mỗi câu hỏi ở chế độ Toàn văn và Chọn lọc; hiệu quả cache. Cập nhật lại con số "300k VND dùng được bao lâu".
+- Hiển thị chi phí ước tính theo token (tùy chọn).
+
+**Cổng:** Haiku chạy ổn qua đường mới; số đo chi phí thật được ghi vào file này.
+
+**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+
+## Cột mốc 11: Bản đồ tư duy
+
+Model trả **cây JSON** `{label, children[]}` (không dùng Mermaid); app vẽ cây thu gọn/mở rộng, bấm nhánh mở chat hỏi về nhánh; xuất ảnh/SVG. Cổng: đọc được, tối đa 3 cấp, không vỡ trên tài liệu thật.
+
+## Cột mốc 12: Bản trình bày (.pptx)
+
+Model trả `[{title, bullets, notes}]`; xem trước từng slide; xuất `.pptx` bằng thư viện Node (**chọn và kiểm giấy phép/kích thước trước**). Cổng: file mở được trong PowerPoint, mỗi slide không quá khoảng 6 ý.
+
+## Cột mốc 13: Âm thanh
+
+Làm **kịch bản hai người** `[{speaker, text}]` trước, phát bằng TTS của trình duyệt. **Nghe thử giọng Việt trên máy này trước khi quyết.** Giọng ra file (TTS của Gemini, `edge-tts`...) chỉ chọn sau khi nghe thử; lưu ý các cách này **gửi chữ ra ngoài**. Cổng: nghe được, không đọc sai nặng.
+
+## Cột mốc 14: Infographic, Video (tùy chọn)
+
+Cần model ảnh (có thể tốn tiền, chất lượng chữ Việt trong ảnh chưa biết); video chỉ làm kiểu "ảnh tĩnh + giọng đọc + ffmpeg". **Chỉ làm khi bạn thấy thật sự cần.** Mỗi cái cần nghiên cứu riêng trước.
+
+---
+
+## Rủi ro theo dõi xuyên suốt
+- Model nhỏ/miễn phí trả lời sai nhưng nghe tự tin: trích dẫn kiểm chứng (cột mốc 4, 6) là hàng rào chính.
+- Gemini miễn phí có lúc 503 hoặc cắt giữa chừng: đầu ra Studio phải thử lại.
+- Tiếng Việt trên model nhỏ và embedding **chưa được đo**: đo ở cột mốc 3, 6, 8.
+- PDF scan (ảnh), bảng, công thức: app **không** đọc chữ trong bản scan; ghi nhận giới hạn, đừng hứa.
+- Tên và vòng đời model đổi nhanh: không ghi cứng trong code.
+
+## Nhật ký (ghi ngắn khi xong mỗi cột mốc: ngày, điều chính, số đo, lỗi còn lại)
+- _(chưa có)_

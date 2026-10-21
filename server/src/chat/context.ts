@@ -1,4 +1,5 @@
 import type { Toolset } from '../tools/index.ts';
+import type { Style } from './schema.ts';
 
 // What the prompt is made of, in estimated tokens. Providers only report the total, so the split is estimated.
 export interface Item {
@@ -12,6 +13,7 @@ export interface ContextParts {
   skills: Item[]; // one per skill line, plus the shared skill tools + instructions
   chat: number;
   summary?: number; // /compact summary standing in for the earlier messages
+  project?: number; // the project's instructions + files
   files: number;
   images: number; // count, their token cost is unknown up front
 }
@@ -22,6 +24,7 @@ export interface ContextSplit {
   skills: number;
   chat: number;
   summary: number;
+  project: number;
   files: number;
   images: number; // tokens
   imageCount: number;
@@ -34,6 +37,39 @@ export interface ContextSplit {
 export function aboutUser(u?: { name?: string; bio?: string }) {
   const lines = [u?.name?.trim() && `Tên: ${u.name.trim()}`, u?.bio?.trim() && `Giới thiệu: ${u.bio.trim()}`].filter(Boolean);
   return lines.length ? `Thông tin về người dùng:\n${lines.join('\n')}` : '';
+}
+
+// Model-facing: the Personalization settings as a system-prompt section. 'default' adds nothing.
+const TONES: Record<string, string> = {
+  professional: 'Be polished and precise, with a businesslike tone.',
+  friendly: 'Be warm and chatty, like a friend who knows the subject well.',
+  candid: 'Be direct and honest; say plainly when something is wrong, while staying encouraging.',
+  quirky: 'Be playful and imaginative; light humour is welcome.',
+  efficient: 'Be concise and plain; skip pleasantries and filler.',
+  nerdy: 'Be curious and enthusiastic about details; explain the why behind things.',
+  cynical: 'Be critical and dryly sarcastic, but still genuinely helpful and accurate.',
+};
+const LEVELS: Record<string, { more: string; less: string }> = {
+  warmth: { more: 'Show warmth and empathy.', less: 'Keep emotional language to a minimum.' },
+  enthusiasm: { more: 'Sound energetic and excited.', less: 'Keep a calm, even tone.' },
+  emoji: { more: 'Use emoji where they fit.', less: 'Do not use emoji.' },
+  visual: { more: 'Use tables, diagrams (in code blocks) and worked examples when they help.', less: 'Avoid tables and heavy formatting; keep answers mostly prose.' },
+  headers: { more: 'Organise answers with headings and bullet lists.', less: 'Prefer flowing paragraphs over headings and bullet lists.' },
+};
+
+export function styleGuide(s?: Style) {
+  const levels = Object.entries(LEVELS).map(([k, v]) => {
+    const level = s?.[k as keyof Style];
+    return level === 'more' || level === 'less' ? v[level] : '';
+  });
+  const rules = [s?.tone && TONES[s.tone], ...levels].filter(Boolean);
+  const custom = s?.instructions?.trim();
+  return [
+    rules.length && `Response style the user chose:\n${rules.map((r) => `- ${r}`).join('\n')}`,
+    custom && `The user's custom instructions (they take priority over the style above):\n${custom}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 // Rough tokenizer-free estimate: ~4 ASCII chars per token, ~2 for other scripts (Vietnamese diacritics, CJK…).
@@ -59,7 +95,7 @@ export function toolParts(t: Toolset | null): Pick<ContextParts, 'mcp' | 'skills
 
 // Scales the text estimates so the parts add up to the real prompt_tokens; whatever text can't explain goes to images.
 export function splitContext(p: ContextParts, promptTokens?: number): ContextSplit {
-  const text = p.system + sum(p.mcp) + sum(p.skills) + p.chat + (p.summary ?? 0) + p.files;
+  const text = p.system + sum(p.mcp) + sum(p.skills) + p.chat + (p.summary ?? 0) + (p.project ?? 0) + p.files;
   const images = promptTokens && p.images ? Math.max(0, promptTokens - text) : 0;
   const k = !promptTokens ? 1 : text ? (promptTokens - images) / text : 0;
   const scale = (items: Item[]) => items.map((i) => ({ name: i.name, tokens: Math.round(i.tokens * k) })).sort((a, b) => b.tokens - a.tokens);
@@ -68,9 +104,10 @@ export function splitContext(p: ContextParts, promptTokens?: number): ContextSpl
   const system = Math.round(p.system * k);
   const files = Math.round(p.files * k);
   const summary = Math.round((p.summary ?? 0) * k);
+  const project = Math.round((p.project ?? 0) * k);
   const mcp = sum(mcpItems);
   const skills = sum(skillItems);
   // chat takes the rounding remainder (and template overhead) so the total is exact
-  const chat = promptTokens ? promptTokens - images - system - mcp - skills - files - summary : Math.round(p.chat);
-  return { system, mcp, skills, chat, summary, files, images, imageCount: p.images, mcpItems, skillItems, estimated: !promptTokens };
+  const chat = promptTokens ? promptTokens - images - system - mcp - skills - files - summary - project : Math.round(p.chat);
+  return { system, mcp, skills, chat, summary, project, files, images, imageCount: p.images, mcpItems, skillItems, estimated: !promptTokens };
 }

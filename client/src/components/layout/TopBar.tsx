@@ -10,26 +10,26 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import LoadDialog from '@/components/models/LoadDialog.tsx';
 import ModelConfigDialog, { type ConfigTarget } from '@/components/models/ModelConfig.tsx';
 import LlamaLoadDialog, { type LoadTarget } from '@/components/models/LlamaLoadDialog.tsx';
 import { useLlamaProgress } from '@/api/llama.ts';
 import ModelErrorBadge from '@/components/models/ModelErrorBadge.tsx';
+import ModelIcon, { ProviderIcon } from '@/components/models/ModelIcon.tsx';
 import { isLocal, networkQuery, useOnline } from '@/api/network.ts';
+import { useCloudBlock } from '@/state/privacy.ts';
 
 // lockedProviderId: the open conversation's provider; it cannot be changed mid-conversation.
-export default function TopBar({ lockedProviderId }: { lockedProviderId?: string | null }) {
+// projectId: the project of this page or chat, whose "local only" switch rules out cloud providers.
+export default function TopBar({ lockedProviderId, projectId }: { lockedProviderId?: string | null; projectId?: string | null }) {
   // Only the fields shown here: the stream itself changes every frame and must not re-render the bar.
   const s = useStore(
     useShallow((st) => ({ providerId: st.providerId, model: st.model, showParams: st.showParams, busy: !!st.streaming, test: st.tests[testKey(st.providerId, st.model)] })),
   );
-  const [loading, setLoading] = useState(false);
   const [config, setConfig] = useState<ConfigTarget | null>(null);
   const { data: providers = [] } = useQuery(providersQuery);
   const { models, error: modelsError, loading: modelsLoading } = useModels();
   const provider = useCurrentProvider();
   const model = models.find((m) => m.id === s.model);
-  const isLms = provider?.kind === 'lmstudio';
   const isLlama = provider?.kind === 'llamacpp';
   const progress = useLlamaProgress(isLlama);
   const [loadCfg, setLoadCfg] = useState<LoadTarget | null>(null);
@@ -39,17 +39,24 @@ export default function TopBar({ lockedProviderId }: { lockedProviderId?: string
   const online = useOnline();
   const checked = useQuery(networkQuery).isSuccess; // shown only once the server has really checked
   const cutOff = !online && !!provider && !isLocal(provider); // the chosen provider needs internet that isn't there
+  const cloudBlock = useCloudBlock(projectId); // local-only mode or project: cloud providers can't be picked
 
   return (
     <header className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
       <Select value={s.providerId} onValueChange={(v) => void setProvider(v)} disabled={busy || !!locked}>
-        <SelectTrigger className="w-36" aria-label="Provider" title={locked ? `This chat uses ${locked.name}. Start a new chat to switch providers.` : undefined}>
+        <SelectTrigger className="w-44" aria-label="Provider" title={locked ? `This chat uses ${locked.name}. Start a new chat to switch providers.` : undefined}>
           {locked && <Lock className="size-3.5 text-muted-foreground" />}
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           {providers.map((p) => (
-            <SelectItem key={p.id} value={p.id} disabled={!online && !isLocal(p)}>
+            <SelectItem
+              key={p.id}
+              value={p.id}
+              disabled={(!online || !!cloudBlock) && !isLocal(p)}
+              title={isLocal(p) ? 'Local: runs on this computer, nothing leaves it' : cloudBlock ? `${cloudBlock}: cloud providers can't be used` : 'Cloud: messages and files are sent over the internet'}
+            >
+              <ProviderIcon provider={p} className="size-4" />
               {!online && !isLocal(p) && <WifiOff className="size-3.5 text-destructive" />}
               {p.name}
             </SelectItem>
@@ -65,7 +72,7 @@ export default function TopBar({ lockedProviderId }: { lockedProviderId?: string
         <span
           role="status"
           className={cn('flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium', cutOff ? 'bg-destructive/15 text-destructive' : 'bg-muted text-muted-foreground')}
-          title={cutOff ? `No internet: ${provider!.name} can't be reached. Switch to a local provider (LM Studio, llama.cpp) or start a new chat with one.` : 'No internet connection. Local models still work.'}
+          title={cutOff ? `No internet: ${provider!.name} can't be reached. Switch to a local provider (llama.cpp) or start a new chat with one.` : 'No internet connection. Local models still work.'}
         >
           <WifiOff className="size-3.5" /> Offline
         </span>
@@ -83,6 +90,7 @@ export default function TopBar({ lockedProviderId }: { lockedProviderId?: string
           {chatModels.map((m) => (
             <SelectItem key={m.id} value={m.id} className="py-1 text-[13px]">
               <span className={`size-2 rounded-full ${m.loaded.length ? 'bg-emerald-500' : 'bg-muted-foreground/30'}`} />
+              <ModelIcon model={m.id} icon={m.icon} className="size-3.5" />
               {m.starred && <Star className="size-3.5 fill-amber-400 text-amber-400" aria-label="Starred" />}
               {m.name ?? m.id}
               {(m.params || m.quant) && <span className="text-xs text-muted-foreground">{[m.params, m.quant].filter(Boolean).join(' · ')}</span>}
@@ -124,8 +132,8 @@ export default function TopBar({ lockedProviderId }: { lockedProviderId?: string
         onClick={() =>
           setConfig(
             s.model === AUTO
-              ? { providerId: '*', model: '*', title: 'Defaults for all models', lmstudio: true }
-              : { providerId: s.providerId, model: s.model, title: `Settings: ${model?.name ?? s.model}`, lmstudio: isLms || isLlama },
+              ? { providerId: '*', model: '*', title: 'Defaults for all models', llama: true }
+              : { providerId: s.providerId, model: s.model, title: `Settings: ${model?.name ?? s.model}`, llama: isLlama },
           )
         }
         aria-label="Model settings (system prompt, parameters)"
@@ -133,23 +141,6 @@ export default function TopBar({ lockedProviderId }: { lockedProviderId?: string
       >
         <SlidersHorizontal />
       </Button>
-      {isLms &&
-        model &&
-        (model.loaded.length ? (
-          <>
-            <Badge variant="success">Loaded{model.loaded[0].contextLength ? ` · ctx ${model.loaded[0].contextLength.toLocaleString()}` : ''}</Badge>
-            <Button variant="outline" size="sm" onClick={() => void unloadModel(model.loaded[0].id)} disabled={busy}>
-              Unload
-            </Button>
-          </>
-        ) : (
-          <>
-            <Badge variant="warning">Not loaded</Badge>
-            <Button variant="outline" size="sm" onClick={() => setLoading(true)}>
-              Load…
-            </Button>
-          </>
-        ))}
       {isLlama && model && (
         <>
           {model.loaded.length ? (
@@ -185,7 +176,6 @@ export default function TopBar({ lockedProviderId }: { lockedProviderId?: string
       </Button>
       <ModelConfigDialog target={config} onClose={() => setConfig(null)} />
       <LlamaLoadDialog target={loadCfg} onClose={() => setLoadCfg(null)} />
-      {model && <LoadDialog key={model.id} model={model} open={loading} onOpenChange={setLoading} />}
     </header>
   );
 }

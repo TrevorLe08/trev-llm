@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router';
 import { useShallow } from 'zustand/react/shallow';
 import { Cpu, Eye, SlidersHorizontal, Star, FlaskConical, Loader2, MessageSquare, RefreshCw, Search } from 'lucide-react';
 import { useStore } from '@/state/store.ts';
-import { loadModel, loadModels, setModel, setProvider, starredFirst, toggleStar, testKey, testModel, testModels, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
+import { loadModel, loadModels, setModel, setModelIcon, setProvider, starredFirst, toggleStar, testKey, testModel, testModels, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
 import ModelErrorBadge from '@/components/models/ModelErrorBadge.tsx';
 import { modelSettingsQuery, providersQuery } from '@/api/queries.ts';
 import type { ModelInfo } from '@/types.ts';
@@ -14,18 +14,19 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn, formatBytes } from '@/lib/utils';
-import LoadDialog from '@/components/models/LoadDialog.tsx';
 import ModelConfigDialog, { type ConfigTarget } from '@/components/models/ModelConfig.tsx';
 import LlamaLoadDialog, { type LoadTarget } from '@/components/models/LlamaLoadDialog.tsx';
 import LlamaPanel from '@/components/models/LlamaPanel.tsx';
 import { useLlamaProgress } from '@/api/llama.ts';
 import TestStatus from '@/components/models/TestStatus.tsx';
 import LlamaState from '@/components/models/LlamaState.tsx';
+import IconPicker from '@/components/models/IconPicker.tsx';
+import { ProviderIcon } from '@/components/models/ModelIcon.tsx';
+import { iconFor } from '@/lib/model-icons.ts';
 
 export default function ModelsPage() {
   const s = useStore(useShallow((st) => ({ providerId: st.providerId, tests: st.tests })));
   const navigate = useNavigate();
-  const [loading, setLoading] = useState<ModelInfo | null>(null);
   const [q, setQ] = useState('');
   const [testingAll, setTestingAll] = useState(false);
   const [config, setConfig] = useState<ConfigTarget | null>(null);
@@ -33,14 +34,13 @@ export default function ModelsPage() {
   const { data: providers = [] } = useQuery(providersQuery);
   const { models, error: modelsError, loading: modelsLoading } = useModels();
   const provider = useCurrentProvider();
-  const isLms = provider?.kind === 'lmstudio';
   const isLlama = provider?.kind === 'llamacpp';
   const [loadCfg, setLoadCfg] = useState<LoadTarget | null>(null);
   const progress = useLlamaProgress(isLlama);
 
   const shown = starredFirst(models).filter((m) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()));
-  // Testing an unloaded LM Studio model would make LM Studio load it, so "test all" sticks to loaded ones there.
-  const testable = shown.filter((m) => m.type !== 'embedding' && ((!isLms && !isLlama) || m.loaded.length)).map((m) => m.id);
+  // Testing an unloaded llama.cpp model would load it (gigabytes), so "test all" sticks to loaded ones there.
+  const testable = shown.filter((m) => m.type !== 'embedding' && (!isLlama || m.loaded.length)).map((m) => m.id);
   const results = shown.map((m) => s.tests[testKey(s.providerId, m.id)]);
   const okCount = results.filter((r) => r?.status === 'ok').length;
   const errCount = results.filter((r) => r?.status === 'error').length;
@@ -60,6 +60,7 @@ export default function ModelsPage() {
             <SelectContent>
               {providers.map((p) => (
                 <SelectItem key={p.id} value={p.id}>
+                  <ProviderIcon provider={p} className="size-4" />
                   {p.name}
                 </SelectItem>
               ))}
@@ -68,7 +69,7 @@ export default function ModelsPage() {
           <Button variant="outline" onClick={() => void loadModels()}>
             <RefreshCw /> Reload
           </Button>
-          <Button variant="outline" onClick={() => setConfig({ providerId: '*', model: '*', title: 'Defaults for all models', lmstudio: true })}>
+          <Button variant="outline" onClick={() => setConfig({ providerId: '*', model: '*', title: 'Defaults for all models', llama: true })}>
             <SlidersHorizontal /> Defaults for all models
           </Button>
         </div>
@@ -89,7 +90,7 @@ export default function ModelsPage() {
             }}
           >
             {testingAll ? <Loader2 className="animate-spin" /> : <FlaskConical />}
-            {isLms || isLlama ? 'Test loaded models' : 'Test all'} ({testable.length})
+            {isLlama ? 'Test loaded models' : 'Test all'} ({testable.length})
           </Button>
           {(okCount > 0 || errCount > 0) && (
             <span className="text-sm text-muted-foreground">
@@ -105,14 +106,6 @@ export default function ModelsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead className="pl-4">Model</TableHead>
-                {isLms && (
-                  <>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Params</TableHead>
-                    <TableHead>Quant</TableHead>
-                    <TableHead className="text-right">Size</TableHead>
-                  </>
-                )}
                 {isLlama && (
                   <>
                     <TableHead>Quant</TableHead>
@@ -120,7 +113,6 @@ export default function ModelsPage() {
                   </>
                 )}
                 <TableHead className="text-right">Max context</TableHead>
-                {isLms && <TableHead>Loaded</TableHead>}
                 {isLlama && <TableHead>Status</TableHead>}
                 <TableHead>Test</TableHead>
                 <TableHead />
@@ -142,6 +134,7 @@ export default function ModelsPage() {
                         >
                           <Star className={cn('size-4', m.starred && 'fill-amber-400 text-amber-400')} />
                         </button>
+                        <IconPicker name={m.id} icon={m.icon} guess={iconFor(m.id)} onPick={(icon) => void setModelIcon(m.id, icon)} />
                         {m.name ?? m.id}
                         {m.vision && <Eye className="size-3.5 text-emerald-600" aria-label="Vision" />}
                         <ModelErrorBadge error={m.error} />
@@ -153,14 +146,6 @@ export default function ModelsPage() {
                       </div>
                       {m.name && <div className="text-xs text-muted-foreground">{m.id}</div>}
                     </TableCell>
-                    {isLms && (
-                      <>
-                        <TableCell>{m.type && <Badge variant="secondary">{m.type}</Badge>}</TableCell>
-                        <TableCell>{m.params ?? ''}</TableCell>
-                        <TableCell>{m.quant ?? ''}</TableCell>
-                        <TableCell className="text-right tabular-nums">{formatBytes(m.sizeBytes)}</TableCell>
-                      </>
-                    )}
                     {isLlama && (
                       <>
                         <TableCell>{m.quant ?? ''}</TableCell>
@@ -173,18 +158,6 @@ export default function ModelsPage() {
                         <LlamaState m={m} pct={progress[m.id]} />
                       </TableCell>
                     )}
-                    {isLms && (
-                      <TableCell>
-                        {m.loaded.map((i) => (
-                          <div key={i.id} className="flex items-center gap-2">
-                            <Badge variant="success">ctx {i.contextLength?.toLocaleString() ?? '?'}</Badge>
-                            <Button variant="link" size="sm" className="h-auto p-0 text-destructive" onClick={() => void unloadModel(i.id)}>
-                              Unload
-                            </Button>
-                          </div>
-                        ))}
-                      </TableCell>
-                    )}
                     <TableCell className="whitespace-normal">{m.type !== 'embedding' && <TestStatus r={r} model={m.id} />}</TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
@@ -192,7 +165,7 @@ export default function ModelsPage() {
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => setConfig({ providerId: s.providerId, model: m.id, title: `Settings: ${m.name ?? m.id}`, lmstudio: isLms || isLlama })}
+                            onClick={() => setConfig({ providerId: s.providerId, model: m.id, title: `Settings: ${m.name ?? m.id}`, llama: isLlama })}
                             aria-label={`Settings for ${m.id}`}
                             title="System prompt, reasoning, generation parameters"
                           >
@@ -205,14 +178,9 @@ export default function ModelsPage() {
                             size="sm"
                             disabled={r?.status === 'busy'}
                             onClick={() => void testModel(m.id)}
-                            title={isLms && !m.loaded.length ? 'LM Studio will load this model to test it' : 'Send a short message to test'}
+                            title="Send a short message to test"
                           >
                             <FlaskConical /> Test
-                          </Button>
-                        )}
-                        {isLms && (
-                          <Button variant="outline" size="sm" onClick={() => setLoading(m)}>
-                            Load
                           </Button>
                         )}
                         {isLlama && (
@@ -242,7 +210,7 @@ export default function ModelsPage() {
                             size="sm"
                             onClick={() => {
                               setModel(m.id);
-                              navigate('/chat');
+                              navigate('/');
                             }}
                           >
                             <MessageSquare /> Chat
@@ -266,7 +234,6 @@ export default function ModelsPage() {
       </div>
       <ModelConfigDialog target={config} onClose={() => setConfig(null)} />
       <LlamaLoadDialog target={loadCfg} onClose={() => setLoadCfg(null)} />
-      {loading && <LoadDialog key={loading.id} model={loading} open onOpenChange={(o) => !o && setLoading(null)} />}
     </div>
   );
 }

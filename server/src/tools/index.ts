@@ -1,4 +1,4 @@
-import type { ChatCompletionTool } from 'openai/resources/chat/completions';
+import type { ChatCompletionContentPartImage, ChatCompletionTool } from 'openai/resources/chat/completions';
 import { get, run } from '../core/db.ts';
 import { connect, listServers, resultText } from './mcp.ts';
 import { readSkillFile, runSkillScript, scanSkills } from './skills.ts';
@@ -12,6 +12,9 @@ export interface ToolCall {
   extra?: unknown; // provider extras (e.g. Gemini thought signatures) that must be echoed back
   startedAt?: number; // when it started running (after approval)
   ms?: number; // how long it ran
+  file?: { id: string; path: string }; // a project file the call created, for the chat to link to
+  // delegate: each helper task it ran; while it runs, `running` and what the helper is doing (`step`)
+  helpers?: { helper: string; model: string; ok: boolean; ms: number; tokens?: number; running?: boolean; step?: string }[];
 }
 
 // One model turn: the text it wrote, then the tools it called (empty for the final answer).
@@ -23,10 +26,12 @@ export interface Round {
 }
 
 type Args = Record<string, unknown>;
-interface Entry {
+// image: shown to the model in a message after the tool results (a tool result itself can only be text).
+export type ToolResult = { ok: boolean; text: string; image?: ChatCompletionContentPartImage; file?: ToolCall['file']; helpers?: ToolCall['helpers'] };
+export interface Entry {
   def: ChatCompletionTool;
   approvalKey: (args: Args) => string | null; // null = safe, runs without asking
-  run: (args: Args, signal: AbortSignal) => Promise<{ ok: boolean; text: string }>;
+  run: (args: Args, signal: AbortSignal, progress?: (p: Pick<ToolResult, 'helpers'>) => void) => Promise<ToolResult>; // progress: shown while it runs
 }
 
 export interface Toolset {
@@ -140,6 +145,17 @@ export async function buildToolset(): Promise<Toolset> {
   return { defs: [...entries.values()].map((e) => e.def), prompt, entries, errors, skillLines };
 }
 
+// Adds tools that are not MCP or skills (e.g. the project's) to a toolset, or makes one from them.
+export function withEntries(ts: Toolset | null, extra: [string, Entry][]): Toolset | null {
+  if (!extra.length) return ts;
+  const out: Toolset = ts ?? { defs: [], prompt: '', entries: new Map(), errors: [], skillLines: [] };
+  for (const [name, e] of extra) {
+    out.entries.set(name, e);
+    out.defs.push(e.def);
+  }
+  return out;
+}
+
 function parseArgs(raw: string): Args | null {
   try {
     const v = raw.trim() ? JSON.parse(raw) : {};
@@ -156,14 +172,14 @@ export function approvalKey(ts: Toolset, c: ToolCall): string | null {
   return e && args ? e.approvalKey(args) : null;
 }
 
-export async function runTool(ts: Toolset, c: ToolCall, signal: AbortSignal): Promise<{ ok: boolean; text: string }> {
+export async function runTool(ts: Toolset, c: ToolCall, signal: AbortSignal, progress?: (p: Pick<ToolResult, 'helpers'>) => void): Promise<ToolResult> {
   const e = ts.entries.get(c.name);
   if (!e) return { ok: false, text: `Không có tool tên ${c.name}` };
   const args = parseArgs(c.args);
   if (!args) return { ok: false, text: `Tham số không phải JSON object hợp lệ: ${c.args}` };
   try {
-    const r = await e.run(args, signal);
-    return { ok: r.ok, text: r.text.length > MAX_RESULT ? `${r.text.slice(0, MAX_RESULT)}\n…[đã cắt]` : r.text };
+    const r = await e.run(args, signal, progress);
+    return { ...r, text: r.text.length > MAX_RESULT ? `${r.text.slice(0, MAX_RESULT)}\n…[đã cắt]` : r.text };
   } catch (err) {
     return { ok: false, text: (err as Error).message };
   }

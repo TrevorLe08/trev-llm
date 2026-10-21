@@ -23,12 +23,12 @@ const EFFORTS = [
   ['high', 'High'],
 ] as const;
 // `def` is only the slider's resting position; an unset param is not sent, so the model's own default applies.
-const DEFS: { key: NumKey; label: string; min?: number; max?: number; step?: number; def?: number; lmsOnly?: boolean }[] = [
+const DEFS: { key: NumKey; label: string; min?: number; max?: number; step?: number; def?: number; llamaOnly?: boolean }[] = [
   { key: 'temperature', label: 'Temperature', min: 0, max: 2, step: 0.05, def: 0.8 },
   { key: 'top_p', label: 'Top P', min: 0, max: 1, step: 0.01, def: 0.95 },
-  { key: 'top_k', label: 'Top K', min: 0, max: 200, step: 1, def: 40, lmsOnly: true },
-  { key: 'min_p', label: 'Min P', min: 0, max: 1, step: 0.01, def: 0.05, lmsOnly: true },
-  { key: 'repeat_penalty', label: 'Repeat penalty', min: 0.5, max: 2, step: 0.01, def: 1.1, lmsOnly: true },
+  { key: 'top_k', label: 'Top K', min: 0, max: 200, step: 1, def: 40, llamaOnly: true },
+  { key: 'min_p', label: 'Min P', min: 0, max: 1, step: 0.01, def: 0.05, llamaOnly: true },
+  { key: 'repeat_penalty', label: 'Repeat penalty', min: 0.5, max: 2, step: 0.01, def: 1.1, llamaOnly: true },
   { key: 'presence_penalty', label: 'Presence penalty', min: -2, max: 2, step: 0.1, def: 0 },
   { key: 'frequency_penalty', label: 'Frequency penalty', min: -2, max: 2, step: 0.1, def: 0 },
   { key: 'max_tokens', label: 'Max tokens' },
@@ -48,7 +48,7 @@ export interface ConfigTarget {
   providerId: string; // '*' for the defaults of every model
   model: string;
   title: string;
-  lmstudio: boolean; // show the LM Studio-only samplers
+  llama: boolean; // show the llama.cpp-only samplers
 }
 
 // Settings for one model (or the defaults for all), edited as a draft and saved on "Save". Empty = inherit.
@@ -211,7 +211,7 @@ function Form({ target, all, onClose }: { target: ConfigTarget; all: ModelSettin
               </SelectContent>
             </Select>
           </div>
-          {DEFS.filter((d) => !d.lmsOnly).map(row)}
+          {DEFS.filter((d) => !d.llamaOnly).map(row)}
           <div className="space-y-2">
             <Label htmlFor="cfg-stop" className="font-normal">
               Stop strings <span className="text-xs text-muted-foreground">(one per line, up to 4)</span>
@@ -240,8 +240,8 @@ function Form({ target, all, onClose }: { target: ConfigTarget; all: ModelSettin
           </div>
         </Section>
 
-        {/* Only LM Studio understands these; the server never sends them to other providers. */}
-        {(target.lmstudio || isAll) && <Section title={isAll ? 'LM Studio only (others ignore these)' : 'LM Studio only'}>{DEFS.filter((d) => d.lmsOnly).map(row)}</Section>}
+        {/* Only llama.cpp understands these; the server never sends them to other providers. */}
+        {(target.llama || isAll) && <Section title={isAll ? 'llama.cpp only (others ignore these)' : 'llama.cpp only'}>{DEFS.filter((d) => d.llamaOnly).map(row)}</Section>}
       </div>
 
       <DialogFooter className="sm:justify-between">

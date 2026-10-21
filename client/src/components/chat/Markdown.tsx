@@ -1,12 +1,14 @@
-import { memo, useEffect, useState, type ComponentProps, type ReactElement } from 'react';
+import { memo, useEffect, useRef, useState, type ComponentProps, type ReactElement } from 'react';
 import ReactMarkdown, { type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { bundledLanguages, bundledLanguagesAlias, codeToHtml } from 'shiki';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, ImageOff } from 'lucide-react';
 import { normalizeMath } from '@/lib/math';
 import remarkBr from '@/lib/remark-br';
+import ZoomImage from '@/components/chat/ZoomImage.tsx';
+import { hostOf, isOwnImage } from '@/lib/images';
 
 // Light colours are inlined; index.css swaps in the --shiki-dark ones under .dark.
 const THEMES = { light: 'one-light', dark: 'one-dark-pro' };
@@ -16,17 +18,30 @@ function CodeBlock({ children }: ComponentProps<'pre'> & ExtraProps) {
   const code = children as ReactElement<{ className?: string; children?: string }>;
   const lang = /language-(\S+)/.exec(code?.props?.className ?? '')?.[1];
   const text = String(code?.props?.children ?? '').replace(/\n$/, '');
-  const [html, setHtml] = useState('');
+  const [hl, setHl] = useState<{ text: string; html: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const ran = useRef(false);
+  // The highlighted HTML belongs to the text it was made from: while the block is still being written, the newest
+  // text shows plain instead of an out-of-date highlight lagging behind it.
+  const html = hl?.text === text ? hl.html : '';
 
   useEffect(() => {
     let alive = true;
     const known = !!lang && (lang in bundledLanguages || lang in bundledLanguagesAlias);
-    codeToHtml(text, { lang: known ? lang : 'text', themes: THEMES })
-      .then((h) => alive && setHtml(h))
-      .catch(() => {}); // keep the plain fallback
+    // A block that grows every frame is highlighted once its text holds still (shiki on each frame would stall the
+    // stream); the first run, for a finished message, goes straight away.
+    const timer = setTimeout(
+      () => {
+        ran.current = true;
+        codeToHtml(text, { lang: known ? lang : 'text', themes: THEMES })
+          .then((h) => alive && setHl({ text, html: h }))
+          .catch(() => {}); // keep the plain fallback
+      },
+      ran.current ? 150 : 0,
+    );
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
   }, [text, lang]);
 
@@ -67,10 +82,38 @@ function Table({ node: _node, ...props }: ComponentProps<'table'> & ExtraProps) 
   );
 }
 
+// Web links open in a new tab so the chat stays where it is; footnote and other in-page links keep their default.
+function Link({ node: _node, href, ...props }: ComponentProps<'a'> & ExtraProps) {
+  const external = /^https?:/i.test(href ?? '');
+  return <a href={href} {...(external && { target: '_blank', rel: 'noopener noreferrer' })} {...props} />;
+}
+
+// Pictures in an answer open large when clicked. Ones from other sites wait for a click: loading them would tell that
+// site whatever the URL carries (see lib/images.ts).
+function Img({ node: _node, src, alt }: ComponentProps<'img'> & ExtraProps) {
+  const [allowed, setAllowed] = useState(false);
+  if (typeof src !== 'string') return null;
+  if (allowed || isOwnImage(src)) return <ZoomImage src={src} alt={alt} className="max-h-96 rounded-lg" />;
+  return (
+    <button
+      type="button"
+      onClick={() => setAllowed(true)}
+      className="not-prose inline-flex max-w-full items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-left text-xs text-muted-foreground hover:bg-accent"
+      title={src}
+    >
+      <ImageOff className="size-4 shrink-0" />
+      <span className="truncate">
+        Image from <b className="font-medium text-foreground">{hostOf(src)}</b>
+        {alt ? ` (${alt})` : ''} · click to load
+      </span>
+    </button>
+  );
+}
+
 export default memo(function Markdown({ text }: { text: string }) {
   return (
-    <div className="prose prose-neutral dark:prose-invert max-w-none leading-relaxed prose-headings:mt-5 prose-headings:mb-2 prose-p:my-2 prose-blockquote:my-3 prose-ol:my-2 prose-ul:my-2 prose-li:my-0.5 prose-table:my-0 prose-th:bg-muted/60 prose-th:px-3 prose-th:py-2 prose-td:px-3 prose-td:py-2 prose-td:align-top prose-tr:border-border prose-thead:border-border prose-code:rounded prose-code:bg-muted prose-code:px-1.5 prose-code:py-0.5 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none [&_.katex-display]:my-3 [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_blockquote_p]:before:content-none [&_blockquote_p]:after:content-none [&_li>p]:my-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0">
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath, remarkBr]} rehypePlugins={[rehypeKatex]} components={{ pre: CodeBlock, table: Table }}>
+    <div className="prose prose-neutral dark:prose-invert max-w-none leading-relaxed prose-headings:mt-5 prose-headings:mb-2 prose-h1:text-[1.5em] prose-h1:font-bold prose-h2:text-[1.3em] prose-h3:text-[1.15em] prose-p:my-2 prose-blockquote:my-3 prose-ol:my-2 prose-ul:my-2 prose-li:my-0.5 prose-table:my-0 prose-th:bg-muted/60 prose-th:px-3 prose-th:py-2 prose-td:px-3 prose-td:py-2 prose-td:align-top prose-tr:border-border prose-thead:border-border prose-code:rounded prose-code:bg-muted prose-code:px-1.5 prose-code:py-0.5 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none [&_.katex-display]:my-3 [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_blockquote_p]:before:content-none [&_blockquote_p]:after:content-none [&_li>p]:my-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0">
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath, remarkBr]} rehypePlugins={[rehypeKatex]} components={{ pre: CodeBlock, table: Table, a: Link, img: Img }}>
         {normalizeMath(text)}
       </ReactMarkdown>
     </div>

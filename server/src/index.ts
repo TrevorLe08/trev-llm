@@ -5,6 +5,11 @@ import { HttpError } from './core/http.ts';
 import { chat } from './routes/chat.ts';
 import { conversations, messages } from './routes/conversations.ts';
 import { presets } from './routes/presets.ts';
+import { projects } from './routes/projects.ts';
+import { settings } from './routes/settings.ts';
+import { auth } from './routes/auth.ts';
+import { requireUnlocked } from './core/auth.ts';
+import { sweepUnsentUploads } from './chat/store.ts';
 import { providers } from './routes/providers.ts';
 import { tools } from './routes/tools.ts';
 import { modelSettings } from './routes/model-settings.ts';
@@ -12,7 +17,7 @@ import { llama } from './routes/llama.ts';
 import { uploads } from './routes/uploads.ts';
 import { internetUp } from './core/network.ts';
 
-const PORT = Number(process.env.API_PORT ?? 3001); // not PORT: dev tools set that for the Vite side
+const PORT = Number(process.env.API_PORT ?? 7332); // not PORT: dev tools set that for the Vite side
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
 const app = express();
@@ -27,16 +32,20 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '2mb' }));
+app.use('/api/auth', auth);
+app.use('/api', requireUnlocked); // with an app password set, everything below needs an unlocked session
 
 app.use('/api/providers', providers);
 app.use('/api/conversations', conversations);
 app.use('/api/messages', messages);
 app.use('/api/presets', presets);
+app.use('/api/projects', projects);
 app.use('/api/uploads', uploads);
 app.use('/api', chat);
 app.use('/api', tools);
 app.use('/api', modelSettings);
 app.use('/api', llama);
+app.use('/api/settings', settings);
 app.get('/api/network', async (_req, res) => void res.json({ online: await internetUp() }));
 
 const onError: ErrorRequestHandler = (err, _req, res, _next) => {
@@ -48,4 +57,5 @@ const onError: ErrorRequestHandler = (err, _req, res, _next) => {
 };
 app.use(onError);
 
+sweepUnsentUploads();
 app.listen(PORT, '127.0.0.1', () => console.log(`API: http://127.0.0.1:${PORT}`));

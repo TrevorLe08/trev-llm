@@ -89,10 +89,18 @@ export async function toggleStar(model: string, starred: boolean) {
   void refreshModels(providerId);
 }
 
+// The icon shown for a model (logo or emoji); null goes back to the one guessed from its name.
+export async function setModelIcon(model: string, icon: string | null) {
+  const { providerId } = get();
+  queryClient.setQueryData(modelsQuery(providerId).queryKey, (list) => list?.map((m) => (m.id === model ? { ...m, icon: icon ?? undefined } : m)));
+  await guard(() => api(`/providers/${providerId}/icons`, 'PUT', { model, icon }));
+  void refreshModels(providerId);
+}
+
 export const starredFirst = <T extends { starred?: boolean }>(list: T[]) => [...list].sort((a, b) => +!!b.starred - +!!a.starred);
 
-// ---------- LM Studio models ----------
-export async function loadModel(body: { model: string; context_length?: number; flash_attention?: boolean; offload_kv_cache_to_gpu?: boolean }) {
+// ---------- llama.cpp models ----------
+export async function loadModel(body: { model: string }) {
   await guard(() => api(`/providers/${get().providerId}/load`, 'POST', body));
   await loadModels();
 }

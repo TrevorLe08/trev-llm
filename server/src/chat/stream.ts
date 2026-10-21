@@ -17,6 +17,10 @@ export interface StreamedRound {
   finish: string | null; // last finish_reason seen in this round
 }
 
+// How a round ended when that was not a normal stop: 'length' (output limit hit or context full), 'content_filter',
+// or 'dropped' (the connection closed with no finish reason and no usage report, so the answer is probably cut short).
+export const cutOff = (r: StreamedRound) => (r.finish === 'length' || r.finish === 'content_filter' ? r.finish : !r.finish && !r.usage && !r.calls.length ? ('dropped' as const) : undefined);
+
 // Reads one model turn. `onChunk` fires on every chunk (the first one means the model is answering);
 // `onDelta` gets the raw text / reasoning pieces as they arrive.
 export async function streamRound(
