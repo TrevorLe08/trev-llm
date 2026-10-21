@@ -1,5 +1,34 @@
 import { strFromU8, unzipSync } from 'fflate';
+import { extractText } from 'unpdf';
 import { HttpError } from './http.ts';
+
+// A PDF's text and where each page starts in it (page 1 at 0), so a passage can be traced back to its page. Each page
+// is tidied the way unpdf's own merge does it (runs of spaces to one, no spaces around line breaks); pages are joined
+// by a blank line.
+export async function pdfText(data: Uint8Array): Promise<{ text: string; starts: number[] }> {
+  const { text: pages } = await extractText(data, { mergePages: false });
+  let text = '';
+  const starts: number[] = [];
+  for (const page of pages) {
+    const tidy = page.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (tidy && text) text += '\n\n';
+    starts.push(text.length);
+    text += tidy;
+  }
+  return { text, starts };
+}
+
+// The page (from 1) that the character at `offset` is on.
+export function pageAt(starts: number[], offset: number) {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid] <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo + 1;
+}
 
 // Word, PowerPoint and Excel files (.docx .pptx .xlsx) are zips of XML; this pulls their text out so any model can read them.
 // The old binary formats (.doc .xls .ppt) are not supported.

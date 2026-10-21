@@ -33,7 +33,7 @@
 | # | Cột mốc | Xong |
 |---|---|---|
 | 0 | Chốt nền và đo mốc ban đầu | [ ] |
-| 1 | PDF giữ số trang | [ ] |
+| 1 | PDF giữ số trang | [x] |
 | 2 | Chia đoạn + tìm kiếm BM25 | [ ] |
 | 3 | Khung Notebook (thực thể riêng, chưa truy xuất) | [ ] |
 | 4 | Truy xuất sẵn (chế độ "Chọn lọc") | [ ] |
@@ -81,7 +81,9 @@
 
 **Cổng:** chức năng cũ (chat project, đọc file, tìm kiếm) chạy y như trước; số trang đúng trên cả hai tài liệu thật.
 
-**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+**Đã làm (21/10/2026):** `pdfText()` và `pageAt()` trong `server/src/core/documents.ts` (trích từng trang, nối trang bằng một dòng trống, ghi vị trí bắt đầu mỗi trang); bảng `attachment_pages` (xóa tệp thì xóa theo); upload lưu vị trí trang; `pageStarts(id)` trong `server/src/routes/uploads.ts` đọc lại PDF cũ từ `uploads/` khi cần và thay chữ của nó cho khớp vị trí. Chữ đưa cho model không có dấu phân trang. Test mới: `server/src/routes/uploads.test.ts`.
+
+**Số đo:** test server 62/62, build qua. PDF thật (chỉ đọc, không ghi vào dữ liệu): `Test RAG AI.pdf` 67 trang, 89.624 ký tự (bản cũ 89.558, chênh đúng 66 dấu xuống dòng giữa các trang); đầu trang 2, 34, 67 là số in "1", "33", "66" (lệch 1 vì trang bìa), đúng. `KTMT_Chapter2.pdf` 83 trang.  **Lỗi:** chưa thấy. Ghi nhận cho cột mốc 2: nhiều trang mở đầu bằng số trang in và tiêu đề lặp, cần làm sạch khi chia đoạn. PDF cũ chỉ được đọc lại khi cột mốc 2 cần đến (chưa có chỗ nào gọi `pageStarts`).
 
 ## Cột mốc 2: Chia đoạn + tìm kiếm BM25
 

@@ -1,12 +1,11 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
-import { extractText } from 'unpdf';
 import { get, run, UPLOAD_DIR, type AttachmentRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
-import { OFFICE_EXT, OFFICE_MIME, TEXT_EXT, officeText } from '../core/documents.ts';
+import { OFFICE_EXT, OFFICE_MIME, TEXT_EXT, officeText, pdfText } from '../core/documents.ts';
 
 export const uploads = Router();
 
@@ -34,9 +33,10 @@ uploads.post('/', upload.array('files', 10), async (req, res) => {
     const office = OFFICE_EXT.test(name) ? OFFICE_MIME[name.slice(name.lastIndexOf('.') + 1).toLowerCase()] : undefined;
     const mime = office ?? (IMAGE.test(f.mimetype) || f.mimetype === 'application/pdf' ? f.mimetype : 'text/plain');
     let text: string | null = null;
+    let starts: number[] | undefined; // a PDF's page starts
     try {
       if (office) text = officeText(new Uint8Array(readFileSync(f.path)), name);
-      else if (mime === 'application/pdf') text = (await extractText(new Uint8Array(readFileSync(f.path)), { mergePages: true })).text;
+      else if (mime === 'application/pdf') ({ text, starts } = await pdfText(new Uint8Array(readFileSync(f.path))));
       else if (mime === 'text/plain') text = readFileSync(f.path, 'utf8');
     } catch (err) {
       unlinkSync(f.path);
@@ -48,10 +48,35 @@ uploads.post('/', upload.array('files', 10), async (req, res) => {
       throw new HttpError(400, `${name}: no text found in it (a scan or only pictures?), so the AI could not read it`);
     }
     run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', f.filename, name, mime, f.size, text?.slice(0, MAX_TEXT) ?? null, Date.now());
+    if (starts) savePages(f.filename, starts);
     out.push({ id: f.filename, name, mime });
   }
   res.json(out);
 });
+
+// Page starts past the stored text (cut at MAX_TEXT) are dropped.
+function savePages(id: string, starts: number[]) {
+  const kept = starts.filter((s) => s < MAX_TEXT);
+  run('INSERT OR REPLACE INTO attachment_pages VALUES (?, ?)', id, JSON.stringify(kept));
+  return kept;
+}
+
+// Where each page of a PDF upload starts in its text (see pdfText); null for other files. A PDF uploaded before pages
+// were kept is read again from its file, and its text is replaced so the offsets fit it. Null too when that file is
+// gone or no longer reads.
+export async function pageStarts(id: string): Promise<number[] | null> {
+  const saved = get<{ starts: string }>('SELECT starts FROM attachment_pages WHERE attachment_id = ?', id);
+  if (saved) return JSON.parse(saved.starts);
+  const file = path.join(UPLOAD_DIR, id);
+  if (get<AttachmentRow>('SELECT * FROM attachments WHERE id = ?', id)?.mime !== 'application/pdf' || !existsSync(file)) return null;
+  try {
+    const { text, starts } = await pdfText(new Uint8Array(readFileSync(file)));
+    run('UPDATE attachments SET text = ? WHERE id = ?', text.slice(0, MAX_TEXT), id);
+    return savePages(id, starts);
+  } catch {
+    return null;
+  }
+}
 
 // Only images are served back (for thumbnails); serving uploaded HTML from our origin would be an XSS hole.
 uploads.get('/:id', (req, res) => {

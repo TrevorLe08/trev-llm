@@ -39,6 +39,10 @@ CREATE TABLE IF NOT EXISTS attachments (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
   text TEXT, created_at INTEGER NOT NULL
 );
+-- where each page of a PDF upload starts in attachments.text: a JSON array of character offsets, page 1 first
+CREATE TABLE IF NOT EXISTS attachment_pages (
+  attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, starts TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS mcp_servers (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, transport TEXT NOT NULL,
   command TEXT NOT NULL DEFAULT '', args_json TEXT NOT NULL DEFAULT '[]', env_json TEXT NOT NULL DEFAULT '{}',
