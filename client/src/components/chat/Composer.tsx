@@ -14,11 +14,11 @@ import type { Attachment } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { chatPath } from '@/lib/paths.ts';
-import { insertSlash, insertWord, slashAt } from '@/lib/slash';
+import { helperTasks, insertSlash, insertWord, slashAt } from '@/lib/slash';
 import { CHAT_ACCEPT, FileChip, rejectReason } from '@/components/chat/FileChip.tsx';
 import { projectFilesOnly } from '@/components/projects/NewProjectDialog.tsx';
 import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.tsx';
-import SlashMenu, { COMMANDS, HELPER_COMMAND, ranked, type Option } from '@/components/chat/SlashMenu.tsx';
+import SlashMenu, { COMMANDS, HELPER_COMMAND, HELPERS_COMMAND, ranked, type Option } from '@/components/chat/SlashMenu.tsx';
 import EffortPicker from '@/components/chat/EffortPicker.tsx';
 
 
@@ -53,13 +53,23 @@ export default function Composer({ conversationId, projectId, placeholder }: { c
   const at = slashAt(text, caret);
   const slash = at?.query;
   const helperArg = helpers.length && !/\S/.test(text[caret] ?? ' ') ? /^\s*\/helper\s+(\S*)$/i.exec(text.slice(0, caret)) : null;
-  const helperOptions: Option[] = helperArg ? ranked(helpers, helperArg[1].toLowerCase()).map((h) => ({ kind: 'helper', name: h.name, description: h.when || h.model, providerId: h.providerId, model: h.model })) : [];
+  const helperOptions: Option[] = helperArg
+    ? ranked(
+        [
+          ...helpers.map((h) => ({ kind: 'helper' as const, name: h.name, description: h.when || h.model, providerId: h.providerId, model: h.model })),
+          { kind: 'helper' as const, name: 'all', description: 'Every helper once (all*2: each twice)' },
+        ],
+        helperArg[1].toLowerCase(),
+      )
+    : [];
   const menuOpen = (!!at || helperOptions.length > 0) && !dismissed;
   const q = slash?.toLowerCase() ?? '';
-  const commands = menuOpen && at?.start === 0 ? ranked(helpers.length ? [...COMMANDS, HELPER_COMMAND] : COMMANDS, q) : [];
+  const commands = menuOpen && at?.start === 0 ? ranked(helpers.length ? [...COMMANDS, HELPER_COMMAND, HELPERS_COMMAND] : COMMANDS, q) : [];
   const skillMatches = menuOpen && at ? ranked((skills ?? []).filter((s) => s.enabled), q) : [];
   const options: Option[] = helperOptions.length ? helperOptions : [...commands.map((c) => ({ ...c, kind: 'command' as const })), ...skillMatches.map((s) => ({ ...s, kind: 'skill' as const }))];
-  const running = helpers.find((h) => new RegExp(`^\\s*/helper\\s+${h.name}(\\s|$)`, 'i').test(text)); // "/helper reader …" typed in full
+  // "/helper reader …", "/helper reader*2,writer …" or "/helper all …" typed in full: the helpers it runs, one per task
+  const running = helperTasks(/^\s*\/helper\s+(\S+)(?:\s|$)/i.exec(text)?.[1].toLowerCase() ?? '', helpers.map((h) => h.name));
+  const allowed = helpers.length ? Number(/^\s*\/helpers\s+(\d{1,2})(?:\s|$)/i.exec(text)?.[1]) || 0 : 0; // "/helpers 6 …": the AI may start up to 6 helper tasks
   // Same rule as the server's expandSkillCommand: "/name" of an enabled skill as a word of its own.
   const named = new Set([...text.matchAll(/(?<=^|\s)\/(\S+)/g)].map((m) => m[1]));
   const picked = skills?.filter((s) => s.enabled && named.has(s.name)) ?? [];
@@ -164,7 +174,7 @@ export default function Composer({ conversationId, projectId, placeholder }: { c
             <Loader2 className="size-3.5 animate-spin" /> {adding}
           </div>
         )}
-        {(command || running || picked.length > 0) && (
+        {(command || running || allowed > 0 || picked.length > 0) && (
           <div className="flex flex-wrap gap-1.5 px-3 pt-3">
             {command && (
               <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-xs font-medium text-primary" title={command.description}>
@@ -172,8 +182,13 @@ export default function Composer({ conversationId, projectId, placeholder }: { c
               </span>
             )}
             {running && (
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-xs font-medium text-primary" title={running.when || running.model}>
-                <Bot className="size-3.5" /> Run helper {running.name} yourself
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-xs font-medium text-primary" title={helpers.find((h) => h.name === running[0])?.when || helpers.find((h) => h.name === running[0])?.model}>
+                <Bot className="size-3.5" /> {running.length > 1 ? `The AI splits this into ${running.length} helper tasks: ${[...new Set(running)].join(', ')}` : `Run helper ${running[0]} yourself`}
+              </span>
+            )}
+            {allowed > 0 && (
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-xs font-medium text-primary" title="Without this the AI starts at most 3 helper tasks on its own">
+                <Bot className="size-3.5" /> The AI may use up to {Math.min(allowed, 20)} helper tasks
               </span>
             )}
             {picked.map((s) => (

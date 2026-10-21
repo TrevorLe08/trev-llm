@@ -7,7 +7,8 @@ import { cn } from '@/lib/utils';
 // Built-in slash commands; only offered at the start of the message.
 export const COMMANDS = [{ name: 'compact', description: 'Summarize the chat so far to free up context (add instructions after it)' }];
 // Offered only in a project chat whose project has helpers; the helper's name is picked next.
-export const HELPER_COMMAND = { name: 'helper', description: "Run one of this project's helpers yourself: /helper <name> <task>" };
+export const HELPER_COMMAND = { name: 'helper', description: "Run this project's helpers yourself: /helper <name> <task> runs that task as written; /helper a,b (or a*3, all) <request> and the AI writes each one its own task" };
+export const HELPERS_COMMAND = { name: 'helpers', description: 'Let the AI use up to N helper tasks on this request: /helpers <N> <request>. Without it the AI starts at most 3 on its own' };
 export type Option = { kind: 'command' | 'skill' | 'helper'; name: string; description: string; dir?: string; providerId?: string; model?: string }; // providerId, model: a helper's, for its logo
 const TITLE = { command: 'Commands', skill: 'Skills', helper: 'Helpers' };
 
@@ -42,7 +43,7 @@ export default function SlashMenu({ options, active, skills, below, onHover, onP
               <ProviderModelIcon providerId={o.providerId} model={o.model} className="mt-0.5 size-4" />
             ) : o.kind === 'skill' ? (
               <Puzzle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            ) : o.name === HELPER_COMMAND.name ? (
+            ) : o.kind === 'helper' || o.name === HELPER_COMMAND.name || o.name === HELPERS_COMMAND.name ? (
               <Bot className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
             ) : (
               <Minimize2 className="mt-0.5 size-4 shrink-0 text-muted-foreground" />

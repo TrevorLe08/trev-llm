@@ -245,3 +245,5 @@ Cần model ảnh (có thể tốn tiền, chất lượng chữ Việt trong �
 
 ## Nhật ký (ghi ngắn khi xong mỗi cột mốc: ngày, điều chính, số đo, lỗi còn lại)
 - 21/10/2026: cột mốc 0 chốt nền, commit `04e7e15`, test và build qua; chưa đo mốc token. Quyết định tách Notebook khỏi project, thêm cột mốc 3, đánh số lại các cột mốc sau.
+- 21/10/2026: trước cột mốc 1, sửa project: helper lỗi thì AI chính không chờ/không gọi lại mà tự làm tiếp; AI chính tự gọi tối đa 3 việc helper mỗi câu trả lời, bạn cho phép thêm bằng `/helper a*3,b <việc>`, `/helper all <việc>` hoặc `/helpers N <yêu cầu>` (tối đa 20 việc, 4 việc chạy cùng lúc). Test server 58, client 24; đã chạy thật trên server demo.
+- 21/10/2026 (tiếp): sửa lỗi chữ bị nhân đôi khi đang stream (tải lại trang hoặc React StrictMode mở hai luồng theo dõi cùng một câu trả lời; giờ chỉ một). `/helper` nhiều tên: bạn chọn helper, AI chính viết việc riêng cho từng helper (không gửi chung một câu); model chính được biết model, nơi chạy, "use it for", hướng dẫn riêng của từng helper, và helper nào từng viết lệnh gọi công cụ thành chữ. Test server 60, client 24.

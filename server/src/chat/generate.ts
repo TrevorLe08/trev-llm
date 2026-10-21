@@ -12,7 +12,7 @@ import { ThinkSplitter } from '../models/reasoning.ts';
 import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round } from '../tools/index.ts';
 import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, type ContextParts } from './context.ts';
 import { toApiMessages, toolCallParams } from './history.ts';
-import { helperCommand, helperTools } from './helpers.ts';
+import { helperTools } from './helpers.ts';
 import { fileBudget, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
@@ -83,18 +83,16 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // Project chats always get the project file tools ("Tools" in the chat box is for MCP and skills),
     // and delegate when the project has helper models.
     let info: ModelInfo | undefined; // the answering model, once known: its context size and vision shape the project part
-    const helpers = conv.project_id && !compact ? helperTools(conv.project_id, provider) : { entries: [], prompt: '' };
+    const last = history.at(-1);
+    const helpers: ReturnType<typeof helperTools> = conv.project_id && !compact ? helperTools(conv.project_id, provider, last?.role === 'user' ? last.content : '') : { entries: [], prompt: '' };
     const toolset = withEntries(
       withTools ? await buildToolset() : null,
       conv.project_id && !compact ? [...projectTools(conv.project_id, () => info?.vision !== false), ...helpers.entries] : [],
     );
     const useTools = !!toolset?.defs.length;
-    // "/helper <name> <task>" ending the chat: the user runs that helper, so the first round is this delegate call,
-    // made here instead of by the model, and the model's first words come after the helper's answer.
-    const last = history.at(-1);
-    const cmd = conv.project_id && !compact && last?.role === 'user' ? helperCommand(last.content) : null;
-    const forcedCall: PendingCall | undefined =
-      cmd?.name && cmd.task && helpers.entries.length ? { id: randomUUID(), name: 'delegate', args: JSON.stringify({ tasks: [{ helper: cmd.name, task: cmd.task }] }) } : undefined;
+    // "/helper <who> <task>" ending the chat: the user runs those helpers, so the first round is this delegate call,
+    // made here instead of by the model, and the model's first words come after the helpers' answers.
+    const forcedCall: PendingCall | undefined = helpers.forced && { id: randomUUID(), name: 'delegate', args: JSON.stringify({ tasks: helpers.forced }) };
     // Only messages after the latest /compact summary are sent; the summary goes into the system message.
     const { summary, rest } = afterSummary(history);
     const earlier = summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;

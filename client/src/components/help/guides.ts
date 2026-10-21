@@ -477,17 +477,19 @@ Về \`/helper\`:
 - Chỉ có trong chat của **project có helper dùng được**. Chat thường không có lệnh này: gõ \`/helper\` ở đó chỉ là chữ thường và AI không biết helper là gì.
 - Helper **không thấy cuộc trò chuyện**, nên hãy viết việc cho đầy đủ: tên file, câu hỏi, dạng câu trả lời mong muốn. Muốn AI chính chuyển nguyên văn kết quả thì ghi vào việc, ví dụ "…trả lời đúng nguyên văn của helper".
 - Gõ sai tên helper, thiếu việc, hoặc project chưa có helper thì app báo lỗi kèm danh sách tên đúng và **không gửi gì đi**.
-- Mỗi lần gọi một helper. Muốn nhiều helper cùng lúc thì để AI chính tự gọi.
+- **Nhiều helper, hoặc một helper nhiều lần:** viết ngay sau \`/helper\`: \`reader,writer\` (hai helper), \`reader*3\` (reader nhận 3 việc), \`reader*2,writer\`, hoặc \`all\` (mỗi helper một việc; \`all*2\` là mỗi helper hai việc). Bạn chọn helper và viết yêu cầu chung, ví dụ \`/helper reader,writer reader tóm tắt chương 1, writer làm quiz chương 1\`. **AI chính tự chia yêu cầu và viết việc riêng cho từng helper**, chỉ giao cho đúng các helper bạn chọn. Tối đa 20 việc, chạy tối đa 4 việc cùng lúc, số còn lại xếp hàng. Mỗi việc tốn token riêng, nên chỉ dùng khi bạn thật sự cần.
+- **Cho AI chính được dùng nhiều helper:** \`/helpers 6 So sánh ba chương rồi tóm tắt\` cho phép AI chính tự chia việc và giao tối đa 6 việc cho câu trả lời này (tối đa 20). Không có lệnh này, AI chính tự gọi **tối đa 3 việc** mỗi câu trả lời, để không tốn token ngoài ý muốn.
+- Helper bị lỗi (model sập, hết hạn mức...): AI chính **không chờ và không gọi lại** helper đó, mà tự làm tiếp phần việc bằng công cụ của project và nói rõ phần helper không làm được.
 - Giao việc cho helper cloud từ chat local vẫn hỏi lại trước như thường lệ. **Stop** dừng cả helper.
 
-- AI chính gọi helper bằng công cụ \`delegate\`, tối đa **3 việc chạy song song** mỗi lần. Helper tự đọc file nguồn rồi trả chữ về, AI chính viết câu trả lời cuối cho bạn.
+- AI chính gọi helper bằng công cụ \`delegate\`, tối đa **3 việc** mỗi câu trả lời (nhiều hơn khi bạn cho phép bằng \`/helper\` hoặc \`/helpers\`). Helper tự đọc file nguồn rồi trả chữ về, AI chính viết câu trả lời cuối cho bạn.
 - Khi đang chạy, thẻ công cụ hiện mỗi helper đang làm gì (ví dụ *read notes.md…*). Xong thì hiện thời gian và số token. Mục **Helper context** ở panel bên phải cộng việc và token theo từng helper trong chat đó.
 - **Stop** dừng cả helper.
 
 ## Giới hạn và an toàn
 
 - Helper **chỉ đọc**: không tạo hay sửa file, không gọi helper khác, không dùng MCP hay skill.
-- Mỗi việc tối đa 8 vòng công cụ, 5 phút và 20.000 ký tự kết quả; mỗi câu trả lời tối đa 12 việc.
+- Mỗi việc tối đa 8 vòng công cụ, 5 phút và 20.000 ký tự kết quả; AI chính tự gọi tối đa 3 việc mỗi câu trả lời; bạn cho phép thêm bằng \`/helper\` hoặc \`/helpers\` (tối đa 20 việc, 4 việc chạy cùng lúc).
 - Chat dùng model **local** mà giao việc cho helper **cloud** sẽ hiện thẻ hỏi lại, vì file nguồn sẽ ra ngoài qua helper.
 - Project bật **Local only** không lưu được helper cloud. Bật Local only sau khi đã có helper cloud thì helper đó hiện **Blocked** và chat bỏ qua nó. Nhãn **Missing** nghĩa là provider của helper đã bị xóa: hãy chọn lại.
 
@@ -526,17 +528,19 @@ About \`/helper\`:
 - It only exists in a **project chat with a usable helper**. A normal chat has no such command: typing \`/helper\` there is just text, and the AI doesn't know what helpers are.
 - A helper **does not see the conversation**, so write the task in full: file names, the question, the form of answer. To have the main AI pass the result on unchanged, say so in the task, e.g. "…reply with the helper's answer word for word".
 - A wrong helper name, a missing task, or a project without helpers gives an error with the right names and **sends nothing**.
-- One helper per call. For several at once, let the main AI call them.
+- **Several helpers, or one helper several times:** write it right after \`/helper\`: \`reader,writer\` (two helpers), \`reader*3\` (three tasks for reader), \`reader*2,writer\`, or \`all\` (one task per helper; \`all*2\` is two each). You pick the helpers and write one request, e.g. \`/helper reader,writer reader summarises chapter 1, writer makes a quiz on chapter 1\`. **The main AI splits the request and writes each helper its own task**, and hands work only to the helpers you picked. Up to 20 tasks, at most 4 running at once, the rest wait their turn. Each task costs its own tokens, so use it when you really need it.
+- **Let the main AI use more helpers:** \`/helpers 6 Compare the three chapters and summarise\` lets the main AI split the work itself and hand out up to 6 tasks in this answer (up to 20). Without it the main AI starts **at most 3 tasks** per answer on its own, so tokens are not spent behind your back.
+- When a helper fails (model down, quota used up...): the main AI **does not wait for it or call it again**, it carries on with the project tools and says which part the helper could not do.
 - Handing work to a cloud helper from a local chat still asks first, as usual. **Stop** stops the helper too.
 
-- The main AI calls helpers with the \`delegate\` tool, up to **3 tasks in parallel** per call. A helper reads the sources itself and sends text back; the main AI writes the final answer to you.
+- The main AI calls helpers with the \`delegate\` tool, up to **3 tasks** per answer (more when you allow it with \`/helper\` or \`/helpers\`). A helper reads the sources itself and sends text back; the main AI writes the final answer to you.
 - While running, the tool card shows what each helper is doing (e.g. *read notes.md…*). When done it shows time and tokens. The **Helper context** section of the right panel adds tasks and tokens per helper for that chat.
 - **Stop** stops the helper too.
 
 ## Limits and safety
 
 - Helpers are **read-only**: they never create or change files, call other helpers, or use MCP or skills.
-- Each task has at most 8 tool rounds, 5 minutes and 20,000 characters of output; each answer at most 12 tasks.
+- Each task has at most 8 tool rounds, 5 minutes and 20,000 characters of output; the main AI starts at most 3 tasks per answer on its own; you allow more with \`/helper\` or \`/helpers\` (up to 20 tasks, 4 running at once).
 - In a chat on a **local** model, handing work to a **cloud** helper shows a card asking first, since the sources would leave the computer.
 - A **Local only** project cannot save a cloud helper. Turning Local only on after a cloud helper exists marks it **Blocked** and chats skip it. **Missing** means the helper's provider was deleted: pick another.
 

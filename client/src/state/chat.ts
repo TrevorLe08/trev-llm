@@ -50,15 +50,20 @@ async function stream(path: string, body: object) {
 
 // Re-attaches to a reply the server is still generating (after a reload, or coming back to that chat).
 export async function resume(conversationId: string, messageId: string) {
-  if (get().streaming) return;
+  // `streaming` is only set once the stream's first event arrives, so a second call before that (React runs effects
+  // twice in development, a reload races a send) would follow the same reply twice and write every piece twice.
+  if (get().streaming || following) return;
   // It may have finished in between: then just load the final state.
   await follow(`/messages/${messageId}/stream`, null, () => void queryClient.invalidateQueries({ queryKey: conversationQuery(conversationId).queryKey }));
 }
+
+let following = false; // a stream is open (set before its first event arrives)
 
 // Reads a reply's event stream into the store. With a body it starts the reply; without, it follows one already running.
 async function follow(path: string, body: object | null, onFail: (message: string) => void = showError) {
   const ac = new AbortController();
   abort = ac;
+  following = true;
 
   // Tokens arrive far faster than the screen refreshes: buffer them and apply once per frame.
   // contentAt/reasoningAt: server time of the first buffered piece of each (timers stay right when replaying)
@@ -174,6 +179,7 @@ async function follow(path: string, body: object | null, onFail: (message: strin
       );
     set({ streaming: null });
     abort = null;
+    following = false;
     void refreshConversations();
     void loadModels(); // model error flags may have changed, and so may what llama.cpp has loaded
   }
