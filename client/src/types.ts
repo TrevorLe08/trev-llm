@@ -71,6 +71,7 @@ export interface Stats {
   ttftMs?: number;
   thinkMs?: number; // total thinking time
   totalMs?: number;
+  sources?: { mode: 'full' | 'selective'; tokens: number; passages?: number }; // a notebook chat: what went from its sources
   finishReason?: string;
 }
 
@@ -161,9 +162,12 @@ export interface ConvSummary {
 }
 
 // A set of sources to study from; its chats answer from the sources that are selected.
+export type NotebookMode = 'auto' | 'full' | 'selective';
+
 export interface Notebook {
   id: string;
   name: string;
+  mode: NotebookMode; // how its chats get the sources: whole, passages matching the question, or whole while small
   created_at: number;
   updated_at: number;
   sources?: number; // in the list only

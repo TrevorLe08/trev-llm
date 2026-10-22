@@ -118,6 +118,7 @@ export async function ensureIndexed(ids: string[]) {
 export interface Passage extends Chunk {
   id: number;
   attachment_id: string;
+  score: number;
 }
 
 // Model-facing, for a search tool's result: "[1] notes.pdf, page 12 · 3.4. Setup (project_read offset 840)" and the
@@ -128,15 +129,26 @@ export const listPassages = (hits: Passage[], nameOf: Map<string, string>, reade
       `[${i + 1}] ${nameOf.get(c.attachment_id)}${c.page ? `, page ${c.page}` : ''}${c.heading ? ` · ${c.heading}` : ''} (${reader} offset ${c.start})\n${c.text.length > 800 ? `${c.text.slice(0, 800)}…` : c.text}`,
   );
 
+// Question words, matched as typed (with accents: "dấu" and "đâu" differ, a word typed without accents is kept).
+// Rare in documents, they would outrank the words the question is about ("mainboard là gì" finding a page full of "là gì").
+const ASKING = /(?<!\p{L})(như thế nào|thế nào|ra sao|tại sao|vì sao|bao nhiêu)(?!\p{L})/gu;
+const FILLER = new Set(
+  ('là gì nào những các của được và hoặc hay cho với về một này đó thì mà hãy giúp tôi mình bạn em ơi nhé ạ cái ' +
+    'what is are was were the a an how why of to in on for does do did which who when where about and or me i you please tell explain can could it this that with be')
+    .split(' '),
+);
+
 // The passages of these uploads that match `query` best. Any of its words may match; rarer words and more of them
 // rank higher, a word in the section heading counts too, and so do two query words side by side (a Vietnamese word is
-// often two syllables: "ổ cứng", "bộ nhớ").
+// often two syllables: "ổ cứng", "bộ nhớ"). score: higher is better.
 export function searchChunks(query: string, ids: string[], limit: number): Passage[] {
-  const words = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const typed = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const kept = query.toLowerCase().replace(ASKING, ' ').match(/[\p{L}\p{N}]+/gu)?.filter((w) => !FILLER.has(w)) ?? [];
+  const words = kept.length ? kept : typed; // a question made only of such words still searches for them
   if (!words.length || !ids.length) return [];
   const pairs = words.slice(1).map((w, i) => `${words[i]} ${w}`);
   return all<Passage>(
-    `SELECT rowid AS id, attachment_id, start, page, heading, text FROM rag_fts
+    `SELECT rowid AS id, attachment_id, start, page, heading, text, -bm25(rag_fts) AS score FROM rag_fts
      WHERE rag_fts MATCH ? AND attachment_id IN (${ids.map(() => '?').join(', ')}) ORDER BY bm25(rag_fts) LIMIT ?`,
     [...new Set([...words, ...pairs])].map((w) => `"${w}"`).join(' OR '),
     ...ids,

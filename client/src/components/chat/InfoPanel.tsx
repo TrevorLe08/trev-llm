@@ -161,6 +161,7 @@ export default function InfoPanel({ conversationId }: { conversationId?: string 
   const sourceCount = project?.files.length;
   const notebookId = current?.conversation.notebook_id;
   const notebook = useQuery({ ...notebookQuery(notebookId ?? ''), enabled: !!notebookId }).data;
+  const sent = messages.findLast((m) => m.stats?.sources)?.stats?.sources;
 
   return (
     <aside style={{ width }} className="h-full space-y-6 overflow-y-auto bg-sidebar/50 p-4">
@@ -229,6 +230,7 @@ export default function InfoPanel({ conversationId }: { conversationId?: string 
         <Section id="sources" title="Sources" extra={notebook ? <span className="font-normal tabular-nums">{notebook.sources.length}</span> : null}>
           <p className="text-xs text-muted-foreground">
             {notebook && `${notebook.sources.filter((s) => s.selected).length} of ${notebook.sources.length} are ticked: this chat reads those. `}
+            {sent && `Last reply got ${sent.mode === 'selective' ? `${sent.passages} matching passage${sent.passages === 1 ? '' : 's'}` : 'the whole sources'} (~${fmtTokens(sent.tokens)} tokens). `}
             <Link to={`/notebooks/${notebookId}`} className="underline hover:text-foreground">
               Manage on the notebook page
             </Link>

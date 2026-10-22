@@ -88,8 +88,16 @@ test('the index is built once per upload, ignores accents, ranks the best passag
   await ensureIndexed(['apart', 'together']);
   assert.deepEqual(searchChunks('o cung', ['apart', 'together'], 8).map((h) => h.attachment_id), ['together', 'apart']);
 
+  // Question words do not count: they are rare in documents and would outrank what the question is about.
+  add('faq', 'Sao lưu là gì? Khôi phục là gì? Ảnh đĩa là gì? Tất cả là gì, thế nào?');
+  add('board', 'Mainboard nối CPU, RAM và các thiết bị. Mainboard còn gọi là bo mạch chủ.');
+  await ensureIndexed(['faq', 'board']);
+  assert.deepEqual(searchChunks('Mainboard là gì?', ['faq', 'board'], 8).map((h) => h.attachment_id), ['board']);
+  assert.deepEqual(searchChunks('là gì', ['faq', 'board'], 8)[0].attachment_id, 'faq'); // nothing else to search for
+  assert.equal(searchChunks('sao lưu', ['faq'], 8).length, 1); // "sao" alone is a real word
+
   run('DELETE FROM attachments WHERE id = ?', 'a');
-  assert.equal(count(), 4); // b, c, apart, together
+  assert.equal(count(), 6); // b, c, apart, together, faq, board
   assert.equal(get<{ n: number }>("SELECT COUNT(*) AS n FROM rag_fts WHERE attachment_id = 'a'")!.n, 0);
   assert.equal(get('SELECT 1 FROM rag_indexed WHERE attachment_id = ?', 'a'), undefined);
 });

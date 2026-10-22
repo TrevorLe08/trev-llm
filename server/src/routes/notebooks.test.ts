@@ -16,7 +16,7 @@ const { notebooks } = await import('./notebooks.ts');
 const { projects } = await import('./projects.ts');
 const { conversations } = await import('./conversations.ts');
 const { chat } = await import('./chat.ts');
-const { notebookContext, notebookTools } = await import('../chat/notebooks.ts');
+const { notebookContext, notebookTools, passageBudget } = await import('../chat/notebooks.ts');
 
 // OpenAI-compatible mock: answers "ok" and keeps every request.
 const seen: { model: string; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[] = [];
@@ -105,11 +105,12 @@ test("a notebook chat reads only the selected sources, whole while they fit, and
   await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] });
   await call('PATCH', `/notebooks/${id}/sources/b`, { selected: false });
 
-  const all = notebookContext(id, 100_000).text;
+  const all = (await notebookContext(id, 100_000)).text;
   assert.match(all, /notebook "Study"[\s\S]*--- Source: integrals\.md ---\nTích phân/);
   assert.match(all, /The full text of every source is below/);
   assert.doesNotMatch(all, /secret|left out/);
-  const some = notebookContext(id, 100).text;
+  await call('PATCH', `/notebooks/${id}`, { mode: 'full' }); // auto would pick passages at this budget
+  const some = (await notebookContext(id, 100)).text;
   assert.match(some, /The full text of 1 of the 2 sources is below\. For the others, call source_search/);
   assert.doesNotMatch(some, /--- Source: long\.md ---/);
 
@@ -140,5 +141,46 @@ test("a notebook chat reads only the selected sources, whole while they fit, and
   assert.match((await call('PATCH', `/conversations/${conv.id}`, { projectId: p })).data.error, /stays in that notebook/);
   assert.equal((await call('POST', '/conversations', { notebookId: id, projectId: p })).status, 400);
   assert.equal((await call('POST', '/conversations', { notebookId: 'nope' })).status, 404);
-  assert.match(notebookContext(((await call('POST', '/notebooks', { name: 'Empty' })).data as View).notebook.id, 1000).text, /No source is selected yet/);
+  assert.match((await notebookContext(((await call('POST', '/notebooks', { name: 'Empty' })).data as View).notebook.id, 1000)).text, /No source is selected yet/);
+});
+
+test('selective: the passages matching the question, within the budget, each once; full stays as before', async () => {
+  const topics = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'theta', 'kappa', 'lambda', 'sigma', 'omega', 'bộ nhớ đệm'];
+  const text = topics.map((t, i) => `Mục ${i + 1}. Chủ đề ${t}\n${`Phần này nói về ${t} và cách dùng ${t}. `.repeat(35)}`).join('\n\n');
+  file('big', 'book.md', text);
+  const id = ((await call('POST', '/notebooks', { name: 'Big' })).data as View).notebook.id;
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'big' }] });
+  assert.deepEqual([1000, 4096, 16_000, 100_000].map(passageBudget), [1000, 1500, 4000, 8000]);
+
+  // auto: the source is bigger than the passage budget, so only passages go
+  const plan = await notebookContext(id, 4096, ['bo nho dem dung the nao']);
+  assert.equal(plan.sources?.mode, 'selective');
+  assert.ok(plan.sources!.tokens <= 1500 && plan.sources!.passages! >= 1, JSON.stringify(plan.sources));
+  assert.doesNotMatch(plan.text, /--- Source:/);
+  assert.match(plan.text, /^\[1\] book\.md · Mục 12\. Chủ đề bộ nhớ đệm$/m);
+  const bodies = plan.text.split(/^\[\d+\] .*$/m).slice(1);
+  assert.equal(new Set(bodies).size, bodies.length);
+  // a follow-up with nothing to match still gets the passages of the question before it, and each passage once
+  const follow = await notebookContext(id, 16_000, ['còn cái kia?', 'omega']);
+  assert.match(follow.text, /Chủ đề omega/);
+  assert.ok(follow.sources!.tokens <= 1000); // the earlier question only tops up a quarter of 4000
+  const heads = follow.text.match(/^\[\d+\] .*$/gm)!;
+  assert.equal(heads.length, follow.sources!.passages);
+  assert.match((await notebookContext(id, 4096, ['xyzzy'])).text, /No passage of the sources matched/);
+
+  // full: as before, whole while it fits
+  assert.equal((await call('PATCH', `/notebooks/${id}`, { mode: 'full' })).data.notebook.mode, 'full');
+  const full = await notebookContext(id, 100_000, ['omega']);
+  assert.deepEqual([full.sources?.mode, full.text.includes('--- Source: book.md ---')], ['full', true]);
+  assert.equal((await call('PATCH', `/notebooks/${id}`, { mode: 'some' })).status, 400);
+
+  // a real reply records what it sent from the sources
+  await call('PATCH', `/notebooks/${id}`, { mode: 'selective' });
+  const conv = (await call('POST', '/conversations', { notebookId: id })).data.conversation.id;
+  seen.length = 0;
+  await (await fetch(`${base}/conversations/${conv}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: 'lm', model: 'main', content: 'Kể về sigma' }) })).text();
+  assert.match(String(seen[0].messages[0].content), /Chủ đề sigma/);
+  const stats = JSON.parse(get<{ stats_json: string }>("SELECT stats_json FROM messages WHERE conversation_id = ? AND role = 'assistant'", conv)!.stats_json);
+  assert.equal(stats.sources.mode, 'selective');
+  assert.ok(stats.sources.passages >= 1);
 });

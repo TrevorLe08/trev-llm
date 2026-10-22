@@ -13,7 +13,7 @@ import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitD
 import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, type ContextParts } from './context.ts';
 import { toApiMessages, toolCallParams } from './history.ts';
 import { helperTools } from './helpers.ts';
-import { notebookContext, notebookTools } from './notebooks.ts';
+import { notebookContext, notebookTools, type NotebookPlan } from './notebooks.ts';
 import { fileBudget, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
@@ -104,9 +104,12 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const messages = toApiMessages(rest, '', useTools);
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
     const about = [aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
-    // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows.
-    const contextFor = (budget: number, vision: boolean) => (conv.notebook_id ? notebookContext(conv.notebook_id, budget) : projectContext(conv.project_id, budget, vision));
-    let project = contextFor(fileBudget(), true); // until the model is known
+    // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
+    // may send only the passages matching the latest two questions instead).
+    const questions = history.filter((m) => m.role === 'user').slice(-2).reverse().map((m) => m.content);
+    const contextFor = async (budget: number, vision: boolean): Promise<NotebookPlan> =>
+      conv.notebook_id ? notebookContext(conv.notebook_id, budget, questions) : projectContext(conv.project_id, budget, vision);
+    let project = await contextFor(fileBudget(), true); // until the model is known
     const systemMessages = (): ChatCompletionMessageParam[] => {
       const text = [cfg.systemPrompt, project.text, helpers.prompt, about, earlier, useTools ? toolset!.prompt : ''].filter(Boolean).join('\n\n');
       return text ? [{ role: 'system', content: text }] : [];
@@ -202,7 +205,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         if ((s.effort || conv.project_id || conv.notebook_id) && !infos) infos = await listModels(provider).catch(() => []);
         info = infos?.find((i) => i.id === model);
         if (conv.project_id || conv.notebook_id) {
-          project = contextFor(fileBudget(info), info?.vision !== false);
+          project = await contextFor(fileBudget(info), info?.vision !== false);
           parts.project = estTokens(project.text) + estTokens(helpers.prompt);
           parts.images = chatImages + project.images.length;
         }
@@ -346,6 +349,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         ttftMs: ttft,
         thinkMs: rounds.reduce((n, r) => n + (r.thinkMs ?? 0), 0) || undefined,
         totalMs,
+        sources: project.sources,
         finishReason: ac.signal.aborted ? 'stopped' : (cut ?? finish ?? undefined), // 'length' | 'content_filter' | 'dropped' show a notice under the answer
       };
       run(

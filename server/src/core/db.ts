@@ -90,6 +90,9 @@ if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('messag
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'project_id')) db.exec('ALTER TABLE conversations ADD COLUMN project_id TEXT');
 // Chats about a notebook's sources (chat/notebooks.ts); NULL = not in a notebook.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'notebook_id')) db.exec('ALTER TABLE conversations ADD COLUMN notebook_id TEXT');
+// How a notebook chat gets its sources: full = whole text, selective = the passages matching the question, auto = full
+// while the sources are small (chat/notebooks.ts).
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('notebooks', 'mode')) db.exec("ALTER TABLE notebooks ADD COLUMN mode TEXT NOT NULL DEFAULT 'auto'");
 // What the project is for ("What are you trying to achieve?"); added after projects shipped.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'description')) db.exec("ALTER TABLE projects ADD COLUMN description TEXT NOT NULL DEFAULT ''");
 // 'local' | 'cloud': whether prompts to this provider leave the computer; '' until filled in below.
@@ -147,9 +150,11 @@ export interface ConversationRow {
   created_at: number;
   updated_at: number;
 }
+export type NotebookMode = 'auto' | 'full' | 'selective';
 export interface NotebookRow {
   id: string;
   name: string;
+  mode: NotebookMode;
   created_at: number;
   updated_at: number;
 }

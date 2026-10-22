@@ -44,8 +44,9 @@ notebooks.get('/:id', (req, res) => {
 });
 
 notebooks.patch('/:id', (req, res) => {
-  const { name } = z.object({ name: Name }).parse(req.body);
-  run('UPDATE notebooks SET name = ?, updated_at = ? WHERE id = ?', name, Date.now(), getNotebook(req.params.id).id);
+  const { name, mode } = z.object({ name: Name.optional(), mode: z.enum(['auto', 'full', 'selective']).optional() }).parse(req.body);
+  const n = getNotebook(req.params.id);
+  run('UPDATE notebooks SET name = ?, mode = ?, updated_at = ? WHERE id = ?', name ?? n.name, mode ?? n.mode, Date.now(), n.id);
   res.json(view(req.params.id));
 });
 

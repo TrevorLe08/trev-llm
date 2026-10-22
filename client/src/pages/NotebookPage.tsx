@@ -3,11 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 import { FileText, Loader2, MessagesSquare, MoreHorizontal, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { conversationsQuery, notebookQuery } from '@/api/queries.ts';
-import { addSources, deleteNotebook, removeSource, renameNotebook, selectSource } from '@/state/notebooks.ts';
+import { addSources, deleteNotebook, removeSource, renameNotebook, selectSource, setNotebookMode } from '@/state/notebooks.ts';
 import { chatPath } from '@/lib/paths.ts';
 import { cn } from '@/lib/utils';
-import type { ConvSummary, NotebookView } from '@/types.ts';
+import type { ConvSummary, NotebookMode, NotebookView } from '@/types.ts';
 import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import TopBar from '@/components/layout/TopBar.tsx';
@@ -15,6 +16,12 @@ import Composer from '@/components/chat/Composer.tsx';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.tsx';
 import { SOURCE_ACCEPT, sourceFilesOnly } from '@/components/notebooks/sources.ts';
+
+const MODES: { value: NotebookMode; label: string; hint: string }[] = [
+  { value: 'auto', label: 'Auto', hint: 'Whole sources while they are small; for bigger ones, only the passages that match each question.' },
+  { value: 'full', label: 'Full text', hint: 'The whole sources, as many as fit the model: the most complete, and the most tokens.' },
+  { value: 'selective', label: 'Selective', hint: 'Only the passages that match each question: far fewer tokens. The AI can still search the sources for more.' },
+];
 
 export default function NotebookPage() {
   const { notebookId = '' } = useParams();
@@ -162,7 +169,27 @@ function Notebook({ v, chats }: { v: NotebookView; chats: ConvSummary[] }) {
         ) : (
           <p className="mt-3 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Add PDF, Word, PowerPoint, Excel or text files, or drop them here.</p>
         )}
-        {sources.length > 0 && <p className="mt-3 text-xs text-muted-foreground">Ticked sources are what this notebook's chats read; untick one to leave it out.</p>}
+        {sources.length > 0 && (
+          <>
+            <p className="mt-3 text-xs text-muted-foreground">Ticked sources are what this notebook's chats read; untick one to leave it out.</p>
+            <div className="mt-4 flex items-center gap-2">
+              <span className="flex-1 text-sm">Chats read</span>
+              <Select value={notebook.mode} onValueChange={(m) => void setNotebookMode(notebook.id, m as NotebookMode)}>
+                <SelectTrigger size="sm" className="w-36" aria-label="How chats read the sources">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {MODES.map((m) => (
+                    <SelectItem key={m.value} value={m.value}>
+                      {m.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <p className="mt-1.5 text-xs text-muted-foreground">{MODES.find((m) => m.value === notebook.mode)?.hint}</p>
+          </>
+        )}
       </aside>
     </div>
   );
