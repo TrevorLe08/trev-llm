@@ -3,7 +3,6 @@ import { Link, useParams } from 'react-router';
 import { MessagesSquare } from 'lucide-react';
 import { conversationsQuery, notebookQuery } from '@/api/queries.ts';
 import { chatPath } from '@/lib/paths.ts';
-import TopBar from '@/components/layout/TopBar.tsx';
 import Composer from '@/components/chat/Composer.tsx';
 
 // The middle of /notebooks/:id (see components/notebooks/Workspace.tsx): ask a question to start a chat, or open one.
@@ -17,7 +16,6 @@ export default function NotebookPage() {
 
   return (
     <>
-      <TopBar noInfo />
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto max-w-3xl space-y-6">
           <Composer notebookId={notebookId} placeholder={picked.length ? `Ask about ${picked.length === 1 ? picked[0].name : `${picked.length} sources`}` : `New chat in ${data.notebook.name}`} />

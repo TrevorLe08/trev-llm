@@ -34,7 +34,7 @@ export function ChatPage() {
 
   return (
     <>
-      <TopBar lockedProviderId={conversationId ? data?.conversation.provider_id : null} projectId={conversationId ? data?.conversation.project_id : null} noInfo={inNotebook} back={inNotebook ? { to: `/notebooks/${notebookId}`, label: 'Back to the notebook' } : undefined} />
+      {!inNotebook && <TopBar lockedProviderId={conversationId ? data?.conversation.provider_id : null} projectId={conversationId ? data?.conversation.project_id : null} />}
       {conversationId && project && (
         <Link to={`/projects/${project.id}`} className="flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground" title="Open this chat's project">
           <FolderOpen className="size-3.5" /> {project.name}

@@ -2,8 +2,6 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useShallow } from 'zustand/react/shallow';
 import { CheckCircle2, Cpu, Eye, FlaskConical, Loader2, Lock, SlidersHorizontal, Sparkles, Star, PanelRightClose, PanelRightOpen, RefreshCw, Wifi, WifiOff, XCircle } from 'lucide-react';
-import { Link } from 'react-router';
-import { ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
 import { toggleParams, useStore } from '@/state/store.ts';
 import { AUTO, loadModel, loadModels, setModel, starredFirst, setProvider, testKey, testModel, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
@@ -22,9 +20,9 @@ import { useCloudBlock } from '@/state/privacy.ts';
 
 // lockedProviderId: the open conversation's provider; it cannot be changed mid-conversation.
 // projectId: the project of this page or chat, whose "local only" switch rules out cloud providers.
-// noInfo: no button for the info panel (a notebook has its own side panels). back: a button first in the bar that leads out
-// of a notebook's chat to the notebook.
-export default function TopBar({ lockedProviderId, projectId, noInfo, back }: { lockedProviderId?: string | null; projectId?: string | null; noInfo?: boolean; back?: { to: string; label: string } }) {
+// bare: only the controls, for the header of a notebook (components/notebooks/Workspace.tsx), which has its own side
+// panels: no bar of its own, no button for the info panel.
+export default function TopBar({ lockedProviderId, projectId, bare }: { lockedProviderId?: string | null; projectId?: string | null; bare?: boolean }) {
   // Only the fields shown here: the stream itself changes every frame and must not re-render the bar.
   const s = useStore(
     useShallow((st) => ({ providerId: st.providerId, model: st.model, showParams: st.showParams, busy: !!st.streaming, test: st.tests[testKey(st.providerId, st.model)] })),
@@ -45,15 +43,9 @@ export default function TopBar({ lockedProviderId, projectId, noInfo, back }: { 
   const cutOff = !online && !!provider && !isLocal(provider); // the chosen provider needs internet that isn't there
   const cloudBlock = useCloudBlock(projectId); // local-only mode or project: cloud providers can't be picked
 
+  const Root = bare ? 'div' : 'header';
   return (
-    <header className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
-      {back && (
-        <Button variant="ghost" size="icon-sm" asChild>
-          <Link to={back.to} aria-label={back.label} title={back.label}>
-            <ArrowLeft />
-          </Link>
-        </Button>
-      )}
+    <Root className={bare ? 'flex min-w-0 items-center gap-2' : 'flex flex-wrap items-center gap-2 border-b px-4 py-2'}>
       <Select value={s.providerId} onValueChange={(v) => void setProvider(v)} disabled={busy || !!locked}>
         <SelectTrigger className="w-44" aria-label="Provider" title={locked ? `This chat uses ${locked.name}. Start a new chat to switch providers.` : undefined}>
           {locked && <Lock className="size-3.5 text-muted-foreground" />}
@@ -89,7 +81,7 @@ export default function TopBar({ lockedProviderId, projectId, noInfo, back }: { 
         </span>
       )}
       <Select value={s.model} onValueChange={setModel} disabled={busy || !chatModels.length}>
-        <SelectTrigger className="max-w-md min-w-48 flex-1" aria-label="Model">
+        <SelectTrigger className={bare ? 'w-56' : 'max-w-md min-w-48 flex-1'} aria-label="Model">
           <SelectValue placeholder={modelsLoading ? 'Loading models…' : modelsError ? 'Could not load models' : 'No models'} />
         </SelectTrigger>
         <SelectContent className="max-h-[min(20rem,var(--radix-select-content-available-height))]">
@@ -182,13 +174,13 @@ export default function TopBar({ lockedProviderId, projectId, noInfo, back }: { 
         </>
       )}
       {modelsError && <span className="truncate text-xs text-destructive">{modelsError}</span>}
-      {!noInfo && (
+      {!bare && (
         <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={toggleParams} aria-label={s.showParams ? "Hide info panel" : "Show info panel"} title={s.showParams ? "Hide info panel" : "Show info panel"}>
           {s.showParams ? <PanelRightClose /> : <PanelRightOpen />}
         </Button>
       )}
       <ModelConfigDialog target={config} onClose={() => setConfig(null)} />
       <LlamaLoadDialog target={loadCfg} onClose={() => setLoadCfg(null)} />
-    </header>
+    </Root>
   );
 }

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useMatch, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, BookOpen, Loader2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Trash2 } from 'lucide-react';
-import { conversationsQuery, notebookQuery } from '@/api/queries.ts';
+import { conversationQuery, conversationsQuery, notebookQuery } from '@/api/queries.ts';
 import { deleteNotebook, renameNotebook, setNotebookIcon } from '@/state/notebooks.ts';
 import { setNotebookPanels, useStore } from '@/state/store.ts';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { EmojiButton } from '@/components/layout/EmojiPicker.tsx';
 import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
+import TopBar from '@/components/layout/TopBar.tsx';
 import NoteEditor from '@/components/notebooks/NoteEditor.tsx';
 import SourcesPanel from '@/components/notebooks/SourcesPanel.tsx';
 import Studio from '@/components/notebooks/Studio.tsx';
@@ -21,6 +22,7 @@ export function NotebookWorkspace() {
   const conversationId = useMatch('/notebooks/:notebookId/chat/:conversationId')?.params.conversationId;
   const { data, error } = useQuery(notebookQuery(notebookId));
   const { data: chats = [] } = useQuery(conversationsQuery(''));
+  const { data: chat } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
   const [note, setNote] = useState<string | null>(null);
   const { left, right, showLeft, showRight } = useStore((s) => s.notebookPanels);
   const navigate = useNavigate();
@@ -35,8 +37,9 @@ export function NotebookWorkspace() {
         <Link to="/" className="mr-1 text-xl leading-none" aria-label="Trev AI" title="Trev AI: back to chat">
           🍌
         </Link>
+        {/* one step out: from a chat to the notebook, from the notebook to all notebooks */}
         <Button variant="ghost" size="icon-sm" asChild>
-          <Link to="/notebooks" aria-label="All notebooks" title="All notebooks">
+          <Link to={conversationId ? `/notebooks/${notebook.id}` : '/notebooks'} aria-label={conversationId ? 'Back to the notebook' : 'All notebooks'} title={conversationId ? 'Back to the notebook' : 'All notebooks'}>
             <ArrowLeft />
           </Link>
         </Button>
@@ -81,7 +84,11 @@ export function NotebookWorkspace() {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={() => setNotebookPanels({ showRight: !showRight })} aria-label={showRight ? 'Hide Studio' : 'Show Studio'} title={showRight ? 'Hide Studio' : 'Show Studio'} aria-pressed={showRight}>
+        {/* the model picker lives here, not over the lesson in the middle */}
+        <div className="ml-auto flex shrink-0 items-center">
+          <TopBar bare lockedProviderId={chat?.conversation.provider_id} />
+        </div>
+        <Button variant="ghost" size="icon-sm" onClick={() => setNotebookPanels({ showRight: !showRight })} aria-label={showRight ? 'Hide Studio' : 'Show Studio'} title={showRight ? 'Hide Studio' : 'Show Studio'} aria-pressed={showRight}>
           {showRight ? <PanelRightClose /> : <PanelRightOpen />}
         </Button>
       </header>
