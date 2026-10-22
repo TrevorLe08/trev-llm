@@ -199,12 +199,55 @@ export function Flashcards({ title, cards, onSave }: { title: string; cards: Stu
       </div>
     );
 
-  const face = 'absolute inset-0 flex flex-col rounded-3xl border bg-muted/50 px-8 pt-12 pb-5 [backface-visibility:hidden]';
+  const face = 'absolute inset-0 flex flex-col rounded-3xl border bg-muted/50 px-8 pt-3 pb-5 [backface-visibility:hidden]';
+  // on both faces, so they turn with the card: where you are in the deck, and the deck's menu
+  const top = (
+    <div className="flex h-9 shrink-0 items-center justify-between">
+      <span className="text-xs text-muted-foreground tabular-nums">
+        {at + 1}/{order.length}
+      </span>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" className="-mr-2" aria-label="Deck options">
+            <MoreVertical />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
+          <DropdownMenuItem onSelect={() => restart([...order].sort(() => Math.random() - 0.5))}>
+            <Shuffle /> Shuffle the deck
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => downloadCsv(title, [['Front', 'Back', 'Source', 'Page'], ...deck.map((c) => [c.front, c.back, c.source, c.page ? String(c.page) : ''])])}>
+            <Download /> Download the deck
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setEditing({ k: null })}>
+            <Plus /> Add a card
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setEditing({ k: card.k })}>
+            <Pencil /> Edit this card
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            variant="destructive"
+            disabled={deck.length === 1}
+            onSelect={async () => {
+              if ((await ask({ title: 'Delete this card?', description: `"${card.front}" leaves the deck.`, confirm: 'Delete', destructive: true })) === null) return;
+              if (!(await persist(deck.filter((c) => c.k !== card.k)))) return;
+              setOrder((o) => o.filter((k) => k !== card.k));
+              setAt((a) => Math.min(a, order.length - 2));
+              setFlipped(false);
+            }}
+          >
+            <Trash2 /> Delete this card
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
   return (
     <div className="space-y-3">
       <Unverified items={deck} />
       <p className="text-center text-xs text-muted-foreground">Press Space to flip the card, ← / → to move</p>
-      <div className="group relative h-80 [perspective:1400px]">
+      <div className="relative h-80 [perspective:2400px]">
         {/* keyed by the card: the next one starts on its front, not mid-turn showing its answer */}
         <div
           key={card.k}
@@ -215,13 +258,15 @@ export function Flashcards({ title, cards, onSave }: { title: string; cards: Stu
           onKeyDown={(e) => e.key === 'Enter' && setFlipped(!flipped)}
           className={cn('relative size-full cursor-pointer rounded-3xl transition-transform duration-500 [transform-style:preserve-3d] focus-visible:outline-none motion-reduce:transition-none', flipped && '[transform:rotateY(180deg)]')}
         >
-          <div className={face}>
+          <div className={face} inert={flipped}>
+            {top}
             <div className="flex min-h-0 flex-1 items-center overflow-y-auto [&_.prose]:text-[1.65rem] [&_.prose]:leading-snug">
               <Markdown text={card.front} />
             </div>
             <p className="pt-3 text-center text-xs text-muted-foreground">See the answer</p>
           </div>
-          <div className={cn(face, 'bg-accent/60 [transform:rotateY(180deg)]')}>
+          <div className={cn(face, 'bg-accent/60 [transform:rotateY(180deg)]')} inert={!flipped}>
+            {top}
             <div className="flex min-h-0 flex-1 flex-col justify-center gap-4 overflow-y-auto">
               <div className="[&_.prose]:text-xl [&_.prose]:leading-snug">
                 <Markdown text={card.back} />
@@ -231,44 +276,6 @@ export function Flashcards({ title, cards, onSave }: { title: string; cards: Stu
             <p className="pt-3 text-center text-xs text-muted-foreground">See the question</p>
           </div>
         </div>
-        <span className="pointer-events-none absolute top-4 left-8 text-xs text-muted-foreground tabular-nums">
-          {at + 1}/{order.length}
-        </span>
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" className="absolute top-2.5 right-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100" aria-label="Deck options">
-              <MoreVertical />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-            <DropdownMenuItem onSelect={() => restart([...order].sort(() => Math.random() - 0.5))}>
-              <Shuffle /> Shuffle the deck
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => downloadCsv(title, [['Front', 'Back', 'Source', 'Page'], ...deck.map((c) => [c.front, c.back, c.source, c.page ? String(c.page) : ''])])}>
-              <Download /> Download the deck
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => setEditing({ k: null })}>
-              <Plus /> Add a card
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setEditing({ k: card.k })}>
-              <Pencil /> Edit this card
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={deck.length === 1}
-              onSelect={async () => {
-                if ((await ask({ title: 'Delete this card?', description: `"${card.front}" leaves the deck.`, confirm: 'Delete', destructive: true })) === null) return;
-                if (!(await persist(deck.filter((c) => c.k !== card.k)))) return;
-                setOrder((o) => o.filter((k) => k !== card.k));
-                setAt((a) => Math.min(a, order.length - 2));
-                setFlipped(false);
-              }}
-            >
-              <Trash2 /> Delete this card
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
       </div>
       <div className="flex items-center justify-center gap-3 pt-1">
         <Button variant="outline" size="icon" className="size-11 rounded-full" onClick={() => go(-1)} disabled={at === 0} aria-label="Previous card">

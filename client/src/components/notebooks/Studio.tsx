@@ -198,7 +198,7 @@ function OutputDialog({ o, onClose, onSaveCards, onExplain }: { o: StudioOutput;
             Too long for this model, so not all of it was read: {left.map((s) => `${s.name} (${s.part === 'part' ? 'only the start' : 'not read'})`).join(', ')}.
           </p>
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
           {o.content?.cards ? (
             <Flashcards title={o.title} cards={o.content.cards} onSave={onSaveCards} />
           ) : o.content?.questions ? (
