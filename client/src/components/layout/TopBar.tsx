@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { CheckCircle2, Cpu, Eye, FlaskConical, Loader2, Lock, SlidersHorizontal, Sparkles, Star, PanelRightClose, PanelRightOpen, RefreshCw, Wifi, WifiOff, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { toggleParams, useStore } from '@/state/store.ts';
-import { AUTO, loadModel, loadModels, setModel, starredFirst, setProvider, testKey, testModel, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
+import { AUTO, loadModel, loadModels, setModel, pickable, setProvider, testKey, testModel, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
 import { providersQuery } from '@/api/queries.ts';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -35,7 +35,7 @@ export default function TopBar({ lockedProviderId, projectId, bare }: { lockedPr
   const isLlama = provider?.kind === 'llamacpp';
   const progress = useLlamaProgress(isLlama);
   const [loadCfg, setLoadCfg] = useState<LoadTarget | null>(null);
-  const chatModels = starredFirst(models.filter((m) => m.type !== 'embedding'));
+  const chatModels = pickable(models, s.model);
   const { busy, test } = s;
   const locked = providers.find((p) => p.id === lockedProviderId); // a deleted provider does not lock the chat
   const online = useOnline();

@@ -43,13 +43,13 @@ const isCooling = (providerId: string, model: string, now: number) => (cooling.g
 
 /**
  * Candidate models for one reply, best first. Hard requirements filter (and models whose last answer was an error
- * are left out until they work again); starred models come before the rest; the task type reorders within those;
+ * are left out until they work again, and so are hidden ones); starred models come before the rest; the task type reorders within those;
  * otherwise the provider's own list order wins. `sticky` (the model auto used last in this chat) stays first
  * while it still qualifies, so a conversation keeps one voice and format.
  */
 export function rankModels(models: ModelInfo[], need: Need, provider: Pick<ProviderRow, 'id' | 'kind'>, sticky?: string | null, now = Date.now()) {
   const eligible = models.filter((m) => {
-    if (m.type === 'embedding' || m.id === AUTO || m.error) return false;
+    if (m.type === 'embedding' || m.id === AUTO || m.error || m.hidden) return false;
     if (provider.kind !== 'openai' && !m.loaded.length) return false; // local: never trigger a surprise multi-GB load
     if (need.images && m.vision !== true) return false;
     const ctx = m.loaded[0]?.contextLength ?? m.maxContext;

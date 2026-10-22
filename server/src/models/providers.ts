@@ -31,6 +31,7 @@ export interface ModelInfo {
   loaded: { id: string; contextLength?: number }[];
   state?: string; // llama.cpp: unloaded | loading | loaded | sleeping | downloading | incomplete
   starred?: boolean; // the user's favourites; Auto picks these first
+  hidden?: boolean; // kept off the model pickers (and Auto); still listed on the Models page
   error?: ModelError; // last error this model answered with
   reasoning?: Effort[]; // reasoning_effort values the model takes; absent = no reasoning control
   icon?: string; // picked by the user: "lobe:<logo>" or an emoji; absent = guessed from the name in the browser
@@ -107,6 +108,7 @@ export function effortParams(info: ModelInfo | undefined, effort: Effort | undef
 // The model list plus what the app knows about each model: starred by the user, its icon, last error.
 export async function listModelsWithState(p: ProviderRow): Promise<ModelInfo[]> {
   const stars = new Set(all<{ model: string }>('SELECT model FROM model_stars WHERE provider_id = ?', p.id).map((r) => r.model));
+  const hidden = new Set(all<{ model: string }>('SELECT model FROM model_hidden WHERE provider_id = ?', p.id).map((r) => r.model));
   const icons = new Map(all<{ model: string; icon: string }>('SELECT model, icon FROM model_icons WHERE provider_id = ?', p.id).map((r) => [r.model, r.icon]));
-  return (await listModels(p)).map((m) => ({ ...m, starred: stars.has(m.id), icon: icons.get(m.id), error: modelError(p.id, m.id) }));
+  return (await listModels(p)).map((m) => ({ ...m, starred: stars.has(m.id), hidden: hidden.has(m.id), icon: icons.get(m.id), error: modelError(p.id, m.id) }));
 }

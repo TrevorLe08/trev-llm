@@ -71,6 +71,7 @@ providers.put('/:id/icon', (req, res) => {
 providers.delete('/:id', (req, res) => {
   run('DELETE FROM providers WHERE id = ?', req.params.id);
   run('DELETE FROM model_icons WHERE provider_id = ?', req.params.id);
+  run('DELETE FROM model_hidden WHERE provider_id = ?', req.params.id);
   res.json({ ok: true });
 });
 
@@ -83,6 +84,17 @@ providers.put('/:id/stars', (req, res) => {
   const p = getProvider(req.params.id);
   if (starred) run('INSERT OR IGNORE INTO model_stars (provider_id, model) VALUES (?, ?)', p.id, model);
   else run('DELETE FROM model_stars WHERE provider_id = ? AND model = ?', p.id, model);
+  res.json({ ok: true });
+});
+
+// Hides or shows several models at once (a new provider lists dozens): hidden ones stay on the Models page only.
+providers.put('/:id/hidden', (req, res) => {
+  const { models, hidden } = z.object({ models: z.array(z.string().min(1)).max(5000), hidden: z.boolean() }).parse(req.body);
+  const p = getProvider(req.params.id);
+  for (const model of models) {
+    if (hidden) run('INSERT OR IGNORE INTO model_hidden (provider_id, model) VALUES (?, ?)', p.id, model);
+    else run('DELETE FROM model_hidden WHERE provider_id = ? AND model = ?', p.id, model);
+  }
   res.json({ ok: true });
 });
 

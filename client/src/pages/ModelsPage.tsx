@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { useShallow } from 'zustand/react/shallow';
-import { Cpu, Eye, SlidersHorizontal, Star, FlaskConical, Loader2, MessageSquare, RefreshCw, Search } from 'lucide-react';
+import { Cpu, Eye, EyeOff, SlidersHorizontal, Star, FlaskConical, Loader2, MessageSquare, RefreshCw, Search } from 'lucide-react';
 import { useStore } from '@/state/store.ts';
-import { loadModel, loadModels, setModel, setModelIcon, setProvider, starredFirst, toggleStar, testKey, testModel, testModels, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
+import { loadModel, loadModels, setModel, setModelIcon, setHidden, setProvider, starredFirst, toggleStar, testKey, testModel, testModels, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
 import ModelErrorBadge from '@/components/models/ModelErrorBadge.tsx';
 import { modelSettingsQuery, providersQuery } from '@/api/queries.ts';
 import type { ModelInfo } from '@/types.ts';
@@ -38,7 +38,12 @@ export default function ModelsPage() {
   const [loadCfg, setLoadCfg] = useState<LoadTarget | null>(null);
   const progress = useLlamaProgress(isLlama);
 
-  const shown = starredFirst(models).filter((m) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()));
+  // hidden models sink to the bottom, so the ones you chat with stay together at the top
+  const shown = starredFirst(models)
+    .sort((a, b) => +!!a.hidden - +!!b.hidden)
+    .filter((m) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const toHide = shown.filter((m) => !m.hidden).map((m) => m.id);
+  const toShow = shown.filter((m) => m.hidden).map((m) => m.id);
   // Testing an unloaded llama.cpp model would load it (gigabytes), so "test all" sticks to loaded ones there.
   const testable = shown.filter((m) => m.type !== 'embedding' && (!isLlama || m.loaded.length)).map((m) => m.id);
   const results = shown.map((m) => s.tests[testKey(s.providerId, m.id)]);
@@ -92,6 +97,17 @@ export default function ModelsPage() {
             {testingAll ? <Loader2 className="animate-spin" /> : <FlaskConical />}
             {isLlama ? 'Test loaded models' : 'Test all'} ({testable.length})
           </Button>
+          {/* acts on what the filter shows: filter "gemini", hide those, then show the few you want */}
+          {toHide.length > 0 && (
+            <Button variant="outline" onClick={() => void setHidden(toHide, true)} title="Hidden models are not offered when you chat, and Auto skips them. They are not deleted.">
+              <EyeOff /> Hide {q.trim() ? 'shown' : 'all'} ({toHide.length})
+            </Button>
+          )}
+          {toShow.length > 0 && (
+            <Button variant="outline" onClick={() => void setHidden(toShow, false)}>
+              <Eye /> Show {q.trim() ? 'shown' : 'all'} hidden ({toShow.length})
+            </Button>
+          )}
           {(okCount > 0 || errCount > 0) && (
             <span className="text-sm text-muted-foreground">
               <span className="text-emerald-600">{okCount} working</span> · <span className="text-destructive">{errCount} failed</span>
@@ -122,9 +138,18 @@ export default function ModelsPage() {
               {shown.map((m) => {
                 const r = s.tests[testKey(s.providerId, m.id)];
                 return (
-                  <TableRow key={m.id}>
+                  <TableRow key={m.id} className={cn(m.hidden && 'opacity-60')}>
                     <TableCell className="pl-4">
                       <div className="flex items-center gap-1.5 font-medium">
+                        <button
+                          onClick={() => void setHidden([m.id], !m.hidden)}
+                          aria-pressed={!!m.hidden}
+                          aria-label={m.hidden ? `Show ${m.id}` : `Hide ${m.id}`}
+                          title={m.hidden ? 'Hidden from the model list and Auto. Click to show it again' : 'Hide from the model list and Auto (not deleted)'}
+                          className="-ml-1 cursor-pointer rounded p-0.5 text-muted-foreground/60 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                        >
+                          <EyeOff className={cn('size-4', m.hidden && 'text-foreground')} />
+                        </button>
                         <button
                           onClick={() => void toggleStar(m.id, !m.starred)}
                           aria-pressed={!!m.starred}
@@ -138,6 +163,11 @@ export default function ModelsPage() {
                         {m.name ?? m.id}
                         {m.vision && <Eye className="size-3.5 text-emerald-600" aria-label="Vision" />}
                         <ModelErrorBadge error={m.error} />
+                        {m.hidden && (
+                          <Badge variant="secondary" title="Not offered when you chat, and Auto skips it">
+                            hidden
+                          </Badge>
+                        )}
                         {settings.some((x) => x.providerId === s.providerId && x.model === m.id) && (
                           <Badge variant="secondary" title="This model has its own settings">
                             customized

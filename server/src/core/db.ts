@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS project_folders (
 CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS model_stars (provider_id TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY (provider_id, model));
 CREATE TABLE IF NOT EXISTS model_icons (provider_id TEXT NOT NULL, model TEXT NOT NULL, icon TEXT NOT NULL, PRIMARY KEY (provider_id, model));
+CREATE TABLE IF NOT EXISTS model_hidden (provider_id TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY (provider_id, model));
 `);
 // Tool-using replies store their rounds (text + tool calls) here; added after the first release.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('messages', 'steps_json')) db.exec('ALTER TABLE messages ADD COLUMN steps_json TEXT');
@@ -130,7 +131,7 @@ if (!get('SELECT 1 FROM providers LIMIT 1')) {
 // LM Studio is no longer supported: its providers go, with what was saved per model for them. Chats that used one stay
 // readable and may continue on another provider.
 for (const { id } of db.prepare("SELECT id FROM providers WHERE kind = 'lmstudio'").all() as { id: string }[])
-  for (const table of ['providers', 'model_settings', 'model_stars', 'model_icons']) db.prepare(`DELETE FROM ${table} WHERE ${table === 'providers' ? 'id' : 'provider_id'} = ?`).run(id);
+  for (const table of ['providers', 'model_settings', 'model_stars', 'model_icons', 'model_hidden']) db.prepare(`DELETE FROM ${table} WHERE ${table === 'providers' ? 'id' : 'provider_id'} = ?`).run(id);
 // llama.cpp run by this app (added later): created once, so deleting it sticks.
 if (!get("SELECT 1 FROM llama_settings WHERE key = 'seeded'")) {
   run(`INSERT OR IGNORE INTO providers (id, name, kind, base_url) VALUES ('llamacpp', 'llama.cpp', 'llamacpp', '')`);

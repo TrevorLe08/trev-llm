@@ -33,6 +33,10 @@ test('auto: starred models first, errored models left out', () => {
   assert.deepEqual(rankModels(list, need('Viết một bài luận dài về lịch sử Việt Nam thời Lý, phân tích các triều đại, chính sách, văn hoá, kinh tế và ảnh hưởng tới các giai đoạn sau đó một cách đầy đủ nhất'), p), ['b', 'a']);
 });
 
+test('auto: hidden models are never picked', () => {
+  assert.deepEqual(rankModels([m('a', { hidden: true }), m('b')], need('x'), p), ['b']);
+});
+
 test('model errors: known ones get words, others their HTTP code; not-the-model errors are ignored', async () => {
   const { classify, noteModelError, modelError, clearModelError } = await import('./model-errors.ts');
   assert.equal(classify({ status: 429, message: 'Too Many Requests' })?.label, 'out of quota');

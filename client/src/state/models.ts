@@ -97,7 +97,19 @@ export async function setModelIcon(model: string, icon: string | null) {
   void refreshModels(providerId);
 }
 
+// Hides or shows models in the pickers (not deleting them); the Models page still lists every one.
+export async function setHidden(models: string[], hidden: boolean) {
+  const { providerId } = get();
+  const ids = new Set(models);
+  queryClient.setQueryData(modelsQuery(providerId).queryKey, (list) => list?.map((m) => (ids.has(m.id) ? { ...m, hidden } : m)));
+  await guard(() => api(`/providers/${providerId}/hidden`, 'PUT', { models, hidden }));
+  void refreshModels(providerId);
+}
+
 export const starredFirst = <T extends { starred?: boolean }>(list: T[]) => [...list].sort((a, b) => +!!b.starred - +!!a.starred);
+
+// The models a picker offers: chat models that are not hidden (`keep`, the one already chosen, stays so it shows its name).
+export const pickable = (list: ModelInfo[], keep?: string) => starredFirst(list.filter((m) => m.type !== 'embedding' && (!m.hidden || m.id === keep)));
 
 // ---------- llama.cpp models ----------
 export async function loadModel(body: { model: string }) {

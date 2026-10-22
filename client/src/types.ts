@@ -21,6 +21,7 @@ export interface ModelInfo {
   loaded: { id: string; contextLength?: number }[];
   state?: string; // llama.cpp: unloaded | loading | loaded | sleeping | downloading | incomplete | failed
   starred?: boolean; // favourite: listed first, preferred by Auto
+  hidden?: boolean; // left out of the model pickers and Auto; still listed on the Models page
   icon?: string; // picked by the user: "lobe:<logo>" or an emoji; absent = guessed from the name (lib/model-icons.ts)
   error?: { at: number; status?: number; label: string; message: string }; // last error this model answered with
   reasoning?: Effort[]; // reasoning_effort values it takes; absent = no reasoning control

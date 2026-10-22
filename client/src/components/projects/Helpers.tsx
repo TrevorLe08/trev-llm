@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Cloud, Eye, Loader2, ShieldCheck, Star, Trash2 } from 'lucide-react';
 import { modelsQuery, privacyQuery, providersQuery } from '@/api/queries.ts';
-import { starredFirst, testModel } from '@/state/models.ts';
+import { pickable, testModel } from '@/state/models.ts';
 import { updateProject } from '@/state/projects.ts';
 import type { Effort, Helper, ProjectView, Provider } from '@/types.ts';
 import { EFFORT_LABEL } from '@/components/chat/EffortPicker.tsx';
@@ -69,7 +69,7 @@ export function HelperDialog({ v, index, onClose }: { v: ProjectView; index: num
   );
   const set = (patch: Partial<Helper>) => setH((x) => ({ ...x, ...patch }));
   const { data: models = [], isFetching, error: modelsError } = useQuery(modelsQuery(h.providerId));
-  const chatModels = starredFirst(models.filter((m) => m.type !== 'embedding'));
+  const chatModels = pickable(models, h.model);
   const missing = h.model && !chatModels.some((m) => m.id === h.model); // saved earlier, no longer listed (or provider down)
   // Off is offered for every thinking model, as in the chat box; hidden when the model can't think (or isn't listed).
   const own = models.find((m) => m.id === h.model.trim())?.reasoning;
