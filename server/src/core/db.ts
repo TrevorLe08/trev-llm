@@ -109,6 +109,8 @@ if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('provid
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'local_only')) db.exec('ALTER TABLE projects ADD COLUMN local_only INTEGER NOT NULL DEFAULT 0');
 // what was asked for in the Studio dialog (chat/studio.ts StudioOptions), as JSON
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'options')) db.exec("ALTER TABLE studio_outputs ADD COLUMN options TEXT NOT NULL DEFAULT '{}'");
+// the chat that was open when it was made (none: made on the notebook's page); a deleted chat leaves it none
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'conversation_id')) db.exec('ALTER TABLE studio_outputs ADD COLUMN conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL');
 // Where the file sits in the project ("src/app.ts" for a folder upload); '' = at the top, under its own name.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('project_files', 'path')) db.exec("ALTER TABLE project_files ADD COLUMN path TEXT NOT NULL DEFAULT ''");
 // 1 = written by the AI (project_create_file): listed apart and not sent whole, until the user makes it a source.
@@ -168,6 +170,7 @@ export interface StudioOutputRow {
   status: 'running' | 'done' | 'error';
   content: string | null;
   options: string;
+  conversation_id: string | null;
   error: string | null;
   provider_id: string;
   model: string;

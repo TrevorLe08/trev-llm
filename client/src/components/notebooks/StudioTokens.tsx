@@ -1,22 +1,51 @@
 import { useQuery } from '@tanstack/react-query';
-import { studioQuery } from '@/api/queries.ts';
+import { Link } from 'react-router';
+import { conversationsQuery, studioQuery } from '@/api/queries.ts';
+import { chatPath } from '@/lib/paths.ts';
+import { studioByChat, studioSpend } from '@/lib/studio-tokens.ts';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 
-// What Studio spent in this notebook: the tokens of its outputs in the list (all tries, also of one that failed), by
-// the model that made them. Not part of a chat's context window, which counts what that chat's model receives.
-export default function StudioTokens({ notebookId }: { notebookId: string }) {
+// What Studio spent in the chat that is open ('' = none, nothing asked).
+export function useStudioSpend(notebookId: string, chatId: string) {
+  const { data: outputs = [] } = useQuery({ ...studioQuery(notebookId), enabled: !!notebookId });
+  return studioSpend(outputs, chatId);
+}
+
+// On the notebook's page (no chat open): what Studio spent in each chat, and what was made outside one. Each of them
+// is its own count: a chat only ever has the Studio made while it was open.
+export default function StudioByChat({ notebookId }: { notebookId: string }) {
   const { data: outputs = [] } = useQuery(studioQuery(notebookId));
-  const used = outputs.filter((o) => o.tokens);
-  const total = used.reduce((n, o) => n + (o.tokens ?? 0), 0);
+  const { data: chats = [] } = useQuery(conversationsQuery(''));
+  const { chats: rows, total } = studioByChat(outputs);
+  if (!rows.length) return <p className="text-xs text-muted-foreground">Nothing made in Studio yet.</p>;
   return (
-    <div className="space-y-1 text-xs">
-      <p className="flex items-baseline justify-between gap-2">
-        <span className="text-muted-foreground">Studio</span>
-        <span className="font-medium tabular-nums">
-          {fmtTokens(total)} tokens <span className="font-normal text-muted-foreground">· {used.length} item{used.length === 1 ? '' : 's'}</span>
-        </span>
-      </p>
-      <p className="text-[11px] text-muted-foreground">Spent making things in Studio, on top of the chats. Deleted items are not counted.</p>
+    <div className="space-y-2 text-xs">
+      <p className="font-medium">Studio, by chat</p>
+      <ul className="space-y-1">
+        {rows.map((r) => {
+          const chat = r.id ? chats.find((c) => c.id === r.id) : undefined;
+          return (
+            <li key={r.id ?? 'none'} className="flex items-baseline gap-2">
+              {chat ? (
+                <Link to={chatPath(chat.id, null, notebookId)} className="min-w-0 flex-1 truncate hover:underline" title={chat.title}>
+                  {chat.title}
+                </Link>
+              ) : (
+                <span className="min-w-0 flex-1 truncate text-muted-foreground" title="Made on this page, or in a chat that was deleted">
+                  Not in a chat
+                </span>
+              )}
+              <span className="text-muted-foreground tabular-nums">{r.items} item{r.items === 1 ? '' : 's'}</span>
+              <span className="w-12 text-right font-medium tabular-nums">{fmtTokens(r.tokens)}</span>
+            </li>
+          );
+        })}
+        <li className="flex items-baseline gap-2 border-t pt-1">
+          <span className="flex-1">All</span>
+          <span className="w-12 text-right font-medium tabular-nums">{fmtTokens(total.tokens)}</span>
+        </li>
+      </ul>
+      <p className="text-[11px] text-muted-foreground">Separate calls: never sent to a chat, so they do not fill any chat's window. Each chat counts only what was made while it was open. They do count toward your provider's usage.</p>
     </div>
   );
 }

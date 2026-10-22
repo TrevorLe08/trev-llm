@@ -255,12 +255,12 @@ export const studioOutputs = (notebookId: string) =>
   }));
 
 // Starts making one output in the background; the row says how it went (running → done or error).
-export function startStudio(notebookId: string, kind: string, provider: ProviderRow, model: string, options: StudioOptions = {}) {
+export function startStudio(notebookId: string, kind: string, provider: ProviderRow, model: string, options: StudioOptions = {}, conversationId: string | null = null) {
   const id = randomUUID();
   const now = Date.now();
   run(
-    "INSERT INTO studio_outputs (id, notebook_id, kind, title, status, provider_id, model, options, created_at, updated_at) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)",
-    id, notebookId, kind, KINDS[kind].label, provider.id, model, JSON.stringify(options), now, now,
+    "INSERT INTO studio_outputs (id, notebook_id, kind, title, status, provider_id, model, options, conversation_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)",
+    id, notebookId, kind, KINDS[kind].label, provider.id, model, JSON.stringify(options), conversationId, now, now,
   );
   const ac = new AbortController();
   running.set(id, ac);

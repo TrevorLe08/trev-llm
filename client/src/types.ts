@@ -224,6 +224,7 @@ export interface StudioOutput {
   tries: number;
   sources: { id: string; name: string; part: 'all' | 'part' | 'none' }[];
   options: StudioOptions;
+  conversation_id: string | null; // the chat it was made in (its tokens are counted there); none: made on the notebook's page
   created_at: number;
 }
 

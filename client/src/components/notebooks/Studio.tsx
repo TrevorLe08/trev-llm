@@ -94,7 +94,8 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
     if (!model || model === AUTO) return void showError('Pick a model in the top bar first: Auto cannot choose one for Studio.'), false;
     if (blocked) return void showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`), false;
     if (!(await confirmCloudSend(provider, 0, undefined, notebookId))) return false;
-    const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio`, 'POST', { kind, providerId, model, options }));
+    // made in the chat that is open (its tokens are counted there)
+    const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio`, 'POST', { kind, providerId, model, options, conversationId: chatId }));
     save(list);
     return !!list;
   };

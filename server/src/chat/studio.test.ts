@@ -60,10 +60,10 @@ const call = async (method: string, url: string, body?: unknown) => {
 };
 type Out = { id: string; status: string; title: string; content: { points: string[]; sections: { verified: boolean }[]; rows: { verified: boolean }[]; cards: { front: string; verified: boolean; page: number | null; source: string }[]; questions: { options: string[]; answer: number; verified: boolean; page: number | null }[] } | null; error: string | null; tries: number; tokens: number | null; sources: { name: string; part: string }[] };
 // Starts one and waits until it is no longer running.
-async function make(id: string, replies: Reply[], kind = 'keypoints', options?: object) {
+async function make(id: string, replies: Reply[], kind = 'keypoints', options?: object, conversationId?: string) {
   script = replies;
   seen.length = 0;
-  const started = (await call('POST', `/notebooks/${id}/studio`, { kind, providerId: 'lm', model: 'main', options })).data as Out[];
+  const started = (await call('POST', `/notebooks/${id}/studio`, { kind, providerId: 'lm', model: 'main', options, conversationId })).data as Out[];
   for (let i = 0; i < 100; i++) {
     const o = ((await call('GET', `/notebooks/${id}/studio`)).data as Out[]).find((x) => x.id === started[0].id)!;
     if (o.status !== 'running') return o;
@@ -253,4 +253,24 @@ test('quiz: each option keeps its reason through the shuffle; a hint is kept; re
     assert.equal(x.options[x.answer], 'Ổ cứng');
     assert.equal(x.hint, 'không mất khi tắt máy');
   }
+});
+
+test("an output is tied to the chat it was made in (for its tokens); a deleted chat leaves it tied to none; a chat of another notebook is refused", async () => {
+  const id = (await call('POST', '/notebooks', { name: 'Per chat' })).data.notebook.id as string;
+  const other = (await call('POST', '/notebooks', { name: 'Other' })).data.notebook.id as string;
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'pc1', 'p.md', 'text/plain', 10, 'RAM lưu dữ liệu tạm.', Date.now());
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'pc1' }] });
+  const now = Date.now();
+  for (const [cid, nid] of [['chat-a', id], ['chat-b', id], ['chat-x', other]]) run('INSERT INTO conversations (id, title, notebook_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', cid, cid, nid, now, now);
+  const ok = JSON.stringify({ title: 'T', points: ['RAM lưu dữ liệu tạm.'] });
+  type Tied = Out & { conversation_id: string | null };
+  const a = (await make(id, [{ content: ok }], 'keypoints', undefined, 'chat-a')) as Tied;
+  const page = (await make(id, [{ content: ok }])) as Tied; // made on the notebook's page: no chat
+  assert.deepEqual([a.conversation_id, page.conversation_id], ['chat-a', null]);
+  assert.equal((await call('POST', `/notebooks/${id}/studio`, { kind: 'keypoints', providerId: 'lm', model: 'main', conversationId: 'chat-x' })).status, 400);
+  assert.equal((await call('POST', `/notebooks/${id}/studio`, { kind: 'keypoints', providerId: 'lm', model: 'main', conversationId: 'nope' })).status, 400);
+  run("DELETE FROM conversations WHERE id = 'chat-a'");
+  const after = ((await call('GET', `/notebooks/${id}/studio`)).data as Tied[]).find((x) => x.id === a.id)!;
+  assert.equal(after.conversation_id, null);
+  assert.equal(after.status, 'done'); // the output stays; only its chat is gone
 });

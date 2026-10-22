@@ -12,7 +12,7 @@ import { FileChip } from '@/components/chat/FileChip.tsx';
 import FileTree from '@/components/projects/FileTree.tsx';
 import FileViewer from '@/components/projects/FileViewer.tsx';
 import { ProviderModelIcon } from '@/components/models/ModelIcon.tsx';
-import StudioTokens from '@/components/notebooks/StudioTokens.tsx';
+import { useStudioSpend } from '@/components/notebooks/StudioTokens.tsx';
 
 // A part of the panel; its heading hides or shows it, remembered like the sidebar's sections.
 function Section({ id, title, extra, children }: { id: string; title: string; extra?: ReactNode; children: ReactNode }) {
@@ -165,14 +165,14 @@ export default function InfoPanel({ conversationId, notebook: inPanel }: { conve
   const notebookId = current?.conversation.notebook_id;
   const notebook = useQuery({ ...notebookQuery(notebookId ?? ''), enabled: !!notebookId }).data;
   const sent = messages.findLast((m) => m.stats?.sources)?.stats?.sources;
+  const studio = useStudioSpend(notebookId ?? '', conversationId ?? '');
 
   const Root = inPanel ? 'div' : 'aside';
   return (
     <Root style={inPanel ? undefined : { width }} className={inPanel ? 'space-y-6' : 'h-full space-y-6 overflow-y-auto bg-sidebar/50 p-4'}>
       <Section id="context" title="Context">
-        <ContextUsage stats={lastReply?.stats ?? undefined} ctx={ctx} filesLabel={notebookId ? 'Sources' : 'Project files'} />
+        <ContextUsage stats={lastReply?.stats ?? undefined} ctx={ctx} filesLabel={notebookId ? 'Sources' : 'Project files'} studio={notebookId ? studio : undefined} />
         {inPanel && sent && <p className="text-xs text-muted-foreground">Last reply got {sent.passages} matching passage{sent.passages === 1 ? '' : 's'} (~{fmtTokens(sent.tokens)} tokens).</p>}
-        {inPanel && notebookId && <StudioTokens notebookId={notebookId} />}
       </Section>
 
       {projectId && (

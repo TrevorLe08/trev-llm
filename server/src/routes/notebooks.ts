@@ -160,13 +160,17 @@ notebooks.get('/:id/studio', (req, res) => {
 
 // Starts making one from the ticked sources with the model picked in the top bar (Auto cannot pick for this).
 notebooks.post('/:id/studio', (req, res) => {
-  const { kind, providerId, model, options } = z.object({ kind: z.string(), providerId: z.string(), model: z.string().min(1), options: StudioOptions.optional() }).parse(req.body);
+  const { kind, providerId, model, options, conversationId } = z
+    .object({ kind: z.string(), providerId: z.string(), model: z.string().min(1), options: StudioOptions.optional(), conversationId: z.string().min(1).optional() })
+    .parse(req.body);
   const n = getNotebook(req.params.id);
   if (!KINDS[kind]) throw new HttpError(400, `Unknown kind "${kind}"`);
   if (model === AUTO) throw new HttpError(400, 'Pick a model in the top bar: Auto cannot choose one for Studio.');
   const provider = getProvider(providerId);
   assertMayUse(provider);
-  startStudio(n.id, kind, provider, model, options);
+  // the chat it is made in (its tokens are counted there); it must be one of this notebook's
+  if (conversationId && !get('SELECT 1 FROM conversations WHERE id = ? AND notebook_id = ?', conversationId, n.id)) throw new HttpError(400, 'That chat is not in this notebook');
+  startStudio(n.id, kind, provider, model, options, conversationId);
   res.json(studioOutputs(n.id));
 });
 

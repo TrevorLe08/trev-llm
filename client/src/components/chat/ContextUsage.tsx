@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import type { Stats } from '@/types.ts';
+import type { StudioSpend } from '@/lib/studio-tokens.ts';
 import { cn } from '@/lib/utils';
 
 type Item = { name: string; tokens: number };
@@ -34,10 +35,35 @@ function List({ title, items, color, total }: { title: string; items: Item[]; co
   );
 }
 
+// What Studio spent while this chat was open: a row apart from the window below, because it was other calls: their
+// results are never sent to the chat. Zero says so, so a new chat does not look like it inherits the old ones.
+export function StudioRow({ spend }: { spend: StudioSpend }) {
+  return (
+    <div className="space-y-1 border-t pt-2.5 text-xs">
+      <p className="flex items-center gap-2">
+        <span className="size-2.5 shrink-0 rounded-[3px] border border-dashed border-foreground/50" />
+        <span className="flex-1">
+          Studio made in this chat <span className="text-muted-foreground">· {spend.items ? `${spend.items} item${spend.items === 1 ? '' : 's'}` : 'none yet'}</span>
+        </span>
+        <span className={cn('tabular-nums', spend.tokens ? 'font-medium' : 'text-muted-foreground')}>{fmtTokens(spend.tokens)}</span>
+      </p>
+      <p className="ml-[18px] text-[11px] text-muted-foreground">
+        Separate calls: what Studio makes is never sent to this chat, so it does not fill the window above or change the answers. It does count toward your provider's usage. Deleted items are not counted.
+      </p>
+    </div>
+  );
+}
+
 // Context of the last reply: what its prompt was made of + the reply itself, against the model's context window.
-// filesLabel: what the project part is called (a notebook's sources)
-export default function ContextUsage({ stats, ctx, filesLabel = 'Project files' }: { stats?: Stats; ctx?: number; filesLabel?: string }) {
-  if (!stats) return <p className="text-xs text-muted-foreground">Send a message to see how tokens are used.</p>;
+// filesLabel: what the project part is called (a notebook's sources). studio: in a notebook's chat, what Studio spent in it.
+export default function ContextUsage({ stats, ctx, filesLabel = 'Project files', studio }: { stats?: Stats; ctx?: number; filesLabel?: string; studio?: StudioSpend }) {
+  if (!stats)
+    return (
+      <div className="space-y-3">
+        <p className="text-xs text-muted-foreground">Send a message to see how tokens are used.</p>
+        {studio && <StudioRow spend={studio} />}
+      </div>
+    );
   const split = stats.context;
   const rows = [
     ...(split
@@ -99,6 +125,7 @@ export default function ContextUsage({ stats, ctx, filesLabel = 'Project files' 
         </div>
       )}
       <p className="text-[11px] text-muted-foreground">{split?.estimated ? 'Estimated: the provider reports no token counts.' : 'Total from the provider; the breakdown is estimated.'}</p>
+      {studio && <StudioRow spend={studio} />}
     </div>
   );
 }
