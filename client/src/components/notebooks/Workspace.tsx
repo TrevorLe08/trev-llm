@@ -1,0 +1,112 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link, Outlet, useMatch, useNavigate, useParams } from 'react-router';
+import { ArrowLeft, Loader2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Trash2 } from 'lucide-react';
+import { conversationsQuery, notebookQuery } from '@/api/queries.ts';
+import { deleteNotebook, renameNotebook } from '@/state/notebooks.ts';
+import { setNotebookPanels, useStore } from '@/state/store.ts';
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { ask } from '@/components/layout/AskDialog.tsx';
+import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
+import NoteEditor from '@/components/notebooks/NoteEditor.tsx';
+import SourcesPanel from '@/components/notebooks/SourcesPanel.tsx';
+import Studio from '@/components/notebooks/Studio.tsx';
+
+// A notebook's own screen, in place of the app sidebar: sources and notes on the left (and, in a chat, its context),
+// the chat in the middle, Studio on the right (or the note being written). /notebooks/:id and /notebooks/:id/chat/:id.
+export function NotebookWorkspace() {
+  const { notebookId = '' } = useParams();
+  const conversationId = useMatch('/notebooks/:notebookId/chat/:conversationId')?.params.conversationId;
+  const { data, error } = useQuery(notebookQuery(notebookId));
+  const { data: chats = [] } = useQuery(conversationsQuery(''));
+  const [note, setNote] = useState<string | null>(null);
+  const { left, right, showLeft, showRight } = useStore((s) => s.notebookPanels);
+  const navigate = useNavigate();
+  if (error) return <p className="m-auto text-sm text-muted-foreground">{error.message}</p>;
+  if (!data) return <Loader2 className="m-auto size-5 animate-spin text-muted-foreground" />;
+  const { notebook, sources } = data;
+  const openNote = sources.some((s) => s.id === note) ? note : null; // a deleted note closes
+
+  return (
+    <div className="flex h-full min-w-0 flex-1 flex-col">
+      <header className="flex items-center gap-2 px-4 py-2">
+        <Link to="/" className="mr-1 text-xl leading-none" aria-label="Trev AI" title="Trev AI: back to chat">
+          🍌
+        </Link>
+        <Button variant="ghost" size="icon-sm" asChild>
+          <Link to="/notebooks" aria-label="All notebooks" title="All notebooks">
+            <ArrowLeft />
+          </Link>
+        </Button>
+        <Button variant="ghost" size="icon-sm" onClick={() => setNotebookPanels({ showLeft: !showLeft })} aria-label={showLeft ? 'Hide sources' : 'Show sources'} title={showLeft ? 'Hide sources' : 'Show sources'} aria-pressed={showLeft}>
+          {showLeft ? <PanelLeftClose /> : <PanelLeftOpen />}
+        </Button>
+        <h1 className="min-w-0 truncate text-lg font-medium">{notebook.name}</h1>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label="Notebook options">
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" onCloseAutoFocus={(e) => e.preventDefault()}>
+            <DropdownMenuItem
+              onSelect={async () => {
+                const name = await ask({ title: 'Rename notebook', input: notebook.name, confirm: 'Rename' });
+                if (name?.trim()) void renameNotebook(notebook.id, name.trim());
+              }}
+            >
+              <Pencil /> Rename
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={async () => {
+                const n = chats.filter((c) => c.notebook_id === notebook.id).length;
+                const ok = await ask({
+                  title: 'Delete notebook?',
+                  description: `"${notebook.name}"${n ? ` and its ${n} chat${n > 1 ? 's' : ''}` : ''} will be deleted permanently. Files a project or another notebook also uses are kept.`,
+                  confirm: 'Delete',
+                  destructive: true,
+                });
+                if (ok === null) return;
+                navigate('/notebooks'); // leave first: the page would otherwise refetch the deleted notebook
+                void deleteNotebook(notebook.id);
+              }}
+            >
+              <Trash2 /> Delete notebook
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={() => setNotebookPanels({ showRight: !showRight })} aria-label={showRight ? 'Hide Studio' : 'Show Studio'} title={showRight ? 'Hide Studio' : 'Show Studio'} aria-pressed={showRight}>
+          {showRight ? <PanelRightClose /> : <PanelRightOpen />}
+        </Button>
+      </header>
+      {/* Each side panel keeps its own width inside a shell that animates to 0 when hidden (inert then: out of the tab order). */}
+      <div className="flex min-h-0 flex-1 px-3 pb-3">
+        <div style={{ width: showLeft ? left : 0 }} className="panel-anim shrink-0 overflow-hidden" inert={!showLeft}>
+          <aside style={{ width: left }} className="h-full overflow-y-auto rounded-xl border bg-sidebar/50" aria-label="Sources">
+            <SourcesPanel v={data} conversationId={conversationId} openNote={openNote} onOpenNote={setNote} />
+          </aside>
+        </div>
+        {showLeft && (
+          <div className="flex px-1">
+            <ResizeHandle label="Sources width" edge="right" value={left} onChange={(w) => setNotebookPanels({ left: w })} min={240} max={560} reset={320} />
+          </div>
+        )}
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border">
+          <Outlet />
+        </div>
+        {showRight && (
+          <div className="flex px-1">
+            <ResizeHandle label="Studio width" edge="left" value={right} onChange={(w) => setNotebookPanels({ right: w })} min={260} max={640} reset={360} />
+          </div>
+        )}
+        <div style={{ width: showRight ? right : 0 }} className="panel-anim shrink-0 overflow-hidden" inert={!showRight}>
+          <aside style={{ width: right }} className="h-full overflow-y-auto rounded-xl border bg-sidebar/50 p-4" aria-label="Studio">
+            {openNote ? <NoteEditor notebookId={notebook.id} noteId={openNote} onClose={() => setNote(null)} /> : <Studio notebookId={notebook.id} ticked={sources.filter((s) => s.selected).length} />}
+          </aside>
+        </div>
+      </div>
+    </div>
+  );
+}

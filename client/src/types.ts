@@ -225,7 +225,7 @@ export interface StudioOutput {
 
 export interface NotebookView {
   notebook: Notebook;
-  sources: { id: string; name: string; mime: string; size: number; selected: boolean; tokens: number }[];
+  sources: { id: string; name: string; mime: string; size: number; selected: boolean; note: boolean; tokens: number }[]; // note: written in the app
 }
 
 export interface Project {

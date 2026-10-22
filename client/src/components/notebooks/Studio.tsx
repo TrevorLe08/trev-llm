@@ -15,16 +15,17 @@ import { ask } from '@/components/layout/AskDialog.tsx';
 import { DataTable, Flashcards, Quiz, Report } from '@/components/notebooks/StudyViews.tsx';
 
 // What Studio can make; the server has the request and JSON shape of each (server/src/chat/studio.ts).
-const KINDS: { kind: string; label: string; icon: LucideIcon }[] = [
-  { kind: 'keypoints', label: 'Key points', icon: ListChecks },
-  { kind: 'flashcards', label: 'Flashcards', icon: Layers },
-  { kind: 'quiz', label: 'Quiz', icon: CircleHelp },
-  { kind: 'summary', label: 'Summary', icon: FileText },
-  { kind: 'studyguide', label: 'Study guide', icon: GraduationCap },
-  { kind: 'faq', label: 'FAQ', icon: MessageSquare },
-  { kind: 'table', label: 'Data table', icon: Table2 },
+// text: the colour of its icon; bg: of the tile behind it.
+const KINDS: { kind: string; label: string; icon: LucideIcon; bg: string; text: string }[] = [
+  { kind: 'keypoints', label: 'Key points', icon: ListChecks, bg: 'bg-amber-500/15', text: 'text-amber-500' },
+  { kind: 'flashcards', label: 'Flashcards', icon: Layers, bg: 'bg-violet-500/15', text: 'text-violet-500' },
+  { kind: 'quiz', label: 'Quiz', icon: CircleHelp, bg: 'bg-sky-500/15', text: 'text-sky-500' },
+  { kind: 'summary', label: 'Summary', icon: FileText, bg: 'bg-emerald-500/15', text: 'text-emerald-500' },
+  { kind: 'studyguide', label: 'Study guide', icon: GraduationCap, bg: 'bg-rose-500/15', text: 'text-rose-500' },
+  { kind: 'faq', label: 'FAQ', icon: MessageSquare, bg: 'bg-teal-500/15', text: 'text-teal-500' },
+  { kind: 'table', label: 'Data table', icon: Table2, bg: 'bg-orange-500/15', text: 'text-orange-500' },
 ];
-const iconOf = (kind: string) => KINDS.find((k) => k.kind === kind)?.icon ?? ListChecks;
+const kindOf = (kind: string) => KINDS.find((k) => k.kind === kind) ?? KINDS[0];
 
 // Studio on the notebook page: make something from the ticked sources with the model in the top bar, and the list of
 // what was made (newest first; one being made updates by itself).
@@ -43,14 +44,24 @@ export default function Studio({ notebookId, ticked }: { notebookId: string; tic
   };
 
   return (
-    <section className="mt-8">
+    <section>
       <h2 className="font-medium">Studio</h2>
       <p className="mt-1 text-xs text-muted-foreground">Made from the ticked sources with the model in the top bar.</p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {KINDS.map(({ kind, label, icon: Icon }) => (
-          <Button key={kind} variant="outline" size="sm" disabled={!ticked} onClick={() => void make(kind)} title={ticked ? undefined : 'Tick a source first'}>
-            <Icon /> {label}
-          </Button>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {KINDS.map(({ kind, label, icon: Icon, bg, text }) => (
+          <button
+            key={kind}
+            type="button"
+            disabled={!ticked}
+            onClick={() => void make(kind)}
+            title={ticked ? undefined : 'Tick a source first'}
+            className="flex items-center gap-2.5 rounded-xl border bg-muted/40 px-2.5 py-2.5 text-left text-sm transition-colors enabled:hover:bg-accent disabled:opacity-50"
+          >
+            <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-lg', bg, text)}>
+              <Icon className="size-4" />
+            </span>
+            {label}
+          </button>
         ))}
       </div>
       {outputs.length > 0 && (
@@ -64,8 +75,8 @@ export default function Studio({ notebookId, ticked }: { notebookId: string; tic
                   <AlertTriangle className="size-4 shrink-0 text-destructive" />
                 ) : (
                   (() => {
-                    const Icon = iconOf(o.kind);
-                    return <Icon className="size-4 shrink-0 text-primary" />;
+                    const { icon: Icon, text } = kindOf(o.kind);
+                    return <Icon className={cn('size-4 shrink-0', text)} />;
                   })()
                 )}
                 <button type="button" className="min-w-0 flex-1 truncate text-left text-sm disabled:cursor-default" disabled={o.status !== 'done'} onClick={() => setOpen(o)} title={o.title}>

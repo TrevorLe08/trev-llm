@@ -141,7 +141,9 @@ function usage(messages: Message[], skillNames: Set<string>) {
 // Right panel of a chat: how full the context is, which skills / MCP tools were used, and which files were sent
 // (in a project chat, which helpers worked and the tokens they spent: such a chat takes no attachments).
 // Model settings (system prompt, sampling) live on the Models page.
-export default function InfoPanel({ conversationId }: { conversationId?: string }) {
+// notebook: inside a notebook's left panel (components/notebooks/SourcesPanel.tsx), which lists the sources itself:
+// only the context, the skills and the tools.
+export default function InfoPanel({ conversationId, notebook: inPanel }: { conversationId?: string; notebook?: boolean }) {
   const width = useStore((s) => s.paramsWidth);
   const { data: current } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
   const { data: skillList = [] } = useQuery(skillsQuery);
@@ -163,10 +165,12 @@ export default function InfoPanel({ conversationId }: { conversationId?: string 
   const notebook = useQuery({ ...notebookQuery(notebookId ?? ''), enabled: !!notebookId }).data;
   const sent = messages.findLast((m) => m.stats?.sources)?.stats?.sources;
 
+  const Root = inPanel ? 'div' : 'aside';
   return (
-    <aside style={{ width }} className="h-full space-y-6 overflow-y-auto bg-sidebar/50 p-4">
+    <Root style={inPanel ? undefined : { width }} className={inPanel ? 'space-y-6' : 'h-full space-y-6 overflow-y-auto bg-sidebar/50 p-4'}>
       <Section id="context" title="Context">
         <ContextUsage stats={lastReply?.stats ?? undefined} ctx={ctx} filesLabel={notebookId ? 'Sources' : 'Project files'} />
+        {inPanel && sent && <p className="text-xs text-muted-foreground">Last reply got {sent.passages} matching passage{sent.passages === 1 ? '' : 's'} (~{fmtTokens(sent.tokens)} tokens).</p>}
       </Section>
 
       {projectId && (
@@ -211,7 +215,7 @@ export default function InfoPanel({ conversationId }: { conversationId?: string 
         )}
       </Section>
 
-      {projectId ? (
+      {inPanel ? null : projectId ? (
         <Section id="helpers" title="Helper context">
           {helpers.length ? (
             <HelperUsage helpers={helpers} project={project} />
@@ -253,6 +257,6 @@ export default function InfoPanel({ conversationId }: { conversationId?: string 
           )}
         </Section>
       )}
-    </aside>
+    </Root>
   );
 }

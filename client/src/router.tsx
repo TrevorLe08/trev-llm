@@ -11,6 +11,7 @@ import ModelsPage from '@/pages/ModelsPage.tsx';
 import ProjectPage from '@/pages/ProjectPage.tsx';
 import ProjectsPage from '@/pages/ProjectsPage.tsx';
 import NotebookPage from '@/pages/NotebookPage.tsx';
+import { NotebookWorkspace } from '@/components/notebooks/Workspace.tsx';
 import NotebooksPage from '@/pages/NotebooksPage.tsx';
 import SettingsPage from '@/pages/SettingsPage.tsx';
 import HelpPage from '@/pages/HelpPage.tsx';
@@ -49,9 +50,17 @@ export const router = createBrowserRouter([
       { path: 'projects/:projectId/chat/:conversationId', element: <ChatPage />, errorElement: <RouteError />, loader: loadChat },
       { path: 'projects', element: <ProjectsPage />, loader: () => (void queryClient.prefetchQuery(projectsQuery), null) },
       { path: 'projects/:projectId', element: <ProjectPage />, loader: prefetchModels },
-      { path: 'notebooks/:notebookId/chat/:conversationId', element: <ChatPage />, errorElement: <RouteError />, loader: loadChat },
       { path: 'notebooks', element: <NotebooksPage />, loader: () => (void queryClient.prefetchQuery(notebooksQuery), null) },
-      { path: 'notebooks/:notebookId', element: <NotebookPage />, loader: prefetchModels },
+      // a notebook has its own screen (no app sidebar): the workspace around the page or the chat
+      {
+        path: 'notebooks/:notebookId',
+        element: <NotebookWorkspace />,
+        loader: prefetchModels,
+        children: [
+          { index: true, element: <NotebookPage /> },
+          { path: 'chat/:conversationId', element: <ChatPage />, errorElement: <RouteError />, loader: loadChat },
+        ],
+      },
       { path: 'models', element: <ModelsPage />, loader: prefetchModels },
       { path: 'mcp', element: <Page children={<McpSettings />} />, loader: () => (void queryClient.prefetchQuery(mcpQuery), null) },
       {

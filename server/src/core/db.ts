@@ -96,6 +96,8 @@ if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('messag
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'project_id')) db.exec('ALTER TABLE conversations ADD COLUMN project_id TEXT');
 // Chats about a notebook's sources (chat/notebooks.ts); NULL = not in a notebook.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'notebook_id')) db.exec('ALTER TABLE conversations ADD COLUMN notebook_id TEXT');
+// A note the user writes in a notebook is a text source with note = 1 (routes/notebooks.ts).
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('notebook_sources', 'note')) db.exec('ALTER TABLE notebook_sources ADD COLUMN note INTEGER NOT NULL DEFAULT 0');
 // What the project is for ("What are you trying to achieve?"); added after projects shipped.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'description')) db.exec("ALTER TABLE projects ADD COLUMN description TEXT NOT NULL DEFAULT ''");
 // 'local' | 'cloud': whether prompts to this provider leave the computer; '' until filled in below.

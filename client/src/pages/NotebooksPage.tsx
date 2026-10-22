@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from 'react-router';
-import { BookOpen } from 'lucide-react';
+import { useNavigate } from 'react-router';
+import { BookOpen, Plus } from 'lucide-react';
 import { notebooksQuery } from '@/api/queries.ts';
-import { askNewNotebook } from '@/state/notebooks.ts';
+import { askNewNotebook, deleteNotebook, renameNotebook } from '@/state/notebooks.ts';
 import { Button } from '@/components/ui/button';
-
-const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: new Date(ms).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+import { ask } from '@/components/layout/AskDialog.tsx';
+import { CARD_GRID, OverviewCard, fmtDate } from '@/components/layout/OverviewCard.tsx';
 
 export default function NotebooksPage() {
   const { data: notebooks = [], isPending } = useQuery(notebooksQuery);
@@ -17,23 +17,37 @@ export default function NotebooksPage() {
 
   return (
     <div className="flex-1 overflow-y-auto p-6 sm:p-10">
-      <div className="mx-auto max-w-5xl space-y-8">
+      <div className="mx-auto max-w-7xl space-y-8">
         <div className="flex items-center gap-2">
           <h1 className="mr-auto text-3xl font-semibold tracking-tight">Notebooks</h1>
-          <Button onClick={() => void create()}>New notebook</Button>
+          <Button className="rounded-full" onClick={() => void create()}>
+            <Plus /> New notebook
+          </Button>
         </div>
         {notebooks.length ? (
-          <ul className="grid gap-4 sm:grid-cols-2">
+          <ul className={CARD_GRID}>
             {notebooks.map((n) => (
-              <li key={n.id}>
-                <Link to={`/notebooks/${n.id}`} className="flex h-full min-h-32 flex-col gap-2 rounded-xl border bg-card p-5 transition-colors hover:border-primary/50 hover:bg-accent/30">
-                  <span className="truncate font-semibold">{n.name}</span>
-                  <span className="mt-auto pt-3 text-xs text-muted-foreground">
-                    {fmtDate(n.active_at ?? n.updated_at)} · {n.sources ?? 0} source{n.sources === 1 ? '' : 's'}
-                    {!!n.chats && ` · ${n.chats} chat${n.chats > 1 ? 's' : ''}`}
-                  </span>
-                </Link>
-              </li>
+              <OverviewCard
+                key={n.id}
+                id={n.id}
+                to={`/notebooks/${n.id}`}
+                icon={BookOpen}
+                title={n.name}
+                meta={`${fmtDate(n.active_at ?? n.updated_at)} · ${n.sources ?? 0} source${n.sources === 1 ? '' : 's'}${n.chats ? ` · ${n.chats} chat${n.chats > 1 ? 's' : ''}` : ''}`}
+                onRename={async () => {
+                  const name = await ask({ title: 'Rename notebook', input: n.name, confirm: 'Rename' });
+                  if (name?.trim()) void renameNotebook(n.id, name.trim());
+                }}
+                onDelete={async () => {
+                  const ok = await ask({
+                    title: 'Delete notebook?',
+                    description: `"${n.name}"${n.chats ? ` and its ${n.chats} chat${n.chats > 1 ? 's' : ''}` : ''} will be deleted permanently. Files a project or another notebook also uses are kept.`,
+                    confirm: 'Delete',
+                    destructive: true,
+                  });
+                  if (ok !== null) void deleteNotebook(n.id);
+                }}
+              />
             ))}
           </ul>
         ) : (

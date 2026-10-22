@@ -20,9 +20,9 @@ export const getNotebook = (id: string) => {
   return n;
 };
 
-export type Source = AttachmentRow & { selected: number }; // selected 0: left out of the chats
+export type Source = AttachmentRow & { selected: number; note: number }; // selected 0: left out of the chats; note 1: written in the app
 export const notebookSources = (id: string) =>
-  all<Source>('SELECT a.*, s.selected FROM notebook_sources s JOIN attachments a ON a.id = s.attachment_id WHERE s.notebook_id = ? ORDER BY a.name COLLATE NOCASE', id);
+  all<Source>('SELECT a.*, s.selected, s.note FROM notebook_sources s JOIN attachments a ON a.id = s.attachment_id WHERE s.notebook_id = ? ORDER BY a.name COLLATE NOCASE', id);
 // The sources a chat reads: selected, and with text (an image has none).
 export const readable = (id: string) => notebookSources(id).filter((s) => s.selected && s.text !== null);
 

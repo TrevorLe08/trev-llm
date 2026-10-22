@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router';
-import { ArrowUpDown, Check, FolderOpen, Search, X } from 'lucide-react';
+import { ArrowUpDown, Check, FolderOpen, Plus, Search, X } from 'lucide-react';
 import { projectsQuery } from '@/api/queries.ts';
+import { deleteProject, updateProject } from '@/state/projects.ts';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import NewProjectDialog from '@/components/projects/NewProjectDialog.tsx';
+import { ask } from '@/components/layout/AskDialog.tsx';
+import { CARD_GRID, OverviewCard, fmtDate } from '@/components/layout/OverviewCard.tsx';
 
 const SORTS = [
   ['activity', 'Recent activity'],
@@ -15,8 +17,6 @@ const SORTS = [
   ['created', 'Date created'],
 ] as const;
 type Sort = (typeof SORTS)[number][0];
-
-const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: new Date(ms).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 
 export default function ProjectsPage() {
   const { data: projects = [], isPending } = useQuery(projectsQuery);
@@ -34,7 +34,7 @@ export default function ProjectsPage() {
 
   return (
     <div className="flex-1 overflow-y-auto p-6 sm:p-10">
-      <div className="mx-auto max-w-5xl space-y-8">
+      <div className="mx-auto max-w-7xl space-y-8">
         <div className="flex items-center gap-2">
           <h1 className="mr-auto text-3xl font-semibold tracking-tight">Projects</h1>
           {searching ? (
@@ -73,22 +73,36 @@ export default function ProjectsPage() {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button onClick={() => setCreating(true)}>New project</Button>
+          <Button className="rounded-full" onClick={() => setCreating(true)}>
+            <Plus /> New project
+          </Button>
         </div>
 
         {shown.length ? (
-          <ul className="grid gap-4 sm:grid-cols-2">
+          <ul className={CARD_GRID}>
             {shown.map((p) => (
-              <li key={p.id}>
-                <Link to={`/projects/${p.id}`} className="flex h-full min-h-36 flex-col gap-2 rounded-xl border bg-card p-5 transition-colors hover:border-primary/50 hover:bg-accent/30">
-                  <span className="truncate font-semibold">{p.name}</span>
-                  {p.description && <span className="line-clamp-2 text-sm text-muted-foreground">{p.description}</span>}
-                  <span className="mt-auto pt-3 text-xs text-muted-foreground">
-                    {fmtDate(p.active_at ?? p.updated_at)}
-                    {!!p.chats && ` · ${p.chats} chat${p.chats > 1 ? 's' : ''}`}
-                  </span>
-                </Link>
-              </li>
+              <OverviewCard
+                key={p.id}
+                id={p.id}
+                to={`/projects/${p.id}`}
+                icon={FolderOpen}
+                title={p.name}
+                note={p.description}
+                meta={`${fmtDate(p.active_at ?? p.updated_at)}${p.chats ? ` · ${p.chats} chat${p.chats > 1 ? 's' : ''}` : ''}`}
+                onRename={async () => {
+                  const name = await ask({ title: 'Rename project', input: p.name, confirm: 'Rename' });
+                  if (name?.trim()) void updateProject(p.id, { name: name.trim() });
+                }}
+                onDelete={async () => {
+                  const ok = await ask({
+                    title: 'Delete project?',
+                    description: `"${p.name}"${p.chats ? ` and its ${p.chats} chat${p.chats > 1 ? 's' : ''}` : ''} will be deleted permanently.`,
+                    confirm: 'Delete',
+                    destructive: true,
+                  });
+                  if (ok !== null) void deleteProject(p.id);
+                }}
+              />
             ))}
           </ul>
         ) : (

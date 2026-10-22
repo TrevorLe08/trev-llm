@@ -25,6 +25,7 @@ interface State {
   effort: Effort | ''; // reasoning picked in the chat box; '' = the model's settings
   sidebarWidth: number;
   paramsWidth: number;
+  notebookPanels: NotebookPanels; // the side panels of a notebook's own screen
   theme: Theme;
   dark: boolean; // what is shown: the theme, or the OS setting for 'system'
   providerId: string;
@@ -59,6 +60,14 @@ export interface Style {
 }
 export const DEFAULT_STYLE: Style = { tone: 'default', warmth: 'default', enthusiasm: 'default', emoji: 'default', visual: 'default', headers: 'default', instructions: '' };
 
+// A notebook's own screen has Sources on the left and Studio on the right, each with a width and a shown/hidden switch.
+export interface NotebookPanels {
+  left: number;
+  right: number;
+  showLeft: boolean;
+  showRight: boolean;
+}
+
 export type TestResult = { status: 'busy' } | { status: 'ok'; ms: number; reply: string } | { status: 'error'; ms: number; error: string };
 
 export type Theme = 'light' | 'dark' | 'system';
@@ -78,6 +87,7 @@ export const useStore = create<State>()(
       effort: '',
       sidebarWidth: 256,
       paramsWidth: 320,
+      notebookPanels: { left: 320, right: 360, showLeft: true, showRight: true },
       theme: 'system',
       dark: OS_DARK.matches,
       providerId: '9router',
@@ -91,8 +101,8 @@ export const useStore = create<State>()(
     {
       name: 'web-genai',
       version: 2,
-      partialize: ({ showParams, showSidebar, folded, toolsEnabled, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, theme, providerId, model, legacy, profile, style }) =>
-        ({ showParams, showSidebar, folded, toolsEnabled, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, theme, providerId, model, legacy, profile, style }),
+      partialize: ({ showParams, showSidebar, folded, toolsEnabled, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, providerId, model, legacy, profile, style }) =>
+        ({ showParams, showSidebar, folded, toolsEnabled, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, providerId, model, legacy, profile, style }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
       // Before v2 a light/dark choice was stored as `dark`.
       migrate: (old, version) => {
@@ -126,6 +136,7 @@ export const toggleFold = (key: string) => set((s) => ({ folded: s.folded.includ
 export const toggleSidebar = () => set((s) => ({ showSidebar: !s.showSidebar }));
 export const setSidebarWidth = (sidebarWidth: number) => set({ sidebarWidth });
 export const setParamsWidth = (paramsWidth: number) => set({ paramsWidth });
+export const setNotebookPanels = (patch: Partial<NotebookPanels>) => set((s) => ({ notebookPanels: { ...s.notebookPanels, ...patch } }));
 export const setTheme = (theme: Theme) => set({ theme, dark: resolveDark(theme) });
 OS_DARK.addEventListener('change', () => get().theme === 'system' && set({ dark: OS_DARK.matches }));
 export const setEffort = (effort: Effort | '') => set({ effort });

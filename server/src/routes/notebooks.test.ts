@@ -207,3 +207,38 @@ test('citations: [n] checked against the passages the reply was given, tools num
   // the PDF route serves only PDF sources of this notebook
   assert.equal((await fetch(`${base}/notebooks/${id}/sources/cite/file`)).status, 404);
 });
+
+test('notes: written in the app, ticked, read by the chats, re-indexed when edited, named uniquely, deleted like sources', async () => {
+  const id = ((await call('POST', '/notebooks', { name: 'Notes' })).data as View).notebook.id;
+  const other = ((await call('POST', '/notebooks', { name: 'Other' })).data as View).notebook.id;
+  const made = (await call('POST', `/notebooks/${id}/notes`, { title: 'Ghi chú', text: 'Bộ nhớ đệm giảm thời gian chờ.' })).data as { sources: { id: string; name: string; note: boolean; selected: boolean }[]; noteId: string };
+  assert.deepEqual(made.sources.map((s) => [s.name, s.note, s.selected]), [['Ghi chú', true, true]]);
+  const second = (await call('POST', `/notebooks/${id}/notes`, {})).data as typeof made;
+  assert.deepEqual(second.sources.map((s) => s.name).sort(), ['Ghi chú', 'New note']);
+  const third = (await call('POST', `/notebooks/${id}/notes`, { title: 'Ghi chú' })).data as typeof made;
+  assert.ok(third.sources.some((s) => s.name === 'Ghi chú (2)'));
+  assert.equal((await call('GET', `/notebooks/${id}/sources/${made.noteId}/text`)).data.text, 'Bộ nhớ đệm giảm thời gian chờ.');
+
+  // the chats read it (and the index is cut on the first search)
+  const found = async (q: string) => (await new Map(notebookTools(id)).get('source_search')!.run({ query: q }, new AbortController().signal)).text;
+  assert.match(await found('bộ nhớ đệm'), /Ghi chú/);
+
+  // edited: the old words are gone from the index, the new ones are found; the title changes, and stays unique
+  const edited = (await call('PATCH', `/notebooks/${id}/notes/${made.noteId}`, { text: 'Ổ cứng SSD nhanh hơn HDD.', title: 'New note' })).data as typeof made;
+  assert.ok(edited.sources.some((s) => s.name === 'New note (2)'));
+  assert.equal(await found('bộ nhớ đệm'), 'No matches.');
+  assert.match(await found('ổ cứng SSD'), /New note \(2\)/);
+  assert.equal(get<{ size: number }>('SELECT size FROM attachments WHERE id = ?', made.noteId)!.size, Buffer.byteLength('Ổ cứng SSD nhanh hơn HDD.'));
+
+  // only a note of this notebook can be edited as a note
+  assert.equal((await call('PATCH', `/notebooks/${other}/notes/${made.noteId}`, { text: 'x' })).status, 404);
+  file('plain', 'plain.md', 'not a note');
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'plain' }] });
+  assert.equal((await call('PATCH', `/notebooks/${id}/notes/plain`, { text: 'x' })).status, 404);
+  assert.equal((await call('POST', `/notebooks/${id}/notes`, { title: ' ' })).status, 400);
+
+  // removing it deletes the note for good
+  await call('DELETE', `/notebooks/${id}/sources/${made.noteId}`);
+  assert.equal(get('SELECT 1 FROM attachments WHERE id = ?', made.noteId), undefined);
+  assert.equal(existsSync(path.join(UPLOAD_DIR, made.noteId)), false);
+});

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Outlet } from 'react-router';
+import { Outlet, useMatch } from 'react-router';
 import { setSidebarWidth, useStore } from '@/state/store.ts';
 import { useLegacySettings, useModelSync } from '@/state/models.ts';
 import { Toaster } from '@/components/ui/sonner';
@@ -10,7 +10,8 @@ import LockScreen from '@/components/privacy/LockScreen.tsx';
 
 // App shell shared by every page: sidebar, the routed page, dialogs and toasts.
 export function Layout() {
-  const showSidebar = useStore((s) => s.showSidebar);
+  const inNotebook = !!useMatch('/notebooks/:notebookId/*'); // a notebook has its own panels instead of the sidebar
+  const showSidebar = useStore((s) => s.showSidebar) && !inNotebook;
   const sidebarWidth = useStore((s) => s.sidebarWidth);
   const dark = useStore((s) => s.dark);
   useModelSync();
@@ -29,7 +30,7 @@ export function Layout() {
 
   return (
     <div className="flex h-full">
-      <Sidebar />
+      {!inNotebook && <Sidebar />}
       {showSidebar && (
         <ResizeHandle label="Sidebar width" edge="right" value={sidebarWidth} onChange={setSidebarWidth} min={200} max={480} reset={256} />
       )}

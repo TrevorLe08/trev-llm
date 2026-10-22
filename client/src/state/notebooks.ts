@@ -22,6 +22,15 @@ export async function askNewNotebook() {
   return name?.trim() ? createNotebook(name.trim()) : undefined;
 }
 export const renameNotebook = (id: string, name: string) => save(() => api<NotebookView>(`/notebooks/${id}`, 'PATCH', { name }));
+// A new empty note (a text source the user writes); resolves its id.
+export async function createNote(id: string) {
+  const v = await guard(() => api<NotebookView & { noteId: string }>(`/notebooks/${id}/notes`, 'POST', {}));
+  if (!v) return;
+  queryClient.setQueryData(notebookQuery(id).queryKey, { notebook: v.notebook, sources: v.sources });
+  void refreshNotebooks();
+  return v.noteId;
+}
+export const saveNote = (id: string, noteId: string, patch: { title?: string; text?: string }) => save(() => api<NotebookView>(`/notebooks/${id}/notes/${noteId}`, 'PATCH', patch));
 export const selectSource = (id: string, sourceId: string, selected: boolean) => save(() => api<NotebookView>(`/notebooks/${id}/sources/${sourceId}`, 'PATCH', { selected }));
 export const removeSource = (id: string, sourceId: string) => save(() => api<NotebookView>(`/notebooks/${id}/sources/${sourceId}`, 'DELETE'));
 

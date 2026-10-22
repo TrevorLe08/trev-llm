@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { all, db, get, run, UPLOAD_DIR, type AttachmentRow, type NotebookRow } from '../core/db.ts';
@@ -11,6 +12,7 @@ import { assertMayUse } from '../chat/privacy.ts';
 import { KINDS, startStudio, stopStudio, studioOutputs } from '../chat/studio.ts';
 import { AUTO } from '../models/auto.ts';
 import { getProvider } from '../models/providers.ts';
+import { dropIndex } from '../rag/chunks.ts';
 import { attachmentIdsOf, dropUnusedAttachments, flushDeleted } from '../chat/store.ts';
 
 export const notebooks = Router();
@@ -18,7 +20,7 @@ export const notebooks = Router();
 // The notebook page: the notebook and its sources.
 function view(id: string) {
   const notebook = getNotebook(id);
-  const sources = notebookSources(id).map((s) => ({ id: s.id, name: s.name, mime: s.mime, size: s.size, selected: !!s.selected, tokens: Math.round(estTokens(s.text ?? '')) }));
+  const sources = notebookSources(id).map((s) => ({ id: s.id, name: s.name, mime: s.mime, size: s.size, selected: !!s.selected, note: !!s.note, tokens: Math.round(estTokens(s.text ?? '')) }));
   return { notebook, sources };
 }
 const touch = (id: string) => run('UPDATE notebooks SET updated_at = ? WHERE id = ?', Date.now(), id);
@@ -72,6 +74,48 @@ notebooks.patch('/:id/sources/:attachmentId', (req, res) => {
   const { selected } = z.object({ selected: z.boolean() }).parse(req.body);
   const n = getNotebook(req.params.id);
   if (!run('UPDATE notebook_sources SET selected = ? WHERE notebook_id = ? AND attachment_id = ?', +selected, n.id, req.params.attachmentId).changes) throw new HttpError(404, 'Source not found');
+  res.json(view(n.id));
+});
+
+// A note the user writes: a text source, ticked, that the chats read like any other. Its name is its title, made unique
+// among the notebook's sources because the AI cites sources by name.
+const NoteBody = z.object({ title: Name.optional(), text: z.string().max(200_000).optional() });
+const uniqueName = (notebookId: string, title: string, except?: string) => {
+  const taken = new Set(notebookSources(notebookId).filter((s) => s.id !== except).map((s) => s.name));
+  let name = title;
+  for (let n = 2; taken.has(name); n++) name = `${title} (${n})`;
+  return name;
+};
+const saveNote = (id: string, name: string, text: string) => {
+  run('UPDATE attachments SET name = ?, size = ?, text = ? WHERE id = ?', name, Buffer.byteLength(text), text, id);
+  writeFileSync(path.join(UPLOAD_DIR, id), text);
+  dropIndex(id);
+};
+const noteOf = (notebookId: string, id: string) => {
+  const s = notebookSources(notebookId).find((x) => x.id === id && x.note);
+  if (!s) throw new HttpError(404, 'Note not found');
+  return s;
+};
+
+notebooks.post('/:id/notes', (req, res) => {
+  const { title, text = '' } = NoteBody.parse(req.body);
+  const n = getNotebook(req.params.id);
+  if (notebookSources(n.id).length >= MAX_SOURCES) throw new HttpError(400, `A notebook holds up to ${MAX_SOURCES} sources`);
+  const id = randomUUID();
+  const name = uniqueName(n.id, title ?? 'New note');
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', id, name, 'text/markdown', 0, '', Date.now());
+  saveNote(id, name, text);
+  run('INSERT INTO notebook_sources (notebook_id, attachment_id, added_at, note) VALUES (?, ?, ?, 1)', n.id, id, Date.now());
+  touch(n.id);
+  res.json({ ...view(n.id), noteId: id });
+});
+
+notebooks.patch('/:id/notes/:attachmentId', (req, res) => {
+  const { title, text } = NoteBody.parse(req.body);
+  const n = getNotebook(req.params.id);
+  const note = noteOf(n.id, req.params.attachmentId);
+  saveNote(note.id, title ? uniqueName(n.id, title, note.id) : note.name, text ?? note.text ?? '');
+  touch(n.id);
   res.json(view(n.id));
 });
 
