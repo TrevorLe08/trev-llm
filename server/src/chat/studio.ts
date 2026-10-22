@@ -14,8 +14,8 @@ import { fileBudget } from './projects.ts';
 import { Params, apiParams } from './schema.ts';
 import { cutOff, streamRound } from './stream.ts';
 
-// Studio: things made from a notebook's ticked sources in one model call (key points, flashcards, quizzes; reports
-// later). Every kind is a request plus the JSON shape the answer must have; the pipeline is shared: the
+// Studio: things made from a notebook's ticked sources in one model call (key points, flashcards, quizzes, reports,
+// a data table). Every kind is a request plus the JSON shape the answer must have; the pipeline is shared: the
 // sources (cut to the model's budget) → one call → check the shape → up to two more tries, told what was wrong → save.
 const MAX_TRIES = 3;
 const RETRY_MS = Number(process.env.STUDIO_RETRY_MS ?? 1500); // wait before trying again after an error, times the try
@@ -72,6 +72,18 @@ export async function verifyCites<T extends { source: string; quote: string }>(d
   return out;
 }
 
+// A report is sections, each with the passage it rests on; Summary, Study guide and FAQ differ only in the request.
+const report = (label: string, ask: string): Kind => ({
+  label,
+  ask: ask + ' Each section has a short "heading" and a "body" in Markdown (paragraphs or bullet points).' + CITE_ASK,
+  shape: z.object({
+    title: z.string().trim().min(1).max(200),
+    sections: z.array(z.object({ heading: z.string().trim().min(1), body: z.string().trim().min(1), ...Cited })).min(2).max(20),
+  }),
+  example: '{"title": "a short title", "sections": [{"heading": "section heading", "body": "Markdown text", "source": "file name", "quote": "words copied exactly from the source"}]}',
+  check: async (v, docs) => ({ ...v, sections: await verifyCites(docs, v.sections) }),
+});
+
 // The correct option usually comes first in a model's answer: shuffled so the quiz cannot be passed by guessing "A".
 const shuffled = <T>(a: T[]) => a.map((x) => [Math.random(), x] as const).sort((p, q) => p[0] - q[0]).map(([, x]) => x);
 
@@ -118,6 +130,27 @@ export const KINDS: Record<string, Kind> = {
         return { ...q, options, answer: options.indexOf(right) };
       }),
     }),
+  },
+  summary: report('Summary', 'Write a summary of these sources in 3 to 8 sections, each covering one part of them. Cover all of the sources, in the order they come.'),
+  studyguide: report(
+    'Study guide',
+    'Write a study guide for these sources in 5 to 10 sections: the key concepts with their definitions, how they relate, common mistakes, and what to remember before an exam.',
+  ),
+  faq: report('FAQ', 'Write a FAQ for these sources: 8 to 12 questions a student would ask, each answered from the sources. The "heading" is the question and the "body" the answer.'),
+  table: {
+    label: 'Data table',
+    ask:
+      'Extract the key items of these sources into one table: choose 2 to 6 "columns" that suit the content (for example term, definition, example; or step, what to do, tool), then one row per item, 8 to 30 rows. A row is "cells" (one text per column, in order) plus its source and quote.' +
+      CITE_ASK,
+    shape: z
+      .object({
+        title: z.string().trim().min(1).max(200),
+        columns: z.array(z.string().trim().min(1)).min(2).max(6),
+        rows: z.array(z.object({ cells: z.array(z.string()), ...Cited })).min(2).max(60),
+      })
+      .refine((t) => t.rows.every((r) => r.cells.length === t.columns.length), { message: 'every row must have exactly one cell per column', path: ['rows'] }),
+    example: '{"title": "a short title", "columns": ["Term", "Meaning"], "rows": [{"cells": ["RAM", "working memory"], "source": "file name", "quote": "words copied exactly from the source"}]}',
+    check: async (v, docs) => ({ ...v, rows: await verifyCites(docs, v.rows) }),
   },
 };
 

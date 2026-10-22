@@ -210,7 +210,13 @@
 
 **Cổng:** như các cột mốc trên (kiểm tay trên tài liệu thật, ghi số đo và lỗi).
 
-**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+**Đã làm (22/10/2026):**
+- **Server** (`server/src/chat/studio.ts`): bốn loại mới trên đường ống mốc 6. Ba mẫu báo cáo **Summary**, **Study guide**, **FAQ** dùng chung một khuôn `{title, sections[{heading, body (Markdown), source, quote}]}` (khác nhau ở câu yêu cầu; FAQ: heading là câu hỏi). **Data table** `{title, columns[2..6], rows[{cells, source, quote}]}`, hàng thiếu hoặc thừa ô so với số cột bị coi là câu trả lời hỏng và thử lại kèm lỗi. Mỗi mục báo cáo và mỗi hàng bảng có đoạn trích được kiểm trong nguồn như thẻ/quiz (mốc 7): `verified` + số trang; không thấy thì giữ lại và đánh dấu.
+- **Client** (`StudyViews.tsx`, `Studio.tsx`, `client/src/lib/study-export.ts`): bốn nút mới. Báo cáo vẽ bằng `Markdown` có sẵn, mỗi mục kèm khung nguồn (tệp, trang, đoạn trích; vàng nếu chưa xác minh), nút **Export Markdown** (`.md`: tiêu đề, từng mục, rồi nguồn và đoạn trích dạng trích dẫn, ghi "quote not found in the source" nếu chưa xác minh). Bảng dữ liệu hiện bảng có cột Source (rê chuột xem đoạn trích), nút **Export CSV** (thêm cột Source, Page). Đầu hộp thoại ghi "N of M could not be matched…". Tài liệu dài hơn ngân sách model: hộp thoại ghi rõ nguồn nào chỉ đọc phần đầu hoặc không đọc (dùng chung cho mọi loại; tóm tắt sẵn để đọc hết là mốc 10).
+
+**Số đo:** test server 77/77 (thêm trong `server/src/chat/studio.test.ts`: ba mẫu báo cáo có prompt riêng và đoạn trích đúng/sai; báo cáo dưới 2 mục bị từ chối và thử lại; bảng lệch cột bị từ chối kèm lỗi rồi đúng ở lần hai), client 28/28 (thêm `client/src/lib/study-export.test.ts`: CSV, Markdown xuất), build qua. App demo (Edge headless, **PDF thật**, model giả): Summary hiện Markdown đúng (đậm, danh sách, mã), hai đoạn trích thật được gán trang 26, mục bịa bị đánh dấu "1 of 3"; Data table hiện đúng 3 hàng, hàng bịa ghi "quote not found".  **Chưa đo (cổng còn mở):** chạy với Gemini và Gemma thật trên tài liệu thật: báo cáo có bao phủ đủ tài liệu không, bao nhiêu mục không xác minh được, bảng có đúng số liệu không; chưa mở thử file `.md`/`.csv` tải xuống (headless không lưu file; hai hàm tạo nội dung đã có test).  **Lỗi:** chưa thấy. **Giới hạn đã biết:** kiểm tra chỉ chứng minh đoạn trích có thật trong nguồn, không chứng minh nội dung `body`/ô bảng suy ra đúng từ đoạn đó; mỗi mục chỉ một đoạn trích.
+
+> **Hết đường chính (0 đến 8) về mặt code.** Còn nợ: số đo trên tài liệu thật của mốc 0, 4, 7, 8 (cần bộ câu hỏi mẫu và thử bằng Gemini/Gemma). Nên dùng thật vài ngày rồi mới chọn cột mốc tiếp.
 
 > **Hết đường chính (0 đến 8).** Dừng lại dùng thật, rồi mới chọn cột mốc tiếp.
 
@@ -283,3 +289,4 @@ Cần model ảnh (có thể tốn tiền, chất lượng chữ Việt trong �
 - 22/10/2026: cột mốc 4 commit `0921524`; sau đó bỏ công tắc chế độ, notebook luôn gửi đoạn khớp câu hỏi. Cột mốc 5: trích dẫn `[n]` bấm được (đoạn trích + mở PDF đúng trang), số bịa bị đánh dấu và cảnh báo. Test server 71, client 26.
 - 22/10/2026: cột mốc 5 commit `0619b0d`. Cột mốc 6: đường ống Studio (bảng `studio_outputs`, chạy nền, kiểm khuôn JSON, thử lại tối đa 3 lần, bị cắt/503 thì hỏi lại từ đầu), loại thử Key points, khung Studio trên trang notebook. Test server 74, client 26.
 - 22/10/2026: cột mốc 6 commit `a7e1717`. Cột mốc 7 (code xong, chưa đóng cổng vì chưa đo độ đúng trên tài liệu thật): Flashcards + Quiz trên đường ống Studio, mỗi mục có đoạn trích được kiểm trong nguồn (đúng thì có trang, không thấy thì đánh dấu), quiz đảo lựa chọn, thẻ xuất CSV. Test server 76, client 26.
+- 22/10/2026: cột mốc 7 commit `307b6a9`. Cột mốc 8 (code xong, chưa đóng cổng vì chưa đo trên tài liệu thật): báo cáo Summary/Study guide/FAQ và Data table trên đường ống Studio, mỗi mục kèm đoạn trích được kiểm, xuất `.md` và CSV. Test server 77, client 28.

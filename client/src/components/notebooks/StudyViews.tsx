@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, ChevronLeft, ChevronRight, Download, RotateCcw, Shuffle } from 'lucide-react';
-import type { Cited, StudioCard, StudioQuestion } from '@/types.ts';
+import type { Cited, StudioCard, StudioQuestion, StudioRow, StudioSection } from '@/types.ts';
+import { csv, reportMarkdown, sourceLine } from '@/lib/study-export.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import Markdown from '@/components/chat/Markdown.tsx';
 
 // Flashcards and quizzes made by Studio. Every card and question carries the passage it came from; the server looked
 // that passage up in the source (verified, page). One that is not there is shown as such: check it before trusting it.
@@ -30,15 +32,14 @@ export function Unverified({ items }: { items: Cited[] }) {
   ) : null;
 }
 
-// Opens as a file download; the BOM lets Excel read the accents.
-function download(name: string, rows: string[][]) {
-  const csv = '﻿' + rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\r\n');
+function save(name: string, text: string, type: string) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = name;
+  a.href = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+  a.download = name.replace(/[\\/:*?"<>|]+/g, ' ').trim();
   a.click();
   URL.revokeObjectURL(a.href);
 }
+const downloadCsv = (name: string, rows: string[][]) => save(`${name}.csv`, csv(rows), 'text/csv');
 
 export function Flashcards({ title, cards }: { title: string; cards: StudioCard[] }) {
   const [order, setOrder] = useState(() => cards.map((_, i) => i));
@@ -95,7 +96,7 @@ export function Flashcards({ title, cards }: { title: string; cards: StudioCard[
         >
           <Shuffle /> Shuffle
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => download(`${title}.csv`, [['Front', 'Back', 'Source', 'Page'], ...cards.map((c) => [c.front, c.back, c.source, c.page ? String(c.page) : ''])])}>
+        <Button variant="ghost" size="sm" onClick={() => downloadCsv(title, [['Front', 'Back', 'Source', 'Page'], ...cards.map((c) => [c.front, c.back, c.source, c.page ? String(c.page) : ''])])}>
           <Download /> Export CSV
         </Button>
       </div>
@@ -157,6 +158,69 @@ export function Quiz({ questions }: { questions: StudioQuestion[] }) {
           );
         })}
       </ol>
+    </div>
+  );
+}
+
+// A report: its sections as Markdown, each with the passage it rests on; saved as a .md file.
+export function Report({ title, sections }: { title: string; sections: StudioSection[] }) {
+  return (
+    <div className="space-y-4">
+      <Unverified items={sections} />
+      <Button variant="outline" size="sm" onClick={() => save(`${title}.md`, reportMarkdown(title, sections), 'text/markdown')}>
+        <Download /> Export Markdown
+      </Button>
+      {sections.map((s, i) => (
+        <section key={i} className="space-y-2">
+          <h3 className="text-base font-semibold">{s.heading}</h3>
+          <div className="text-sm">
+            <Markdown text={s.body} />
+          </div>
+          <Source c={s} />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+// A table the AI extracted from the sources: one row per item, with where it was found; saved as CSV.
+export function DataTable({ title, columns, rows }: { title: string; columns: string[]; rows: StudioRow[] }) {
+  return (
+    <div className="space-y-3">
+      <Unverified items={rows} />
+      <Button variant="outline" size="sm" onClick={() => downloadCsv(title, [[...columns, 'Source', 'Page'], ...rows.map((r) => [...r.cells, r.source, r.page ? String(r.page) : ''])])}>
+        <Download /> Export CSV
+      </Button>
+      <div className="overflow-x-auto rounded-lg border">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-muted/60">
+            <tr>
+              {columns.map((c, i) => (
+                <th key={i} className="px-3 py-2 font-medium">
+                  {c}
+                </th>
+              ))}
+              <th className="px-3 py-2 font-medium">Source</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} className="border-t align-top">
+                {r.cells.map((c, k) => (
+                  <td key={k} className="px-3 py-2">
+                    {c}
+                  </td>
+                ))}
+                <td className={cn('px-3 py-2 text-xs', r.verified ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-400')} title={r.quote}>
+                  {!r.verified && <AlertTriangle className="mr-1 inline size-3.5" />}
+                  {sourceLine(r)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-muted-foreground">Hover a source to see the passage it was taken from.</p>
     </div>
   );
 }

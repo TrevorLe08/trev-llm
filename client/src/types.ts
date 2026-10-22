@@ -200,13 +200,21 @@ export interface StudioQuestion extends Cited {
   explanation: string;
 }
 
+export interface StudioSection extends Cited {
+  heading: string;
+  body: string; // Markdown
+}
+export interface StudioRow extends Cited {
+  cells: string[];
+}
+
 // Something Studio made from a notebook's sources (server/src/chat/studio.ts); content is the kind's JSON once done.
 export interface StudioOutput {
   id: string;
   kind: string;
   title: string;
   status: 'running' | 'done' | 'error';
-  content: { title: string; points?: string[]; cards?: StudioCard[]; questions?: StudioQuestion[] } | null; // by kind
+  content: { title: string; points?: string[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[] } | null; // by kind
   error: string | null;
   model: string;
   tokens: number | null;

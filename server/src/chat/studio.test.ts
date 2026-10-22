@@ -58,7 +58,7 @@ const call = async (method: string, url: string, body?: unknown) => {
   const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: r.status, data: await r.json() };
 };
-type Out = { id: string; status: string; title: string; content: { points: string[]; cards: { front: string; verified: boolean; page: number | null; source: string }[]; questions: { options: string[]; answer: number; verified: boolean; page: number | null }[] } | null; error: string | null; tries: number; tokens: number | null; sources: { name: string; part: string }[] };
+type Out = { id: string; status: string; title: string; content: { points: string[]; sections: { verified: boolean }[]; rows: { verified: boolean }[]; cards: { front: string; verified: boolean; page: number | null; source: string }[]; questions: { options: string[]; answer: number; verified: boolean; page: number | null }[] } | null; error: string | null; tries: number; tokens: number | null; sources: { name: string; part: string }[] };
 // Starts one and waits until it is no longer running.
 async function make(id: string, replies: Reply[], kind = 'keypoints') {
   script = replies;
@@ -178,4 +178,28 @@ test('flashcards and quiz: shape checked, quotes marked, quiz options shuffled w
   o = await make(id, [{ content: JSON.stringify({ title: 'Đố', questions: [{ ...q(1), answer: 7 }, q(2), q(3)] }) }, { content: JSON.stringify({ title: 'Đố', questions: [q(1), q(2), q(3)] }) }], 'quiz');
   assert.equal(o.tries, 2);
   assert.match(seen[1].messages.at(-1)!.content, /answer is not the number of one of the options/);
+});
+
+test('reports and the data table: sections and rows carry checked quotes; a ragged table is tried again', async () => {
+  const id = (await call('POST', '/notebooks', { name: 'Reports' })).data.notebook.id as string;
+  const text = 'Bộ nhớ đệm cache nằm giữa CPU và RAM để giảm thời gian chờ. Ổ cứng SSD nhanh hơn HDD vì không có phần cơ khí.';
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'r', 'ht.md', 'text/plain', text.length, text, Date.now());
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'r' }] });
+  const sec = (heading: string, quote: string) => ({ heading, body: '- ý một\n- ý hai', source: 'ht.md', quote });
+  const rep = { title: 'Tóm tắt', sections: [sec('Cache', 'cache nằm giữa CPU và RAM để giảm thời gian chờ'), sec('SSD', 'SSD nhanh hơn HDD vì không có thứ gì cả')] };
+  for (const [kind, label] of [['summary', 'summary'], ['studyguide', 'study guide'], ['faq', 'FAQ']]) {
+    const o = await make(id, [{ content: JSON.stringify(rep) }], kind);
+    assert.deepEqual([o.status, o.content?.sections.map((x) => x.verified)], ['done', [true, false]], kind);
+    assert.match(seen[0].messages[1].content, new RegExp(`${label}[\\s\\S]*"heading"[\\s\\S]*--- Source: ht\\.md ---`), kind);
+  }
+  // fewer than two sections is not a report
+  assert.match((await make(id, [{ content: JSON.stringify({ title: 'T', sections: [rep.sections[0]] }) }, { content: JSON.stringify(rep) }], 'summary')).tries.toString(), /2/);
+
+  const row = (cells: string[], quote: string) => ({ cells, source: 'ht.md', quote });
+  const table = { title: 'Bộ nhớ', columns: ['Thành phần', 'Đặc điểm'], rows: [row(['Cache', 'giữa CPU và RAM'], 'cache nằm giữa CPU và RAM'), row(['SSD', 'không có cơ khí'], 'SSD nhanh hơn HDD vì không có phần cơ khí')] };
+  const ragged = { ...table, rows: [row(['Cache'], 'cache nằm giữa CPU và RAM'), table.rows[1]] };
+  const o = await make(id, [{ content: JSON.stringify(ragged) }, { content: JSON.stringify(table) }], 'table');
+  assert.equal(o.tries, 2);
+  assert.match(seen[1].messages.at(-1)!.content, /every row must have exactly one cell per column/);
+  assert.deepEqual([o.status, o.content?.rows.map((r) => r.verified)], ['done', [true, true]]);
 });

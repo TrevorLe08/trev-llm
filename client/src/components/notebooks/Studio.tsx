@@ -1,23 +1,28 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CircleHelp, Layers, ListChecks, Loader2, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, CircleHelp, FileText, GraduationCap, Layers, ListChecks, Loader2, MessageSquare, Table2, X, type LucideIcon } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { queryClient, studioQuery } from '@/api/queries.ts';
 import type { StudioOutput } from '@/types.ts';
 import { AUTO } from '@/state/models.ts';
 import { confirmCloudSend, useDestination } from '@/state/privacy.ts';
 import { guard, showError, useStore } from '@/state/store.ts';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { ask } from '@/components/layout/AskDialog.tsx';
-import { Flashcards, Quiz } from '@/components/notebooks/StudyViews.tsx';
+import { DataTable, Flashcards, Quiz, Report } from '@/components/notebooks/StudyViews.tsx';
 
 // What Studio can make; the server has the request and JSON shape of each (server/src/chat/studio.ts).
 const KINDS: { kind: string; label: string; icon: LucideIcon }[] = [
   { kind: 'keypoints', label: 'Key points', icon: ListChecks },
   { kind: 'flashcards', label: 'Flashcards', icon: Layers },
   { kind: 'quiz', label: 'Quiz', icon: CircleHelp },
+  { kind: 'summary', label: 'Summary', icon: FileText },
+  { kind: 'studyguide', label: 'Study guide', icon: GraduationCap },
+  { kind: 'faq', label: 'FAQ', icon: MessageSquare },
+  { kind: 'table', label: 'Data table', icon: Table2 },
 ];
 const iconOf = (kind: string) => KINDS.find((k) => k.kind === kind)?.icon ?? ListChecks;
 
@@ -97,7 +102,7 @@ function OutputDialog({ o, onClose }: { o: StudioOutput; onClose: () => void }) 
   const left = o.sources.filter((s) => s.part !== 'all');
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="flex max-h-[85vh] flex-col gap-3 sm:max-w-2xl">
+      <DialogContent className={cn('flex max-h-[85vh] flex-col gap-3', o.content?.rows ? 'sm:max-w-5xl' : 'sm:max-w-2xl')}>
         <DialogHeader className="pr-8">
           <DialogTitle className="text-base">{o.title}</DialogTitle>
           <DialogDescription>
@@ -115,6 +120,10 @@ function OutputDialog({ o, onClose }: { o: StudioOutput; onClose: () => void }) 
             <Flashcards title={o.title} cards={o.content.cards} />
           ) : o.content?.questions ? (
             <Quiz questions={o.content.questions} />
+          ) : o.content?.sections ? (
+            <Report title={o.title} sections={o.content.sections} />
+          ) : o.content?.rows ? (
+            <DataTable title={o.title} columns={o.content.columns ?? []} rows={o.content.rows} />
           ) : (
             <ol className="list-decimal space-y-2 pl-6 text-sm">
               {o.content?.points?.map((p, i) => (
