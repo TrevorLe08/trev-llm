@@ -6,6 +6,7 @@ import { setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/sta
 import { deleteConversation, renameConversation } from '@/state/chat.ts';
 import { moveConversation } from '@/state/projects.ts';
 import { askNewNotebook } from '@/state/notebooks.ts';
+import { EmojiImg } from '@/components/layout/EmojiPicker.tsx';
 import { chatPath } from '@/lib/paths.ts';
 import type { ConvSummary, Project } from '@/types.ts';
 import type { LucideIcon } from 'lucide-react';
@@ -196,7 +197,8 @@ function FoldToggle({ id, label, open }: { id: string; label: string; open: bool
 }
 
 // A project or notebook in the sidebar: its icon shows or hides its newest chats, on a guide line like a tree.
-function GroupRow({ fold, name, to, current, chats, projects, icons: [Closed, Opened] }: { fold: string; name: string; to: string; current: boolean; chats: ConvSummary[]; projects: Project[]; icons: [LucideIcon, LucideIcon] }) {
+// emoji: the one the user picked, shown instead of the icons.
+function GroupRow({ fold, name, emoji, to, current, chats, projects, icons: [Closed, Opened] }: { fold: string; name: string; emoji: string; to: string; current: boolean; chats: ConvSummary[]; projects: Project[]; icons: [LucideIcon, LucideIcon] }) {
   const open = !useStore((s) => s.folded.includes(fold));
   return (
     <li>
@@ -209,10 +211,10 @@ function GroupRow({ fold, name, to, current, chats, projects, icons: [Closed, Op
             aria-label={`${open ? 'Hide' : 'Show'} chats in ${name}`}
             title={open ? 'Hide chats' : 'Show chats'}
           >
-            {open ? <Opened className="size-4" /> : <Closed className="size-4" />}
+            {emoji ? <EmojiImg emoji={emoji} className="size-4" /> : open ? <Opened className="size-4" /> : <Closed className="size-4" />}
           </button>
         ) : (
-          <Opened className="mx-2.5 size-4 shrink-0 text-muted-foreground" />
+          <span className="mx-2.5 flex size-4 shrink-0 items-center justify-center text-muted-foreground">{emoji ? <EmojiImg emoji={emoji} className="size-4" /> : <Opened className="size-4" />}</span>
         )}
         <Link to={to} className="min-w-0 flex-1 py-1.5 pr-2 text-sm" aria-current={current ? 'page' : undefined} title={name}>
           <span className="block truncate">{name}</span>
@@ -362,6 +364,7 @@ export default function Sidebar() {
                 key={p.id}
                 fold={`project:${p.id}`}
                 name={p.name}
+                emoji={p.icon}
                 to={`/projects/${p.id}`}
                 current={p.id === currentProject}
                 chats={all.filter((c) => c.project_id === p.id)}
@@ -397,6 +400,7 @@ export default function Sidebar() {
               key={n.id}
               fold={`notebook:${n.id}`}
               name={n.name}
+              emoji={n.icon}
               to={`/notebooks/${n.id}`}
               current={n.id === currentNotebook}
               chats={all.filter((c) => c.notebook_id === n.id)}

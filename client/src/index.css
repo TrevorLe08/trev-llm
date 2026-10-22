@@ -223,3 +223,42 @@ body[data-resizing] .panel-anim {
     transition: none;
   }
 }
+
+/* The emoji picker (components/layout/EmojiPicker.tsx), dressed in the app's colours. */
+.emoji-picker {
+  --epr-font-family: inherit;
+  --epr-emoji-size: 28px;
+  --epr-emoji-padding: 4px;
+  --epr-picker-border-radius: 12px;
+  --epr-picker-border-color: transparent;
+  --epr-dark-picker-border-color: transparent;
+  --epr-bg-color: var(--popover);
+  --epr-dark-bg-color: var(--popover);
+  --epr-category-label-bg-color: var(--popover);
+  --epr-text-color: var(--muted-foreground);
+  --epr-dark-text-color: var(--muted-foreground);
+  --epr-search-input-bg-color: var(--muted);
+  --epr-dark-search-input-bg-color: var(--muted);
+  --epr-search-input-bg-color-active: var(--muted);
+  --epr-search-input-text-color: var(--foreground);
+  --epr-search-input-border-radius: 9999px;
+  --epr-search-input-height: 40px;
+  --epr-search-border-color: transparent;
+  --epr-search-border-color-active: var(--primary);
+  --epr-hover-bg-color: var(--accent);
+  --epr-dark-hover-bg-color: var(--accent);
+  --epr-focus-bg-color: var(--accent);
+  --epr-highlight-color: var(--primary);
+  --epr-category-icon-active-color: var(--primary);
+  --epr-category-icon-inactive-color: var(--muted-foreground);
+  --epr-category-label-height: 36px;
+}
+.emoji-picker [data-epr-part='category-label'] {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.emoji-picker [data-epr-part='emoji'] {
+  border-radius: 9999px;
+}

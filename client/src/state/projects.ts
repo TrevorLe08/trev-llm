@@ -16,7 +16,7 @@ export async function createProject(name: string, description = '') {
   return v.project.id;
 }
 
-export async function updateProject(id: string, patch: { name?: string; description?: string; instructions?: string; localOnly?: boolean; helpers?: Helper[] }) {
+export async function updateProject(id: string, patch: { name?: string; icon?: string; description?: string; instructions?: string; localOnly?: boolean; helpers?: Helper[] }) {
   const v = await guard(() => api<ProjectView>(`/projects/${id}`, 'PATCH', patch));
   if (!v) return false;
   setProject(v);

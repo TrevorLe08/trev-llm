@@ -175,6 +175,7 @@ export interface ConvSummary {
 export interface Notebook {
   id: string;
   name: string;
+  icon: string; // an emoji, or ''
   created_at: number;
   updated_at: number;
   sources?: number; // in the list only
@@ -231,6 +232,7 @@ export interface NotebookView {
 export interface Project {
   id: string;
   name: string;
+  icon: string; // an emoji, or ''
   description: string; // what the project is for
   local_only: number; // 1 = its chats may only use local providers
   instructions: string;

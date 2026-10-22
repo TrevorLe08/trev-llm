@@ -4,3 +4,4 @@ server/data
 *.log
 models/*
 *.tsbuildinfo
+client/public/emoji

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { BookOpen, Plus } from 'lucide-react';
 import { notebooksQuery } from '@/api/queries.ts';
-import { askNewNotebook, deleteNotebook, renameNotebook } from '@/state/notebooks.ts';
+import { askNewNotebook, deleteNotebook, renameNotebook, setNotebookIcon } from '@/state/notebooks.ts';
 import { Button } from '@/components/ui/button';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { CARD_GRID, OverviewCard, fmtDate } from '@/components/layout/OverviewCard.tsx';
@@ -32,6 +32,8 @@ export default function NotebooksPage() {
                 id={n.id}
                 to={`/notebooks/${n.id}`}
                 icon={BookOpen}
+                emoji={n.icon}
+                onEmoji={(e) => void setNotebookIcon(n.id, e)}
                 title={n.name}
                 meta={`${fmtDate(n.active_at ?? n.updated_at)} · ${n.sources ?? 0} source${n.sources === 1 ? '' : 's'}${n.chats ? ` · ${n.chats} chat${n.chats > 1 ? 's' : ''}` : ''}`}
                 onRename={async () => {

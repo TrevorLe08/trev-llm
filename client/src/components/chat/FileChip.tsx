@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { File, FileCode, FileImage, FileJson, FileSpreadsheet, FileText, Presentation, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { fileIconUrl } from '@/lib/file-icons.ts';
 import ZoomImage from '@/components/chat/ZoomImage.tsx';
 
 // Keep in sync with server/src/routes/uploads.ts (the server re-checks; this only gives instant feedback).
@@ -24,20 +24,9 @@ export function rejectReason(f: File, chat = false): string | null {
   return /\.(doc|xls|ppt)$/i.test(f.name) ? `${f.name}: old Office format, save it as .docx, .xlsx or .pptx first` : `Unsupported file type: ${f.name}`;
 }
 
-const KINDS: [RegExp, LucideIcon, string][] = [
-  [/\.(png|jpe?g|webp|gif)$/i, FileImage, 'text-violet-500'],
-  [/\.pdf$/i, FileText, 'text-red-500'],
-  [/\.(csv|tsv|xlsx)$/i, FileSpreadsheet, 'text-emerald-500'],
-  [/\.pptx$/i, Presentation, 'text-orange-500'],
-  [/\.docx$/i, FileText, 'text-blue-500'],
-  [/\.(json|jsonl|ya?ml|toml|ini|env|xml)$/i, FileJson, 'text-amber-500'],
-  [/\.(md|markdown|txt|log)$/i, FileText, 'text-sky-500'],
-  [/\.(jsx?|tsx?|mjs|cjs|py|java|kt|c|h|cpp|hpp|cs|go|rs|rb|php|swift|sh|ps1|bat|sql|html?|s?css|vue|svelte)$/i, FileCode, 'text-blue-500'],
-];
-
+// The icon of a file by its type (Material Icon Theme, see lib/file-icons.ts).
 export function FileIcon({ name, className }: { name: string; className?: string }) {
-  const [, Icon, color] = KINDS.find(([re]) => re.test(name)) ?? [null, File, 'text-muted-foreground'];
-  return <Icon className={cn('size-5 shrink-0', color, className)} aria-hidden />;
+  return <img src={fileIconUrl(name)} alt="" draggable={false} className={cn('size-5 shrink-0', className)} />;
 }
 
 const ext = (name: string) => /\.([^.]+)$/.exec(name)?.[1]?.toUpperCase() ?? 'FILE';

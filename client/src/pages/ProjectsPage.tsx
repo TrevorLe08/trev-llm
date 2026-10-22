@@ -86,6 +86,8 @@ export default function ProjectsPage() {
                 id={p.id}
                 to={`/projects/${p.id}`}
                 icon={FolderOpen}
+                emoji={p.icon}
+                onEmoji={(e) => void updateProject(p.id, { icon: e })}
                 title={p.name}
                 note={p.description}
                 meta={`${fmtDate(p.active_at ?? p.updated_at)}${p.chats ? ` · ${p.chats} chat${p.chats > 1 ? 's' : ''}` : ''}`}

@@ -2,24 +2,15 @@ import { useState } from 'react';
 import { Popover } from 'radix-ui';
 import { LOGOS, LOGO_PREFIX, pickedIcon, type Icon } from '@/lib/model-icons.ts';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { EmojiPicker } from '@/components/layout/EmojiPicker.tsx';
 import { cn } from '@/lib/utils';
 import { IconView } from '@/components/models/ModelIcon.tsx';
-
-// A short list to pick from; any other emoji can be typed or pasted below it.
-const EMOJI = [
-  '🤖', '🧠', '✨', '⚡', '🔥', '🚀', '💎', '🌟', '💡', '🎯', '🧪', '🔬', '📚', '📝', '💬', '🗣️',
-  '🦙', '🐳', '🦊', '🐱', '🐼', '🦉', '🐙', '🦄', '🐝', '🐉', '🦁', '🐺', '🦅', '🐧', '🐢', '🦖',
-  '🍌', '🍎', '🍊', '🍇', '🥑', '🥒', '🍀', '🌸', '🌈', '☁️', '🌙', '☀️', '🌊', '🌋', '❄️', '🪐',
-  '🎨', '🎮', '🧩', '🛠️', '⚙️', '🔧', '🔒', '🌐', '🏠', '👀', '👻', '👾', '🤓', '😎', '🧙', '🥷',
-];
 
 // The icon button beside a model or provider; it opens a picker of company logos and emoji. `guess` is what shows when
 // nothing is picked, `onPick(null)` goes back to it.
 export default function IconPicker({ name, icon, guess, onPick }: { name: string; icon?: string; guess: Icon | null; onPick: (icon: string | null) => void }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<'logos' | 'emoji'>(icon && !icon.startsWith(LOGO_PREFIX) ? 'emoji' : 'logos');
-  const [typed, setTyped] = useState('');
   const pick = (v: string | null) => {
     onPick(v);
     setOpen(false);
@@ -40,7 +31,7 @@ export default function IconPicker({ name, icon, guess, onPick }: { name: string
         <Popover.Content
           align="start"
           sideOffset={6}
-          className="z-50 w-76 rounded-lg border bg-popover p-2 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+          className="z-50 w-[392px] max-w-[calc(100vw-1rem)] rounded-lg border bg-popover p-2 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
           <div className="mb-2 flex items-center gap-1" role="tablist">
             {(['logos', 'emoji'] as const).map((t) => (
@@ -67,27 +58,7 @@ export default function IconPicker({ name, icon, guess, onPick }: { name: string
               ))}
             </div>
           ) : (
-            <>
-              <div className="grid max-h-64 grid-cols-8 gap-0.5 overflow-y-auto">
-                {EMOJI.map((e) => (
-                  <button key={e} className={cn(cell(icon === e), 'text-lg')} aria-label={e} onClick={() => pick(e)}>
-                    {e}
-                  </button>
-                ))}
-              </div>
-              <form
-                className="mt-2 flex gap-1.5"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (typed.trim()) pick(typed.trim());
-                }}
-              >
-                <Input value={typed} onChange={(e) => setTyped(e.target.value)} maxLength={16} placeholder="Or type / paste an emoji" className="h-8 text-sm" aria-label="Any emoji" />
-                <Button size="sm" type="submit" disabled={!typed.trim()}>
-                  Use
-                </Button>
-              </form>
-            </>
+            <EmojiPicker onPick={pick} height={360} />
           )}
         </Popover.Content>
       </Popover.Portal>

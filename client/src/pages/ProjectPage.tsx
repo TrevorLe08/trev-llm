@@ -1,12 +1,13 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
-import { AlertTriangle, Bot, Files, FolderPlus, FolderUp, Loader2, MessagesSquare, MoreHorizontal, NotebookPen, Pencil, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bot, Files, FolderOpen, FolderPlus, FolderUp, Loader2, MessagesSquare, MoreHorizontal, NotebookPen, Pencil, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import { conversationsQuery, projectQuery } from '@/api/queries.ts';
 import { addProjectFiles, createProjectFolder, deleteProject, updateProject } from '@/state/projects.ts';
 import { chatPath } from '@/lib/paths.ts';
 import type { ConvSummary, ProjectView } from '@/types.ts';
 import { Button } from '@/components/ui/button';
+import { EmojiButton } from '@/components/layout/EmojiPicker.tsx';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -82,6 +83,9 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
     <div className="mx-auto grid max-w-6xl gap-10 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="min-w-0 space-y-6">
         <div className="flex items-start gap-2">
+          <EmojiButton emoji={project.icon} onPick={(e) => void updateProject(project.id, { icon: e })} label="Change the icon" className="flex size-12 shrink-0 items-center justify-center rounded-xl text-3xl hover:bg-accent">
+            <FolderOpen className="size-7 text-muted-foreground" />
+          </EmojiButton>
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-3xl font-semibold tracking-tight">{project.name}</h1>
             {project.description && <p className="mt-1 text-sm text-muted-foreground">{project.description}</p>}

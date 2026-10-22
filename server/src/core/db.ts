@@ -98,6 +98,9 @@ if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conver
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'notebook_id')) db.exec('ALTER TABLE conversations ADD COLUMN notebook_id TEXT');
 // A note the user writes in a notebook is a text source with note = 1 (routes/notebooks.ts).
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('notebook_sources', 'note')) db.exec('ALTER TABLE notebook_sources ADD COLUMN note INTEGER NOT NULL DEFAULT 0');
+// An emoji the user picked to show for a project or notebook; '' = the default icon.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'icon')) db.exec("ALTER TABLE projects ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('notebooks', 'icon')) db.exec("ALTER TABLE notebooks ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
 // What the project is for ("What are you trying to achieve?"); added after projects shipped.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'description')) db.exec("ALTER TABLE projects ADD COLUMN description TEXT NOT NULL DEFAULT ''");
 // 'local' | 'cloud': whether prompts to this provider leave the computer; '' until filled in below.
@@ -174,12 +177,14 @@ export interface StudioOutputRow {
 export interface NotebookRow {
   id: string;
   name: string;
+  icon: string; // an emoji, or ''
   created_at: number;
   updated_at: number;
 }
 export interface ProjectRow {
   id: string;
   name: string;
+  icon: string; // an emoji, or ''
   description: string;
   instructions: string;
   local_only: number; // 1 = local providers only

@@ -21,6 +21,7 @@ export async function askNewNotebook() {
   const name = await ask({ title: 'New notebook', description: 'A notebook holds sources (PDF, Word, text…) and chats that answer from them.', input: '', confirm: 'Create' });
   return name?.trim() ? createNotebook(name.trim()) : undefined;
 }
+export const setNotebookIcon = (id: string, icon: string) => save(() => api<NotebookView>(`/notebooks/${id}`, 'PATCH', { icon }));
 export const renameNotebook = (id: string, name: string) => save(() => api<NotebookView>(`/notebooks/${id}`, 'PATCH', { name }));
 // A new empty note (a text source the user writes); resolves its id.
 export async function createNote(id: string) {

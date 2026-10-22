@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useMatch, useNavigate, useParams } from 'react-router';
-import { ArrowLeft, Loader2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Trash2 } from 'lucide-react';
+import { ArrowLeft, BookOpen, Loader2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Trash2 } from 'lucide-react';
 import { conversationsQuery, notebookQuery } from '@/api/queries.ts';
-import { deleteNotebook, renameNotebook } from '@/state/notebooks.ts';
+import { deleteNotebook, renameNotebook, setNotebookIcon } from '@/state/notebooks.ts';
 import { setNotebookPanels, useStore } from '@/state/store.ts';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { ask } from '@/components/layout/AskDialog.tsx';
+import { EmojiButton } from '@/components/layout/EmojiPicker.tsx';
 import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
 import NoteEditor from '@/components/notebooks/NoteEditor.tsx';
 import SourcesPanel from '@/components/notebooks/SourcesPanel.tsx';
@@ -42,6 +43,9 @@ export function NotebookWorkspace() {
         <Button variant="ghost" size="icon-sm" onClick={() => setNotebookPanels({ showLeft: !showLeft })} aria-label={showLeft ? 'Hide sources' : 'Show sources'} title={showLeft ? 'Hide sources' : 'Show sources'} aria-pressed={showLeft}>
           {showLeft ? <PanelLeftClose /> : <PanelLeftOpen />}
         </Button>
+        <EmojiButton emoji={notebook.icon} onPick={(e) => void setNotebookIcon(notebook.id, e)} label="Change the icon" className="flex size-8 items-center justify-center rounded-md text-xl hover:bg-accent">
+          <BookOpen className="size-5 text-muted-foreground" />
+        </EmojiButton>
         <h1 className="min-w-0 truncate text-lg font-medium">{notebook.name}</h1>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>

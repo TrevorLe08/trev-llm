@@ -1,6 +1,7 @@
 import { Bot } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { modelsQuery } from '@/api/queries.ts';
+import { emojiUrl } from '@/lib/emoji.ts';
 import gemma from '@lobehub/icons-static-svg/icons/gemma-color.svg?raw';
 import gemini from '@lobehub/icons-static-svg/icons/gemini-color.svg?raw';
 import google from '@lobehub/icons-static-svg/icons/google-color.svg?raw';
@@ -47,9 +48,7 @@ export function IconView({ icon: i, className }: { icon: Icon | null; className?
     // drawn in an SVG so it scales with the box like the logos do
     return (
       <svg viewBox="0 0 24 24" className={cn('shrink-0 overflow-visible', className)} aria-hidden>
-        <text x="12" y="13" fontSize="20" textAnchor="middle" dominantBaseline="central">
-          {i.emoji}
-        </text>
+        <image href={emojiUrl(i.emoji)} x="2" y="2" width="20" height="20" />
       </svg>
     );
   // trusted markup: the SVG files of an installed package, never user input

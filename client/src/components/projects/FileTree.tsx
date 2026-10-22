@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ChevronRight, Folder, Pencil, X } from 'lucide-react';
+import { ChevronRight, Pencil, X } from 'lucide-react';
+import { folderIconUrl } from '@/lib/file-icons.ts';
 import { removeProjectFile, removeProjectFolder, renameProjectFile, renameProjectFolder } from '@/state/projects.ts';
 import type { ProjectView } from '@/types.ts';
 import { Button } from '@/components/ui/button';
@@ -127,7 +128,7 @@ function FolderRow({ projectId, onOpen, readOnly, name, dir, depth }: Props & { 
       <div className={ROW} style={pad(depth)}>
         <button type="button" className="flex h-full min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
           <ChevronRight className={cn('-ml-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
-          <Folder className="size-4 shrink-0 text-amber-500" aria-hidden />
+          <img src={folderIconUrl(open)} alt="" draggable={false} className="size-4 shrink-0" />
           <span className="truncate">{name}</span>
         </button>
         <Trailing

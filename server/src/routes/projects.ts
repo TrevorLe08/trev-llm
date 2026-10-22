@@ -46,7 +46,7 @@ projects.get('/:id', (req, res) => {
 
 projects.patch('/:id', (req, res) => {
   const b = z
-    .object({ name: z.string().trim().min(1).max(100), description: z.string().trim().max(2000), instructions: z.string().max(20_000), localOnly: z.boolean(), helpers: Helpers })
+    .object({ name: z.string().trim().min(1).max(100), icon: z.string().trim().max(16), description: z.string().trim().max(2000), instructions: z.string().max(20_000), localOnly: z.boolean(), helpers: Helpers })
     .partial()
     .parse(req.body);
   const p = getProject(req.params.id);
@@ -59,8 +59,8 @@ projects.patch('/:id', (req, res) => {
     if (localOnly && provider.location === 'cloud') throw new HttpError(400, `Helper "${h.name}": this project is local only and ${provider.name} is a cloud provider`);
   }
   run(
-    'UPDATE projects SET name = ?, description = ?, instructions = ?, local_only = ?, helpers_json = ?, updated_at = ? WHERE id = ?',
-    b.name ?? p.name, b.description ?? p.description, b.instructions ?? p.instructions, +localOnly, b.helpers ? JSON.stringify(b.helpers) : p.helpers_json, Date.now(), p.id,
+    'UPDATE projects SET name = ?, icon = ?, description = ?, instructions = ?, local_only = ?, helpers_json = ?, updated_at = ? WHERE id = ?',
+    b.name ?? p.name, b.icon ?? p.icon, b.description ?? p.description, b.instructions ?? p.instructions, +localOnly, b.helpers ? JSON.stringify(b.helpers) : p.helpers_json, Date.now(), p.id,
   );
   res.json(view(p.id));
 });

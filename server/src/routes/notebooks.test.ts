@@ -242,3 +242,19 @@ test('notes: written in the app, ticked, read by the chats, re-indexed when edit
   assert.equal(get('SELECT 1 FROM attachments WHERE id = ?', made.noteId), undefined);
   assert.equal(existsSync(path.join(UPLOAD_DIR, made.noteId)), false);
 });
+
+test('an emoji icon can be set on a notebook and on a project, listed with them, and cleared', async () => {
+  const id = ((await call('POST', '/notebooks', { name: 'Icons' })).data as View).notebook.id;
+  assert.equal(((await call('GET', `/notebooks/${id}`)).data as View & { notebook: { icon: string } }).notebook.icon, '');
+  const set = (await call('PATCH', `/notebooks/${id}`, { icon: '🧠' })).data;
+  assert.deepEqual([set.notebook.icon, set.notebook.name], ['🧠', 'Icons']); // the name stays
+  assert.equal((await call('GET', '/notebooks')).data.find((n: { id: string }) => n.id === id).icon, '🧠');
+  assert.equal((await call('PATCH', `/notebooks/${id}`, { name: 'Renamed' })).data.notebook.icon, '🧠'); // a rename keeps it
+  assert.equal((await call('PATCH', `/notebooks/${id}`, { icon: 'x'.repeat(17) })).status, 400);
+  assert.equal((await call('PATCH', `/notebooks/${id}`, { icon: '' })).data.notebook.icon, '');
+
+  const p = (await call('POST', '/projects', { name: 'P' })).data.project.id;
+  assert.equal((await call('PATCH', `/projects/${p}`, { icon: '🚀' })).data.project.icon, '🚀');
+  assert.equal((await call('GET', '/projects')).data.find((x: { id: string }) => x.id === p).icon, '🚀');
+  assert.equal((await call('PATCH', `/projects/${p}`, { description: 'd' })).data.project.icon, '🚀');
+});

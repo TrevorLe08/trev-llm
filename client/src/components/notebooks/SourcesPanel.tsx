@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react';
-import { FileText, Loader2, NotebookPen, Plus, StickyNote, X } from 'lucide-react';
+import { Loader2, NotebookPen, Plus, StickyNote, X } from 'lucide-react';
 import { addSources, createNote, removeSource, selectSource } from '@/state/notebooks.ts';
 import type { NotebookView } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
+import { FileIcon } from '@/components/chat/FileChip.tsx';
 import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import { SOURCE_ACCEPT, sourceFilesOnly } from '@/components/notebooks/sources.ts';
@@ -73,7 +74,7 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote }
           <ul className="space-y-0.5">
             {sources.map((s) => (
               <li key={s.id} className={cn('group flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-accent/50', s.id === openNote && 'bg-accent')}>
-                {s.note ? <StickyNote className="size-4 shrink-0 text-amber-500" /> : <FileText className="size-4 shrink-0 text-muted-foreground" />}
+                {s.note ? <StickyNote className="size-4 shrink-0 text-amber-500" /> : <FileIcon name={s.name} className="size-4" />}
                 {s.note ? (
                   <button type="button" onClick={() => onOpenNote(s.id)} className={cn('min-w-0 flex-1 truncate text-left text-sm hover:underline', !s.selected && 'text-muted-foreground')} title={`Open note "${s.name}"`}>
                     {s.name}
