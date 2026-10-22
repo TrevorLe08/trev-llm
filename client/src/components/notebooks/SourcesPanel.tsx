@@ -4,6 +4,7 @@ import { addSources, createNote, removeSource, selectSource } from '@/state/note
 import type { NotebookView } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
@@ -61,11 +62,9 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote }
         <div>
           <label className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground">
             <span className="flex-1">Select all sources</span>
-            <input
-              type="checkbox"
-              className="size-4 shrink-0 accent-primary"
-              checked={all}
-              onChange={async () => {
+            <Checkbox
+              checked={all ? true : picked.length ? 'indeterminate' : false}
+              onCheckedChange={async () => {
                 for (const s of sources) if (s.selected === all) await selectSource(notebook.id, s.id, !all);
               }}
               aria-label="Select all sources"
@@ -84,21 +83,24 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote }
                     {s.name}
                   </span>
                 )}
-                <span className="text-xs text-muted-foreground">{fmtTokens(s.tokens)}</span>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                  aria-label={`Remove ${s.name}`}
-                  title={s.note ? 'Delete note' : 'Remove source'}
-                  onClick={async () => {
-                    const ok = await ask({ title: s.note ? 'Delete note?' : 'Remove source?', description: s.note ? `"${s.name}" will be deleted permanently.` : `"${s.name}" leaves this notebook.`, confirm: s.note ? 'Delete' : 'Remove', destructive: true });
-                    if (ok !== null) void removeSource(notebook.id, s.id);
-                  }}
-                >
-                  <X />
-                </Button>
-                <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={s.selected} onChange={(e) => void selectSource(notebook.id, s.id, e.target.checked)} aria-label={`Use ${s.name} in chats`} />
+                {/* the token count, which the delete button replaces while the row is hovered or the button focused */}
+                <div className="group/end grid shrink-0 justify-items-end [&>*]:col-start-1 [&>*]:row-start-1">
+                  <span className="pointer-events-none text-xs text-muted-foreground transition-opacity group-hover:opacity-0 group-has-focus-visible/end:opacity-0">{fmtTokens(s.tokens)}</span>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
+                    aria-label={`Remove ${s.name}`}
+                    title={s.note ? 'Delete note' : 'Remove source'}
+                    onClick={async () => {
+                      const ok = await ask({ title: s.note ? 'Delete note?' : 'Remove source?', description: s.note ? `"${s.name}" will be deleted permanently.` : `"${s.name}" leaves this notebook.`, confirm: s.note ? 'Delete' : 'Remove', destructive: true });
+                      if (ok !== null) void removeSource(notebook.id, s.id);
+                    }}
+                  >
+                    <X />
+                  </Button>
+                </div>
+                <Checkbox checked={s.selected} onCheckedChange={(v) => void selectSource(notebook.id, s.id, v === true)} aria-label={`Use ${s.name} in chats`} />
               </li>
             ))}
           </ul>
