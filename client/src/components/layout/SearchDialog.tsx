@@ -97,7 +97,7 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
         label: c.title,
         hint: (c.project_id && projectName.get(c.project_id)) || undefined,
         icon: <MessageSquare />,
-        run: go(chatPath(c.id, c.project_id)),
+        run: go(chatPath(c.id, c.project_id, c.notebook_id)),
       })),
       project: projects.filter((p) => match(p.name)).map((p) => ({ key: `p:${p.id}`, kind: 'project', label: p.name, icon: <Folder />, run: go(`/projects/${p.id}`) })),
       page: PAGES.filter(([, , name]) => match(name)).map(([to, Icon, name]) => ({ key: `g:${to}`, kind: 'page', label: name, icon: <Icon />, run: go(to) })),

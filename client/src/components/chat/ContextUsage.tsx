@@ -35,7 +35,8 @@ function List({ title, items, color, total }: { title: string; items: Item[]; co
 }
 
 // Context of the last reply: what its prompt was made of + the reply itself, against the model's context window.
-export default function ContextUsage({ stats, ctx }: { stats?: Stats; ctx?: number }) {
+// filesLabel: what the project part is called (a notebook's sources)
+export default function ContextUsage({ stats, ctx, filesLabel = 'Project files' }: { stats?: Stats; ctx?: number; filesLabel?: string }) {
   if (!stats) return <p className="text-xs text-muted-foreground">Send a message to see how tokens are used.</p>;
   const split = stats.context;
   const rows = [
@@ -44,7 +45,7 @@ export default function ContextUsage({ stats, ctx }: { stats?: Stats; ctx?: numb
           { label: 'Messages', tokens: split.chat, color: 'bg-blue-500' },
           { label: 'Summary (/compact)', tokens: split.summary ?? 0, color: 'bg-teal-500' },
           { label: 'System prompt', tokens: split.system, color: 'bg-violet-500' },
-          { label: 'Project files', tokens: split.project ?? 0, color: 'bg-indigo-400' },
+          { label: filesLabel, tokens: split.project ?? 0, color: 'bg-indigo-400' },
           { label: 'MCP tools', tokens: split.mcp ?? 0, color: 'bg-emerald-500' },
           { label: 'Skills', tokens: split.skills ?? 0, color: 'bg-orange-500' },
           { label: 'Attachments', tokens: split.files, color: 'bg-yellow-500' },

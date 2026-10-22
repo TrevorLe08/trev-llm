@@ -1,22 +1,23 @@
 import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
-import { FolderOpen } from 'lucide-react';
+import { BookOpen, FolderOpen } from 'lucide-react';
 import { setParamsWidth, useStore } from '@/state/store.ts';
 import { applyConversationSettings, resume } from '@/state/chat.ts';
-import { conversationQuery, projectsQuery } from '@/api/queries.ts';
+import { conversationQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
 import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
 import TopBar from '@/components/layout/TopBar.tsx';
 import ChatView from '@/components/chat/ChatView.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
 
-// / (new chat), /chat/:conversationId and /projects/:projectId/chat/:conversationId
+// / (new chat), /chat/:conversationId, /projects/:projectId/chat/:conversationId and /notebooks/:notebookId/chat/:conversationId
 export function ChatPage() {
   const { conversationId } = useParams();
   const showParams = useStore((s) => s.showParams);
   const paramsWidth = useStore((s) => s.paramsWidth);
   const { data } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
   const project = useQuery(projectsQuery).data?.find((p) => p.id === data?.conversation.project_id);
+  const notebook = useQuery({ ...notebooksQuery, enabled: !!data?.conversation.notebook_id }).data?.find((n) => n.id === data?.conversation.notebook_id);
   const applied = useRef<string | null>(null);
   // Restore that conversation's model/settings once when it is opened, not on every update while chatting.
   useEffect(() => {
@@ -36,6 +37,11 @@ export function ChatPage() {
       {conversationId && project && (
         <Link to={`/projects/${project.id}`} className="flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground" title="Open this chat's project">
           <FolderOpen className="size-3.5" /> {project.name}
+        </Link>
+      )}
+      {conversationId && notebook && (
+        <Link to={`/notebooks/${notebook.id}`} className="flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground" title="Open this chat's notebook and its sources">
+          <BookOpen className="size-3.5" /> {notebook.name}
         </Link>
       )}
       <div className="flex min-h-0 flex-1">

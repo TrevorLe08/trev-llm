@@ -141,6 +141,7 @@ export interface Conversation {
   params: Params;
   leaf_id: string | null;
   project_id: string | null;
+  notebook_id: string | null;
 }
 
 export interface ConvView {
@@ -154,8 +155,25 @@ export interface ConvSummary {
   title: string;
   model: string | null;
   project_id: string | null;
+  notebook_id: string | null;
   updated_at: number;
   active?: boolean; // the server is still writing a reply in it
+}
+
+// A set of sources to study from; its chats answer from the sources that are selected.
+export interface Notebook {
+  id: string;
+  name: string;
+  created_at: number;
+  updated_at: number;
+  sources?: number; // in the list only
+  chats?: number; // in the list only
+  active_at?: number; // in the list only: latest change to the notebook or one of its chats
+}
+
+export interface NotebookView {
+  notebook: Notebook;
+  sources: { id: string; name: string; mime: string; size: number; selected: boolean; tokens: number }[];
 }
 
 export interface Project {

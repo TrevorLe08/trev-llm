@@ -120,6 +120,14 @@ export interface Passage extends Chunk {
   attachment_id: string;
 }
 
+// Model-facing, for a search tool's result: "[1] notes.pdf, page 12 · 3.4. Setup (project_read offset 840)" and the
+// passage. `reader` is the tool that opens a file at that offset.
+export const listPassages = (hits: Passage[], nameOf: Map<string, string>, reader: string) =>
+  hits.map(
+    (c, i) =>
+      `[${i + 1}] ${nameOf.get(c.attachment_id)}${c.page ? `, page ${c.page}` : ''}${c.heading ? ` · ${c.heading}` : ''} (${reader} offset ${c.start})\n${c.text.length > 800 ? `${c.text.slice(0, 800)}…` : c.text}`,
+  );
+
 // The passages of these uploads that match `query` best. Any of its words may match; rarer words and more of them
 // rank higher, a word in the section heading counts too, and so do two query words side by side (a Vietnamese word is
 // often two syllables: "ổ cứng", "bộ nhớ").

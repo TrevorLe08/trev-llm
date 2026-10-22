@@ -13,6 +13,7 @@ import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitD
 import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, type ContextParts } from './context.ts';
 import { toApiMessages, toolCallParams } from './history.ts';
 import { helperTools } from './helpers.ts';
+import { notebookContext, notebookTools } from './notebooks.ts';
 import { fileBudget, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
@@ -87,7 +88,10 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const helpers: ReturnType<typeof helperTools> = conv.project_id && !compact ? helperTools(conv.project_id, provider, last?.role === 'user' ? last.content : '') : { entries: [], prompt: '' };
     const toolset = withEntries(
       withTools ? await buildToolset() : null,
-      conv.project_id && !compact ? [...projectTools(conv.project_id, () => info?.vision !== false), ...helpers.entries] : [],
+      compact ? []
+      : conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false), ...helpers.entries]
+      : conv.notebook_id ? notebookTools(conv.notebook_id)
+      : [],
     );
     const useTools = !!toolset?.defs.length;
     // "/helper <who> <task>" ending the chat: the user runs those helpers, so the first round is this delegate call,
@@ -100,7 +104,9 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const messages = toApiMessages(rest, '', useTools);
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
     const about = [aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
-    let project = projectContext(conv.project_id, fileBudget(), true); // until the model is known
+    // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows.
+    const contextFor = (budget: number, vision: boolean) => (conv.notebook_id ? notebookContext(conv.notebook_id, budget) : projectContext(conv.project_id, budget, vision));
+    let project = contextFor(fileBudget(), true); // until the model is known
     const systemMessages = (): ChatCompletionMessageParam[] => {
       const text = [cfg.systemPrompt, project.text, helpers.prompt, about, earlier, useTools ? toolset!.prompt : ''].filter(Boolean).join('\n\n');
       return text ? [{ role: 'system', content: text }] : [];
@@ -193,10 +199,10 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             );
           useModel(candidates[0]);
         }
-        if ((s.effort || conv.project_id) && !infos) infos = await listModels(provider).catch(() => []);
+        if ((s.effort || conv.project_id || conv.notebook_id) && !infos) infos = await listModels(provider).catch(() => []);
         info = infos?.find((i) => i.id === model);
-        if (conv.project_id) {
-          project = projectContext(conv.project_id, fileBudget(info), info?.vision !== false);
+        if (conv.project_id || conv.notebook_id) {
+          project = contextFor(fileBudget(info), info?.vision !== false);
           parts.project = estTokens(project.text) + estTokens(helpers.prompt);
           parts.images = chatImages + project.images.length;
         }

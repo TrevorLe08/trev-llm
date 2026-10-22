@@ -51,7 +51,12 @@ export const attachmentIdsOf = (rows: Pick<MessageRow, 'attachments_json'>[]) =>
 // Deletes uploads that no message or project uses any more: the row (with the text read from the file) and the file.
 export function dropUnusedAttachments(ids: string[]) {
   for (const id of ids) {
-    if (get('SELECT 1 FROM messages WHERE attachments_json LIKE ?', `%"${id}"%`) || get('SELECT 1 FROM project_files WHERE attachment_id = ?', id)) continue;
+    if (
+      get('SELECT 1 FROM messages WHERE attachments_json LIKE ?', `%"${id}"%`) ||
+      get('SELECT 1 FROM project_files WHERE attachment_id = ?', id) ||
+      get('SELECT 1 FROM notebook_sources WHERE attachment_id = ?', id)
+    )
+      continue;
     run('DELETE FROM attachments WHERE id = ?', id);
     rmSync(path.join(UPLOAD_DIR, id), { force: true });
   }

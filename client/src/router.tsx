@@ -2,7 +2,7 @@ import { createBrowserRouter, Navigate, redirect, type LoaderFunctionArgs } from
 import { Layout } from '@/pages/Layout.tsx';
 import { ChatPage } from '@/pages/ChatPage.tsx';
 import { RouteError } from '@/pages/RouteError.tsx';
-import { conversationQuery, mcpQuery, modelsQuery, projectsQuery, providersQuery, queryClient, skillsQuery } from '@/api/queries.ts';
+import { conversationQuery, mcpQuery, modelsQuery, notebooksQuery, projectsQuery, providersQuery, queryClient, skillsQuery } from '@/api/queries.ts';
 import { useStore } from '@/state/store.ts';
 import McpSettings from '@/pages/McpPage.tsx';
 import SkillDetail from '@/pages/SkillDetailPage.tsx';
@@ -10,6 +10,8 @@ import SkillSettings from '@/pages/SkillsPage.tsx';
 import ModelsPage from '@/pages/ModelsPage.tsx';
 import ProjectPage from '@/pages/ProjectPage.tsx';
 import ProjectsPage from '@/pages/ProjectsPage.tsx';
+import NotebookPage from '@/pages/NotebookPage.tsx';
+import NotebooksPage from '@/pages/NotebooksPage.tsx';
 import SettingsPage from '@/pages/SettingsPage.tsx';
 import HelpPage from '@/pages/HelpPage.tsx';
 import HelpSectionPage from '@/pages/HelpSectionPage.tsx';
@@ -22,11 +24,11 @@ const prefetchModels = () => {
   return null;
 };
 
-// A chat opens only at its own address: a plain chat at /chat/:id, a project chat under its project.
-// Old links (/chat/:id of a project chat) and wrong project ids are sent to the right one.
+// A chat opens only at its own address: a plain chat at /chat/:id, a project or notebook chat under it.
+// Old links (/chat/:id of a project chat) and wrong project or notebook ids are sent to the right one.
 const loadChat = async ({ params, request }: LoaderFunctionArgs) => {
   const { conversation } = await queryClient.ensureQueryData(conversationQuery(params.conversationId!));
-  const want = chatPath(conversation.id, conversation.project_id);
+  const want = chatPath(conversation.id, conversation.project_id, conversation.notebook_id);
   return new URL(request.url).pathname === want ? null : redirect(want);
 };
 
@@ -47,6 +49,9 @@ export const router = createBrowserRouter([
       { path: 'projects/:projectId/chat/:conversationId', element: <ChatPage />, errorElement: <RouteError />, loader: loadChat },
       { path: 'projects', element: <ProjectsPage />, loader: () => (void queryClient.prefetchQuery(projectsQuery), null) },
       { path: 'projects/:projectId', element: <ProjectPage />, loader: prefetchModels },
+      { path: 'notebooks/:notebookId/chat/:conversationId', element: <ChatPage />, errorElement: <RouteError />, loader: loadChat },
+      { path: 'notebooks', element: <NotebooksPage />, loader: () => (void queryClient.prefetchQuery(notebooksQuery), null) },
+      { path: 'notebooks/:notebookId', element: <NotebookPage />, loader: prefetchModels },
       { path: 'models', element: <ModelsPage />, loader: prefetchModels },
       { path: 'mcp', element: <Page children={<McpSettings />} />, loader: () => (void queryClient.prefetchQuery(mcpQuery), null) },
       {

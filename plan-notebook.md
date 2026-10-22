@@ -35,7 +35,7 @@
 | 0 | Chốt nền và đo mốc ban đầu | [ ] |
 | 1 | PDF giữ số trang | [x] |
 | 2 | Chia đoạn + tìm kiếm BM25 | [x] |
-| 3 | Khung Notebook (thực thể riêng, chưa truy xuất) | [ ] |
+| 3 | Khung Notebook (thực thể riêng, chưa truy xuất) | [x] |
 | 4 | Truy xuất sẵn (chế độ "Chọn lọc") | [ ] |
 | 5 | Trích dẫn kiểm chứng được | [ ] |
 | 6 | Đường ống Studio chung | [ ] |
@@ -122,7 +122,12 @@
 
 **Cổng:** project không bị ảnh hưởng; không rò dữ liệu giữa các loại chat; `attachments` không bị xóa nhầm.
 
-**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+**Đã làm (22/10/2026):**
+- **Server:** bảng `notebooks`, `notebook_sources` (`selected`), cột `conversations.notebook_id`; `server/src/chat/notebooks.ts` (`notebookContext`: nguồn đã tick, vừa ngân sách thì gửi nguyên văn, còn lại liệt kê; công cụ `source_search` dùng BM25 của cột mốc 2 và `source_read`); `server/src/routes/notebooks.ts` (tạo, đổi tên, xóa, thêm/tick/gỡ nguồn, xem chữ của nguồn). `dropUnusedAttachments` giờ kiểm cả `notebook_sources`, nên tệp còn dùng ở chỗ khác không bị xóa (trước đây chỉ kiểm messages và project_files). Chat notebook không nhận file đính kèm; chat notebook không chuyển vào project được.
+- **Client:** mục **Notebooks** ở thanh bên, trang `/notebooks`, trang `/notebooks/:id` (nguồn bên phải có ô tick, thêm bằng nút hoặc kéo thả; chat ở giữa), chat ở `/notebooks/:id/chat/:id` có thanh dẫn về notebook; chat notebook không hiện trong danh sách Chats; thả tài liệu vào ô chat notebook là thêm nguồn; cảnh báo khi gửi nguồn tới provider cloud; bảng Context ghi "Sources". Tách `uploadFiles` dùng chung cho project và notebook.
+- **Khác kế hoạch:** đã có `source_search` (truy xuất bằng công cụ) ngay ở mốc này vì BM25 có sẵn và nguồn lớn sẽ bị bỏ qua nếu không có; truy xuất **sẵn** trước khi gọi model vẫn là cột mốc 4. Chưa có cờ `local_only` cho notebook, chưa có trang Help riêng.
+
+**Số đo:** test server 69/69 (thêm `server/src/routes/notebooks.test.ts`), client 24/24, build qua. Chạy thật trên server demo riêng (Edge headless): tạo notebook, thêm `KTMT_Chapter2.pdf` + một ghi chú, bỏ tick ghi chú, chat → địa chỉ đúng `/notebooks/:id/chat/:id`, request tới model có nguyên văn PDF, **không** có ghi chú đã bỏ tick, có `source_search`/`source_read`; danh sách Chats ở thanh bên vẫn trống.  **Lỗi:** sửa trong lúc làm: bảng Context của chat notebook ghi "Project files" và hiện "Files sent" vô nghĩa (giờ là "Sources" và số nguồn đã tick); `sed` làm `Sidebar.tsx` mất CRLF (đã khôi phục). Chưa thấy lỗi nặng.
 
 ## Cột mốc 4: Truy xuất sẵn (chế độ "Chọn lọc")
 

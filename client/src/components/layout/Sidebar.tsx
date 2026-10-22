@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
-import { Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Lock, Folder, FolderInput, FolderOpen, FolderPlus, Loader2, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
+import { BookOpen, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Lock, Folder, FolderInput, FolderOpen, FolderPlus, Loader2, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
 import { setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
 import { deleteConversation, renameConversation } from '@/state/chat.ts';
 import { moveConversation } from '@/state/projects.ts';
@@ -197,7 +197,8 @@ export default function Sidebar() {
   const width = useStore((s) => s.sidebarWidth);
   const currentId = useOpenChatId();
   const currentProject = useMatch('/projects/:projectId')?.params.projectId;
-  const onChat = !!useMatch('/') || !!currentId; // new chat (/) or an open one
+  const inNotebooks = !!useMatch('/notebooks/*'); // a notebook's chats light up "Notebooks", not "Chat"
+  const onChat = !!useMatch('/') || (!!currentId && !inNotebooks); // new chat (/) or an open one
   const navigate = useNavigate();
   const [searching, setSearching] = useState(false);
   useEffect(() => {
@@ -212,8 +213,8 @@ export default function Sidebar() {
   }, []);
   const { data: all = [] } = useQuery(conversationsQuery(''));
   const { data: projects = [] } = useQuery(projectsQuery);
-  // Chats in a project are listed on its page; the search finds them too.
-  const list = all.filter((c) => !c.project_id);
+  // Chats in a project or notebook are listed on its page; the search finds them too.
+  const list = all.filter((c) => !c.project_id && !c.notebook_id);
   const [creating, setCreating] = useState(false);
   const searchDialog = <SearchDialog open={searching} onOpenChange={setSearching} onNewProject={() => setCreating(true)} />;
   const folded = useStore((s) => s.folded);
@@ -244,6 +245,9 @@ export default function Sidebar() {
         <nav className="mt-auto flex flex-col gap-1">
           <NavLink to="/" className={() => navClass({ isActive: onChat })} aria-label="Chat" title="Chat">
             <MessageSquare />
+          </NavLink>
+          <NavLink to="/notebooks" className={navClass} aria-label="Notebooks" title="Notebooks">
+            <BookOpen />
           </NavLink>
           <NavLink to="/help" className={navClass} aria-label="Help" title="Help">
             <CircleHelp />
@@ -370,6 +374,9 @@ export default function Sidebar() {
       <nav className="space-y-0.5 border-t border-sidebar-border p-2">
         <NavLink to="/" className={() => navClass({ isActive: onChat }, 'w-full justify-start')}>
           <MessageSquare /> Chat
+        </NavLink>
+        <NavLink to="/notebooks" className={(s) => navClass(s, 'w-full justify-start')}>
+          <BookOpen /> Notebooks
         </NavLink>
         <NavLink to="/help" className={(s) => navClass(s, 'w-full justify-start')}>
           <CircleHelp /> Help

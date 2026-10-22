@@ -10,6 +10,7 @@ import { selectedModel } from '@/state/models.ts';
 import { conversationQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
 import { confirmCloudSend, useDestination } from '@/state/privacy.ts';
 import { addProjectFiles } from '@/state/projects.ts';
+import { addSources } from '@/state/notebooks.ts';
 import type { Attachment } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -17,18 +18,20 @@ import { chatPath } from '@/lib/paths.ts';
 import { helperTasks, insertSlash, insertWord, slashAt } from '@/lib/slash';
 import { CHAT_ACCEPT, FileChip, rejectReason } from '@/components/chat/FileChip.tsx';
 import { projectFilesOnly } from '@/components/projects/NewProjectDialog.tsx';
+import { sourceFilesOnly } from '@/components/notebooks/sources.ts';
 import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.tsx';
 import SlashMenu, { COMMANDS, HELPER_COMMAND, HELPERS_COMMAND, ranked, type Option } from '@/components/chat/SlashMenu.tsx';
 import EffortPicker from '@/components/chat/EffortPicker.tsx';
 
 
-// `projectId`: a new chat started here is created in that project.
-export default function Composer({ conversationId, projectId, placeholder }: { conversationId?: string; projectId?: string; placeholder?: string }) {
+// `projectId` / `notebookId`: a new chat started here is created in that project or notebook.
+export default function Composer({ conversationId, projectId, notebookId, placeholder }: { conversationId?: string; projectId?: string; notebookId?: string; placeholder?: string }) {
   const toolsEnabled = useStore((s) => s.toolsEnabled);
   const shareProfile = useStore((s) => s.shareProfile);
   const shareWithCloud = useStore((s) => s.shareWithCloud);
-  const chatProject = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId }).data?.conversation.project_id;
-  const inProject = projectId ?? chatProject ?? undefined; // files dropped here go to this project, not into a message
+  const chat = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId }).data?.conversation;
+  const inProject = projectId ?? chat?.project_id ?? undefined; // files dropped here go to this project, not into a message
+  const inNotebook = notebookId ?? chat?.notebook_id ?? undefined; // …or become this notebook's sources
   const { provider, cloud, blocked } = useDestination(inProject);
   const helpers = useQuery({ ...projectQuery(inProject ?? ''), enabled: !!inProject }).data?.helpers ?? []; // /helper only exists in a project
   const navigate = useNavigate();
@@ -102,6 +105,7 @@ export default function Composer({ conversationId, projectId, placeholder }: { c
     const all = [...list];
     if (!all.length) return;
     if (inProject) return addToProject(inProject, all);
+    if (inNotebook) return addToNotebook(inNotebook, all);
     const rejected = all.map((f) => rejectReason(f, true)).filter((r): r is string => !!r);
     rejected.forEach(showError);
     let arr = all.filter((f) => !rejectReason(f, true));
@@ -138,6 +142,16 @@ export default function Composer({ conversationId, projectId, placeholder }: { c
     if (n) toast.success(`Added ${n} file${n > 1 ? 's' : ''} to the project`);
   };
 
+  // A notebook's chats read its sources, so a document given to one of them becomes a source.
+  const addToNotebook = async (id: string, list: File[]) => {
+    const ok = sourceFilesOnly(list);
+    if (!ok.length) return;
+    setAdding(`Adding 0/${ok.length} sources…`);
+    const n = await addSources(id, ok, (done) => setAdding(`Adding ${done}/${ok.length} sources…`));
+    setAdding('');
+    if (n) toast.success(`Added ${n} source${n > 1 ? 's' : ''} to the notebook`);
+  };
+
   const { dragging, dropProps } = useFileDrop((list) => void upload(list), !!inProject);
 
   const submit = async () => {
@@ -151,8 +165,8 @@ export default function Composer({ conversationId, projectId, placeholder }: { c
       return;
     }
     // a project's files go along once its first chat starts; attached files every time they are new
-    if (!(await confirmCloudSend(provider, files.length, conversationId ? undefined : projectId))) return;
-    void send(conversationId, text, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId)), projectId);
+    if (!(await confirmCloudSend(provider, files.length, conversationId ? undefined : projectId, conversationId ? undefined : notebookId))) return;
+    void send(conversationId, text, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId, notebookId)), projectId, notebookId);
     setText('');
     setFiles([]);
   };
@@ -168,7 +182,7 @@ export default function Composer({ conversationId, projectId, placeholder }: { c
         {...dropProps}
       >
         {menuOpen && <SlashMenu options={options} active={active} skills={skills} below={below} onHover={setActive} onPick={pick} />}
-        {dragging && <DropOverlay label={inProject ? 'Drop files or folders to add them to the project' : 'Drop files here to attach'} className="rounded-2xl" />}
+        {dragging && <DropOverlay label={inProject ? 'Drop files or folders to add them to the project' : inNotebook ? 'Drop documents to add them as sources' : 'Drop files here to attach'} className="rounded-2xl" />}
         {adding && (
           <div className="flex items-center gap-1.5 px-3 pt-3 text-xs text-muted-foreground">
             <Loader2 className="size-3.5 animate-spin" /> {adding}
@@ -262,7 +276,7 @@ export default function Composer({ conversationId, projectId, placeholder }: { c
           }}
         />
         <div className="flex items-center gap-1 px-2 pb-2">
-          {!inProject && (
+          {!inProject && !inNotebook && (
             <>
               <Button
                 variant="ghost"

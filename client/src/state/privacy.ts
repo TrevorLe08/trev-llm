@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client.ts';
-import { privacyQuery, projectQuery, projectsQuery, queryClient } from '@/api/queries.ts';
+import { notebookQuery, privacyQuery, projectQuery, projectsQuery, queryClient } from '@/api/queries.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { useCurrentProvider } from '@/state/models.ts';
 import { showError, useStore } from '@/state/store.ts';
@@ -41,11 +41,16 @@ export function useDestination(projectId?: string | null) {
 
 // Asked before files first go to a cloud model: attached ones, or a project's files when a chat in it starts.
 // Resolves false when the user cancels.
-export async function confirmCloudSend(provider: Provider | undefined, files: number, projectId?: string) {
+export async function confirmCloudSend(provider: Provider | undefined, files: number, projectId?: string, notebookId?: string) {
   if (provider?.location !== 'cloud') return true;
   const projectFiles = projectId ? (queryClient.getQueryData(projectQuery(projectId).queryKey)?.files.length ?? 0) : 0;
-  if (!files && !projectFiles) return true;
-  const what = [files && `${files} attached file${files > 1 ? 's' : ''}`, projectFiles && `this project's ${projectFiles} file${projectFiles > 1 ? 's' : ''} (the AI may read any of them)`]
+  const sources = notebookId ? (queryClient.getQueryData(notebookQuery(notebookId).queryKey)?.sources.filter((s) => s.selected).length ?? 0) : 0;
+  if (!files && !projectFiles && !sources) return true;
+  const what = [
+    files && `${files} attached file${files > 1 ? 's' : ''}`,
+    projectFiles && `this project's ${projectFiles} file${projectFiles > 1 ? 's' : ''} (the AI may read any of them)`,
+    sources && `this notebook's ${sources} selected source${sources > 1 ? 's' : ''}`,
+  ]
     .filter(Boolean)
     .join(' and ');
   const ok = await ask({

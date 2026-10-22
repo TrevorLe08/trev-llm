@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { ChevronDown, Plug, Puzzle } from 'lucide-react';
 import { toggleFold, useStore } from '@/state/store.ts';
 import { useModels, useSelectedModel } from '@/state/models.ts';
-import { conversationQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
+import { conversationQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
 import type { Attachment, Message, ProjectView } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import ContextUsage, { fmtTokens } from '@/components/chat/ContextUsage.tsx';
@@ -159,11 +159,13 @@ export default function InfoPanel({ conversationId }: { conversationId?: string 
   const projectId = current?.conversation.project_id;
   const project = useQuery({ ...projectQuery(projectId ?? ''), enabled: !!projectId }).data;
   const sourceCount = project?.files.length;
+  const notebookId = current?.conversation.notebook_id;
+  const notebook = useQuery({ ...notebookQuery(notebookId ?? ''), enabled: !!notebookId }).data;
 
   return (
     <aside style={{ width }} className="h-full space-y-6 overflow-y-auto bg-sidebar/50 p-4">
       <Section id="context" title="Context">
-        <ContextUsage stats={lastReply?.stats ?? undefined} ctx={ctx} />
+        <ContextUsage stats={lastReply?.stats ?? undefined} ctx={ctx} filesLabel={notebookId ? 'Sources' : 'Project files'} />
       </Section>
 
       {projectId && (
@@ -222,6 +224,15 @@ export default function InfoPanel({ conversationId }: { conversationId?: string 
               </Link>
             </p>
           )}
+        </Section>
+      ) : notebookId ? (
+        <Section id="sources" title="Sources" extra={notebook ? <span className="font-normal tabular-nums">{notebook.sources.length}</span> : null}>
+          <p className="text-xs text-muted-foreground">
+            {notebook && `${notebook.sources.filter((s) => s.selected).length} of ${notebook.sources.length} are ticked: this chat reads those. `}
+            <Link to={`/notebooks/${notebookId}`} className="underline hover:text-foreground">
+              Manage on the notebook page
+            </Link>
+          </p>
         </Section>
       ) : (
         <Section id="files" title="Files sent">

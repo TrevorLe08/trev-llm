@@ -198,13 +198,14 @@ export async function decideTool(messageId: string, callId: string, decision: 'a
 }
 
 // Without a conversation, creates one first (inside `projectId` if given) and reports its id (the caller moves the URL there).
-export async function send(conversationId: string | undefined, content: string, attachmentIds: string[], onCreated?: (id: string) => void, projectId?: string) {
+export async function send(conversationId: string | undefined, content: string, attachmentIds: string[], onCreated?: (id: string) => void, projectId?: string, notebookId?: string) {
   let id = conversationId;
   if (!id) {
-    const v = await guard(() => api<ConvView>('/conversations', 'POST', { projectId }));
+    const v = await guard(() => api<ConvView>('/conversations', 'POST', { projectId, notebookId }));
     if (!v) return;
     setConversation(v);
     if (projectId) void queryClient.invalidateQueries({ queryKey: ['projects'] }); // chat counts
+    if (notebookId) void queryClient.invalidateQueries({ queryKey: ['notebooks'] });
     id = v.conversation.id;
     onCreated?.(id);
   }

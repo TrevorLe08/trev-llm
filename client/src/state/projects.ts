@@ -25,8 +25,8 @@ export async function updateProject(id: string, patch: { name?: string; descript
 }
 
 // Uploads one file per request, a few at a time, so a file the server can't read is skipped instead of sinking the
-// rest; then adds the uploaded ones to the project with their folder paths. Returns how many were added.
-export async function addProjectFiles(id: string, files: File[], onProgress?: (done: number) => void) {
+// rest (each skipped one is reported). Returns the uploaded ones with their folder paths.
+export async function uploadFiles(files: File[], onProgress?: (done: number) => void) {
   const added: { id: string; path: string }[] = [];
   const failed: string[] = [];
   let next = 0;
@@ -47,6 +47,12 @@ export async function addProjectFiles(id: string, files: File[], onProgress?: (d
   };
   await Promise.all(Array.from({ length: 4 }, worker));
   if (failed.length) showError(failed.length === 1 ? failed[0] : `${failed.length} files skipped: ${failed.slice(0, 3).join('; ')}${failed.length > 3 ? '…' : ''}`);
+  return added;
+}
+
+// Uploads the files and adds them to the project with their folder paths. Returns how many were added.
+export async function addProjectFiles(id: string, files: File[], onProgress?: (done: number) => void) {
+  const added = await uploadFiles(files, onProgress);
   if (!added.length) return 0;
   const v = await guard(() => api<ProjectView>(`/projects/${id}/files`, 'POST', { files: added }));
   if (!v) return 0;

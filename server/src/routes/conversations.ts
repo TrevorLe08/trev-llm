@@ -5,6 +5,7 @@ import { all, get, run, type ConversationRow, type MessageRow } from '../core/db
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { allMessages, attachmentIdsOf, dropUnusedAttachments, flushDeleted, getConversation, getMessage, setLeaf, view } from '../chat/store.ts';
+import { getNotebook } from '../chat/notebooks.ts';
 import { getProject } from '../chat/projects.ts';
 import { children, descend } from '../chat/tree.ts';
 
@@ -21,15 +22,17 @@ conversations.get('/', (req, res) => {
         `%${q}%`,
       )
     : all<ConversationRow>('SELECT * FROM conversations ORDER BY updated_at DESC');
-  res.json(rows.map(({ id, title, model, project_id, updated_at }) => ({ id, title, model, project_id, updated_at, active: !!activeJob(id) })));
+  res.json(rows.map(({ id, title, model, project_id, notebook_id, updated_at }) => ({ id, title, model, project_id, notebook_id, updated_at, active: !!activeJob(id) })));
 });
 
 conversations.post('/', (req, res) => {
-  const { projectId } = z.object({ projectId: z.string().min(1).optional() }).parse(req.body ?? {});
+  const { projectId, notebookId } = z.object({ projectId: z.string().min(1).optional(), notebookId: z.string().min(1).optional() }).parse(req.body ?? {});
+  if (projectId && notebookId) throw new HttpError(400, 'A chat is in a project or a notebook, not both');
   if (projectId) getProject(projectId);
+  if (notebookId) getNotebook(notebookId);
   const id = randomUUID();
   const now = Date.now();
-  run('INSERT INTO conversations (id, title, project_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', id, 'New chat', projectId ?? null, now, now);
+  run('INSERT INTO conversations (id, title, project_id, notebook_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', id, 'New chat', projectId ?? null, notebookId ?? null, now, now);
   res.json(view(id));
 });
 
@@ -43,6 +46,7 @@ conversations.patch('/:id', (req, res) => {
   const c = getConversation(req.params.id);
   // A project chat belongs to its project for good; only a plain chat can join one.
   if (b.projectId !== undefined && c.project_id && b.projectId !== c.project_id) throw new HttpError(400, 'A chat in a project stays in that project');
+  if (b.projectId && c.notebook_id) throw new HttpError(400, 'A chat in a notebook stays in that notebook');
   if (b.title !== undefined) run('UPDATE conversations SET title = ? WHERE id = ?', b.title, c.id);
   if (b.projectId) {
     // a chat already answered by a cloud model can't join a local-only project: its history has left the computer

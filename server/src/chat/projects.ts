@@ -6,7 +6,7 @@ import { all, get, run, UPLOAD_DIR, type AttachmentRow, type ProjectRow } from '
 import { TEXT_EXT } from '../core/documents.ts';
 import { HttpError } from '../core/http.ts';
 import type { ModelInfo } from '../models/providers.ts';
-import { ensureIndexed, searchChunks } from '../rag/chunks.ts';
+import { ensureIndexed, listPassages, searchChunks } from '../rag/chunks.ts';
 import type { Entry } from '../tools/index.ts';
 import { estTokens } from './context.ts';
 import { imagePart } from './history.ts';
@@ -136,7 +136,7 @@ export function withProjectImages(messages: ChatCompletionMessageParam[], images
   return messages.with(i, { role: 'user', content: [...parts, label, ...images.map(imagePart)] });
 }
 
-const fn = (name: string, description: string, properties: Record<string, unknown>, required: string[]) =>
+export const fn = (name: string, description: string, properties: Record<string, unknown>, required: string[]) =>
   ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } }) as const;
 
 // Tools over the project's files: reading them (so a project bigger than the model's context still works) and creating
@@ -216,10 +216,7 @@ export function projectTools(projectId: string, vision: () => boolean): [string,
           const all = now();
           const docs = all.filter((f) => f.text !== null);
           await ensureIndexed(docs.map((f) => f.id));
-          const pathOf = new Map(docs.map((f) => [f.id, f.path]));
-          const ranked = searchChunks(q, docs.map((f) => f.id), RANKED).map(
-            (c, i) => `[${i + 1}] ${pathOf.get(c.attachment_id)}${c.page ? `, page ${c.page}` : ''}${c.heading ? ` · ${c.heading}` : ''} (project_read offset ${c.start})\n${c.text.length > 800 ? `${c.text.slice(0, 800)}…` : c.text}`,
-          );
+          const ranked = listPassages(searchChunks(q, docs.map((f) => f.id), RANKED), new Map(docs.map((f) => [f.id, f.path])), 'project_read');
           const hits = all.filter((f) => f.path.toLowerCase().includes(q)).map((f) => `${f.path} (name matches)`);
           for (const f of all) {
             if (hits.length >= MAX_HITS) break;

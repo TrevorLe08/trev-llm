@@ -50,6 +50,12 @@ CREATE VIRTUAL TABLE IF NOT EXISTS rag_fts USING fts5(
 -- uploads already cut into rag_fts passages
 CREATE TABLE IF NOT EXISTS rag_indexed (attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE);
 CREATE TRIGGER IF NOT EXISTS rag_drop AFTER DELETE ON attachments BEGIN DELETE FROM rag_fts WHERE attachment_id = old.id; END;
+-- a set of sources to study from, apart from projects (chat/notebooks.ts); selected = 0: left out of its chats
+CREATE TABLE IF NOT EXISTS notebooks (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS notebook_sources (
+  notebook_id TEXT NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE, attachment_id TEXT NOT NULL,
+  selected INTEGER NOT NULL DEFAULT 1, added_at INTEGER NOT NULL, PRIMARY KEY (notebook_id, attachment_id)
+);
 CREATE TABLE IF NOT EXISTS mcp_servers (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, transport TEXT NOT NULL,
   command TEXT NOT NULL DEFAULT '', args_json TEXT NOT NULL DEFAULT '[]', env_json TEXT NOT NULL DEFAULT '{}',
@@ -82,6 +88,8 @@ if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('messag
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('messages', 'auto')) db.exec('ALTER TABLE messages ADD COLUMN auto INTEGER NOT NULL DEFAULT 0');
 // Chats grouped into a project (added later); NULL = not in a project.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'project_id')) db.exec('ALTER TABLE conversations ADD COLUMN project_id TEXT');
+// Chats about a notebook's sources (chat/notebooks.ts); NULL = not in a notebook.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'notebook_id')) db.exec('ALTER TABLE conversations ADD COLUMN notebook_id TEXT');
 // What the project is for ("What are you trying to achieve?"); added after projects shipped.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'description')) db.exec("ALTER TABLE projects ADD COLUMN description TEXT NOT NULL DEFAULT ''");
 // 'local' | 'cloud': whether prompts to this provider leave the computer; '' until filled in below.
@@ -135,6 +143,13 @@ export interface ConversationRow {
   params_json: string;
   leaf_id: string | null;
   project_id: string | null;
+  notebook_id: string | null;
+  created_at: number;
+  updated_at: number;
+}
+export interface NotebookRow {
+  id: string;
+  name: string;
   created_at: number;
   updated_at: number;
 }

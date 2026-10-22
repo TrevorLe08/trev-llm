@@ -76,6 +76,10 @@ Sidebar → **Projects** → nút thư mục "+" để tạo project. Mỗi proj
   - File AI tạo không được gửi nguyên văn cho các chat sau, chỉ được liệt kê; model đọc lại bằng `project_read` khi cần.
   - Tải về luôn là file đính kèm, trình duyệt không mở trực tiếp, để file `.html` do AI viết không chạy được trong app.
   - Tải script do AI viết (`.bat`, `.ps1`, `.sh`, `.py`, `.js`, `.html`…) sẽ hỏi lại trước. File AI tạo không bao giờ tự chạy; rủi ro chỉ đến khi bạn tự chạy nó, nên hãy đọc code trước (script có thể bị cài lệnh độc qua prompt injection trong tài liệu nguồn).
+- **Notebooks (đang làm, xem `plan-notebook.md`):** mục **Notebooks** ở thanh bên. Một notebook gồm các **nguồn** (PDF, Word, PowerPoint, Excel, text; tối đa 300) và các chat hỏi đáp về chúng, tách riêng khỏi project.
+  - Tick nguồn nào thì chat đọc nguồn đó. Nguồn vừa ngữ cảnh thì gửi nguyên văn; nguồn lớn hơn thì AI tìm bằng `source_search` (BM25, bỏ dấu, có số trang) và đọc bằng `source_read`.
+  - Thả tài liệu vào ô chat của notebook là thêm nguồn; chat notebook không nhận file đính kèm.
+  - Xóa nguồn hay xóa notebook không xóa tệp mà project, chat hoặc notebook khác còn dùng.
 - **Helpers (model phụ):** panel **Helpers** ở trang project → Add. Mỗi helper là một model cố định do bạn chọn (provider + model), kèm tên, "When to use it" và hướng dẫn riêng (tùy chọn). Tối đa 5 helper.
   - Trong chat của project, AI chính giao việc cho helper bằng tool `delegate`, tối đa 3 việc mỗi câu trả lời (nhiều hơn khi bạn cho phép bằng `/helper` hoặc `/helpers`). Helper tự đọc file nguồn rồi trả chữ về cho AI chính, AI chính viết câu trả lời cuối.
   - **Tự gọi bằng `/helper`:** trong chat của project có helper, gõ `/helper <tên> <việc>` (menu gợi ý tên) để helper chắc chắn chạy với đúng việc bạn viết, không phụ thuộc AI chính. Lệnh này chỉ có trong project; ở chat thường nó là chữ thường và AI không biết gì về helper. Sai tên hoặc thiếu việc thì báo lỗi, không gửi gì.
