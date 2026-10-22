@@ -133,11 +133,11 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
             {usedTools ? (
               <div className="flex flex-col gap-2">
                 <StepsGroup rounds={steps} messageId={m.id} live={!!live} perRound={perRound} />
-                {answer && <Markdown text={answer} />}
+                {answer && <Markdown text={answer} cites={m.stats?.sources} />}
                 {rounds && <CreatedFiles conversationId={m.conversation_id} rounds={rounds} />}
               </div>
             ) : content ? (
-              <Markdown text={content} />
+              <Markdown text={content} cites={m.stats?.sources} />
             ) : (
               live &&
               !reasoning &&
@@ -168,6 +168,15 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
                 Continue
               </Button>
             )}
+          </div>
+        )}
+
+        {!live && !editing && !!m.stats?.sources?.bad?.length && (
+          <div role="alert" className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+            <AlertTriangle className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1">
+              The answer cites {m.stats.sources.bad.map((n) => `[${n}]`).join(', ')}, which {m.stats.sources.bad.length > 1 ? 'are' : 'is'} not among the passages the AI was given: check those parts against the sources.
+            </span>
           </div>
         )}
 

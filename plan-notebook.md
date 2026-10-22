@@ -37,7 +37,7 @@
 | 2 | Chia đoạn + tìm kiếm BM25 | [x] |
 | 3 | Khung Notebook (thực thể riêng, chưa truy xuất) | [x] |
 | 4 | Truy xuất sẵn (chế độ "Chọn lọc") | [ ] |
-| 5 | Trích dẫn kiểm chứng được | [ ] |
+| 5 | Trích dẫn kiểm chứng được | [x] |
 | 6 | Đường ống Studio chung | [ ] |
 | 7 | Flashcards + Quiz | [ ] |
 | 8 | Báo cáo + Bảng dữ liệu | [ ] |
@@ -143,9 +143,9 @@
 **Cổng:** token giảm rõ rệt và độ đúng không giảm đáng kể; câu hỏi mà tài liệu không có thì model nói "không có" (không bịa).
 
 **Đã làm (22/10/2026):**
-- Notebook có cột `mode`: `auto` (mặc định), `full`, `selective`. `notebookContext()` (`server/src/chat/notebooks.ts`) giờ async: chế độ Chọn lọc lấy các đoạn BM25 khớp **câu hỏi mới nhất**, rồi thêm tối đa 1/4 ngân sách cho **câu hỏi trước** (câu nối tiếp kiểu "còn cái kia?"); bỏ đoạn có điểm dưới 20% đoạn tốt nhất; không trùng đoạn; không vượt ngân sách. Ngân sách đoạn = 1/4 phần nguồn được phép theo context model, trong khoảng 1,5k đến 8k token (`passageBudget`). Tự động = Toàn văn khi mọi nguồn đã tick vừa ngân sách đoạn, ngược lại Chọn lọc. Model vẫn có `source_search`/`source_read` để tìm thêm.
+- **Đã bỏ công tắc chế độ (22/10/2026, theo yêu cầu cho đỡ phức tạp): notebook luôn Chọn lọc, không còn Toàn văn/Auto.** `notebookContext()` (`server/src/chat/notebooks.ts`) giờ async: lấy các đoạn BM25 khớp **câu hỏi mới nhất**, rồi thêm tối đa 1/4 ngân sách cho **câu hỏi trước** (câu nối tiếp kiểu "còn cái kia?"); bỏ đoạn có điểm dưới 20% đoạn tốt nhất; không trùng đoạn; không vượt ngân sách. Ngân sách đoạn = 1/4 phần nguồn được phép theo context model, trong khoảng 1,5k đến 8k token (`passageBudget`). Nguồn chỉ được liệt kê tên và cỡ. Model vẫn có `source_search`/`source_read` để tìm thêm.
 - Tìm kiếm (`searchChunks`, dùng chung cho `project_search` và `source_search`) bỏ **từ hỏi** khỏi câu tìm ("là gì", "thế nào", "ra sao", "những", "các", "của"…; tiếng Anh "what", "how", "the"…), chỉ khớp khi gõ có dấu ("dấu" khác "đâu"); câu toàn từ hỏi thì vẫn tìm bằng chúng. Lý do: các từ này hiếm trong tài liệu nên điểm cao, đẩy đoạn sai lên đầu ("Mainboard là gì" ra trang Acronis đầy chữ "là gì").
-- Mỗi câu trả lời lưu `stats.sources` (chế độ, số đoạn, token nguồn đã gửi). Trang notebook có ô **Chats read** (Auto / Full text / Selective) kèm giải thích; khung thông tin chat ghi "Last reply got N matching passages (~X tokens)".
+- Mỗi câu trả lời lưu `stats.sources` (chế độ, số đoạn, token nguồn đã gửi). Khung thông tin chat ghi "Last reply got N matching passages (~X tokens)".
 
 **Số đo:** test server 70/70 (thêm test chọn lọc trong `server/src/routes/notebooks.test.ts` và test từ hỏi trong `server/src/rag/chunks.test.ts`), client 24/24, build qua. Hai PDF thật (`Test RAG AI.pdf` + `KTMT_Chapter2.pdf`, dữ liệu tạm), 7 câu thử: Toàn văn gửi **~28k token** nguồn mỗi câu; Chọn lọc với model lớn (ngân sách đoạn 8k) gửi **1,8k đến 7,9k** (giảm 72% đến 94%), với model context 8k (ngân sách 2k) gửi **≤2k** (giảm ~93%); chọn đoạn ~4 ms. Đoạn đứng đầu đúng mục: "lắp đặt ổ cứng" → 3.4 trang 34, "số nguyên có dấu" → mục 2 trang 31 (top 3), "chọn nguồn" → 1.2.5 PSU trang 30, "mainboard là gì" → các mục về mainboard. App demo (Edge headless, model giả): chọn Selective lưu đúng, request chỉ có 9 đoạn, không còn nguyên văn, khung thông tin hiện đúng số đoạn/token.  **Chưa đo (cổng còn mở):** tỷ lệ trả lời đúng với Gemini và Gemma thật, so với Toàn văn: cần bộ câu hỏi mẫu có đáp án của bạn (xem "Cần từ bạn"). Vì vậy cột mốc này **chưa đánh dấu xong**.  **Lỗi:** đã sửa trong lúc làm: câu hỏi trước lấp lại đầy ngân sách mỗi lượt (giờ chỉ 1/4); từ hỏi làm sai thứ hạng. **Còn lại:** câu ngoài tài liệu ("Thủ đô của Pháp") vẫn gửi ~4k token đoạn không liên quan vì "pháp" khớp "giải pháp" (BM25 không hiểu nghĩa; embedding ở cột mốc 9 hoặc ngưỡng điểm tuyệt đối sẽ giúp); "RAM có những loại nào" chưa ra đoạn về RAM ở top 3 (tài liệu có thể không có mục riêng, chưa kiểm).
 
@@ -161,7 +161,12 @@
 
 **Cổng:** trích dẫn sai bị chặn hoặc cảnh báo; bấm mở đúng trang.
 
-**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+**Đã làm (22/10/2026):**
+- **Server** (`server/src/chat/notebooks.ts`): mỗi câu trả lời giữ một danh sách đoạn được trích (`Cite`: tệp, trang, đề mục, vị trí, độ dài). Đoạn gửi kèm câu hỏi là `[1]`…`[k]`; `source_search` đánh số **nối tiếp** (`listPassages` thêm tham số số bắt đầu), `source_read` cũng thành một mã trích dẫn (trang bắt đầu của phần đọc). Prompt dặn model trích bằng `[n]` ngay sau ý, chỉ dùng số đã được cho. Sau khi sinh, `checkCites()` đọc `[n]`, `[n][m]`, `[n, m]` (bỏ qua code và link), lưu các mã đúng vào `stats.sources.cites` và mã không tồn tại vào `stats.sources.bad`. Route mới `GET /api/notebooks/:id/sources/:attachmentId/file` trả PDF nguồn (chỉ PDF, `inline`) để mở bằng `#page=N`.
+- **Client:** `client/src/lib/remark-cite.ts` (plugin remark biến `[n]` thành nút, chỉ bật cho câu trả lời notebook), `client/src/components/chat/Citations.tsx` (nút `[n]`; bấm mở hộp có tên tệp, trang, đề mục, đoạn trích lấy từ văn bản nguồn, nút "Open the PDF at page N"; số bịa hiện gạch đỏ). Dưới câu trả lời có cảnh báo vàng khi có số bịa.
+- **Không làm:** chặn câu trả lời có trích dẫn sai (chỉ cảnh báo, theo cổng "chặn hoặc cảnh báo"); kiểm câu chữ có đúng là nội dung đoạn được trích không (cần model chấm, để sau nếu thấy cần).
+
+**Số đo:** test server 71/71 (test trích dẫn trong `server/src/routes/notebooks.test.ts`: mã sai, nhiều mã trong một câu, `[n, m]`, không có mã, code/link không tính, đánh số nối tiếp qua công cụ, lưu vào câu trả lời thật), client 26/26 (thêm `client/src/lib/remark-cite.test.ts`), build qua. App demo (Edge headless, model giả trả lời "… [1][2] … [3, 1] … [99]"): bốn nút xanh, `[99]` gạch đỏ, cảnh báo đúng; bấm `[1]` mở đoạn trang 25 mục "1. Biểu diễn các số nguyên không dấu"; route PDF trả 200 `application/pdf` inline. **Chưa đo:** đếm trích dẫn sai/bịa của Gemini và Gemma thật trên bộ câu hỏi mẫu; chưa xem tận mắt trình xem PDF nhảy đúng trang (headless không hiện được, `#page=N` là cách chuẩn của trình xem PDF trong trình duyệt).  **Lỗi:** chưa thấy. Lưu ý: câu trả lời cũ (trước mốc này) không có `cites` nên `[n]` vẫn là chữ thường; nội dung chữ giữa các vòng gọi công cụ (`StepsGroup`) chưa biến `[n]` thành nút.
 
 > Sau cột mốc 5 là chat-với-tài-liệu đã dùng được. Nên **dùng thật vài ngày** trước khi sang Studio, ghi lại điều phiền vào "Lỗi".
 
@@ -264,3 +269,4 @@ Cần model ảnh (có thể tốn tiền, chất lượng chữ Việt trong �
 - 21/10/2026: trước cột mốc 1, sửa project: helper lỗi thì AI chính không chờ/không gọi lại mà tự làm tiếp; AI chính tự gọi tối đa 3 việc helper mỗi câu trả lời, bạn cho phép thêm bằng `/helper a*3,b <việc>`, `/helper all <việc>` hoặc `/helpers N <yêu cầu>` (tối đa 20 việc, 4 việc chạy cùng lúc). Test server 58, client 24; đã chạy thật trên server demo.
 - 21/10/2026 (tiếp): sửa lỗi chữ bị nhân đôi khi đang stream (tải lại trang hoặc React StrictMode mở hai luồng theo dõi cùng một câu trả lời; giờ chỉ một). `/helper` nhiều tên: bạn chọn helper, AI chính viết việc riêng cho từng helper (không gửi chung một câu); model chính được biết model, nơi chạy, "use it for", hướng dẫn riêng của từng helper, và helper nào từng viết lệnh gọi công cụ thành chữ. Test server 60, client 24.
 - 22/10/2026: cột mốc 3 commit `1406654`. Cột mốc 4 làm xong phần code (chế độ Tự động/Toàn văn/Chọn lọc, bỏ từ hỏi khi tìm, token nguồn mỗi câu trả lời): token nguồn giảm 72% đến 94% trên 2 PDF thật; chưa đo độ đúng với model thật (chờ bộ câu hỏi mẫu).
+- 22/10/2026: cột mốc 4 commit `0921524`; sau đó bỏ công tắc chế độ, notebook luôn gửi đoạn khớp câu hỏi. Cột mốc 5: trích dẫn `[n]` bấm được (đoạn trích + mở PDF đúng trang), số bịa bị đánh dấu và cảnh báo. Test server 71, client 26.

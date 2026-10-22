@@ -13,7 +13,7 @@ import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitD
 import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, type ContextParts } from './context.ts';
 import { toApiMessages, toolCallParams } from './history.ts';
 import { helperTools } from './helpers.ts';
-import { notebookContext, notebookTools, type NotebookPlan } from './notebooks.ts';
+import { checkCites, notebookContext, notebookTools, type Cite, type NotebookPlan } from './notebooks.ts';
 import { fileBudget, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
@@ -84,13 +84,14 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // Project chats always get the project file tools ("Tools" in the chat box is for MCP and skills),
     // and delegate when the project has helper models.
     let info: ModelInfo | undefined; // the answering model, once known: its context size and vision shape the project part
+    const cites: Cite[] = []; // a notebook chat: the passages this reply may cite as [n]
     const last = history.at(-1);
     const helpers: ReturnType<typeof helperTools> = conv.project_id && !compact ? helperTools(conv.project_id, provider, last?.role === 'user' ? last.content : '') : { entries: [], prompt: '' };
     const toolset = withEntries(
       withTools ? await buildToolset() : null,
       compact ? []
       : conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false), ...helpers.entries]
-      : conv.notebook_id ? notebookTools(conv.notebook_id)
+      : conv.notebook_id ? notebookTools(conv.notebook_id, cites)
       : [],
     );
     const useTools = !!toolset?.defs.length;
@@ -108,7 +109,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // may send only the passages matching the latest two questions instead).
     const questions = history.filter((m) => m.role === 'user').slice(-2).reverse().map((m) => m.content);
     const contextFor = async (budget: number, vision: boolean): Promise<NotebookPlan> =>
-      conv.notebook_id ? notebookContext(conv.notebook_id, budget, questions) : projectContext(conv.project_id, budget, vision);
+      conv.notebook_id ? notebookContext(conv.notebook_id, budget, questions, cites) : projectContext(conv.project_id, budget, vision);
     let project = await contextFor(fileBudget(), true); // until the model is known
     const systemMessages = (): ChatCompletionMessageParam[] => {
       const text = [cfg.systemPrompt, project.text, helpers.prompt, about, earlier, useTools ? toolset!.prompt : ''].filter(Boolean).join('\n\n');
@@ -349,7 +350,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         ttftMs: ttft,
         thinkMs: rounds.reduce((n, r) => n + (r.thinkMs ?? 0), 0) || undefined,
         totalMs,
-        sources: project.sources,
+        sources: project.sources && { ...project.sources, ...checkCites(content, cites) },
         finishReason: ac.signal.aborted ? 'stopped' : (cut ?? finish ?? undefined), // 'length' | 'content_filter' | 'dropped' show a notice under the answer
       };
       run(

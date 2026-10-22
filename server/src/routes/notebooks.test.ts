@@ -16,9 +16,10 @@ const { notebooks } = await import('./notebooks.ts');
 const { projects } = await import('./projects.ts');
 const { conversations } = await import('./conversations.ts');
 const { chat } = await import('./chat.ts');
-const { notebookContext, notebookTools, passageBudget } = await import('../chat/notebooks.ts');
+const { checkCites, notebookContext, notebookTools, passageBudget } = await import('../chat/notebooks.ts');
 
 // OpenAI-compatible mock: answers "ok" and keeps every request.
+let answer = 'ok'; // what the mock model writes
 const seen: { model: string; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[] = [];
 const mock = http.createServer((req, res) => {
   if (req.url!.endsWith('/models')) return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'main', object: 'model' }] }));
@@ -28,7 +29,7 @@ const mock = http.createServer((req, res) => {
     seen.push(JSON.parse(raw));
     const chunk = (c: unknown) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: 'main', ...(c as object) })}\n\n`;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: 'ok' } }] }));
+    res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: answer } }] }));
     res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }));
     res.write(chunk({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 1 } }));
     res.end('data: [DONE]\n\n');
@@ -97,7 +98,7 @@ test('notebooks: create, rename, add, select and remove sources; delete keeps fi
   assert.equal((await call('GET', `/notebooks/${id}`)).status, 404);
 });
 
-test("a notebook chat reads only the selected sources, whole while they fit, and searches the rest", async () => {
+test("a notebook chat reads only the selected sources: the passages matching the question, and searches the rest", async () => {
   const id = ((await call('POST', '/notebooks', { name: 'Study' })).data as View).notebook.id;
   file('a', 'integrals.md', 'Tích phân là phép toán ngược của đạo hàm.');
   file('b', 'secret.md', 'This one is left out.');
@@ -105,27 +106,23 @@ test("a notebook chat reads only the selected sources, whole while they fit, and
   await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] });
   await call('PATCH', `/notebooks/${id}/sources/b`, { selected: false });
 
-  const all = (await notebookContext(id, 100_000)).text;
-  assert.match(all, /notebook "Study"[\s\S]*--- Source: integrals\.md ---\nTích phân/);
-  assert.match(all, /The full text of every source is below/);
-  assert.doesNotMatch(all, /secret|left out/);
-  await call('PATCH', `/notebooks/${id}`, { mode: 'full' }); // auto would pick passages at this budget
-  const some = (await notebookContext(id, 100)).text;
-  assert.match(some, /The full text of 1 of the 2 sources is below\. For the others, call source_search/);
-  assert.doesNotMatch(some, /--- Source: long\.md ---/);
+  const plan = (await notebookContext(id, 100_000, ['tích phân là gì?'])).text;
+  assert.match(plan, /notebook "Study"[\s\S]*Sources \(2\):\n- integrals\.md[\s\S]*\[1\] integrals\.md\nTích phân/);
+  assert.doesNotMatch(plan, /--- Source:/); // never whole
+  assert.doesNotMatch(plan, /secret|left out/);
 
   const tools = new Map(notebookTools(id));
   const found = await tools.get('source_search')!.run({ query: 'dao ham toc do' }, new AbortController().signal);
   assert.match(found.text, /^\[1\] long\.md · Chương 2 Đạo hàm \(source_read offset \d+\)/);
   assert.equal((await tools.get('source_search')!.run({ query: 'left out' }, new AbortController().signal)).text, 'No matches.'); // not selected
-  assert.match((await tools.get('source_read')!.run({ name: 'integrals.md' }, new AbortController().signal)).text, /^Tích phân/);
+  assert.match((await tools.get('source_read')!.run({ name: 'integrals.md' }, new AbortController().signal)).text, /^\[\d+\] integrals\.md \(cite it as \[\d+\]\)\nTích phân/);
   assert.equal((await tools.get('source_read')!.run({ name: 'secret.md' }, new AbortController().signal)).ok, false);
 
   // Through a real reply: the system prompt carries the notebook, the tools are the source tools, nothing of projects.
   const conv = (await call('POST', '/conversations', { notebookId: id })).data.conversation;
   assert.equal(conv.notebook_id, id);
   seen.length = 0;
-  const res = await fetch(`${base}/conversations/${conv.id}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: 'lm', model: 'main', content: 'What is an integral?' }) });
+  const res = await fetch(`${base}/conversations/${conv.id}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: 'lm', model: 'main', content: 'Tích phân là gì?' }) });
   await res.text();
   assert.equal(res.status, 200);
   assert.match(String(seen[0].messages[0].content), /notebook "Study"[\s\S]*Tích phân/);
@@ -144,7 +141,7 @@ test("a notebook chat reads only the selected sources, whole while they fit, and
   assert.match((await notebookContext(((await call('POST', '/notebooks', { name: 'Empty' })).data as View).notebook.id, 1000)).text, /No source is selected yet/);
 });
 
-test('selective: the passages matching the question, within the budget, each once; full stays as before', async () => {
+test('the passages matching the question, within the budget, each once', async () => {
   const topics = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'theta', 'kappa', 'lambda', 'sigma', 'omega', 'bộ nhớ đệm'];
   const text = topics.map((t, i) => `Mục ${i + 1}. Chủ đề ${t}\n${`Phần này nói về ${t} và cách dùng ${t}. `.repeat(35)}`).join('\n\n');
   file('big', 'book.md', text);
@@ -152,9 +149,7 @@ test('selective: the passages matching the question, within the budget, each onc
   await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'big' }] });
   assert.deepEqual([1000, 4096, 16_000, 100_000].map(passageBudget), [1000, 1500, 4000, 8000]);
 
-  // auto: the source is bigger than the passage budget, so only passages go
   const plan = await notebookContext(id, 4096, ['bo nho dem dung the nao']);
-  assert.equal(plan.sources?.mode, 'selective');
   assert.ok(plan.sources!.tokens <= 1500 && plan.sources!.passages! >= 1, JSON.stringify(plan.sources));
   assert.doesNotMatch(plan.text, /--- Source:/);
   assert.match(plan.text, /^\[1\] book\.md · Mục 12\. Chủ đề bộ nhớ đệm$/m);
@@ -168,19 +163,47 @@ test('selective: the passages matching the question, within the budget, each onc
   assert.equal(heads.length, follow.sources!.passages);
   assert.match((await notebookContext(id, 4096, ['xyzzy'])).text, /No passage of the sources matched/);
 
-  // full: as before, whole while it fits
-  assert.equal((await call('PATCH', `/notebooks/${id}`, { mode: 'full' })).data.notebook.mode, 'full');
-  const full = await notebookContext(id, 100_000, ['omega']);
-  assert.deepEqual([full.sources?.mode, full.text.includes('--- Source: book.md ---')], ['full', true]);
-  assert.equal((await call('PATCH', `/notebooks/${id}`, { mode: 'some' })).status, 400);
-
   // a real reply records what it sent from the sources
-  await call('PATCH', `/notebooks/${id}`, { mode: 'selective' });
   const conv = (await call('POST', '/conversations', { notebookId: id })).data.conversation.id;
   seen.length = 0;
   await (await fetch(`${base}/conversations/${conv}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: 'lm', model: 'main', content: 'Kể về sigma' }) })).text();
   assert.match(String(seen[0].messages[0].content), /Chủ đề sigma/);
   const stats = JSON.parse(get<{ stats_json: string }>("SELECT stats_json FROM messages WHERE conversation_id = ? AND role = 'assistant'", conv)!.stats_json);
-  assert.equal(stats.sources.mode, 'selective');
   assert.ok(stats.sources.passages >= 1);
+});
+
+test('citations: [n] checked against the passages the reply was given, tools numbered on, bad ones reported', async () => {
+  const c = (name: string) => ({ attachment_id: 'x', name, page: 3, heading: '', start: 0, length: 10 });
+  const cites = [c('a'), c('b'), c('c')];
+  assert.deepEqual(checkCites('Có hai loại [1][3], và [2, 3]. Thêm [7] nữa.', cites), { cites: { 1: cites[0], 2: cites[1], 3: cites[2] }, bad: [7] });
+  assert.deepEqual(checkCites('Không trích dẫn gì.', cites), { cites: {}, bad: [] });
+  assert.deepEqual(checkCites('`a[0]` and\n```\nb[9]\n```\n[link](http://x) [2](http://y)', cites), { cites: {}, bad: [] }); // code and links are no citations
+  assert.deepEqual(checkCites('[1]', []), { cites: {}, bad: [1] });
+
+  file('cite', 'cite.md', `Mục 1. Bộ nhớ\n${'Bộ nhớ RAM lưu dữ liệu tạm. '.repeat(80)}\n\nMục 2. Ổ cứng\n${'Ổ cứng lưu dữ liệu lâu dài. '.repeat(80)}`);
+  const id = ((await call('POST', '/notebooks', { name: 'Cites' })).data as View).notebook.id;
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'cite' }] });
+  const reg: Parameters<typeof checkCites>[1] = [];
+  const plan = await notebookContext(id, 100_000, ['bộ nhớ RAM'], reg);
+  assert.equal(reg.length, plan.sources!.passages);
+  assert.match(plan.text, /with its number in square brackets/);
+  const tools = new Map(notebookTools(id, reg));
+  const found = await tools.get('source_search')!.run({ query: 'ổ cứng' }, new AbortController().signal);
+  assert.ok(found.text.startsWith(`[${plan.sources!.passages + 1}] cite.md`), found.text.slice(0, 40)); // numbered on
+  const read = await tools.get('source_read')!.run({ name: 'cite.md', offset: 7 }, new AbortController().signal);
+  assert.match(read.text, new RegExp(`^\\[${reg.length}\\] cite\\.md \\(cite it as \\[${reg.length}\\]\\)\\nBộ nhớ`));
+  assert.deepEqual([reg.at(-1)!.start, reg.at(-1)!.name], [7, 'cite.md']);
+
+  // through a real reply: what the answer cited goes with the message, a made-up number is reported
+  const conv = (await call('POST', '/conversations', { notebookId: id })).data.conversation.id;
+  answer = 'RAM lưu dữ liệu tạm [1], còn [42] thì không có.';
+  await (await fetch(`${base}/conversations/${conv}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: 'lm', model: 'main', content: 'Bộ nhớ RAM là gì?' }) })).text();
+  answer = 'ok';
+  const stats = JSON.parse(get<{ stats_json: string }>("SELECT stats_json FROM messages WHERE conversation_id = ? AND role = 'assistant'", conv)!.stats_json);
+  assert.deepEqual(Object.keys(stats.sources.cites), ['1']);
+  assert.equal(stats.sources.cites[1].name, 'cite.md');
+  assert.deepEqual(stats.sources.bad, [42]);
+
+  // the PDF route serves only PDF sources of this notebook
+  assert.equal((await fetch(`${base}/notebooks/${id}/sources/cite/file`)).status, 404);
 });

@@ -122,11 +122,11 @@ export interface Passage extends Chunk {
 }
 
 // Model-facing, for a search tool's result: "[1] notes.pdf, page 12 · 3.4. Setup (project_read offset 840)" and the
-// passage. `reader` is the tool that opens a file at that offset.
-export const listPassages = (hits: Passage[], nameOf: Map<string, string>, reader: string) =>
+// passage. `reader` is the tool that opens a file at that offset; `first` is the first number.
+export const listPassages = (hits: Passage[], nameOf: Map<string, string>, reader: string, first = 1) =>
   hits.map(
     (c, i) =>
-      `[${i + 1}] ${nameOf.get(c.attachment_id)}${c.page ? `, page ${c.page}` : ''}${c.heading ? ` · ${c.heading}` : ''} (${reader} offset ${c.start})\n${c.text.length > 800 ? `${c.text.slice(0, 800)}…` : c.text}`,
+      `[${first + i}] ${nameOf.get(c.attachment_id)}${c.page ? `, page ${c.page}` : ''}${c.heading ? ` · ${c.heading}` : ''} (${reader} offset ${c.start})\n${c.text.length > 800 ? `${c.text.slice(0, 800)}…` : c.text}`,
   );
 
 // Question words, matched as typed (with accents: "dấu" and "đâu" differ, a word typed without accents is kept).

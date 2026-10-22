@@ -1,0 +1,70 @@
+import { createContext, useContext, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useParams } from 'react-router';
+import { ExternalLink, Loader2 } from 'lucide-react';
+import { api } from '@/api/client.ts';
+import type { Cite, Stats } from '@/types.ts';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+
+// What a notebook answer was given from its sources, for its [n] buttons (lib/remark-cite.ts makes them).
+export const CiteContext = createContext<NonNullable<Stats['sources']> | undefined>(undefined);
+
+const EXCERPT = 2000; // characters of the passage shown
+
+// [n] in an answer: a passage the AI was given opens on click; any other number shows as an error.
+export function CiteRef({ n }: { n: number }) {
+  const cite = useContext(CiteContext)?.cites?.[n];
+  const [open, setOpen] = useState(false);
+  if (!cite)
+    return (
+      <span className="mx-px rounded bg-destructive/10 px-1 text-[0.75em] font-medium text-destructive line-through" title="Not one of the passages the AI was given: check this part">
+        {n}
+      </span>
+    );
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="mx-px rounded bg-primary/10 px-1 align-baseline text-[0.75em] font-medium text-primary hover:bg-primary/20"
+        title={`${cite.name}${cite.page ? `, page ${cite.page}` : ''}`}
+      >
+        {n}
+      </button>
+      {open && <CiteDialog n={n} cite={cite} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function CiteDialog({ n, cite, onClose }: { n: number; cite: Cite; onClose: () => void }) {
+  const { notebookId = '' } = useParams();
+  const { data, error } = useQuery({
+    queryKey: ['notebook-source-text', notebookId, cite.attachment_id],
+    queryFn: () => api<{ text: string | null }>(`/notebooks/${notebookId}/sources/${cite.attachment_id}/text`),
+  });
+  const excerpt = data?.text?.slice(cite.start, cite.start + Math.min(cite.length, EXCERPT));
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="flex max-h-[80vh] flex-col gap-3 sm:max-w-2xl">
+        <DialogHeader className="pr-8">
+          <DialogTitle className="truncate text-base" title={cite.name}>
+            [{n}] {cite.name}
+          </DialogTitle>
+          <DialogDescription>{[cite.page && `Page ${cite.page}`, cite.heading].filter(Boolean).join(' · ') || 'The passage the AI was given'}</DialogDescription>
+        </DialogHeader>
+        {cite.page && (
+          <Button variant="outline" size="sm" className="w-fit" asChild>
+            <a href={`/api/notebooks/${notebookId}/sources/${cite.attachment_id}/file#page=${cite.page}`} target="_blank" rel="noreferrer">
+              <ExternalLink /> Open the PDF at page {cite.page}
+            </a>
+          </Button>
+        )}
+        <div className={cn('min-h-0 flex-1 overflow-y-auto rounded-lg border bg-muted/40 p-3 text-sm whitespace-pre-wrap', !excerpt && 'text-muted-foreground')}>
+          {error ? 'This source is no longer in the notebook.' : data ? (excerpt ?? 'No text.') + (cite.length > EXCERPT ? '…' : '') : <Loader2 className="size-4 animate-spin" />}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

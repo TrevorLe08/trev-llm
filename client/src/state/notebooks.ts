@@ -1,6 +1,6 @@
 import { api } from '@/api/client.ts';
 import { notebookQuery, queryClient, refreshConversations } from '@/api/queries.ts';
-import type { NotebookMode, NotebookView } from '@/types.ts';
+import type { NotebookView } from '@/types.ts';
 import { guard } from '@/state/store.ts';
 import { uploadFiles } from '@/state/projects.ts';
 
@@ -16,7 +16,6 @@ async function save(request: () => Promise<NotebookView>) {
 
 export const createNotebook = async (name: string) => (await save(() => api<NotebookView>('/notebooks', 'POST', { name })))?.notebook.id;
 export const renameNotebook = (id: string, name: string) => save(() => api<NotebookView>(`/notebooks/${id}`, 'PATCH', { name }));
-export const setNotebookMode = (id: string, mode: NotebookMode) => save(() => api<NotebookView>(`/notebooks/${id}`, 'PATCH', { mode }));
 export const selectSource = (id: string, sourceId: string, selected: boolean) => save(() => api<NotebookView>(`/notebooks/${id}/sources/${sourceId}`, 'PATCH', { selected }));
 export const removeSource = (id: string, sourceId: string) => save(() => api<NotebookView>(`/notebooks/${id}/sources/${sourceId}`, 'DELETE'));
 

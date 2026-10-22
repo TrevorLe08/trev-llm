@@ -1,6 +1,8 @@
 import { all, get, type AttachmentRow, type NotebookRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
+import { pageAt } from '../core/documents.ts';
 import { ensureIndexed, listPassages, searchChunks, type Passage } from '../rag/chunks.ts';
+import { pageStarts } from '../routes/uploads.ts';
 import type { Entry } from '../tools/index.ts';
 import { estTokens } from './context.ts';
 import { fn, type ProjectPlan } from './projects.ts';
@@ -24,23 +26,36 @@ export const notebookSources = (id: string) =>
 // The sources a chat reads: selected, and with text (an image has none).
 const readable = (id: string) => notebookSources(id).filter((s) => s.selected && s.text !== null);
 
-// Tokens of passages a selective reply gets: a quarter of what could go whole, 1.5k to 8k (less for a small local model).
+// Tokens of passages a reply gets: a quarter of the model's file budget, 1.5k to 8k (less for a small local model).
 export const passageBudget = (budget: number) => Math.min(budget, 8000, Math.max(1500, Math.floor(budget / 4)));
 const POOL = 40; // ranked passages considered per question
 const MIN_SCORE = 0.2; // of the best passage's score: weaker ones only cost tokens
 
-// What a reply was sent from the sources, shown under the chat's context.
+// A passage the model may cite as [n]: cites[n - 1] in the list kept for one reply. Sent with the question or found
+// by source_search / source_read during it.
+export interface Cite {
+  attachment_id: string;
+  name: string;
+  page: number | null;
+  heading: string;
+  start: number; // where it begins in the source's text
+  length: number;
+}
+const citeOf = (p: Passage, name: string): Cite => ({ attachment_id: p.attachment_id, name, page: p.page, heading: p.heading, start: p.start, length: p.text.length });
+
+// What a reply was sent from the sources, shown under the chat's context; with what the answer cited (checkCites).
 export interface SourcesSent {
-  mode: 'full' | 'selective';
   tokens: number;
-  passages?: number;
+  passages: number;
+  cites?: Record<number, Cite>;
+  bad?: number[];
 }
 export type NotebookPlan = ProjectPlan & { sources?: SourcesSent };
 
-// Model-facing. Full: the selected sources that fit `budget` go in whole, the others are listed for the source tools.
-// Selective: only the passages that best match `questions` (the latest user message, then a quarter more for the one
-// before, for a follow-up like "and the second one?"), within passageBudget. Auto is full while every source fits that.
-export async function notebookContext(id: string, budget: number, questions: string[] = []): Promise<NotebookPlan> {
+// Model-facing. Not the sources whole: the passages that best match `questions` (the latest user message, then a
+// quarter more for the one before, for a follow-up like "and the second one?"), within passageBudget. The sources
+// themselves are only listed; the source tools open them. `cites` (this reply's) starts over with these passages.
+export async function notebookContext(id: string, budget: number, questions: string[] = [], cites: Cite[] = []): Promise<NotebookPlan> {
   const n = get<NotebookRow>('SELECT * FROM notebooks WHERE id = ?', id);
   if (!n) return { text: '', images: [] };
   const head = `This conversation is about the user's notebook "${n.name}". Answer from its sources, the documents the user selected: say plainly when they do not cover something, and never guess what a source says.`;
@@ -49,50 +64,40 @@ export async function notebookContext(id: string, budget: number, questions: str
   const sizes = docs.map((s) => estTokens(s.text ?? ''));
   const listed = [`Sources (${docs.length}):`, ...docs.slice(0, MAX_LISTED).map((s, i) => `- ${s.name} (~${Math.round(sizes[i])} tokens)`), docs.length > MAX_LISTED ? `…and ${docs.length - MAX_LISTED} more.` : ''];
   const room = passageBudget(budget);
-  if (n.mode === 'selective' || (n.mode === 'auto' && sizes.reduce((a, b) => a + b, 0) > room)) {
-    const ids = docs.map((s) => s.id);
-    await ensureIndexed(ids);
-    const seen = new Set<number>();
-    const picked: Passage[] = [];
-    let used = 0;
-    for (const [i, q] of questions.entries()) {
-      const hits = searchChunks(q, ids, POOL);
-      const cap = i === 0 ? room : Math.min(room, used + room / 4); // an earlier question only tops up
-      for (const p of hits) {
-        if (p.score < hits[0].score * MIN_SCORE) break; // the rest barely match
-        const t = estTokens(p.text);
-        if (seen.has(p.id) || used + t > cap) continue; // a smaller passage further down may still fit
-        seen.add(p.id);
-        picked.push(p);
-        used += t;
-      }
-    }
-    const name = new Map(docs.map((s) => [s.id, s.name]));
-    const note = picked.length
-      ? `Below are the ${picked.length} passages of these sources that best match the user's message (source, page, section). They are excerpts, not the whole sources: when they do not answer the question, call source_search with other words or source_read to open a source before saying the sources do not cover it.`
-      : 'No passage of the sources matched the user\'s message. If it is about the sources, call source_search with other words or source_read before answering.';
-    const passages = picked.map((p, i) => `[${i + 1}] ${name.get(p.attachment_id)}${p.page ? `, page ${p.page}` : ''}${p.heading ? ` · ${p.heading}` : ''}\n${p.text}`);
-    const text = [head, [...listed, note].filter(Boolean).join('\n'), ...passages].join('\n\n');
-    return { text, images: [], sources: { mode: 'selective', tokens: Math.round(used), passages: picked.length } };
-  }
+  const ids = docs.map((s) => s.id);
+  await ensureIndexed(ids);
+  const seen = new Set<number>();
+  const picked: Passage[] = [];
   let used = 0;
-  const whole = docs.filter((_, i) => {
-    if (used + sizes[i] > budget) return false;
-    used += sizes[i];
-    return true;
-  });
-  const list = [
-    ...listed,
-    whole.length === docs.length
-      ? 'The full text of every source is below.'
-      : `The full text of ${whole.length} of the ${docs.length} sources is below. For the others, call source_search to find passages and source_read to open a source before answering about it.`,
-  ].filter(Boolean);
-  const text = [head, list.join('\n'), ...whole.map((s) => `--- Source: ${s.name} ---\n${s.text}`)].join('\n\n');
-  return { text, images: [], sources: { mode: 'full', tokens: Math.round(used) } };
+  for (const [i, q] of questions.entries()) {
+    const hits = searchChunks(q, ids, POOL);
+    const cap = i === 0 ? room : Math.min(room, used + room / 4); // an earlier question only tops up
+    for (const p of hits) {
+      if (p.score < hits[0].score * MIN_SCORE) break; // the rest barely match
+      const t = estTokens(p.text);
+      if (seen.has(p.id) || used + t > cap) continue; // a smaller passage further down may still fit
+      seen.add(p.id);
+      picked.push(p);
+      used += t;
+    }
+  }
+  const name = new Map(docs.map((s) => [s.id, s.name]));
+  cites.length = 0;
+  cites.push(...picked.map((p) => citeOf(p, name.get(p.attachment_id)!)));
+  const note = [
+    picked.length
+      ? `Below are the ${picked.length} passages of these sources that best match the user's message (source, page, section). They are excerpts, not the whole sources: when they do not answer the question, call source_search with other words or source_read to open a source before saying the sources do not cover it.`
+      : 'No passage of the sources matched the user\'s message. If it is about the sources, call source_search with other words or source_read before answering.',
+    'Cite what you take from a passage with its number in square brackets right after it, like [2] or [1][3]. Use only the numbers given here and by source_search and source_read: a number that is not one of them is an error the user will see.',
+  ].join(' ');
+  const passages = picked.map((p, i) => `[${i + 1}] ${name.get(p.attachment_id)}${p.page ? `, page ${p.page}` : ''}${p.heading ? ` · ${p.heading}` : ''}\n${p.text}`);
+  const text = [head, [...listed, note].filter(Boolean).join('\n'), ...passages].join('\n\n');
+  return { text, images: [], sources: { tokens: Math.round(used), passages: picked.length } };
 }
 
-// Search and read the selected sources, for those not sent whole.
-export function notebookTools(id: string): [string, Entry][] {
+// Search and read the selected sources, for what the passages sent with the question do not cover. What they return
+// is numbered on from `cites`, so the answer can cite it too.
+export function notebookTools(id: string, cites: Cite[] = []): [string, Entry][] {
   return [
     [
       'source_search',
@@ -110,7 +115,10 @@ export function notebookTools(id: string): [string, Entry][] {
           const docs = readable(id);
           await ensureIndexed(docs.map((s) => s.id));
           const hits = searchChunks(q, docs.map((s) => s.id), RANKED);
-          return { ok: true, text: hits.length ? listPassages(hits, new Map(docs.map((s) => [s.id, s.name])), 'source_read').join('\n\n') : 'No matches.' };
+          const names = new Map(docs.map((s) => [s.id, s.name]));
+          const first = cites.length + 1;
+          cites.push(...hits.map((h) => citeOf(h, names.get(h.attachment_id)!)));
+          return { ok: true, text: hits.length ? listPassages(hits, names, 'source_read', first).join('\n\n') : 'No matches.' };
         },
       },
     ],
@@ -132,9 +140,28 @@ export function notebookTools(id: string): [string, Entry][] {
           const from = Math.max(0, Math.floor(Number(a.offset) || 0));
           const end = from + READ_CHUNK;
           const more = s.text!.length - end;
-          return { ok: true, text: s.text!.slice(from, end) + (more > 0 ? `\n…[${more} more characters: call source_read with offset ${end}]` : '') };
+          const starts = await pageStarts(s.id);
+          // shortcut: the whole read is one citation at the page it starts on; cut it into passages if that proves too coarse
+          const page = starts ? pageAt(starts, from) : null;
+          cites.push({ attachment_id: s.id, name: s.name, page, heading: '', start: from, length: Math.max(0, Math.min(READ_CHUNK, s.text!.length - from)) });
+          const label = `[${cites.length}] ${s.name}${page ? `, from page ${page}` : ''} (cite it as [${cites.length}])`;
+          return { ok: true, text: `${label}\n${s.text!.slice(from, end)}${more > 0 ? `\n…[${more} more characters: call source_read with offset ${end}]` : ''}` };
         },
       },
     ],
   ];
+}
+
+// The [n] the answer cites, checked against the passages this reply was given: the ones that match go with the
+// message so the user can open them; any other number is reported, not dropped. Code is skipped (a[0] is no citation).
+const CITE = /\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\](?!\()/g;
+export function checkCites(text: string, cites: Cite[]) {
+  const used: Record<number, Cite> = {};
+  const bad = new Set<number>();
+  for (const m of text.replace(/```[\s\S]*?```|`[^`\n]*`/g, '').matchAll(CITE))
+    for (const n of m[1].split(',').map(Number)) {
+      if (cites[n - 1]) used[n] = cites[n - 1];
+      else bad.add(n);
+    }
+  return { cites: used, bad: [...bad] };
 }

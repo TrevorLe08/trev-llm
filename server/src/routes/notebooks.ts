@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { z } from 'zod';
-import { all, db, get, run, type AttachmentRow, type NotebookRow } from '../core/db.ts';
+import { all, db, get, run, UPLOAD_DIR, type AttachmentRow, type NotebookRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
@@ -44,9 +45,8 @@ notebooks.get('/:id', (req, res) => {
 });
 
 notebooks.patch('/:id', (req, res) => {
-  const { name, mode } = z.object({ name: Name.optional(), mode: z.enum(['auto', 'full', 'selective']).optional() }).parse(req.body);
-  const n = getNotebook(req.params.id);
-  run('UPDATE notebooks SET name = ?, mode = ?, updated_at = ? WHERE id = ?', name ?? n.name, mode ?? n.mode, Date.now(), n.id);
+  const { name } = z.object({ name: Name }).parse(req.body);
+  run('UPDATE notebooks SET name = ?, updated_at = ? WHERE id = ?', name, Date.now(), getNotebook(req.params.id).id);
   res.json(view(req.params.id));
 });
 
@@ -85,6 +85,15 @@ notebooks.get('/:id/sources/:attachmentId/text', (req, res) => {
   const s = notebookSources(getNotebook(req.params.id).id).find((x) => x.id === req.params.attachmentId);
   if (!s) throw new HttpError(404, 'Source not found');
   res.json({ name: s.name, text: s.text });
+});
+
+// A PDF source itself, shown by the browser (a citation opens it at its page with #page=N). Other files are not served:
+// their text above is what the AI read.
+notebooks.get('/:id/sources/:attachmentId/file', (req, res) => {
+  const s = notebookSources(getNotebook(req.params.id).id).find((x) => x.id === req.params.attachmentId);
+  if (s?.mime !== 'application/pdf') throw new HttpError(404, 'Source not found');
+  res.set({ 'Content-Type': s.mime, 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff' });
+  res.sendFile(path.join(UPLOAD_DIR, s.id));
 });
 
 // Deletes the notebook and every chat in it (the UI asks first). Files still used elsewhere stay.

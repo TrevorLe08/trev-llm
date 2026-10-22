@@ -76,7 +76,7 @@ Sidebar → **Projects** → nút thư mục "+" để tạo project. Mỗi proj
   - File AI tạo không được gửi nguyên văn cho các chat sau, chỉ được liệt kê; model đọc lại bằng `project_read` khi cần.
   - Tải về luôn là file đính kèm, trình duyệt không mở trực tiếp, để file `.html` do AI viết không chạy được trong app.
   - Tải script do AI viết (`.bat`, `.ps1`, `.sh`, `.py`, `.js`, `.html`…) sẽ hỏi lại trước. File AI tạo không bao giờ tự chạy; rủi ro chỉ đến khi bạn tự chạy nó, nên hãy đọc code trước (script có thể bị cài lệnh độc qua prompt injection trong tài liệu nguồn).
-- **Notebooks (đang làm, xem `plan-notebook.md`):** mục **Notebooks** ở thanh bên. Một notebook gồm các **nguồn** (PDF, Word, PowerPoint, Excel, text; tối đa 300) và các chat hỏi đáp về chúng, tách riêng khỏi project. Ô **Chats read** chọn cách chat đọc nguồn: **Full text** (nguyên văn), **Selective** (chỉ các đoạn khớp câu hỏi, ít token hơn nhiều) hoặc **Auto** (nguyên văn khi nguồn nhỏ).
+- **Notebooks (đang làm, xem `plan-notebook.md`):** mục **Notebooks** ở thanh bên. Một notebook gồm các **nguồn** (PDF, Word, PowerPoint, Excel, text; tối đa 300) và các chat hỏi đáp về chúng, tách riêng khỏi project. Mỗi câu hỏi chỉ gửi các đoạn nguồn khớp với nó (ít token hơn nhiều so với gửi nguyên văn); AI vẫn tìm thêm được bằng `source_search`.
   - Tick nguồn nào thì chat đọc nguồn đó. Nguồn vừa ngữ cảnh thì gửi nguyên văn; nguồn lớn hơn thì AI tìm bằng `source_search` (BM25, bỏ dấu, có số trang) và đọc bằng `source_read`.
   - Thả tài liệu vào ô chat của notebook là thêm nguồn; chat notebook không nhận file đính kèm.
   - Xóa nguồn hay xóa notebook không xóa tệp mà project, chat hoặc notebook khác còn dùng.

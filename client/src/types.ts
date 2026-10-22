@@ -49,6 +49,16 @@ export interface Attachment {
   mime: string;
 }
 
+// A passage of a notebook source that an answer cites as [n] (server/src/chat/notebooks.ts).
+export interface Cite {
+  attachment_id: string;
+  name: string;
+  page: number | null;
+  heading: string;
+  start: number;
+  length: number;
+}
+
 export interface Stats {
   // estimated split of promptTokens; missing on replies made before this existed
   context?: {
@@ -71,7 +81,7 @@ export interface Stats {
   ttftMs?: number;
   thinkMs?: number; // total thinking time
   totalMs?: number;
-  sources?: { mode: 'full' | 'selective'; tokens: number; passages?: number }; // a notebook chat: what went from its sources
+  sources?: { tokens: number; passages: number; cites?: Record<number, Cite>; bad?: number[] }; // a notebook chat: what went from its sources, what the answer cited
   finishReason?: string;
 }
 
@@ -162,12 +172,9 @@ export interface ConvSummary {
 }
 
 // A set of sources to study from; its chats answer from the sources that are selected.
-export type NotebookMode = 'auto' | 'full' | 'selective';
-
 export interface Notebook {
   id: string;
   name: string;
-  mode: NotebookMode; // how its chats get the sources: whole, passages matching the question, or whole while small
   created_at: number;
   updated_at: number;
   sources?: number; // in the list only
