@@ -76,6 +76,10 @@ test('notebooks: create, rename, add, select and remove sources; delete keeps fi
   r = (await call('PATCH', `/notebooks/${id}/sources/s2`, { selected: false })).data as View;
   assert.equal(r.sources.find((s) => s.id === 's2')?.selected, false);
   assert.equal((await call('PATCH', `/notebooks/${id}/sources/zzz`, { selected: false })).status, 404);
+  r = (await call('PATCH', `/notebooks/${id}/sources`, { selected: false })).data as View;
+  assert.deepEqual(r.sources.map((s) => s.selected), [false, false, false]);
+  r = (await call('PATCH', `/notebooks/${id}/sources`, { selected: true })).data as View;
+  assert.deepEqual(r.sources.map((s) => s.selected), [true, true, true]);
   assert.equal(((await call('PATCH', `/notebooks/${id}`, { name: 'CA' })).data as View).notebook.name, 'CA');
   assert.equal((await call('GET', `/notebooks/${id}/sources/s1/text`)).data.text, 'Binary numbers use two digits.');
 

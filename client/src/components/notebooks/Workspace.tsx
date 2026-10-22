@@ -97,7 +97,7 @@ export function NotebookWorkspace() {
       <div className="flex min-h-0 flex-1 px-3 pb-3">
         <div style={{ width: left }} className={cn('shrink-0 overflow-hidden', !showLeft && 'hidden')}>
           <aside style={{ width: left }} className="h-full overflow-y-auto rounded-xl border bg-sidebar/50" aria-label="Sources">
-            <SourcesPanel v={data} conversationId={conversationId} openNote={openNote} onOpenNote={setNote} />
+            <SourcesPanel v={data} conversationId={conversationId} openNote={openNote} onOpenNote={setNote} onHide={() => setNotebookPanels({ showLeft: false })} />
           </aside>
         </div>
         {showLeft && (

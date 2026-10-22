@@ -32,7 +32,22 @@ export async function createNote(id: string) {
   return v.noteId;
 }
 export const saveNote = (id: string, noteId: string, patch: { title?: string; text?: string }) => save(() => api<NotebookView>(`/notebooks/${id}/notes/${noteId}`, 'PATCH', patch));
-export const selectSource = (id: string, sourceId: string, selected: boolean) => save(() => api<NotebookView>(`/notebooks/${id}/sources/${sourceId}`, 'PATCH', { selected }));
+// Ticks or unticks one source, or all of them (no sourceId). Shown at once and saved after: a tick is a toggle, so it must
+// not wait for the server (nor be overwritten by an answer to an earlier tick); if saving fails the list is read again.
+// The saves go one after the other, so the last tick is the one the server ends with.
+let saving: Promise<unknown> = Promise.resolve();
+async function tick(id: string, selected: boolean, sourceId?: string) {
+  const key = notebookQuery(id).queryKey;
+  queryClient.setQueryData(key, (v) => v && { ...v, sources: v.sources.map((s) => (!sourceId || s.id === sourceId ? { ...s, selected } : s)) });
+  const save = () => guard(() => api<NotebookView>(`/notebooks/${id}/sources${sourceId ? `/${sourceId}` : ''}`, 'PATCH', { selected }));
+  const done = saving.then(save);
+  saving = done;
+  const ok = await done;
+  if (!ok) void queryClient.invalidateQueries({ queryKey: key });
+  void refreshNotebooks();
+}
+export const selectSource = (id: string, sourceId: string, selected: boolean) => tick(id, selected, sourceId);
+export const selectAllSources = (id: string, selected: boolean) => tick(id, selected);
 export const removeSource = (id: string, sourceId: string) => save(() => api<NotebookView>(`/notebooks/${id}/sources/${sourceId}`, 'DELETE'));
 
 // Uploads the files and adds them as sources (selected). Returns how many were added.

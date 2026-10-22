@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { Loader2, NotebookPen, Plus, StickyNote, X } from 'lucide-react';
-import { addSources, createNote, removeSource, selectSource } from '@/state/notebooks.ts';
+import { Loader2, NotebookPen, PanelLeftClose, Plus, StickyNote, X } from 'lucide-react';
+import { addSources, createNote, removeSource, selectAllSources, selectSource } from '@/state/notebooks.ts';
 import type { NotebookView } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -14,7 +14,7 @@ import { SOURCE_ACCEPT, sourceFilesOnly } from '@/components/notebooks/sources.t
 
 // Left panel of a notebook: its sources and notes (tick what the chats read), and, in a chat, how full the context is
 // and which skills and tools it used. Documents can be dropped anywhere on it.
-export default function SourcesPanel({ v, conversationId, openNote, onOpenNote }: { v: NotebookView; conversationId?: string; openNote: string | null; onOpenNote: (id: string) => void }) {
+export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, onHide }: { v: NotebookView; conversationId?: string; openNote: string | null; onOpenNote: (id: string) => void; onHide: () => void }) {
   const { notebook, sources } = v;
   const input = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState(''); // "3/8" while uploading
@@ -38,6 +38,9 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote }
         <span className="text-xs text-muted-foreground">
           {picked.length}/{sources.length} used · {fmtTokens(picked.reduce((n, s) => n + s.tokens, 0))} tokens
         </span>
+        <Button variant="ghost" size="icon-xs" onClick={onHide} aria-label="Collapse the sources panel" title="Collapse the sources panel">
+          <PanelLeftClose />
+        </Button>
       </div>
       <div className="grid grid-cols-2 gap-2">
         <Button variant="outline" onClick={() => input.current?.click()} disabled={!!progress}>
@@ -63,10 +66,8 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote }
           <label className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground">
             <span className="flex-1">Select all sources</span>
             <Checkbox
-              checked={all ? true : picked.length ? 'indeterminate' : false}
-              onCheckedChange={async () => {
-                for (const s of sources) if (s.selected === all) await selectSource(notebook.id, s.id, !all);
-              }}
+              checked={all}
+              onCheckedChange={(v) => void selectAllSources(notebook.id, v === true)}
               aria-label="Select all sources"
             />
           </label>

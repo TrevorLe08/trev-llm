@@ -70,6 +70,14 @@ notebooks.post('/:id/sources', (req, res) => {
   res.json(view(n.id));
 });
 
+// Selects all the sources for the chats, or leaves them all out.
+notebooks.patch('/:id/sources', (req, res) => {
+  const { selected } = z.object({ selected: z.boolean() }).parse(req.body);
+  const n = getNotebook(req.params.id);
+  run('UPDATE notebook_sources SET selected = ? WHERE notebook_id = ?', +selected, n.id);
+  res.json(view(n.id));
+});
+
 // Selects a source for the chats, or leaves it out.
 notebooks.patch('/:id/sources/:attachmentId', (req, res) => {
   const { selected } = z.object({ selected: z.boolean() }).parse(req.body);
