@@ -15,7 +15,7 @@ process.env.STUDIO_RETRY_MS = '10';
 const { db, get, run, UPLOAD_DIR } = await import('../core/db.ts');
 const { HttpError } = await import('../core/http.ts');
 const { notebooks } = await import('../routes/notebooks.ts');
-const { parseShape, studioInput } = await import('./studio.ts');
+const { KINDS, parseShape, studioInput, verifyCites } = await import('./studio.ts');
 const { setLocalOnlyMode } = await import('./privacy.ts');
 
 // OpenAI-compatible mock: each request takes the next scripted reply; an HTTP status instead fails it.
@@ -58,12 +58,12 @@ const call = async (method: string, url: string, body?: unknown) => {
   const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: r.status, data: await r.json() };
 };
-type Out = { id: string; status: string; title: string; content: { points: string[] } | null; error: string | null; tries: number; tokens: number | null; sources: { name: string; part: string }[] };
+type Out = { id: string; status: string; title: string; content: { points: string[]; cards: { front: string; verified: boolean; page: number | null; source: string }[]; questions: { options: string[]; answer: number; verified: boolean; page: number | null }[] } | null; error: string | null; tries: number; tokens: number | null; sources: { name: string; part: string }[] };
 // Starts one and waits until it is no longer running.
-async function make(id: string, replies: Reply[]) {
+async function make(id: string, replies: Reply[], kind = 'keypoints') {
   script = replies;
   seen.length = 0;
-  const started = (await call('POST', `/notebooks/${id}/studio`, { kind: 'keypoints', providerId: 'lm', model: 'main' })).data as Out[];
+  const started = (await call('POST', `/notebooks/${id}/studio`, { kind, providerId: 'lm', model: 'main' })).data as Out[];
   for (let i = 0; i < 100; i++) {
     const o = ((await call('GET', `/notebooks/${id}/studio`)).data as Out[]).find((x) => x.id === started[0].id)!;
     if (o.status !== 'running') return o;
@@ -134,4 +134,48 @@ test('studio: retries with the error, starts over after a cut-off or an outage, 
   assert.equal(((await call('DELETE', `/notebooks/${id}/studio/${all[0].id}`)).data as Out[]).length, 3);
   await call('DELETE', `/notebooks/${id}`);
   assert.equal(get<{ n: number }>('SELECT COUNT(*) AS n FROM studio_outputs')!.n, 0);
+});
+
+test('verifyCites: a quote counts when it is in the source, whatever the spacing, line breaks or accents; page from the PDF', async () => {
+  const text = 'Trang một.\nBộ nhớ RAM là bộ nhớ\ntruy cập ngẫu nhiên, mất dữ liệu khi tắt máy.\n\nTrang hai.\nỔ cứng lưu dữ liệu lâu dài.';
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'pdf', 'Giao-trinh.pdf', 'application/pdf', text.length, text, Date.now());
+  run('INSERT INTO attachment_pages VALUES (?, ?)', 'pdf', JSON.stringify([0, text.indexOf('Trang hai')]));
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'md', 'ghi-chu.md', 'text/plain', 5, 'Ghi chú ngắn về cache L1 và L2 của CPU.', Date.now());
+  const doc = (id: string) => get<Parameters<typeof verifyCites>[0][number]>('SELECT *, 1 AS selected FROM attachments WHERE id = ?', id)!;
+  const docs = [doc('pdf'), doc('md')];
+  const r = await verifyCites(docs, [
+    { source: 'Giao-trinh.pdf', quote: 'RAM là bộ nhớ truy cập ngẫu nhiên' }, // a line break became a space
+    { source: 'giao-trinh.PDF', quote: 'o cung luu du lieu lau dai' }, // name case and accents
+    { source: 'Giao-trinh.pdf', quote: 'Ổ cứng lưu dữ liệu vĩnh viễn' }, // not in the source
+    { source: 'Giao-trinh.pdf', quote: 'RAM' }, // too short to prove anything
+    { source: 'ghi-chu.md', quote: 'cache L1 và L2 của CPU' }, // not a PDF: no page
+    { source: 'nope.pdf', quote: 'cache L1 và L2 của CPU' }, // a source that is not there
+  ]);
+  assert.deepEqual(r.map((x) => [x.verified, x.page]), [[true, 1], [true, 2], [false, null], [false, null], [true, null], [false, null]]);
+  assert.equal(r[1].source, 'Giao-trinh.pdf'); // the real name
+  assert.equal((await verifyCites([docs[1]], [{ source: 'anything', quote: 'Ghi chú ngắn về cache' }]))[0].verified, true); // one source: no doubt which
+});
+
+test('flashcards and quiz: shape checked, quotes marked, quiz options shuffled with the answer kept', async () => {
+  assert.equal(KINDS.quiz.shape.safeParse({ title: 'T', questions: Array(3).fill({ question: 'q', options: ['a', 'b'], answer: 2, explanation: 'e', source: 's', quote: 'q' }) }).success, false); // answer out of range
+  const id = (await call('POST', '/notebooks', { name: 'Cards' })).data.notebook.id as string;
+  const text = 'RAM là bộ nhớ truy cập ngẫu nhiên và mất dữ liệu khi tắt máy. Ổ cứng lưu dữ liệu lâu dài kể cả khi tắt máy.';
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'k', 'kt.md', 'text/plain', text.length, text, Date.now());
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'k' }] });
+  const card = (front: string, quote: string) => ({ front, back: 'b', source: 'kt.md', quote });
+  let o = await make(id, [{ content: JSON.stringify({ title: 'Thẻ', cards: [card('RAM?', 'RAM là bộ nhớ truy cập ngẫu nhiên'), card('Ổ cứng?', 'Ổ cứng lưu dữ liệu mãi mãi'), card('Cả hai?', 'mất dữ liệu khi tắt máy')] }) }], 'flashcards');
+  assert.deepEqual([o.status, o.title, o.content?.cards.map((c) => c.verified)], ['done', 'Thẻ', [true, false, true]]);
+  assert.match(seen[0].messages[1].content, /flashcards[\s\S]*"quote"[\s\S]*--- Source: kt\.md ---/);
+
+  const q = (n: number) => ({ question: `Câu ${n}?`, options: ['đúng', 'sai 1', 'sai 2', 'sai 3'], answer: 0, explanation: 'vì thế', source: 'kt.md', quote: 'Ổ cứng lưu dữ liệu lâu dài' });
+  o = await make(id, [{ content: JSON.stringify({ title: 'Đố', questions: [q(1), q(2), q(3), q(4), q(5), q(6)] }) }], 'quiz');
+  assert.equal(o.status, 'done');
+  const qs = o.content!.questions;
+  assert.ok(qs.every((x) => x.options[x.answer] === 'đúng' && x.verified && [...x.options].sort().join() === ['sai 1', 'sai 2', 'sai 3', 'đúng'].sort().join()));
+  assert.ok(qs.some((x) => x.answer !== 0), 'six questions all kept the answer first'); // (1/4)^6 chance of a false alarm
+
+  // a question whose answer is not one of its options is a bad answer: told, and tried again
+  o = await make(id, [{ content: JSON.stringify({ title: 'Đố', questions: [{ ...q(1), answer: 7 }, q(2), q(3)] }) }, { content: JSON.stringify({ title: 'Đố', questions: [q(1), q(2), q(3)] }) }], 'quiz');
+  assert.equal(o.tries, 2);
+  assert.match(seen[1].messages.at(-1)!.content, /answer is not the number of one of the options/);
 });

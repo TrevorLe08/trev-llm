@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto';
 import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { z } from 'zod';
 import { all, run, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
+import { pageAt } from '../core/documents.ts';
 import { friendlyError } from '../core/http.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { listModels } from '../models/providers.ts';
+import { pageStarts } from '../routes/uploads.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { estTokens } from './context.ts';
 import { readable, type Source } from './notebooks.ts';
@@ -12,8 +14,8 @@ import { fileBudget } from './projects.ts';
 import { Params, apiParams } from './schema.ts';
 import { cutOff, streamRound } from './stream.ts';
 
-// Studio: things made from a notebook's ticked sources in one model call (key points now; flashcards, quizzes,
-// reports later). Every kind is a request plus the JSON shape the answer must have; the pipeline is shared: the
+// Studio: things made from a notebook's ticked sources in one model call (key points, flashcards, quizzes; reports
+// later). Every kind is a request plus the JSON shape the answer must have; the pipeline is shared: the
 // sources (cut to the model's budget) → one call → check the shape → up to two more tries, told what was wrong → save.
 const MAX_TRIES = 3;
 const RETRY_MS = Number(process.env.STUDIO_RETRY_MS ?? 1500); // wait before trying again after an error, times the try
@@ -24,13 +26,98 @@ interface Kind {
   ask: string;
   shape: z.ZodType<{ title: string }>;
   example: string;
+  // after the shape is right: what the app adds or fixes before saving (the quotes checked against the sources)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  check?: (value: any, docs: Source[]) => Promise<{ title: string }>;
 }
+
+// What every flashcard and question cites: the source file and a passage copied from it. The app looks the passage up in
+// that source (verified, and its page); one that is not there is kept but marked, never trusted.
+const Cited = { source: z.string().trim().min(1), quote: z.string().trim().min(1) };
+const CITE_ASK =
+  ' For each one give "source": the source file name exactly as after "--- Source:", and "quote": 10 to 40 words copied exactly from that source that back the answer. ' +
+  'Spread them over the sources and over each source from start to end, not only its beginning.';
+
+// Letters and digits only, lower case, accents removed: a quote still matches when the model changed a space, a line
+// break, a hyphen or an accent. `at[i]` is where character i of `out` is in the original text.
+function fold(s: string) {
+  let out = '';
+  const at: number[] = [];
+  let i = 0;
+  for (const ch of s) {
+    for (const c of ch.normalize('NFD').toLowerCase().replace(/đ/g, 'd')) if (/[\p{L}\p{N}]/u.test(c) && !/\p{M}/u.test(c)) (out += c), at.push(i);
+    i += ch.length;
+  }
+  return { out, at };
+}
+const MIN_QUOTE = 12; // letters: a shorter quote proves nothing
+
+// Marks each item's quote: verified (found in its source) and the page it is on (PDFs). Mutates nothing.
+export async function verifyCites<T extends { source: string; quote: string }>(docs: Source[], items: T[]): Promise<(T & { verified: boolean; page: number | null })[]> {
+  const folded = new Map<string, ReturnType<typeof fold>>();
+  const out: (T & { verified: boolean; page: number | null })[] = [];
+  for (const item of items) {
+    const name = item.source.trim().toLowerCase();
+    const doc = docs.find((d) => d.name.toLowerCase() === name) ?? (docs.length === 1 ? docs[0] : undefined);
+    const q = fold(item.quote).out;
+    let at = -1;
+    let f: ReturnType<typeof fold> | undefined;
+    if (doc?.text && q.length >= MIN_QUOTE) {
+      f = folded.get(doc.id) ?? folded.set(doc.id, fold(doc.text)).get(doc.id)!;
+      at = f.out.indexOf(q);
+    }
+    const starts = doc && at >= 0 ? await pageStarts(doc.id) : null;
+    out.push({ ...item, source: doc?.name ?? item.source, verified: at >= 0, page: starts && f ? pageAt(starts, f.at[at]) : null });
+  }
+  return out;
+}
+
+// The correct option usually comes first in a model's answer: shuffled so the quiz cannot be passed by guessing "A".
+const shuffled = <T>(a: T[]) => a.map((x) => [Math.random(), x] as const).sort((p, q) => p[0] - q[0]).map(([, x]) => x);
+
 export const KINDS: Record<string, Kind> = {
   keypoints: {
     label: 'Key points',
     ask: 'List the key points of these sources: what a student must remember, most important first, 5 to 12 points of one or two sentences each.',
     shape: z.object({ title: z.string().trim().min(1).max(200), points: z.array(z.string().trim().min(1)).min(1).max(30) }),
     example: '{"title": "a short title for these sources", "points": ["first point", "second point"]}',
+  },
+  flashcards: {
+    label: 'Flashcards',
+    ask: 'Make 10 to 15 flashcards for studying these sources. Each tests one fact: "front" is a question or a term, "back" the short answer.' + CITE_ASK,
+    shape: z.object({
+      title: z.string().trim().min(1).max(200),
+      cards: z.array(z.object({ front: z.string().trim().min(1), back: z.string().trim().min(1), ...Cited })).min(3).max(40),
+    }),
+    example: '{"title": "a short title", "cards": [{"front": "question or term", "back": "short answer", "source": "file name", "quote": "words copied exactly from the source"}]}',
+    check: async (v, docs) => ({ ...v, cards: await verifyCites(docs, v.cards) }),
+  },
+  quiz: {
+    label: 'Quiz',
+    ask:
+      'Write 8 to 12 multiple-choice questions to test understanding of these sources. Each has 4 options with exactly one correct, the wrong ones plausible; "answer" is the number of the correct option, counting from 0; "explanation" is one sentence on why.' +
+      CITE_ASK,
+    shape: z.object({
+      title: z.string().trim().min(1).max(200),
+      questions: z
+        .array(
+          z
+            .object({ question: z.string().trim().min(1), options: z.array(z.string().trim().min(1)).min(2).max(6), answer: z.number().int().min(0), explanation: z.string().trim().min(1), ...Cited })
+            .refine((q) => q.answer < q.options.length, { message: 'answer is not the number of one of the options', path: ['answer'] }),
+        )
+        .min(3)
+        .max(30),
+    }),
+    example:
+      '{"title": "a short title", "questions": [{"question": "...", "options": ["a", "b", "c", "d"], "answer": 0, "explanation": "why", "source": "file name", "quote": "words copied exactly from the source"}]}',
+    check: async (v, docs) => ({
+      ...v,
+      questions: (await verifyCites(docs, v.questions as { options: string[]; answer: number; source: string; quote: string }[])).map((q) => {
+        const right = q.options[q.answer];
+        const options = shuffled(q.options);
+        return { ...q, options, answer: options.indexOf(right) };
+      }),
+    }),
   },
 };
 
@@ -137,7 +224,8 @@ async function make(id: string, notebookId: string, kind: Kind, provider: Provid
       }
       const p = parseShape(text, kind.shape);
       if (p.ok) {
-        run("UPDATE studio_outputs SET status = 'done', title = ?, content = ?, error = NULL, updated_at = ? WHERE id = ?", p.value.title, JSON.stringify(p.value), Date.now(), id);
+        const value = kind.check ? await kind.check(p.value, docs) : p.value;
+        run("UPDATE studio_outputs SET status = 'done', title = ?, content = ?, error = NULL, updated_at = ? WHERE id = ?", value.title, JSON.stringify(value), Date.now(), id);
         return;
       }
       error = `the answer could not be used: ${p.error}`;

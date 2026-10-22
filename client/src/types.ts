@@ -182,13 +182,31 @@ export interface Notebook {
   active_at?: number; // in the list only: latest change to the notebook or one of its chats
 }
 
+// What a flashcard or quiz question cites: a passage the server looked up in the source (verified, and its page).
+export interface Cited {
+  source: string;
+  quote: string;
+  page: number | null;
+  verified: boolean;
+}
+export interface StudioCard extends Cited {
+  front: string;
+  back: string;
+}
+export interface StudioQuestion extends Cited {
+  question: string;
+  options: string[];
+  answer: number; // index in options
+  explanation: string;
+}
+
 // Something Studio made from a notebook's sources (server/src/chat/studio.ts); content is the kind's JSON once done.
 export interface StudioOutput {
   id: string;
   kind: string;
   title: string;
   status: 'running' | 'done' | 'error';
-  content: { title: string; points: string[] } | null;
+  content: { title: string; points?: string[]; cards?: StudioCard[]; questions?: StudioQuestion[] } | null; // by kind
   error: string | null;
   model: string;
   tokens: number | null;

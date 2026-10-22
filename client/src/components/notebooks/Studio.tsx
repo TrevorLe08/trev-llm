@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ListChecks, Loader2, X } from 'lucide-react';
+import { AlertTriangle, CircleHelp, Layers, ListChecks, Loader2, X, type LucideIcon } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { queryClient, studioQuery } from '@/api/queries.ts';
 import type { StudioOutput } from '@/types.ts';
@@ -11,9 +11,15 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { ask } from '@/components/layout/AskDialog.tsx';
+import { Flashcards, Quiz } from '@/components/notebooks/StudyViews.tsx';
 
 // What Studio can make; the server has the request and JSON shape of each (server/src/chat/studio.ts).
-const KINDS = [{ kind: 'keypoints', label: 'Key points', icon: ListChecks }];
+const KINDS: { kind: string; label: string; icon: LucideIcon }[] = [
+  { kind: 'keypoints', label: 'Key points', icon: ListChecks },
+  { kind: 'flashcards', label: 'Flashcards', icon: Layers },
+  { kind: 'quiz', label: 'Quiz', icon: CircleHelp },
+];
+const iconOf = (kind: string) => KINDS.find((k) => k.kind === kind)?.icon ?? ListChecks;
 
 // Studio on the notebook page: make something from the ticked sources with the model in the top bar, and the list of
 // what was made (newest first; one being made updates by itself).
@@ -52,7 +58,10 @@ export default function Studio({ notebookId, ticked }: { notebookId: string; tic
                 ) : o.status === 'error' ? (
                   <AlertTriangle className="size-4 shrink-0 text-destructive" />
                 ) : (
-                  <ListChecks className="size-4 shrink-0 text-primary" />
+                  (() => {
+                    const Icon = iconOf(o.kind);
+                    return <Icon className="size-4 shrink-0 text-primary" />;
+                  })()
                 )}
                 <button type="button" className="min-w-0 flex-1 truncate text-left text-sm disabled:cursor-default" disabled={o.status !== 'done'} onClick={() => setOpen(o)} title={o.title}>
                   {o.title}
@@ -92,7 +101,7 @@ function OutputDialog({ o, onClose }: { o: StudioOutput; onClose: () => void }) 
         <DialogHeader className="pr-8">
           <DialogTitle className="text-base">{o.title}</DialogTitle>
           <DialogDescription>
-            Key points from {o.sources.length} source{o.sources.length === 1 ? '' : 's'} · {o.model}
+            {KINDS.find((k) => k.kind === o.kind)?.label} from {o.sources.length} source{o.sources.length === 1 ? '' : 's'} · {o.model}
             {o.tokens ? ` · ${fmtTokens(o.tokens)} tokens` : ''}
           </DialogDescription>
         </DialogHeader>
@@ -101,11 +110,19 @@ function OutputDialog({ o, onClose }: { o: StudioOutput; onClose: () => void }) 
             Too long for this model, so not all of it was read: {left.map((s) => `${s.name} (${s.part === 'part' ? 'only the start' : 'not read'})`).join(', ')}.
           </p>
         )}
-        <ol className="min-h-0 flex-1 list-decimal space-y-2 overflow-y-auto pl-6 text-sm">
-          {o.content?.points.map((p, i) => (
-            <li key={i}>{p}</li>
-          ))}
-        </ol>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {o.content?.cards ? (
+            <Flashcards title={o.title} cards={o.content.cards} />
+          ) : o.content?.questions ? (
+            <Quiz questions={o.content.questions} />
+          ) : (
+            <ol className="list-decimal space-y-2 pl-6 text-sm">
+              {o.content?.points?.map((p, i) => (
+                <li key={i}>{p}</li>
+              ))}
+            </ol>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );
