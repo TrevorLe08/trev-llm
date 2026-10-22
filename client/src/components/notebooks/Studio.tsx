@@ -1,66 +1,107 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CircleHelp, FileText, GraduationCap, Layers, ListChecks, Loader2, MessageSquare, Table2, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, Loader2, MessageSquare, MoreVertical, Pencil, Table2, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { queryClient, studioQuery } from '@/api/queries.ts';
-import type { StudioOutput } from '@/types.ts';
+import type { NotebookView, StudioOptions, StudioOutput } from '@/types.ts';
 import { AUTO } from '@/state/models.ts';
 import { confirmCloudSend, useDestination } from '@/state/privacy.ts';
 import { guard, showError, useStore } from '@/state/store.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { DataTable, Flashcards, Quiz, Report } from '@/components/notebooks/StudyViews.tsx';
+import { CreateDialog, PromptDialog, type StudioKind } from '@/components/notebooks/StudioDialogs.tsx';
 
 // What Studio can make; the server has the request and JSON shape of each (server/src/chat/studio.ts).
-// text: the colour of its icon; bg: of the tile behind it.
-const KINDS: { kind: string; label: string; icon: LucideIcon; bg: string; text: string }[] = [
-  { kind: 'keypoints', label: 'Key points', icon: ListChecks, bg: 'bg-amber-500/15', text: 'text-amber-500' },
-  { kind: 'flashcards', label: 'Flashcards', icon: Layers, bg: 'bg-violet-500/15', text: 'text-violet-500' },
-  { kind: 'quiz', label: 'Quiz', icon: CircleHelp, bg: 'bg-sky-500/15', text: 'text-sky-500' },
-  { kind: 'summary', label: 'Summary', icon: FileText, bg: 'bg-emerald-500/15', text: 'text-emerald-500' },
-  { kind: 'studyguide', label: 'Study guide', icon: GraduationCap, bg: 'bg-rose-500/15', text: 'text-rose-500' },
-  { kind: 'faq', label: 'FAQ', icon: MessageSquare, bg: 'bg-teal-500/15', text: 'text-teal-500' },
-  { kind: 'table', label: 'Data table', icon: Table2, bg: 'bg-orange-500/15', text: 'text-orange-500' },
+// text: the colour of its icon; bg: of the tile behind it. The rest is what its dialog asks (StudioDialogs.tsx).
+const FOCUS = 'What should it focus on?';
+const KINDS: StudioKind[] = [
+  { kind: 'keypoints', label: 'Key points', icon: ListChecks, bg: 'bg-amber-500/15', text: 'text-amber-500', topic: { label: FOCUS, hints: ['Only the chapter on memory', 'What I need for the final exam', 'Explain it for a beginner'] } },
+  {
+    kind: 'flashcards',
+    label: 'Flashcards',
+    icon: Layers,
+    bg: 'bg-violet-500/15',
+    text: 'text-violet-500',
+    count: 'cards',
+    difficulty: true,
+    topic: { label: FOCUS, hints: ['Keep the cards to one source, e.g. "the chapter on cache"', 'Focus on one topic, like "how RAM works"', 'Keep the front short (1-5 words) so it is easy to remember'] },
+  },
+  {
+    kind: 'quiz',
+    label: 'Quiz',
+    icon: CircleHelp,
+    bg: 'bg-sky-500/15',
+    text: 'text-sky-500',
+    count: 'questions',
+    difficulty: true,
+    topic: { label: FOCUS, hints: ['A quiz to get me ready for the exam on chapter 2', 'Only about one source, e.g. "the lecture notes"', 'Only the key concepts, not the details'] },
+  },
+  { kind: 'summary', label: 'Summary', icon: FileText, bg: 'bg-emerald-500/15', text: 'text-emerald-500', topic: { label: FOCUS, hints: ['A one-page summary of chapter 3', 'Only the parts about memory', 'Short, in bullet points'] } },
+  { kind: 'studyguide', label: 'Study guide', icon: GraduationCap, bg: 'bg-rose-500/15', text: 'text-rose-500', topic: { label: FOCUS, hints: ['A guide for the midterm', 'The terms I keep mixing up', 'With examples for each concept'] } },
+  { kind: 'faq', label: 'FAQ', icon: MessageSquare, bg: 'bg-teal-500/15', text: 'text-teal-500', topic: { label: FOCUS, hints: ['Questions a beginner would ask', 'Only about one source', 'The questions likely in the exam'] } },
+  {
+    kind: 'table',
+    label: 'Data table',
+    icon: Table2,
+    bg: 'bg-orange-500/15',
+    text: 'text-orange-500',
+    topic: { label: 'Describe the table you want', hints: ['The key terms, with columns: term, meaning, example', 'Every algorithm in the sources with its complexity and use', 'The main findings of each source: source, claim, evidence'] },
+  },
 ];
 const kindOf = (kind: string) => KINDS.find((k) => k.kind === kind) ?? KINDS[0];
 
-// Studio on the notebook page: make something from the ticked sources with the model in the top bar, and the list of
-// what was made (newest first; one being made updates by itself).
-export default function Studio({ notebookId, ticked }: { notebookId: string; ticked: number }) {
+// Studio on the notebook page: a tile opens the dialog of what to make (from which sources, how), made with the model
+// in the top bar; below, what was made (newest first; one being made updates by itself), each with a ⋮ menu.
+export default function Studio({ notebookId, sources }: { notebookId: string; sources: NotebookView['sources'] }) {
   const { data: outputs = [] } = useQuery(studioQuery(notebookId));
   const { provider, blocked } = useDestination();
   const [open, setOpen] = useState<StudioOutput | null>(null);
+  const [creating, setCreating] = useState<StudioKind | null>(null);
+  const [prompt, setPrompt] = useState<StudioOutput | null>(null);
   const save = (list: StudioOutput[] | undefined) => list && queryClient.setQueryData(studioQuery(notebookId).queryKey, list);
 
-  const make = async (kind: string) => {
+  // true when it started (the dialog closes)
+  const make = async (kind: string, options: StudioOptions) => {
     const { providerId, model } = useStore.getState();
-    if (!model || model === AUTO) return showError('Pick a model in the top bar first: Auto cannot choose one for Studio.');
-    if (blocked) return showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`);
-    if (!(await confirmCloudSend(provider, 0, undefined, notebookId))) return;
-    save(await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio`, 'POST', { kind, providerId, model })));
+    if (!model || model === AUTO) return void showError('Pick a model in the top bar first: Auto cannot choose one for Studio.'), false;
+    if (blocked) return void showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`), false;
+    if (!(await confirmCloudSend(provider, 0, undefined, notebookId))) return false;
+    const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio`, 'POST', { kind, providerId, model, options }));
+    save(list);
+    return !!list;
+  };
+  const remove = async (o: StudioOutput) => {
+    if (o.status === 'done' && (await ask({ title: 'Delete this?', description: `"${o.title}" will be deleted.`, confirm: 'Delete', destructive: true })) === null) return;
+    save(await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}`, 'DELETE')));
+  };
+  const rename = async (o: StudioOutput) => {
+    const title = (await ask({ title: 'Rename', input: o.title, confirm: 'Rename' }))?.trim();
+    if (title && title !== o.title) save(await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}`, 'PATCH', { title })));
   };
 
   return (
     <section>
       <h2 className="font-medium">Studio</h2>
-      <p className="mt-1 text-xs text-muted-foreground">Made from the ticked sources with the model in the top bar.</p>
+      <p className="mt-1 text-xs text-muted-foreground">Made from your sources with the model in the top bar.</p>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        {KINDS.map(({ kind, label, icon: Icon, bg, text }) => (
+        {KINDS.map((k) => (
           <button
-            key={kind}
+            key={k.kind}
             type="button"
-            disabled={!ticked}
-            onClick={() => void make(kind)}
-            title={ticked ? undefined : 'Tick a source first'}
+            disabled={!sources.length}
+            onClick={() => setCreating(k)}
+            title={sources.length ? undefined : 'Add a source first'}
             className="flex items-center gap-2.5 rounded-xl border bg-muted/40 px-2.5 py-2.5 text-left text-sm transition-colors enabled:hover:bg-accent disabled:opacity-50"
           >
-            <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-lg', bg, text)}>
-              <Icon className="size-4" />
+            <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-lg', k.bg, k.text)}>
+              <k.icon className="size-4" />
             </span>
-            {label}
+            {k.label}
           </button>
         ))}
       </div>
@@ -82,19 +123,25 @@ export default function Studio({ notebookId, ticked }: { notebookId: string; tic
                 <button type="button" className="min-w-0 flex-1 truncate text-left text-sm disabled:cursor-default" disabled={o.status !== 'done'} onClick={() => setOpen(o)} title={o.title}>
                   {o.title}
                 </button>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                  aria-label={`Delete ${o.title}`}
-                  title={o.status === 'running' ? 'Stop and delete' : 'Delete'}
-                  onClick={async () => {
-                    if (o.status === 'done' && (await ask({ title: 'Delete this?', description: `"${o.title}" will be deleted.`, confirm: 'Delete', destructive: true })) === null) return;
-                    save(await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}`, 'DELETE')));
-                  }}
-                >
-                  <X />
-                </Button>
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-xs" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100" aria-label={`Options for ${o.title}`}>
+                      <MoreVertical />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
+                    <DropdownMenuItem disabled={o.status === 'running'} onSelect={() => void rename(o)}>
+                      <Pencil /> Rename
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setPrompt(o)}>
+                      <Info /> Prompt and sources
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem variant="destructive" onSelect={() => void remove(o)}>
+                      <Trash2 /> {o.status === 'running' ? 'Stop and delete' : 'Delete'}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
               <p className="ml-6 text-xs text-muted-foreground">
                 {[o.model, o.tokens && `${fmtTokens(o.tokens)} tokens`, o.status === 'running' ? `try ${Math.max(1, o.tries)} of 3…` : o.tries > 1 && `${o.tries} tries`].filter(Boolean).join(' · ')}
@@ -105,6 +152,8 @@ export default function Studio({ notebookId, ticked }: { notebookId: string; tic
         </ul>
       )}
       {open && <OutputDialog o={open} onClose={() => setOpen(null)} />}
+      {creating && <CreateDialog k={creating} sources={sources} onCreate={(o) => make(creating.kind, o)} onClose={() => setCreating(null)} />}
+      {prompt && <PromptDialog o={outputs.find((x) => x.id === prompt.id) ?? prompt} k={kindOf(prompt.kind)} onClose={() => setPrompt(null)} />}
     </section>
   );
 }

@@ -9,7 +9,7 @@ import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
 import { MAX_SOURCES, getNotebook, notebookSources } from '../chat/notebooks.ts';
 import { assertMayUse } from '../chat/privacy.ts';
-import { KINDS, startStudio, stopStudio, studioOutputs } from '../chat/studio.ts';
+import { KINDS, startStudio, stopStudio, StudioOptions, studioOutputs } from '../chat/studio.ts';
 import { AUTO } from '../models/auto.ts';
 import { getProvider } from '../models/providers.ts';
 import { dropIndex } from '../rag/chunks.ts';
@@ -160,13 +160,21 @@ notebooks.get('/:id/studio', (req, res) => {
 
 // Starts making one from the ticked sources with the model picked in the top bar (Auto cannot pick for this).
 notebooks.post('/:id/studio', (req, res) => {
-  const { kind, providerId, model } = z.object({ kind: z.string(), providerId: z.string(), model: z.string().min(1) }).parse(req.body);
+  const { kind, providerId, model, options } = z.object({ kind: z.string(), providerId: z.string(), model: z.string().min(1), options: StudioOptions.optional() }).parse(req.body);
   const n = getNotebook(req.params.id);
   if (!KINDS[kind]) throw new HttpError(400, `Unknown kind "${kind}"`);
   if (model === AUTO) throw new HttpError(400, 'Pick a model in the top bar: Auto cannot choose one for Studio.');
   const provider = getProvider(providerId);
   assertMayUse(provider);
-  startStudio(n.id, kind, provider, model);
+  startStudio(n.id, kind, provider, model, options);
+  res.json(studioOutputs(n.id));
+});
+
+// Renames an output.
+notebooks.patch('/:id/studio/:outputId', (req, res) => {
+  const { title } = z.object({ title: Name }).parse(req.body);
+  const n = getNotebook(req.params.id);
+  if (!run('UPDATE studio_outputs SET title = ? WHERE id = ? AND notebook_id = ?', title, req.params.outputId, n.id).changes) throw new HttpError(404, 'Not found');
   res.json(studioOutputs(n.id));
 });
 

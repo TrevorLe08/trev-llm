@@ -115,7 +115,7 @@ export function NotebookWorkspace() {
         )}
         <div style={{ width: right }} className={cn('shrink-0 overflow-hidden', !showRight && 'hidden')}>
           <aside style={{ width: right }} className="h-full overflow-y-auto rounded-xl border bg-sidebar/50 p-4" aria-label="Studio">
-            {openNote ? <NoteEditor notebookId={notebook.id} noteId={openNote} onClose={() => setNote(null)} /> : <Studio notebookId={notebook.id} ticked={sources.filter((s) => s.selected).length} />}
+            {openNote ? <NoteEditor notebookId={notebook.id} noteId={openNote} onClose={() => setNote(null)} /> : <Studio notebookId={notebook.id} sources={sources} />}
           </aside>
         </div>
       </div>

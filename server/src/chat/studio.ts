@@ -9,7 +9,7 @@ import { listModels } from '../models/providers.ts';
 import { pageStarts } from '../routes/uploads.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { estTokens } from './context.ts';
-import { readable, type Source } from './notebooks.ts';
+import { notebookSources, readable, type Source } from './notebooks.ts';
 import { fileBudget } from './projects.ts';
 import { Params, apiParams } from './schema.ts';
 import { cutOff, streamRound } from './stream.ts';
@@ -21,9 +21,26 @@ const MAX_TRIES = 3;
 const RETRY_MS = Number(process.env.STUDIO_RETRY_MS ?? 1500); // wait before trying again after an error, times the try
 const MIN_ROOM = 200; // tokens: less room left than this and a source is left out rather than sent as a scrap
 
+// What the person chose in the Studio dialog; all optional (the dialog's defaults). count: how many cards or questions
+// (kinds with `counts`); language: a language name, none = the sources' own; topic: what to focus on, in their words;
+// sources: the ids to use, none = the ticked ones.
+export const StudioOptions = z.object({
+  count: z.enum(['fewer', 'standard', 'more']).optional(),
+  difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
+  language: z.string().trim().min(1).max(40).optional(),
+  topic: z.string().trim().max(2000).optional(),
+  sources: z.array(z.string().min(1)).max(500).optional(),
+});
+export type StudioOptions = z.infer<typeof StudioOptions>;
+const DIFFICULTY = {
+  easy: 'Keep it easy: basic facts and definitions, asked plainly.',
+  hard: 'Make it hard: ask about understanding, comparing and applying the ideas, not only recalling facts.',
+};
+
 interface Kind {
   label: string;
-  ask: string;
+  ask: string; // "{n}" is the number of items for the count chosen (counts)
+  counts?: Record<'fewer' | 'standard' | 'more', string>;
   shape: z.ZodType<{ title: string }>;
   example: string;
   // after the shape is right: what the app adds or fixes before saving (the quotes checked against the sources)
@@ -96,7 +113,8 @@ export const KINDS: Record<string, Kind> = {
   },
   flashcards: {
     label: 'Flashcards',
-    ask: 'Make 10 to 15 flashcards for studying these sources. Each tests one fact: "front" is a question or a term, "back" the short answer.' + CITE_ASK,
+    ask: 'Make {n} flashcards for studying these sources. Each tests one fact: "front" is a question or a term, "back" the short answer.' + CITE_ASK,
+    counts: { fewer: '5 to 8', standard: '10 to 15', more: '20 to 30' },
     shape: z.object({
       title: z.string().trim().min(1).max(200),
       cards: z.array(z.object({ front: z.string().trim().min(1), back: z.string().trim().min(1), ...Cited })).min(3).max(40),
@@ -107,8 +125,9 @@ export const KINDS: Record<string, Kind> = {
   quiz: {
     label: 'Quiz',
     ask:
-      'Write 8 to 12 multiple-choice questions to test understanding of these sources. Each has 4 options with exactly one correct, the wrong ones plausible; "answer" is the number of the correct option, counting from 0; "explanation" is one sentence on why.' +
+      'Write {n} multiple-choice questions to test understanding of these sources. Each has 4 options with exactly one correct, the wrong ones plausible; "answer" is the number of the correct option, counting from 0; "explanation" is one sentence on why.' +
       CITE_ASK,
+    counts: { fewer: '5 to 6', standard: '8 to 12', more: '15 to 25' },
     shape: z.object({
       title: z.string().trim().min(1).max(200),
       questions: z
@@ -153,6 +172,14 @@ export const KINDS: Record<string, Kind> = {
     check: async (v, docs) => ({ ...v, rows: await verifyCites(docs, v.rows) }),
   },
 };
+
+// The request for one kind with what the person chose: how many, how hard, and what to focus on.
+export function request(kind: Kind, o: StudioOptions) {
+  const parts = [kind.ask.replace('{n}', kind.counts?.[o.count ?? 'standard'] ?? '')];
+  if (o.difficulty && o.difficulty !== 'medium') parts.push(DIFFICULTY[o.difficulty]);
+  if (o.topic) parts.push(`The user asked for this (follow it, using only the sources): ${o.topic}`);
+  return parts.join('\n');
+}
 
 // The sources as one text: whole while they fit `budget` tokens, then the next one cut short, then none. `used`
 // says which went in and how much, for the output to show.
@@ -200,39 +227,40 @@ run("UPDATE studio_outputs SET status = 'error', error = 'Stopped: the app was r
 
 export type StudioView = ReturnType<typeof studioOutputs>[number];
 export const studioOutputs = (notebookId: string) =>
-  all<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ? ORDER BY created_at DESC', notebookId).map(({ content, sources, ...o }) => ({
+  all<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ? ORDER BY created_at DESC', notebookId).map(({ content, sources, options, ...o }) => ({
     ...o,
     content: content ? JSON.parse(content) : null,
+    options: JSON.parse(options) as StudioOptions,
     sources: JSON.parse(sources) as ReturnType<typeof studioInput>['used'],
   }));
 
 // Starts making one output in the background; the row says how it went (running → done or error).
-export function startStudio(notebookId: string, kind: string, provider: ProviderRow, model: string) {
+export function startStudio(notebookId: string, kind: string, provider: ProviderRow, model: string, options: StudioOptions = {}) {
   const id = randomUUID();
   const now = Date.now();
   run(
-    "INSERT INTO studio_outputs (id, notebook_id, kind, title, status, provider_id, model, created_at, updated_at) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?)",
-    id, notebookId, kind, KINDS[kind].label, provider.id, model, now, now,
+    "INSERT INTO studio_outputs (id, notebook_id, kind, title, status, provider_id, model, options, created_at, updated_at) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)",
+    id, notebookId, kind, KINDS[kind].label, provider.id, model, JSON.stringify(options), now, now,
   );
   const ac = new AbortController();
   running.set(id, ac);
-  void make(id, notebookId, KINDS[kind], provider, model, ac.signal).finally(() => running.delete(id));
+  void make(id, notebookId, KINDS[kind], options, provider, model, ac.signal).finally(() => running.delete(id));
   return id;
 }
 
-async function make(id: string, notebookId: string, kind: Kind, provider: ProviderRow, model: string, signal: AbortSignal) {
+async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions, provider: ProviderRow, model: string, signal: AbortSignal) {
   const fail = (error: string) => run("UPDATE studio_outputs SET status = 'error', error = ?, updated_at = ? WHERE id = ?", error, Date.now(), id);
-  const docs = readable(notebookId);
-  if (!docs.length) return fail('No source is ticked: tick the sources to use, then try again.');
+  const docs = o.sources?.length ? notebookSources(notebookId).filter((s) => o.sources!.includes(s.id) && s.text !== null) : readable(notebookId);
+  if (!docs.length) return fail(o.sources?.length ? 'None of the chosen sources has text to read.' : 'No source is ticked: tick the sources to use, then try again.');
   const info = (await listModels(provider).catch(() => [])).find((i) => i.id === model);
   const input = studioInput(docs, fileBudget(info));
   run('UPDATE studio_outputs SET sources = ? WHERE id = ?', JSON.stringify(input.used), id);
   const base: ChatCompletionMessageParam[] = [
     {
       role: 'system',
-      content: `You make study material from the user's documents. Use only what the sources say, in the language of the sources. Reply with one JSON object and nothing else, in this shape:\n${kind.example}`,
+      content: `You make study material from the user's documents. Use only what the sources say. Write in ${o.language ?? 'the language of the sources'}. Reply with one JSON object and nothing else, in this shape:\n${kind.example}`,
     },
-    { role: 'user', content: `${kind.ask}\n\n${input.text}` },
+    { role: 'user', content: `${request(kind, o)}\n\n${input.text}` },
   ];
   const params = apiParams(Params.parse(settingsFor(provider.id, model).params), provider);
   let messages = base;

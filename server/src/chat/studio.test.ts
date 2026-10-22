@@ -60,10 +60,10 @@ const call = async (method: string, url: string, body?: unknown) => {
 };
 type Out = { id: string; status: string; title: string; content: { points: string[]; sections: { verified: boolean }[]; rows: { verified: boolean }[]; cards: { front: string; verified: boolean; page: number | null; source: string }[]; questions: { options: string[]; answer: number; verified: boolean; page: number | null }[] } | null; error: string | null; tries: number; tokens: number | null; sources: { name: string; part: string }[] };
 // Starts one and waits until it is no longer running.
-async function make(id: string, replies: Reply[], kind = 'keypoints') {
+async function make(id: string, replies: Reply[], kind = 'keypoints', options?: object) {
   script = replies;
   seen.length = 0;
-  const started = (await call('POST', `/notebooks/${id}/studio`, { kind, providerId: 'lm', model: 'main' })).data as Out[];
+  const started = (await call('POST', `/notebooks/${id}/studio`, { kind, providerId: 'lm', model: 'main', options })).data as Out[];
   for (let i = 0; i < 100; i++) {
     const o = ((await call('GET', `/notebooks/${id}/studio`)).data as Out[]).find((x) => x.id === started[0].id)!;
     if (o.status !== 'running') return o;
@@ -202,4 +202,32 @@ test('reports and the data table: sections and rows carry checked quotes; a ragg
   assert.equal(o.tries, 2);
   assert.match(seen[1].messages.at(-1)!.content, /every row must have exactly one cell per column/);
   assert.deepEqual([o.status, o.content?.rows.map((r) => r.verified)], ['done', [true, true]]);
+});
+
+test('the dialog options: how many, how hard, the language, the topic and which sources; kept to show later; rename', async () => {
+  const id = (await call('POST', '/notebooks', { name: 'Options' })).data.notebook.id as string;
+  for (const [aid, name, text] of [['o1', 'cpu.md', 'CPU xử lý lệnh.'], ['o2', 'ram.md', 'RAM lưu dữ liệu tạm.']]) {
+    run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', aid, name, 'text/plain', text.length, text, Date.now());
+    await call('POST', `/notebooks/${id}/sources`, { files: [{ id: aid }] });
+  }
+  const cards = JSON.stringify({ title: 'Thẻ', cards: Array(3).fill({ front: 'f', back: 'b', source: 'ram.md', quote: 'RAM lưu dữ liệu tạm' }) });
+  const options = { count: 'more', difficulty: 'hard', language: 'English', topic: 'chỉ về RAM', sources: ['o2'] };
+  const o = (await make(id, [{ content: cards }], 'flashcards', options)) as Out & { options: object };
+  assert.equal(o.status, 'done');
+  const [system, user] = seen[0].messages.map((m) => m.content);
+  assert.match(system, /Write in English\./);
+  assert.match(user, /Make 20 to 30 flashcards[\s\S]*Make it hard[\s\S]*chỉ về RAM[\s\S]*--- Source: ram\.md ---/);
+  assert.doesNotMatch(user, /cpu\.md/); // only the chosen source, though both are ticked
+  assert.deepEqual(o.options, options);
+  assert.deepEqual(o.sources.map((s) => s.name), ['ram.md']);
+
+  // the defaults: standard count, no difficulty line, the sources' language, every ticked source
+  await make(id, [{ content: cards }], 'flashcards');
+  assert.match(seen[0].messages[0].content, /Write in the language of the sources/);
+  assert.match(seen[0].messages[1].content, /Make 10 to 15 flashcards(?![\s\S]*Make it)[\s\S]*cpu\.md[\s\S]*ram\.md/);
+
+  const renamed = (await call('PATCH', `/notebooks/${id}/studio/${o.id}`, { title: '  Thẻ RAM ' })).data as Out[];
+  assert.equal(renamed.find((x) => x.id === o.id)?.title, 'Thẻ RAM');
+  assert.equal((await call('PATCH', `/notebooks/${id}/studio/nope`, { title: 'x' })).status, 404);
+  assert.equal((await call('PATCH', `/notebooks/${id}/studio/${o.id}`, { title: ' ' })).status, 400);
 });

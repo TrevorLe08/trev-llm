@@ -1,0 +1,248 @@
+import { useState } from 'react';
+import { Popover } from 'radix-ui';
+import { Check, ChevronDown, Copy, FolderOpen, Info, WandSparkles, type LucideIcon } from 'lucide-react';
+import type { NotebookView, StudioOptions, StudioOutput } from '@/types.ts';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
+import { FileIcon } from '@/components/chat/FileChip.tsx';
+
+// One thing Studio makes, as its tile shows it, and what its dialog asks (components/notebooks/Studio.tsx).
+// count: the noun for "Number of …" when it can be fewer or more; difficulty: asks how hard; topic: the label of the
+// text box and the ideas shown in it before anything is typed.
+export interface StudioKind {
+  kind: string;
+  label: string;
+  icon: LucideIcon;
+  bg: string;
+  text: string;
+  count?: string;
+  difficulty?: boolean;
+  topic: { label: string; hints: string[] };
+}
+
+// The language names go to the model as they are ("Write in Vietnamese").
+const LANGUAGES = [
+  ['auto', 'Same as the sources'],
+  ['Vietnamese', 'Tiếng Việt'],
+  ['English', 'English'],
+  ['Chinese', '中文'],
+  ['Japanese', '日本語'],
+  ['Korean', '한국어'],
+  ['French', 'Français'],
+  ['German', 'Deutsch'],
+  ['Spanish', 'Español'],
+] as const;
+const languageName = (v?: string) => LANGUAGES.find(([k]) => k === v)?.[1] ?? v;
+const COUNTS = { fewer: 'Fewer', standard: 'Standard', more: 'More' } as const;
+const LEVELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard' } as const;
+
+// A row of choices joined into one pill; the chosen one has a tick.
+function Choice<T extends string>({ value, options, onChange, label }: { value: T; options: Record<T, string>; onChange: (v: T) => void; label: string }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex w-fit overflow-hidden rounded-full border">
+      {(Object.keys(options) as T[]).map((k, i) => (
+        <button
+          key={k}
+          type="button"
+          role="radio"
+          aria-checked={value === k}
+          onClick={() => onChange(k)}
+          className={cn('flex cursor-pointer items-center gap-1.5 px-3 py-1.5 text-sm hover:bg-accent', i > 0 && 'border-l', value === k && 'bg-accent font-medium')}
+        >
+          {value === k && <Check className="size-4" />}
+          {options[k]}
+          {k === 'standard' || k === 'medium' ? ' (default)' : ''}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// The sources to make it from: the ticked ones at first; any of the notebook's can be added or left out here.
+function SourcePicker({ sources, picked, onChange }: { sources: NotebookView['sources']; picked: string[]; onChange: (ids: string[]) => void }) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <Button variant="outline" className="rounded-full">
+          {picked.length} source{picked.length === 1 ? '' : 's'} <ChevronDown />
+        </Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content align="start" sideOffset={6} className="z-50 max-h-72 w-72 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md">
+          <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent">
+            <span className="flex-1">Select all</span>
+            <Checkbox checked={picked.length === sources.length} onCheckedChange={(v) => onChange(v === true ? sources.map((s) => s.id) : [])} aria-label="Select all sources" />
+          </label>
+          {sources.map((s) => (
+            <label key={s.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent">
+              <FileIcon name={s.note ? 'note.md' : s.name} className="size-4" />
+              <span className="min-w-0 flex-1 truncate" title={s.name}>
+                {s.name}
+              </span>
+              <Checkbox checked={picked.includes(s.id)} onCheckedChange={(v) => onChange(v === true ? [...picked, s.id] : picked.filter((id) => id !== s.id))} aria-label={`Use ${s.name}`} />
+            </label>
+          ))}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+// What to make it from and how, then Create. Only the questions this kind has are asked. onCreate resolves true when
+// it started (the dialog then closes).
+export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind; sources: NotebookView['sources']; onCreate: (o: StudioOptions) => Promise<boolean>; onClose: () => void }) {
+  const [count, setCount] = useState<keyof typeof COUNTS>('standard');
+  const [difficulty, setDifficulty] = useState<keyof typeof LEVELS>('medium');
+  const [language, setLanguage] = useState('auto');
+  const [topic, setTopic] = useState('');
+  const [picked, setPicked] = useState(() => sources.filter((s) => s.selected).map((s) => s.id));
+  const [busy, setBusy] = useState(false);
+  const tokens = sources.filter((s) => picked.includes(s.id)).reduce((n, s) => n + s.tokens, 0);
+
+  const create = async () => {
+    setBusy(true);
+    const o: StudioOptions = { sources: picked };
+    if (k.count) o.count = count;
+    if (k.difficulty) o.difficulty = difficulty;
+    if (language !== 'auto') o.language = language;
+    if (topic.trim()) o.topic = topic.trim();
+    if (await onCreate(o)) onClose();
+    else setBusy(false);
+  };
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="gap-5 sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <span className={cn('flex size-7 items-center justify-center rounded-lg', k.bg, k.text)}>
+              <k.icon className="size-4" />
+            </span>
+            {k.label}
+          </DialogTitle>
+        </DialogHeader>
+        <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+          {k.count && (
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Number of {k.count}</p>
+              <Choice label={`Number of ${k.count}`} value={count} options={COUNTS} onChange={setCount} />
+            </div>
+          )}
+          {k.difficulty && (
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Difficulty</p>
+              <Choice label="Difficulty" value={difficulty} options={LEVELS} onChange={setDifficulty} />
+            </div>
+          )}
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Language</p>
+            <Select value={language} onValueChange={setLanguage}>
+              <SelectTrigger className="w-56" aria-label="Language">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {LANGUAGES.map(([v, label]) => (
+                  <SelectItem key={v} value={v}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Sources</p>
+            <SourcePicker sources={sources} picked={picked} onChange={setPicked} />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <label htmlFor="studio-topic" className="text-sm font-medium">
+            {k.topic.label}
+          </label>
+          <textarea
+            id="studio-topic"
+            value={topic}
+            onChange={(e) => setTopic(e.target.value)}
+            maxLength={2000}
+            rows={5}
+            placeholder={['Things to try', ...k.topic.hints.map((h) => `   • ${h}`)].join('\n')}
+            className="w-full resize-none rounded-lg border bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          />
+        </div>
+        <DialogFooter className="items-center border-t pt-4 sm:justify-between">
+          <p className="text-xs text-muted-foreground">{picked.length ? `Reads up to ~${fmtTokens(tokens)} tokens of sources` : 'Pick at least one source.'}</p>
+          <Button onClick={() => void create()} disabled={busy || !picked.length}>
+            Create
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// What an output was made from: the request as typed (and the choices), and the sources it read.
+export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind; onClose: () => void }) {
+  const { options } = o;
+  const [copied, setCopied] = useState(false);
+  const choices = [k.count && options.count && `${COUNTS[options.count]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`].filter(
+    (c): c is string => !!c,
+  );
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="flex max-h-[85vh] flex-col gap-5 sm:max-w-2xl" onOpenAutoFocus={(e) => e.preventDefault()}>
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Info className="size-5" /> Prompt and sources
+          </DialogTitle>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto">
+          <section className="space-y-2">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <WandSparkles className="size-4" /> Prompt
+              {options.topic && (
+                <Button variant="ghost" size="icon-xs" className="ml-auto" aria-label="Copy the prompt" title="Copy the prompt" onClick={() => void navigator.clipboard.writeText(options.topic!).then(() => setCopied(true))}>
+                  {copied ? <Check /> : <Copy />}
+                </Button>
+              )}
+            </div>
+            <p className={cn('text-sm whitespace-pre-wrap', !options.topic && 'text-muted-foreground')}>{options.topic || `${k.label} with the default request: nothing was typed.`}</p>
+            {choices.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {choices.map((c) => (
+                  <span key={c} className="rounded-full bg-muted px-2.5 py-0.5 text-xs">
+                    {c}
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
+          <section className="space-y-2">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <FolderOpen className="size-4" /> Sources
+            </div>
+            {o.sources.length ? (
+              <div className="flex flex-wrap gap-2">
+                {o.sources.map((s) => (
+                  <span
+                    key={s.id}
+                    className="flex max-w-60 items-center gap-1.5 rounded-full border px-3 py-1 text-sm"
+                    title={s.part === 'all' ? s.name : `${s.name}: ${s.part === 'part' ? 'only the start was read' : 'not read (too long for the model)'}`}
+                  >
+                    <FileIcon name={s.name} className="size-4" />
+                    <span className={cn('truncate', s.part === 'none' && 'text-muted-foreground line-through')}>{s.name}</span>
+                    {s.part === 'part' && <span className="text-xs text-amber-600 dark:text-amber-400">part</span>}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">{o.status === 'running' ? 'Not known yet: still starting.' : 'None.'}</p>
+            )}
+          </section>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
