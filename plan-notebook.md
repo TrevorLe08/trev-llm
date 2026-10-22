@@ -38,7 +38,7 @@
 | 3 | Khung Notebook (thực thể riêng, chưa truy xuất) | [x] |
 | 4 | Truy xuất sẵn (chế độ "Chọn lọc") | [ ] |
 | 5 | Trích dẫn kiểm chứng được | [x] |
-| 6 | Đường ống Studio chung | [ ] |
+| 6 | Đường ống Studio chung | [x] |
 | 7 | Flashcards + Quiz | [ ] |
 | 8 | Báo cáo + Bảng dữ liệu | [ ] |
 | 9 | Embedding (chỉ làm nếu BM25 chưa đủ) | [ ] |
@@ -181,7 +181,12 @@
 
 **Cổng:** tạo được một đầu ra thử (ví dụ danh sách đơn giản) từ nguồn thật, hỏng thì báo lỗi dễ hiểu, không ảnh hưởng chat.
 
-**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+**Đã làm (22/10/2026):**
+- **Server:** bảng `studio_outputs` (`server/src/core/db.ts`, xóa notebook thì xóa theo). `server/src/chat/studio.ts`: danh sách loại `KINDS` (mỗi loại = câu yêu cầu + khuôn zod + ví dụ JSON); mốc này có một loại thử **Key points** (`{title, points[]}`). Đường ống: nguồn đã tick → `studioInput()` (nguyên văn khi vừa ngân sách `fileBudget` của model, nguồn kế bị cắt bớt, phần còn lại bỏ; ghi lại nguồn nào dùng hết/một phần/không dùng) → gọi model một lượt → `parseShape()` (bỏ qua chữ và ``` quanh object, lỗi JSON/khuôn ghi rõ) → sai thì thử lại, tối đa 3 lần, lần sau được cho biết lỗi; bị cắt (`length`, đứt kết nối) hoặc lỗi provider (503…) thì **hỏi lại từ đầu**, không "nối tiếp"; hết lượt thì lưu lỗi "Failed after 3 tries: …", không lưu nội dung rác. Chạy nền: route trả ngay, dòng có trạng thái `running` → `done`/`error`; xóa khi đang chạy thì dừng; khởi động lại server thì dòng đang chạy được đánh dấu lỗi. Route: `GET/POST /api/notebooks/:id/studio`, `DELETE /api/notebooks/:id/studio/:outputId`; từ chối Auto (phải chọn model cụ thể), loại không có, provider cloud khi bật Local only.
+- **Client:** `client/src/components/notebooks/Studio.tsx` dưới phần Sources của trang notebook: nút tạo theo loại (dùng model ở thanh trên, hỏi trước khi gửi nguồn lên cloud như chat), danh sách đầu ra (đang làm "try N of 3…", model, token, số lần thử, lỗi), bấm để mở (danh sách ý + cảnh báo nếu tài liệu dài quá nên chỉ đọc một phần), xóa. Danh sách tự cập nhật mỗi 1,5 giây khi có cái đang làm.
+- **Khác kế hoạch:** chưa có "chọn nguồn" riêng cho Studio: dùng các nguồn đã tick như chat (đỡ thêm một bộ chọn). Chưa ép `response_format` JSON vì không phải provider nào cũng hỗ trợ; kiểm khuôn + thử lại thay cho việc đó.
+
+**Số đo:** test server 74/74 (thêm `server/src/chat/studio.test.ts`: JSON trong ``` và có chữ quanh, JSON hỏng, sai khuôn; thử lại kèm lỗi; bị cắt và 503 thì hỏi lại từ đầu; 3 lần sai thì lỗi rõ, không có nội dung; không có nguồn tick; từ chối Auto/loại lạ/cloud khi Local only; xóa), client 26/26, build qua. App demo (Edge headless, model giả: lần đầu trả chữ thường, lần hai JSON đúng): hiện "try 1 of 3…", xong thì "llama3.2:3b · 3.7k tokens · 2 tries", mở ra đúng 3 ý.  **Chưa đo:** chạy với Gemini và Gemma thật (tỷ lệ JSON đúng ngay lần đầu sẽ đo ở cột mốc 7).  **Lỗi:** chưa thấy.
 
 ## Cột mốc 7: Flashcards + Quiz
 
@@ -270,3 +275,4 @@ Cần model ảnh (có thể tốn tiền, chất lượng chữ Việt trong �
 - 21/10/2026 (tiếp): sửa lỗi chữ bị nhân đôi khi đang stream (tải lại trang hoặc React StrictMode mở hai luồng theo dõi cùng một câu trả lời; giờ chỉ một). `/helper` nhiều tên: bạn chọn helper, AI chính viết việc riêng cho từng helper (không gửi chung một câu); model chính được biết model, nơi chạy, "use it for", hướng dẫn riêng của từng helper, và helper nào từng viết lệnh gọi công cụ thành chữ. Test server 60, client 24.
 - 22/10/2026: cột mốc 3 commit `1406654`. Cột mốc 4 làm xong phần code (chế độ Tự động/Toàn văn/Chọn lọc, bỏ từ hỏi khi tìm, token nguồn mỗi câu trả lời): token nguồn giảm 72% đến 94% trên 2 PDF thật; chưa đo độ đúng với model thật (chờ bộ câu hỏi mẫu).
 - 22/10/2026: cột mốc 4 commit `0921524`; sau đó bỏ công tắc chế độ, notebook luôn gửi đoạn khớp câu hỏi. Cột mốc 5: trích dẫn `[n]` bấm được (đoạn trích + mở PDF đúng trang), số bịa bị đánh dấu và cảnh báo. Test server 71, client 26.
+- 22/10/2026: cột mốc 5 commit `0619b0d`. Cột mốc 6: đường ống Studio (bảng `studio_outputs`, chạy nền, kiểm khuôn JSON, thử lại tối đa 3 lần, bị cắt/503 thì hỏi lại từ đầu), loại thử Key points, khung Studio trên trang notebook. Test server 74, client 26.

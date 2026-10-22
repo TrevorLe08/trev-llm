@@ -7,6 +7,10 @@ import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
 import { MAX_SOURCES, getNotebook, notebookSources } from '../chat/notebooks.ts';
+import { assertMayUse } from '../chat/privacy.ts';
+import { KINDS, startStudio, stopStudio, studioOutputs } from '../chat/studio.ts';
+import { AUTO } from '../models/auto.ts';
+import { getProvider } from '../models/providers.ts';
 import { attachmentIdsOf, dropUnusedAttachments, flushDeleted } from '../chat/store.ts';
 
 export const notebooks = Router();
@@ -96,9 +100,35 @@ notebooks.get('/:id/sources/:attachmentId/file', (req, res) => {
   res.sendFile(path.join(UPLOAD_DIR, s.id));
 });
 
+// Studio outputs, newest first; one being made shows status 'running' (the page polls until it is done).
+notebooks.get('/:id/studio', (req, res) => {
+  res.json(studioOutputs(getNotebook(req.params.id).id));
+});
+
+// Starts making one from the ticked sources with the model picked in the top bar (Auto cannot pick for this).
+notebooks.post('/:id/studio', (req, res) => {
+  const { kind, providerId, model } = z.object({ kind: z.string(), providerId: z.string(), model: z.string().min(1) }).parse(req.body);
+  const n = getNotebook(req.params.id);
+  if (!KINDS[kind]) throw new HttpError(400, `Unknown kind "${kind}"`);
+  if (model === AUTO) throw new HttpError(400, 'Pick a model in the top bar: Auto cannot choose one for Studio.');
+  const provider = getProvider(providerId);
+  assertMayUse(provider);
+  startStudio(n.id, kind, provider, model);
+  res.json(studioOutputs(n.id));
+});
+
+// Deletes an output; one still being made is stopped.
+notebooks.delete('/:id/studio/:outputId', (req, res) => {
+  const n = getNotebook(req.params.id);
+  stopStudio(req.params.outputId);
+  run('DELETE FROM studio_outputs WHERE id = ? AND notebook_id = ?', req.params.outputId, n.id);
+  res.json(studioOutputs(n.id));
+});
+
 // Deletes the notebook and every chat in it (the UI asks first). Files still used elsewhere stay.
 notebooks.delete('/:id', (req, res) => {
   const n = getNotebook(req.params.id);
+  for (const o of studioOutputs(n.id)) stopStudio(o.id);
   for (const { id } of all<{ id: string }>('SELECT id FROM conversations WHERE notebook_id = ?', n.id)) activeJob(id)?.ac.abort();
   const files = [
     ...notebookSources(n.id).map((s) => s.id),

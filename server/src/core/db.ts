@@ -56,6 +56,12 @@ CREATE TABLE IF NOT EXISTS notebook_sources (
   notebook_id TEXT NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE, attachment_id TEXT NOT NULL,
   selected INTEGER NOT NULL DEFAULT 1, added_at INTEGER NOT NULL, PRIMARY KEY (notebook_id, attachment_id)
 );
+-- things made from a notebook's sources (chat/studio.ts); content: the kind's JSON once done, sources: what went in
+CREATE TABLE IF NOT EXISTS studio_outputs (
+  id TEXT PRIMARY KEY, notebook_id TEXT NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE, kind TEXT NOT NULL,
+  title TEXT NOT NULL, status TEXT NOT NULL, content TEXT, error TEXT, provider_id TEXT NOT NULL, model TEXT NOT NULL,
+  tokens INTEGER, tries INTEGER NOT NULL DEFAULT 0, sources TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS mcp_servers (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, transport TEXT NOT NULL,
   command TEXT NOT NULL DEFAULT '', args_json TEXT NOT NULL DEFAULT '[]', env_json TEXT NOT NULL DEFAULT '{}',
@@ -144,6 +150,22 @@ export interface ConversationRow {
   leaf_id: string | null;
   project_id: string | null;
   notebook_id: string | null;
+  created_at: number;
+  updated_at: number;
+}
+export interface StudioOutputRow {
+  id: string;
+  notebook_id: string;
+  kind: string;
+  title: string;
+  status: 'running' | 'done' | 'error';
+  content: string | null;
+  error: string | null;
+  provider_id: string;
+  model: string;
+  tokens: number | null;
+  tries: number;
+  sources: string;
   created_at: number;
   updated_at: number;
 }

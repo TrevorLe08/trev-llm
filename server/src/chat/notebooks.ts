@@ -24,7 +24,7 @@ export type Source = AttachmentRow & { selected: number }; // selected 0: left o
 export const notebookSources = (id: string) =>
   all<Source>('SELECT a.*, s.selected FROM notebook_sources s JOIN attachments a ON a.id = s.attachment_id WHERE s.notebook_id = ? ORDER BY a.name COLLATE NOCASE', id);
 // The sources a chat reads: selected, and with text (an image has none).
-const readable = (id: string) => notebookSources(id).filter((s) => s.selected && s.text !== null);
+export const readable = (id: string) => notebookSources(id).filter((s) => s.selected && s.text !== null);
 
 // Tokens of passages a reply gets: a quarter of the model's file budget, 1.5k to 8k (less for a small local model).
 export const passageBudget = (budget: number) => Math.min(budget, 8000, Math.max(1500, Math.floor(budget / 4)));

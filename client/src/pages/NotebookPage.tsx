@@ -15,6 +15,7 @@ import Composer from '@/components/chat/Composer.tsx';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.tsx';
 import { SOURCE_ACCEPT, sourceFilesOnly } from '@/components/notebooks/sources.ts';
+import Studio from '@/components/notebooks/Studio.tsx';
 
 export default function NotebookPage() {
   const { notebookId = '' } = useParams();
@@ -167,6 +168,7 @@ function Notebook({ v, chats }: { v: NotebookView; chats: ConvSummary[] }) {
             Ticked sources are what this notebook's chats read; untick one to leave it out. Each question gets only the passages that match it, so long documents cost few tokens; the AI can still search the sources for more.
           </p>
         )}
+        <Studio notebookId={notebook.id} ticked={picked.length} />
       </aside>
     </div>
   );

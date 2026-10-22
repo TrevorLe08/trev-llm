@@ -3,6 +3,7 @@ import { notebookQuery, queryClient, refreshConversations } from '@/api/queries.
 import type { NotebookView } from '@/types.ts';
 import { guard } from '@/state/store.ts';
 import { uploadFiles } from '@/state/projects.ts';
+import { ask } from '@/components/layout/AskDialog.tsx';
 
 // Notebook actions; each keeps the notebook page and the notebooks list in sync with the server.
 const refreshNotebooks = () => queryClient.invalidateQueries({ queryKey: ['notebooks'] });
@@ -15,6 +16,11 @@ async function save(request: () => Promise<NotebookView>) {
 }
 
 export const createNotebook = async (name: string) => (await save(() => api<NotebookView>('/notebooks', 'POST', { name })))?.notebook.id;
+// Asks for a name and creates the notebook; resolves its id, or undefined when cancelled.
+export async function askNewNotebook() {
+  const name = await ask({ title: 'New notebook', description: 'A notebook holds sources (PDF, Word, text…) and chats that answer from them.', input: '', confirm: 'Create' });
+  return name?.trim() ? createNotebook(name.trim()) : undefined;
+}
 export const renameNotebook = (id: string, name: string) => save(() => api<NotebookView>(`/notebooks/${id}`, 'PATCH', { name }));
 export const selectSource = (id: string, sourceId: string, selected: boolean) => save(() => api<NotebookView>(`/notebooks/${id}/sources/${sourceId}`, 'PATCH', { selected }));
 export const removeSource = (id: string, sourceId: string) => save(() => api<NotebookView>(`/notebooks/${id}/sources/${sourceId}`, 'DELETE'));

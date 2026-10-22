@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
-import { BookOpen, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Lock, Folder, FolderInput, FolderOpen, FolderPlus, Loader2, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
+import { BookOpen, BookOpenText, BookPlus, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Lock, Folder, FolderInput, FolderOpen, FolderPlus, Loader2, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
 import { setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
 import { deleteConversation, renameConversation } from '@/state/chat.ts';
 import { moveConversation } from '@/state/projects.ts';
+import { askNewNotebook } from '@/state/notebooks.ts';
 import { chatPath } from '@/lib/paths.ts';
 import type { ConvSummary, Project } from '@/types.ts';
+import type { LucideIcon } from 'lucide-react';
 import NewProjectDialog from '@/components/projects/NewProjectDialog.tsx';
 import SearchDialog from '@/components/layout/SearchDialog.tsx';
-import { authQuery, conversationsQuery, projectsQuery } from '@/api/queries.ts';
+import { authQuery, conversationsQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
 import { lockApp } from '@/state/privacy.ts';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
@@ -34,7 +36,7 @@ const MANAGE = [
   ['/settings', Settings, 'Settings'],
 ] as const;
 
-const MAX_NESTED = 5; // chats shown under a project in the sidebar; the rest are on its page
+const MAX_NESTED = 5; // chats shown under a project or notebook in the sidebar; the rest are on its page
 
 const navClass = ({ isActive }: { isActive: boolean }, extra = '') =>
   cn(buttonVariants({ variant: 'ghost', size: extra ? 'default' : 'icon' }), 'hover:bg-sidebar-accent', isActive && 'bg-sidebar-accent text-sidebar-accent-foreground', extra);
@@ -94,22 +96,23 @@ function ManageMenu({ rail }: { rail?: boolean }) {
   );
 }
 
-// The open chat, plain (/chat/:id) or in a project (/projects/:projectId/chat/:id).
+// The open chat, plain (/chat/:id), in a project (/projects/:projectId/chat/:id) or in a notebook.
 function useOpenChatId() {
   const plain = useMatch('/chat/:conversationId');
   const inProject = useMatch('/projects/:projectId/chat/:conversationId');
-  return (plain ?? inProject)?.params.conversationId;
+  const inNotebook = useMatch('/notebooks/:notebookId/chat/:conversationId');
+  return (plain ?? inProject ?? inNotebook)?.params.conversationId;
 }
 
-// One chat in the sidebar (top level or nested under its project), with its rename / move / delete menu.
-// Only a plain chat can be moved into a project; a project chat stays in its project.
+// One chat in the sidebar (top level or nested under its project or notebook), with its rename / move / delete menu.
+// Only a plain chat can be moved into a project; a project or notebook chat stays where it is.
 function ChatRow({ c, projects }: { c: ConvSummary; projects: Project[] }) {
   const currentId = useOpenChatId();
   const streamingId = useStore((s) => s.streaming?.conversationId);
   const navigate = useNavigate();
   return (
     <li className={cn('group flex items-center rounded-md hover:bg-sidebar-accent', c.id === currentId && 'bg-sidebar-accent')}>
-      <Link to={chatPath(c.id, c.project_id)} className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-sm" title={c.title} aria-current={c.id === currentId ? 'page' : undefined}>
+      <Link to={chatPath(c.id, c.project_id, c.notebook_id)} className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-sm" title={c.title} aria-current={c.id === currentId ? 'page' : undefined}>
         {(c.active || c.id === streamingId) && <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" aria-label="AI is replying" />}
         <span className="truncate">{c.title}</span>
       </Link>
@@ -135,7 +138,7 @@ function ChatRow({ c, projects }: { c: ConvSummary; projects: Project[] }) {
           >
             <Pencil /> Rename
           </DropdownMenuItem>
-          {!c.project_id && projects.length > 0 && (
+          {!c.project_id && !c.notebook_id && projects.length > 0 && (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <FolderInput /> Move to project
@@ -165,7 +168,7 @@ function ChatRow({ c, projects }: { c: ConvSummary; projects: Project[] }) {
             onSelect={async () => {
               const ok = await ask({ title: 'Delete chat?', description: `"${c.title}" will be deleted permanently.`, confirm: 'Delete', destructive: true });
               if (ok === null) return;
-              if (c.id === currentId) navigate(c.project_id ? `/projects/${c.project_id}` : '/');
+              if (c.id === currentId) navigate(c.project_id ? `/projects/${c.project_id}` : c.notebook_id ? `/notebooks/${c.notebook_id}` : '/');
               void deleteConversation(c.id);
             }}
           >
@@ -192,11 +195,53 @@ function FoldToggle({ id, label, open }: { id: string; label: string; open: bool
   );
 }
 
+// A project or notebook in the sidebar: its icon shows or hides its newest chats, on a guide line like a tree.
+function GroupRow({ fold, name, to, current, chats, projects, icons: [Closed, Opened] }: { fold: string; name: string; to: string; current: boolean; chats: ConvSummary[]; projects: Project[]; icons: [LucideIcon, LucideIcon] }) {
+  const open = !useStore((s) => s.folded.includes(fold));
+  return (
+    <li>
+      <div className={cn('flex items-center rounded-md hover:bg-sidebar-accent', current && 'bg-sidebar-accent')}>
+        {chats.length > 0 ? (
+          <button
+            className="ml-1 flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+            onClick={() => toggleFold(fold)}
+            aria-expanded={open}
+            aria-label={`${open ? 'Hide' : 'Show'} chats in ${name}`}
+            title={open ? 'Hide chats' : 'Show chats'}
+          >
+            {open ? <Opened className="size-4" /> : <Closed className="size-4" />}
+          </button>
+        ) : (
+          <Opened className="mx-2.5 size-4 shrink-0 text-muted-foreground" />
+        )}
+        <Link to={to} className="min-w-0 flex-1 py-1.5 pr-2 text-sm" aria-current={current ? 'page' : undefined} title={name}>
+          <span className="block truncate">{name}</span>
+        </Link>
+      </div>
+      {chats.length > 0 && open && (
+        <ul className="ml-4 space-y-0.5 border-l border-sidebar-border pl-2">
+          {chats.slice(0, MAX_NESTED).map((c) => (
+            <ChatRow key={c.id} c={c} projects={projects} />
+          ))}
+          {chats.length > MAX_NESTED && (
+            <li>
+              <Link to={to} className="block rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground">
+                View all {chats.length} chats
+              </Link>
+            </li>
+          )}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 export default function Sidebar() {
   const showSidebar = useStore((s) => s.showSidebar);
   const width = useStore((s) => s.sidebarWidth);
   const currentId = useOpenChatId();
   const currentProject = useMatch('/projects/:projectId')?.params.projectId;
+  const currentNotebook = useMatch('/notebooks/:notebookId')?.params.notebookId;
   const inNotebooks = !!useMatch('/notebooks/*'); // a notebook's chats light up "Notebooks", not "Chat"
   const onChat = !!useMatch('/') || (!!currentId && !inNotebooks); // new chat (/) or an open one
   const navigate = useNavigate();
@@ -213,12 +258,18 @@ export default function Sidebar() {
   }, []);
   const { data: all = [] } = useQuery(conversationsQuery(''));
   const { data: projects = [] } = useQuery(projectsQuery);
+  const { data: notebooks = [] } = useQuery(notebooksQuery);
   // Chats in a project or notebook are listed on its page; the search finds them too.
   const list = all.filter((c) => !c.project_id && !c.notebook_id);
   const [creating, setCreating] = useState(false);
   const searchDialog = <SearchDialog open={searching} onOpenChange={setSearching} onNewProject={() => setCreating(true)} />;
   const folded = useStore((s) => s.folded);
   const projectsOpen = !folded.includes('projects');
+  const notebooksOpen = !folded.includes('notebooks');
+  const newNotebook = async () => {
+    const id = await askNewNotebook();
+    if (id) navigate(`/notebooks/${id}`);
+  };
   const chatsOpen = !folded.includes('chats');
   const userName = useStore((s) => s.profile.name);
 
@@ -306,48 +357,18 @@ export default function Sidebar() {
           </div>
           {projectsOpen && (
           <ul className="mb-3 space-y-0.5 px-2">
-            {projects.map((p) => {
-              const inside = all.filter((c) => c.project_id === p.id);
-              const open = !folded.includes(`project:${p.id}`);
-              return (
-                <li key={p.id}>
-                  <div className={cn('flex items-center rounded-md hover:bg-sidebar-accent', p.id === currentProject && 'bg-sidebar-accent')}>
-                    {/* the folder icon shows or hides this project's chats */}
-                    {inside.length > 0 ? (
-                      <button
-                        className="ml-1 flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
-                        onClick={() => toggleFold(`project:${p.id}`)}
-                        aria-expanded={open}
-                        aria-label={`${open ? 'Hide' : 'Show'} chats in ${p.name}`}
-                        title={open ? 'Hide chats' : 'Show chats'}
-                      >
-                        {open ? <FolderOpen className="size-4" /> : <Folder className="size-4" />}
-                      </button>
-                    ) : (
-                      <FolderOpen className="mx-2.5 size-4 shrink-0 text-muted-foreground" />
-                    )}
-                    <Link to={`/projects/${p.id}`} className="min-w-0 flex-1 py-1.5 pr-2 text-sm" aria-current={p.id === currentProject ? 'page' : undefined} title={p.name}>
-                      <span className="block truncate">{p.name}</span>
-                    </Link>
-                  </div>
-                  {inside.length > 0 && open && (
-                    // its chats, newest first, on a guide line like a tree
-                    <ul className="ml-4 space-y-0.5 border-l border-sidebar-border pl-2">
-                      {inside.slice(0, MAX_NESTED).map((c) => (
-                        <ChatRow key={c.id} c={c} projects={projects} />
-                      ))}
-                      {inside.length > MAX_NESTED && (
-                        <li>
-                          <Link to={`/projects/${p.id}`} className="block rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground">
-                            View all {inside.length} chats
-                          </Link>
-                        </li>
-                      )}
-                    </ul>
-                  )}
-                </li>
-              );
-            })}
+            {projects.map((p) => (
+              <GroupRow
+                key={p.id}
+                fold={`project:${p.id}`}
+                name={p.name}
+                to={`/projects/${p.id}`}
+                current={p.id === currentProject}
+                chats={all.filter((c) => c.project_id === p.id)}
+                projects={projects}
+                icons={[Folder, FolderOpen]}
+              />
+            ))}
             {!projects.length && (
               <li>
                 <button className="w-full rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-sidebar-accent" onClick={() => setCreating(true)}>
@@ -358,6 +379,40 @@ export default function Sidebar() {
           </ul>
           )}
         </>
+      <div className="flex items-center justify-between pr-2 pl-2 pb-1 text-xs font-medium text-muted-foreground">
+        <span className="flex min-w-0 items-center gap-0.5">
+          <FoldToggle id="notebooks" label="notebooks" open={notebooksOpen} />
+          <Link to="/notebooks" className="hover:text-foreground" title="All notebooks">
+            Notebooks
+          </Link>
+        </span>
+        <Button variant="ghost" size="icon-xs" onClick={() => void newNotebook()} aria-label="New notebook" title="New notebook">
+          <BookPlus />
+        </Button>
+      </div>
+      {notebooksOpen && (
+        <ul className="mb-3 space-y-0.5 px-2">
+          {notebooks.map((n) => (
+            <GroupRow
+              key={n.id}
+              fold={`notebook:${n.id}`}
+              name={n.name}
+              to={`/notebooks/${n.id}`}
+              current={n.id === currentNotebook}
+              chats={all.filter((c) => c.notebook_id === n.id)}
+              projects={projects}
+              icons={[BookOpen, BookOpenText]}
+            />
+          ))}
+          {!notebooks.length && (
+            <li>
+              <button className="w-full rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-sidebar-accent" onClick={() => void newNotebook()}>
+                New notebook
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
       <div className="flex items-center pr-2 pl-2 pb-1 text-xs font-medium text-muted-foreground">
         <FoldToggle id="chats" label="chats" open={chatsOpen} />
         Chats
@@ -374,9 +429,6 @@ export default function Sidebar() {
       <nav className="space-y-0.5 border-t border-sidebar-border p-2">
         <NavLink to="/" className={() => navClass({ isActive: onChat }, 'w-full justify-start')}>
           <MessageSquare /> Chat
-        </NavLink>
-        <NavLink to="/notebooks" className={(s) => navClass(s, 'w-full justify-start')}>
-          <BookOpen /> Notebooks
         </NavLink>
         <NavLink to="/help" className={(s) => navClass(s, 'w-full justify-start')}>
           <CircleHelp /> Help

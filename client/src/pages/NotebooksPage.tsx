@@ -2,9 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
 import { BookOpen } from 'lucide-react';
 import { notebooksQuery } from '@/api/queries.ts';
-import { createNotebook } from '@/state/notebooks.ts';
+import { askNewNotebook } from '@/state/notebooks.ts';
 import { Button } from '@/components/ui/button';
-import { ask } from '@/components/layout/AskDialog.tsx';
 
 const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: new Date(ms).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 
@@ -12,8 +11,7 @@ export default function NotebooksPage() {
   const { data: notebooks = [], isPending } = useQuery(notebooksQuery);
   const navigate = useNavigate();
   const create = async () => {
-    const name = await ask({ title: 'New notebook', description: 'A notebook holds sources (PDF, Word, text…) and chats that answer from them.', input: '', confirm: 'Create' });
-    const id = name && (await createNotebook(name.trim()));
+    const id = await askNewNotebook();
     if (id) navigate(`/notebooks/${id}`);
   };
 

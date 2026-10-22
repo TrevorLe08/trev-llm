@@ -182,6 +182,21 @@ export interface Notebook {
   active_at?: number; // in the list only: latest change to the notebook or one of its chats
 }
 
+// Something Studio made from a notebook's sources (server/src/chat/studio.ts); content is the kind's JSON once done.
+export interface StudioOutput {
+  id: string;
+  kind: string;
+  title: string;
+  status: 'running' | 'done' | 'error';
+  content: { title: string; points: string[] } | null;
+  error: string | null;
+  model: string;
+  tokens: number | null;
+  tries: number;
+  sources: { id: string; name: string; part: 'all' | 'part' | 'none' }[];
+  created_at: number;
+}
+
 export interface NotebookView {
   notebook: Notebook;
   sources: { id: string; name: string; mime: string; size: number; selected: boolean; tokens: number }[];
