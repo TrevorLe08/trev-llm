@@ -6,7 +6,8 @@ const el = (scroller: HTMLElement, id: string) => scroller.querySelector<HTMLEle
 
 // Outline of a chat at the left edge: one tick per message you sent. The tick of the part you are reading is the
 // longest; /compact points get a coloured tick. Hovering (or focusing) one makes it longer and previews that message; clicking scrolls to it.
-export default function ChatOutline({ messages, scroller }: { messages: Message[]; scroller: RefObject<HTMLDivElement | null> }) {
+// reveal: shows a message the chat has not put in the page yet (ChatView adds older messages as you scroll up).
+export default function ChatOutline({ messages, scroller, reveal }: { messages: Message[]; scroller: RefObject<HTMLDivElement | null>; reveal: (id: string) => void }) {
   const mine = messages.filter((m) => m.role === 'user' || m.role === 'summary');
   const users = mine.filter((m) => m.role === 'user');
   const [current, setCurrent] = useState<string | null>(null);
@@ -56,7 +57,11 @@ export default function ChatOutline({ messages, scroller }: { messages: Message[
           <div key={m.id} className="flex justify-start" onMouseEnter={(e) => show(m.id, e.currentTarget)} onMouseLeave={() => setHover(null)}>
             <button
               className="flex h-3 w-10 cursor-pointer items-center justify-start rounded-sm focus-visible:outline-none"
-              onClick={() => scroller.current && el(scroller.current, m.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              onClick={() => {
+                const e = scroller.current && el(scroller.current, m.id);
+                if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                else reveal(m.id);
+              }}
               onFocus={(e) => show(m.id, e.currentTarget)}
               onBlur={() => setHover(null)}
               aria-label={isSummary ? 'Go to where the chat was compacted' : `Go to message ${users.indexOf(m) + 1}: ${text.slice(0, 80)}`}

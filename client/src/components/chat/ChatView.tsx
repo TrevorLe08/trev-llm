@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { startTransition, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useStore } from '@/state/store.ts';
 import { conversationQuery } from '@/api/queries.ts';
@@ -16,6 +16,8 @@ const GREETINGS = [
   'What will we learn today?',
   'Code, writing or research?',
 ];
+
+const PAGE = 20;
 
 export default function ChatView({ conversationId }: { conversationId?: string }) {
   const { data: current } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
@@ -38,6 +40,69 @@ export default function ChatView({ conversationId }: { conversationId?: string }
 
   const messages = conversationId ? (current?.messages ?? []) : [];
   const lastSummary = messages.findLastIndex((m) => m.role === 'summary' && m.content.trim());
+
+  // Like a feed: only some messages are in the page, the latest PAGE at first; nearing the top adds the PAGE before
+  // them, nearing the bottom the PAGE after (after a jump back with the outline). A long chat would otherwise lay out
+  // every reply's markdown, code and math at once. The window holds until the chat gets a new last message (sent,
+  // regenerated): then it is the latest PAGE again, at the bottom.
+  const lastId = messages.at(-1)?.id;
+  const [win, setWin] = useState<{ id?: string; last?: string; start: number; end: number | null }>({ start: 0, end: null });
+  const mine = win.id === conversationId && win.last === lastId;
+  const start = mine ? Math.min(win.start, Math.max(0, messages.length - PAGE)) : Math.max(0, messages.length - PAGE);
+  const end = mine && win.end !== null && win.end < messages.length ? win.end : messages.length;
+  const more = (s: number, e: number) => setWin({ id: conversationId, last: lastId, start: s, end: e >= messages.length ? null : e });
+  const top = useRef<HTMLDivElement>(null);
+  const bottom = useRef<HTMLDivElement>(null);
+  // How far the view is from the bottom, kept on every scroll: older messages added above leave it unchanged.
+  const fromBottom = useRef(0);
+  const adding = useRef(false);
+  const [jump, setJump] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    stick.current = true; // a new message: back to the bottom
+  }, [lastId]);
+
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    // made again after each page, so an end still in reach right after one loads the next
+    const io = new IntersectionObserver(
+      (entries) => {
+        // a transition: React lays out the added messages in pieces, so scrolling does not stall while they appear
+        if (entries.some((e) => e.isIntersecting && e.target === top.current)) {
+          adding.current = true;
+          startTransition(() => more(Math.max(0, start - PAGE), end));
+        } else if (entries.some((e) => e.isIntersecting && e.target === bottom.current)) startTransition(() => more(start, end + PAGE));
+      },
+      { root: box, rootMargin: '1500px 0px' },
+    );
+    // after the first scroll to the bottom (its frame is queued first): at scrollTop 0 the top would count as reached
+    const frame = requestAnimationFrame(() => {
+      if (start > 0 && top.current) io.observe(top.current);
+      if (end < messages.length && bottom.current) io.observe(bottom.current);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      io.disconnect();
+    };
+  }, [conversationId, lastId, start, end]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (box && adding.current) box.scrollTop = box.scrollHeight - fromBottom.current;
+    adding.current = false;
+    if (jump) scroller.current?.querySelector(`[data-msg="${jump}"]`)?.scrollIntoView({ block: 'start' });
+    setJump(null);
+  }, [start, jump]);
+
+  // The outline can point at a message not in the page: show the PAGE from there, then scroll to it.
+  const reveal = (id: string) => {
+    const i = messages.findIndex((m) => m.id === id);
+    if (i < 0) return;
+    stick.current = false;
+    more(i, i + PAGE);
+    setJump(id);
+  };
 
   // New chat: greeting with the composer centred under it; it moves to the bottom once the chat starts.
   if (!conversationId)
@@ -65,12 +130,14 @@ export default function ChatView({ conversationId }: { conversationId?: string }
         className="h-full overflow-y-auto"
         onScroll={(e) => {
           const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          fromBottom.current = el.scrollHeight - el.scrollTop;
+          stick.current = end === messages.length && fromBottom.current - el.clientHeight < 80;
         }}
       >
         <div className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-6">
+          <div ref={top} aria-hidden />
           {messages.map((m, i) =>
-            // messages before the latest /compact summary are only shown, no longer sent to the model
+            i < start || i >= end ? null : // messages before the latest /compact summary are only shown, no longer sent to the model
             i < lastSummary ? (
               <div key={m.id} className="opacity-60 transition-opacity hover:opacity-100">
                 <MessageItem m={m} isLast={false} />
@@ -79,9 +146,10 @@ export default function ChatView({ conversationId }: { conversationId?: string }
               <MessageItem key={m.id} m={m} isLast={i === messages.length - 1} />
             ),
           )}
+          <div ref={bottom} aria-hidden />
         </div>
       </div>
-      <ChatOutline messages={messages} scroller={scroller} />
+      <ChatOutline messages={messages} scroller={scroller} reveal={reveal} />
       </div>
       <Composer conversationId={conversationId} />
     </div>
