@@ -6,6 +6,7 @@ import { all, get, run, UPLOAD_DIR, type AttachmentRow, type ProjectRow } from '
 import { TEXT_EXT } from '../core/documents.ts';
 import { HttpError } from '../core/http.ts';
 import type { ModelInfo } from '../models/providers.ts';
+import { ensureIndexed, searchChunks } from '../rag/chunks.ts';
 import type { Entry } from '../tools/index.ts';
 import { estTokens } from './context.ts';
 import { imagePart } from './history.ts';
@@ -18,6 +19,7 @@ const MAX_BUDGET = 100_000; // even for huge contexts: every message pays for it
 const MAX_LISTED = 300; // files named in the prompt; project_list shows all
 const READ_CHUNK = 40_000; // characters per project_read call (tool results are cut at 50k)
 const MAX_HITS = 100;
+const RANKED = 8; // best matching passages project_search returns
 const MAX_CREATE = 500_000; // characters per file the AI creates
 
 export const getProject = (id: string) => {
@@ -201,18 +203,31 @@ export function projectTools(projectId: string, vision: () => boolean): [string,
     [
       'project_search',
       {
-        def: fn('project_search', 'Find text in the project files (case-insensitive, plain text, not regex). Returns matching paths and lines.', { query: { type: 'string' } }, ['query']),
+        def: fn(
+          'project_search',
+          'Search the project files. Returns the passages that match best (ranked; any of the words may match; case and accents ignored) with file, page and the offset to read from, then the lines that contain the query exactly.',
+          { query: { type: 'string' } },
+          ['query'],
+        ),
         approvalKey: () => null,
         run: async (a) => {
           const q = String(a.query ?? '').toLowerCase();
           if (!q.trim()) return { ok: false, text: 'Empty query' };
           const all = now();
+          const docs = all.filter((f) => f.text !== null);
+          await ensureIndexed(docs.map((f) => f.id));
+          const pathOf = new Map(docs.map((f) => [f.id, f.path]));
+          const ranked = searchChunks(q, docs.map((f) => f.id), RANKED).map(
+            (c, i) => `[${i + 1}] ${pathOf.get(c.attachment_id)}${c.page ? `, page ${c.page}` : ''}${c.heading ? ` · ${c.heading}` : ''} (project_read offset ${c.start})\n${c.text.length > 800 ? `${c.text.slice(0, 800)}…` : c.text}`,
+          );
           const hits = all.filter((f) => f.path.toLowerCase().includes(q)).map((f) => `${f.path} (name matches)`);
           for (const f of all) {
             if (hits.length >= MAX_HITS) break;
             f.text?.split('\n').forEach((l, i) => hits.length < MAX_HITS && l.toLowerCase().includes(q) && hits.push(`${f.path}:${i + 1}: ${l.trim().slice(0, 200)}`));
           }
-          return ok(hits.length ? hits.join('\n') + (hits.length >= MAX_HITS ? `\n…[stopped at ${MAX_HITS} matches: search for something more specific]` : '') : 'No matches.');
+          if (!ranked.length && !hits.length) return ok('No matches.');
+          const exact = hits.length ? hits.join('\n') + (hits.length >= MAX_HITS ? `\n…[stopped at ${MAX_HITS} matches: search for something more specific]` : '') : 'none';
+          return ok(`${ranked.length ? `Best matching passages:\n${ranked.join('\n\n')}\n\n` : ''}Exact matches:\n${exact}`);
         },
       },
     ],

@@ -83,7 +83,10 @@ test('files that fit the budget are sent whole, the others are listed for the to
   assert.deepEqual(some.images, []);
   assert.deepEqual(projectContext(null, 100, true), { text: '', images: [] });
 
-  assert.match((await tool(id, 'project_search', { query: 'KEY RESULT' })).text, /^ch2\.md:3: The key result is 42\.$/);
+  const found = (await tool(id, 'project_search', { query: 'KEY RESULT' })).text;
+  assert.match(found, /^Best matching passages:\n\[1\] ch2\.md \(project_read offset \d+\)\n[\s\S]*The key result is 42\./);
+  assert.match(found, /Exact matches:\nch2\.md:3: The key result is 42\.$/);
+  assert.equal((await tool(id, 'project_search', { query: 'zebra' })).text, 'No matches.');
   assert.match((await tool(id, 'project_read', { path: 'ch1.md' })).text, /^Chapter 1 is about X\.$/);
   assert.match((await tool(id, 'project_read', { path: 'nope.md' }).catch((e: Error) => ({ text: e.message }))).text, /No file "nope\.md"/);
   assert.equal((await tool(id, 'project_view_image', { path: 'fig.png' }, false)).ok, false);

@@ -43,6 +43,13 @@ CREATE TABLE IF NOT EXISTS attachments (
 CREATE TABLE IF NOT EXISTS attachment_pages (
   attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, starts TEXT NOT NULL
 );
+-- passages of uploads for ranked search (rag/chunks.ts); rowid = passage id, start = where it begins in attachments.text
+CREATE VIRTUAL TABLE IF NOT EXISTS rag_fts USING fts5(
+  text, heading, attachment_id UNINDEXED, start UNINDEXED, page UNINDEXED, tokenize = 'unicode61 remove_diacritics 2'
+);
+-- uploads already cut into rag_fts passages
+CREATE TABLE IF NOT EXISTS rag_indexed (attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE);
+CREATE TRIGGER IF NOT EXISTS rag_drop AFTER DELETE ON attachments BEGIN DELETE FROM rag_fts WHERE attachment_id = old.id; END;
 CREATE TABLE IF NOT EXISTS mcp_servers (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, transport TEXT NOT NULL,
   command TEXT NOT NULL DEFAULT '', args_json TEXT NOT NULL DEFAULT '[]', env_json TEXT NOT NULL DEFAULT '{}',

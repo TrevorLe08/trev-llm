@@ -34,7 +34,7 @@
 |---|---|---|
 | 0 | Chốt nền và đo mốc ban đầu | [ ] |
 | 1 | PDF giữ số trang | [x] |
-| 2 | Chia đoạn + tìm kiếm BM25 | [ ] |
+| 2 | Chia đoạn + tìm kiếm BM25 | [x] |
 | 3 | Khung Notebook (thực thể riêng, chưa truy xuất) | [ ] |
 | 4 | Truy xuất sẵn (chế độ "Chọn lọc") | [ ] |
 | 5 | Trích dẫn kiểm chứng được | [ ] |
@@ -99,7 +99,11 @@
 
 **Cổng:** tỷ lệ đó đo được và ghi lại; nạp tài liệu 300 trang không treo app; chat project cũ vẫn chạy.
 
-**Số đo:** _(điền)_  **Lỗi:** _(điền)_
+**Đã làm (22/10/2026):** `server/src/rag/chunks.ts`: `chunkText()` (đoạn tối đa ~1.600 ký tự, lặp lại ≤240 ký tự cuối đoạn trước, cắt mới ở đề mục, mỗi đoạn có vị trí bắt đầu, trang, đề mục; bỏ header/footer lặp, số trang, dòng chấm dẫn như mục lục, link), `ensureIndexed()` (nạp **lười**: lần tìm đầu tiên mới nạp, PDF cũ được đọc lại trang trước), `searchChunks()` (BM25, bỏ dấu, từ nào khớp cũng được, cặp từ liền nhau được cộng điểm vì từ tiếng Việt thường hai âm tiết). Bảng: một bảng FTS5 `rag_fts` (rowid = mã đoạn) + `rag_indexed`; xóa tệp thì trigger xóa đoạn. `project_search` giờ trả 8 đoạn khớp nhất (tệp, trang, đề mục, offset để `project_read`) rồi mới đến các dòng khớp chính xác như cũ. Test mới: `server/src/rag/chunks.test.ts`.
+
+**Khác kế hoạch:** không có bảng `rag_chunks` riêng (FTS5 giữ luôn nội dung) và **không làm thanh tiến độ** nạp: nạp lười và nhanh (150 trang PDF mất ~0,7 giây, cả việc đọc lại PDF).
+
+**Số đo:** test server 67/67, client 24/24, build qua. Hai PDF thật (67 + 83 trang, trong thư mục dữ liệu tạm, không ghi vào dữ liệu thật): nạp 721 ms, 75 đoạn, trung bình 995 ký tự; mỗi lần tìm ~1 ms. Chưa đo được "tỷ lệ đúng trong top 8" vì chưa có bộ câu hỏi mẫu. Thử 5 câu không dấu: "lap dat o cung" ra đúng mục 3.4 trang 34 đứng đầu; "RAM bo nho" và "bieu dien so nguyen co dau" ra đúng mục; "nguon may tinh" ra các mục liên quan.  **Lỗi:** đã sửa trong lúc làm: trang ngắn làm dòng nội dung bị coi là header lặp; hai mảnh của một đoạn văn dài bị gộp thành đoạn ~3.100 ký tự; mục lục và link lấn kết quả; đề mục kết thúc bằng ":" không được nhận. **Còn lại (nhẹ):** "mainboard la gi" xếp đầu một đoạn khác có cụm "là gì" (BM25 không hiểu nghĩa; embedding ở cột mốc 9 sẽ giúp).
 
 ## Cột mốc 3: Khung Notebook (thực thể riêng, chưa truy xuất)
 
