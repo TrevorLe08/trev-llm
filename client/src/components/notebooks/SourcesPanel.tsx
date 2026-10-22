@@ -11,6 +11,7 @@ import { FileIcon } from '@/components/chat/FileChip.tsx';
 import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import { SOURCE_ACCEPT, sourceFilesOnly } from '@/components/notebooks/sources.ts';
+import StudioTokens from '@/components/notebooks/StudioTokens.tsx';
 
 // Left panel of a notebook: its sources and notes (tick what the chats read), and, in a chat, how full the context is
 // and which skills and tools it used. Documents can be dropped anywhere on it.
@@ -110,11 +111,17 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
       ) : (
         <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Add PDF, Word, PowerPoint, Excel or text files, or drop them here. Or write a note.</p>
       )}
-      {conversationId && (
-        <div className="mt-2 border-t pt-4">
+      <div className="mt-2 border-t pt-4">
+        {conversationId ? (
           <InfoPanel conversationId={conversationId} notebook />
-        </div>
-      )}
+        ) : (
+          // outside a chat there is no context to show, but Studio's tokens are still the notebook's
+          <section className="space-y-2.5">
+            <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Context</h3>
+            <StudioTokens notebookId={notebook.id} />
+          </section>
+        )}
+      </div>
     </div>
   );
 }

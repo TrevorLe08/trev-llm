@@ -12,6 +12,7 @@ import { FileChip } from '@/components/chat/FileChip.tsx';
 import FileTree from '@/components/projects/FileTree.tsx';
 import FileViewer from '@/components/projects/FileViewer.tsx';
 import { ProviderModelIcon } from '@/components/models/ModelIcon.tsx';
+import StudioTokens from '@/components/notebooks/StudioTokens.tsx';
 
 // A part of the panel; its heading hides or shows it, remembered like the sidebar's sections.
 function Section({ id, title, extra, children }: { id: string; title: string; extra?: ReactNode; children: ReactNode }) {
@@ -171,6 +172,7 @@ export default function InfoPanel({ conversationId, notebook: inPanel }: { conve
       <Section id="context" title="Context">
         <ContextUsage stats={lastReply?.stats ?? undefined} ctx={ctx} filesLabel={notebookId ? 'Sources' : 'Project files'} />
         {inPanel && sent && <p className="text-xs text-muted-foreground">Last reply got {sent.passages} matching passage{sent.passages === 1 ? '' : 's'} (~{fmtTokens(sent.tokens)} tokens).</p>}
+        {inPanel && notebookId && <StudioTokens notebookId={notebookId} />}
       </Section>
 
       {projectId && (
