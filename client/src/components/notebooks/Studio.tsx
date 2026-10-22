@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useMatch, useNavigate } from 'react-router';
 import { AlertTriangle, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, Loader2, MessageSquare, MoreVertical, Pencil, Table2, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { queryClient, studioQuery } from '@/api/queries.ts';
-import type { NotebookView, StudioOptions, StudioOutput } from '@/types.ts';
+import { conversationsQuery, queryClient, studioQuery } from '@/api/queries.ts';
+import type { NotebookView, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
+import { send } from '@/state/chat.ts';
+import { chatPath } from '@/lib/paths.ts';
 import { AUTO } from '@/state/models.ts';
 import { confirmCloudSend, useDestination } from '@/state/privacy.ts';
 import { guard, showError, useStore } from '@/state/store.ts';
@@ -64,6 +67,26 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
   const [creating, setCreating] = useState<StudioKind | null>(null);
   const [prompt, setPrompt] = useState<StudioOutput | null>(null);
   const save = (list: StudioOutput[] | undefined) => list && queryClient.setQueryData(studioQuery(notebookId).queryKey, list);
+  const navigate = useNavigate();
+  const chatId = useMatch('/notebooks/:notebookId/chat/:conversationId')?.params.conversationId;
+  const { data: chats = [] } = useQuery(conversationsQuery(''));
+
+  // A question about a quiz goes to the chat open beside it, else this notebook's latest chat (newest first), else a new one.
+  const explain = async (text: string) => {
+    const target = chatId ?? chats.find((c) => c.notebook_id === notebookId)?.id;
+    if (useStore.getState().streaming) return showError('Wait for the reply being written to finish.');
+    if (!useStore.getState().model) return showError('No model selected');
+    if (blocked) return showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`);
+    if (!(await confirmCloudSend(provider, 0, undefined, target ? undefined : notebookId))) return;
+    setOpen(null);
+    if (target) navigate(chatPath(target, null, notebookId));
+    void send(target, text, [], (id) => navigate(chatPath(id, null, notebookId)), undefined, notebookId);
+  };
+  const saveCards = async (o: StudioOutput, cards: StudioCard[]) => {
+    const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}`, 'PATCH', { cards }));
+    save(list);
+    return !!list;
+  };
 
   // true when it started (the dialog closes)
   const make = async (kind: string, options: StudioOptions) => {
@@ -151,18 +174,18 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
           ))}
         </ul>
       )}
-      {open && <OutputDialog o={open} onClose={() => setOpen(null)} />}
+      {open && <OutputDialog o={open} onClose={() => setOpen(null)} onSaveCards={(cards) => saveCards(open, cards)} onExplain={explain} />}
       {creating && <CreateDialog k={creating} sources={sources} onCreate={(o) => make(creating.kind, o)} onClose={() => setCreating(null)} />}
       {prompt && <PromptDialog o={outputs.find((x) => x.id === prompt.id) ?? prompt} k={kindOf(prompt.kind)} onClose={() => setPrompt(null)} />}
     </section>
   );
 }
 
-function OutputDialog({ o, onClose }: { o: StudioOutput; onClose: () => void }) {
+function OutputDialog({ o, onClose, onSaveCards, onExplain }: { o: StudioOutput; onClose: () => void; onSaveCards: (cards: StudioCard[]) => Promise<boolean>; onExplain: (text: string) => void }) {
   const left = o.sources.filter((s) => s.part !== 'all');
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className={cn('flex max-h-[85vh] flex-col gap-3', o.content?.rows ? 'sm:max-w-5xl' : 'sm:max-w-2xl')}>
+      <DialogContent className={cn('flex max-h-[85vh] flex-col gap-3', o.content?.rows ? 'sm:max-w-5xl' : 'sm:max-w-2xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader className="pr-8">
           <DialogTitle className="text-base">{o.title}</DialogTitle>
           <DialogDescription>
@@ -177,9 +200,9 @@ function OutputDialog({ o, onClose }: { o: StudioOutput; onClose: () => void }) 
         )}
         <div className="min-h-0 flex-1 overflow-y-auto">
           {o.content?.cards ? (
-            <Flashcards title={o.title} cards={o.content.cards} />
+            <Flashcards title={o.title} cards={o.content.cards} onSave={onSaveCards} />
           ) : o.content?.questions ? (
-            <Quiz questions={o.content.questions} />
+            <Quiz questions={o.content.questions} onExplain={onExplain} />
           ) : o.content?.sections ? (
             <Report title={o.title} sections={o.content.sections} />
           ) : o.content?.rows ? (

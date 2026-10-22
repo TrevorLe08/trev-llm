@@ -9,7 +9,7 @@ import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
 import { MAX_SOURCES, getNotebook, notebookSources } from '../chat/notebooks.ts';
 import { assertMayUse } from '../chat/privacy.ts';
-import { KINDS, startStudio, stopStudio, StudioOptions, studioOutputs } from '../chat/studio.ts';
+import { EditedCard, KINDS, startStudio, stopStudio, StudioOptions, studioOutputs } from '../chat/studio.ts';
 import { AUTO } from '../models/auto.ts';
 import { getProvider } from '../models/providers.ts';
 import { dropIndex } from '../rag/chunks.ts';
@@ -170,11 +170,15 @@ notebooks.post('/:id/studio', (req, res) => {
   res.json(studioOutputs(n.id));
 });
 
-// Renames an output.
+// Renames an output, or saves the cards of a deck of flashcards as edited in the app (added, changed, deleted).
 notebooks.patch('/:id/studio/:outputId', (req, res) => {
-  const { title } = z.object({ title: Name }).parse(req.body);
+  const b = z.object({ title: Name, cards: z.array(EditedCard).min(1).max(200) }).partial().parse(req.body);
   const n = getNotebook(req.params.id);
-  if (!run('UPDATE studio_outputs SET title = ? WHERE id = ? AND notebook_id = ?', title, req.params.outputId, n.id).changes) throw new HttpError(404, 'Not found');
+  const o = studioOutputs(n.id).find((x) => x.id === req.params.outputId);
+  if (!o) throw new HttpError(404, 'Not found');
+  if (b.cards && !o.content?.cards) throw new HttpError(400, 'Only a deck of flashcards has cards');
+  if (b.title) run('UPDATE studio_outputs SET title = ? WHERE id = ?', b.title, o.id);
+  if (b.cards) run('UPDATE studio_outputs SET content = ? WHERE id = ?', JSON.stringify({ ...o.content, cards: b.cards }), o.id);
   res.json(studioOutputs(n.id));
 });
 

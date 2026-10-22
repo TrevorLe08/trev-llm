@@ -199,6 +199,8 @@ export interface StudioQuestion extends Cited {
   options: string[];
   answer: number; // index in options
   explanation: string;
+  reasons?: string[]; // why each option is right or wrong, in the order of options (quizzes made since these were asked)
+  hint?: string;
 }
 
 export interface StudioSection extends Cited {

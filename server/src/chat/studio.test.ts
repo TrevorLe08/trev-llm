@@ -230,4 +230,27 @@ test('the dialog options: how many, how hard, the language, the topic and which 
   assert.equal(renamed.find((x) => x.id === o.id)?.title, 'Thẻ RAM');
   assert.equal((await call('PATCH', `/notebooks/${id}/studio/nope`, { title: 'x' })).status, 404);
   assert.equal((await call('PATCH', `/notebooks/${id}/studio/${o.id}`, { title: ' ' })).status, 400);
+
+  // the deck as edited: a card added by hand has no passage behind it
+  const edited = [{ front: 'RAM?', back: 'bộ nhớ tạm', source: 'ram.md', quote: 'RAM lưu dữ liệu tạm', page: null, verified: true }, { front: 'Mới', back: 'thêm tay' }];
+  const after = ((await call('PATCH', `/notebooks/${id}/studio/${o.id}`, { cards: edited })).data as Out[]).find((x) => x.id === o.id)!;
+  assert.deepEqual(after.content?.cards.map((c) => [c.front, c.verified, c.source]), [['RAM?', true, 'ram.md'], ['Mới', false, '']]);
+  assert.equal((await call('PATCH', `/notebooks/${id}/studio/${o.id}`, { cards: [] })).status, 400); // a deck keeps one card
+  const quiz = await make(id, [{ content: JSON.stringify({ title: 'Q', questions: Array(3).fill({ question: 'q', options: ['a', 'b'], answer: 0, explanation: 'e', source: 'ram.md', quote: 'RAM lưu dữ liệu tạm' }) }) }], 'quiz');
+  assert.equal((await call('PATCH', `/notebooks/${id}/studio/${quiz.id}`, { cards: edited })).status, 400); // a quiz has no cards
+});
+
+test('quiz: each option keeps its reason through the shuffle; a hint is kept; reasons of the wrong length are retried', async () => {
+  const id = (await call('POST', '/notebooks', { name: 'Reasons' })).data.notebook.id as string;
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'r1', 'r.md', 'text/plain', 10, 'Ổ cứng lưu dữ liệu lâu dài.', Date.now());
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'r1' }] });
+  const q = { question: 'Lưu lâu dài?', options: ['Ổ cứng', 'RAM', 'Cache', 'Thanh ghi'], answer: 0, explanation: 'e', reasons: ['đúng: ổ cứng', 'sai: RAM', 'sai: cache', 'sai: thanh ghi'], hint: 'không mất khi tắt máy', source: 'r.md', quote: 'Ổ cứng lưu dữ liệu lâu dài' };
+  const o = (await make(id, [{ content: JSON.stringify({ title: 'Q', questions: [{ ...q, reasons: ['a'] }, q, q] }) }, { content: JSON.stringify({ title: 'Q', questions: [q, q, q] }) }], 'quiz')) as Out & { content: { questions: { options: string[]; reasons: string[]; hint: string; answer: number }[] } };
+  assert.equal(o.tries, 2);
+  assert.match(seen[1].messages.at(-1)!.content, /reasons must have one sentence per option/);
+  for (const x of o.content.questions) {
+    x.options.forEach((opt, i) => assert.match(x.reasons[i], new RegExp(opt === 'Ổ cứng' ? '^đúng' : '^sai')));
+    assert.equal(x.options[x.answer], 'Ổ cứng');
+    assert.equal(x.hint, 'không mất khi tắt máy');
+  }
 });

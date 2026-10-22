@@ -125,7 +125,7 @@ export const KINDS: Record<string, Kind> = {
   quiz: {
     label: 'Quiz',
     ask:
-      'Write {n} multiple-choice questions to test understanding of these sources. Each has 4 options with exactly one correct, the wrong ones plausible; "answer" is the number of the correct option, counting from 0; "explanation" is one sentence on why.' +
+      'Write {n} multiple-choice questions to test understanding of these sources. Each has 4 options with exactly one correct, the wrong ones plausible; "answer" is the number of the correct option, counting from 0; "explanation" is one sentence on why; "reasons" has one short sentence per option, in the same order, on why that option is right or wrong; "hint" is a short clue that does not give the answer away.' +
       CITE_ASK,
     counts: { fewer: '5 to 6', standard: '8 to 12', more: '15 to 25' },
     shape: z.object({
@@ -133,20 +133,30 @@ export const KINDS: Record<string, Kind> = {
       questions: z
         .array(
           z
-            .object({ question: z.string().trim().min(1), options: z.array(z.string().trim().min(1)).min(2).max(6), answer: z.number().int().min(0), explanation: z.string().trim().min(1), ...Cited })
-            .refine((q) => q.answer < q.options.length, { message: 'answer is not the number of one of the options', path: ['answer'] }),
+            .object({
+              question: z.string().trim().min(1),
+              options: z.array(z.string().trim().min(1)).min(2).max(6),
+              answer: z.number().int().min(0),
+              explanation: z.string().trim().min(1),
+              // optional: a model that leaves them out still makes a usable quiz
+              reasons: z.array(z.string().trim()).optional(),
+              hint: z.string().trim().optional(),
+              ...Cited,
+            })
+            .refine((q) => q.answer < q.options.length, { message: 'answer is not the number of one of the options', path: ['answer'] })
+            .refine((q) => !q.reasons || q.reasons.length === q.options.length, { message: 'reasons must have one sentence per option', path: ['reasons'] }),
         )
         .min(3)
         .max(30),
     }),
     example:
-      '{"title": "a short title", "questions": [{"question": "...", "options": ["a", "b", "c", "d"], "answer": 0, "explanation": "why", "source": "file name", "quote": "words copied exactly from the source"}]}',
+      '{"title": "a short title", "questions": [{"question": "...", "options": ["a", "b", "c", "d"], "answer": 0, "explanation": "why", "reasons": ["why a is right", "why b is wrong", "why c is wrong", "why d is wrong"], "hint": "a clue", "source": "file name", "quote": "words copied exactly from the source"}]}',
     check: async (v, docs) => ({
       ...v,
-      questions: (await verifyCites(docs, v.questions as { options: string[]; answer: number; source: string; quote: string }[])).map((q) => {
-        const right = q.options[q.answer];
-        const options = shuffled(q.options);
-        return { ...q, options, answer: options.indexOf(right) };
+      questions: (await verifyCites(docs, v.questions as { options: string[]; reasons?: string[]; answer: number; source: string; quote: string }[])).map((q) => {
+        // each option keeps its reason
+        const order = shuffled(q.options.map((_, i) => i));
+        return { ...q, options: order.map((i) => q.options[i]), reasons: q.reasons && order.map((i) => q.reasons![i]), answer: order.indexOf(q.answer) };
       }),
     }),
   },
@@ -172,6 +182,16 @@ export const KINDS: Record<string, Kind> = {
     check: async (v, docs) => ({ ...v, rows: await verifyCites(docs, v.rows) }),
   },
 };
+
+// A flashcard as edited in the app: one the person adds has no passage behind it (verified false).
+export const EditedCard = z.object({
+  front: z.string().trim().min(1).max(2000),
+  back: z.string().trim().min(1).max(4000),
+  source: z.string().max(500).default(''),
+  quote: z.string().max(4000).default(''),
+  page: z.number().int().nullable().default(null),
+  verified: z.boolean().default(false),
+});
 
 // The request for one kind with what the person chose: how many, how hard, and what to focus on.
 export function request(kind: Kind, o: StudioOptions) {
