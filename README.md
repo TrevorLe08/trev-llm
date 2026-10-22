@@ -40,7 +40,7 @@ Settings → Providers → **Add provider** → bấm **OpenAI**, **Google Gemin
 
 ## Icon của model
 
-Mỗi model có icon để dễ nhận ra: app tự đoán hãng theo tên (`gemini/…` → Gemini, `groq/openai/gpt-oss…` → OpenAI, `…nemotron…` → NVIDIA…), không đoán được thì hiện robot. Đổi icon ở trang **Models**: bấm icon cạnh ngôi sao → chọn **Logos** (khoảng 30 hãng) hoặc **Emoji** (chọn sẵn hoặc gõ/dán emoji bất kỳ); **Auto** quay lại icon tự đoán. Icon hiện ở trang Models, ô chọn model, avatar câu trả lời và ô chọn model của helper.
+Mỗi model có icon để dễ nhận ra: app tự đoán hãng theo tên (`gemini/…` → Gemini, `groq/openai/gpt-oss…` → OpenAI, `…nemotron…` → NVIDIA…), không đoán được thì hiện robot. Đổi icon ở trang **Models**: bấm icon cạnh ngôi sao → chọn **Logos** (hơn 330 logo của LobeHub, chia **Popular / Models / Providers / Apps** và có ô tìm) hoặc **Emoji** (chọn sẵn hoặc gõ/dán emoji bất kỳ); **Auto** quay lại icon tự đoán. Icon hiện ở trang Models, ô chọn model, avatar câu trả lời và ô chọn model của helper.
 
 **Provider** cũng có icon, chọn y như vậy: Settings → Providers → bấm icon bên trái ô Name (provider mới thì chọn lúc thêm). Tự đoán theo tên và địa chỉ (`Google Gemini`, `api.openai.com`, OpenRouter, Groq, Ollama…); 9router và llama.cpp không có logo riêng nên hiện robot cho tới khi bạn chọn. Icon provider hiện ở ô chọn provider (thanh trên, trang Models, helper). Logo lấy từ [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT); logo là nhãn hiệu của từng hãng.
 

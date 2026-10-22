@@ -2,44 +2,14 @@ import { Bot } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { modelsQuery } from '@/api/queries.ts';
 import { emojiUrl } from '@/lib/emoji.ts';
-import gemma from '@lobehub/icons-static-svg/icons/gemma-color.svg?raw';
-import gemini from '@lobehub/icons-static-svg/icons/gemini-color.svg?raw';
-import google from '@lobehub/icons-static-svg/icons/google-color.svg?raw';
-import claude from '@lobehub/icons-static-svg/icons/claude-color.svg?raw';
-import anthropic from '@lobehub/icons-static-svg/icons/anthropic.svg?raw';
-import openai from '@lobehub/icons-static-svg/icons/openai.svg?raw';
-import meta from '@lobehub/icons-static-svg/icons/meta-color.svg?raw';
-import qwen from '@lobehub/icons-static-svg/icons/qwen-color.svg?raw';
-import deepseek from '@lobehub/icons-static-svg/icons/deepseek-color.svg?raw';
-import mistral from '@lobehub/icons-static-svg/icons/mistral-color.svg?raw';
-import grok from '@lobehub/icons-static-svg/icons/grok.svg?raw';
-import xai from '@lobehub/icons-static-svg/icons/xai.svg?raw';
-import nvidia from '@lobehub/icons-static-svg/icons/nvidia-color.svg?raw';
-import microsoft from '@lobehub/icons-static-svg/icons/microsoft-color.svg?raw';
-import kimi from '@lobehub/icons-static-svg/icons/kimi-color.svg?raw';
-import minimax from '@lobehub/icons-static-svg/icons/minimax-color.svg?raw';
-import zhipu from '@lobehub/icons-static-svg/icons/zhipu-color.svg?raw';
-import zai from '@lobehub/icons-static-svg/icons/zai.svg?raw';
-import longcat from '@lobehub/icons-static-svg/icons/longcat-color.svg?raw';
-import doubao from '@lobehub/icons-static-svg/icons/doubao-color.svg?raw';
-import hunyuan from '@lobehub/icons-static-svg/icons/hunyuan-color.svg?raw';
-import cohere from '@lobehub/icons-static-svg/icons/cohere-color.svg?raw';
-import perplexity from '@lobehub/icons-static-svg/icons/perplexity-color.svg?raw';
-import stepfun from '@lobehub/icons-static-svg/icons/stepfun-color.svg?raw';
-import baichuan from '@lobehub/icons-static-svg/icons/baichuan-color.svg?raw';
-import internlm from '@lobehub/icons-static-svg/icons/internlm-color.svg?raw';
-import nova from '@lobehub/icons-static-svg/icons/nova-color.svg?raw';
-import huggingface from '@lobehub/icons-static-svg/icons/huggingface-color.svg?raw';
-import ollama from '@lobehub/icons-static-svg/icons/ollama.svg?raw';
-import lmstudio from '@lobehub/icons-static-svg/icons/lmstudio.svg?raw';
-import openrouter from '@lobehub/icons-static-svg/icons/openrouter-color.svg?raw';
-import groq from '@lobehub/icons-static-svg/icons/groq.svg?raw';
-import { iconFor, providerIconFor, type Icon, type LogoKey } from '@/lib/model-icons.ts';
+import { iconFor, LOGOS, providerIconFor, type Icon, type LogoKey } from '@/lib/model-icons.ts';
 import type { Provider } from '@/types.ts';
 import { cn } from '@/lib/utils';
 
-// Each logo is a small SVG (1-3 KB) built into the app; single-colour ones use currentColor, so they follow the theme.
-const SVG: Record<LogoKey, string> = { gemma, gemini, google, claude, anthropic, openai, meta, qwen, deepseek, mistral, grok, xai, nvidia, microsoft, kimi, minimax, zhipu, zai, longcat, doubao, hunyuan, cohere, perplexity, stepfun, baichuan, internlm, nova, huggingface, ollama, lmstudio, openrouter, groq };
+// Each logo is a small SVG file (assets/lobe-icons, made by scripts/lobe-icons.mjs), loaded when it is first shown.
+const urls = import.meta.glob<string>('../../assets/lobe-icons/*.svg', { eager: true, query: '?no-inline', import: 'default' });
+const logoUrl = (key: LogoKey) => urls[`../../assets/lobe-icons/${key}.svg`];
+const COLOUR = new Set<string>(LOGOS.filter((l) => l.colour).map((l) => l.key));
 
 // An icon already worked out (iconFor / providerIconFor): the logo, the emoji, or a robot for null. Sized by className.
 export function IconView({ icon: i, className }: { icon: Icon | null; className?: string }) {
@@ -51,8 +21,10 @@ export function IconView({ icon: i, className }: { icon: Icon | null; className?
         <image href={emojiUrl(i.emoji)} x="2" y="2" width="20" height="20" />
       </svg>
     );
-  // trusted markup: the SVG files of an installed package, never user input
-  return <span className={cn('inline-flex shrink-0 [&>svg]:size-full', className)} aria-hidden dangerouslySetInnerHTML={{ __html: SVG[i.logo] }} />;
+  const url = logoUrl(i.logo);
+  if (COLOUR.has(i.logo)) return <img src={url} alt="" draggable={false} className={cn('shrink-0', className)} />;
+  // one-colour logos are a stencil filled with the text colour, so they follow the theme
+  return <span aria-hidden className={cn('inline-block shrink-0 bg-current mask-contain mask-center mask-no-repeat', className)} style={{ maskImage: `url(${url})`, WebkitMaskImage: `url(${url})` }} />;
 }
 
 // A model's icon: the one the user picked, else the logo its name suggests, else a robot.

@@ -15,8 +15,8 @@ const TABS: Record<string, LucideIcon> = { suggested: Clock, smileys_people: Smi
 const Tab = ({ category, ...props }: { category: { id: string; name: string; isActive: boolean } } & React.ButtonHTMLAttributes<HTMLButtonElement>) => {
   const Icon = TABS[category.id] ?? Smile;
   return (
-    <button {...props} className={cn('flex size-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent', category.isActive && 'bg-primary/15 text-primary')}>
-      <Icon className="size-5" />
+    <button {...props} className={cn('flex h-6 w-10 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent', category.isActive && 'bg-primary/15 text-primary')}>
+      <Icon className="size-4" />
     </button>
   );
 };

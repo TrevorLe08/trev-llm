@@ -242,7 +242,7 @@ body[data-resizing] .panel-anim {
   --epr-search-input-bg-color-active: var(--muted);
   --epr-search-input-text-color: var(--foreground);
   --epr-search-input-border-radius: 9999px;
-  --epr-search-input-height: 40px;
+  --epr-search-input-height: 36px; /* as the search box and pills of the logo picker (components/models/IconPicker.tsx) */
   --epr-search-border-color: transparent;
   --epr-search-border-color-active: var(--primary);
   --epr-hover-bg-color: var(--accent);
@@ -252,6 +252,10 @@ body[data-resizing] .panel-anim {
   --epr-category-icon-active-color: var(--primary);
   --epr-category-icon-inactive-color: var(--muted-foreground);
   --epr-category-label-height: 36px;
+  --epr-header-padding: 0 0 8px; /* below the search box and below the category tabs (15px all round by default) */
+}
+.emoji-picker input {
+  font-size: 14px;
 }
 .emoji-picker [data-epr-part='category-label'] {
   font-size: 11px;

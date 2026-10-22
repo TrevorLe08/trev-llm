@@ -1,46 +1,54 @@
-// Logos the app ships (SVGs from @lobehub/icons-static-svg, drawn by components/models/ModelIcon.tsx) and the model names
-// each one is guessed for. Names come in many shapes ("groq/openai/gpt-oss-120b", "oc/minimax-m3.1-flash-free"), so the
-// guess looks at the whole id, first match wins; logos without `match` are only offered in the picker.
-export const LOGOS = [
-  { key: 'gemma', label: 'Gemma', match: /gemma/ },
-  { key: 'gemini', label: 'Gemini', match: /gemini/ },
-  { key: 'google', label: 'Google', match: /(^|\/)google\// },
-  { key: 'claude', label: 'Claude', match: /claude|anthropic/ },
-  { key: 'anthropic', label: 'Anthropic' },
-  { key: 'openai', label: 'OpenAI', match: /openai|gpt|(^|[/_-])o[1-9](-|$)/ },
-  { key: 'meta', label: 'Meta (Llama)', match: /llama|(^|\/)meta/ },
-  { key: 'qwen', label: 'Qwen', match: /qwen|qwq/ },
-  { key: 'deepseek', label: 'DeepSeek', match: /deepseek/ },
-  { key: 'mistral', label: 'Mistral', match: /mistral|mixtral|stral/ },
-  { key: 'grok', label: 'Grok', match: /grok/ },
-  { key: 'xai', label: 'xAI' },
-  { key: 'nvidia', label: 'NVIDIA', match: /nvidia|nemotron/ },
-  { key: 'microsoft', label: 'Microsoft', match: /microsoft|(^|[/_-])phi-?\d/ },
-  { key: 'kimi', label: 'Kimi', match: /kimi|moonshot/ },
-  { key: 'minimax', label: 'MiniMax', match: /minimax/ },
-  { key: 'zhipu', label: 'Zhipu (GLM)', match: /glm|zhipu/ },
-  { key: 'zai', label: 'Z.ai' },
-  { key: 'longcat', label: 'LongCat', match: /longcat/ },
-  { key: 'doubao', label: 'Doubao', match: /doubao/ },
-  { key: 'hunyuan', label: 'Hunyuan', match: /hunyuan/ },
-  { key: 'cohere', label: 'Cohere', match: /cohere|command-[ra]|(^|[/_-])aya/ },
-  { key: 'perplexity', label: 'Perplexity', match: /perplexity|sonar/ },
-  { key: 'stepfun', label: 'StepFun', match: /stepfun|(^|[/_-])step-\d/ },
-  { key: 'baichuan', label: 'Baichuan', match: /baichuan/ },
-  { key: 'internlm', label: 'InternLM', match: /internlm/ },
-  { key: 'nova', label: 'Amazon Nova', match: /amazon|(^|[/_-])nova-/ },
-  { key: 'huggingface', label: 'Hugging Face', match: /huggingface|hf\.co\// },
-  { key: 'ollama', label: 'Ollama' },
-  { key: 'lmstudio', label: 'LM Studio' },
-  { key: 'openrouter', label: 'OpenRouter' },
-  { key: 'groq', label: 'Groq' },
-] as const satisfies readonly { key: string; label: string; match?: RegExp }[];
-export type LogoKey = (typeof LOGOS)[number]['key'];
+import { LOBE, type LobeGroup } from './lobe-icon-list.ts';
+
+// The logos the app ships: LobeHub Icons (lib/lobe-icon-list.ts, drawn by components/models/ModelIcon.tsx), in groups
+// as on icons.lobehub.com: models, providers (hosts, clouds), apps. Names come in many shapes ("groq/openai/gpt-oss-120b",
+// "oc/minimax-m3.1-flash-free"), so the guess looks at the whole id, first match wins; logos not listed here are only
+// offered in the picker. The order here is also the order of the picker, ahead of the rest.
+export type LogoKey = (typeof LOBE)[number][0];
+const GUESS: [LogoKey, RegExp | null][] = [
+  ['gemma', /gemma/],
+  ['gemini', /gemini/],
+  ['google', /(^|\/)google\//],
+  ['claude', /claude|anthropic/],
+  ['anthropic', null],
+  ['openai', /openai|gpt|(^|[/_-])o[1-9](-|$)/],
+  ['meta', /llama|(^|\/)meta/],
+  ['qwen', /qwen|qwq/],
+  ['deepseek', /deepseek/],
+  ['mistral', /mistral|mixtral|stral/],
+  ['grok', /grok/],
+  ['xai', null],
+  ['nvidia', /nvidia|nemotron/],
+  ['microsoft', /microsoft|(^|[/_-])phi-?\d/],
+  ['kimi', /kimi|moonshot/],
+  ['minimax', /minimax/],
+  ['zhipu', /glm|zhipu/],
+  ['zai', null],
+  ['longcat', /longcat/],
+  ['doubao', /doubao/],
+  ['hunyuan', /hunyuan/],
+  ['cohere', /cohere|command-[ra]|(^|[/_-])aya/],
+  ['perplexity', /perplexity|sonar/],
+  ['stepfun', /stepfun|(^|[/_-])step-\d/],
+  ['baichuan', /baichuan/],
+  ['internlm', /internlm/],
+  ['nova', /amazon|(^|[/_-])nova-/],
+  ['huggingface', /huggingface|hf\.co\//],
+  ['ollama', null],
+  ['lmstudio', null],
+  ['openrouter', null],
+  ['groq', null],
+];
+const RANK = new Map(GUESS.map(([k], i) => [k as string, i]));
+const NAMES: Partial<Record<LogoKey, string>> = { meta: 'Meta (Llama)', zhipu: 'Zhipu (GLM)', nova: 'Amazon Nova' };
+export type Logo = { key: LogoKey; label: string; group: LobeGroup; colour: boolean; popular: boolean };
+export const LOGOS: Logo[] = LOBE.map(([key, label, group, colour]) => ({ key, label: NAMES[key] ?? label, group, colour: colour === 1, popular: RANK.has(key) })).sort(
+  (a, b) => (RANK.get(a.key) ?? GUESS.length) - (RANK.get(b.key) ?? GUESS.length),
+);
+const isLogo = (k: string): k is LogoKey => LOGOS.some((l) => l.key === k);
 
 // How a picked icon is stored on the server: "lobe:gemini" for a logo, anything else is an emoji.
 export const LOGO_PREFIX = 'lobe:';
-const isLogo = (k: string): k is LogoKey => LOGOS.some((l) => l.key === k);
-
 export type Icon = { logo: LogoKey } | { emoji: string };
 
 // What the user picked: a logo, an emoji, or null for nothing (or a logo key this version no longer has).
@@ -52,8 +60,8 @@ export function pickedIcon(picked?: string | null): Icon | null {
 }
 
 const guess = (text: string): Icon | null => {
-  const hit = LOGOS.find((l) => 'match' in l && l.match.test(text.toLowerCase()));
-  return hit ? { logo: hit.key } : null;
+  const hit = GUESS.find(([, re]) => re?.test(text.toLowerCase()));
+  return hit ? { logo: hit[0] } : null;
 };
 
 // A model's icon: the picked one, else the logo guessed from its name; null = no idea (the robot is shown).
