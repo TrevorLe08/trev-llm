@@ -148,7 +148,7 @@ export default function ModelsPage() {
                           title={m.hidden ? 'Hidden from the model list and Auto. Click to show it again' : 'Hide from the model list and Auto (not deleted)'}
                           className="-ml-1 cursor-pointer rounded p-0.5 text-muted-foreground/60 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                         >
-                          <EyeOff className={cn('size-4', m.hidden && 'text-foreground')} />
+                          {m.hidden ? <Eye className="size-4 text-foreground" /> : <EyeOff className="size-4" />}
                         </button>
                         <button
                           onClick={() => void toggleStar(m.id, !m.starred)}
