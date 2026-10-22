@@ -5,6 +5,7 @@ import { ArrowLeft, BookOpen, Loader2, MoreHorizontal, PanelLeftClose, PanelLeft
 import { conversationQuery, conversationsQuery, notebookQuery } from '@/api/queries.ts';
 import { deleteNotebook, renameNotebook, setNotebookIcon } from '@/state/notebooks.ts';
 import { setNotebookPanels, useStore } from '@/state/store.ts';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { ask } from '@/components/layout/AskDialog.tsx';
@@ -92,9 +93,9 @@ export function NotebookWorkspace() {
           {showRight ? <PanelRightClose /> : <PanelRightOpen />}
         </Button>
       </header>
-      {/* Each side panel keeps its own width inside a shell that animates to 0 when hidden (inert then: out of the tab order). */}
+      {/* Each side panel keeps its own width; hidden, it is display: none (no animation: that laid the panel out on every frame; also out of the tab order). */}
       <div className="flex min-h-0 flex-1 px-3 pb-3">
-        <div style={{ width: showLeft ? left : 0 }} className="panel-anim shrink-0 overflow-hidden" inert={!showLeft}>
+        <div style={{ width: left }} className={cn('shrink-0 overflow-hidden', !showLeft && 'hidden')}>
           <aside style={{ width: left }} className="h-full overflow-y-auto rounded-xl border bg-sidebar/50" aria-label="Sources">
             <SourcesPanel v={data} conversationId={conversationId} openNote={openNote} onOpenNote={setNote} />
           </aside>
@@ -112,7 +113,7 @@ export function NotebookWorkspace() {
             <ResizeHandle label="Studio width" edge="left" value={right} onChange={(w) => setNotebookPanels({ right: w })} min={260} max={640} reset={360} />
           </div>
         )}
-        <div style={{ width: showRight ? right : 0 }} className="panel-anim shrink-0 overflow-hidden" inert={!showRight}>
+        <div style={{ width: right }} className={cn('shrink-0 overflow-hidden', !showRight && 'hidden')}>
           <aside style={{ width: right }} className="h-full overflow-y-auto rounded-xl border bg-sidebar/50 p-4" aria-label="Studio">
             {openNote ? <NoteEditor notebookId={notebook.id} noteId={openNote} onClose={() => setNote(null)} /> : <Studio notebookId={notebook.id} ticked={sources.filter((s) => s.selected).length} />}
           </aside>
