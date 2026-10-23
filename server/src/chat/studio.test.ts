@@ -110,6 +110,27 @@ test('studioSample: a big source gets passages spread over all of it, or the one
   assert.ok(estTokens(focused.text) < estTokens(spread.text)); // only what matches, not the whole share
 });
 
+test('studioSample with a topic: passages of all the sources compete, so a source that does not match gets none', async () => {
+  const mk = (id: string, word: string) => {
+    const t = Array.from({ length: 120 }, (_, i) => `Row ${i} of ${id} says ${i === 60 ? word : 'nothing special'} in plain words.`).join('\n');
+    run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', id, `${id}.md`, 'text/plain', t.length, t, Date.now());
+    writeFileSync(path.join(UPLOAD_DIR, id), t);
+    return { id, name: `${id}.md`, text: t, selected: 1 } as Parameters<typeof studioInput>[0][number];
+  };
+  const r = await studioSample([mk('d1', 'quokka'), mk('d2', 'wombat'), mk('d3', 'dingo')], 3000, 'quokka');
+  assert.deepEqual(r.used.map((u) => u.part), ['part', 'none', 'none']);
+  assert.match(r.text, /quokka/);
+});
+
+test('routeHits: with several sources, at most 5 passages each and only the sources that match about as well as the best', async () => {
+  const { routeHits } = await import('./notebooks.ts');
+  const p = (id: number, doc: string, score: number) => ({ id, attachment_id: doc, score, text: '', start: 0, page: null, heading: '' });
+  const hits = [p(1, 'a', 10), p(2, 'a', 9), p(3, 'a', 8), p(4, 'a', 7), p(5, 'a', 6), p(8, 'a', 5), p(9, 'b', 14), p(6, 'c', 1), p(7, 'd', 6)];
+  assert.deepEqual(routeHits(hits, 4).map((h) => h.id), [9, 1, 2, 3, 4, 5]); // 6th of a: over the cap; c and d: under 30% of a's 40
+  assert.deepEqual(routeHits(hits, 1), hits); // one source: untouched
+  assert.deepEqual(routeHits([], 3), []);
+});
+
 test('studio: retries with the error, starts over after a cut-off or an outage, gives up clearly', async () => {
   const id = (await call('POST', '/notebooks', { name: 'Study' })).data.notebook.id as string;
   run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'src', 'notes.md', 'text/plain', 20, 'RAM lưu dữ liệu tạm.', Date.now());

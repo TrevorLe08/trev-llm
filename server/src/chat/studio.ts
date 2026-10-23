@@ -225,46 +225,53 @@ export function studioInput(docs: Source[], budget: number) {
   return { text: parts.join('\n\n'), used };
 }
 
-// For sources too big to send whole: each gets a fair share of `budget` (a small one is sent whole) made of its own
-// passages, in reading order. With a topic, the ones that match it best; otherwise evenly spread over the source from
-// start to end, so the material covers all of it and not only its first pages.
+// For sources too big to send whole, passages of them in reading order. With a topic, the passages that match it best
+// in all the sources together (one that does not match gets none); otherwise each source gets a fair share of `budget`
+// (a small one is sent whole), evenly spread over it from start to end, so the material covers all of it and not only
+// its first pages.
 export async function studioSample(docs: Source[], budget: number, topic?: string) {
-  await ensureIndexed(docs.map((s) => s.id));
-  const size = new Map(docs.map((s) => [s.id, estTokens(s.text ?? '')]));
-  const share = new Map<string, number>();
-  let left = budget;
-  [...docs].sort((a, b) => size.get(a.id)! - size.get(b.id)!).forEach((s, i, all) => {
-    const room = Math.min(size.get(s.id)!, left / (all.length - i));
-    share.set(s.id, room);
-    left -= room;
-  });
+  const ids = docs.map((s) => s.id);
+  await ensureIndexed(ids);
+  const chosen = new Map<string, Passage[]>(ids.map((id) => [id, []]));
+  const hits = topic ? searchChunks(topic, ids, 100).filter((p, _i, a) => p.score >= a[0].score * TOPIC_MIN_SCORE) : [];
+  if (hits.length) {
+    let left = budget;
+    for (const p of hits) {
+      const t = estTokens(p.text);
+      if (t > left) continue; // a smaller one further down may still fit
+      chosen.get(p.attachment_id)!.push(p);
+      left -= t;
+    }
+  } else {
+    const size = new Map(docs.map((s) => [s.id, estTokens(s.text ?? '')]));
+    let left = budget;
+    [...docs].sort((a, b) => size.get(a.id)! - size.get(b.id)!).forEach((s, i, all) => {
+      const room = Math.min(size.get(s.id)!, left / (all.length - i));
+      left -= room;
+      const chunks = sourceChunks(s.id);
+      const avg = chunks.reduce((n, p) => n + estTokens(p.text), 0) / (chunks.length || 1);
+      const k = Math.max(1, Math.floor(room / avg));
+      const order = k >= chunks.length ? chunks : Array.from({ length: k }, (_, j) => chunks[Math.floor((j * chunks.length) / k)]);
+      let taken = 0;
+      for (const p of room < MIN_ROOM ? [] : order) {
+        const t = estTokens(p.text);
+        if (taken + t > room) continue;
+        chosen.get(s.id)!.push(p);
+        taken += t;
+      }
+    });
+  }
   const parts: string[] = [];
   const used: { id: string; name: string; part: 'all' | 'part' | 'none' }[] = [];
   for (const s of docs) {
-    const room = share.get(s.id)!;
-    const chunks = sourceChunks(s.id);
-    const hits = topic ? searchChunks(topic, [s.id], 60).filter((p, _i, a) => p.score >= a[0].score * TOPIC_MIN_SCORE) : [];
-    const order: Passage[] = hits.length ? hits : (() => {
-      const avg = chunks.reduce((n, p) => n + estTokens(p.text), 0) / (chunks.length || 1);
-      const k = Math.max(1, Math.floor(room / avg));
-      return k >= chunks.length ? chunks : Array.from({ length: k }, (_, i) => chunks[Math.floor((i * chunks.length) / k)]);
-    })();
-    const picked: Passage[] = [];
-    let taken = 0;
-    for (const p of room < MIN_ROOM ? [] : order) {
-      const t = estTokens(p.text);
-      if (taken + t > room) continue; // a smaller one further down may still fit
-      picked.push(p);
-      taken += t;
-    }
+    const picked = chosen.get(s.id)!.sort((a, b) => a.start - b.start);
     if (!picked.length) {
       used.push({ id: s.id, name: s.name, part: 'none' });
       continue;
     }
-    picked.sort((a, b) => a.start - b.start);
-    const note = picked.length === chunks.length ? '' : '[Excerpts of this source, in order: the rest is left out.]\n';
-    parts.push(`--- Source: ${s.name} ---\n${note}${picked.map((p) => `${p.page ? `[page ${p.page}] ` : ''}${p.text}`).join('\n\n')}`);
-    used.push({ id: s.id, name: s.name, part: picked.length === chunks.length ? 'all' : 'part' });
+    const whole = picked.length === sourceChunks(s.id).length;
+    parts.push(`--- Source: ${s.name} ---\n${whole ? '' : '[Excerpts of this source, in order: the rest is left out.]\n'}${picked.map((p) => `${p.page ? `[page ${p.page}] ` : ''}${p.text}`).join('\n\n')}`);
+    used.push({ id: s.id, name: s.name, part: whole ? 'all' : 'part' });
   }
   return { text: parts.join('\n\n'), used };
 }

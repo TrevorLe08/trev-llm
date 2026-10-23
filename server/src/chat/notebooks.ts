@@ -28,8 +28,25 @@ export const readable = (id: string) => notebookSources(id).filter((s) => s.sele
 
 // Tokens of passages a reply gets: a quarter of the model's file budget, 1.5k to 8k (less for a small local model).
 export const passageBudget = (budget: number) => Math.min(budget, 8000, Math.max(1500, Math.floor(budget / 4)));
-const POOL = 40; // ranked passages considered per question
+const POOL = 80; // ranked passages considered per question
 const MIN_SCORE = 0.4; // of the best passage's score: weaker ones only cost tokens
+const PER_SOURCE = 5; // passages of one source per question: a long source cannot take the whole budget
+const SOURCE_MIN = 0.3; // of the best source's score: a source that matches much less is left out
+
+// What to choose from among several sources: each one's best PER_SOURCE passages, and only the sources whose passages
+// together score about as well as the best source's. With 50 documents, most would otherwise add a passage that only
+// shares a common word. One source: the hits as they are.
+export function routeHits(hits: Passage[], sources: number) {
+  if (sources < 2 || !hits.length) return hits;
+  const by = new Map<string, Passage[]>();
+  for (const p of hits) {
+    const list = by.get(p.attachment_id) ?? by.set(p.attachment_id, []).get(p.attachment_id)!;
+    if (list.length < PER_SOURCE) list.push(p);
+  }
+  const score = (l: Passage[]) => l.reduce((n, p) => n + p.score, 0);
+  const best = Math.max(...[...by.values()].map(score));
+  return [...by.values()].filter((l) => score(l) >= best * SOURCE_MIN).flat().sort((a, b) => b.score - a.score);
+}
 
 // A passage the model may cite as [n]: cites[n - 1] in the list kept for one reply. Sent with the question or found
 // by source_search / source_read during it.
@@ -70,7 +87,7 @@ export async function notebookContext(id: string, budget: number, questions: str
   const picked: Passage[] = [];
   let used = 0;
   for (const [i, q] of questions.entries()) {
-    const hits = searchChunks(q, ids, POOL);
+    const hits = routeHits(searchChunks(q, ids, POOL), ids.length);
     const cap = i === 0 ? room : Math.min(room, used + room / 4); // an earlier question only tops up
     for (const p of hits) {
       if (p.score < hits[0].score * MIN_SCORE) break; // the rest barely match
