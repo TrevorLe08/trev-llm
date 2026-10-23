@@ -135,6 +135,10 @@ export const listPassages = (hits: Passage[], nameOf: Map<string, string>, reade
       `[${first + i}] ${nameOf.get(c.attachment_id)}${c.page ? `, page ${c.page}` : ''}${c.heading ? ` · ${c.heading}` : ''} (${reader} offset ${c.start})\n${c.text.length > 800 ? `${c.text.slice(0, 800)}…` : c.text}`,
   );
 
+// All the passages of one (indexed) upload, in reading order.
+export const sourceChunks = (id: string) =>
+  all<Passage>('SELECT rowid AS id, attachment_id, start, page, heading, text, 0 AS score FROM rag_fts WHERE attachment_id = ?', id).sort((a, b) => a.start - b.start);
+
 // Question words, matched as typed (with accents: "dấu" and "đâu" differ, a word typed without accents is kept).
 // Rare in documents, they would outrank the words the question is about ("mainboard là gì" finding a page full of "là gì").
 const ASKING = /(?<!\p{L})(như thế nào|thế nào|ra sao|tại sao|vì sao|bao nhiêu)(?!\p{L})/gu;

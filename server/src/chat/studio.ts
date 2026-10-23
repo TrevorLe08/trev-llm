@@ -6,6 +6,7 @@ import { pageAt } from '../core/documents.ts';
 import { friendlyError } from '../core/http.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { listModels } from '../models/providers.ts';
+import { ensureIndexed, searchChunks, sourceChunks, type Passage } from '../rag/chunks.ts';
 import { pageStarts } from '../routes/uploads.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { estTokens } from './context.ts';
@@ -20,6 +21,8 @@ import { cutOff, streamRound } from './stream.ts';
 const MAX_TRIES = 3;
 const RETRY_MS = Number(process.env.STUDIO_RETRY_MS ?? 1500); // wait before trying again after an error, times the try
 const MIN_ROOM = 200; // tokens: less room left than this and a source is left out rather than sent as a scrap
+const STUDIO_ROOM = 12_000; // tokens of sources per call, whatever the model's window: more is paid on every try and does not make better cards
+const TOPIC_MIN_SCORE = 0.3; // of the best passage's score, for the passages that match the chosen topic
 
 // What the person chose in the Studio dialog; all optional (the dialog's defaults). count: how many cards or questions
 // (kinds with `counts`); language: a language name, none = the sources' own; topic: what to focus on, in their words;
@@ -222,6 +225,50 @@ export function studioInput(docs: Source[], budget: number) {
   return { text: parts.join('\n\n'), used };
 }
 
+// For sources too big to send whole: each gets a fair share of `budget` (a small one is sent whole) made of its own
+// passages, in reading order. With a topic, the ones that match it best; otherwise evenly spread over the source from
+// start to end, so the material covers all of it and not only its first pages.
+export async function studioSample(docs: Source[], budget: number, topic?: string) {
+  await ensureIndexed(docs.map((s) => s.id));
+  const size = new Map(docs.map((s) => [s.id, estTokens(s.text ?? '')]));
+  const share = new Map<string, number>();
+  let left = budget;
+  [...docs].sort((a, b) => size.get(a.id)! - size.get(b.id)!).forEach((s, i, all) => {
+    const room = Math.min(size.get(s.id)!, left / (all.length - i));
+    share.set(s.id, room);
+    left -= room;
+  });
+  const parts: string[] = [];
+  const used: { id: string; name: string; part: 'all' | 'part' | 'none' }[] = [];
+  for (const s of docs) {
+    const room = share.get(s.id)!;
+    const chunks = sourceChunks(s.id);
+    const hits = topic ? searchChunks(topic, [s.id], 60).filter((p, _i, a) => p.score >= a[0].score * TOPIC_MIN_SCORE) : [];
+    const order: Passage[] = hits.length ? hits : (() => {
+      const avg = chunks.reduce((n, p) => n + estTokens(p.text), 0) / (chunks.length || 1);
+      const k = Math.max(1, Math.floor(room / avg));
+      return k >= chunks.length ? chunks : Array.from({ length: k }, (_, i) => chunks[Math.floor((i * chunks.length) / k)]);
+    })();
+    const picked: Passage[] = [];
+    let taken = 0;
+    for (const p of room < MIN_ROOM ? [] : order) {
+      const t = estTokens(p.text);
+      if (taken + t > room) continue; // a smaller one further down may still fit
+      picked.push(p);
+      taken += t;
+    }
+    if (!picked.length) {
+      used.push({ id: s.id, name: s.name, part: 'none' });
+      continue;
+    }
+    picked.sort((a, b) => a.start - b.start);
+    const note = picked.length === chunks.length ? '' : '[Excerpts of this source, in order: the rest is left out.]\n';
+    parts.push(`--- Source: ${s.name} ---\n${note}${picked.map((p) => `${p.page ? `[page ${p.page}] ` : ''}${p.text}`).join('\n\n')}`);
+    used.push({ id: s.id, name: s.name, part: picked.length === chunks.length ? 'all' : 'part' });
+  }
+  return { text: parts.join('\n\n'), used };
+}
+
 // The model's answer as the kind's JSON: fences and words around the object are ignored; anything else is an error
 // the next try is told about.
 export function parseShape<T>(raw: string, shape: z.ZodType<T>): { ok: true; value: T } | { ok: false; error: string } {
@@ -273,7 +320,13 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
   const docs = o.sources?.length ? notebookSources(notebookId).filter((s) => o.sources!.includes(s.id) && s.text !== null) : readable(notebookId);
   if (!docs.length) return fail(o.sources?.length ? 'None of the chosen sources has text to read.' : 'No source is ticked: tick the sources to use, then try again.');
   const info = (await listModels(provider).catch(() => [])).find((i) => i.id === model);
-  const input = studioInput(docs, fileBudget(info));
+  const budget = Math.min(fileBudget(info), STUDIO_ROOM);
+  let input = studioInput(docs, budget);
+  if (input.used.some((u) => u.part !== 'all')) {
+    // too big: passages spread over each source instead of the first pages of the first ones
+    const sample = await studioSample(docs, budget, o.topic);
+    if (sample.text) input = sample;
+  }
   run('UPDATE studio_outputs SET sources = ? WHERE id = ?', JSON.stringify(input.used), id);
   const base: ChatCompletionMessageParam[] = [
     {

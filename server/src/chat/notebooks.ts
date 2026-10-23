@@ -10,7 +10,7 @@ import { fn, type ProjectPlan } from './projects.ts';
 // Notebooks: a set of sources (uploaded documents) to study from, with chats that answer from the sources the user
 // selected. Kept apart from projects, which are workspaces with instructions, folders, helpers and files the AI writes.
 export const MAX_SOURCES = 300;
-const MAX_LISTED = 100; // sources named in the prompt
+const MAX_LISTED = 20; // sources named in the prompt (each name costs tokens on every message; the tools find the rest)
 const READ_CHUNK = 40_000; // characters per source_read call, as for project_read
 const RANKED = 8; // passages source_search returns
 
@@ -29,7 +29,7 @@ export const readable = (id: string) => notebookSources(id).filter((s) => s.sele
 // Tokens of passages a reply gets: a quarter of the model's file budget, 1.5k to 8k (less for a small local model).
 export const passageBudget = (budget: number) => Math.min(budget, 8000, Math.max(1500, Math.floor(budget / 4)));
 const POOL = 40; // ranked passages considered per question
-const MIN_SCORE = 0.2; // of the best passage's score: weaker ones only cost tokens
+const MIN_SCORE = 0.4; // of the best passage's score: weaker ones only cost tokens
 
 // A passage the model may cite as [n]: cites[n - 1] in the list kept for one reply. Sent with the question or found
 // by source_search / source_read during it.
@@ -62,7 +62,7 @@ export async function notebookContext(id: string, budget: number, questions: str
   const docs = readable(id);
   if (!docs.length) return { text: `${head}\nNo source is selected yet: answer from what you know, and say that sources can be added or selected on the notebook page.`, images: [] };
   const sizes = docs.map((s) => estTokens(s.text ?? ''));
-  const listed = [`Sources (${docs.length}):`, ...docs.slice(0, MAX_LISTED).map((s, i) => `- ${s.name} (~${Math.round(sizes[i])} tokens)`), docs.length > MAX_LISTED ? `…and ${docs.length - MAX_LISTED} more.` : ''];
+  const listed = [`Sources (${docs.length}):`, ...docs.slice(0, MAX_LISTED).map((s, i) => `- ${s.name} (~${Math.round(sizes[i])} tokens)`), docs.length > MAX_LISTED ? `…and ${docs.length - MAX_LISTED} more (source_search finds them).` : ''];
   const room = passageBudget(budget);
   const ids = docs.map((s) => s.id);
   await ensureIndexed(ids);

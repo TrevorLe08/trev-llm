@@ -15,7 +15,7 @@ process.env.STUDIO_RETRY_MS = '10';
 const { db, get, run, UPLOAD_DIR } = await import('../core/db.ts');
 const { HttpError } = await import('../core/http.ts');
 const { notebooks } = await import('../routes/notebooks.ts');
-const { KINDS, parseShape, studioInput, verifyCites } = await import('./studio.ts');
+const { KINDS, parseShape, studioInput, studioSample, verifyCites } = await import('./studio.ts');
 const { setLocalOnlyMode } = await import('./privacy.ts');
 
 // OpenAI-compatible mock: each request takes the next scripted reply; an HTTP status instead fails it.
@@ -87,6 +87,27 @@ test('studioInput: whole sources while they fit, then one cut short, then none',
   assert.deepEqual(r.used.map((u) => u.part), ['all', 'part', 'none']);
   assert.match(r.text, /^--- Source: a\.md ---\nx+\n\n--- Source: b\.md ---\ny+$/);
   assert.ok(r.text.length < 4000 + 8000);
+});
+
+test('studioSample: a big source gets passages spread over all of it, or the ones on the topic, within its share', async () => {
+  const lines = Array.from({ length: 300 }, (_, i) => `Line ${i} explains the idea number ${i} of this long book in plain words${i >= 150 && i < 156 ? ' and the zebra' : ''}.`);
+  const text = lines.join('\n');
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'big', 'big.md', 'text/plain', text.length, text, Date.now());
+  writeFileSync(path.join(UPLOAD_DIR, 'big'), text);
+  const big = { id: 'big', name: 'big.md', text, selected: 1 } as Parameters<typeof studioInput>[0][number];
+  const { estTokens } = await import('./context.ts');
+
+  const spread = await studioSample([big], 2000);
+  assert.deepEqual(spread.used.map((u) => u.part), ['part']);
+  assert.ok(estTokens(spread.text) < 2100, `${estTokens(spread.text)} tokens`);
+  assert.match(spread.text, /Line 0 /); // the start...
+  assert.match(spread.text, /Line 2[0-9][0-9] /); // ...and the end are both in it
+  assert.match(spread.text, /^--- Source: big\.md ---\n\[Excerpts/);
+
+  const focused = await studioSample([big], 2000, 'zebra');
+  assert.match(focused.text, /zebra/);
+  assert.doesNotMatch(focused.text, /Line 0 /);
+  assert.ok(estTokens(focused.text) < estTokens(spread.text)); // only what matches, not the whole share
 });
 
 test('studio: retries with the error, starts over after a cut-off or an outage, gives up clearly', async () => {
