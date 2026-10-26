@@ -431,3 +431,63 @@ test('slides: the .pptx has a title slide and every slide with its text and note
   assert.equal((await fetch(`${base}/notebooks/${other}/studio/${made.id}/slides.pptx`)).status, 404);
   assert.equal((await fetch(`${base}/notebooks/${other}/studio/${made.id}/slides/1.png`)).status, 404);
 });
+
+test('infographic: the shape accepts a full and a minimal answer and says what is too long or too many', () => {
+  const shape = KINDS.infographic.shape;
+  const cite = { source: 'a.pdf', quote: 'một câu trích' };
+  const point = (i: number) => ({ icon: 'cpu', heading: `Ý ${i}`, text: 'Một câu giải thích.', ...cite });
+  const full = {
+    title: 'Bộ nhớ đệm',
+    subtitle: 'Vì sao CPU không chờ RAM',
+    stats: [{ value: '32 bit', label: 'độ rộng thanh ghi', ...cite }],
+    points: [point(1), point(2), point(3), point(4)],
+    steps: { heading: 'Cách hoạt động', items: [{ label: 'Tra cache', text: 'CPU tìm trong cache trước.' }, { label: 'Trượt', text: 'Đọc từ RAM.' }, { label: 'Nạp', text: 'Chép vào cache.' }] },
+    compare: { heading: 'SRAM và DRAM', columns: ['SRAM', 'DRAM'], rows: [{ label: 'Tốc độ', cells: ['nhanh', 'chậm hơn'] }, { label: 'Giá', cells: ['đắt', 'rẻ'] }] },
+    takeaway: 'Cache giữ dữ liệu hay dùng gần CPU.',
+  };
+  assert.equal(shape.safeParse(full).success, true);
+  const minimal = shape.safeParse({ title: 'T', points: [point(1), point(2), point(3)], takeaway: 'x' });
+  assert.equal(minimal.success, true);
+  assert.deepEqual((minimal as unknown as { data: { stats: unknown[] } }).data.stats, []); // no stats is fine
+  assert.equal(shape.safeParse({ ...full, steps: null, compare: null, subtitle: null }).success, true); // so is null for the optional parts
+
+  const err = (v: unknown) => (parseShape(JSON.stringify(v), shape) as { ok: boolean; error: string }).error;
+  assert.match(err({ ...full, points: Array.from({ length: 7 }, (_, i) => point(i)) }), /points: at most 6 points/);
+  assert.match(err({ ...full, points: [point(1), point(2)] }), /points: at least 3 points/);
+  assert.match(err({ ...full, points: [point(1), point(2), { ...point(3), text: 'x'.repeat(300) }] }), /points\.2\.text: longer than 220 characters: shorten it/);
+  assert.match(err({ ...full, stats: [{ ...full.stats[0], value: 'x'.repeat(20) }] }), /stats\.0\.value: longer than 12 characters/);
+  assert.match(err({ ...full, stats: Array(5).fill(full.stats[0]) }), /stats: at most 4 stats/);
+  assert.match(err({ ...full, steps: { ...full.steps, items: full.steps.items.slice(0, 2) } }), /steps\.items: at least 3 steps/);
+  assert.match(err({ ...full, compare: { ...full.compare, columns: ['A'] } }), /compare\.columns/);
+  assert.match(err({ ...full, takeaway: '' }), /takeaway/);
+});
+
+test('infographic: a made one has its stats and points checked against the sources, with pages for a PDF', async () => {
+  const id = (await call('POST', '/notebooks', { name: 'Poster' })).data.notebook.id as string;
+  const text = 'Trang một.\nBộ xử lý có thanh ghi rộng 32 bit.\n\nTrang hai.\nBộ nhớ đệm cache nằm giữa CPU và RAM để giảm thời gian chờ.';
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'ig', 'kien-truc.pdf', 'application/pdf', text.length, text, Date.now());
+  run('INSERT INTO attachment_pages VALUES (?, ?)', 'ig', JSON.stringify([0, text.indexOf('Trang hai')]));
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'ig' }] });
+  const cite = (quote: string) => ({ source: 'kien-truc.pdf', quote });
+  const point = (heading: string, quote: string) => ({ icon: 'cpu', heading, text: 'Giải thích ngắn.', ...cite(quote) });
+  const answer = {
+    title: 'Kiến trúc máy tính',
+    stats: [{ value: '32 bit', label: 'độ rộng thanh ghi', ...cite('thanh ghi rộng 32 bit') }, { value: '64 bit', label: 'không có trong tài liệu', ...cite('thanh ghi rộng 64 bit') }],
+    points: [point('Thanh ghi', 'Bộ xử lý có thanh ghi rộng 32 bit'), point('Cache', 'cache nằm giữa CPU và RAM'), point('Bịa', 'cache nằm giữa CPU và ổ cứng')],
+    takeaway: 'Cache làm CPU nhanh hơn.',
+  };
+  const o = await make(id, [{ content: JSON.stringify(answer) }], 'infographic', { count: 'standard', language: 'Vietnamese' });
+  assert.equal(o.status, 'done');
+  const c = o.content as unknown as { stats: { verified: boolean; page: number | null }[]; points: { verified: boolean; page: number | null; source: string }[]; steps?: unknown; compare?: unknown };
+  assert.deepEqual(c.stats.map((s) => [s.verified, s.page]), [[true, 1], [false, null]]);
+  assert.deepEqual(c.points.map((p) => [p.verified, p.page]), [[true, 1], [true, 2], [false, null]]);
+  assert.equal(c.steps, undefined);
+  assert.match(seen[0].messages[1].content, /infographic[\s\S]*4 to 5 main ideas[\s\S]*cpu, memory-stick[\s\S]*"quote"[\s\S]*--- Source: kien-truc\.pdf ---/);
+  assert.match(seen[0].messages[1].content, /never invented or worked out by you/);
+
+  // too long a point: told what, and tried again
+  const long = { ...answer, points: [{ ...answer.points[0], text: 'x'.repeat(300) }, answer.points[1], answer.points[2]] };
+  const again = await make(id, [{ content: JSON.stringify(long) }, { content: JSON.stringify(answer) }], 'infographic');
+  assert.equal(again.tries, 2);
+  assert.match(seen[1].messages.at(-1)!.content, /points\.0\.text: longer than 220 characters/);
+});

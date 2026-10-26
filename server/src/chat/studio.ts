@@ -136,6 +136,31 @@ const mindMap = z
     if (nodes > MAX_NODES) ctx.addIssue({ code: 'custom', path: ['root'], message: `the tree has ${nodes} nodes: at most ${MAX_NODES} in all` });
   });
 
+// An infographic is content the app lays out and draws itself (the text is never made by an image model, so it is always
+// spelled right): headline numbers, the main ideas with an icon each, and optionally a process and a comparison. The
+// icon names are lucide's; one that is not on the list is not an error, the app shows a lightbulb.
+const INFOGRAPHIC_ICONS = [
+  'cpu', 'memory-stick', 'database', 'layers', 'git-branch', 'calculator', 'clock', 'book-open', 'lightbulb', 'target',
+  'shield', 'zap', 'gauge', 'network', 'binary', 'sigma', 'flask-conical', 'globe', 'users', 'scale',
+  'trending-up', 'list-checks', 'alert-triangle', 'check-circle', 'arrow-right-left', 'puzzle', 'graduation-cap', 'code', 'hard-drive', 'timer',
+];
+const short = (max: number) => z.string().trim().min(1).max(max, `longer than ${max} characters: shorten it`);
+const infographic = z.object({
+  title: short(80),
+  subtitle: z.string().trim().max(160, 'longer than 160 characters: shorten it').nullish(),
+  stats: z.array(z.object({ value: short(12), label: short(60), ...Cited })).max(4, 'at most 4 stats').default([]),
+  points: z.array(z.object({ icon: z.string().trim().min(1), heading: short(50), text: short(220), ...Cited })).min(3, 'at least 3 points').max(6, 'at most 6 points'),
+  steps: z.object({ heading: short(50), items: z.array(z.object({ label: short(40), text: short(140) })).min(3, 'at least 3 steps').max(6, 'at most 6 steps') }).nullish(),
+  compare: z
+    .object({
+      heading: short(50),
+      columns: z.tuple([short(30), short(30)]),
+      rows: z.array(z.object({ label: short(40), cells: z.tuple([short(80), short(80)]) })).min(2, 'at least 2 rows').max(5, 'at most 5 rows'),
+    })
+    .nullish(),
+  takeaway: short(200),
+});
+
 export const KINDS: Record<string, Kind> = {
   keypoints: {
     label: 'Key points',
@@ -198,6 +223,22 @@ export const KINDS: Record<string, Kind> = {
     'Write a study guide for these sources in 5 to 10 sections: the key concepts with their definitions, how they relate, common mistakes, and what to remember before an exam.',
   ),
   faq: report('FAQ', 'Write a FAQ for these sources: 8 to 12 questions a student would ask, each answered from the sources. The "heading" is the question and the "body" the answer.'),
+  infographic: {
+    label: 'Infographic',
+    ask:
+      'Make an infographic of the most important content of these sources, as structured content (the app draws it). ' +
+      '"title" and a one-line "subtitle". "stats": the headline numbers, at most 4, each a short "value" (like "32 bit", "4×", "1971", at most 12 characters) and what it measures as "label": only numbers the sources state, never invented or worked out by you; leave "stats" empty when they give none. ' +
+      `"points": {n} main ideas, each with an "icon" (one of: ${INFOGRAPHIC_ICONS.join(', ')}), a short "heading" (at most 50 characters) and a "text" of one or two sentences (at most 220). ` +
+      '"steps": only if the sources describe a process or a sequence: a "heading" and 3 to 6 "items", each a "label" (at most 40 characters) and a "text" (at most 140). ' +
+      '"compare": only if they contrast two things: a "heading", two "columns" names, and 2 to 5 "rows", each a "label" and two "cells" (at most 80 characters each). Leave "steps" and "compare" out when the sources have no such thing. ' +
+      '"takeaway": the one thing to remember, a sentence (at most 200). The stats and the points are what you cite.' +
+      CITE_ASK,
+    counts: { fewer: '3', standard: '4 to 5', more: '6' },
+    shape: infographic,
+    example:
+      '{"title": "short title", "subtitle": "one line", "stats": [{"value": "32 bit", "label": "what it measures", "source": "file name", "quote": "words copied exactly from the source"}], "points": [{"icon": "cpu", "heading": "short heading", "text": "one or two sentences", "source": "file name", "quote": "words copied exactly from the source"}], "steps": {"heading": "how it works", "items": [{"label": "step", "text": "what happens"}]}, "compare": {"heading": "A or B", "columns": ["A", "B"], "rows": [{"label": "speed", "cells": ["fast", "slow"]}]}, "takeaway": "the one thing to remember"}',
+    check: async (v, docs) => ({ ...v, steps: v.steps ?? undefined, compare: v.compare ?? undefined, subtitle: v.subtitle ?? undefined, stats: await verifyCites(docs, v.stats), points: await verifyCites(docs, v.points) }),
+  },
   mindmap: {
     label: 'Mind map',
     ask:

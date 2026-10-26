@@ -212,6 +212,18 @@ export interface StudioRow extends Cited {
   cells: string[];
 }
 
+// What Studio makes for an infographic (server/src/chat/studio.ts): the app lays it out and draws it
+// (lib/infographic.ts). Every stat and point carries the passage it came from, checked like a flashcard's.
+export interface InfographicContent {
+  title: string;
+  subtitle?: string;
+  stats: (Cited & { value: string; label: string })[];
+  points: (Cited & { icon: string; heading: string; text: string })[];
+  steps?: { heading: string; items: { label: string; text: string }[] };
+  compare?: { heading: string; columns: [string, string]; rows: { label: string; cells: [string, string] }[] };
+  takeaway: string;
+}
+
 export interface MindNode {
   label: string;
   children?: MindNode[];

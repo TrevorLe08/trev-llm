@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useMatch, useNavigate } from 'react-router';
-import { AlertTriangle, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, Loader2, MessageSquare, MoreVertical, Network, Pencil, Presentation, Table2, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChartNoAxesCombined, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, Loader2, MessageSquare, MoreVertical, Network, Pencil, Presentation, Table2, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { conversationsQuery, queryClient, studioQuery } from '@/api/queries.ts';
-import type { NotebookView, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
+import type { InfographicContent, NotebookView, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
 import { send } from '@/state/chat.ts';
 import { chatPath } from '@/lib/paths.ts';
 import { AUTO } from '@/state/models.ts';
@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { ask } from '@/components/layout/AskDialog.tsx';
+import { Infographic } from '@/components/notebooks/Infographic.tsx';
 import { MindMap } from '@/components/notebooks/MindMap.tsx';
 import { SlideDeck } from '@/components/notebooks/SlideDeck.tsx';
 import { DataTable, Flashcards, Quiz, Report } from '@/components/notebooks/StudyViews.tsx';
@@ -49,6 +50,15 @@ const KINDS: StudioKind[] = [
   { kind: 'summary', label: 'Summary', icon: FileText, bg: 'bg-emerald-500/15', text: 'text-emerald-500', topic: { label: FOCUS, hints: ['A one-page summary of chapter 3', 'Only the parts about memory', 'Short, in bullet points'] } },
   { kind: 'studyguide', label: 'Study guide', icon: GraduationCap, bg: 'bg-rose-500/15', text: 'text-rose-500', topic: { label: FOCUS, hints: ['A guide for the midterm', 'The terms I keep mixing up', 'With examples for each concept'] } },
   { kind: 'faq', label: 'FAQ', icon: MessageSquare, bg: 'bg-teal-500/15', text: 'text-teal-500', topic: { label: FOCUS, hints: ['Questions a beginner would ask', 'Only about one source', 'The questions likely in the exam'] } },
+  {
+    kind: 'infographic',
+    label: 'Infographic',
+    icon: ChartNoAxesCombined,
+    bg: 'bg-pink-500/15',
+    text: 'text-pink-500',
+    count: 'points',
+    topic: { label: FOCUS, hints: ['The main numbers and ideas of chapter 2', 'How a computer reads an instruction, step by step', 'Compare two kinds of memory'] },
+  },
   {
     kind: 'mindmap',
     label: 'Mind map',
@@ -206,7 +216,7 @@ function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { note
   const left = o.sources.filter((s) => s.part !== 'all');
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className={cn('flex max-h-[85vh] flex-col gap-3', o.content?.rows || o.content?.root ? 'sm:max-w-5xl' : o.content?.slides ? 'sm:max-w-4xl' : 'sm:max-w-2xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
+      <DialogContent className={cn('flex max-h-[85vh] flex-col gap-3', o.content?.rows || o.content?.root ? 'sm:max-w-5xl' : o.content?.slides || o.kind === 'infographic' ? 'sm:max-w-4xl' : 'sm:max-w-2xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader className="pr-8">
           <DialogTitle className="text-base">{o.title}</DialogTitle>
           <DialogDescription>
@@ -220,7 +230,9 @@ function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { note
           </p>
         )}
         <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-          {o.content?.cards ? (
+          {o.kind === 'infographic' && o.content ? (
+            <Infographic title={o.title} data={o.content as unknown as InfographicContent} />
+          ) : o.content?.cards ? (
             <Flashcards title={o.title} cards={o.content.cards} onSave={onSaveCards} />
           ) : o.content?.questions ? (
             <Quiz questions={o.content.questions} onExplain={onExplain} />
