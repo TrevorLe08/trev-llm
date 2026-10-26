@@ -25,8 +25,9 @@ export async function updateProject(id: string, patch: { name?: string; icon?: s
 }
 
 // Uploads one file per request, a few at a time, so a file the server can't read is skipped instead of sinking the
-// rest (each skipped one is reported). Returns the uploaded ones with their folder paths.
-export async function uploadFiles(files: File[], onProgress?: (done: number) => void) {
+// rest (each skipped one is reported). Returns the uploaded ones with their folder paths. ocr: a scanned PDF is
+// accepted and read in the background (notebook sources).
+export async function uploadFiles(files: File[], onProgress?: (done: number) => void, ocr = false) {
   const added: { id: string; path: string }[] = [];
   const failed: string[] = [];
   let next = 0;
@@ -37,7 +38,7 @@ export async function uploadFiles(files: File[], onProgress?: (done: number) => 
       const form = new FormData();
       form.append('files', f);
       try {
-        const [a] = await api<Attachment[]>('/uploads', 'POST', form);
+        const [a] = await api<Attachment[]>(ocr ? '/uploads?ocr=1' : '/uploads', 'POST', form);
         added.push({ id: a.id, path: relPath(f) });
       } catch (e) {
         failed.push((e as Error).message);

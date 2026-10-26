@@ -1,0 +1,126 @@
+import { createRequire } from 'node:module';
+import { availableParallelism } from 'node:os';
+import path from 'node:path';
+import { Worker } from 'node:worker_threads';
+import { UPLOAD_DIR, all, get, run } from '../core/db.ts';
+import { MAX_TEXT, joinPages } from '../core/documents.ts';
+import { savePages } from '../routes/uploads.ts';
+import { dropIndex } from './chunks.ts';
+
+// Reads the scanned pages of PDFs on this computer (Tesseract, no network), one file at a time in the background.
+// Each page is saved as soon as it is read, so a job stopped by a restart goes on from where it was. The pages of a file
+// are read by several lanes at once; a lane is a thread (ocr-lane.ts), so the server stays responsive.
+const LANES = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 4)));
+
+const require = createRequire(import.meta.url);
+let running = false;
+
+// Vietnamese data alone reads the English words in a Vietnamese book as well as vie+eng, with fewer mistakes, in about half
+// the time. The folder is used where it is installed: nothing is fetched.
+const langPath = () => path.join(path.dirname(require.resolve('@tesseract.js-data/vie')), '4.0.0_best_int');
+
+interface Job {
+  attachment_id: string;
+  pages: string;
+}
+type Reply = { type: 'page'; page: number; text: string; confidence: number } | { type: 'layer'; pages: string[] } | { type: 'fatal'; message: string };
+
+// Starts the queue if it is not running; call it after adding a job, and once at startup to resume the unfinished ones.
+export function startOcr() {
+  if (running) return;
+  running = true;
+  void drain();
+}
+
+async function drain() {
+  for (;;) {
+    const job = get<Job>("SELECT * FROM ocr_jobs WHERE status IN ('queued', 'running') ORDER BY created_at LIMIT 1");
+    if (!job) break;
+    await runJob(job);
+  }
+  running = false; // no await since the last look at the queue, so a job added meanwhile starts a new drain
+}
+
+const exists = (id: string) => !!get('SELECT 1 FROM attachments WHERE id = ?', id);
+const setJob = (id: string, status: string, error: string | null = null) =>
+  run('UPDATE ocr_jobs SET status = ?, error = ?, updated_at = ? WHERE attachment_id = ?', status, error, Date.now(), id);
+
+// One request to a lane and its answer. A lane that stops meanwhile (a crash) rejects it; a fatal answer (the PDF does
+// not open) rejects it with `fatal` set.
+function ask(lane: Worker, request: { type: 'page'; page: number } | { type: 'layer' }) {
+  return new Promise<Reply>((resolve, reject) => {
+    const off = () => {
+      lane.off('message', onMessage);
+      lane.off('error', onStop);
+      lane.off('exit', onStop);
+    };
+    const onMessage = (m: Reply) => {
+      off();
+      if (m.type === 'fatal') reject(Object.assign(new Error(m.message), { fatal: true }));
+      else resolve(m);
+    };
+    const onStop = (err?: Error) => {
+      off();
+      reject(err instanceof Error ? err : new Error('The OCR thread stopped'));
+    };
+    lane.on('message', onMessage);
+    lane.once('error', onStop);
+    lane.once('exit', onStop);
+    lane.postMessage(request);
+  });
+}
+
+async function runJob(job: Job) {
+  const id = job.attachment_id;
+  setJob(id, 'running');
+  try {
+    const todo = (JSON.parse(job.pages) as number[]).filter((n) => !get('SELECT 1 FROM ocr_pages WHERE attachment_id = ? AND page = ?', id, n));
+    const workerData = { file: path.join(UPLOAD_DIR, id), langPath: langPath() };
+    const spawn = () => new Worker(new URL('./ocr-lane.ts', import.meta.url), { workerData });
+    let failure: Error | undefined;
+    let layer: string[] | undefined;
+
+    // Takes pages off `todo` until none is left. A page that makes its thread crash is saved as empty and the lane goes
+    // on with a new thread (but not for ever: three crashes in a row fail the job).
+    const lane = async (first: boolean) => {
+      let thread = spawn();
+      let crashes = 0;
+      try {
+        for (let n; (n = todo.shift()) !== undefined && exists(id); ) {
+          let read = { text: '', confidence: 0 };
+          try {
+            read = (await ask(thread, { type: 'page', page: n })) as typeof read;
+            crashes = 0;
+          } catch (err) {
+            if ((err as { fatal?: boolean }).fatal || ++crashes >= 3) throw err;
+            thread = spawn();
+          }
+          if (!exists(id)) return;
+          run('INSERT OR REPLACE INTO ocr_pages VALUES (?, ?, ?, ?)', id, n, read.text, read.confidence);
+        }
+        // the text layer, for the pages that were not read (here so the main thread does not have to open the PDF)
+        if (first && !failure && exists(id)) layer = ((await ask(thread, { type: 'layer' })) as { pages: string[] }).pages;
+      } catch (err) {
+        failure ??= err as Error;
+        todo.length = 0; // the other lanes stop too
+      } finally {
+        await thread.terminate();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(LANES, todo.length)) }, (_, i) => lane(i === 0)));
+    if (failure) throw failure;
+    if (exists(id) && layer) finish(id, layer);
+  } catch (err) {
+    setJob(id, 'error', (err instanceof Error ? err.message : String(err)).slice(0, 200));
+  }
+}
+
+// Every page again, as pdfText joins them: the text layer's text, or the OCR text for the pages that were read.
+function finish(id: string, layer: string[]) {
+  const read = new Map(all<{ page: number; text: string }>('SELECT page, text FROM ocr_pages WHERE attachment_id = ?', id).map((r) => [r.page, r.text]));
+  const { text, starts } = joinPages(layer.map((t, i) => read.get(i + 1) ?? t));
+  run('UPDATE attachments SET text = ? WHERE id = ?', text.slice(0, MAX_TEXT), id);
+  savePages(id, starts);
+  dropIndex(id);
+  setJob(id, 'done');
+}

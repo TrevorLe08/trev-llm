@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { createCanvas } from '@napi-rs/canvas';
+import express, { type ErrorRequestHandler } from 'express';
+
+// Isolated data dir; must be set before db.ts is loaded.
+const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
+process.env.DATA_DIR = dataDir;
+const { db, get, run, UPLOAD_DIR } = await import('../core/db.ts');
+const { HttpError } = await import('../core/http.ts');
+const { uploads } = await import('../routes/uploads.ts');
+const { startOcr } = await import('./ocr.ts');
+
+const app = express().use('/uploads', uploads);
+app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
+const server = app.listen(0);
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+after(() => {
+  server.close();
+  db.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+// A picture of large black text on white, as the JPEG a scanner would put in a PDF.
+function scan(...lines: string[]) {
+  const c = createCanvas(1200, 800);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, 1200, 800);
+  g.fillStyle = '#000';
+  g.font = '72px Arial';
+  lines.forEach((l, i) => g.fillText(l, 60, 160 + i * 140));
+  return c.toBuffer('image/jpeg', 90);
+}
+
+// A real PDF with a page for each entry: a string is a line of text on it, a Buffer is a JPEG filling it (no text layer).
+function pdf(pages: (string | Buffer)[]) {
+  const parts: Buffer[] = [];
+  let len = 0;
+  const add = (b: string | Buffer) => {
+    const buf = Buffer.from(b);
+    parts.push(buf);
+    len += buf.length;
+  };
+  const at: number[] = [];
+  const obj = (n: number, ...body: (string | Buffer)[]) => {
+    at[n] = len;
+    add(`${n} 0 obj\n`);
+    body.forEach(add);
+    add('\nendobj\n');
+  };
+  add('%PDF-1.4\n');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, `<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + i * 3} 0 R`).join(' ')}] /Count ${pages.length} >>`);
+  obj(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  pages.forEach((p, i) => {
+    const n = 4 + i * 3;
+    const draw = typeof p === 'string' ? `BT /F1 12 Tf 20 100 Td (${p}) Tj ET` : 'q 300 0 0 200 0 0 cm /Im0 Do Q';
+    obj(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 3 0 R >> /XObject << /Im0 ${n + 2} 0 R >> >> /Contents ${n + 1} 0 R >>`);
+    obj(n + 1, `<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`);
+    if (typeof p === 'string') obj(n + 2, 'null');
+    else obj(n + 2, `<< /Type /XObject /Subtype /Image /Width 1200 /Height 800 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.length} >>\nstream\n`, p, '\nendstream');
+  });
+  const xref = len;
+  const total = 4 + pages.length * 3;
+  add(`xref\n0 ${total}\n0000000000 65535 f \n${at.slice(1).map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`);
+  add(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return Buffer.concat(parts);
+}
+
+const upload = async (bytes: Buffer | string, name: string, type: string, ocr = false) => {
+  const form = new FormData();
+  form.append('files', new Blob([typeof bytes === 'string' ? bytes : new Uint8Array(bytes)], { type }), name);
+  const res = await fetch(`${base}/uploads${ocr ? '?ocr=1' : ''}`, { method: 'POST', body: form });
+  return { status: res.status, body: (await res.json()) as any };
+};
+const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').toLowerCase();
+const text = (id: string) => get<{ text: string }>('SELECT text FROM attachments WHERE id = ?', id)!.text;
+const job = (id: string) => get<{ status: string; error: string | null; pages: string }>('SELECT * FROM ocr_jobs WHERE attachment_id = ?', id)!;
+
+async function done(id: string) {
+  for (const end = Date.now() + 90_000; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) {
+    const j = job(id);
+    if (j.status === 'done') return;
+    assert.notEqual(j.status, 'error', j.error ?? '');
+  }
+  assert.fail('OCR did not finish in 90 s');
+}
+
+test('a scanned PDF added with ocr=1 is read in the background, only on the pages that need it', async () => {
+  const started = Date.now();
+  const layer = 'This page has a text layer of its own';
+  const { status, body } = await upload(pdf([layer, scan('Bộ nhớ đệm và thanh ghi'), scan('Bộ xử lý trung tâm')]), 'book.pdf', 'application/pdf', true);
+  assert.equal(status, 200);
+  const [{ id, ocr }] = body;
+  assert.equal(ocr, true);
+  assert.equal(job(id).pages, '[2,3]');
+  assert.match(text(id), /^This page has a text layer/); // readable at once, the scans come later
+  assert.deepEqual(JSON.parse(get<{ starts: string }>('SELECT starts FROM attachment_pages WHERE attachment_id = ?', id)!.starts), [0, layer.length, layer.length]);
+
+  // a stale index of the old text must go when the new text arrives
+  run('INSERT INTO rag_indexed VALUES (?)', id);
+  await done(id);
+  console.log(`OCR of 2 pages (new worker included): ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  for (const r of db.prepare('SELECT page, text, confidence FROM ocr_pages WHERE attachment_id = ?').all(id)) console.log('Tesseract read:', JSON.stringify(r));
+
+  const t = plain(text(id));
+  assert.ok(t.startsWith('this page has a text layer of its own'), t);
+  assert.ok(t.includes('bo nho dem va thanh ghi'), t);
+  assert.ok(t.includes('bo xu ly trung tam'), t);
+  const starts = JSON.parse(get<{ starts: string }>('SELECT starts FROM attachment_pages WHERE attachment_id = ?', id)!.starts) as number[];
+  assert.equal(starts.length, 3);
+  assert.equal(starts[0], 0);
+  assert.ok(plain(text(id).slice(starts[1])).startsWith('bo nho dem'));
+  assert.ok(plain(text(id).slice(starts[2])).startsWith('bo xu ly'));
+  assert.equal(get('SELECT 1 FROM rag_indexed WHERE attachment_id = ?', id), undefined);
+
+  // deleting the upload deletes the job and what it read
+  run('DELETE FROM attachments WHERE id = ?', id);
+  assert.equal(get('SELECT 1 FROM ocr_jobs WHERE attachment_id = ?', id), undefined);
+  assert.equal(get('SELECT 1 FROM ocr_pages WHERE attachment_id = ?', id), undefined);
+});
+
+test('a PDF with text on most pages needs no OCR; a scan without ocr=1 is refused', async () => {
+  const mostly = await upload(pdf([`${'Text on this page. '.repeat(3)}`, 'More text on this page too', scan('Một trang quét')]), 'mixed.pdf', 'application/pdf', true);
+  assert.equal(mostly.status, 200);
+  assert.equal(mostly.body[0].ocr, undefined);
+  assert.equal(job(mostly.body[0].id), undefined);
+
+  const refused = await upload(pdf([scan('Bộ nhớ đệm')]), 'scan.pdf', 'application/pdf');
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /notebook can read scans/);
+});
+
+test('a file other than a PDF is refused over 20 MB', async () => {
+  const before = db.prepare('SELECT COUNT(*) AS n FROM attachments').get() as { n: number };
+  const { status, body } = await upload('a'.repeat(21 * 1024 * 1024), 'big.txt', 'text/plain');
+  assert.equal(status, 400);
+  assert.match(body.error, /larger than 20 MB/);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM attachments').get() as { n: number }).n, before.n);
+});
+
+test('a stopped job goes on from where it was: pages already read are not read again', async () => {
+  writeFileSync(path.join(UPLOAD_DIR, 'resume'), pdf([scan('Trang thứ nhất'), scan('Thanh ghi và bộ nhớ')]));
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'resume', 'r.pdf', 'application/pdf', 1, '', Date.now());
+  run("INSERT INTO ocr_jobs VALUES ('resume', 'running', '[1,2]', NULL, ?, ?)", Date.now(), Date.now());
+  run("INSERT INTO ocr_pages VALUES ('resume', 1, 'SENTINEL read before the restart', 90)");
+  startOcr();
+  await done('resume');
+  assert.equal(get<{ text: string }>("SELECT text FROM ocr_pages WHERE attachment_id = 'resume' AND page = 1")?.text, 'SENTINEL read before the restart');
+  const t = text('resume');
+  assert.ok(t.startsWith('SENTINEL read before the restart'), t);
+  assert.ok(plain(t).includes('thanh ghi'), t);
+  assert.ok(existsSync(path.join(UPLOAD_DIR, 'resume')));
+});

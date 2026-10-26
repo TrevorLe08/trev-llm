@@ -20,8 +20,26 @@ export const notebooks = Router();
 // The notebook page: the notebook and its sources.
 function view(id: string) {
   const notebook = getNotebook(id);
-  const sources = notebookSources(id).map((s) => ({ id: s.id, name: s.name, mime: s.mime, size: s.size, selected: !!s.selected, note: !!s.note, tokens: Math.round(estTokens(s.text ?? '')) }));
+  const jobs = new Map(
+    all<{ attachment_id: string; status: string; error: string | null; pages: string; done: number; low: number }>(
+      `SELECT j.attachment_id, j.status, j.error, j.pages,
+         (SELECT count(*) FROM ocr_pages p WHERE p.attachment_id = j.attachment_id) AS done,
+         (SELECT count(*) FROM ocr_pages p WHERE p.attachment_id = j.attachment_id AND p.confidence < 60) AS low
+       FROM ocr_jobs j WHERE j.attachment_id IN (SELECT attachment_id FROM notebook_sources WHERE notebook_id = ?)`,
+      id,
+    ).map((j) => [j.attachment_id, { status: j.status, error: j.error, done: j.done, total: (JSON.parse(j.pages) as number[]).length, low: j.low }]),
+  );
+  const sources = notebookSources(id).map((s) => ({ id: s.id, name: s.name, mime: s.mime, size: s.size, selected: !!s.selected, note: !!s.note, tokens: sourceTokens(s.id, s.text ?? ''), ocr: jobs.get(s.id) }));
   return { notebook, sources };
+}
+// Counting tokens in a multi-megabyte scan on every call adds up (the page asks every few seconds while a scan is read).
+const tokenMemo = new Map<string, { length: number; tokens: number }>();
+function sourceTokens(id: string, text: string) {
+  const hit = tokenMemo.get(id);
+  if (hit?.length === text.length) return hit.tokens;
+  const tokens = Math.round(estTokens(text));
+  tokenMemo.set(id, { length: text.length, tokens });
+  return tokens;
 }
 const touch = (id: string) => run('UPDATE notebooks SET updated_at = ? WHERE id = ?', Date.now(), id);
 const Name = z.string().trim().min(1).max(100);

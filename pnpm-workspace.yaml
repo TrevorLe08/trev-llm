@@ -3,3 +3,4 @@ packages:
   - server
 allowBuilds:
   esbuild: true
+  tesseract.js: false # its postinstall only prints a donation notice

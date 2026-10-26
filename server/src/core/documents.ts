@@ -1,12 +1,23 @@
 import { strFromU8, unzipSync } from 'fflate';
-import { extractText } from 'unpdf';
+import { extractText, type getDocumentProxy } from 'unpdf';
 import { HttpError } from './http.ts';
+
+// The text stored for one upload is cut here.
+export const MAX_TEXT = 4_000_000;
+
+// The text layer of each page of a PDF, as extracted (empty for a page that is only a picture).
+export async function pdfPages(data: Uint8Array | Awaited<ReturnType<typeof getDocumentProxy>>) {
+  return (await extractText(data, { mergePages: false })).text;
+}
+
+export async function pdfText(data: Uint8Array) {
+  return joinPages(await pdfPages(data));
+}
 
 // A PDF's text and where each page starts in it (page 1 at 0), so a passage can be traced back to its page. Each page
 // is tidied the way unpdf's own merge does it (runs of spaces to one, no spaces around line breaks); pages are joined
 // by a blank line.
-export async function pdfText(data: Uint8Array): Promise<{ text: string; starts: number[] }> {
-  const { text: pages } = await extractText(data, { mergePages: false });
+export function joinPages(pages: string[]): { text: string; starts: number[] } {
   let text = '';
   const starts: number[] = [];
   for (const page of pages) {

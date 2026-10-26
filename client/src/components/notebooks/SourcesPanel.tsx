@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Loader2, NotebookPen, PanelLeftClose, Plus, StickyNote, X } from 'lucide-react';
+import { AlertTriangle, Loader2, NotebookPen, PanelLeftClose, Plus, StickyNote, X } from 'lucide-react';
 import { addSources, createNote, removeSource, selectAllSources, selectSource } from '@/state/notebooks.ts';
 import type { NotebookView } from '@/types.ts';
 import { cn } from '@/lib/utils';
@@ -73,38 +73,57 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
             />
           </label>
           <ul className="space-y-0.5">
-            {sources.map((s) => (
-              <li key={s.id} className={cn('group flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-accent/50', s.id === openNote && 'bg-accent')}>
-                {s.note ? <StickyNote className="size-4 shrink-0 text-amber-500" /> : <FileIcon name={s.name} className="size-4" />}
-                {s.note ? (
-                  <button type="button" onClick={() => onOpenNote(s.id)} className={cn('min-w-0 flex-1 truncate text-left text-sm hover:underline', !s.selected && 'text-muted-foreground')} title={`Open note "${s.name}"`}>
-                    {s.name}
-                  </button>
-                ) : (
-                  <span className={cn('min-w-0 flex-1 truncate text-sm', !s.selected && 'text-muted-foreground')} title={s.name}>
-                    {s.name}
-                  </span>
-                )}
-                {/* the token count, which the delete button replaces while the row is hovered or the button focused */}
-                <div className="group/end grid shrink-0 justify-items-end [&>*]:col-start-1 [&>*]:row-start-1">
-                  <span className="pointer-events-none text-xs text-muted-foreground transition-opacity group-hover:opacity-0 group-has-focus-visible/end:opacity-0">{fmtTokens(s.tokens)}</span>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
-                    aria-label={`Remove ${s.name}`}
-                    title={s.note ? 'Delete note' : 'Remove source'}
-                    onClick={async () => {
-                      const ok = await ask({ title: s.note ? 'Delete note?' : 'Remove source?', description: s.note ? `"${s.name}" will be deleted permanently.` : `"${s.name}" leaves this notebook.`, confirm: s.note ? 'Delete' : 'Remove', destructive: true });
-                      if (ok !== null) void removeSource(notebook.id, s.id);
-                    }}
-                  >
-                    <X />
-                  </Button>
-                </div>
-                <Checkbox checked={s.selected} onCheckedChange={(v) => void selectSource(notebook.id, s.id, v === true)} aria-label={`Use ${s.name} in chats`} />
-              </li>
-            ))}
+            {sources.map((s) => {
+              const o = s.ocr;
+              const reading = o?.status === 'queued' || o?.status === 'running';
+              const poor = o?.status === 'done' ? o.low : 0;
+              const tip = o?.status === 'error' ? o.error ?? 'Could not read this scan' : poor ? `${poor} ${poor === 1 ? 'page was' : 'pages were'} read poorly` : undefined;
+              return (
+                <li key={s.id} className={cn('group flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-accent/50', s.id === openNote && 'bg-accent')}>
+                  {s.note ? <StickyNote className="size-4 shrink-0 text-amber-500" /> : <FileIcon name={s.name} className="size-4" />}
+                  {s.note ? (
+                    <button type="button" onClick={() => onOpenNote(s.id)} className={cn('min-w-0 flex-1 truncate text-left text-sm hover:underline', !s.selected && 'text-muted-foreground')} title={`Open note "${s.name}"`}>
+                      {s.name}
+                    </button>
+                  ) : (
+                    <span className={cn('min-w-0 flex-1 truncate text-sm', !s.selected && 'text-muted-foreground')} title={s.name}>
+                      {s.name}
+                    </span>
+                  )}
+                  {/* the token count, which the delete button replaces while the row is hovered or the button focused */}
+                  <div className="group/end grid shrink-0 justify-items-end [&>*]:col-start-1 [&>*]:row-start-1" title={tip}>
+                    <span className={cn('pointer-events-none flex items-center gap-1 text-xs text-muted-foreground transition-opacity group-hover:opacity-0 group-has-focus-visible/end:opacity-0', o?.status === 'error' && 'text-destructive')}>
+                      {o && reading ? (
+                        <>
+                          <Loader2 className="size-3 animate-spin" /> Reading scan {o.done}/{o.total}
+                        </>
+                      ) : o?.status === 'error' ? (
+                        'Could not read'
+                      ) : (
+                        <>
+                          {poor > 0 && <AlertTriangle className="size-3 text-amber-500" />}
+                          {fmtTokens(s.tokens)}
+                        </>
+                      )}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      className="pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
+                      aria-label={`Remove ${s.name}`}
+                      title={s.note ? 'Delete note' : 'Remove source'}
+                      onClick={async () => {
+                        const ok = await ask({ title: s.note ? 'Delete note?' : 'Remove source?', description: s.note ? `"${s.name}" will be deleted permanently.` : `"${s.name}" leaves this notebook.`, confirm: s.note ? 'Delete' : 'Remove', destructive: true });
+                        if (ok !== null) void removeSource(notebook.id, s.id);
+                      }}
+                    >
+                      <X />
+                    </Button>
+                  </div>
+                  <Checkbox checked={s.selected} onCheckedChange={(v) => void selectSource(notebook.id, s.id, v === true)} aria-label={`Use ${s.name} in chats`} />
+                </li>
+              );
+            })}
           </ul>
           <p className="mt-3 text-xs text-muted-foreground">Ticked sources and notes are what this notebook's chats read. Each question gets only the passages that match it; the AI can still search the rest.</p>
         </div>

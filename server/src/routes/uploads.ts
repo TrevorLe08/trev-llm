@@ -5,17 +5,20 @@ import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { get, run, UPLOAD_DIR, type AttachmentRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
-import { OFFICE_EXT, OFFICE_MIME, TEXT_EXT, officeText, pdfText } from '../core/documents.ts';
+import { MAX_TEXT, OFFICE_EXT, OFFICE_MIME, TEXT_EXT, joinPages, officeText, pdfPages, pdfText } from '../core/documents.ts';
+import { startOcr } from '../rag/ocr.ts';
 
 export const uploads = Router();
 
 const IMAGE = /^image\/(png|jpeg|webp|gif)$/;
 const LEGACY_OFFICE = /\.(doc|xls|ppt)$/i;
-const MAX_TEXT = 500_000;
+const MAX_PDF = 300 * 1024 * 1024; // scanned books are big
+const MAX_FILE = 20 * 1024 * 1024; // every other kind
+const SCAN_PAGE = 20; // a PDF page with fewer characters than this has no text layer worth keeping
 
 const upload = multer({
   storage: multer.diskStorage({ destination: UPLOAD_DIR, filename: (_req, _file, cb) => cb(null, randomUUID()) }),
-  limits: { fileSize: 20 * 1024 * 1024, files: 10 },
+  limits: { fileSize: MAX_PDF, files: 10 },
   fileFilter: (_req, file, cb) => {
     const ok = IMAGE.test(file.mimetype) || file.mimetype === 'application/pdf' || file.mimetype.startsWith('text/') || TEXT_EXT.test(file.originalname) || OFFICE_EXT.test(file.originalname);
     if (ok) cb(null, true);
@@ -32,30 +35,45 @@ uploads.post('/', upload.array('files', 10), async (req, res) => {
     const name = Buffer.from(f.originalname, 'latin1').toString('utf8');
     const office = OFFICE_EXT.test(name) ? OFFICE_MIME[name.slice(name.lastIndexOf('.') + 1).toLowerCase()] : undefined;
     const mime = office ?? (IMAGE.test(f.mimetype) || f.mimetype === 'application/pdf' ? f.mimetype : 'text/plain');
+    if (mime !== 'application/pdf' && f.size > MAX_FILE) {
+      unlinkSync(f.path);
+      throw new HttpError(400, `${name} is larger than ${MAX_FILE / 1024 / 1024} MB`);
+    }
     let text: string | null = null;
     let starts: number[] | undefined; // a PDF's page starts
+    let scanned: number[] = []; // the pages of a PDF with no text layer
     try {
       if (office) text = officeText(new Uint8Array(readFileSync(f.path)), name);
-      else if (mime === 'application/pdf') ({ text, starts } = await pdfText(new Uint8Array(readFileSync(f.path))));
+      else if (mime === 'application/pdf') {
+        const pages = await pdfPages(new Uint8Array(readFileSync(f.path)));
+        ({ text, starts } = joinPages(pages));
+        scanned = pages.flatMap((p, i) => (p.replace(/\s/g, '').length < SCAN_PAGE ? [i + 1] : []));
+      }
       else if (mime === 'text/plain') text = readFileSync(f.path, 'utf8');
     } catch (err) {
       unlinkSync(f.path);
       throw err instanceof HttpError ? err : new HttpError(400, `Could not read the contents of ${name}`);
     }
+    // For a notebook source, a PDF that is mostly scanned pages is read by OCR in the background (rag/ocr.ts).
+    const ocr = req.query.ocr === '1' && scanned.length * 2 > (starts?.length ?? 0);
     // A document with nothing to read (a scan, or only pictures) would reach the AI as an empty file; say so instead.
-    if (text !== null && !text.trim() && mime !== 'text/plain') {
+    if (text !== null && !text.trim() && mime !== 'text/plain' && !ocr) {
       unlinkSync(f.path);
-      throw new HttpError(400, `${name}: no text found in it (a scan or only pictures?), so the AI could not read it`);
+      throw new HttpError(400, `${name}: no text found in it (a scan or only pictures?), so the AI could not read it. A notebook can read scans: add it there.`);
     }
     run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', f.filename, name, mime, f.size, text?.slice(0, MAX_TEXT) ?? null, Date.now());
     if (starts) savePages(f.filename, starts);
-    out.push({ id: f.filename, name, mime });
+    if (ocr) {
+      run("INSERT INTO ocr_jobs VALUES (?, 'queued', ?, NULL, ?, ?)", f.filename, JSON.stringify(scanned), Date.now(), Date.now());
+      startOcr();
+    }
+    out.push({ id: f.filename, name, mime, ...(ocr && { ocr }) });
   }
   res.json(out);
 });
 
 // Page starts past the stored text (cut at MAX_TEXT) are dropped.
-function savePages(id: string, starts: number[]) {
+export function savePages(id: string, starts: number[]) {
   const kept = starts.filter((s) => s < MAX_TEXT);
   run('INSERT OR REPLACE INTO attachment_pages VALUES (?, ?)', id, JSON.stringify(kept));
   return kept;

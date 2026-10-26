@@ -64,7 +64,8 @@ export function toApiMessages(history: MessageRow[], systemPrompt: string, nativ
       if (f.mime.startsWith('image/')) {
         parts.push(imagePart(f));
       } else {
-        text += `\n\n--- File: ${f.name} ---\n${f.text ?? ''}`;
+        // uploads keep up to 4M characters (notebook scans); a message carries no more than it ever did
+        text += `\n\n--- File: ${f.name} ---\n${(f.text ?? '').slice(0, 500_000)}`;
       }
     }
     out.push({ role: 'user', content: [{ type: 'text', text }, ...parts] });

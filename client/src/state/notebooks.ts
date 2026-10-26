@@ -52,7 +52,7 @@ export const removeSource = (id: string, sourceId: string) => save(() => api<Not
 
 // Uploads the files and adds them as sources (selected). Returns how many were added.
 export async function addSources(id: string, files: File[], onProgress?: (done: number) => void) {
-  const added = await uploadFiles(files, onProgress);
+  const added = await uploadFiles(files, onProgress, true);
   if (!added.length) return 0;
   return (await save(() => api<NotebookView>(`/notebooks/${id}/sources`, 'POST', { files: added.map((a) => ({ id: a.id })) }))) ? added.length : 0;
 }

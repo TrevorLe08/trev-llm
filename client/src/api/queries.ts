@@ -22,7 +22,13 @@ export const conversationQuery = (id: string) =>
 export const projectsQuery = queryOptions({ queryKey: ['projects'], queryFn: () => api<Project[]>('/projects') });
 export const projectQuery = (id: string) => queryOptions({ queryKey: ['project', id], queryFn: () => api<ProjectView>(`/projects/${id}`) });
 export const notebooksQuery = queryOptions({ queryKey: ['notebooks'], queryFn: () => api<Notebook[]>('/notebooks') });
-export const notebookQuery = (id: string) => queryOptions({ queryKey: ['notebook', id], queryFn: () => api<NotebookView>(`/notebooks/${id}`) });
+// polled while a scan is being read
+export const notebookQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['notebook', id],
+    queryFn: () => api<NotebookView>(`/notebooks/${id}`),
+    refetchInterval: (q) => (q.state.data?.sources.some((s) => s.ocr?.status === 'queued' || s.ocr?.status === 'running') ? 3000 : false),
+  });
 // polled while something is being made
 export const studioQuery = (id: string) =>
   queryOptions({

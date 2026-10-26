@@ -240,7 +240,16 @@ export interface StudioOptions {
 
 export interface NotebookView {
   notebook: Notebook;
-  sources: { id: string; name: string; mime: string; size: number; selected: boolean; note: boolean; tokens: number }[]; // note: written in the app
+  sources: {
+    id: string;
+    name: string;
+    mime: string;
+    size: number;
+    selected: boolean;
+    note: boolean; // written in the app
+    tokens: number;
+    ocr?: { status: 'queued' | 'running' | 'done' | 'error'; error: string | null; done: number; total: number; low: number }; // a scan read by OCR: pages read, pages to read, pages read poorly
+  }[];
 }
 
 export interface Project {

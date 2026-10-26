@@ -43,6 +43,16 @@ CREATE TABLE IF NOT EXISTS attachments (
 CREATE TABLE IF NOT EXISTS attachment_pages (
   attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, starts TEXT NOT NULL
 );
+-- a scanned PDF being read by OCR (rag/ocr.ts); status: queued | running | done | error; pages: JSON array of the page numbers to read
+CREATE TABLE IF NOT EXISTS ocr_jobs (
+  attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, status TEXT NOT NULL, pages TEXT NOT NULL,
+  error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+-- the text OCR read from a page, kept at once so a stopped job resumes; confidence 0 to 100
+CREATE TABLE IF NOT EXISTS ocr_pages (
+  attachment_id TEXT NOT NULL REFERENCES attachments(id) ON DELETE CASCADE, page INTEGER NOT NULL, text TEXT NOT NULL,
+  confidence REAL NOT NULL, PRIMARY KEY (attachment_id, page)
+);
 -- passages of uploads for ranked search (rag/chunks.ts); rowid = passage id, start = where it begins in attachments.text
 CREATE VIRTUAL TABLE IF NOT EXISTS rag_fts USING fts5(
   text, heading, attachment_id UNINDEXED, start UNINDEXED, page UNINDEXED, tokenize = 'unicode61 remove_diacritics 2'
