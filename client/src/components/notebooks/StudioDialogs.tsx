@@ -229,7 +229,7 @@ export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind
                   <span
                     key={s.id}
                     className="flex max-w-60 items-center gap-1.5 rounded-full border px-3 py-1 text-sm"
-                    title={s.part === 'all' ? s.name : `${s.name}: ${s.part === 'part' ? 'only the start was read' : 'not read (too long for the model)'}`}
+                    title={s.part === 'all' ? s.name : `${s.name}: ${s.part === 'part' ? 'only excerpts were read' : 'not read (too long for the model)'}`}
                   >
                     <FileIcon name={s.name} className="size-4" />
                     <span className={cn('truncate', s.part === 'none' && 'text-muted-foreground line-through')}>{s.name}</span>

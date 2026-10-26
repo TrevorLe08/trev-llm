@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useMatch, useNavigate } from 'react-router';
-import { AlertTriangle, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, Loader2, MessageSquare, MoreVertical, Pencil, Table2, Trash2 } from 'lucide-react';
+import { AlertTriangle, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, Loader2, MessageSquare, MoreVertical, Network, Pencil, Presentation, Table2, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { conversationsQuery, queryClient, studioQuery } from '@/api/queries.ts';
 import type { NotebookView, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
@@ -16,6 +16,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { ask } from '@/components/layout/AskDialog.tsx';
+import { MindMap } from '@/components/notebooks/MindMap.tsx';
+import { SlideDeck } from '@/components/notebooks/SlideDeck.tsx';
 import { DataTable, Flashcards, Quiz, Report } from '@/components/notebooks/StudyViews.tsx';
 import { CreateDialog, PromptDialog, type StudioKind } from '@/components/notebooks/StudioDialogs.tsx';
 
@@ -47,6 +49,24 @@ const KINDS: StudioKind[] = [
   { kind: 'summary', label: 'Summary', icon: FileText, bg: 'bg-emerald-500/15', text: 'text-emerald-500', topic: { label: FOCUS, hints: ['A one-page summary of chapter 3', 'Only the parts about memory', 'Short, in bullet points'] } },
   { kind: 'studyguide', label: 'Study guide', icon: GraduationCap, bg: 'bg-rose-500/15', text: 'text-rose-500', topic: { label: FOCUS, hints: ['A guide for the midterm', 'The terms I keep mixing up', 'With examples for each concept'] } },
   { kind: 'faq', label: 'FAQ', icon: MessageSquare, bg: 'bg-teal-500/15', text: 'text-teal-500', topic: { label: FOCUS, hints: ['Questions a beginner would ask', 'Only about one source', 'The questions likely in the exam'] } },
+  {
+    kind: 'mindmap',
+    label: 'Mind map',
+    icon: Network,
+    bg: 'bg-cyan-500/15',
+    text: 'text-cyan-500',
+    count: 'branches',
+    topic: { label: FOCUS, hints: ['Only the chapter on memory', 'The key terms and how they connect', 'A map to revise from before the exam'] },
+  },
+  {
+    kind: 'slides',
+    label: 'Slides',
+    icon: Presentation,
+    bg: 'bg-indigo-500/15',
+    text: 'text-indigo-500',
+    count: 'slides',
+    topic: { label: FOCUS, hints: ['A 10-minute talk on how memory works', 'For an audience that is new to the subject', 'One slide for each chapter'] },
+  },
   {
     kind: 'table',
     label: 'Data table',
@@ -175,18 +195,18 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
           ))}
         </ul>
       )}
-      {open && <OutputDialog o={open} onClose={() => setOpen(null)} onSaveCards={(cards) => saveCards(open, cards)} onExplain={explain} />}
+      {open && <OutputDialog notebookId={notebookId} o={open} onClose={() => setOpen(null)} onSaveCards={(cards) => saveCards(open, cards)} onExplain={explain} />}
       {creating && <CreateDialog k={creating} sources={sources} onCreate={(o) => make(creating.kind, o)} onClose={() => setCreating(null)} />}
       {prompt && <PromptDialog o={outputs.find((x) => x.id === prompt.id) ?? prompt} k={kindOf(prompt.kind)} onClose={() => setPrompt(null)} />}
     </section>
   );
 }
 
-function OutputDialog({ o, onClose, onSaveCards, onExplain }: { o: StudioOutput; onClose: () => void; onSaveCards: (cards: StudioCard[]) => Promise<boolean>; onExplain: (text: string) => void }) {
+function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { notebookId: string; o: StudioOutput; onClose: () => void; onSaveCards: (cards: StudioCard[]) => Promise<boolean>; onExplain: (text: string) => void }) {
   const left = o.sources.filter((s) => s.part !== 'all');
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className={cn('flex max-h-[85vh] flex-col gap-3', o.content?.rows ? 'sm:max-w-5xl' : 'sm:max-w-2xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
+      <DialogContent className={cn('flex max-h-[85vh] flex-col gap-3', o.content?.rows || o.content?.root ? 'sm:max-w-5xl' : o.content?.slides ? 'sm:max-w-4xl' : 'sm:max-w-2xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader className="pr-8">
           <DialogTitle className="text-base">{o.title}</DialogTitle>
           <DialogDescription>
@@ -196,7 +216,7 @@ function OutputDialog({ o, onClose, onSaveCards, onExplain }: { o: StudioOutput;
         </DialogHeader>
         {left.length > 0 && (
           <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
-            Too long for this model, so not all of it was read: {left.map((s) => `${s.name} (${s.part === 'part' ? 'only the start' : 'not read'})`).join(', ')}.
+            Too long for this model, so not all of it was read: {left.map((s) => `${s.name} (${s.part === 'part' ? 'excerpts' : 'not read'})`).join(', ')}.
           </p>
         )}
         <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
@@ -206,6 +226,10 @@ function OutputDialog({ o, onClose, onSaveCards, onExplain }: { o: StudioOutput;
             <Quiz questions={o.content.questions} onExplain={onExplain} />
           ) : o.content?.sections ? (
             <Report title={o.title} sections={o.content.sections} />
+          ) : o.content?.root ? (
+            <MindMap title={o.title} root={o.content.root} onAsk={onExplain} />
+          ) : o.content?.slides ? (
+            <SlideDeck notebookId={notebookId} outputId={o.id} title={o.content.title} slides={o.content.slides} />
           ) : o.content?.rows ? (
             <DataTable title={o.title} columns={o.content.columns ?? []} rows={o.content.rows} />
           ) : (

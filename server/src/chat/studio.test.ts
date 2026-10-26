@@ -122,6 +122,19 @@ test('studioSample with a topic: passages of all the sources compete, so a sourc
   assert.match(r.text, /quokka/);
 });
 
+test('studioSample: a tiny source next to a big one is sent whole, not left out as too small', async () => {
+  const add = (id: string, t: string) => {
+    run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', id, `${id}.md`, 'text/plain', t.length, t, Date.now());
+    writeFileSync(path.join(UPLOAD_DIR, id), t);
+    return { id, name: `${id}.md`, text: t, selected: 1 } as Parameters<typeof studioInput>[0][number];
+  };
+  const big = add('bigone', Array.from({ length: 400 }, (_, i) => `Row ${i} of a long book in plain words.`).join('\n'));
+  const tiny = add('tinyone', 'Ghi chú ngắn.');
+  const r = await studioSample([big, tiny], 1000);
+  assert.deepEqual(r.used.map((u) => [u.id, u.part]), [['bigone', 'part'], ['tinyone', 'all']]);
+  assert.match(r.text, /Ghi chú ngắn\./);
+});
+
 test('routeHits: with several sources, at most 5 passages each and only the sources that match about as well as the best', async () => {
   const { routeHits } = await import('./notebooks.ts');
   const p = (id: number, doc: string, score: number) => ({ id, attachment_id: doc, score, text: '', start: 0, page: null, heading: '' });
@@ -323,4 +336,98 @@ test("an output is tied to the chat it was made in (for its tokens); a deleted c
   const after = ((await call('GET', `/notebooks/${id}/studio`)).data as Tied[]).find((x) => x.id === a.id)!;
   assert.equal(after.conversation_id, null);
   assert.equal(after.status, 'done'); // the output stays; only its chat is gone
+});
+
+test('mind map: the tree is held to its depth, its width and its size, and the model is told which', () => {
+  const shape = KINDS.mindmap.shape;
+  const leaf = (label: string) => ({ label });
+  const ok = shape.safeParse({ title: 'T', root: { label: '  RAM ', children: [{ label: 'Loại', children: [{ label: 'DDR', children: [leaf('DDR5')] }] }, leaf('Tốc độ')] } });
+  assert.equal(ok.success, true);
+  assert.equal((ok as unknown as { data: { root: { label: string } } }).data.root.label, 'RAM'); // labels are trimmed
+
+  const err = (root: unknown) => (parseShape(JSON.stringify({ title: 'T', root }), shape) as { ok: boolean; error: string }).error;
+  const chain = (n: number): { label: string; children?: unknown[] } => (n ? { label: `L${n}`, children: [chain(n - 1)] } : leaf('end'));
+  assert.equal(parseShape(JSON.stringify({ title: 'T', root: chain(3) }), shape).ok, true); // the root and 3 levels
+  assert.match(err(chain(4)), /the tree goes 4 levels below the root: at most 3/);
+  const many = (n: number) => Array.from({ length: n }, (_, i) => leaf(`n${i}`));
+  assert.match(err({ label: 'R', children: [{ label: 'A', children: many(9) }] }), /root\.children\.0: "A" has 9 children: at most 8/);
+  assert.equal(parseShape(JSON.stringify({ title: 'T', root: { label: 'R', children: many(10) } }), shape).ok, true); // the root may have 10
+  assert.match(err({ label: 'R', children: many(11) }), /"R" has 11 children: at most 10/);
+  assert.match(err({ label: 'R', children: Array.from({ length: 10 }, (_, i) => ({ label: `B${i}`, children: many(8) })) }), /the tree has 91 nodes: at most 80 in all/);
+  assert.match(err({ label: 'x'.repeat(81) }), /root\.label/);
+  assert.match(err({ label: ' ' }), /root\.label/);
+});
+
+test('slides: shape checked (bullets, notes); a mind map and a deck are made like the other kinds', async () => {
+  const shape = KINDS.slides.shape;
+  const slide = (bullets: string[]) => ({ title: 'Cache', bullets, notes: 'Giải thích.' });
+  assert.equal(parseShape(JSON.stringify({ title: 'T', slides: [slide(['a']), { title: 'B', bullets: ['b'] }] }), shape).ok, true); // notes may be left out
+  assert.match((parseShape(JSON.stringify({ title: 'T', slides: [slide(Array(7).fill('x'))] }), shape) as { error: string }).error, /slides\.0\.bullets: a slide has more than 6 bullets/);
+  assert.match((parseShape(JSON.stringify({ title: 'T', slides: [slide(['ok', 'y'.repeat(161)])] }), shape) as { error: string }).error, /slides\.0\.bullets\.1: a bullet is longer than 160 characters/);
+  assert.match((parseShape(JSON.stringify({ title: 'T', slides: [slide([])] }), shape) as { error: string }).error, /slides\.0\.bullets/);
+
+  const id = (await call('POST', '/notebooks', { name: 'Maps' })).data.notebook.id as string;
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'mm', 'mem.md', 'text/plain', 20, 'RAM và cache là bộ nhớ.', Date.now());
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'mm' }] });
+  const tree = { title: 'Bộ nhớ', root: { label: 'Bộ nhớ', children: [{ label: 'RAM', children: [{ label: 'DDR' }] }, { label: 'Cache' }] } };
+  const deep = { title: 'Bộ nhớ', root: { label: 'a', children: [{ label: 'b', children: [{ label: 'c', children: [{ label: 'd', children: [{ label: 'e' }] }] }] }] } };
+  let o = await make(id, [{ content: JSON.stringify(deep) }, { content: JSON.stringify(tree) }], 'mindmap', { count: 'fewer', language: 'Vietnamese' });
+  assert.deepEqual([o.status, o.tries, (o.content as unknown as typeof tree).root.children.length], ['done', 2, 2]);
+  assert.match(seen[0].messages[1].content, /mind map[\s\S]*3 to 5 main branches[\s\S]*--- Source: mem\.md ---/);
+  assert.doesNotMatch(seen[0].messages[1].content, /"quote"/); // no citations
+  assert.match(seen[1].messages.at(-1)!.content, /the tree goes 4 levels below the root: at most 3/);
+
+  o = await make(id, [{ content: JSON.stringify({ title: 'Bài giảng', slides: [slide(['một', 'hai'])] }) }], 'slides', { count: 'more' });
+  assert.deepEqual([o.status, o.title], ['done', 'Bài giảng']);
+  assert.match(seen[0].messages[1].content, /slide deck[\s\S]*13 to 18 slides[\s\S]*Do not write a title slide/);
+});
+
+test('slides: the .pptx has a title slide and every slide with its text and notes; the preview is a 1280 x 720 PNG; other outputs are 404', async () => {
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const id = (await call('POST', '/notebooks', { name: 'Deck' })).data.notebook.id as string;
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'dk', 'dk.md', 'text/plain', 20, 'Cache nằm giữa CPU và RAM.', Date.now());
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'dk' }] });
+  const deck = {
+    title: 'Bộ nhớ đệm',
+    slides: [
+      { title: 'Cache là gì?', bullets: ['Nằm giữa CPU và RAM', 'Giảm thời gian chờ'], notes: 'Nói về vị trí của cache.' },
+      { title: 'Các cấp', bullets: ['L1 nhỏ và nhanh', 'L2 lớn hơn', 'L3 dùng chung'], notes: '' },
+    ],
+  };
+  const made = await make(id, [{ content: JSON.stringify(deck) }], 'slides');
+  await call('PATCH', `/notebooks/${id}/studio/${made.id}`, { title: 'Bài giảng: Bộ nhớ đệm?' });
+  const url = `${base}/notebooks/${id}/studio/${made.id}`;
+
+  const res = await fetch(`${url}/slides.pptx`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+  assert.match(res.headers.get('content-disposition')!, /^attachment; filename="Bai giang Bo nho dem.pptx"; filename\*=UTF-8''B%C3%A0i%20gi%E1%BA%A3ng%20B%E1%BB%99%20nh%E1%BB%9B%20%C4%91%E1%BB%87m\.pptx$/);
+  const zip = unzipSync(new Uint8Array(await res.arrayBuffer()));
+  const xml = (n: string) => strFromU8(zip[n]);
+  assert.equal(Object.keys(zip).filter((k) => /^ppt\/slides\/slide\d+\.xml$/.test(k)).length, 3); // title slide + 2
+  assert.match(xml('ppt/slides/slide1.xml'), /Bộ nhớ đệm/);
+  assert.match(xml('ppt/slides/slide2.xml'), /Cache là gì\?[\s\S]*Nằm giữa CPU và RAM[\s\S]*Giảm thời gian chờ/);
+  assert.match(xml('ppt/slides/slide3.xml'), /Các cấp[\s\S]*L1 nhỏ và nhanh[\s\S]*L2 lớn hơn[\s\S]*L3 dùng chung/);
+  assert.match(xml('ppt/notesSlides/notesSlide2.xml'), /Nói về vị trí của cache\./);
+  assert.match(xml('ppt/slides/slide2.xml'), /sz="2400"/); // the layout's size, no autofit
+  assert.doesNotMatch(xml('ppt/slides/slide2.xml'), /normAutofit|spAutoFit/);
+
+  for (const n of [1, 2, 3]) {
+    const png = await fetch(`${url}/slides/${n}.png`);
+    assert.equal(png.status, 200);
+    assert.equal(png.headers.get('content-type'), 'image/png');
+    assert.match(png.headers.get('cache-control')!, /private/);
+    const b = Buffer.from(await png.arrayBuffer());
+    assert.deepEqual([...b.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    assert.deepEqual([b.readUInt32BE(16), b.readUInt32BE(20)], [1280, 720]); // IHDR width and height
+  }
+  assert.equal((await fetch(`${url}/slides/4.png`)).status, 404); // 3 slides in all
+  assert.equal((await fetch(`${url}/slides/0.png`)).status, 404);
+
+  // not slides, not this notebook's
+  const other = (await call('POST', '/notebooks', { name: 'Other' })).data.notebook.id as string;
+  const points = await make(id, [{ content: '{"title":"T","points":["a"]}' }]);
+  assert.equal((await fetch(`${base}/notebooks/${id}/studio/${points.id}/slides.pptx`)).status, 404);
+  assert.equal((await fetch(`${base}/notebooks/${other}/studio/${made.id}/slides.pptx`)).status, 404);
+  assert.equal((await fetch(`${base}/notebooks/${other}/studio/${made.id}/slides/1.png`)).status, 404);
 });

@@ -212,13 +212,23 @@ export interface StudioRow extends Cited {
   cells: string[];
 }
 
+export interface MindNode {
+  label: string;
+  children?: MindNode[];
+}
+export interface StudioSlide {
+  title: string;
+  bullets: string[];
+  notes: string; // what the speaker says
+}
+
 // Something Studio made from a notebook's sources (server/src/chat/studio.ts); content is the kind's JSON once done.
 export interface StudioOutput {
   id: string;
   kind: string;
   title: string;
   status: 'running' | 'done' | 'error';
-  content: { title: string; points?: string[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[] } | null; // by kind
+  content: { title: string; points?: string[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[] } | null; // by kind
   error: string | null;
   model: string;
   tokens: number | null;

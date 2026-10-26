@@ -10,6 +10,7 @@ import { estTokens } from '../chat/context.ts';
 import { MAX_SOURCES, getNotebook, notebookSources, readable } from '../chat/notebooks.ts';
 import { assertMayUse } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
+import { attachment, deckPptx, fileName, layoutDeck, slidePng, type Deck } from '../chat/slides.ts';
 import { EditedCard, KINDS, startStudio, stopStudio, StudioOptions, studioOutputs } from '../chat/studio.ts';
 import { AUTO } from '../models/auto.ts';
 import { getProvider } from '../models/providers.ts';
@@ -223,6 +224,33 @@ notebooks.post('/:id/studio', (req, res) => {
   if (conversationId && !get('SELECT 1 FROM conversations WHERE id = ? AND notebook_id = ?', conversationId, n.id)) throw new HttpError(400, 'That chat is not in this notebook');
   startStudio(n.id, kind, provider, model, options, conversationId);
   res.json(studioOutputs(n.id));
+});
+
+// A finished slide deck, for its downloads and previews. Its content cannot be edited, so what is served for an output id
+// never changes (the previews are cached as such).
+function deckOf(notebookId: string, outputId: string) {
+  const o = studioOutputs(getNotebook(notebookId).id).find((x) => x.id === outputId);
+  if (o?.kind !== 'slides' || o.status !== 'done' || !o.content) throw new HttpError(404, 'Slides not found');
+  return { title: o.title, deck: o.content as unknown as Deck };
+}
+
+notebooks.get('/:id/studio/:outputId/slides.pptx', async (req, res) => {
+  const { title, deck } = deckOf(req.params.id, req.params.outputId);
+  res.set({
+    'Content-Type': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'Content-Disposition': attachment(fileName(title, 'pptx')),
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.send(await deckPptx(deck));
+});
+
+// Slide n as an image; 1 is the title slide.
+notebooks.get('/:id/studio/:outputId/slides/:n.png', (req, res) => {
+  const { deck } = deckOf(req.params.id, req.params.outputId);
+  const slide = layoutDeck(deck)[Number(req.params.n) - 1];
+  if (!slide) throw new HttpError(404, 'Slide not found');
+  res.set({ 'Content-Type': 'image/png', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=31536000, immutable' });
+  res.send(slidePng(slide));
 });
 
 // Renames an output, or saves the cards of a deck of flashcards as edited in the app (added, changed, deleted).

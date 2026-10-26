@@ -108,6 +108,34 @@ const report = (label: string, ask: string): Kind => ({
 // The correct option usually comes first in a model's answer: shuffled so the quiz cannot be passed by guessing "A".
 const shuffled = <T>(a: T[]) => a.map((x) => [Math.random(), x] as const).sort((p, q) => p[0] - q[0]).map(([, x]) => x);
 
+// A mind map is a tree of short labels: the root and at most MAX_DEPTH levels below it, a handful of children per node,
+// MAX_NODES in all. A tree that is bigger comes back to the model as an error to fix, not cut by the app.
+const MAX_DEPTH = 3;
+const MAX_NODES = 80;
+const MAX_BRANCHES = 10; // children of the root
+const MAX_CHILDREN = 8; // of any other node
+interface MapNode {
+  label: string;
+  children?: MapNode[];
+}
+const MapNode: z.ZodType<MapNode> = z.lazy(() => z.object({ label: z.string().trim().min(1).max(80), children: z.array(MapNode).optional() }));
+const mindMap = z
+  .object({ title: z.string().trim().min(1).max(200), root: MapNode })
+  .superRefine((m, ctx) => {
+    let nodes = 0;
+    let deepest = 0;
+    const walk = (n: MapNode, depth: number, path: (string | number)[]) => {
+      nodes++;
+      deepest = Math.max(deepest, depth);
+      const max = depth === 0 ? MAX_BRANCHES : MAX_CHILDREN;
+      if ((n.children?.length ?? 0) > max) ctx.addIssue({ code: 'custom', path, message: `"${n.label}" has ${n.children!.length} children: at most ${max}, group the rest under fewer branches` });
+      n.children?.forEach((c, i) => walk(c, depth + 1, [...path, 'children', i]));
+    };
+    walk(m.root, 0, ['root']);
+    if (deepest > MAX_DEPTH) ctx.addIssue({ code: 'custom', path: ['root'], message: `the tree goes ${deepest} levels below the root: at most ${MAX_DEPTH}` });
+    if (nodes > MAX_NODES) ctx.addIssue({ code: 'custom', path: ['root'], message: `the tree has ${nodes} nodes: at most ${MAX_NODES} in all` });
+  });
+
 export const KINDS: Record<string, Kind> = {
   keypoints: {
     label: 'Key points',
@@ -170,6 +198,36 @@ export const KINDS: Record<string, Kind> = {
     'Write a study guide for these sources in 5 to 10 sections: the key concepts with their definitions, how they relate, common mistakes, and what to remember before an exam.',
   ),
   faq: report('FAQ', 'Write a FAQ for these sources: 8 to 12 questions a student would ask, each answered from the sources. The "heading" is the question and the "body" the answer.'),
+  mindmap: {
+    label: 'Mind map',
+    ask:
+      'Make a mind map of the main ideas of these sources, as a tree. The "root" is the subject of the sources; it has {n} main branches (its "children"), each with 2 to 5 sub-ideas, and only where it helps, a third level below those. ' +
+      `Every "label" is a short noun phrase (1 to 6 words, at most 80 characters) in the language of the sources, not a sentence. At most ${MAX_DEPTH} levels below the root, ${MAX_CHILDREN} children for a node (${MAX_BRANCHES} for the root) and ${MAX_NODES} nodes in all.`,
+    counts: { fewer: '3 to 5', standard: '5 to 7', more: '7 to 10' },
+    shape: mindMap,
+    example: '{"title": "a short title", "root": {"label": "the subject", "children": [{"label": "a main idea", "children": [{"label": "a sub-idea"}]}]}}',
+  },
+  slides: {
+    label: 'Slides',
+    ask:
+      'Make a slide deck from these sources, with {n} slides in a logical order for a talk. One idea per slide. Each slide has a short "title" (at most 8 words), 2 to 5 "bullets" (short phrases, each at most 160 characters, not paragraphs) ' +
+      'and "notes": what the speaker should explain on that slide, in 2 to 4 sentences. Do not write a title slide: the app makes one from "title".',
+    counts: { fewer: '5 to 7', standard: '8 to 12', more: '13 to 18' },
+    shape: z.object({
+      title: z.string().trim().min(1).max(200),
+      slides: z
+        .array(
+          z.object({
+            title: z.string().trim().min(1).max(150),
+            bullets: z.array(z.string().trim().min(1).max(160, 'a bullet is longer than 160 characters: shorten it')).min(1).max(6, 'a slide has more than 6 bullets: split it or cut some'),
+            notes: z.string().trim().default(''),
+          }),
+        )
+        .min(1)
+        .max(30),
+    }),
+    example: '{"title": "a short title for the deck", "slides": [{"title": "slide title", "bullets": ["short point", "another point"], "notes": "what to say about this slide"}]}',
+  },
   table: {
     label: 'Data table',
     ask:
@@ -228,8 +286,10 @@ export function studioInput(docs: Source[], budget: number) {
 
 // The items in order, evenly spread over them, as many as fit in `room` tokens: they cover all of it, not only its start.
 function spread<T>(items: T[], room: number, text: (x: T) => string) {
+  const total = items.reduce((n, x) => n + estTokens(text(x)), 0);
+  if (total <= room) return items; // a small source fits whole, however little room that is
   if (room < MIN_ROOM) return [];
-  const avg = items.reduce((n, x) => n + estTokens(text(x)), 0) / (items.length || 1);
+  const avg = total / (items.length || 1);
   const k = Math.max(1, Math.floor(room / avg));
   const order = k >= items.length ? items : Array.from({ length: k }, (_, j) => items[Math.floor((j * items.length) / k)]);
   let taken = 0;

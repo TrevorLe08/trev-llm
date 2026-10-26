@@ -12,6 +12,23 @@ export const sourceLine = (c: Cited) => `${c.source}${c.page ? `, page ${c.page}
 export const reportMarkdown = (title: string, sections: StudioSection[]) =>
   [`# ${title}`, ...sections.map((s) => `## ${s.heading}\n\n${s.body}\n\n> Source: ${sourceLine(s)}\n> “${s.quote.replace(/\s+/g, ' ')}”`)].join('\n\n') + '\n';
 
+// What "Ask about this" sends to the notebook's chat about a branch of a mind map: the labels from the root down to it.
+export function branchPrompt(path: string[]) {
+  const name = (p: string[]) => `«${p.join(' › ')}»`;
+  return path.length > 1
+    ? `Dựa trên các tài liệu này, hãy giải thích ${name(path)}: nó là gì và nó liên quan thế nào đến ${name(path.slice(0, -1))}.`
+    : `Dựa trên các tài liệu này, hãy giải thích ${name(path)}: nó là gì và gồm những ý chính nào.`;
+}
+
+// Saves a file made in the page.
+export function downloadBlob(name: string, blob: Blob) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name.replace(/[\\/:*?"<>|]+/g, ' ').trim();
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 // What "Explain" sends to the notebook's chat about a quiz question: the question, the answer picked and, when it was
 // wrong, the right one.
 export function explainPrompt(q: Pick<StudioQuestion, 'question' | 'options' | 'answer'>, chose: number) {
