@@ -9,6 +9,12 @@ import { attachmentsOf, loadAttachments } from './store.ts';
 export const toolCallParams = (calls: ToolCall[]) =>
   calls.map((c) => ({ id: c.id, type: 'function' as const, function: { name: c.name, arguments: c.args }, ...(c.extra ? { extra_content: c.extra } : {}) }));
 
+// An earlier reply's tool results are sent again with every later message: only their start, since the full result
+// (a source_read is up to 10k+ tokens) was for that reply. The model can call the tool again for the rest.
+export const OLD_RESULT = 2000; // characters
+export const oldResult = (s = '') =>
+  s.length > OLD_RESULT ? `${s.slice(0, OLD_RESULT)}\n…[${s.length - OLD_RESULT} more characters left out of this earlier result: call the tool again if you need them]` : s;
+
 // A past tool-using reply is replayed as real tool messages when tools are on; otherwise (other model, tools off)
 // it is flattened to text, since many providers reject tool messages in a request without tools.
 function assistantHistory(m: MessageRow, nativeTools: boolean): ChatCompletionMessageParam[] {
@@ -16,7 +22,7 @@ function assistantHistory(m: MessageRow, nativeTools: boolean): ChatCompletionMe
   if (!rounds) return [{ role: 'assistant', content: m.content }];
   if (!nativeTools) {
     const text = rounds
-      .flatMap((r) => [r.content, ...r.calls.map((c) => `[Đã gọi tool ${c.name}(${c.args}) → ${(c.result ?? '').slice(0, 2000)}]`)])
+      .flatMap((r) => [r.content, ...r.calls.map((c) => `[Đã gọi tool ${c.name}(${c.args}) → ${oldResult(c.result)}]`)])
       .filter(Boolean)
       .join('\n\n');
     return [{ role: 'assistant', content: text }];
@@ -25,7 +31,7 @@ function assistantHistory(m: MessageRow, nativeTools: boolean): ChatCompletionMe
     r.calls.length
       ? [
           { role: 'assistant', content: r.content || null, tool_calls: toolCallParams(r.calls) },
-          ...r.calls.map((c) => ({ role: 'tool' as const, tool_call_id: c.id, content: c.result ?? '' })),
+          ...r.calls.map((c) => ({ role: 'tool' as const, tool_call_id: c.id, content: oldResult(c.result) })),
         ]
       : r.content
         ? [{ role: 'assistant', content: r.content }]

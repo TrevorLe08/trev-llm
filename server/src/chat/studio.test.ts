@@ -131,6 +131,14 @@ test('routeHits: with several sources, at most 5 passages each and only the sour
   assert.deepEqual(routeHits([], 3), []);
 });
 
+test('history: an earlier tool result is sent again cut to its start, with a note saying how much was left out', async () => {
+  const { oldResult, OLD_RESULT } = await import('./history.ts');
+  assert.equal(oldResult('short'), 'short');
+  assert.equal(oldResult(undefined), '');
+  const cut = oldResult('x'.repeat(OLD_RESULT + 500));
+  assert.ok(cut.startsWith('x'.repeat(OLD_RESULT) + '\n…[500 more characters'));
+});
+
 test('studio: retries with the error, starts over after a cut-off or an outage, gives up clearly', async () => {
   const id = (await call('POST', '/notebooks', { name: 'Study' })).data.notebook.id as string;
   run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'src', 'notes.md', 'text/plain', 20, 'RAM lưu dữ liệu tạm.', Date.now());

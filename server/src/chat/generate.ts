@@ -22,6 +22,8 @@ import { cutOff, streamRound, type PendingCall } from './stream.ts';
 import { afterSummary, pathTo } from './tree.ts';
 
 const MAX_TOOL_ROUNDS = 50; // back-to-back tool rounds before the model must answer with what it has
+// A notebook chat: each round sends all the passages found so far again, so a model that keeps reading costs fast.
+const NOTEBOOK_TOOL_ROUNDS = 8;
 const MAX_RESUMES = 2; // times a reply whose stream the upstream closed early is asked to carry on, before it is left cut off
 
 // Model-facing: what /compact asks for. The reply becomes a 'summary' message that replaces everything before it.
@@ -211,6 +213,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           parts.images = chatImages + project.images.length;
         }
         let wrapUp = false; // tool limit reached: one last round, tools off, to write the answer
+        const maxRounds = conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
         for (let step = 1; ; step++) {
           const forced = step === 1 ? forcedCall : undefined;
           const body = {
@@ -225,7 +228,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           const started = Date.now();
           usage = undefined;
           stopPhase = forced || resumeAt !== undefined ? () => {} : await waitPhase(provider, model, send); // a carry-on request has its own label
-          if (wrapUp) send('phase', { label: `Tool limit reached (${MAX_TOOL_ROUNDS} rounds): writing the answer from what was found…` });
+          if (wrapUp) send('phase', { label: `Tool limit reached (${maxRounds} rounds): writing the answer from what was found…` });
           const streamed = forced
             ? { calls: [forced], finish: null }
             : await streamRound(
@@ -265,10 +268,10 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           const calls = streamed.calls;
           if (!calls.length || !useTools) break;
           if (wrapUp) {
-            error = `Stopped: the AI kept calling tools after the ${MAX_TOOL_ROUNDS}-round limit.`;
+            error = `Stopped: the AI kept calling tools after the ${maxRounds}-round limit.`;
             break;
           }
-          if (step > MAX_TOOL_ROUNDS) {
+          if (step > maxRounds) {
             // These last calls are not run; the model answers from the results it already has.
             wrapUp = true;
             apiMessages.push({ role: 'user', content: 'Tool call limit reached. Do not call any more tools: answer now from the results so far, in the language of my earlier messages.' });

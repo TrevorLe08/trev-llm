@@ -124,6 +124,12 @@ export default function ContextUsage({ stats, ctx, filesLabel = 'Project files',
           {!!split.skillItems?.length && <List title="Skills" items={split.skillItems} color="bg-orange-500" total={total} />}
         </div>
       )}
+      {/* every message sends the whole history again: past half the window, it costs more than anything else */}
+      {ctx && split && split.chat / ctx > 0.5 && (
+        <p role="status" className="rounded-md bg-amber-500/15 px-2 py-1.5 text-amber-700 dark:text-amber-400">
+          Messages take {pct(split.chat)} of the window and are sent again with every message. Type <b>/compact</b> to replace them with a short summary.
+        </p>
+      )}
       <p className="text-[11px] text-muted-foreground">{split?.estimated ? 'Estimated: the provider reports no token counts.' : 'Total from the provider; the breakdown is estimated.'}</p>
       {studio && <StudioRow spend={studio} />}
     </div>

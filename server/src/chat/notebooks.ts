@@ -11,7 +11,7 @@ import { fn, type ProjectPlan } from './projects.ts';
 // selected. Kept apart from projects, which are workspaces with instructions, folders, helpers and files the AI writes.
 export const MAX_SOURCES = 300;
 const MAX_LISTED = 20; // sources named in the prompt (each name costs tokens on every message; the tools find the rest)
-const READ_CHUNK = 40_000; // characters per source_read call, as for project_read
+const READ_CHUNK = 16_000; // characters per source_read call (4k to 8k tokens): sent again on every later tool round of the reply
 const RANKED = 8; // passages source_search returns
 
 export const getNotebook = (id: string) => {
