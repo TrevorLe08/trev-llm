@@ -7,8 +7,9 @@ import { all, db, get, run, UPLOAD_DIR, type AttachmentRow, type NotebookRow } f
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
-import { MAX_SOURCES, getNotebook, notebookSources } from '../chat/notebooks.ts';
+import { MAX_SOURCES, getNotebook, notebookSources, readable } from '../chat/notebooks.ts';
 import { assertMayUse } from '../chat/privacy.ts';
+import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
 import { EditedCard, KINDS, startStudio, stopStudio, StudioOptions, studioOutputs } from '../chat/studio.ts';
 import { AUTO } from '../models/auto.ts';
 import { getProvider } from '../models/providers.ts';
@@ -29,7 +30,9 @@ function view(id: string) {
       id,
     ).map((j) => [j.attachment_id, { status: j.status, error: j.error, done: j.done, total: (JSON.parse(j.pages) as number[]).length, low: j.low }]),
   );
-  const sources = notebookSources(id).map((s) => ({ id: s.id, name: s.name, mime: s.mime, size: s.size, selected: !!s.selected, note: !!s.note, tokens: sourceTokens(s.id, s.text ?? ''), ocr: jobs.get(s.id) }));
+  const list = notebookSources(id);
+  const summaries = summaryStates(id, list);
+  const sources = list.map((s) => ({ id: s.id, name: s.name, mime: s.mime, size: s.size, selected: !!s.selected, note: !!s.note, tokens: sourceTokens(s.id, s.text ?? ''), ocr: jobs.get(s.id), summary: summaries.get(s.id) }));
   return { notebook, sources };
 }
 // Counting tokens in a multi-megabyte scan on every call adds up (the page asks every few seconds while a scan is read).
@@ -169,6 +172,36 @@ notebooks.get('/:id/sources/:attachmentId/file', (req, res) => {
   if (s?.mime !== 'application/pdf') throw new HttpError(404, 'Source not found');
   res.set({ 'Content-Type': s.mime, 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff' });
   res.sendFile(path.join(UPLOAD_DIR, s.id));
+});
+
+// What summaries of the ticked sources that need them would cost.
+const toSummarise = (notebookId: string) => readable(notebookId).filter((s) => !ocrBusy(s.id)); // a scan being read has no text yet
+notebooks.get('/:id/summaries/estimate', async (req, res) => {
+  res.json(await estimateSummaries(toSummarise(getNotebook(req.params.id).id)));
+});
+
+// Starts making them, in the background, with the model picked in the top bar (Auto cannot pick for this); the page shows
+// the progress on each source. sources: the ids to do, none = the ticked ones that need it.
+notebooks.post('/:id/summaries', async (req, res) => {
+  const { providerId, model, sources } = z.object({ providerId: z.string(), model: z.string().min(1), sources: z.array(z.string().min(1)).max(MAX_SOURCES).optional() }).parse(req.body);
+  const n = getNotebook(req.params.id);
+  if (model === AUTO) throw new HttpError(400, 'Pick a model in the top bar: Auto cannot choose one for summaries.');
+  const provider = getProvider(providerId);
+  assertMayUse(provider);
+  const chosen = sources ? notebookSources(n.id).filter((s) => sources.includes(s.id)) : toSummarise(n.id);
+  if (sources && chosen.length !== new Set(sources).size) throw new HttpError(400, 'Source not found');
+  if (!(await queueSummaries(chosen, provider, model))) throw new HttpError(400, 'No source needs summaries: they are small enough to be read whole, or already summarised.');
+  res.json(view(n.id));
+});
+
+// The summaries of a source that are ready, for viewing: the one of the whole source and those of its sections in order.
+notebooks.get('/:id/sources/:attachmentId/summaries', (req, res) => {
+  const s = notebookSources(getNotebook(req.params.id).id).find((x) => x.id === req.params.attachmentId);
+  if (!s) throw new HttpError(404, 'Source not found');
+  const rows = s.text === null ? null : freshSummaries(s.id, s.text.length);
+  if (!rows) throw new HttpError(404, 'No summaries are ready for this source');
+  const pick = ({ idx, start, end, page_from, page_to, text }: (typeof rows)[number]) => ({ idx, start, end, page_from, page_to, text });
+  res.json({ name: s.name, document: pick(rows.at(-1)!), sections: rows.filter((r) => r.level === 0).map(pick) });
 });
 
 // Studio outputs, newest first; one being made shows status 'running' (the page polls until it is done).

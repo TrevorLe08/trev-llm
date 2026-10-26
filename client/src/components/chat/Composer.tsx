@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { ArrowUp, Bot, Cloud, Loader2, Minimize2, Paperclip, Puzzle, ShieldCheck, Square, UserRound, Wrench, X } from 'lucide-react';
+import { ArrowUp, Bot, BookOpenText, Cloud, Loader2, Minimize2, Paperclip, Puzzle, ShieldCheck, Square, UserRound, Wrench, X } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { showError, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
+import { showError, toggleOverview, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
 import { compact, send, stop } from '@/state/chat.ts';
 import { selectedModel } from '@/state/models.ts';
-import { conversationQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
+import { conversationQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
 import { confirmCloudSend, useDestination } from '@/state/privacy.ts';
 import { addProjectFiles } from '@/state/projects.ts';
 import { addSources } from '@/state/notebooks.ts';
@@ -27,12 +27,14 @@ import EffortPicker from '@/components/chat/EffortPicker.tsx';
 // `projectId` / `notebookId`: a new chat started here is created in that project or notebook.
 export default function Composer({ conversationId, projectId, notebookId, placeholder }: { conversationId?: string; projectId?: string; notebookId?: string; placeholder?: string }) {
   const toolsEnabled = useStore((s) => s.toolsEnabled);
+  const overview = useStore((s) => s.overview);
   const shareProfile = useStore((s) => s.shareProfile);
   const shareWithCloud = useStore((s) => s.shareWithCloud);
   const chat = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId }).data?.conversation;
   const inProject = projectId ?? chat?.project_id ?? undefined; // files dropped here go to this project, not into a message
   const inNotebook = notebookId ?? chat?.notebook_id ?? undefined; // …or become this notebook's sources
   const { provider, cloud, blocked } = useDestination(inProject);
+  const prepared = useQuery({ ...notebookQuery(inNotebook ?? ''), enabled: !!inNotebook }).data?.sources.some((s) => s.selected && s.summary?.status === 'done' && !s.summary.stale);
   const helpers = useQuery({ ...projectQuery(inProject ?? ''), enabled: !!inProject }).data?.helpers ?? []; // /helper only exists in a project
   const navigate = useNavigate();
   const streaming = useStore((s) => !!s.streaming);
@@ -311,6 +313,18 @@ export default function Composer({ conversationId, projectId, notebookId, placeh
           >
             <Wrench /> Tools {toolsEnabled ? 'on' : 'off'}
           </Button>
+          {inNotebook && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={toggleOverview}
+              aria-pressed={overview}
+              title={`Answer from the prepared summaries of whole sources (for questions about the whole book); off: from the passages that match the question. Click to turn ${overview ? 'off' : 'on'}.${prepared ? '' : ' None of the selected sources has summaries yet: prepare them on the sources panel.'}`}
+              className={cn('h-8 gap-1.5 px-2 text-xs', overview ? 'text-primary' : 'text-muted-foreground')}
+            >
+              <BookOpenText /> Overview {overview ? 'on' : 'off'}
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"

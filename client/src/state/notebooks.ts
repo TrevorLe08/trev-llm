@@ -1,9 +1,11 @@
 import { api } from '@/api/client.ts';
 import { notebookQuery, queryClient, refreshConversations } from '@/api/queries.ts';
-import type { NotebookView } from '@/types.ts';
-import { guard } from '@/state/store.ts';
+import type { NotebookView, Provider } from '@/types.ts';
+import { AUTO } from '@/state/models.ts';
+import { guard, showError, useStore } from '@/state/store.ts';
 import { uploadFiles } from '@/state/projects.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
+import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 
 // Notebook actions; each keeps the notebook page and the notebooks list in sync with the server.
 const refreshNotebooks = () => queryClient.invalidateQueries({ queryKey: ['notebooks'] });
@@ -55,6 +57,23 @@ export async function addSources(id: string, files: File[], onProgress?: (done: 
   const added = await uploadFiles(files, onProgress, true);
   if (!added.length) return 0;
   return (await save(() => api<NotebookView>(`/notebooks/${id}/sources`, 'POST', { files: added.map((a) => ({ id: a.id })) }))) ? added.length : 0;
+}
+
+// Asks what the summaries of the ticked large sources would cost, then makes them in the background with the model in the
+// top bar. They are made once and kept; `blocked` says why this provider may not be used.
+export async function prepareSummaries(id: string, provider: Provider | undefined, blocked: string | null) {
+  const { providerId, model } = useStore.getState();
+  if (!model || model === AUTO) return showError('Pick a model in the top bar first: Auto cannot choose one for summaries.');
+  if (blocked) return showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`);
+  const est = await guard(() => api<{ sources: number; calls: number; inputTokens: number; outputTokens: number }>(`/notebooks/${id}/summaries/estimate`));
+  if (!est) return;
+  const cloud = provider?.location === 'cloud' ? ` ${provider.name} is a cloud provider: the text of these sources will leave this computer.` : '';
+  const ok = await ask({
+    title: 'Prepare summaries?',
+    description: `${est.sources} large source${est.sources === 1 ? '' : 's'}, ${est.calls} calls to ${model}: about ${fmtTokens(est.inputTokens)} tokens read and ${fmtTokens(est.outputTokens)} written. Made once and kept; Overview chats and Studio use them.${cloud}`,
+    confirm: 'Prepare',
+  });
+  if (ok !== null) await save(() => api<NotebookView>(`/notebooks/${id}/summaries`, 'POST', { providerId, model }));
 }
 
 export async function deleteNotebook(id: string) {

@@ -18,6 +18,7 @@ import { llama } from './routes/llama.ts';
 import { uploads } from './routes/uploads.ts';
 import { internetUp } from './core/network.ts';
 import { startOcr } from './rag/ocr.ts';
+import { startSummaries } from './chat/summaries.ts';
 
 const PORT = Number(process.env.API_PORT ?? 7332); // not PORT: dev tools set that for the Vite side
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
@@ -62,4 +63,5 @@ app.use(onError);
 
 sweepUnsentUploads();
 startOcr(); // scans left unread when the app stopped
+startSummaries(); // summaries left unfinished
 app.listen(PORT, '127.0.0.1', () => console.log(`API: http://127.0.0.1:${PORT}`));

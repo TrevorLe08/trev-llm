@@ -48,6 +48,7 @@ export const Settings = z.object({
   systemPrompt: z.string().max(200_000).optional(),
   params: Params.optional(),
   tools: z.boolean().default(false), // offer MCP + skill tools to the model
+  overview: z.boolean().default(false), // a notebook chat: answer from the prepared summaries of whole sources (chat/summaries.ts)
   user: z.object({ name: z.string().max(60), bio: z.string().max(1000) }).partial().optional(), // profile from the browser
   effort: z.enum(['none', 'low', 'medium', 'high']).optional(), // reasoning picked in the chat box (Auto too)
   style: Style.optional(), // Settings → Personalization

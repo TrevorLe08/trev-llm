@@ -111,7 +111,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // may send only the passages matching the latest two questions instead).
     const questions = history.filter((m) => m.role === 'user').slice(-2).reverse().map((m) => m.content);
     const contextFor = async (budget: number, vision: boolean): Promise<NotebookPlan> =>
-      conv.notebook_id ? notebookContext(conv.notebook_id, budget, questions, cites) : projectContext(conv.project_id, budget, vision);
+      conv.notebook_id ? notebookContext(conv.notebook_id, budget, questions, cites, s.overview) : projectContext(conv.project_id, budget, vision);
     let project = await contextFor(fileBudget(), true); // until the model is known
     const systemMessages = (): ChatCompletionMessageParam[] => {
       const text = [cfg.systemPrompt, project.text, helpers.prompt, about, earlier, useTools ? toolset!.prompt : ''].filter(Boolean).join('\n\n');

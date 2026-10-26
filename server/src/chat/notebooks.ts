@@ -6,6 +6,7 @@ import { pageStarts } from '../routes/uploads.ts';
 import type { Entry } from '../tools/index.ts';
 import { estTokens } from './context.ts';
 import { fn, type ProjectPlan } from './projects.ts';
+import { freshSummaries, pagesLabel, type SummaryRow } from './summaries.ts';
 
 // Notebooks: a set of sources (uploaded documents) to study from, with chats that answer from the sources the user
 // selected. Kept apart from projects, which are workspaces with instructions, folders, helpers and files the AI writes.
@@ -69,10 +70,39 @@ export interface SourcesSent {
 }
 export type NotebookPlan = ProjectPlan & { sources?: SourcesSent };
 
+const OVERVIEW_CAP = 12_000; // tokens of summaries a reply gets, at most
+
+// Overview mode: for each source with summaries, the one of the whole source and then those of its parts in order, from
+// the finest level that fits its fair share of `room` tokens: sections when they fit, else the summaries of 15 sections,
+// so the parts always cover the whole source rather than only its beginning. Numbered from 1 as citations.
+function overviewPart(sums: { s: Source; rows: SummaryRow[] }[], room: number) {
+  const cites: Cite[] = [];
+  const blocks: string[] = [];
+  let used = 0;
+  sums.forEach(({ s, rows }, i) => {
+    const share = (room - used) / (sums.length - i);
+    const whole = rows.at(-1)!;
+    const size = (list: SummaryRow[]) => list.reduce((n, r) => n + estTokens(r.text), 0);
+    const levels = [...new Set(rows.map((r) => r.level))].filter((l) => l < whole.level).map((l) => rows.filter((r) => r.level === l));
+    const parts = levels.find((list) => size(list) + estTokens(whole.text) <= share) ?? [];
+    for (const r of [whole, ...parts]) {
+      const t = estTokens(r.text);
+      if (used + t > room) continue;
+      const pages = pagesLabel(r.page_from, r.page_to);
+      const heading = pages ? `Summary, ${pages}` : r === whole ? 'Summary, whole source' : `Summary, part ${r.idx + 1}`;
+      cites.push({ attachment_id: s.id, name: s.name, page: r.page_from, heading, start: r.start, length: r.end - r.start });
+      blocks.push(`[${cites.length}] ${s.name} · ${heading}\n${r.text}`);
+      used += t;
+    }
+  });
+  return { cites, blocks, used };
+}
+
 // Model-facing. Not the sources whole: the passages that best match `questions` (the latest user message, then a
 // quarter more for the one before, for a follow-up like "and the second one?"), within passageBudget. The sources
 // themselves are only listed; the source tools open them. `cites` (this reply's) starts over with these passages.
-export async function notebookContext(id: string, budget: number, questions: string[] = [], cites: Cite[] = []): Promise<NotebookPlan> {
+// overview: the sources that have summaries (chat/summaries.ts) send those instead of passages.
+export async function notebookContext(id: string, budget: number, questions: string[] = [], cites: Cite[] = [], overview = false): Promise<NotebookPlan> {
   const n = get<NotebookRow>('SELECT * FROM notebooks WHERE id = ?', id);
   if (!n) return { text: '', images: [] };
   const head = `This conversation is about the user's notebook "${n.name}". Answer from its sources, the documents the user selected: say plainly when they do not cover something, and never guess what a source says.`;
@@ -81,8 +111,11 @@ export async function notebookContext(id: string, budget: number, questions: str
   const sizes = docs.map((s) => estTokens(s.text ?? ''));
   const listed = [`Sources (${docs.length}):`, ...docs.slice(0, MAX_LISTED).map((s, i) => `- ${s.name} (~${Math.round(sizes[i])} tokens)`), docs.length > MAX_LISTED ? `…and ${docs.length - MAX_LISTED} more (source_search finds them).` : ''];
   const room = passageBudget(budget);
-  const ids = docs.map((s) => s.id);
-  await ensureIndexed(ids);
+  const sums = overview ? docs.flatMap((s) => { const rows = freshSummaries(s.id, s.text!.length); return rows ? [{ s, rows }] : []; }) : [];
+  const summarised = new Set(sums.map((x) => x.s.id));
+  const ids = docs.filter((s) => !summarised.has(s.id)).map((s) => s.id);
+  const overviewed = overviewPart(sums, Math.min(Math.round(room * 1.5), OVERVIEW_CAP));
+  if (ids.length) await ensureIndexed(ids);
   const seen = new Set<number>();
   const picked: Passage[] = [];
   let used = 0;
@@ -100,16 +133,21 @@ export async function notebookContext(id: string, budget: number, questions: str
   }
   const name = new Map(docs.map((s) => [s.id, s.name]));
   cites.length = 0;
-  cites.push(...picked.map((p) => citeOf(p, name.get(p.attachment_id)!)));
+  cites.push(...overviewed.cites, ...picked.map((p) => citeOf(p, name.get(p.attachment_id)!)));
   const note = [
-    picked.length
+    sums.length
+      ? `Below are the AI-written summaries (not the sources' own words) of ${sums.map((x) => x.s.name).join(', ')}: for each source one summary of the whole of it, then summaries of its parts in order. Use them for questions about a whole source or about how sources compare. Before you quote or give an exact figure, check it with source_search or source_read, and say when the summaries do not cover what the user asks.`
+      : '',
+    !ids.length
+      ? ''
+      : picked.length
       ? `Below are the ${picked.length} passages of these sources that best match the user's message (source, page, section). They are excerpts, not the whole sources: when they do not answer the question, call source_search with other words or source_read to open a source before saying the sources do not cover it.`
       : 'No passage of the sources matched the user\'s message. If it is about the sources, call source_search with other words or source_read before answering.',
     'Cite what you take from a passage with its number in square brackets right after it, like [2] or [1][3]. Use only the numbers given here and by source_search and source_read: a number that is not one of them is an error the user will see.',
-  ].join(' ');
-  const passages = picked.map((p, i) => `[${i + 1}] ${name.get(p.attachment_id)}${p.page ? `, page ${p.page}` : ''}${p.heading ? ` · ${p.heading}` : ''}\n${p.text}`);
-  const text = [head, [...listed, note].filter(Boolean).join('\n'), ...passages].join('\n\n');
-  return { text, images: [], sources: { tokens: Math.round(used), passages: picked.length } };
+  ].filter(Boolean).join(' ');
+  const passages = picked.map((p, i) => `[${overviewed.cites.length + i + 1}] ${name.get(p.attachment_id)}${p.page ? `, page ${p.page}` : ''}${p.heading ? ` · ${p.heading}` : ''}\n${p.text}`);
+  const text = [head, [...listed, note].filter(Boolean).join('\n'), ...overviewed.blocks, ...passages].join('\n\n');
+  return { text, images: [], sources: { tokens: Math.round(used + overviewed.used), passages: overviewed.cites.length + picked.length } };
 }
 
 // Search and read the selected sources, for what the passages sent with the question do not cover. What they return

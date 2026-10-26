@@ -19,6 +19,7 @@ interface State {
   showSidebar: boolean;
   folded: string[]; // parts the user hid: sidebar 'projects', 'chats', `project:<id>` (its chats); chat panel `info:<section>`
   toolsEnabled: boolean;
+  overview: boolean; // a notebook chat answers from the prepared summaries of whole sources
   shareProfile: boolean; // send profile name + bio to the model
   shareWithCloud: boolean; // also send profile + custom instructions to cloud models (off: local models only)
   locked: boolean; // the server answered "app locked": show the lock screen
@@ -81,6 +82,7 @@ export const useStore = create<State>()(
       showSidebar: true,
       folded: [],
       toolsEnabled: true,
+      overview: false,
       shareProfile: true,
       shareWithCloud: false,
       locked: false,
@@ -101,8 +103,8 @@ export const useStore = create<State>()(
     {
       name: 'web-genai',
       version: 2,
-      partialize: ({ showParams, showSidebar, folded, toolsEnabled, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, providerId, model, legacy, profile, style }) =>
-        ({ showParams, showSidebar, folded, toolsEnabled, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, providerId, model, legacy, profile, style }),
+      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, providerId, model, legacy, profile, style }) =>
+        ({ showParams, showSidebar, folded, toolsEnabled, overview, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, providerId, model, legacy, profile, style }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
       // Before v2 a light/dark choice was stored as `dark`.
       migrate: (old, version) => {
@@ -143,3 +145,4 @@ export const setEffort = (effort: Effort | '') => set({ effort });
 export const toggleShareProfile = () => set((s) => ({ shareProfile: !s.shareProfile }));
 export const setShareWithCloud = (shareWithCloud: boolean) => set({ shareWithCloud });
 export const toggleTools = () => set((s) => ({ toolsEnabled: !s.toolsEnabled }));
+export const toggleOverview = () => set((s) => ({ overview: !s.overview }));

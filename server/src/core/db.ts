@@ -53,6 +53,18 @@ CREATE TABLE IF NOT EXISTS ocr_pages (
   attachment_id TEXT NOT NULL REFERENCES attachments(id) ON DELETE CASCADE, page INTEGER NOT NULL, text TEXT NOT NULL,
   confidence REAL NOT NULL, PRIMARY KEY (attachment_id, page)
 );
+-- summaries of a large source made once by a model (chat/summaries.ts); status: queued | running | done | error;
+-- text_len: the length of attachments.text they were made from (a different length makes them stale); tokens: spent so far
+CREATE TABLE IF NOT EXISTS summary_jobs (
+  attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, status TEXT NOT NULL, provider_id TEXT NOT NULL, model TEXT NOT NULL,
+  text_len INTEGER NOT NULL, tokens INTEGER NOT NULL DEFAULT 0, error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+-- level 0: a section of the text (start to end in attachments.text, page_from to page_to for a PDF); higher levels: the summary
+-- of up to 15 of the level below, down to one for the whole source
+CREATE TABLE IF NOT EXISTS source_summaries (
+  attachment_id TEXT NOT NULL REFERENCES attachments(id) ON DELETE CASCADE, level INTEGER NOT NULL, idx INTEGER NOT NULL,
+  start INTEGER NOT NULL, end INTEGER NOT NULL, page_from INTEGER, page_to INTEGER, text TEXT NOT NULL, PRIMARY KEY (attachment_id, level, idx)
+);
 -- passages of uploads for ranked search (rag/chunks.ts); rowid = passage id, start = where it begins in attachments.text
 CREATE VIRTUAL TABLE IF NOT EXISTS rag_fts USING fts5(
   text, heading, attachment_id UNINDEXED, start UNINDEXED, page UNINDEXED, tokenize = 'unicode61 remove_diacritics 2'

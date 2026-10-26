@@ -4,6 +4,7 @@ import { conversationsQuery, studioQuery } from '@/api/queries.ts';
 import { chatPath } from '@/lib/paths.ts';
 import { cn } from '@/lib/utils';
 import { studioByChat, studioSpend } from '@/lib/studio-tokens.ts';
+import type { NotebookView } from '@/types.ts';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 
 // What Studio spent in the chat that is open ('' = none, nothing asked).
@@ -53,6 +54,18 @@ export default function StudioByChat({ notebookId }: { notebookId: string }) {
         ))}
       </ul>
       <p className="text-[11px] text-muted-foreground">Separate calls: never sent to a chat, so they do not fill any chat's window. Each chat counts only what was made while it was open. They do count toward your provider's usage.</p>
+    </div>
+  );
+}
+
+// What making the summaries cost: spent once, when they were prepared.
+export function SummaryTokens({ sources }: { sources: NotebookView['sources'] }) {
+  const tokens = sources.reduce((n, s) => n + (s.summary?.tokens ?? 0), 0);
+  if (!tokens) return null;
+  return (
+    <div className="space-y-1 text-xs">
+      <span className="text-sm font-medium">Summaries · {fmtTokens(tokens)} tokens</span>
+      <p className="text-[11px] text-muted-foreground">Spent once, when the summaries were prepared. Chats and Studio reuse them without spending more.</p>
     </div>
   );
 }

@@ -249,6 +249,7 @@ export interface NotebookView {
     note: boolean; // written in the app
     tokens: number;
     ocr?: { status: 'queued' | 'running' | 'done' | 'error'; error: string | null; done: number; total: number; low: number }; // a scan read by OCR: pages read, pages to read, pages read poorly
+    summary?: { status: 'queued' | 'running' | 'done' | 'error'; done: number; total: number; tokens: number; error: string | null; stale: boolean }; // made by a model, once: sections summarised, sections to summarise, tokens spent; stale: the text changed since
   }[];
 }
 

@@ -13,6 +13,7 @@ import { estTokens } from './context.ts';
 import { notebookSources, readable, type Source } from './notebooks.ts';
 import { fileBudget } from './projects.ts';
 import { Params, apiParams } from './schema.ts';
+import { freshSummaries, pagesLabel, type SummaryRow } from './summaries.ts';
 import { cutOff, streamRound } from './stream.ts';
 
 // Studio: things made from a notebook's ticked sources in one model call (key points, flashcards, quizzes, reports,
@@ -225,14 +226,26 @@ export function studioInput(docs: Source[], budget: number) {
   return { text: parts.join('\n\n'), used };
 }
 
+// The items in order, evenly spread over them, as many as fit in `room` tokens: they cover all of it, not only its start.
+function spread<T>(items: T[], room: number, text: (x: T) => string) {
+  if (room < MIN_ROOM) return [];
+  const avg = items.reduce((n, x) => n + estTokens(text(x)), 0) / (items.length || 1);
+  const k = Math.max(1, Math.floor(room / avg));
+  const order = k >= items.length ? items : Array.from({ length: k }, (_, j) => items[Math.floor((j * items.length) / k)]);
+  let taken = 0;
+  return order.filter((x) => taken + estTokens(text(x)) <= room && (taken += estTokens(text(x))) > 0);
+}
+
 // For sources too big to send whole, passages of them in reading order. With a topic, the passages that match it best
 // in all the sources together (one that does not match gets none); otherwise each source gets a fair share of `budget`
 // (a small one is sent whole), evenly spread over it from start to end, so the material covers all of it and not only
-// its first pages.
+// its first pages. Without a topic, a source that has summaries (chat/summaries.ts) gives half of its share to those
+// of its sections, marked as written by the AI, and half to passages: quotes still come from the real text.
 export async function studioSample(docs: Source[], budget: number, topic?: string) {
   const ids = docs.map((s) => s.id);
   await ensureIndexed(ids);
   const chosen = new Map<string, Passage[]>(ids.map((id) => [id, []]));
+  const summaries = new Map<string, SummaryRow[]>();
   const hits = topic ? searchChunks(topic, ids, 100).filter((p, _i, a) => p.score >= a[0].score * TOPIC_MIN_SCORE) : [];
   if (hits.length) {
     let left = budget;
@@ -248,29 +261,23 @@ export async function studioSample(docs: Source[], budget: number, topic?: strin
     [...docs].sort((a, b) => size.get(a.id)! - size.get(b.id)!).forEach((s, i, all) => {
       const room = Math.min(size.get(s.id)!, left / (all.length - i));
       left -= room;
-      const chunks = sourceChunks(s.id);
-      const avg = chunks.reduce((n, p) => n + estTokens(p.text), 0) / (chunks.length || 1);
-      const k = Math.max(1, Math.floor(room / avg));
-      const order = k >= chunks.length ? chunks : Array.from({ length: k }, (_, j) => chunks[Math.floor((j * chunks.length) / k)]);
-      let taken = 0;
-      for (const p of room < MIN_ROOM ? [] : order) {
-        const t = estTokens(p.text);
-        if (taken + t > room) continue;
-        chosen.get(s.id)!.push(p);
-        taken += t;
-      }
+      const fresh = room < size.get(s.id)! && s.text ? freshSummaries(s.id, s.text.length) : null;
+      if (fresh) summaries.set(s.id, spread(fresh.filter((r) => r.level === 0), room / 2, (r) => r.text));
+      chosen.get(s.id)!.push(...spread(sourceChunks(s.id), fresh ? room / 2 : room, (p) => p.text));
     });
   }
   const parts: string[] = [];
   const used: { id: string; name: string; part: 'all' | 'part' | 'none' }[] = [];
   for (const s of docs) {
     const picked = chosen.get(s.id)!.sort((a, b) => a.start - b.start);
-    if (!picked.length) {
+    const sums = summaries.get(s.id) ?? [];
+    if (!picked.length && !sums.length) {
       used.push({ id: s.id, name: s.name, part: 'none' });
       continue;
     }
     const whole = picked.length === sourceChunks(s.id).length;
-    parts.push(`--- Source: ${s.name} ---\n${whole ? '' : '[Excerpts of this source, in order: the rest is left out.]\n'}${picked.map((p) => `${p.page ? `[page ${p.page}] ` : ''}${p.text}`).join('\n\n')}`);
+    const summed = sums.map((r) => `[Summary of ${pagesLabel(r.page_from, r.page_to) || `part ${r.idx + 1}`}, written by AI: do not quote it]\n${r.text}\n\n`).join('');
+    parts.push(`--- Source: ${s.name} ---\n${whole ? '' : '[Excerpts of this source, in order: the rest is left out.]\n'}${summed}${picked.map((p) => `${p.page ? `[page ${p.page}] ` : ''}${p.text}`).join('\n\n')}`);
     used.push({ id: s.id, name: s.name, part: whole ? 'all' : 'part' });
   }
   return { text: parts.join('\n\n'), used };
