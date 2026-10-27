@@ -32,4 +32,7 @@ test('code is left alone', () => {
   const md = '```bash\necho $A | grep $B\n```\nand `$x|y$`';
   assert.equal(normalizeMath(md), md);
   assert.equal(normalizeMath('```sh\n$$x$$'), '```sh\n$$x$$'); // unclosed fence while streaming
+  // a ```ui block whose JSON holds a code fence inside a string stays whole; the maths after it is still fixed
+  const ui = '```ui\n{"question": "Sai?\\n```cpp\\nif (x = 5) {}\\n```", "options": ["$|x|$"]}\n```\nthen \\(a|b\\)';
+  assert.equal(normalizeMath(ui), '```ui\n{"question": "Sai?\\n```cpp\\nif (x = 5) {}\\n```", "options": ["$|x|$"]}\n```\nthen $a\\vert b$');
 });

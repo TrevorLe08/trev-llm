@@ -1,8 +1,9 @@
 // Rewrites the LaTeX styles models produce into what remark-math parses reliably. Code is left untouched.
 export function normalizeMath(md: string): string {
-  // Odd parts are fenced or inline code (an unclosed fence while streaming runs to the end).
+  // Odd parts are fenced or inline code (an unclosed fence while streaming runs to the end). A fence opens and closes only
+  // at the start of a line, as in Markdown: a ```ui block's JSON may hold "```cpp" inside a string.
   return md
-    .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/)
+    .split(/((?:^|\n)[ \t]*```[\s\S]*?(?:\n[ \t]*```[ \t]*(?=\n|$)|$)|`[^`\n]*`)/)
     .map((part, i) => (i % 2 ? part : fixMath(part)))
     .join('');
 }

@@ -2,6 +2,7 @@ import { memo } from 'react';
 import katex from 'katex';
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import Markdown from '@/components/chat/Markdown.tsx';
 import { splitMath } from './parse.ts';
 
 // A block's string with its $…$ maths drawn by KaTeX, as in chat answers. KaTeX escapes the text it is given and, not
@@ -16,6 +17,16 @@ export const Tex = memo(function Tex({ text }: { text: string }) {
     ),
   );
 });
+
+// Longer text of a block (a question, an option, a flashcard face) may hold Markdown: code blocks drawn like in chat
+// answers, `code`, **bold**, lists. Only text that looks like it goes through the Markdown renderer; the rest stays light.
+// Interface blocks are "not-prose" (so the chat's styles stay out of them), which also turns off prose inside: inline code,
+// paragraphs and lists are styled here instead. Code blocks have their own look.
+const RICH =
+  '[&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-foreground/10 [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:text-[0.9em] [&_p]:my-1 [&_strong]:font-semibold [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5';
+export function Rich({ text, className }: { text: string; className?: string }) {
+  return /[`*\n]/.test(text) ? <Markdown text={text} className={cn(RICH, className)} /> : <Tex text={text} />;
+}
 
 // A native radio drawn like the round checkboxes (ticked: filled, with a check), so keyboard and screen readers work as usual.
 export function Radio({ className, checked, ...props }: Omit<React.ComponentProps<'input'>, 'type'>) {

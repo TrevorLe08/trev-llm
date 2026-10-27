@@ -13,7 +13,8 @@ export const UI_FORMAT = `Every block may have "title", "note" and "actions": [{
 - mindmap: {"type":"mindmap","root":{"label","children":[{"label","children"?}]}}
 - tabs: {"type":"tabs","tabs":[{"label","blocks":[other blocks]}]}
 Ids are like monthly_income. Strict JSON: double quotes, no comments, no trailing commas.
-Strings in a block are plain text (no Markdown) with maths in LaTeX: $…$ inline, $$…$$ on its own line, as in your answers. Inside JSON every backslash is doubled: "Tính $\\\\frac{1}{2} + \\\\sqrt{x}$", "$A \\\\cap B = \\\\emptyset$". Not in chart labels, ids, values or calculator expr (those are plain).`;
+In a study block the question, options, explanation, front, back and hint may use Markdown: \`inline code\`, **bold**, lists, and code of more than one statement as a fenced block with its language and real line breaks, e.g. "Dòng nào sai?\\n\`\`\`cpp\\nint x = 3;\\nif (x = 5) {\\n  cout << \\"Bang 5\\";\\n}\\n\`\`\`". Never squeeze several lines of code into one line.
+Other strings in a block are plain text (no Markdown). Maths in any string is LaTeX: $…$ inline, $$…$$ on its own line, as in your answers. Inside JSON every backslash is doubled: "Tính $\\\\frac{1}{2} + \\\\sqrt{x}$", "$A \\\\cap B = \\\\emptyset$". Not in chart labels, ids, values or calculator expr (those are plain).`;
 
 // Interactive answers: the AI writes a ```ui block of JSON and the client draws it with its own components
 // (client/src/components/ui-intelligent, whose parse.ts checks the same shapes). Sent in every chat: ordinary,
