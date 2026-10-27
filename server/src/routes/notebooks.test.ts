@@ -140,8 +140,10 @@ test("a notebook chat reads only the selected sources: the passages matching the
   // "Make me flashcards on chapter 2" in the chat: the AI starts them in Studio, counted in this chat
   const signal = new AbortController().signal;
   const provider = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', 'lm')!;
-  const [, studio] = studioTool(id, conv.id, () => ({ provider, model: 'main' }));
+  const [, studio] = studioTool(id, conv.id, () => ({ provider, model: 'main' }), false);
   assert.match((await studio.run({ kind: 'podcast' }, signal)).text, /Unknown kind "podcast"/);
+  assert.match((await studio.run({ kind: 'interactive' }, signal)).text, /Unknown kind/); // Interactive answers is off
+  assert.match(JSON.stringify(studioTool(id, conv.id, () => ({ provider, model: 'main' }), true)[1].def), /interactive \(Interactive\)/);
   assert.match((await studio.run({ kind: 'flashcards', topic: 'chương 2', difficulty: 'hard', count: '' }, signal)).text, /^Started Flashcards in Studio/);
   const made = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ?', id)!;
   stopStudio(made.id); // the mock answers "ok", not cards

@@ -13,7 +13,7 @@ import Markdown from '@/components/chat/Markdown.tsx';
 // Flashcards and quizzes made by Studio. Every card and question carries the passage it came from; the server looked
 // that passage up in the source (verified, page). One that is not there is shown as such: check it before trusting it.
 
-function Source({ c }: { c: Cited }) {
+export function Source({ c }: { c: Cited }) {
   return (
     <div className={cn('rounded-md border px-2.5 py-1.5 text-xs', c.verified ? 'text-muted-foreground' : 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400')}>
       <p className="flex items-center gap-1.5 font-medium">

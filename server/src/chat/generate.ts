@@ -100,7 +100,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       withTools ? await buildToolset() : null,
       compact ? []
       : conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false), ...helpers.entries]
-      : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites), studioTool(conv.notebook_id, conv.id, () => ({ provider, model })), createFileTool(cites)]
+      : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui), createFileTool(cites)]
       : [createFileTool()],
     );
     const useTools = !!toolset?.defs.length;

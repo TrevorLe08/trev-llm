@@ -17,6 +17,9 @@ import { fileBudget, fn } from './projects.ts';
 import { Params, apiParams } from './schema.ts';
 import { freshSummaries, pagesLabel, type SummaryRow } from './summaries.ts';
 import { cutOff, streamRound } from './stream.ts';
+import { UI_FORMAT } from './ui-blocks.ts';
+// shortcut: read from the client's folder (the app has no shared package); move it to one if a third user appears
+import { parseUi } from '../../../client/src/components/ui-intelligent/parse.ts';
 
 // Studio: things made from a notebook's ticked sources in one model call (key points, flashcards, quizzes, reports,
 // a data table). Every kind is a request plus the JSON shape the answer must have; the pipeline is shared: the
@@ -289,6 +292,26 @@ export const KINDS: Record<string, Kind> = {
     example: '{"title": "a short title", "columns": ["Term", "Meaning"], "rows": [{"cells": ["RAM", "working memory"], "source": "file name", "quote": "words copied exactly from the source"}]}',
     check: async (v, docs) => ({ ...v, rows: await verifyCites(docs, v.rows) }),
   },
+  // One interface from the chat's Interactive answers (stats, chart, timeline…), offered while that setting is on. The
+  // block is checked by the client's own parser, so what is saved is what the app can draw.
+  interactive: {
+    label: 'Interactive',
+    ask:
+      'Make one interactive view of the most important content of these sources; the app draws it. Pick what suits the content: stats for headline numbers, chart for figures over time or by group, table for items and their attributes, timeline for events or steps, compare for alternatives, checklist for a procedure, mindmap for how ideas connect; tabs to put 2 to 4 of them together. ' +
+      'Only numbers and facts the sources state. Put it in "block", written in this format:\n' +
+      UI_FORMAT +
+      '\nNo "study" or "form" blocks: Studio makes flashcards and quizzes itself. "cites": 1 to 8 passages the content rests on.' +
+      CITE_ASK,
+    shape: z
+      .object({ title: z.string().trim().min(1).max(200), block: z.record(z.string(), z.unknown()), cites: z.array(z.object(Cited)).min(1).max(8) })
+      .superRefine((v, ctx) => {
+        const r = parseUi(JSON.stringify(v.block));
+        if ('error' in r) ctx.addIssue({ code: 'custom', path: ['block'], message: r.error });
+        else if (/"type":"(study|form)"/.test(JSON.stringify(v.block))) ctx.addIssue({ code: 'custom', path: ['block'], message: 'no study or form blocks' });
+      }),
+    example: '{"title": "a short title", "block": {"type": "stats", "title": "…", "items": [{"label": "what it measures", "value": "32", "unit": "%"}]}, "cites": [{"source": "file name", "quote": "words copied exactly from the source"}]}',
+    check: async (v, docs) => ({ ...v, cites: await verifyCites(docs, v.cites) }),
+  },
 };
 
 // A flashcard as edited in the app: one the person adds has no passage behind it (verified false).
@@ -437,9 +460,9 @@ export function startStudio(notebookId: string, kind: string, provider: Provider
 
 // A notebook chat's way to start one when the person asks ("make 20 flashcards on chapter 2"): the same pipeline as the
 // Studio buttons, with the chat's provider and the model answering, counted in that chat. who: read when it runs, once
-// Auto has picked the model.
-export function studioTool(notebookId: string, conversationId: string, who: () => { provider: ProviderRow; model: string }): [string, Entry] {
-  const kinds = Object.keys(KINDS);
+// Auto has picked the model. ui: Interactive answers is on, which also offers the Interactive kind.
+export function studioTool(notebookId: string, conversationId: string, who: () => { provider: ProviderRow; model: string }, ui: boolean): [string, Entry] {
+  const kinds = Object.keys(KINDS).filter((k) => ui || k !== 'interactive');
   return [
     'studio_create',
     {
@@ -458,7 +481,7 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
       approvalKey: () => null, // what the user asked for, from the sources this chat already reads, with the same model
       run: async (a) => {
         const kind = String(a.kind ?? '');
-        if (!KINDS[kind]) return { ok: false, text: `Unknown kind "${kind}". Use one of: ${kinds.join(', ')}` };
+        if (!kinds.includes(kind)) return { ok: false, text: `Unknown kind "${kind}". Use one of: ${kinds.join(', ')}` };
         const o = StudioOptions.safeParse({ topic: a.topic || undefined, count: a.count || undefined, difficulty: a.difficulty || undefined, language: a.language || undefined });
         if (!o.success) return { ok: false, text: `Wrong options: ${o.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}` };
         if (!readable(notebookId).length) return { ok: false, text: 'No source is ticked: ask the user to tick the sources to use in the Sources panel, then try again.' };

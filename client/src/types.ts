@@ -240,7 +240,7 @@ export interface StudioOutput {
   kind: string;
   title: string;
   status: 'running' | 'done' | 'error';
-  content: { title: string; points?: string[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[] } | null; // by kind
+  content: { title: string; points?: string[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[]; block?: unknown; cites?: Cited[] } | null; // by kind; block: an Interactive item's ```ui block
   error: string | null;
   model: string;
   tokens: number | null;

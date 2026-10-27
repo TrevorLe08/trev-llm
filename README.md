@@ -84,6 +84,7 @@ Sidebar → **Projects** → nút thư mục "+" để tạo project. Mỗi proj
   - Tick nguồn nào thì chat đọc nguồn đó. Nguồn vừa ngữ cảnh thì gửi nguyên văn; nguồn lớn hơn thì AI tìm bằng `source_search` (BM25, bỏ dấu, có số trang) và đọc bằng `source_read`.
   - Thả tài liệu vào ô chat của notebook là thêm nguồn; chat notebook không nhận file đính kèm.
   - Nhờ AI trong chat ("tạo 20 flashcard về chương 2") thì AI gửi yêu cầu sang Studio bằng `studio_create`, kết quả hiện ở cột Studio như khi bấm nút.
+  - Khi bật Interactive answers, Studio có thêm loại **Interactive**: một khối giao diện thông minh dựng từ nguồn, kèm đoạn trích được kiểm chứng; khối được kiểm bằng chính `parse.ts` của client.
   - Xóa nguồn hay xóa notebook không xóa tệp mà project, chat hoặc notebook khác còn dùng.
 - **Helpers (model phụ):** panel **Helpers** ở trang project → Add. Mỗi helper là một model cố định do bạn chọn (provider + model), kèm tên, "When to use it" và hướng dẫn riêng (tùy chọn). Tối đa 5 helper.
   - Trong chat của project, AI chính giao việc cho helper bằng tool `delegate`, tối đa 3 việc mỗi câu trả lời (nhiều hơn khi bạn cho phép bằng `/helper` hoặc `/helpers`). Helper tự đọc file nguồn rồi trả chữ về cho AI chính, AI chính viết câu trả lời cuối.
