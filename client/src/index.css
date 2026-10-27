@@ -99,8 +99,14 @@
   html {
     font-size: 112.5%;
   }
+  /* KaTeX's hidden copy of each formula for screen readers is absolutely positioned: without this it is placed against the
+     page, and formulas far down a chat made the whole page scroll. */
+  .katex {
+    position: relative;
+  }
   body {
     @apply bg-background text-foreground antialiased;
+    overflow: hidden; /* every page scrolls inside its own panels; the page itself never does */
     user-select: none; /* only chat messages and inputs are selectable */
   }
   input,

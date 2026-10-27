@@ -127,7 +127,9 @@ export default function ChatView({ conversationId }: { conversationId?: string }
       <div className="relative min-h-0 flex-1">
       <div
         ref={scroller}
-        className="h-full overflow-y-auto"
+        // relative: absolutely placed things in answers (KaTeX's screen-reader copy, sr-only labels) stay inside the scroller;
+        // placed against the box around it, they were not clipped and made the whole page scroll
+        className="relative h-full overflow-y-auto"
         onScroll={(e) => {
           const el = e.currentTarget;
           fromBottom.current = el.scrollHeight - el.scrollTop;

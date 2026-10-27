@@ -240,7 +240,7 @@ function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { note
             Too long for this model, so not all of it was read: {left.map((s) => `${s.name} (${s.part === 'part' ? 'excerpts' : 'not read'})`).join(', ')}.
           </p>
         )}
-        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+        <div className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
           {o.kind === 'interactive' && o.content?.block ? (
             <div className="space-y-3">
               <Unverified items={o.content.cites ?? []} />
