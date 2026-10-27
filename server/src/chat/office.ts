@@ -1,0 +1,328 @@
+import { createRequire } from 'node:module';
+import { AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, LevelFormat, Packer, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
+import { strToU8, zipSync } from 'fflate';
+import { marked, type Tokens } from 'marked';
+import PDFDocument from 'pdfkit';
+import { deckPptx, type Deck } from './slides.ts';
+
+// The AI writes Markdown; this builds the real .docx / .pdf / .xlsx / .pptx from it. A message thrown here goes to the model: it says how to fix the input.
+const MAX_SLIDES = 60;
+const MAX_CELLS = 50_000;
+
+// ---------- Markdown, flattened ----------
+
+type Tk = Tokens.Generic;
+interface Run {
+  t: string; // '\n' is a line break
+  b?: boolean;
+  i?: boolean;
+  s?: boolean;
+  code?: boolean;
+  href?: string;
+}
+// Every block knows how deep it sits in lists / quotes (lv); a list item is one block, its number kept for ordered lists.
+type Block = { lv: number; q: boolean } & (
+  | { k: 'h'; n: number; r: Run[] }
+  | { k: 'p'; r: Run[] }
+  | { k: 'li'; ord: number; n: number; r: Run[] } // ord: id of the numbered list, 0 for bullets
+  | { k: 'table'; rows: Run[][][] } // rows[0] is the header
+  | { k: 'code'; t: string }
+  | { k: 'hr' }
+);
+
+function runs(tks: Tk[] = [], st: Omit<Run, 't'> = {}): Run[] {
+  return tks.flatMap((k): Run[] => {
+    if (k.type === 'strong') return runs(k.tokens, { ...st, b: true });
+    if (k.type === 'em') return runs(k.tokens, { ...st, i: true });
+    if (k.type === 'del') return runs(k.tokens, { ...st, s: true });
+    if (k.type === 'link') return runs(k.tokens, { ...st, href: /^(https?|mailto):/i.test(k.href) ? k.href : undefined });
+    if (k.type === 'codespan') return [{ ...st, t: k.text, code: true }];
+    if (k.type === 'br' || (k.type === 'html' && /^<br\s*\/?>$/i.test(k.text))) return [{ ...st, t: '\n' }];
+    if (k.tokens) return runs(k.tokens, st);
+    return [{ ...st, t: k.text ?? k.raw }]; // text, escapes, html, images (alt) and anything unknown: its own text
+  });
+}
+const plain = (r: Run[]) => r.map((x) => x.t).join('');
+
+let lists = 0; // numbered lists so far in the document being parsed: each restarts at its own number
+function blocks(tks: Tk[], lv = 0, q = false): Block[] {
+  const at = { lv, q };
+  return tks.flatMap((t): Block[] => {
+    switch (t.type) {
+      case 'space':
+      case 'def':
+        return [];
+      case 'heading':
+        return [{ ...at, k: 'h', n: t.depth, r: runs(t.tokens) }];
+      case 'hr':
+        return [{ ...at, k: 'hr' }];
+      case 'code':
+        return [{ ...at, k: 'code', t: t.text }];
+      case 'blockquote':
+        return blocks(t.tokens as Tk[], lv + 1, true);
+      case 'table':
+        return [{ ...at, k: 'table', rows: [t.header, ...t.rows].map((row: Tk[]) => row.map((c) => runs(c.tokens))) }];
+      case 'list': {
+        const ord = t.ordered ? ++lists : 0;
+        return t.items.flatMap((it: Tk, i: number): Block[] => {
+          const [head, ...rest] = it.tokens as Tk[];
+          const text = head && (head.type === 'text' || head.type === 'paragraph');
+          return [{ ...at, k: 'li', ord, n: (+t.start || 1) + i, r: text ? runs(head.tokens ?? [head]) : [] }, ...blocks(text ? rest : (it.tokens as Tk[]), lv + 1, q)];
+        });
+      }
+      default:
+        return [{ ...at, k: 'p', r: runs(t.tokens ?? [t]) }];
+    }
+  });
+}
+
+// Blocks of a document; empty content is the model's mistake.
+function parse(ext: string, md: string) {
+  lists = 0;
+  const bs = blocks(marked.lexer(md) as Tk[]);
+  if (!bs.length) throw new Error(`${ext}: the content is empty; write the file as Markdown (headings, paragraphs, lists, tables)`);
+  return bs;
+}
+
+// ---------- .docx ----------
+
+const MONO = 'Consolas';
+const GREY = { type: ShadingType.CLEAR, fill: 'F3F4F6', color: 'auto' } as const;
+const LINE = { style: BorderStyle.SINGLE, size: 4, color: '999999' };
+
+function docxRun(x: Run, bold = false) {
+  if (x.t === '\n') return new TextRun({ break: 1 });
+  const o = { text: x.t.replace(/\s*\n\s*/g, ' '), bold: x.b || bold, italics: x.i, strike: x.s, font: x.code ? MONO : undefined, shading: x.code ? GREY : undefined };
+  return x.href ? new ExternalHyperlink({ link: x.href, children: [new TextRun({ ...o, color: '0563C1', underline: {} })] }) : new TextRun(o);
+}
+
+function docxTable(rows: Run[][][]) {
+  const cols = Math.max(...rows.map((r) => r.length));
+  const lens = Array.from({ length: cols }, (_, c) => Math.min(40, Math.max(6, ...rows.map((r) => plain(r[c] ?? []).length))));
+  const widths = lens.map((n) => Math.floor((9000 * n) / lens.reduce((a, b) => a + b, 0)));
+  return new Table({
+    width: { size: 9000, type: WidthType.DXA },
+    columnWidths: widths,
+    borders: { top: LINE, bottom: LINE, left: LINE, right: LINE, insideHorizontal: LINE, insideVertical: LINE },
+    rows: rows.map(
+      (r, i) =>
+        new TableRow({
+          tableHeader: i === 0,
+          children: widths.map((w, c) => new TableCell({ width: { size: w, type: WidthType.DXA }, margins: { top: 60, bottom: 60, left: 100, right: 100 }, shading: i === 0 ? { ...GREY, fill: 'E5E7EB' } : undefined, children: [new Paragraph({ children: (r[c] ?? []).map((x) => docxRun(x, i === 0)) })] })),
+        }),
+    ),
+  });
+}
+
+async function docx(md: string) {
+  const bs = parse('docx', md);
+  const levels = (ordered: boolean) =>
+    Array.from({ length: 9 }, (_, level) => ({
+      level,
+      format: ordered ? LevelFormat.DECIMAL : LevelFormat.BULLET,
+      text: ordered ? `%${level + 1}.` : ['•', '◦', '▪'][level % 3],
+      alignment: AlignmentType.LEFT,
+      style: { paragraph: { indent: { left: 720 + 360 * level, hanging: 360 } } },
+    }));
+  const heading = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3];
+  const children = bs.flatMap((b, idx): (Paragraph | Table)[] => {
+    const indent = b.lv ? { left: 720 * b.lv } : undefined;
+    const border = b.q ? { left: { style: BorderStyle.SINGLE, size: 12, color: '9CA3AF', space: 8 } } : undefined;
+    switch (b.k) {
+      case 'h':
+        return [new Paragraph({ heading: idx === 0 && b.n === 1 ? HeadingLevel.TITLE : heading[Math.min(b.n, 3) - 1], children: b.r.map((x) => docxRun(x)) })];
+      case 'li':
+        return [new Paragraph({ numbering: { reference: b.ord ? 'ol' : 'ul', level: Math.min(b.lv, 8), instance: b.ord }, border, children: b.r.map((x) => docxRun(x)) })];
+      case 'table':
+        return [docxTable(b.rows), new Paragraph({})];
+      case 'code':
+        return b.t.split('\n').map((l) => new Paragraph({ shading: GREY, indent, spacing: { after: 0 }, children: [new TextRun({ text: l, font: MONO, size: 19 })] }));
+      case 'hr':
+        return [new Paragraph({ border: { bottom: LINE } })];
+      default:
+        return [new Paragraph({ indent, border, children: b.r.map((x) => docxRun(x)) })];
+    }
+  });
+  const doc = new Document({
+    styles: { default: { document: { run: { font: 'Calibri', size: 22 } } } },
+    numbering: { config: [{ reference: 'ul', levels: levels(false) }, { reference: 'ol', levels: levels(true) }] },
+    sections: [{ children }],
+  });
+  return Packer.toBuffer(doc);
+}
+
+// ---------- .pdf ----------
+
+// Noto Sans (OFL) comes from npm packages and is read from node_modules, not from the repo.
+const need = createRequire(import.meta.url);
+const FONTS = { r: 'noto-sans/400Regular/NotoSans_400Regular.ttf', b: 'noto-sans/700Bold/NotoSans_700Bold.ttf', i: 'noto-sans/400Regular_Italic/NotoSans_400Regular_Italic.ttf', bi: 'noto-sans/700Bold_Italic/NotoSans_700Bold_Italic.ttf', m: 'noto-sans-mono/400Regular/NotoSansMono_400Regular.ttf' };
+
+function pdf(md: string) {
+  const bs = parse('pdf', md);
+  return new Promise<Buffer>((done, fail) => {
+    const doc = new PDFDocument({ size: 'A4', margin: 56 });
+    const out: Buffer[] = [];
+    doc.on('data', (c: Buffer) => out.push(c));
+    doc.on('end', () => done(Buffer.concat(out)));
+    doc.on('error', fail);
+    for (const [k, p] of Object.entries(FONTS)) doc.registerFont(k, need.resolve(`@expo-google-fonts/${p}`));
+    const left = doc.page.margins.left;
+    const width = doc.page.width - left - doc.page.margins.right;
+    const room = (h: number) => doc.y + h > doc.page.height - doc.page.margins.bottom && doc.addPage();
+    // A line of runs at x, y (continued text keeps the first call's width).
+    const write = (r: Run[], x: number, y: number, w: number, size: number, o: { bold?: boolean; color?: string } = {}): void => {
+      const br = r.findIndex((v) => v.t === '\n'); // pdfkit mangles a continued run that is only a line break: write each line on its own
+      if (br >= 0) return write(r.slice(0, br), x, y, w, size, o), write(r.slice(br + 1), x, doc.y, w, size, o);
+      const rs = r.filter((v) => v.t).map((v) => ({ ...v, t: v.t.replace(/\s*\n\s*/g, ' ') })); // a soft break is a space
+      rs.forEach((v, i) => {
+        doc
+          .font(v.code ? 'm' : `${v.b || o.bold ? 'b' : ''}${v.i ? 'i' : ''}` || 'r')
+          .fontSize(v.code ? size * 0.9 : size)
+          .fillColor(v.href ? '#1D4ED8' : (o.color ?? '#111827'));
+        const opt = { continued: i < rs.length - 1, width: w, link: v.href ?? null, underline: !!v.href, strike: !!v.s }; // set every time: continued text keeps the last run's options
+        if (i) doc.text(v.t, opt); // x and y only on the first run: undefined there would drop the options
+        else doc.text(v.t, x, y, opt);
+      });
+    };
+    const size = [22, 18, 15, 13];
+    for (const b of bs) {
+      const x = left + b.lv * 20;
+      if (b.k === 'h') {
+        room(size[Math.min(b.n, 4) - 1] * 3);
+        write(b.r, x, doc.y + 6, width - b.lv * 20, size[Math.min(b.n, 4) - 1], { bold: true });
+        doc.moveDown(0.4);
+      } else if (b.k === 'li') {
+        room(24);
+        const y = doc.y;
+        doc.font('r').fontSize(11).fillColor('#111827').text(b.ord ? `${b.n}.` : b.lv % 2 ? '–' : '•', x, y, { width: 14, align: 'right', lineBreak: false });
+        write(b.r, x + 20, y, width - b.lv * 20 - 20, 11);
+        doc.moveDown(0.2);
+      } else if (b.k === 'p') {
+        room(24);
+        write(b.r, x, doc.y, width - b.lv * 20, 11, { color: b.q ? '#4B5563' : undefined });
+        doc.moveDown(0.5);
+      } else if (b.k === 'code') {
+        doc.font('m').fontSize(9);
+        for (const l of b.t.split('\n')) {
+          const h = doc.heightOfString(l || ' ', { width: width - 12 });
+          room(h);
+          doc.rect(left, doc.y, width, h).fill('#F3F4F6');
+          doc.fillColor('#111827').text(l || ' ', left + 6, doc.y, { width: width - 12 });
+        }
+        doc.moveDown(0.6);
+      } else if (b.k === 'hr') {
+        room(20);
+        doc.moveTo(left, doc.y + 6).lineTo(left + width, doc.y + 6).strokeColor('#D1D5DB').stroke();
+        doc.moveDown(1);
+      } else {
+        const cols = Math.max(...b.rows.map((r) => r.length));
+        const lens = Array.from({ length: cols }, (_, c) => Math.min(40, Math.max(6, ...b.rows.map((r) => plain(r[c] ?? []).length))));
+        const sum = lens.reduce((a, c) => a + c, 0);
+        doc.moveDown(0.3);
+        b.rows.forEach((row, ri) => {
+          const ws = lens.map((n) => (width * n) / sum);
+          doc.font(ri ? 'r' : 'b').fontSize(10);
+          // shortcut: a row taller than a page is not split and runs off it; split cells across pages if long cells show up
+          const h = Math.max(...ws.map((w, c) => doc.heightOfString(plain(row[c] ?? []) || ' ', { width: w - 8 }))) + 8;
+          room(h);
+          let cx = left;
+          const y = doc.y;
+          ws.forEach((w, c) => {
+            doc.rect(cx, y, w, h).fillAndStroke(ri ? '#FFFFFF' : '#E5E7EB', '#9CA3AF');
+            write(row[c] ?? [], cx + 4, y + 4, w - 8, 10, { bold: !ri });
+            cx += w;
+          });
+          doc.y = y + h;
+        });
+        doc.moveDown(0.8);
+      }
+    }
+    doc.end();
+  });
+}
+
+// ---------- .xlsx ----------
+
+const esc = (s: string) => s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const letters = (i: number): string => (i >= 26 ? letters(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + (i % 26));
+const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const PKG = 'http://schemas.openxmlformats.org/package/2006/relationships';
+
+// One cell: formula, number, percent (style 2), date (style 3) or text; the header row is always bold text.
+function cell(ref: string, v: string, head: boolean) {
+  if (!v) return '';
+  if (head) return `<c r="${ref}" s="1" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
+  if (v.startsWith('=')) return `<c r="${ref}"><f>${esc(v.slice(1))}</f></c>`;
+  // a leading 0 (phone, code) or more than 15 digits (an ID) stays text
+  if (/^-?(0|[1-9]\d{0,14})(\.\d+)?$/.test(v)) return `<c r="${ref}"><v>${v}</v></c>`;
+  if (/^-?\d+(\.\d+)?%$/.test(v)) return `<c r="${ref}" s="2"><v>${+(parseFloat(v) / 100).toFixed(10)}</v></c>`;
+  const d = /^(\d{4})-(\d\d)-(\d\d)$/.exec(v);
+  const ms = d && Date.UTC(+d[1], +d[2] - 1, +d[3]);
+  if (ms !== null && ms !== undefined && new Date(ms).toISOString().startsWith(v)) return `<c r="${ref}" s="3"><v>${ms / 86400000 + 25569}</v></c>`;
+  return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
+}
+
+function xlsx(md: string) {
+  const sheets: { name: string; rows: string[][] }[] = [];
+  let title = '';
+  for (const t of marked.lexer(md) as Tk[]) {
+    if (t.type === 'heading') title = plain(runs(t.tokens));
+    if (t.type !== 'table') continue;
+    // a formula keeps its source text: `*` and `_` in it must not turn into emphasis
+    const rows = [t.header, ...t.rows].map((r: Tk[]) => r.map((c) => (c.text.startsWith('=') ? c.text : plain(runs(c.tokens))).trim()));
+    let name = (title || `Sheet${sheets.length + 1}`).replace(/[[\]:*?/\\]|^'+|'+$/g, '').trim().slice(0, 31) || `Sheet${sheets.length + 1}`;
+    for (let n = 2; sheets.some((s) => s.name.toLowerCase() === name.toLowerCase()); n++) name = `${name.slice(0, 31 - String(n).length - 1)} ${n}`;
+    sheets.push({ name, rows });
+    title = '';
+  }
+  if (!sheets.length) throw new Error('xlsx: put each sheet as a Markdown table under a "## Sheet name" heading (first row = column names, a cell starting with = is a formula)');
+  if (sheets.reduce((n, s) => n + s.rows.reduce((m, r) => m + r.length, 0), 0) > MAX_CELLS) throw new Error(`xlsx: more than ${MAX_CELLS} cells; split the data into fewer rows or leave some columns out`);
+  const xml = (body: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${body}`;
+  const files: Record<string, Uint8Array> = {
+    '[Content_Types].xml': strToU8(xml(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`)),
+    '_rels/.rels': strToU8(xml(`<Relationships xmlns="${PKG}"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`)),
+    'xl/workbook.xml': strToU8(xml(`<workbook xmlns="${NS}" xmlns:r="${R}"><sheets>${sheets.map((s, i) => `<sheet name="${esc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><calcPr fullCalcOnLoad="1"/></workbook>`)),
+    'xl/_rels/workbook.xml.rels': strToU8(xml(`<Relationships xmlns="${PKG}">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${R}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${R}/styles" Target="styles.xml"/></Relationships>`)),
+    // cellXfs: 0 normal, 1 bold header, 2 percent (0.00%), 3 date
+    'xl/styles.xml': strToU8(xml(`<styleSheet xmlns="${NS}"><numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`)),
+  };
+  sheets.forEach(({ rows }, i) => {
+    const cols = Math.max(...rows.map((r) => r.length));
+    const wide = Array.from({ length: cols }, (_, c) => Math.min(50, Math.max(8, ...rows.map((r) => [...(r[c] ?? '')].length + 2))));
+    const data = rows.map((r, y) => `<row r="${y + 1}">${r.map((v, x) => cell(`${letters(x)}${y + 1}`, v, !y)).join('')}</row>`).join('');
+    files[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(xml(`<worksheet xmlns="${NS}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${wide.map((w, c) => `<col min="${c + 1}" max="${c + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${data}</sheetData></worksheet>`));
+  });
+  return Buffer.from(zipSync(files));
+}
+
+// ---------- .pptx ----------
+
+function pptx(md: string) {
+  const deck: Deck = { title: '', slides: [] };
+  for (const b of parse('pptx', md)) {
+    if (b.k === 'h' && b.n === 1 && !deck.title) deck.title = plain(b.r).trim();
+    else if (b.k === 'h' && b.n === 2) deck.slides.push({ title: plain(b.r).trim() || '-', bullets: [], notes: '' });
+    else if (deck.slides.length) {
+      const s = deck.slides.at(-1)!;
+      const lines = b.k === 'h' || b.k === 'p' || b.k === 'li' ? plain(b.r).split('\n') : b.k === 'code' ? b.t.split('\n') : b.k === 'table' ? b.rows.map((r) => r.map(plain).join(' | ')) : [];
+      for (const line of lines.map((l) => l.trim()).filter(Boolean)) {
+        const note = b.k !== 'li' && /^notes?:\s*(.*)$/i.exec(line);
+        if (note) s.notes = `${s.notes}${s.notes ? '\n' : ''}${note[1]}`;
+        else s.bullets.push(line);
+      }
+    }
+  }
+  if (!deck.slides.length) throw new Error('pptx: start every slide with a "## Slide title" heading, then "- " bullet lines; a line "Note: ..." is the speaker notes');
+  if (deck.slides.length > MAX_SLIDES) throw new Error(`pptx: ${deck.slides.length} slides; the limit is ${MAX_SLIDES}, so merge or drop some`);
+  deck.title ||= deck.slides[0].title;
+  return deckPptx(deck);
+}
+
+export async function renderFile(ext: 'docx' | 'xlsx' | 'pptx' | 'pdf', markdown: string): Promise<Buffer> {
+  if (ext === 'xlsx') return xlsx(markdown);
+  if (ext === 'pptx') return pptx(markdown);
+  if (ext === 'docx') return docx(markdown);
+  if (ext === 'pdf') return pdf(markdown);
+  throw new Error(`.${ext as string} files cannot be created; use docx, xlsx, pptx or pdf`);
+}

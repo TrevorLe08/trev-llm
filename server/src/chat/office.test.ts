@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { strFromU8, unzipSync } from 'fflate';
+import { officeText, pdfText } from '../core/documents.ts';
+import { renderFile } from './office.ts';
+
+const VI = 'Tiếng Việt có dấu: ệ ữ ằ ở Đ đ ỹ';
+const MD = `# Báo cáo\n\n## Tổng quan\n\n${VI} với **đậm**, *nghiêng*, \`mã\` và [liên kết](https://example.com).\n\n- một\n  - hai\n- ba\n\n1. x\n2. y\n\n| Tên | Số |\n|---|---|\n| An | 12 |\n| Bình | 7 |\n\n> trích dẫn\n\n\`\`\`\nlet a = 1;\n\`\`\`\n\n---\n`;
+
+const sheetXml = (buf: Buffer, n: number) => strFromU8(unzipSync(buf)[`xl/worksheets/sheet${n}.xml`]);
+
+test('docx: heading, table cells and Vietnamese come back through officeText', async () => {
+  const text = officeText(await renderFile('docx', MD), 'a.docx');
+  for (const s of ['Báo cáo', 'Tổng quan', VI, 'Bình', '12', 'trích dẫn', 'let a = 1;']) assert.ok(text.includes(s), s);
+});
+
+test('pdf: Vietnamese text extracts from a multi-page file', async () => {
+  const { text } = await pdfText(new Uint8Array(await renderFile('pdf', MD + Array.from({ length: 80 }, (_, i) => `Dòng ${i}: ${VI}`).join('\n\n'))));
+  assert.ok(text.includes('Tiếng Việt có dấu: ệ ữ ằ ở Đ đ ỹ'));
+  assert.ok(text.includes('Bình') && text.includes('Dòng 79'));
+  assert.ok(text.includes('let a = 1;'));
+});
+
+test('pdf: a table longer than a page keeps all its rows', async () => {
+  const rows = Array.from({ length: 90 }, (_, i) => `| Hàng ${i} | ${VI} |`).join('\n');
+  const { text } = await pdfText(new Uint8Array(await renderFile('pdf', `| Cột | Chữ |\n|---|---|\n${rows}`)));
+  assert.ok(text.includes('Hàng 0') && text.includes('Hàng 89'));
+});
+
+test('xlsx: sheet names, formulas, numbers, percents and dates', async () => {
+  const buf = await renderFile('xlsx', '## Doanh thu\n\n| Tên | Số | Tỷ lệ | Ngày | Tổng |\n|---|---|---|---|---|\n| An | 12 | 5% | 2024-03-01 | =B2*2 |\n\n| A |\n|---|\n| x |\n\n## Doanh thu\n\n| A |\n|---|\n| y |\n');
+  const text = officeText(buf, 'a.xlsx');
+  assert.deepEqual([...text.matchAll(/^## Sheet: (.*)$/gm)].map((m) => m[1]), ['Doanh thu', 'Sheet2', 'Doanh thu 2']);
+  const xml = sheetXml(buf, 1);
+  assert.match(xml, /<f>B2\*2<\/f>/);
+  assert.match(xml, /<c r="B2"><v>12<\/v><\/c>/);
+  assert.match(xml, /<c r="C2" s="2"><v>0.05<\/v><\/c>/);
+  assert.match(xml, /<c r="D2" s="3"><v>45352<\/v><\/c>/);
+  assert.match(xml, /<c r="A2" t="inlineStr">/);
+  const ids = sheetXml(await renderFile('xlsx', '| Phone | ID | Price |\n|---|---|---|\n| 0901234567 | 0123456789012345678 | 0.5 |\n'), 1);
+  assert.match(ids, /<c r="A2" t="inlineStr"><is><t xml:space="preserve">0901234567</);
+  assert.match(ids, /<c r="B2" t="inlineStr">/);
+  assert.match(ids, /<c r="C2"><v>0.5<\/v>/);
+});
+
+test('xlsx: too many cells is refused', async () => {
+  const rows = Array.from({ length: 5001 }, () => '| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |').join('\n');
+  await assert.rejects(renderFile('xlsx', `## S\n\n| a | b | c | d | e | f | g | h | i | j |\n|---|---|---|---|---|---|---|---|---|---|\n${rows}`), /50000 cells/);
+});
+
+test('pptx: slides, bullets and speaker notes', async () => {
+  const text = officeText(await renderFile('pptx', '# Bộ nhớ đệm\n\n## Cache là gì?\n\n- Nằm giữa CPU và RAM\n  - nhanh hơn\n\nMột đoạn thường\n\nNote: nói chậm\n\n## Kết luận\n\n- Hết'), 'a.pptx');
+  assert.equal(text.match(/^## Slide \d+$/gm)?.length, 3); // cover + 2
+  for (const s of ['Cache là gì?', 'nhanh hơn', 'Một đoạn thường', 'Kết luận']) assert.ok(text.includes(s), s);
+});
+
+test('pptx: speaker notes end up in the file', async () => {
+  const parts = unzipSync(await renderFile('pptx', '## A\n\n- x\n\nNote: nói chậm thôi'));
+  assert.ok(Object.entries(parts).some(([n, d]) => n.includes('notesSlide') && strFromU8(d).includes('nói chậm thôi')));
+});
+
+test('errors tell the model how to fix the input', async () => {
+  await assert.rejects(renderFile('xlsx', 'just text, no table'), /xlsx: put each sheet as a Markdown table/);
+  await assert.rejects(renderFile('pptx', 'no headings here'), /pptx: start every slide with a "## /);
+  await assert.rejects(renderFile('pptx', Array.from({ length: 61 }, (_, i) => `## s${i}`).join('\n\n')), /61 slides/);
+  await assert.rejects(renderFile('docx', '  '), /empty/);
+  await assert.rejects(renderFile('exe' as 'pdf', 'x'), /cannot be created/);
+});
+
+test('odd Markdown never crashes', async () => {
+  const odd = '<div>html</div>\n\n![img](x.png)\n\n- [ ] task\n\n[rel](page.md) <br> a\|b\n\n```\n\n```\n\n| only header |\n|---|\n';
+  for (const ext of ['docx', 'pdf'] as const) assert.ok((await renderFile(ext, odd)).length > 100);
+});
