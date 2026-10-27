@@ -6,6 +6,8 @@ import path from 'node:path';
 import { get, run, UPLOAD_DIR, type AttachmentRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { MAX_TEXT, OFFICE_EXT, OFFICE_MIME, TEXT_EXT, joinPages, officeText, pdfPages, pdfText } from '../core/documents.ts';
+import { buildFile } from '../chat/office.ts';
+import { attachment } from '../chat/slides.ts';
 import { startOcr } from '../rag/ocr.ts';
 
 export const uploads = Router();
@@ -95,6 +97,26 @@ export async function pageStarts(id: string): Promise<number[] | null> {
     return null;
   }
 }
+
+// Word, Excel, PowerPoint or PDF built from Markdown made in the page (a Studio output's export); nothing is stored.
+uploads.post('/render', async (req, res) => {
+  const { name, markdown } = req.body ?? {};
+  if (typeof name !== 'string' || typeof markdown !== 'string' || !/\.(docx|xlsx|pptx|pdf)$/i.test(name)) throw new HttpError(400, 'Send a name ending in .docx, .xlsx, .pptx or .pdf and its Markdown');
+  const file = await buildFile(name, markdown).catch((e: Error) => {
+    throw new HttpError(400, e.message);
+  });
+  res.set({ 'Content-Type': 'application/octet-stream', 'Content-Disposition': attachment(name), 'X-Content-Type-Options': 'nosniff' });
+  res.send(file.bytes);
+});
+
+// A file the AI made in a chat (create_file). Always a download, never shown by the browser: a created .html must not run inside this app.
+uploads.get('/:id/download', (req, res) => {
+  const a = get<AttachmentRow>('SELECT * FROM attachments WHERE id = ?', req.params.id);
+  if (!a) throw new HttpError(404, 'File not found');
+  res.attachment(a.name);
+  res.set({ 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
+  res.sendFile(path.join(UPLOAD_DIR, a.id));
+});
 
 // Only images are served back (for thumbnails); serving uploaded HTML from our origin would be an XSS hole.
 uploads.get('/:id', (req, res) => {

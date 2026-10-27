@@ -16,7 +16,7 @@ import Thinking, { Elapsed } from '@/components/chat/Thinking.tsx';
 import { UserAvatar } from '@/components/profile/Profile.tsx';
 import StepsGroup from '@/components/chat/StepsGroup.tsx';
 import SummaryItem from '@/components/chat/SummaryItem.tsx';
-import CreatedFiles from '@/components/projects/CreatedFiles.tsx';
+import CreatedFiles, { ReplyFiles } from '@/components/projects/CreatedFiles.tsx';
 
 // Shown under an answer that did not end normally (stats.finishReason, set by the server).
 const CUT: Record<string, string> = {
@@ -100,7 +100,7 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
           </div>
         )}
 
-        {m.attachments.length > 0 && (
+        {isUser && m.attachments.length > 0 && (
           <div className="flex flex-wrap justify-end gap-2">
             {m.attachments.map((a) =>
               a.mime.startsWith('image/') ? (
@@ -135,6 +135,7 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
                 <StepsGroup rounds={steps} messageId={m.id} live={!!live} perRound={perRound} />
                 {answer && <Markdown text={answer} cites={m.stats?.sources} />}
                 {rounds && <CreatedFiles conversationId={m.conversation_id} rounds={rounds} />}
+                {m.attachments.length > 0 && <ReplyFiles files={m.attachments} />}
               </div>
             ) : content ? (
               <Markdown text={content} cites={m.stats?.sources} />

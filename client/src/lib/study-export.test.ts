@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { branchPrompt, csv, explainPrompt, reportMarkdown, sourceLine } from './study-export.ts';
+import { branchPrompt, csv, explainPrompt, mdTable, reportMarkdown, sourceLine } from './study-export.ts';
 
 test('csv quotes every cell, doubles quotes, keeps commas and line breaks inside cells', () => {
   assert.equal(csv([['a', 'b,c'], ['say "hi"', 'x\ny']]), '﻿"a","b,c"\r\n"say ""hi""","x\ny"');
@@ -22,4 +22,8 @@ test('explainPrompt: the question and the pick; a wrong pick also names the righ
 test('branchPrompt: the branch with its path from the root, and how it relates to the one above it', () => {
   assert.equal(branchPrompt(['Bộ nhớ', 'RAM', 'DDR5']), 'Dựa trên các tài liệu này, hãy giải thích «Bộ nhớ › RAM › DDR5»: nó là gì và nó liên quan thế nào đến «Bộ nhớ › RAM».');
   assert.equal(branchPrompt(['Bộ nhớ']), 'Dựa trên các tài liệu này, hãy giải thích «Bộ nhớ»: nó là gì và gồm những ý chính nào.');
+});
+
+test('mdTable: a header line, and a cell keeps a | and loses its line breaks', () => {
+  assert.equal(mdTable([['A', 'B'], ['x|y', 'one\ntwo']]), '| A | B |\n|---|---|\n| x\\|y | one two |');
 });

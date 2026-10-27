@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -400,7 +400,7 @@ test('outside a project /helper is plain text and the model is told nothing abou
   reply = () => ({ content: 'Sorry, I do not know that command.' });
   assert.equal((await say(conv, '/helper reader read my notes')).status, 200);
   assert.equal(seen.length, 1);
-  assert.equal(seen[0].tools, undefined);
+  assert.deepEqual(seen[0].tools?.map((t) => t.function.name), ['create_file']); // no delegate
   assert.deepEqual(seen[0].messages, [{ role: 'user', content: '/helper reader read my notes' }]);
 });
 
@@ -429,4 +429,21 @@ test('a stream the upstream closes early is carried on, up to twice, as one answ
   assert.equal(cutMsg.content, 'ababab');
   assert.equal(cutMsg.stats.finishReason, 'dropped');
   assert.equal(seen[2].messages.filter((m) => m.role === 'assistant').length, 1); // the second resume replaced the first, it did not stack
+});
+
+test('a file made with create_file in an ordinary chat is kept with the reply and deleted with the chat', async () => {
+  const conv = (await call('POST', '/conversations')).data.conversation.id as string;
+  reply = (b) => (b.messages.at(-1)?.role === 'tool' ? { content: 'Here it is.' } : { call: { name: 'create_file', args: { name: 'plan.xlsx', content: '## Plan\n\n| Task | Days |\n|---|---|\n| Draft | 3 |' } } });
+  assert.equal((await say(conv, 'Make me a plan as a spreadsheet')).status, 200);
+  const answer = (await call('GET', `/conversations/${conv}`)).data.messages.find((m: { role: string }) => m.role === 'assistant');
+  assert.equal(answer.content, 'Here it is.');
+  assert.equal(answer.attachments.length, 1);
+  const [file] = answer.attachments as { id: string; name: string; mime: string }[];
+  assert.equal(file.name, 'plan.xlsx');
+  assert.match(file.mime, /spreadsheetml/);
+  assert.ok(get('SELECT 1 FROM attachments WHERE id = ?', file.id));
+
+  assert.equal((await call('DELETE', `/conversations/${conv}`)).status, 200);
+  assert.equal(get('SELECT 1 FROM attachments WHERE id = ?', file.id), undefined);
+  assert.equal(existsSync(path.join(UPLOAD_DIR, file.id)), false);
 });

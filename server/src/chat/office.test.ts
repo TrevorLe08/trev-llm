@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
 import { officeText, pdfText } from '../core/documents.ts';
-import { renderFile } from './office.ts';
+import { markdownDeck, renderFile } from './office.ts';
 
 const VI = 'Tiếng Việt có dấu: ệ ữ ằ ở Đ đ ỹ';
 const MD = `# Báo cáo\n\n## Tổng quan\n\n${VI} với **đậm**, *nghiêng*, \`mã\` và [liên kết](https://example.com).\n\n- một\n  - hai\n- ba\n\n1. x\n2. y\n\n| Tên | Số |\n|---|---|\n| An | 12 |\n| Bình | 7 |\n\n> trích dẫn\n\n\`\`\`\nlet a = 1;\n\`\`\`\n\n---\n`;
@@ -57,6 +57,8 @@ test('pptx: slides, bullets and speaker notes', async () => {
 test('pptx: speaker notes end up in the file', async () => {
   const parts = unzipSync(await renderFile('pptx', '## A\n\n- x\n\nNote: nói chậm thôi'));
   assert.ok(Object.entries(parts).some(([n, d]) => n.includes('notesSlide') && strFromU8(d).includes('nói chậm thôi')));
+  // a Note: line right under a bullet, a "- Note:" bullet
+  assert.deepEqual(markdownDeck('## A\n\n- x\nNote: nói chậm\n- Note: ghi nhớ').slides[0], { title: 'A', bullets: ['x', 'Note: ghi nhớ'], notes: 'nói chậm' });
 });
 
 test('errors tell the model how to fix the input', async () => {

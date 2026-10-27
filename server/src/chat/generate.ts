@@ -11,6 +11,7 @@ import { effortParams, getProvider, listModels, listModelsWithState, type ModelI
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round } from '../tools/index.ts';
 import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, type ContextParts } from './context.ts';
+import { createFileTool } from './files.ts';
 import { toApiMessages, toolCallParams } from './history.ts';
 import { helperTools } from './helpers.ts';
 import { checkCites, notebookContext, notebookTools, type Cite, type NotebookPlan } from './notebooks.ts';
@@ -34,6 +35,10 @@ const COMPACT_PROMPT =
 
 // Model-facing: sent after a reply that was cut off by a dropped connection.
 const RESUME_PROMPT = 'Your last reply was cut off. Continue exactly where you stopped, without repeating anything and without any preamble.';
+
+// The files a reply made with create_file: kept as its attachments, so they are deleted with it.
+const created = (rounds: Round[]) =>
+  loadAttachments(rounds.flatMap((r) => r.calls.flatMap((c) => (c.name === 'create_file' && c.file ? [c.file.id] : [])))).map(({ id, name, mime }) => ({ id, name, mime }));
 
 // Streams one assistant reply under `parentId` as SSE:
 // start(view) -> (delta* -> [tool* -> round])* -> [error] -> done(view). Tool calls wait for the user's approval.
@@ -83,7 +88,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // After `start`, so the UI shows the reply box while slow MCP servers start up.
     const withTools = s.tools && !compact;
     if (withTools) send('phase', { label: 'Starting tools (MCP, skills)…' });
-    // Project chats always get the project file tools ("Tools" in the chat box is for MCP and skills),
+    // Project chats always get the project file tools ("Tools" in the chat box is for MCP and skills), other chats create_file,
     // and delegate when the project has helper models.
     let info: ModelInfo | undefined; // the answering model, once known: its context size and vision shape the project part
     const cites: Cite[] = []; // a notebook chat: the passages this reply may cite as [n]
@@ -93,8 +98,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       withTools ? await buildToolset() : null,
       compact ? []
       : conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false), ...helpers.entries]
-      : conv.notebook_id ? notebookTools(conv.notebook_id, cites)
-      : [],
+      : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites), createFileTool(cites)]
+      : [createFileTool()],
     );
     const useTools = !!toolset?.defs.length;
     // "/helper <who> <task>" ending the chat: the user runs those helpers, so the first round is this delegate call,
@@ -128,7 +133,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     };
     for (const m of rest) {
       parts.chat += estTokens(m.content) + estTokens(m.steps_json ?? '');
-      for (const f of loadAttachments(attachmentsOf(m).map((a) => a.id)))
+      for (const f of m.role === 'user' ? loadAttachments(attachmentsOf(m).map((a) => a.id)) : []) // a reply's files (create_file) are not sent
         if (f.mime.startsWith('image/')) parts.images++;
         else parts.files += estTokens(f.text ?? '');
     }
@@ -357,8 +362,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         finishReason: ac.signal.aborted ? 'stopped' : (cut ?? finish ?? undefined), // 'length' | 'content_filter' | 'dropped' show a notice under the answer
       };
       run(
-        'UPDATE messages SET content = ?, reasoning = ?, stats_json = ?, steps_json = ? WHERE id = ?',
-        content, reasoning, JSON.stringify(stats), steps, assistantId,
+        'UPDATE messages SET content = ?, reasoning = ?, stats_json = ?, steps_json = ?, attachments_json = ? WHERE id = ?',
+        content, reasoning, JSON.stringify(stats), steps, JSON.stringify(conv.project_id ? [] : created(rounds)), assistantId,
       );
     }
     if (error) send('error', { message: error });

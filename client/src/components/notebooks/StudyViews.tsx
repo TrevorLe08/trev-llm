@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Download, Minus, MoreVertical, Pencil, Plus, RotateCcw, Shuffle, Sparkles, Trash2, X } from 'lucide-react';
 import type { Cited, StudioCard, StudioQuestion, StudioRow, StudioSection } from '@/types.ts';
-import { csv, explainPrompt, reportMarkdown, sourceLine } from '@/lib/study-export.ts';
+import { toast } from 'sonner';
+import { csv, downloadOffice, explainPrompt, mdTable, reportMarkdown, sourceLine } from '@/lib/study-export.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -43,6 +44,17 @@ function save(name: string, text: string, type: string) {
   URL.revokeObjectURL(a.href);
 }
 const downloadCsv = (name: string, rows: string[][]) => save(`${name}.csv`, csv(rows), 'text/csv');
+const office = (name: string, markdown: string) => downloadOffice(name, markdown).catch((e: Error) => toast.error(e.message));
+const LABEL = { docx: 'Word', xlsx: 'Excel', pdf: 'PDF' };
+
+// Word/Excel/PDF downloads of an output, built by the server (no tokens).
+function OfficeButtons({ name, kinds, markdown }: { name: string; kinds: (keyof typeof LABEL)[]; markdown: () => string }) {
+  return kinds.map((k) => (
+    <Button key={k} variant="outline" size="sm" onClick={() => office(`${name}.${k}`, markdown())}>
+      <Download /> {LABEL[k]}
+    </Button>
+  ));
+}
 
 // A ring filled by the share that was right, with "right/total" and the percentage in the middle; the counts beside it.
 function Score({ right, total, lines }: { right: number; total: number; lines: [string, number, string?][] }) {
@@ -122,6 +134,7 @@ type Mark = 'know' | 'dont';
 export function Flashcards({ title, cards, onSave }: { title: string; cards: StudioCard[]; onSave: (cards: StudioCard[]) => Promise<boolean> }) {
   // each card gets a key that stays when cards are added or deleted
   const [deck, setDeck] = useState(() => cards.map((c, k) => ({ ...c, k })));
+  const table = () => [['Front', 'Back', 'Source', 'Page'], ...deck.map((c) => [c.front, c.back, c.source, c.page ? String(c.page) : ''])];
   const [order, setOrder] = useState(() => cards.map((_, k) => k));
   const [at, setAt] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -216,8 +229,11 @@ export function Flashcards({ title, cards, onSave }: { title: string; cards: Stu
           <DropdownMenuItem onSelect={() => restart([...order].sort(() => Math.random() - 0.5))}>
             <Shuffle /> Shuffle the deck
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => downloadCsv(title, [['Front', 'Back', 'Source', 'Page'], ...deck.map((c) => [c.front, c.back, c.source, c.page ? String(c.page) : ''])])}>
+          <DropdownMenuItem onSelect={() => downloadCsv(title, table())}>
             <Download /> Download the deck
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => office(`${title}.xlsx`, `# ${title}\n\n${mdTable(table())}`)}>
+            <Download /> Download as Excel
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setEditing({ k: null })}>
@@ -427,9 +443,12 @@ export function Report({ title, sections }: { title: string; sections: StudioSec
   return (
     <div className="space-y-4">
       <Unverified items={sections} />
-      <Button variant="outline" size="sm" onClick={() => save(`${title}.md`, reportMarkdown(title, sections), 'text/markdown')}>
-        <Download /> Export Markdown
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" onClick={() => save(`${title}.md`, reportMarkdown(title, sections), 'text/markdown')}>
+          <Download /> Export Markdown
+        </Button>
+        <OfficeButtons name={title} kinds={['docx', 'pdf']} markdown={() => reportMarkdown(title, sections)} />
+      </div>
       {sections.map((s, i) => (
         <section key={i} className="space-y-2">
           <h3 className="text-base font-semibold">{s.heading}</h3>
@@ -445,12 +464,16 @@ export function Report({ title, sections }: { title: string; sections: StudioSec
 
 // A table the AI extracted from the sources: one row per item, with where it was found; saved as CSV.
 export function DataTable({ title, columns, rows }: { title: string; columns: string[]; rows: StudioRow[] }) {
+  const table = () => [[...columns, 'Source', 'Page'], ...rows.map((r) => [...r.cells, r.source, r.page ? String(r.page) : ''])];
   return (
     <div className="space-y-3">
       <Unverified items={rows} />
-      <Button variant="outline" size="sm" onClick={() => downloadCsv(title, [[...columns, 'Source', 'Page'], ...rows.map((r) => [...r.cells, r.source, r.page ? String(r.page) : ''])])}>
-        <Download /> Export CSV
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" onClick={() => downloadCsv(title, table())}>
+          <Download /> Export CSV
+        </Button>
+        <OfficeButtons name={title} kinds={['xlsx', 'docx', 'pdf']} markdown={() => `# ${title}\n\n${mdTable(table())}`} />
+      </div>
       <div className="overflow-x-auto rounded-lg border">
         <table className="w-full text-left text-sm">
           <thead className="bg-muted/60">

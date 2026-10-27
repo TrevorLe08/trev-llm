@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { conversationQuery, projectQuery } from '@/api/queries.ts';
-import type { Round } from '@/types.ts';
+import type { Attachment, Round } from '@/types.ts';
 import { FileChip } from '@/components/chat/FileChip.tsx';
-import FileViewer from '@/components/projects/FileViewer.tsx';
+import FileViewer, { askRunnable } from '@/components/projects/FileViewer.tsx';
 
 // Replies saved before calls recorded their file only say it in the result text.
 const pathFromResult = (r = '') => /^Created (.+)$/.exec(r)?.[1] ?? / was saved as (.+)$/.exec(r)?.[1];
@@ -41,6 +41,26 @@ export default function CreatedFiles({ conversationId, rounds }: { conversationI
         );
       })}
       {openedFile && <FileViewer projectId={projectId} file={openedFile} onClose={() => setOpened(null)} />}
+    </div>
+  );
+}
+
+// The files a reply made in an ordinary or notebook chat (create_file); a click downloads one.
+export function ReplyFiles({ files }: { files: Attachment[] }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {files.map((f) => (
+        <a
+          key={f.id}
+          href={`/api/uploads/${f.id}/download`}
+          download
+          onClick={(e) => askRunnable(e, f.name, 'Open it in an editor and read it before running it')}
+          className="rounded-lg transition-colors hover:bg-accent [&>div]:bg-transparent"
+          title={`Download ${f.name}`}
+        >
+          <FileChip name={f.name} />
+        </a>
+      ))}
     </div>
   );
 }

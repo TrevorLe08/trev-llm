@@ -6,6 +6,9 @@ import { all, db, get, run, UPLOAD_DIR, type AttachmentRow, type ProjectRow, typ
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
+import { markdownDeck } from '../chat/office.ts';
+import { layoutDeck, slidePng } from '../chat/slides.ts';
+import { OFFICE_MIME } from '../core/documents.ts';
 import { Helpers, projectHelpers } from '../chat/helpers.ts';
 import { MAX_BYTES, MAX_FILES, getProject, projectFiles, projectFolders } from '../chat/projects.ts';
 import { attachmentIdsOf, dropUnusedAttachments, flushDeleted } from '../chat/store.ts';
@@ -119,10 +122,22 @@ const projectFile = (projectId: string, attachmentId: string) => {
   return f;
 };
 
-// The text of a file, for viewing it in the app (PDF and Office files: the text the AI reads).
+// The deck of a .pptx the AI created. An uploaded .pptx's text is extracted text, not our Markdown, so it has none.
+const deckOf = (f: ReturnType<typeof projectFile>) => (f.ai && f.text && f.mime === OFFICE_MIME.pptx ? markdownDeck(f.text) : undefined);
+
+// The text of a file, for viewing it in the app (PDF and Office files: the text the AI reads; deck: the slides of an AI .pptx).
 projects.get('/:id/files/:attachmentId/text', (req, res) => {
   const f = projectFile(req.params.id, req.params.attachmentId);
-  res.json({ path: f.path, text: f.text });
+  res.json({ path: f.path, text: f.text, deck: deckOf(f) });
+});
+
+// Slide n of an AI .pptx as an image; 1 is the title slide. A file never changes in place (edits are copies), so the image is cached for good.
+projects.get('/:id/files/:attachmentId/slides/:n.png', (req, res) => {
+  const deck = deckOf(projectFile(req.params.id, req.params.attachmentId));
+  const slide = deck && layoutDeck(deck)[Number(req.params.n) - 1];
+  if (!slide) throw new HttpError(404, 'Slide not found');
+  res.set({ 'Content-Type': 'image/png', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=31536000, immutable' });
+  res.send(slidePng(slide));
 });
 
 // Always a download, never shown by the browser: a created .html file must not run inside this app.

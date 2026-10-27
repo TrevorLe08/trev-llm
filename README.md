@@ -69,7 +69,10 @@ Sidebar → **Projects** → nút thư mục "+" để tạo project. Mỗi proj
   - File nằm vừa một nửa context của model (tối đa ~100k token) được gửi nguyên văn.
   - Còn lại, model chỉ thấy danh sách file và tự mở bằng công cụ `project_search`, `project_read`, `project_list`. Cần model hỗ trợ tool calling; công cụ này luôn bật trong chat của project, không cần nút Tools.
   - Ảnh: ≤ 10 ảnh và model có vision thì gửi kèm; nhiều hơn thì model mở bằng `project_view_image`.
-- **AI tạo file:** trong chat của project, AI lưu được file chữ và code mới (script, báo cáo Markdown, CSV…) bằng `project_create_file`.
+- **AI tạo file:** AI tạo được file chữ, code, Word, Excel, PowerPoint và PDF (xem `plan-files.md`). AI chỉ viết Markdown, app tự dựng file nên chữ Việt luôn đúng dấu.
+  - Trong chat của project, file được lưu vào project bằng `project_create_file`, xem trước được (pptx có ảnh từng slide).
+  - Trong chat thường và chat notebook, `create_file` luôn bật. File nằm dưới câu trả lời để tải về và bị xóa cùng chat. File tạo trong notebook có thêm mục Sources cho các trích dẫn `[n]`.
+  - Kết quả Studio dạng báo cáo và bảng tải về được dưới dạng Word, Excel hoặc PDF, không tốn token.
   - AI chỉ tạo mới, không bao giờ sửa hay xóa file có sẵn. Trùng đường dẫn thì file mới tự đổi tên thành `a (2).py`.
   - Nhờ AI sửa một file thì AI tạo **bản sao đã sửa** cạnh bản gốc (ví dụ `app (2).py`) và nói đã đổi gì. Bản gốc giữ nguyên; thấy ổn thì bạn xóa bản cũ và đổi tên bản mới.
   - File hiện ở mục **Created by AI**, bấm vào để xem (code có tô màu), tải về, hoặc **Use as a source**.

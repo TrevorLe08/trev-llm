@@ -241,7 +241,7 @@ function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { note
           ) : o.content?.root ? (
             <MindMap title={o.title} root={o.content.root} onAsk={onExplain} />
           ) : o.content?.slides ? (
-            <SlideDeck notebookId={notebookId} outputId={o.id} title={o.content.title} slides={o.content.slides} />
+            <SlideDeck base={`/api/notebooks/${notebookId}/studio/${o.id}`} pptx={`/api/notebooks/${notebookId}/studio/${o.id}/slides.pptx`} title={o.content.title} slides={o.content.slides} />
           ) : o.content?.rows ? (
             <DataTable title={o.title} columns={o.content.columns ?? []} rows={o.content.rows} />
           ) : (

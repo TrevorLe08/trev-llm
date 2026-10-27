@@ -63,7 +63,11 @@ Office (máy không có); PDF đã render ra ảnh và xem bằng mắt. Còn t�
 - Cửa kiểm tra: `pnpm test` xanh; mở file thử bằng LibreOffice hoặc Word nếu máy có, không có thì ghi lại là chưa
   kiểm được.
 
-## Giai đoạn 2: nối vào chat của project
+## Giai đoạn 2: nối vào chat của project [xong]
+
+Đã làm: `project_create_file` tạo 4 định dạng (dựng trước khi lưu, lỗi không để lại gì), `FileViewer` xem trước
+Markdown, pptx xem ảnh slide qua route `files/:id/slides/:n.png` (chỉ file AI tạo). Đã thử trong app demo: xem trước
+pptx/xlsx, icon, tải về đúng file. Chưa thử với model thật xem nó có viết đúng dạng không.
 
 - `createProjectFile` nhận thêm 4 đuôi này:
   - ghi file nhị phân vào `UPLOAD_DIR`;
@@ -80,7 +84,16 @@ Office (máy không có); PDF đã render ra ảnh và xem bằng mắt. Còn t�
   - `CreatedFiles` hiện icon đúng loại file (`fileIconUrl` có sẵn).
 - Cửa kiểm tra: chạy demo với model giả, nhờ AI tạo cả 4 loại, rồi kiểm tra xem trước, tải về và kích thước file.
 
-## Giai đoạn 3: chat thường và notebook
+## Giai đoạn 3: chat thường và notebook [xong]
+
+Đã làm:
+- `create_file` (`chat/files.ts`) trong chat thường và chat notebook. File được lưu vào `attachments_json` của câu trả lời, tải qua
+  `GET /uploads/:id/download`, xóa cùng chat. File tạo trong notebook có thêm mục `## Sources` cho các `[n]` (với xlsx là một sheet).
+- Studio: báo cáo có nút Word/PDF; bảng có Excel/Word/PDF; thẻ ghi nhớ có "Download as Excel". File dựng qua
+  `POST /uploads/render`, không lưu lại.
+- Test chạy cả lượt chat với model giả.
+
+Chưa có: xem trước file trong chat thường (chỉ tải về được); quiz chưa xuất file được.
 
 - Chat thường: thêm tool `create_file`, cùng bộ dựng file.
   - File lưu thành attachment của tin trả lời (`ToolCall.file` như hiện nay), tải qua một route download mới ở

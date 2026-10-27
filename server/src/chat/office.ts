@@ -3,6 +3,7 @@ import { AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, 
 import { strToU8, zipSync } from 'fflate';
 import { marked, type Tokens } from 'marked';
 import PDFDocument from 'pdfkit';
+import { OFFICE_MIME, TEXT_EXT } from '../core/documents.ts';
 import { deckPptx, type Deck } from './slides.ts';
 
 // The AI writes Markdown; this builds the real .docx / .pdf / .xlsx / .pptx from it. A message thrown here goes to the model: it says how to fix the input.
@@ -298,7 +299,8 @@ function xlsx(md: string) {
 
 // ---------- .pptx ----------
 
-function pptx(md: string) {
+// Also used to preview a created deck (its slide images), so both read the Markdown the same way.
+export function markdownDeck(md: string) {
   const deck: Deck = { title: '', slides: [] };
   for (const b of parse('pptx', md)) {
     if (b.k === 'h' && b.n === 1 && !deck.title) deck.title = plain(b.r).trim();
@@ -306,8 +308,9 @@ function pptx(md: string) {
     else if (deck.slides.length) {
       const s = deck.slides.at(-1)!;
       const lines = b.k === 'h' || b.k === 'p' || b.k === 'li' ? plain(b.r).split('\n') : b.k === 'code' ? b.t.split('\n') : b.k === 'table' ? b.rows.map((r) => r.map(plain).join(' | ')) : [];
-      for (const line of lines.map((l) => l.trim()).filter(Boolean)) {
-        const note = b.k !== 'li' && /^notes?:\s*(.*)$/i.exec(line);
+      for (const [j, line] of lines.map((l) => l.trim()).filter(Boolean).entries()) {
+        // "- Note: x" is a bullet, but a Note: line right under a bullet (no blank line) joins that item: it is still the notes
+        const note = (b.k !== 'li' || j > 0) && /^notes?:\s*(.*)$/i.exec(line);
         if (note) s.notes = `${s.notes}${s.notes ? '\n' : ''}${note[1]}`;
         else s.bullets.push(line);
       }
@@ -316,13 +319,28 @@ function pptx(md: string) {
   if (!deck.slides.length) throw new Error('pptx: start every slide with a "## Slide title" heading, then "- " bullet lines; a line "Note: ..." is the speaker notes');
   if (deck.slides.length > MAX_SLIDES) throw new Error(`pptx: ${deck.slides.length} slides; the limit is ${MAX_SLIDES}, so merge or drop some`);
   deck.title ||= deck.slides[0].title;
-  return deckPptx(deck);
+  return deck;
 }
 
 export async function renderFile(ext: 'docx' | 'xlsx' | 'pptx' | 'pdf', markdown: string): Promise<Buffer> {
   if (ext === 'xlsx') return xlsx(markdown);
-  if (ext === 'pptx') return pptx(markdown);
+  if (ext === 'pptx') return deckPptx(markdownDeck(markdown));
   if (ext === 'docx') return docx(markdown);
   if (ext === 'pdf') return pdf(markdown);
   throw new Error(`.${ext as string} files cannot be created; use docx, xlsx, pptx or pdf`);
+}
+
+const MAX_CREATE = 500_000; // characters per file the AI creates
+
+// For the tools' descriptions: how the AI writes each format.
+export const FORMATS =
+  '.docx/.pdf/.xlsx/.pptx are built from Markdown content. docx/pdf: normal Markdown (headings, lists, tables, code). xlsx: each `## Sheet name` then a Markdown table, first row = column names, a cell starting with `=` is a formula. pptx: `# Deck title`, each `## ` starts a slide, `- ` bullets, a line `Note: …` is the speaker notes.';
+
+// A file the AI wrote, as it is stored: text as is, Word/Excel/PowerPoint/PDF built from its Markdown.
+export async function buildFile(name: string, content: string) {
+  const ext = /\.(docx|xlsx|pptx|pdf)$/i.exec(name)?.[1].toLowerCase() as 'docx' | 'xlsx' | 'pptx' | 'pdf' | undefined;
+  if (!ext && !TEXT_EXT.test(name)) throw new Error('Only text and code files (e.g. .md .txt .csv .json .html .py .ts) and .docx .xlsx .pptx .pdf files can be created');
+  if (content.length > MAX_CREATE) throw new Error(`Too long: a created file holds up to ${MAX_CREATE / 1000}k characters`);
+  if (!ext) return { bytes: Buffer.from(content), mime: 'text/plain' };
+  return { bytes: await renderFile(ext, content), mime: ext === 'pdf' ? 'application/pdf' : OFFICE_MIME[ext] };
 }

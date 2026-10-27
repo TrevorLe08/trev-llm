@@ -3,13 +3,13 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ChatCompletionMessageParam, ChatCompletionUserMessageParam } from 'openai/resources/chat/completions';
 import { all, get, run, UPLOAD_DIR, type AttachmentRow, type ProjectRow } from '../core/db.ts';
-import { TEXT_EXT } from '../core/documents.ts';
 import { HttpError } from '../core/http.ts';
 import type { ModelInfo } from '../models/providers.ts';
 import { ensureIndexed, listPassages, searchChunks } from '../rag/chunks.ts';
 import type { Entry } from '../tools/index.ts';
 import { estTokens } from './context.ts';
 import { imagePart } from './history.ts';
+import { buildFile, FORMATS } from './office.ts';
 
 export const MAX_FILES = 1000;
 export const MAX_BYTES = 200 * 1024 * 1024;
@@ -20,7 +20,6 @@ const MAX_LISTED = 300; // files named in the prompt; project_list shows all
 const READ_CHUNK = 40_000; // characters per project_read call (tool results are cut at 50k)
 const MAX_HITS = 100;
 const RANKED = 8; // best matching passages project_search returns
-const MAX_CREATE = 500_000; // characters per file the AI creates
 
 export const getProject = (id: string) => {
   const p = get<ProjectRow>('SELECT * FROM projects WHERE id = ?', id);
@@ -62,7 +61,7 @@ export function projectContext(projectId: string | null, budget: number, vision:
   const instructions = p.instructions.trim();
   const head = `This conversation is part of the user's project "${p.name}".${p.description ? ` What the project is for: ${p.description}` : ''}${instructions ? `\nProject instructions:\n${instructions}` : ''}`;
   const create =
-    'When the user asks for a file (a script, code, a report, notes, data), save it with project_create_file so they can open and download it. It only creates new text or code files: it never changes or deletes existing ones. ' +
+    'When the user asks for a file (a script, code, a report, notes, data), save it with project_create_file so they can open and download it. It creates new files (text, code, Word, Excel, PowerPoint, PDF): it never changes or deletes existing ones. ' +
     "When the user asks to change a file, write the whole changed version with project_create_file at that file's path: it is saved as a copy beside the original (e.g. app (2).py). Then tell them the copy's name and what you changed.";
   const empty = projectFolders(p.id).filter((d) => !files.some((f) => f.path.startsWith(`${d}/`)));
   const folders = empty.length ? `Empty folders: ${empty.join(', ')}` : '';
@@ -103,15 +102,14 @@ export function projectContext(projectId: string | null, budget: number, vision:
 
 const line = (f: ProjectFile) => `- ${f.path} (${isImage(f) ? 'image' : `~${Math.round(estTokens(f.text ?? ''))} tokens`}${f.ai ? ', created by you earlier' : ''})`;
 
-// Saves a new text file the AI wrote. Never overwrites: a taken path gets " (2)", " (3)"… before its extension.
+// Saves a new file the AI wrote (text, or Word/Excel/PowerPoint/PDF built from its Markdown). Never overwrites: a taken path gets " (2)", " (3)"… before its extension.
 // Returns the new file's id and the path it was saved under.
-export function createProjectFile(projectId: string, rawPath: string, content: string) {
+export async function createProjectFile(projectId: string, rawPath: string, content: string) {
   const want = rawPath.replaceAll('\\', '/').replace(/^\/+/, '').trim();
   if (!want || want.split('/').some((s) => !s || s === '.' || s === '..')) throw new Error(`Invalid path "${rawPath}": use a relative path like src/app.py`);
-  if (!TEXT_EXT.test(want)) throw new Error('Only text and code files can be created (e.g. .md .txt .csv .json .html .py .ts)');
-  if (content.length > MAX_CREATE) throw new Error(`Too long: a created file holds up to ${MAX_CREATE / 1000}k characters`);
+  const { bytes, mime } = await buildFile(want, content); // built first: a bad input leaves nothing behind
   const files = projectFiles(projectId);
-  const size = Buffer.byteLength(content);
+  const size = bytes.length;
   if (files.length >= MAX_FILES) throw new Error(`The project is full (${MAX_FILES} files)`);
   if (files.reduce((n, f) => n + f.size, 0) + size > MAX_BYTES) throw new Error(`The project is full (${MAX_BYTES / 1024 / 1024} MB)`);
   const taken = new Set(files.map((f) => f.path.toLowerCase())); // Windows paths ignore case
@@ -119,8 +117,8 @@ export function createProjectFile(projectId: string, rawPath: string, content: s
   for (let n = 2; taken.has(path.toLowerCase()); n++) path = want.replace(/(\.[^./]+)?$/, ` (${n})$1`);
   const id = randomUUID();
   const now = Date.now();
-  writeFileSync(join(UPLOAD_DIR, id), content);
-  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', id, path.slice(path.lastIndexOf('/') + 1), 'text/plain', size, content, now);
+  writeFileSync(join(UPLOAD_DIR, id), bytes);
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', id, path.slice(path.lastIndexOf('/') + 1), mime, size, content, now);
   run('INSERT INTO project_files (project_id, attachment_id, added_at, path, ai) VALUES (?, ?, ?, ?, 1)', projectId, id, now, path);
   run('UPDATE projects SET updated_at = ? WHERE id = ?', now, projectId);
   return { id, path };
@@ -157,13 +155,13 @@ export function projectTools(projectId: string, vision: () => boolean): [string,
       {
         def: fn(
           'project_create_file',
-          'Create a NEW text or code file in the project for the user (a script, code, a Markdown report, CSV data…). It never changes existing files: if the path is taken the file gets a new name, given in the result. To change a file, create its edited version at the same path: it becomes a copy beside the original. Write the complete content.',
+          `Create a NEW file in the project for the user: text or code (a script, a Markdown report, CSV data…), Word, Excel, PowerPoint or PDF. ${FORMATS} It never changes existing files: if the path is taken the file gets a new name, given in the result. To change a file, create its edited version at the same path: it becomes a copy beside the original. Write the complete content.`,
           { path: { type: 'string', description: 'Relative path with extension, e.g. scripts/clean.py or notes/summary.md' }, content: { type: 'string', description: 'The whole file' } },
           ['path', 'content'],
         ),
         approvalKey: () => null, // only adds files, cannot touch existing ones
         run: async (a) => {
-          const file = createProjectFile(projectId, String(a.path ?? ''), String(a.content ?? ''));
+          const file = await createProjectFile(projectId, String(a.path ?? ''), String(a.content ?? ''));
           const text = file.path === a.path ? `Created ${file.path}` : `${String(a.path)} already existed, so the file was saved as ${file.path}`;
           return { ok: true, text, file };
         },

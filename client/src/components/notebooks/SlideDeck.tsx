@@ -4,12 +4,11 @@ import type { StudioSlide } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 
-// A slide deck made by Studio. The server draws each slide (the same layout as the .pptx) as an image: slide 1 is the
+// A slide deck made by Studio or by the AI in a project. The server draws each slide (the same layout as the .pptx) as an image: slide 1 is the
 // title slide made from the deck's title, the others are the slides.
-export function SlideDeck({ notebookId, outputId, title, slides }: { notebookId: string; outputId: string; title: string; slides: StudioSlide[] }) {
+export function SlideDeck({ base, pptx, title, slides }: { base: string; pptx: string; title: string; slides: StudioSlide[] }) {
   const [i, setI] = useState(0);
   const total = slides.length + 1;
-  const base = `/api/notebooks/${notebookId}/studio/${outputId}`;
   const image = (n: number) => `${base}/slides/${n}.png`;
   const go = (to: number) => setI(Math.min(total - 1, Math.max(0, to)));
   const strip = useRef<HTMLDivElement>(null);
@@ -49,7 +48,7 @@ export function SlideDeck({ notebookId, outputId, title, slides }: { notebookId:
           </a>
         </Button>
         <Button size="sm" asChild>
-          <a href={`${base}/slides.pptx`} download>
+          <a href={pptx} download>
             <Presentation /> Download .pptx
           </a>
         </Button>

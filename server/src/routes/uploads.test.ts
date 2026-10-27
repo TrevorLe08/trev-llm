@@ -13,8 +13,9 @@ const { db, get, run, UPLOAD_DIR } = await import('../core/db.ts');
 const { HttpError } = await import('../core/http.ts');
 const { pageAt, pdfText } = await import('../core/documents.ts');
 const { uploads, pageStarts } = await import('./uploads.ts');
+const { createFileTool, withSources } = await import('../chat/files.ts');
 
-const app = express().use('/uploads', uploads);
+const app = express().use(express.json()).use('/uploads', uploads);
 app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
 const server = app.listen(0);
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -81,4 +82,40 @@ test('an uploaded PDF keeps its page starts; one from before is read again from 
   // Deleting the upload deletes its pages.
   run('DELETE FROM attachments WHERE id = ?', 'old');
   assert.equal(get('SELECT 1 FROM attachment_pages WHERE attachment_id = ?', 'old'), undefined);
+});
+
+test('create_file keeps a file for the reply; it downloads, and a notebook file names the passages it cites', async () => {
+  const [, tool] = createFileTool();
+  const r = await tool.run({ name: '../notes/Báo cáo.docx', content: '# Báo cáo\n\nNội dung' }, {} as never);
+  assert.equal(r.file?.path, 'Báo cáo.docx'); // a name, never a path
+  const a = get<{ mime: string; size: number; text: string }>('SELECT mime, size, text FROM attachments WHERE id = ?', r.file!.id)!;
+  assert.match(a.mime, /wordprocessingml/);
+  assert.equal(a.text, '# Báo cáo\n\nNội dung');
+  const dl = await fetch(`${base}/uploads/${r.file!.id}/download`);
+  assert.equal(dl.headers.get('content-type'), 'application/octet-stream');
+  const bytes = Buffer.from(await dl.arrayBuffer());
+  assert.equal(bytes.length, a.size);
+  assert.equal(bytes.subarray(0, 2).toString(), 'PK');
+  await assert.rejects(tool.run({ name: 'x.exe', content: 'hi' }, {} as never), /Only text and code files/);
+  await assert.rejects(tool.run({ name: '..', content: 'hi' }, {} as never), /Give the file a name/);
+
+  const cites = [{ name: 'A.pdf', page: 3 }, { name: 'B.pdf', page: null }] as never[];
+  assert.equal(withSources('a.md', 'no cites [9]', cites), 'no cites [9]');
+  assert.equal(withSources('a.md', 'x [2] y [1] [2] [7]', cites), 'x [2] y [1] [2] [7]\n\n## Sources\n\n- [1] A.pdf, p. 3\n- [2] B.pdf\n');
+  assert.match(withSources('a.xlsx', '| a |\n|---|\n| [1] |', cites), /## Sources\n\n\| # \| Source \|\n\|---\|---\|\n\| \[1\] \| A.pdf, p. 3 \|/);
+  const [, nb] = createFileTool(cites);
+  const sheet = await nb.run({ name: 't.xlsx', content: '## Data\n\n| a |\n|---|\n| [1] |' }, {} as never);
+  assert.match(get<{ text: string }>('SELECT text FROM attachments WHERE id = ?', sheet.file!.id)!.text, /## Sources/);
+});
+
+test('render builds Word/Excel/PDF from Markdown made in the page, without storing it', async () => {
+  const before = get<{ n: number }>('SELECT COUNT(*) AS n FROM attachments')!.n;
+  const post = (body: unknown) => fetch(`${base}/uploads/render`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await post({ name: 'Bảng.xlsx', markdown: '# Bảng\n\n| a | b |\n|---|---|\n| 1 | 2 |' });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-disposition') ?? '', /attachment/);
+  assert.equal(Buffer.from(await r.arrayBuffer()).subarray(0, 2).toString(), 'PK');
+  assert.equal(get<{ n: number }>('SELECT COUNT(*) AS n FROM attachments')!.n, before);
+  assert.match((await (await post({ name: 'x.xlsx', markdown: 'no table' })).json()).error, /xlsx: put each sheet/);
+  assert.equal((await post({ name: 'x.html', markdown: '<b>' })).status, 400);
 });

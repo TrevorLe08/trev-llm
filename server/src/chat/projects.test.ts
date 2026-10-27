@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -127,6 +127,58 @@ test('the AI creates new files only: a taken path gets a new name, nothing is ov
   const after = (await call('POST', `/projects/${id}/files/${byPath['notes/plan.md'].id}/to-source`)).data;
   assert.equal(after.files.find((f: { path: string }) => f.path === 'notes/plan.md').ai, false);
   assert.match(projectContext(id, 10_000, true).text, /--- File: notes\/plan\.md ---/);
+});
+
+test('the AI creates Word, Excel, PowerPoint and PDF files from Markdown; they preview and download', async () => {
+  const id = (await call('POST', '/projects', { name: 'Office' })).data.project.id;
+  const md = {
+    'report.docx': '# Báo cáo\n\nXin chào **thế giới**.\n\n- một\n- hai',
+    'data.xlsx': '## Sheet1\n\n| Name | Qty | Total |\n|---|---|---|\n| a | 2 | =B2*3 |',
+    'deck.pptx': '# Deck\n\n## First\n\n- one\n- two\n\nNote: say hi\n\n## Second\n\n- three',
+    'doc.pdf': '# Title\n\nSome text.',
+  };
+  const magic = { docx: 'PK', xlsx: 'PK', pptx: 'PK', pdf: '%PDF' };
+  const mime = { docx: /wordprocessingml/, xlsx: /spreadsheetml/, pptx: /presentationml/, pdf: /^application\/pdf$/ };
+  const made: Record<string, string> = {};
+  for (const [p, content] of Object.entries(md)) {
+    const ext = p.split('.')[1] as keyof typeof magic;
+    assert.equal((await tool(id, 'project_create_file', { path: p, content })).text, `Created ${p}`);
+    const f = (await call('GET', `/projects/${id}`)).data.files.find((x: { path: string }) => x.path === p);
+    made[p] = f.id;
+    const bytes = readFileSync(path.join(UPLOAD_DIR, f.id));
+    assert.equal(bytes.subarray(0, magic[ext].length).toString('latin1'), magic[ext]);
+    assert.equal(f.size, bytes.length);
+    assert.match(f.mime, mime[ext]);
+    assert.equal((await call('GET', `/projects/${id}/files/${f.id}/text`)).data.text, content); // the Markdown, for the preview and project_read
+    const dl = await fetch(`${base}/projects/${id}/files/${f.id}/download`);
+    assert.equal(dl.headers.get('content-type'), 'application/octet-stream');
+    assert.deepEqual(Buffer.from(await dl.arrayBuffer()), bytes);
+  }
+  assert.match((await tool(id, 'project_create_file', { path: 'report.docx', content: '# Again' })).text, /saved as report \(2\)\.docx/);
+
+  // a bad input reaches the model as the renderer's message and leaves no row and no file behind
+  const files = readdirSync(UPLOAD_DIR).length;
+  await assert.rejects(tool(id, 'project_create_file', { path: 'bad.xlsx', content: '## Sheet\n\nno table here' }), /xlsx/);
+  assert.equal((await call('GET', `/projects/${id}`)).data.files.some((f: { path: string }) => f.path === 'bad.xlsx'), false);
+  assert.equal(readdirSync(UPLOAD_DIR).length, files);
+
+  // slide images: only for a deck the AI wrote (title slide + 2 slides)
+  const slide = async (fid: string, n: number) => fetch(`${base}/projects/${id}/files/${fid}/slides/${n}.png`);
+  const png = await slide(made['deck.pptx'], 3);
+  assert.equal(png.status, 200);
+  assert.match(png.headers.get('cache-control') ?? '', /immutable/);
+  assert.equal(Buffer.from(await png.arrayBuffer()).subarray(1, 4).toString(), 'PNG');
+  assert.equal((await slide(made['deck.pptx'], 4)).status, 404);
+  assert.equal((await slide(made['report.docx'], 1)).status, 404);
+  const deck = (await call('GET', `/projects/${id}/files/${made['deck.pptx']}/text`)).data.deck;
+  assert.deepEqual([deck.title, deck.slides.map((s: { title: string }) => s.title), deck.slides[0].notes], ['Deck', ['First', 'Second'], 'say hi']);
+  assert.equal((await call('GET', `/projects/${id}/files/${made['report.docx']}/text`)).data.deck, undefined);
+
+  // an uploaded .pptx holds extracted text, not our Markdown: no preview
+  file('up', 'up.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'Slide 1 text');
+  await call('POST', `/projects/${id}/files`, { files: [{ id: 'up' }] });
+  assert.equal((await slide('up', 1)).status, 404);
+  assert.equal(existsSync(path.join(UPLOAD_DIR, 'up')), true);
 });
 
 test('the user renames and moves files, makes and renames folders; names never collide', async () => {

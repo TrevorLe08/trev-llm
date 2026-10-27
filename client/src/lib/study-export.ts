@@ -20,6 +20,17 @@ export function branchPrompt(path: string[]) {
     : `Dựa trên các tài liệu này, hãy giải thích ${name(path)}: nó là gì và gồm những ý chính nào.`;
 }
 
+// Rows as a Markdown table (the first is the header), for the Word/Excel/PDF exports.
+export const mdTable = (rows: string[][]) =>
+  rows.map((r, i) => `| ${r.map((c) => c.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()).join(' | ')} |${i ? '' : `\n|${r.map(() => '---').join('|')}|`}`).join('\n');
+
+// Word, Excel or PDF built by the server from Markdown, the way the AI's files are.
+export async function downloadOffice(name: string, markdown: string) {
+  const res = await fetch('/api/uploads/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, markdown }) });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Error ${res.status}`);
+  downloadBlob(name, await res.blob());
+}
+
 // Saves a file made in the page.
 export function downloadBlob(name: string, blob: Blob) {
   const a = document.createElement('a');
