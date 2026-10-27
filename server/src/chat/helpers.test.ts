@@ -301,8 +301,8 @@ test('handing work to a cloud helper from a local chat asks first', async () => 
 });
 
 // Sends a message (the reply streams as SSE, so only the status and the stored chat matter here).
-const say = async (conv: string, content: string) => {
-  const r = await fetch(`${base}/conversations/${conv}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: 'lm', model: 'main', content }) });
+const say = async (conv: string, content: string, extra: object = {}) => {
+  const r = await fetch(`${base}/conversations/${conv}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: 'lm', model: 'main', content, ...extra }) });
   const text = await r.text();
   return { status: r.status, error: r.status === 200 ? '' : (JSON.parse(text).error as string), text };
 };
@@ -333,6 +333,7 @@ test('/helper runs the helper the user picked, and the main model never decides 
   assert.equal(mainCalls.length, 1); // one request, and it already carried the helper's answer
   assert.ok(mainCalls[0].messages.some((m) => m.role === 'tool'));
   assert.match(String(mainCalls[0].messages[0].content), /starting a message with "\/helper <name> <task>"/);
+  assert.match(String(mainCalls[0].messages[0].content), /```ui code block/);
 
   // What cannot run is refused with what would work, and nothing is saved.
   const before = (await messages(conv)).length;
@@ -401,7 +402,16 @@ test('outside a project /helper is plain text and the model is told nothing abou
   assert.equal((await say(conv, '/helper reader read my notes')).status, 200);
   assert.equal(seen.length, 1);
   assert.deepEqual(seen[0].tools?.map((t) => t.function.name), ['create_file']); // no delegate
-  assert.deepEqual(seen[0].messages, [{ role: 'user', content: '/helper reader read my notes' }]);
+  const [system, ...rest] = seen[0].messages;
+  assert.equal(system.role, 'system');
+  assert.match(String(system.content), /```ui code block/); // interactive answers are offered in every chat
+  assert.doesNotMatch(String(system.content), /helper/);
+  assert.deepEqual(rest, [{ role: 'user', content: '/helper reader read my notes' }]);
+
+  // Settings → Personalization → Interactive answers off: the format is not sent (nor anything else here)
+  seen.length = 0;
+  assert.equal((await say(conv, 'hi', { ui: false })).status, 200);
+  assert.ok(seen[0].messages.every((m) => m.role !== 'system'));
 });
 
 test('a stream the upstream closes early is carried on, up to twice, as one answer', async () => {

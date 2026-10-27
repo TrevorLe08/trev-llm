@@ -1,6 +1,6 @@
 # Trev AI 🍌
 
-Web chat chạy local với model từ **llama.cpp** (chạy trên máy), **9router** và API key của OpenAI, Gemini, Claude, OpenRouter. Trong app có trang **Help** (sidebar, `/help`): 11 hướng dẫn chi tiết kèm hình minh họa, mỗi phần một địa chỉ riêng (`/help/projects`, `/help/helpers`…), bằng tiếng Việt và tiếng Anh. Nội dung ở `client/src/components/help/guides.ts`, hình ở `client/public/help-img/`.
+Web chat chạy local với model từ **llama.cpp** (chạy trên máy), **9router** và API key của OpenAI, Gemini, Claude, OpenRouter. Trong app có trang **Help** (sidebar, `/help`): 14 hướng dẫn chi tiết kèm hình minh họa, mỗi phần một địa chỉ riêng (`/help/projects`, `/help/notebooks`, `/help/interactive`…), bằng tiếng Việt và tiếng Anh. Nội dung ở `client/src/components/help/guides.ts`, hình ở `client/public/help-img/`.
 
 ## Chạy
 
@@ -69,6 +69,7 @@ Sidebar → **Projects** → nút thư mục "+" để tạo project. Mỗi proj
   - File nằm vừa một nửa context của model (tối đa ~100k token) được gửi nguyên văn.
   - Còn lại, model chỉ thấy danh sách file và tự mở bằng công cụ `project_search`, `project_read`, `project_list`. Cần model hỗ trợ tool calling; công cụ này luôn bật trong chat của project, không cần nút Tools.
   - Ảnh: ≤ 10 ảnh và model có vision thì gửi kèm; nhiều hơn thì model mở bằng `project_view_image`.
+- **Giao diện thông minh:** trong cả 3 kiểu chat (thường, project, notebook), AI có thể trả lời bằng giao diện tương tác thay vì chỉ chữ: thẻ số liệu, biểu đồ cột/đường/tròn, bảng sắp xếp được, máy tính có thanh trượt, checklist ô tròn (thêm/xóa việc được), mốc thời gian có icon, so sánh lựa chọn, danh sách địa điểm, form hỏi lại, bộ học theo cấp độ (flashcard + quiz chấm điểm cuối bài), sơ đồ tư duy và tab gộp các khối. AI viết một khối ` ```ui ` chứa JSON, app tự vẽ bằng component trong `client/src/components/ui-intelligent` và không chạy code nào của AI. Nút trong giao diện chỉ đưa câu hỏi vào ô chat để bạn tự gửi. Khối sai dạng (hoặc lỗi khi vẽ) thì hiện thành code kèm lý do. Tắt ở Settings → Personalization → **Interactive answers** để tiết kiệm khoảng 1.000 token mỗi tin nhắn. Tiến độ học, việc đã tick… chỉ giữ trong lúc mở trang.
 - **AI tạo file:** AI tạo được file chữ, code, Word, Excel, PowerPoint và PDF (xem `plan-files.md`). AI chỉ viết Markdown, app tự dựng file nên chữ Việt luôn đúng dấu.
   - Trong chat của project, file được lưu vào project bằng `project_create_file`, xem trước được (pptx có ảnh từng slide).
   - Trong chat thường và chat notebook, `create_file` luôn bật. File nằm dưới câu trả lời để tải về và bị xóa cùng chat. File tạo trong notebook có thêm mục Sources cho các trích dẫn `[n]`.

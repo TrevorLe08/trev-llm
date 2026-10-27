@@ -133,12 +133,12 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
             {usedTools ? (
               <div className="flex flex-col gap-2">
                 <StepsGroup rounds={steps} messageId={m.id} live={!!live} perRound={perRound} />
-                {answer && <Markdown text={answer} cites={m.stats?.sources} />}
+                {answer && <Markdown text={answer} cites={m.stats?.sources} live={!!live} />}
                 {rounds && <CreatedFiles conversationId={m.conversation_id} rounds={rounds} />}
                 {m.attachments.length > 0 && <ReplyFiles files={m.attachments} />}
               </div>
             ) : content ? (
-              <Markdown text={content} cites={m.stats?.sources} />
+              <Markdown text={content} cites={m.stats?.sources} live={!!live} />
             ) : (
               live &&
               !reasoning &&

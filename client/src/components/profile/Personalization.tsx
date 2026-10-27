@@ -1,8 +1,9 @@
 import { RotateCcw } from 'lucide-react';
-import { DEFAULT_STYLE, setStyle, useStore, type Level, type Style, type Tone } from '@/state/store.ts';
+import { DEFAULT_STYLE, setIntelligentUi, setStyle, useStore, type Level, type Style, type Tone } from '@/state/store.ts';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 
 const TONES: [Tone, string, string][] = [
@@ -36,6 +37,7 @@ const Row = ({ id, label, help, children }: { id: string; label: string; help: s
 
 export function PersonalizationSettings() {
   const style = useStore((s) => s.style);
+  const ui = useStore((s) => s.intelligentUi);
   const changed = JSON.stringify(style) !== JSON.stringify(DEFAULT_STYLE);
 
   return (
@@ -79,6 +81,9 @@ export function PersonalizationSettings() {
             </Select>
           </Row>
         ))}
+        <Row id="style-ui" label="Interactive answers" help="Charts, calculators, checklists, forms, flashcards and quizzes drawn in the chat. Off saves about 1,000 tokens per message.">
+          <Switch id="style-ui" checked={ui} onCheckedChange={setIntelligentUi} />
+        </Row>
       </div>
       <div className="space-y-2">
         <Label htmlFor="style-instructions">Custom instructions</Label>

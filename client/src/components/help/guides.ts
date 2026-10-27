@@ -55,6 +55,7 @@ Gõ tin nhắn ở ô dưới cùng. **Enter** để gửi, **Shift + Enter** đ
 - **New chat** mở cuộc chat mới, nút bên cạnh thu gọn thanh bên.
 - **Search** (hoặc **Ctrl + K**) tìm chat, project và trang. Xem [Chat hiệu quả](/help/chat).
 - **Projects:** mỗi project là một thư mục chat có chung hướng dẫn và file nguồn, xem [Projects](/help/projects). Nút thư mục có dấu + tạo project mới.
+- **Notebooks:** học và nghiên cứu từ tài liệu, có trích dẫn và Studio, xem [Notebooks](/help/notebooks).
 - **Chats:** mỗi dòng có menu **…** để **Rename**, **Move to project** hoặc **Delete**.
 - **Manage** mở Models, MCP, Skills và Settings. **Profile** ở dưới cùng mở hồ sơ của bạn.
 
@@ -115,6 +116,7 @@ Type in the box at the bottom. **Enter** sends, **Shift + Enter** starts a new l
 - **New chat** opens a fresh chat; the button next to it collapses the sidebar.
 - **Search** (or **Ctrl + K**) finds chats, projects and pages. See [Chatting well](/help/chat).
 - **Projects:** a project is a folder of chats that share instructions and source files, see [Projects](/help/projects). The folder button with a + makes a new one.
+- **Notebooks:** study and research from your documents, with citations and Studio, see [Notebooks](/help/notebooks).
 - **Chats:** every row has a **…** menu with **Rename**, **Move to project** and **Delete**.
 - **Manage** opens Models, MCP, Skills and Settings. **Profile** at the bottom opens your profile.
 
@@ -182,6 +184,11 @@ Bấm ô **Search** ở thanh bên hoặc nhấn **Ctrl + K** ở bất kỳ đ�
 
 Nút ở góc trên phải bật tắt panel. Nó cho biết chat đã dùng bao nhiêu token, skill nào, công cụ nào và file nào đã được gửi. Chi tiết ở [Token và context](/help/context).
 
+## Câu trả lời có file và giao diện
+
+- Nhờ AI làm file Word, Excel, PowerPoint hay PDF thì file hiện ngay dưới câu trả lời để tải về, xem [AI tạo file](/help/files).
+- AI có thể trả lời bằng biểu đồ, máy tính, checklist hay quiz bấm được ngay trong chat, xem [Giao diện thông minh](/help/interactive).
+
 ## Mẹo
 
 - Mỗi chủ đề một chat. Chat dài và lẫn nhiều thứ làm model chậm, tốn token và dễ nhầm.
@@ -242,6 +249,11 @@ Click **Search** in the sidebar or press **Ctrl + K** anywhere:
 ## The right panel
 
 The button at the top right shows or hides it. It tells you how many tokens the chat used, which skills, tools and files were involved. Details in [Tokens and context](/help/context).
+
+## Answers with files and interfaces
+
+- Ask the AI for a Word, Excel, PowerPoint or PDF file and it appears right under the answer to download, see [AI-made files](/help/files).
+- The AI can answer with charts, calculators, checklists or quizzes you can click in the chat, see [Interactive answers](/help/interactive).
 
 ## Tips
 
@@ -353,7 +365,7 @@ Bấm **Edit** ở khung **Instructions** để dặn AI cách làm việc trong
 
 Bấm **Add** ở **Sources** để thêm file hoặc cả **folder**, hoặc kéo thả vào trang.
 
-- Nhận PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), text, Markdown, CSV, code, LaTeX và ảnh. Không đọc chữ trong bản scan; không hỗ trợ .doc/.xls/.ppt đời cũ.
+- Nhận PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), text, Markdown, CSV, code, LaTeX và ảnh. Không đọc chữ trong bản scan (PDF scan đọc được trong [Notebooks](/help/notebooks)); không hỗ trợ .doc/.xls/.ppt đời cũ.
 - Tối đa 1000 file, 200 MB mỗi project. Folder giữ nguyên cấu trúc và hiện dạng cây. Tự bỏ qua \`node_modules\`, \`.git\`, \`dist\`, \`build\`, \`.venv\`…
 - Rê chuột vào file hoặc folder để đổi tên (gõ đường dẫn có folder để chuyển file vào folder). **New folder** tạo folder, kể cả folder rỗng.
 - Dòng chú thích dưới danh sách cho biết tổng số file và số token (ví dụ *3 files · ~85 tokens of text*).
@@ -366,7 +378,7 @@ Bấm **Add** ở **Sources** để thêm file hoặc cả **folder**, hoặc k�
 
 ## Created by AI (file do AI tạo)
 
-Trong chat của project, AI có thể **lưu file mới** (script, báo cáo Markdown, CSV…).
+Trong chat của project, AI có thể **lưu file mới**: script, báo cáo Markdown, CSV, và cả Word, Excel, PowerPoint, PDF (xem [AI tạo file](/help/files)). Word, Excel, PDF xem trước được nội dung; PowerPoint xem được ảnh từng slide.
 
 - AI **chỉ tạo mới**, không bao giờ sửa hay xóa file của bạn. Trùng tên thì file mới thành \`a (2).py\`.
 - Nhờ sửa một file thì AI tạo **bản sao đã sửa** cạnh bản gốc và nói đã đổi gì. Thấy ổn thì bạn tự xóa bản cũ.
@@ -408,7 +420,7 @@ Click **Edit** on the **Instructions** card to tell the AI how to work in **ever
 
 Click **Add** under **Sources** to add files or whole **folders**, or drag and drop onto the page.
 
-- Accepted: PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), text, Markdown, CSV, code, LaTeX and images. Text inside scans is not read; old .doc/.xls/.ppt are not supported.
+- Accepted: PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), text, Markdown, CSV, code, LaTeX and images. Text inside scans is not read (scanned PDFs can be read in [Notebooks](/help/notebooks)); old .doc/.xls/.ppt are not supported.
 - Up to 1000 files and 200 MB per project. Folders keep their structure and show as a tree. \`node_modules\`, \`.git\`, \`dist\`, \`build\`, \`.venv\`… are skipped.
 - Hover a file or folder to rename it (type a path with a folder to move a file into it). **New folder** makes a folder, even an empty one.
 - The note under the list shows the file count and tokens (e.g. *3 files · ~85 tokens of text*).
@@ -421,7 +433,7 @@ Click **Add** under **Sources** to add files or whole **folders**, or drag and d
 
 ## Created by AI
 
-In a project chat the AI can **save new files** (scripts, Markdown reports, CSV…).
+In a project chat the AI can **save new files**: scripts, Markdown reports, CSV, and Word, Excel, PowerPoint and PDF too (see [AI-made files](/help/files)). Word, Excel and PDF preview their content; PowerPoint previews each slide.
 
 - The AI **only creates new files** and never changes or deletes yours. On a name clash the new one becomes \`a (2).py\`.
 - Asked to change a file, it writes an **edited copy** next to the original and says what changed. If you like it, delete the old one yourself.
@@ -444,6 +456,297 @@ The **Local only** switch at the top of the right column: when on, the project's
 - One project per topic; a new chat for each big question.
 - Name source files clearly (\`chapter-2-solar.md\` beats \`final2.md\`), since the AI picks files by name.
 - Heavy document reading: use [Helpers](/help/helpers) so a cheap model reads for you.
+`,
+  },
+
+  notebooks: {
+    vi: `**Notebook** là nơi học và nghiên cứu từ tài liệu của bạn, giống NotebookLM. Bạn thêm nguồn, hỏi đáp có trích dẫn, và để **Studio** làm thẻ ghi nhớ, quiz, báo cáo, slide… từ chính các nguồn đó. Notebook tách riêng khỏi project.
+
+Tạo notebook ở mục **Notebooks** trên thanh bên (nút có dấu +). Trang **Notebooks** liệt kê mọi notebook dạng thẻ: menu **⋮** trên thẻ để đổi tên hoặc xóa, bấm icon để chọn emoji.
+
+## Màn hình của notebook
+
+Mở một notebook thì thanh bên của app được thay bằng ba cột:
+
+- **Trái, Sources:** nguồn và ghi chú. Khi đang ở trong một chat, bên dưới có thêm Context, Skills used và Tools used của chat đó.
+- **Giữa:** chat của notebook.
+- **Phải, Studio:** hoặc trình soạn ghi chú khi bạn mở một ghi chú.
+
+Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định). Nút ở thanh trên ẩn hoặc hiện từng cột. Logo Trev AI ở góc trái đưa bạn về chat thường.
+
+## Sources (nguồn)
+
+- **Add sources** thêm PDF, Word, PowerPoint, Excel, text, Markdown…; kéo thả vào cột hoặc vào ô chat cũng được. Tối đa 300 nguồn. Chat notebook không nhận file đính kèm: thả file vào ô chat là thêm nguồn.
+- **Tick** nguồn nào thì chat và Studio đọc nguồn đó. **Select all sources** chọn hoặc bỏ tất cả. Con số bên phải là số token của nguồn; rê chuột vào thì hiện nút xóa.
+- **PDF scan** (không bôi đen được chữ) được đọc bằng OCR ngay trên máy, không tốn token. Dòng nguồn hiện *Reading scan 12/300* trong lúc đọc, khoảng 5 giây một trang dày. Tắt app giữa chừng thì lần sau đọc tiếp từ trang dở. Tam giác vàng nghĩa là có trang đọc kém: kiểm lại trước khi trích. PDF tối đa 300 MB.
+- **Create note** viết ghi chú bằng Markdown, tự lưu khi bạn gõ. Ghi chú cũng là một nguồn: tick thì chat đọc được.
+- Xóa nguồn không xóa tệp mà project, chat hay notebook khác còn dùng.
+
+## Hỏi đáp có trích dẫn
+
+- Mỗi câu hỏi chỉ gửi **các đoạn khớp với câu hỏi** từ nguồn đã tick, nên tốn ít token hơn nhiều so với gửi nguyên văn. Khi cần, AI tự tìm thêm bằng \`source_search\` và đọc bằng \`source_read\` (cần model có tool calling).
+- AI ghi **[n]** sau mỗi ý lấy từ nguồn. Bấm **[n]** để xem đoạn trích, tên nguồn và số trang; PDF mở đúng trang. Số không khớp đoạn nào bị đánh dấu là chưa kiểm chứng.
+
+## Tóm tắt sẵn và Overview
+
+Câu hỏi bao quát cả cuốn ("tác giả muốn nói gì?") khó trả lời từ vài đoạn trích. Với nguồn lớn:
+
+1. Chọn model ở thanh trên (không dùng được **Auto**), rồi bấm **Prepare summaries** dưới danh sách nguồn. App tóm tắt từng phần của nguồn **một lần** rồi lưu lại; dòng nguồn hiện *Summarizing 3/12*.
+2. Bật **Overview on** dưới ô chat: AI trả lời từ các bản tóm tắt thay vì từ đoạn khớp. Tắt đi khi hỏi chi tiết.
+3. Nút sách cạnh nguồn mở bản tóm tắt để đọc. Sửa nguồn thì bản tóm tắt bị đánh dấu là cũ.
+
+Studio cũng dùng các bản tóm tắt này cho nguồn lớn.
+
+## Studio
+
+Studio làm tài liệu học từ các nguồn đã tick, bằng model đang chọn ở thanh trên:
+
+| Loại | Kết quả |
+|---|---|
+| **Key points** | Các ý chính |
+| **Flashcards** | Thẻ lật, đánh dấu biết hoặc chưa, tính điểm; sửa, thêm, xóa, xáo thẻ |
+| **Quiz** | Từng câu một, có gợi ý, giải thích vì sao đúng hay sai, nút **Explain** để hỏi tiếp trong chat |
+| **Summary**, **Study guide**, **FAQ** | Báo cáo có trích dẫn |
+| **Mind map** | Sơ đồ mở hoặc gập từng nhánh, tải SVG/PNG; bấm dấu **?** cạnh một ý để hỏi về nó |
+| **Slides** | Bộ slide xem trước từng trang, tải .pptx (xem [AI tạo file](/help/files)) |
+| **Infographic** | Poster số liệu và ý chính, tải SVG/PNG |
+| **Data table** | Bảng theo các cột bạn mô tả |
+
+Bấm một loại để mở hộp tùy chọn: số lượng (**Fewer / Standard / More**), độ khó (cho thẻ và quiz), ngôn ngữ, nguồn dùng, và ô **Focus** để nói rõ bạn muốn gì (ví dụ "chỉ chương về bộ nhớ"). Kết quả chạy nền, rời trang vẫn chạy tiếp.
+
+- Mỗi thẻ, câu hỏi hay dòng báo cáo kèm **đoạn trích** mà app kiểm lại trong nguồn. Không tìm thấy thì có cảnh báo vàng: AI có thể đã sai.
+- Menu **⋮** của mỗi kết quả: **Rename**, **Prompt and sources** (xem lời nhắc và nguồn đã dùng), **Delete**.
+- Xuất file không tốn token: báo cáo ra Word hoặc PDF, bảng ra Excel, Word, PDF hoặc CSV, thẻ ghi nhớ ra Excel hoặc CSV.
+- Token Studio dùng được tính vào chat đang mở; trang notebook liệt kê token Studio theo từng chat.
+
+## Mẹo
+
+- Một notebook cho một môn hay một đề tài. Đặt tên nguồn rõ ràng vì trích dẫn ghi theo tên.
+- Hỏi chi tiết thì để Overview tắt; hỏi tổng quan cả cuốn thì chuẩn bị tóm tắt rồi bật Overview.
+- Luôn bấm **[n]** để kiểm câu quan trọng trước khi dùng.
+`,
+    en: `A **notebook** is where you study and research from your own documents, like NotebookLM. You add sources, ask questions with citations, and let **Studio** make flashcards, quizzes, reports, slides… from those same sources. Notebooks are separate from projects.
+
+Make one in the **Notebooks** section of the sidebar (the button with a +). The **Notebooks** page shows them all as cards: the **⋮** menu on a card renames or deletes it, and clicking the icon picks an emoji.
+
+## The notebook screen
+
+Opening a notebook replaces the app sidebar with three columns:
+
+- **Left, Sources:** sources and notes. Inside a chat, the chat's Context, Skills used and Tools used appear below.
+- **Middle:** the notebook's chat.
+- **Right, Studio:** or the note editor when you open a note.
+
+Drag a column edge to resize it (double-click to reset). Buttons in the top bar show or hide each column. The Trev AI logo at the top left takes you back to ordinary chats.
+
+## Sources
+
+- **Add sources** adds PDF, Word, PowerPoint, Excel, text, Markdown…; dropping files on the column or the chat box works too. Up to 300 sources. Notebook chats take no attachments: a file dropped on the chat box becomes a source.
+- **Tick** the sources the chat and Studio should read. **Select all sources** ticks or clears them all. The number on the right is the source's tokens; hover to show the delete button.
+- **Scanned PDFs** (text you cannot select) are read with OCR on this computer, at no token cost. The row shows *Reading scan 12/300* meanwhile, about 5 seconds per dense page. Close the app halfway and it carries on from that page next time. A yellow triangle means some pages read poorly: check them before quoting. PDFs up to 300 MB.
+- **Create note** writes a Markdown note, saved as you type. A note is a source too: tick it and the chat reads it.
+- Removing a source never deletes a file that a project, chat or other notebook still uses.
+
+## Questions with citations
+
+- Each question sends **only the passages that match it** from the ticked sources, which costs far fewer tokens than sending them whole. When needed the AI searches further with \`source_search\` and reads with \`source_read\` (this needs a model with tool calling).
+- The AI writes **[n]** after each point taken from a source. Click **[n]** to see the passage, the source and the page; a PDF opens at that page. A number that matches no passage is flagged as unverified.
+
+## Prepared summaries and Overview
+
+Questions about a whole book ("what is the author's main argument?") are hard to answer from a few passages. For large sources:
+
+1. Pick a model in the top bar (**Auto** cannot be used), then click **Prepare summaries** under the source list. The app summarises each part of the source **once** and keeps it; the row shows *Summarizing 3/12*.
+2. Turn **Overview on** under the chat box: the AI answers from the summaries instead of matching passages. Turn it off for detailed questions.
+3. The book button next to a source opens its summaries to read. Editing the source marks them out of date.
+
+Studio uses these summaries for large sources too.
+
+## Studio
+
+Studio makes study material from the ticked sources, with the model chosen in the top bar:
+
+| Kind | What you get |
+|---|---|
+| **Key points** | The main points |
+| **Flashcards** | Cards to flip, mark known or not, a score; edit, add, delete, shuffle |
+| **Quiz** | One question at a time, hints, why each option is right or wrong, an **Explain** button to ask more in the chat |
+| **Summary**, **Study guide**, **FAQ** | Reports with citations |
+| **Mind map** | Branches that open and close, SVG/PNG download; click **?** by a point to ask about it |
+| **Slides** | A deck previewed slide by slide, .pptx download (see [AI-made files](/help/files)) |
+| **Infographic** | A poster of numbers and key ideas, SVG/PNG download |
+| **Data table** | A table with the columns you describe |
+
+Clicking a kind opens its options: how many (**Fewer / Standard / More**), difficulty (cards and quizzes), language, which sources, and a **Focus** box to say what you want (e.g. "only the chapter on memory"). It runs in the background, so you can leave the page.
+
+- Every card, question or report line carries a **quote** the app checks against the source. When it is not found there is a yellow warning: the AI may be wrong.
+- The **⋮** menu of each result: **Rename**, **Prompt and sources** (the prompt and sources used), **Delete**.
+- Exports cost no tokens: reports to Word or PDF, tables to Excel, Word, PDF or CSV, flashcards to Excel or CSV.
+- Studio's tokens count towards the open chat; the notebook page lists Studio tokens by chat.
+
+## Tips
+
+- One notebook per course or topic. Name sources clearly, since citations show the name.
+- Keep Overview off for detailed questions; for whole-book questions prepare summaries and turn it on.
+- Click **[n]** to check anything important before you use it.
+`,
+  },
+
+  files: {
+    vi: `AI tạo được file **Word (.docx)**, **Excel (.xlsx)**, **PowerPoint (.pptx)**, **PDF** và file chữ hay code, trong cả chat thường, chat project và chat notebook. Cứ nhờ như bình thường: "làm file Word báo cáo về…", "xuất bảng này ra Excel", "soạn 8 slide giới thiệu…".
+
+AI không chạy code để tạo file. Nó chỉ viết nội dung bằng Markdown, app tự dựng file, nên chữ Việt luôn đúng dấu và máy không cần cài Office.
+
+## File nằm ở đâu
+
+- **Chat thường và chat notebook:** file hiện ngay dưới câu trả lời, bấm để tải về. File bị xóa cùng chat. File tạo trong notebook có thêm mục **Sources** cuối file, liệt kê các trích dẫn [n].
+- **Chat project:** file được lưu vào mục **Created by AI** của project. Bấm vào để xem trước (Word, Excel, PDF hiện nội dung; PowerPoint hiện ảnh từng slide), tải về, hoặc **Use as a source**. Xem [Projects](/help/projects).
+
+## Mỗi loại trông thế nào
+
+- **Word:** kiểu văn bản trang trọng: Times New Roman 12pt, chữ đen, căn đều hai bên, tiêu đề và đề mục in đậm cỡ lớn hơn, bảng kẻ đơn giản với hàng tiêu đề in đậm, khổ A4.
+- **PDF:** cùng nội dung như Word, font Noto Sans có dấu.
+- **Excel:** mỗi sheet là một bảng. Số, phần trăm và ngày được lưu đúng kiểu; ô bắt đầu bằng \`=\` là công thức. Số điện thoại hay mã có số 0 ở đầu giữ nguyên dạng chữ.
+- **PowerPoint:** app chọn bố cục cho từng slide theo nội dung: bìa, chuyển chương, thẻ (2 đến 4 ý ngắn), danh sách, các bước, trích dẫn, con số lớn, hai cột, bảng. Có 4 theme (**ocean**, **forest**, **sunset**, **midnight**), icon cho từng slide và ghi chú người nói.
+
+## Quy ước slide
+
+App giữ slide dễ đọc theo các quy ước trình bày quen thuộc:
+
+- Tiêu đề tối thiểu 28pt, nội dung khoảng 24pt (danh sách không dưới 20pt), cả bộ dùng một font.
+- Mỗi slide một ý, khoảng 6 dòng là nhiều nhất; danh sách dài tự chia thành "(1/2)", "(2/2)".
+- Màu chữ đủ tương phản (chuẩn WCAG AA) ở mọi theme.
+- Slide đầu nêu mục tiêu hoặc vấn đề, slide cuối là kết luận; chi tiết để trong ghi chú người nói.
+
+Muốn khác thì nói thẳng với AI: "dùng theme midnight", "thêm một slide so sánh hai cột", "bớt chữ đi".
+
+## Studio xuất file
+
+Trong notebook, kết quả Studio có nút tải: báo cáo ra Word hoặc PDF, bảng ra Excel, Word hoặc PDF, thẻ ghi nhớ ra Excel, slide ra .pptx. Xuất file không tốn token. Xem [Notebooks](/help/notebooks).
+
+## Giới hạn
+
+- AI chỉ tạo file mới. Nhờ sửa thì AI viết một bản mới (trong project là bản sao nằm cạnh bản gốc).
+- Chưa chèn được ảnh, biểu đồ hay công thức toán; công thức được ghi thành chữ.
+- Trong PDF, một dòng bảng dài hơn cả trang thì không được chia sang trang sau.
+- Tối đa 500.000 ký tự mỗi file, 50.000 ô Excel, 60 slide.
+- File AI tạo không bao giờ tự chạy. Với script (.bat, .ps1, .py…), hãy đọc code trước khi chạy.
+`,
+    en: `The AI can make **Word (.docx)**, **Excel (.xlsx)**, **PowerPoint (.pptx)**, **PDF** and text or code files, in ordinary, project and notebook chats alike. Just ask: "make a Word report on…", "export this table to Excel", "write 8 slides introducing…".
+
+The AI runs no code to make files. It only writes the content in Markdown and the app builds the file, so accents always come out right and you don't need Office installed.
+
+## Where files go
+
+- **Ordinary and notebook chats:** the file appears right under the answer; click it to download. It is deleted with the chat. A file made in a notebook gets a **Sources** section at the end listing its [n] citations.
+- **Project chats:** the file is saved under the project's **Created by AI**. Click it to preview (Word, Excel and PDF show their content; PowerPoint shows each slide), download, or **Use as a source**. See [Projects](/help/projects).
+
+## What each kind looks like
+
+- **Word:** a formal document: Times New Roman 12pt, black text, justified, bold headings in larger sizes, plain tables with a bold header row, A4.
+- **PDF:** the same content as Word, in Noto Sans.
+- **Excel:** each sheet is one table. Numbers, percentages and dates are stored as such; a cell starting with \`=\` is a formula. Phone numbers and codes with a leading 0 stay text.
+- **PowerPoint:** the app picks each slide's layout from its content: cover, section, cards (2 to 4 short points), list, steps, quote, big numbers, two columns, table. There are 4 themes (**ocean**, **forest**, **sunset**, **midnight**), an icon per slide and speaker notes.
+
+## Slide conventions
+
+The app keeps slides readable by common presentation rules:
+
+- Titles at least 28pt, body around 24pt (lists never below 20pt), one font for the whole deck.
+- One idea per slide, about 6 lines at most; long lists split into "(1/2)", "(2/2)".
+- Text colours with enough contrast (WCAG AA) in every theme.
+- The first slide states the goal or problem, the last one concludes; details go in the speaker notes.
+
+Want something else? Tell the AI: "use the midnight theme", "add a two-column comparison slide", "less text".
+
+## Studio exports
+
+In a notebook, Studio results have download buttons: reports to Word or PDF, tables to Excel, Word or PDF, flashcards to Excel, slides to .pptx. Exports cost no tokens. See [Notebooks](/help/notebooks).
+
+## Limits
+
+- The AI only creates new files. Asked for changes, it writes a new version (in a project, a copy next to the original).
+- No pictures, charts or maths formulas yet; formulas are written as text.
+- In a PDF, a table row taller than a page is not split across pages.
+- Up to 500,000 characters per file, 50,000 Excel cells, 60 slides.
+- Files the AI makes never run by themselves. For scripts (.bat, .ps1, .py…), read the code before running it.
+`,
+  },
+
+  interactive: {
+    vi: `Với **giao diện thông minh** (Interactive answers), AI có thể trả lời bằng giao diện bấm được ngay trong chat thay vì chỉ có chữ: biểu đồ, máy tính, checklist, quiz… Có trong cả chat thường, chat project và chat notebook.
+
+AI tự chọn khi thấy giao diện giúp ích hơn; câu hỏi đơn giản vẫn được trả lời bằng chữ. Muốn chắc chắn có thì nói thẳng: "vẽ biểu đồ doanh thu", "làm máy tính ngân sách tháng", "cho mình bộ flashcard theo cấp độ".
+
+## Các loại giao diện
+
+| Loại | Dùng để |
+|---|---|
+| **Thẻ số liệu** | Vài con số chính, có thanh tiến độ và mũi tên tăng hoặc giảm |
+| **Biểu đồ** | Cột, đường hoặc tròn; rê chuột để xem giá trị |
+| **Bảng** | Bấm tiêu đề cột để sắp xếp; bảng dài có ô lọc |
+| **Máy tính** | Kéo thanh trượt hoặc gõ số, kết quả tính lại ngay (ngân sách, khoản vay…) |
+| **Checklist** | Tick việc đã xong, thêm việc mới, xóa việc |
+| **Mốc thời gian** | Lộ trình, kế hoạch theo tuần, các bước |
+| **So sánh** | 2 đến 4 lựa chọn với ưu và nhược điểm |
+| **Địa điểm** | Danh sách nơi đến; bấm **Map** để mở OpenStreetMap |
+| **Form** | AI hỏi lại nhiều thứ một lúc; bấm nút gửi thì câu trả lời được đưa vào ô chat |
+| **Bộ học** | Flashcard và quiz theo cấp độ, đánh dấu thẻ đã thuộc, chấm điểm quiz cuối bài |
+| **Sơ đồ tư duy** | Các ý và nhánh con |
+| **Tab** | Gộp nhiều khối trên vào một khung |
+
+## Nút trong giao diện
+
+Các nút như "Tạo bộ flashcard", nút gửi của form hay **Explain** trong quiz **không tự gửi gì**. Chúng chỉ đưa câu hỏi vào ô chat để bạn xem, sửa, rồi tự bấm gửi.
+
+## Tắt để tiết kiệm token
+
+Để AI biết cách vẽ, mỗi tin nhắn kèm thêm khoảng 1.000 token hướng dẫn. Không cần thì tắt ở Settings → Personalization → **Interactive answers**. Khi tắt, AI chỉ trả lời bằng chữ; giao diện trong các câu trả lời cũ vẫn hiện.
+
+## Cần biết
+
+- App tự vẽ giao diện bằng các thành phần có sẵn và **không chạy code** nào của AI.
+- Việc đã tick, số đã nhập, tiến độ học… chỉ giữ trong lúc mở trang; tải lại trang là về như lúc đầu.
+- AI viết sai dạng thì app hiện đoạn code kèm dòng *This interface could not be drawn* và lý do. Nhờ AI "vẽ lại giao diện" là được.
+- Model nhỏ đôi khi viết sai dạng; model mạnh hơn làm ổn định hơn.
+- Con số trong giao diện do AI đưa ra và có thể chỉ là ví dụ (thường có ghi chú bên dưới). Kiểm tra trước khi dùng.
+`,
+    en: `With **Interactive answers**, the AI can answer with an interface you can click right in the chat instead of only text: charts, calculators, checklists, quizzes… It works in ordinary, project and notebook chats.
+
+The AI picks this when an interface helps more; simple questions still get text. To be sure you get one, ask: "chart the revenue", "make a monthly budget calculator", "give me flashcards in levels".
+
+## Kinds of interface
+
+| Kind | For |
+|---|---|
+| **Stat cards** | A few key numbers, with progress bars and up or down arrows |
+| **Chart** | Bar, line or pie; hover to see the values |
+| **Table** | Click a column header to sort; long tables get a filter box |
+| **Calculator** | Drag sliders or type numbers and the results update at once (budgets, loans…) |
+| **Checklist** | Tick what is done, add new tasks, remove tasks |
+| **Timeline** | Roadmaps, week-by-week plans, steps |
+| **Comparison** | 2 to 4 options with pros and cons |
+| **Places** | Places to go; **Map** opens OpenStreetMap |
+| **Form** | The AI asks several things at once; its button puts your answers in the chat box |
+| **Study deck** | Flashcards and a quiz in levels, mark cards known, the quiz is graded at the end |
+| **Mind map** | Ideas and their branches |
+| **Tabs** | Several of the above in one frame |
+
+## Buttons in an interface
+
+Buttons like "Make flashcards", a form's button or **Explain** in a quiz **send nothing by themselves**. They only put a prompt in the chat box for you to read, edit and send.
+
+## Turn it off to save tokens
+
+So the AI knows how to draw these, each message carries about 1,000 extra tokens of instructions. If you don't need them, turn them off in Settings → Personalization → **Interactive answers**. When off, the AI answers in text only; interfaces in earlier answers still show.
+
+## Good to know
+
+- The app draws the interface with its own components and **runs no code** from the AI.
+- Ticks, numbers you typed and study progress last only while the page is open; reloading starts them over.
+- When the AI gets the format wrong, the app shows the code with *This interface could not be drawn* and the reason. Asking the AI to "draw the interface again" usually fixes it.
+- Small models get the format wrong more often; stronger models are steadier.
+- Numbers in an interface come from the AI and may only be examples (usually noted underneath). Check them before you rely on them.
 `,
   },
 
@@ -563,6 +866,7 @@ Góc trên bên phải chọn **provider**. Mỗi dòng là một model.
 
 - **⭐ (sao):** đánh dấu model bạn tin dùng. Model có sao nằm đầu danh sách và **Auto** ưu tiên chúng.
 - **Max context:** giới hạn context của model (xem [Token và context](/help/context)).
+- **Mắt:** ẩn model khỏi ô chọn model và khỏi **Auto** (không xóa); bấm lại để hiện. Nút **Hide all** và **Show all hidden** phía trên bảng ẩn hoặc hiện cả loạt (chỉ các model khớp ô tìm, nếu bạn đang tìm).
 - **Test:** gửi thử một tin ngắn, kết quả hiện ở cột Test (chạy được, lỗi key, hết quota, lỗi mạng…). **Test all** thử cả danh sách; với llama.cpp chỉ thử các model đang nạp, vì thử model chưa nạp sẽ nạp nó (vài GB).
 - **Settings:** system prompt và tham số **riêng cho model đó** (temperature, top_p, độ dài tối đa…). **Defaults for all models** áp dụng cho mọi model chưa chỉnh riêng.
 - **Chat:** mở chat mới với model này.
@@ -575,7 +879,7 @@ Mỗi model có icon để nhận ra hãng. App tự đoán theo tên (\`gemini�
 ![Chọn icon cho model](help:icon-picker)
 
 1. Bấm icon ở bên cạnh ngôi sao.
-2. Tab **Logos** là logo các hãng; tab **Emoji** để chọn emoji (có bộ chọn sẵn, hoặc gõ/dán emoji bất kỳ).
+2. Tab **Logos** là logo các hãng (chia Popular, Models, Providers, Apps, có ô tìm); tab **Emoji** để chọn emoji (có bộ chọn sẵn, hoặc gõ/dán emoji bất kỳ).
 3. **Auto** quay lại icon tự đoán.
 
 Icon hiện ở trang Models, ô chọn model, avatar câu trả lời và ô chọn model của helper. **Provider** cũng có icon, chọn y như vậy: Settings → Providers → bấm icon bên trái ô **Name**.
@@ -608,6 +912,7 @@ The top right picks the **provider**. Each row is a model.
 
 - **⭐ (star):** marks models you trust. Starred models come first and **Auto** prefers them.
 - **Max context:** the model's context limit (see [Tokens and context](/help/context)).
+- **Eye:** hides the model from the model picker and from **Auto** (it is not deleted); click again to show it. **Hide all** and **Show all hidden** above the table do it for many at once (only the models matching the search, when you are searching).
 - **Test:** sends a short message; the result shows in the Test column (works, bad key, out of quota, network error…). **Test all** tries the whole list; for llama.cpp it only tests loaded models, since testing an unloaded one would load it (several GB).
 - **Settings:** system prompt and parameters **for that model only** (temperature, top_p, max length…). **Defaults for all models** applies to every model you haven't tuned.
 - **Chat:** starts a new chat with this model.
@@ -620,7 +925,7 @@ Every model has an icon so you can tell the company. The app guesses from the na
 ![Picking an icon for a model](help:icon-picker)
 
 1. Click the icon next to the star.
-2. The **Logos** tab has company logos; the **Emoji** tab has emoji (a ready set, or type/paste any emoji).
+2. The **Logos** tab has company logos (grouped as Popular, Models, Providers, Apps, with a search box); the **Emoji** tab has emoji (a ready set, or type/paste any emoji).
 3. **Auto** goes back to the guessed icon.
 
 Icons appear on the Models page, the model box, answer avatars and the helper's model box. **Providers** get icons too, picked the same way: Settings → Providers → click the icon left of **Name**.
@@ -764,6 +1069,7 @@ Settings → **Personalization** chỉnh cách AI viết, áp dụng cho **mọi
 - **Emoji:** tần suất dùng emoji.
 - **Visual answers:** bảng, sơ đồ, ví dụ minh họa.
 - **Headers and lists:** tiêu đề và gạch đầu dòng thay cho đoạn văn.
+- **Interactive answers:** cho AI trả lời bằng biểu đồ, máy tính, checklist, quiz… ngay trong chat (xem [Giao diện thông minh](/help/interactive)). Tắt đi thì mỗi tin nhắn đỡ khoảng 1.000 token.
 - **Custom instructions:** khung chữ tự do (tối đa 5000 ký tự). Khi mâu thuẫn với các lựa chọn bên trên thì **custom instructions thắng**.
 - **Reset** đưa mọi thứ về mặc định.
 
@@ -798,6 +1104,7 @@ Settings → **Personalization** tunes how the AI writes, for **every chat and e
 - **Emoji:** how often it uses emoji.
 - **Visual answers:** tables, diagrams and worked examples.
 - **Headers and lists:** headings and bullet points instead of paragraphs.
+- **Interactive answers:** lets the AI answer with charts, calculators, checklists, quizzes… in the chat (see [Interactive answers](/help/interactive)). Turning it off saves about 1,000 tokens per message.
 - **Custom instructions:** a free text box (up to 5000 characters). When it disagrees with the options above, **custom instructions win**.
 - **Reset** returns everything to default.
 
@@ -1044,6 +1351,16 @@ pnpm --dir server reset-lock
 
 Mặc định giao diện chạy ở cổng 7331 và API ở 7332. Đổi cổng API bằng biến môi trường \`API_PORT\`.
 
+## "This interface could not be drawn"
+
+AI viết giao diện sai dạng nên app hiện đoạn code kèm lý do. Nhờ AI "vẽ lại giao diện", hoặc dùng model mạnh hơn. Không cần giao diện thì tắt **Interactive answers** ở Settings → Personalization. Xem [Giao diện thông minh](/help/interactive).
+
+## PDF scan đọc lâu hoặc không đọc được
+
+- Chỉ nguồn của [notebook](/help/notebooks) mới được đọc bằng OCR; PDF scan gắn vào chat thường thì báo lỗi.
+- Khoảng 5 giây một trang dày, mỗi lúc một file. Tắt app giữa chừng thì lần sau đọc tiếp.
+- Tam giác vàng cạnh nguồn nghĩa là có trang đọc kém: kiểm lại trước khi trích dẫn.
+
 ## Vẫn chưa được?
 
 Thử mở chat mới, tải lại trang (F5), hoặc khởi động lại \`pnpm dev\`. Dữ liệu chat nằm trong thư mục \`server/data\` nên khởi động lại không làm mất chat.
@@ -1099,6 +1416,16 @@ pnpm --dir server reset-lock
 ## Changing the ports
 
 By default the interface runs on port 7331 and the API on 7332. Change the API port with the \`API_PORT\` environment variable.
+
+## "This interface could not be drawn"
+
+The AI wrote the interface in the wrong format, so the app shows the code and the reason. Ask the AI to "draw the interface again", or use a stronger model. If you do not need interfaces, turn off **Interactive answers** in Settings → Personalization. See [Interactive answers](/help/interactive).
+
+## A scanned PDF reads slowly or not at all
+
+- Only [notebook](/help/notebooks) sources are read with OCR; a scanned PDF attached to an ordinary chat is refused.
+- About 5 seconds per dense page, one file at a time. Close the app halfway and it carries on next time.
+- A yellow triangle by a source means some pages read poorly: check them before you cite.
 
 ## Still stuck?
 

@@ -35,6 +35,7 @@ interface State {
   legacy: { systemPrompt: string; params: Params } | null;
   profile: Profile;
   style: Style;
+  intelligentUi: boolean; // the AI may answer with interactive blocks (components/ui-intelligent); its format costs tokens
   streaming: Streaming | null;
   tests: Record<string, TestResult>; // key: `${providerId}:${model}`, kept for this session only
 }
@@ -97,14 +98,15 @@ export const useStore = create<State>()(
       legacy: null,
       profile: { name: '', avatar: '', email: '', bio: '' },
       style: DEFAULT_STYLE,
+      intelligentUi: true,
       streaming: null,
       tests: {},
     }),
     {
       name: 'web-genai',
       version: 2,
-      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, providerId, model, legacy, profile, style }) =>
-        ({ showParams, showSidebar, folded, toolsEnabled, overview, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, providerId, model, legacy, profile, style }),
+      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, providerId, model, legacy, profile, style, intelligentUi }) =>
+        ({ showParams, showSidebar, folded, toolsEnabled, overview, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, providerId, model, legacy, profile, style, intelligentUi }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
       // Before v2 a light/dark choice was stored as `dark`.
       migrate: (old, version) => {
@@ -134,6 +136,7 @@ export const showError = (message: string) => void toast.error(message);
 export const toggleParams = () => set((s) => ({ showParams: !s.showParams }));
 export const saveProfile = (profile: Profile) => set({ profile });
 export const setStyle = (patch: Partial<Style>) => set((s) => ({ style: { ...s.style, ...patch } }));
+export const setIntelligentUi = (intelligentUi: boolean) => set({ intelligentUi });
 export const toggleFold = (key: string) => set((s) => ({ folded: s.folded.includes(key) ? s.folded.filter((k) => k !== key) : [...s.folded, key] }));
 export const toggleSidebar = () => set((s) => ({ showSidebar: !s.showSidebar }));
 export const setSidebarWidth = (sidebarWidth: number) => set({ sidebarWidth });

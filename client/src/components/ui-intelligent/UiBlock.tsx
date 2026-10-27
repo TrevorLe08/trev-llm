@@ -1,0 +1,133 @@
+import { Component, createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { AlertTriangle, Loader2, MessageSquarePlus } from 'lucide-react';
+import { Button } from '@/components/ui/button.tsx';
+import { cn } from '@/lib/utils';
+import { parseUi, type Block } from './parse.ts';
+import { compose } from './compose.ts';
+import Chart from './Chart.tsx';
+import Calculator from './Calculator.tsx';
+import Form from './Form.tsx';
+import StudyDeck from './StudyDeck.tsx';
+import { Checklist, Compare, DataTable, MindMap, Places, Stats, Timeline } from './Views.tsx';
+
+// True while the reply holding the block is still being written: a half-written block is waited for, not refused.
+export const UiLive = createContext(false);
+
+function Body({ b }: { b: Block }) {
+  switch (b.type) {
+    case 'stats':
+      return <Stats {...b} />;
+    case 'chart':
+      return <Chart {...b} />;
+    case 'table':
+      return <DataTable {...b} />;
+    case 'calculator':
+      return <Calculator {...b} />;
+    case 'checklist':
+      return <Checklist {...b} />;
+    case 'timeline':
+      return <Timeline {...b} />;
+    case 'compare':
+      return <Compare {...b} />;
+    case 'places':
+      return <Places {...b} />;
+    case 'form':
+      return <Form {...b} />;
+    case 'study':
+      return <StudyDeck {...b} />;
+    case 'mindmap':
+      return <MindMap {...b} />;
+    case 'tabs':
+      return <Tabs {...b} />;
+  }
+}
+
+function Tabs({ tabs }: Extract<Block, { type: 'tabs' }>) {
+  const [at, setAt] = useState(0);
+  return (
+    <div className="space-y-4">
+      <div role="tablist" className="flex flex-wrap gap-2">
+        {tabs.map((t, i) => (
+          <button
+            key={i}
+            type="button"
+            role="tab"
+            aria-selected={at === i}
+            onClick={() => setAt(i)}
+            className={cn('rounded-full border px-3 py-1 text-sm transition-colors hover:bg-accent', at === i && 'border-foreground bg-foreground text-background hover:bg-foreground/90')}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" className="space-y-5">
+        {tabs[at].blocks.map((b, i) => (
+          <Section key={`${at}-${i}`} b={b} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// One block: its title, what it draws, its note and its buttons.
+function Section({ b }: { b: Block }) {
+  return (
+    <section className="space-y-3">
+      {b.title && <h3 className="text-[15px] font-semibold">{b.title}</h3>}
+      <Body b={b} />
+      {b.note && <p className="text-xs text-muted-foreground">{b.note}</p>}
+      {b.actions && (
+        <div className="flex flex-wrap gap-2">
+          {b.actions.map((a, i) => (
+            <Button key={i} variant="outline" size="sm" className="rounded-full" onClick={() => compose(a.prompt)} title={a.prompt}>
+              <MessageSquarePlus /> {a.label}
+            </Button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Failed({ reason, fallback }: { reason: string; fallback: ReactNode }) {
+  return (
+    <div className="not-prose my-3">
+      <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+        <AlertTriangle className="size-3.5" /> This interface could not be drawn ({reason}).
+      </p>
+      {fallback}
+    </div>
+  );
+}
+
+// A block that throws while drawing (a bug, or data the checks let through) shows its code instead of taking the page down.
+class Guard extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+// A ```ui block in a reply. fallback: the plain code block, shown under the reason when the block can't be drawn.
+export default function UiBlock({ text, fallback }: { text: string; fallback: ReactNode }) {
+  const live = useContext(UiLive);
+  const r = useMemo(() => parseUi(text), [text]);
+  if ('error' in r)
+    return live ? (
+      <div className="not-prose my-3 flex items-center gap-2 rounded-xl border border-dashed px-4 py-6 text-sm text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" /> Building the interface…
+      </div>
+    ) : (
+      <Failed reason={r.error} fallback={fallback} />
+    );
+  return (
+    <Guard key={text} fallback={<Failed reason="it failed to draw" fallback={fallback} />}>
+      <div className="@container not-prose my-4 rounded-xl border bg-card p-4 text-card-foreground shadow-xs">
+        <Section b={r.block} />
+      </div>
+    </Guard>
+  );
+}

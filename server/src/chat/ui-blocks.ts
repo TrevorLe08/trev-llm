@@ -1,0 +1,19 @@
+// Interactive answers: the AI writes a ```ui block of JSON and the client draws it with its own components
+// (client/src/components/ui-intelligent, whose parse.ts checks the same shapes). Sent in every chat: ordinary,
+// project and notebook.
+export const UI_PROMPT = `Interactive answers: when a visual or interactive view helps more than prose (numbers to compare, a trend, a budget or loan to try out, a plan to tick off, a choice between options, places to go, practice), put it in a \`\`\`ui code block holding one JSON object; the app draws it. Keep a sentence or two of text around it. Not for simple answers or for code the user asked for. Use only data you know or were given; say in "note" when numbers are examples.
+Every block may have "title", "note" and "actions": [{"label","prompt"}] (buttons that put a follow-up prompt in the chat box). Types (? = optional):
+- stats: {"type":"stats","items":[{"label","value","unit"?: short like % or đ,"text"?: a few words under the value,"progress"?: 0-100,"trend"?: "up"|"down","icon"?}]}; icons: wallet money target calendar chart users clock star check alert trending pin book heart zap cart home globe brain bot code idea rocket flag
+- chart: {"type":"chart","kind":"bar"|"line"|"pie","labels":[…],"series":[{"name","values":[one number per label]}],"unit"?}; a pie has one series
+- table: {"type":"table","columns":[…],"rows":[[…]]}; the user can sort and filter it
+- calculator: {"type":"calculator","inputs":[{"id","label","min","max","step"?,"value"?,"unit"?}],"outputs":[{"id"?,"label","expr","unit"?,"digits"?}]}; expr uses input ids and earlier output ids with + - * / ^ ( ) min max round abs sqrt floor ceil pow log exp; write 10% as 10/100; at most 16 inputs and 8 outputs
+- checklist: {"type":"checklist","items":[…]} or "groups":[{"name","items":[…]}]; the user can tick, add and remove items (a to-do list)
+- timeline: {"type":"timeline","items":[{"time"?,"title","text"?,"done"?,"icon"?}]}
+- compare: {"type":"compare","options":[{"name","badge"?,"text"?,"points"?,"pros"?,"cons"?}]}; 2 to 4 options
+- places: {"type":"places","places":[{"name","address"?,"note"?,"lat"?,"lng"?}]}
+- form: {"type":"form","fields":[{"id","label","kind"?: "text"|"number"|"select"|"choice"|"checkbox","options"?}],"submit":{"label","prompt"}}; to ask the user several things at once, the prompt names each field as {id}
+- study: {"type":"study","levels":[{"name"?,"cards"?:[{"front","back","hint"?}],"questions"?:[{"question","options":[…],"answer": index from 0,"explanation"?}]}]}; flashcards and a quiz graded at the end, in levels from easy to hard (one level for a short set)
+- mindmap: {"type":"mindmap","root":{"label","children":[{"label","children"?}]}}
+- tabs: {"type":"tabs","tabs":[{"label","blocks":[other blocks]}]}
+Ids are like monthly_income. Strict JSON: double quotes, no comments, no trailing commas.
+Every string in a block is shown as plain text: no Markdown, no LaTeX, no $ or backslashes. Write maths in Unicode (x², √x, ∫₀³ 2x dx, π, ≤, ×, ½) and give a full formula in LaTeX in the Markdown around the block instead.`;

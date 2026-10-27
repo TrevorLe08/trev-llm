@@ -1,0 +1,329 @@
+import { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Banknote,
+  BarChart3,
+  BookOpen,
+  Bot,
+  Brain,
+  Calendar,
+  Check,
+  CircleCheck,
+  Clock,
+  Code,
+  ExternalLink,
+  Flag,
+  Globe,
+  Heart,
+  Home,
+  Lightbulb,
+  MapPin,
+  Minus,
+  Plus,
+  Rocket,
+  ShoppingCart,
+  Star,
+  Target,
+  TrendingDown,
+  Trash2,
+  TrendingUp,
+  Users,
+  Wallet,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button.tsx';
+import { Checkbox } from '@/components/ui/checkbox.tsx';
+import { Input } from '@/components/ui/input.tsx';
+import { MindMap as StudioMindMap } from '@/components/notebooks/MindMap.tsx';
+import { cn } from '@/lib/utils';
+import { numOf, type Block } from './parse.ts';
+import { compose } from './compose.ts';
+
+type Of<T extends Block['type']> = Extract<Block, { type: T }>;
+
+// The names the AI is told it may use (server/src/chat/ui-blocks.ts); anything else shows no icon.
+const ICONS: Record<string, LucideIcon> = {
+  wallet: Wallet,
+  money: Banknote,
+  target: Target,
+  calendar: Calendar,
+  chart: BarChart3,
+  users: Users,
+  clock: Clock,
+  star: Star,
+  check: CircleCheck,
+  alert: AlertTriangle,
+  trending: TrendingUp,
+  pin: MapPin,
+  book: BookOpen,
+  heart: Heart,
+  zap: Zap,
+  cart: ShoppingCart,
+  home: Home,
+  globe: Globe,
+  brain: Brain,
+  bot: Bot,
+  code: Code,
+  idea: Lightbulb,
+  rocket: Rocket,
+  flag: Flag,
+};
+
+// Columns that divide the cards evenly (4 cards: 2 × 2, or 4 in a row when the reply is wide enough), by the width of
+// the reply rather than the window. Written out whole so Tailwind finds the classes.
+const STAT_COLS: Record<number, string> = {
+  1: 'grid-cols-1',
+  2: 'grid-cols-2',
+  3: 'grid-cols-1 @md:grid-cols-3',
+  4: 'grid-cols-2 @2xl:grid-cols-4',
+  5: 'grid-cols-2 @xl:grid-cols-3',
+  6: 'grid-cols-2 @xl:grid-cols-3',
+};
+
+// Each card spans four rows of the grid (label, value, caption, bar) through a subgrid, so the cards of one row line up
+// part by part even when a label wraps.
+export function Stats({ items }: Of<'stats'>) {
+  return (
+    <div className={cn('grid gap-3', STAT_COLS[items.length] ?? 'grid-cols-2 @2xl:grid-cols-4')}>
+      {items.map((s, i) => {
+        const Icon = s.icon ? ICONS[s.icon.toLowerCase()] : undefined;
+        const Trend = s.trend === 'up' ? TrendingUp : s.trend === 'down' ? TrendingDown : null;
+        return (
+          <div key={i} className="row-span-4 grid grid-rows-subgrid gap-y-1 rounded-lg border px-4 py-3">
+            <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+              {Icon && <Icon className="size-4 shrink-0" />}
+              {s.label}
+            </p>
+            <p className="flex items-baseline gap-1.5 text-2xl font-semibold whitespace-nowrap tabular-nums">
+              {s.value}
+              {s.unit && <span className="text-sm font-normal text-muted-foreground">{s.unit}</span>}
+              {Trend && <Trend className={cn('size-4 self-center', s.trend === 'up' ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive')} />}
+            </p>
+            {s.caption ? <p className="text-xs text-muted-foreground">{s.caption}</p> : <span />}
+            {s.progress !== undefined ? (
+              <div className="mt-1 h-1.5 self-end overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={s.progress} aria-valuemin={0} aria-valuemax={100}>
+                <div className="h-full rounded-full bg-emerald-500" style={{ width: `${s.progress}%` }} />
+              </div>
+            ) : (
+              <span />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function DataTable({ columns, rows }: Of<'table'>) {
+  const [sort, setSort] = useState<{ k: number; dir: 1 | -1 } | null>(null);
+  const [q, setQ] = useState('');
+  const numeric = useMemo(() => columns.map((_, k) => rows.every((r) => !r[k] || numOf(r[k]) !== null)), [columns, rows]);
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const list = needle ? rows.filter((r) => r.some((c) => c.toLowerCase().includes(needle))) : rows;
+    if (!sort) return list;
+    const { k, dir } = sort;
+    return [...list].sort((a, b) => dir * (numeric[k] ? (numOf(a[k]) ?? -Infinity) - (numOf(b[k]) ?? -Infinity) : a[k].localeCompare(b[k])));
+  }, [rows, q, sort, numeric]);
+
+  return (
+    <div className="space-y-2">
+      {rows.length > 8 && <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter rows…" className="h-8 w-full max-w-60 rounded-md border bg-transparent px-2.5 text-sm" />}
+      <div className="max-h-[28rem] overflow-auto rounded-lg border">
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 bg-muted">
+            <tr>
+              {columns.map((c, k) => {
+                const Arrow = sort?.k !== k ? ArrowUpDown : sort.dir === 1 ? ArrowUp : ArrowDown;
+                return (
+                  <th key={k} className={cn('px-3 py-2 font-medium', numeric[k] ? 'text-right' : 'text-left')} aria-sort={sort?.k === k ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+                    <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => setSort(sort?.k === k ? (sort.dir === 1 ? { k, dir: -1 } : null) : { k, dir: 1 })}>
+                      {c}
+                      <Arrow className={cn('size-3.5', sort?.k !== k && 'opacity-40')} />
+                    </button>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((r, i) => (
+              <tr key={i} className="border-t align-top">
+                {r.map((c, k) => (
+                  <td key={k} className={cn('px-3 py-2', numeric[k] && 'text-right tabular-nums')}>
+                    {c}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {q && <p className="text-xs text-muted-foreground">{shown.length} of {rows.length} rows</p>}
+    </div>
+  );
+}
+
+export function Checklist({ groups }: Of<'checklist'>) {
+  const [g, setG] = useState(0);
+  // each item keeps its key when others are added or removed
+  const [lists, setLists] = useState(() => groups.map((x, gi) => x.items.map((text, i) => ({ key: `${gi}.${i}`, text, done: false }))));
+  const [draft, setDraft] = useState('');
+  const items = lists[g];
+  const n = items.filter((x) => x.done).length;
+  const edit = (f: (list: typeof items) => typeof items) => setLists((all) => all.map((l, i) => (i === g ? f(l) : l)));
+  const add = () => {
+    const text = draft.trim();
+    if (!text) return;
+    edit((l) => [...l, { key: crypto.randomUUID(), text, done: false }]);
+    setDraft('');
+  };
+  return (
+    <div className="space-y-3">
+      {groups.length > 1 && (
+        <div role="radiogroup" className="flex flex-wrap gap-2">
+          {groups.map((x, i) => (
+            <button
+              key={i}
+              type="button"
+              role="radio"
+              aria-checked={g === i}
+              onClick={() => setG(i)}
+              className={cn('rounded-full border px-3 py-1 text-sm transition-colors hover:bg-accent', g === i && 'border-foreground bg-foreground text-background hover:bg-foreground/90')}
+            >
+              {x.name || `List ${i + 1}`}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="rounded-lg border p-3">
+        <div className="mb-2 flex items-center justify-between text-sm">
+          <span className="font-medium">{groups[g].name}</span>
+          <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums">
+            {n}/{items.length}
+          </span>
+        </div>
+        <form
+          className="mb-2 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            add();
+          }}
+        >
+          <Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Add a task…" className="h-8 rounded-full" maxLength={200} />
+          <Button type="submit" variant="secondary" size="sm" className="rounded-full" disabled={!draft.trim()}>
+            <Plus /> Add
+          </Button>
+        </form>
+        <ul className="space-y-1">
+          {items.map((x) => (
+            <li key={x.key} className="group flex items-start gap-1 rounded-md hover:bg-accent/50">
+              <label className="flex flex-1 cursor-pointer items-start gap-2.5 px-1 py-1.5 text-sm">
+                <Checkbox className="size-5 rounded-full" checked={x.done} onCheckedChange={(c) => edit((l) => l.map((y) => (y.key === x.key ? { ...y, done: c === true } : y)))} />
+                <span className={cn(x.done && 'text-muted-foreground line-through')}>{x.text}</span>
+              </label>
+              {/* shown on hover; always on touch screens, which have none */}
+              <button
+                type="button"
+                aria-label={`Remove ${x.text}`}
+                onClick={() => edit((l) => l.filter((y) => y.key !== x.key))}
+                className="p-1.5 text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            </li>
+          ))}
+          {!items.length && <li className="px-1 py-1.5 text-sm text-muted-foreground">Nothing here yet.</li>}
+        </ul>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+          <div className="h-full rounded-full bg-emerald-500 transition-[width]" style={{ width: `${items.length ? (n / items.length) * 100 : 0}%` }} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function Timeline({ items }: Of<'timeline'>) {
+  return (
+    <ol>
+      {items.map((t, i) => {
+        const Icon = t.icon ? ICONS[t.icon.toLowerCase()] : undefined;
+        return (
+          <li key={i} className="flex gap-3">
+            <div className="flex flex-col items-center">
+              <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-full border text-xs font-medium', t.done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-muted-foreground/30 bg-muted text-muted-foreground')}>
+                {t.done ? <Check className="size-4" /> : Icon ? <Icon className="size-4" /> : i + 1}
+              </span>
+              {i < items.length - 1 && <span className="my-1 w-px flex-1 bg-muted-foreground/30" />}
+            </div>
+            <div className="min-w-0 pb-4">
+              {t.time && <p className="text-xs font-medium text-muted-foreground">{t.time}</p>}
+              <p className="text-sm font-medium">{t.title}</p>
+              {t.text && <p className="mt-0.5 text-sm text-muted-foreground">{t.text}</p>}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export function Compare({ options }: Of<'compare'>) {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-3">
+      {options.map((o, i) => (
+        <div key={i} className={cn('flex flex-col gap-2 rounded-lg border p-4', o.badge && 'border-primary/60')}>
+          <div className="flex items-start justify-between gap-2">
+            <p className="font-medium">{o.name}</p>
+            {o.badge && <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{o.badge}</span>}
+          </div>
+          {o.text && <p className="text-sm text-muted-foreground">{o.text}</p>}
+          {o.points.length > 0 && (
+            <ul className="list-disc space-y-0.5 pl-4 text-sm">
+              {o.points.map((p, k) => (
+                <li key={k}>{p}</li>
+              ))}
+            </ul>
+          )}
+          {[...o.pros.map((p) => [p, true] as const), ...o.cons.map((p) => [p, false] as const)].map(([p, good], k) => (
+            <p key={k} className="flex items-start gap-1.5 text-sm">
+              {good ? <Plus className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" /> : <Minus className="mt-0.5 size-4 shrink-0 text-destructive" />}
+              {p}
+            </p>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// No map is drawn (that would load tiles from another site); each place opens in OpenStreetMap when clicked.
+export function Places({ places }: Of<'places'>) {
+  const href = (p: Of<'places'>['places'][number]) =>
+    p.lat !== undefined ? `https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lng}#map=16/${p.lat}/${p.lng}` : `https://www.openstreetmap.org/search?query=${encodeURIComponent([p.name, p.address].filter(Boolean).join(', '))}`;
+  return (
+    <ol className="space-y-2">
+      {places.map((p, i) => (
+        <li key={i} className="flex items-start gap-3 rounded-lg border px-3 py-2.5">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground">{i + 1}</span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">{p.name}</p>
+            {p.address && <p className="text-xs text-muted-foreground">{p.address}</p>}
+            {p.note && <p className="mt-0.5 text-sm">{p.note}</p>}
+          </div>
+          <a href={href(p)} target="_blank" rel="noopener noreferrer" className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground" title="Open in OpenStreetMap">
+            <MapPin className="size-3.5" /> Map <ExternalLink className="size-3" />
+          </a>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function MindMap({ title, root }: Of<'mindmap'>) {
+  return <StudioMindMap title={title ?? root.label} root={root} onAsk={compose} />;
+}

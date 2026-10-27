@@ -9,6 +9,7 @@ import { compact, send, stop } from '@/state/chat.ts';
 import { selectedModel } from '@/state/models.ts';
 import { conversationQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
 import { confirmCloudSend, useDestination } from '@/state/privacy.ts';
+import { onCompose } from '@/components/ui-intelligent/compose.ts';
 import { addProjectFiles } from '@/state/projects.ts';
 import { addSources } from '@/state/notebooks.ts';
 import type { Attachment } from '@/types.ts';
@@ -86,6 +87,18 @@ export default function Composer({ conversationId, projectId, notebookId, placeh
     const r = box.current?.getBoundingClientRect();
     if (menuOpen && r) setBelow(r.top < 300 && innerHeight - r.bottom > r.top); // 300: the menu's height plus a margin
   }, [menuOpen]);
+  // A button in a reply's interface (ui-intelligent) hands its prompt over to be read and sent from here.
+  useEffect(
+    () =>
+      onCompose((t) => {
+        setText(t);
+        requestAnimationFrame(() => {
+          area.current?.focus();
+          area.current?.setSelectionRange(t.length, t.length);
+        });
+      }),
+    [],
+  );
   // Typing after Esc brings the menu back; Esc only hides it for the current text.
   useEffect(() => {
     setActive(0);

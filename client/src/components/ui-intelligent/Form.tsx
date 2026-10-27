@@ -1,0 +1,73 @@
+import { useId, useState } from 'react';
+import { Send } from 'lucide-react';
+import { Button } from '@/components/ui/button.tsx';
+import { Input } from '@/components/ui/input.tsx';
+import { Checkbox } from '@/components/ui/checkbox.tsx';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select.tsx';
+import { fillPrompt, type Block } from './parse.ts';
+import { compose } from './compose.ts';
+
+// Questions the AI asks back: what is filled in becomes the next message, put in the chat box to send.
+export default function Form({ fields, submit }: Extract<Block, { type: 'form' }>) {
+  const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(fields.filter((f) => f.kind === 'checkbox').map((f) => [f.id, 'no'])));
+  const set = (id: string, v: string) => setVals((x) => ({ ...x, [id]: v }));
+  const uid = useId(); // a chat can hold several forms with the same field ids
+
+  return (
+    <form
+      className="divide-y"
+      onSubmit={(e) => {
+        e.preventDefault();
+        compose(fillPrompt(submit.prompt, vals));
+      }}
+    >
+      {fields.map((f) => {
+        const fid = `${uid}-${f.id}`;
+        if (f.kind === 'checkbox')
+          return (
+            <label key={f.id} className="flex items-center gap-2 py-3 text-sm first:pt-0">
+              <Checkbox className="size-5 rounded-full" aria-label={f.label} checked={vals[f.id] === 'yes'} onCheckedChange={(c) => set(f.id, c === true ? 'yes' : 'no')} />
+              {f.label}
+            </label>
+          );
+        return (
+          <div key={f.id} className="space-y-1.5 py-3 first:pt-0">
+            <label htmlFor={fid} className="text-sm font-medium">
+              {f.label}
+            </label>
+            {f.kind === 'select' ? (
+              <Select value={vals[f.id] ?? ''} onValueChange={(v) => set(f.id, v)}>
+                <SelectTrigger id={fid} className="w-full">
+                  <SelectValue placeholder={f.placeholder ?? 'Choose…'} />
+                </SelectTrigger>
+                <SelectContent>
+                  {f.options.map((o) => (
+                    <SelectItem key={o} value={o}>
+                      {o}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : f.kind === 'choice' ? (
+              <div id={fid} role="radiogroup" aria-label={f.label} className="space-y-0.5">
+                {f.options.map((o) => (
+                  <label key={o} className="flex cursor-pointer items-center gap-2.5 rounded-md px-1 py-1.5 text-sm hover:bg-accent/50">
+                    <input type="radio" name={fid} className="size-4 accent-primary" checked={vals[f.id] === o} onChange={() => set(f.id, o)} />
+                    {o}
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <Input id={fid} type={f.kind === 'number' ? 'number' : 'text'} placeholder={f.placeholder} value={vals[f.id] ?? ''} onChange={(e) => set(f.id, e.target.value)} />
+            )}
+          </div>
+        );
+      })}
+      <div className="pt-3">
+        <Button type="submit" className="w-full rounded-full">
+          <Send /> {submit.label}
+        </Button>
+      </div>
+    </form>
+  );
+}

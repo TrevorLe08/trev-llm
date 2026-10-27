@@ -131,6 +131,7 @@ test("a notebook chat reads only the selected sources: the passages matching the
   assert.equal(res.status, 200);
   assert.match(String(seen[0].messages[0].content), /notebook "Study"[\s\S]*Tích phân/);
   assert.doesNotMatch(String(seen[0].messages[0].content), /left out/);
+  assert.match(String(seen[0].messages[0].content), /```ui code block/);
   assert.deepEqual(seen[0].tools?.map((t) => t.function.name).sort(), ['create_file', 'source_read', 'source_search']);
 
   const list = (await call('GET', '/conversations')).data as { id: string; notebook_id: string | null }[];
