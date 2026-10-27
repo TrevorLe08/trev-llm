@@ -171,7 +171,7 @@ function Cards({ name, cards, known, toggle }: { name: string; cards: Study['lev
         aria-label={flipped ? 'Show the question' : 'Show the answer'}
         className="flex min-h-48 w-full flex-col rounded-2xl border bg-muted/30 p-5 text-left transition-colors hover:bg-muted/50"
       >
-        <span className="mb-3 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{flipped ? 'Answer' : 'Question · click to flip'}</span>
+        <span className="mb-3 text-[0.6875rem] font-medium tracking-wide text-muted-foreground uppercase">{flipped ? 'Answer' : 'Question · click to flip'}</span>
         <span className="text-lg font-semibold"><Tex text={flipped ? c.back : c.front} /></span>
         {!flipped && c.hint && <span className="mt-3 text-sm text-muted-foreground"><Tex text={c.hint} /></span>}
         <span className="mt-auto flex items-center justify-between pt-4 text-xs text-muted-foreground">

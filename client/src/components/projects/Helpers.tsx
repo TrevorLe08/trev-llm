@@ -138,13 +138,13 @@ export function HelperDialog({ v, index, onClose }: { v: ProjectView; index: num
               </SelectTrigger>
               <SelectContent className="max-h-[min(20rem,var(--radix-select-content-available-height))]">
                 {missing && (
-                  <SelectItem value={h.model} className="py-1 text-[13px]">
+                  <SelectItem value={h.model} className="py-1 text-[0.8125rem]">
                     {h.model}
                     <span className="text-xs text-muted-foreground">not listed now</span>
                   </SelectItem>
                 )}
                 {chatModels.map((m) => (
-                  <SelectItem key={m.id} value={m.id} className="py-1 text-[13px]">
+                  <SelectItem key={m.id} value={m.id} className="py-1 text-[0.8125rem]">
                     <span className={`size-2 rounded-full ${m.loaded.length ? 'bg-emerald-500' : 'bg-muted-foreground/30'}`} />
                     <ModelIcon model={m.id} icon={m.icon} className="size-3.5" />
                     {m.starred && <Star className="size-3.5 fill-amber-400 text-amber-400" aria-label="Starred" />}

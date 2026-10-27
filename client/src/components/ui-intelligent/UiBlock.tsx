@@ -74,7 +74,7 @@ function Tabs({ tabs }: Extract<Block, { type: 'tabs' }>) {
 function Section({ b }: { b: Block }) {
   return (
     <section className="space-y-3">
-      {b.title && <h3 className="text-[15px] font-semibold"><Tex text={b.title} /></h3>}
+      {b.title && <h3 className="text-[0.9375rem] font-semibold"><Tex text={b.title} /></h3>}
       <Body b={b} />
       {b.note && <p className="text-xs text-muted-foreground"><Tex text={b.note} /></p>}
       {b.actions && (

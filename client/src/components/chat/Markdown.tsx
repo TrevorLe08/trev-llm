@@ -50,7 +50,7 @@ function CodeBlock({ children }: ComponentProps<'pre'> & ExtraProps) {
   }, [text, lang]);
 
   return (
-    <div className="not-prose my-3 overflow-hidden rounded-lg border bg-[#fafafa] text-[14px] dark:border-white/10 dark:bg-[#282c34]">
+    <div className="not-prose my-3 overflow-hidden rounded-lg border bg-[#fafafa] text-[0.875rem] dark:border-white/10 dark:bg-[#282c34]">
       <div className="flex items-center justify-between bg-[#eaeaeb] px-3 py-1 text-xs text-[#696c77] dark:bg-[#21252b] dark:text-[#7f848e]">
         <span>{lang ?? 'text'}</span>
         <button

@@ -95,6 +95,10 @@
   #root {
     height: 100%;
   }
+  /* 18px instead of the browser's 16px: easier to read on a laptop. Text and spacing set in rem grow with it. */
+  html {
+    font-size: 112.5%;
+  }
   body {
     @apply bg-background text-foreground antialiased;
     user-select: none; /* only chat messages and inputs are selectable */

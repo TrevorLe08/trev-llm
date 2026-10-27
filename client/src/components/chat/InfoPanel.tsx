@@ -101,7 +101,7 @@ function HelperUsage({ helpers, project }: { helpers: [string, HelperUse][]; pro
           </li>
         ))}
       </ul>
-      <p className="text-[11px] text-muted-foreground">Tokens the helpers spent in this chat (their own reads, billed by their providers). Not part of the Context above, which only counts what this chat's model receives.</p>
+      <p className="text-[0.6875rem] text-muted-foreground">Tokens the helpers spent in this chat (their own reads, billed by their providers). Not part of the Context above, which only counts what this chat's model receives.</p>
     </div>
   );
 }

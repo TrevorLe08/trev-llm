@@ -53,7 +53,7 @@ export default function StudioByChat({ notebookId }: { notebookId: string }) {
           </li>
         ))}
       </ul>
-      <p className="text-[11px] text-muted-foreground">Separate calls: never sent to a chat, so they do not fill any chat's window. Each chat counts only what was made while it was open. They do count toward your provider's usage.</p>
+      <p className="text-[0.6875rem] text-muted-foreground">Separate calls: never sent to a chat, so they do not fill any chat's window. Each chat counts only what was made while it was open. They do count toward your provider's usage.</p>
     </div>
   );
 }
@@ -65,7 +65,7 @@ export function SummaryTokens({ sources }: { sources: NotebookView['sources'] })
   return (
     <div className="space-y-1 text-xs">
       <span className="text-sm font-medium">Summaries · {fmtTokens(tokens)} tokens</span>
-      <p className="text-[11px] text-muted-foreground">Spent once, when the summaries were prepared. Chats and Studio reuse them without spending more.</p>
+      <p className="text-[0.6875rem] text-muted-foreground">Spent once, when the summaries were prepared. Chats and Studio reuse them without spending more.</p>
     </div>
   );
 }

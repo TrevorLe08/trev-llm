@@ -85,13 +85,13 @@ export default function TopBar({ lockedProviderId, projectId, bare }: { lockedPr
           <SelectValue placeholder={modelsLoading ? 'Loading models…' : modelsError ? 'Could not load models' : 'No models'} />
         </SelectTrigger>
         <SelectContent className="max-h-[min(20rem,var(--radix-select-content-available-height))]">
-          <SelectItem value={AUTO} className="py-1 text-[13px]">
+          <SelectItem value={AUTO} className="py-1 text-[0.8125rem]">
             <Sparkles className="size-3.5 text-primary" />
             Auto
             <span className="text-xs text-muted-foreground">picks a model</span>
           </SelectItem>
           {chatModels.map((m) => (
-            <SelectItem key={m.id} value={m.id} className="py-1 text-[13px]">
+            <SelectItem key={m.id} value={m.id} className="py-1 text-[0.8125rem]">
               <span className={`size-2 rounded-full ${m.loaded.length ? 'bg-emerald-500' : 'bg-muted-foreground/30'}`} />
               <ModelIcon model={m.id} icon={m.icon} className="size-3.5" />
               {m.starred && <Star className="size-3.5 fill-amber-400 text-amber-400" aria-label="Starred" />}

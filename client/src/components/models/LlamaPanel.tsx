@@ -171,7 +171,7 @@ function Panel({ st, onDefaults }: { st: LlamaStatus; onDefaults: () => void }) 
       {st.log.length > 0 && (
         <details>
           <summary className="cursor-pointer text-xs text-muted-foreground">llama-server log</summary>
-          <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap">{st.log.join('\n')}</pre>
+          <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-[0.6875rem] whitespace-pre-wrap">{st.log.join('\n')}</pre>
         </details>
       )}
     </section>

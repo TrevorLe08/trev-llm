@@ -439,7 +439,7 @@ export default function Sidebar() {
         </NavLink>
         <ManageMenu />
         <NavLink to="/settings/profile" className={(s) => navClass(s, 'w-full justify-start px-3')} title="Your profile">
-          <UserAvatar className="-mx-0.5 size-5 text-[10px]" /> <span className="truncate">{userName || 'Profile'}</span>
+          <UserAvatar className="-mx-0.5 size-5 text-[0.625rem]" /> <span className="truncate">{userName || 'Profile'}</span>
         </NavLink>
       </nav>
       {searchDialog}

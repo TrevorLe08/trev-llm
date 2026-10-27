@@ -47,7 +47,7 @@ export function StudioRow({ spend }: { spend: StudioSpend }) {
         </span>
         <span className={cn('tabular-nums', spend.tokens ? 'font-medium' : 'text-muted-foreground')}>{fmtTokens(spend.tokens)}</span>
       </p>
-      <p className="ml-[18px] text-[11px] text-muted-foreground">
+      <p className="ml-[18px] text-[0.6875rem] text-muted-foreground">
         Separate calls: what Studio makes is never sent to this chat, so it does not fill the window above or change the answers. It does count toward your provider's usage. Deleted items are not counted.
       </p>
     </div>
@@ -130,7 +130,7 @@ export default function ContextUsage({ stats, ctx, filesLabel = 'Project files',
           Messages take {pct(split.chat)} of the window and are sent again with every message. Type <b>/compact</b> to replace them with a short summary.
         </p>
       )}
-      <p className="text-[11px] text-muted-foreground">{split?.estimated ? 'Estimated: the provider reports no token counts.' : 'Total from the provider; the breakdown is estimated.'}</p>
+      <p className="text-[0.6875rem] text-muted-foreground">{split?.estimated ? 'Estimated: the provider reports no token counts.' : 'Total from the provider; the breakdown is estimated.'}</p>
       {studio && <StudioRow spend={studio} />}
     </div>
   );

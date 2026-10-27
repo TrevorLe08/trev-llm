@@ -46,7 +46,7 @@ export function FileChip({ name, thumb, busy, children }: { name: string; thumb?
         <div className="truncate text-xs font-medium" title={name}>
           {name}
         </div>
-        <div className="text-[10px] text-muted-foreground">{busy ? 'Uploading…' : ext(name)}</div>
+        <div className="text-[0.625rem] text-muted-foreground">{busy ? 'Uploading…' : ext(name)}</div>
       </div>
       {children}
     </div>
