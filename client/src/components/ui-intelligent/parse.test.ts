@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compile } from './expr.ts';
-import { fillPrompt, numOf, parseUi, splitUnit, type Block } from './parse.ts';
+import { fillPrompt, fixLatex, numOf, parseUi, splitMath, splitUnit, type Block } from './parse.ts';
 
 const ok = (v: unknown) => {
   const r = parseUi(JSON.stringify(v));
@@ -118,3 +118,30 @@ test('stat units: short ones stay by the number, phrases go under it, a leading 
   const b = ok({ type: 'stats', items: [{ label: 'Vị mặn', value: 40, unit: '% nền tảng' }, { label: 'x', value: 1, unit: 'đ', text: 'mỗi tháng' }] });
   assert.deepEqual(b.type === 'stats' && b.items.map((s) => [s.value, s.unit, s.caption]), [['40', '%', 'nền tảng'], ['1', 'đ', 'mỗi tháng']]);
 });
+
+test('LaTeX written with single backslashes still reads; correct JSON and real line breaks are kept', () => {
+  // a JSON string as the model wrote it (raw) → the text it meant
+  const read = (raw: string) => JSON.parse(fixLatex(`"${raw}"`)) as string;
+  assert.equal(read(String.raw`Tính $\frac{1}{2} + \beta$`), String.raw`Tính $\frac{1}{2} + \beta$`); // \f, \b: form feed, backspace
+  assert.equal(read(String.raw`Tính $\\frac{1}{2}$`), String.raw`Tính $\frac{1}{2}$`); // doubled as JSON wants: kept
+  assert.equal(read(String.raw`\int_0^3 2x\,dx và \(\sqrt{x}\)`), String.raw`\int_0^3 2x\,dx và \(\sqrt{x}\)`); // escapes JSON refuses
+  assert.equal(read(String.raw`\underline{a}`), String.raw`\underline{a}`);
+  assert.equal(read(String.raw`dòng 1\ndòng 2`), 'dòng 1\ndòng 2'); // outside maths, \n is a line break
+  const quiz = parseUi(String.raw`{"type":"study","levels":[{"questions":[{"question":"Nếu $A \cap B = \emptyset$ thì?","options":["$\frac{1}{2}$","$\theta$"],"answer":0}]}]}`);
+  assert.ok('block' in quiz && quiz.block.type === 'study');
+  assert.deepEqual([quiz.block.levels[0].questions[0].question, ...quiz.block.levels[0].questions[0].options], [String.raw`Nếu $A \cap B = \emptyset$ thì?`, String.raw`$\frac{1}{2}$`, String.raw`$\theta$`]);
+});
+
+test('maths in a string: $…$, \\(…\\) and $$…$$; money is left alone', () => {
+  assert.deepEqual(splitMath(String.raw`A $x^2$ và \(y\) rồi $$\int f$$`), [
+    { text: 'A ' },
+    { tex: 'x^2', display: false },
+    { text: ' và ' },
+    { tex: 'y', display: false },
+    { text: ' rồi ' },
+    { tex: String.raw`\int f`, display: true },
+  ]);
+  assert.deepEqual(splitMath('costs $5 and $10'), [{ text: 'costs $5 and $10' }]);
+  assert.deepEqual(splitMath('no maths'), [{ text: 'no maths' }]);
+});
+

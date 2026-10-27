@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { explainPrompt } from '@/lib/study-export.ts';
 import { cn } from '@/lib/utils';
 import type { Block } from './parse.ts';
+import { Radio, Tex } from './Tex.tsx';
 import { compose } from './compose.ts';
 
 type Study = Extract<Block, { type: 'study' }>;
@@ -98,7 +99,7 @@ export default function StudyDeck({ levels }: Study) {
                 <span className="flex size-5 items-center justify-center rounded-full bg-muted font-medium text-foreground tabular-nums">{i + 1}</span>
                 {levels.length > 1 && q.level}
               </p>
-              <p className="text-sm font-medium">{q.question}</p>
+              <p className="text-sm font-medium"><Tex text={q.question} /></p>
               <div className="space-y-1">
                 {q.options.map((o, k) => {
                   const chosen = picked[i] === k;
@@ -113,8 +114,8 @@ export default function StudyDeck({ levels }: Study) {
                         graded && 'cursor-default',
                       )}
                     >
-                      <input type="radio" name={`q${i}`} className="mt-0.5 size-4 accent-primary" checked={chosen} disabled={graded} onChange={() => setPicked((p) => ({ ...p, [i]: k }))} />
-                      <span className="flex-1">{o}</span>
+                      <Radio name={`q${i}`} checked={chosen} disabled={graded} onChange={() => setPicked((p) => ({ ...p, [i]: k }))} />
+                      <span className="flex-1"><Tex text={o} /></span>
                       {graded && isRight && <Check className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />}
                       {graded && chosen && !isRight && <X className="size-4 shrink-0 text-destructive" />}
                     </label>
@@ -123,7 +124,7 @@ export default function StudyDeck({ levels }: Study) {
               </div>
               {graded && (q.explanation || picked[i] !== q.answer) && (
                 <div className="flex flex-wrap items-start gap-2 border-t pt-2 text-sm text-muted-foreground">
-                  {q.explanation && <p className="min-w-0 flex-1">{q.explanation}</p>}
+                  {q.explanation && <p className="min-w-0 flex-1"><Tex text={q.explanation} /></p>}
                   {picked[i] !== undefined && picked[i] !== q.answer && (
                     <Button variant="outline" size="sm" onClick={() => compose(explainPrompt(q, picked[i]))}>
                       <Sparkles /> Explain
@@ -171,8 +172,8 @@ function Cards({ name, cards, known, toggle }: { name: string; cards: Study['lev
         className="flex min-h-48 w-full flex-col rounded-2xl border bg-muted/30 p-5 text-left transition-colors hover:bg-muted/50"
       >
         <span className="mb-3 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{flipped ? 'Answer' : 'Question · click to flip'}</span>
-        <span className="text-lg font-semibold">{flipped ? c.back : c.front}</span>
-        {!flipped && c.hint && <span className="mt-3 text-sm text-muted-foreground">{c.hint}</span>}
+        <span className="text-lg font-semibold"><Tex text={flipped ? c.back : c.front} /></span>
+        {!flipped && c.hint && <span className="mt-3 text-sm text-muted-foreground"><Tex text={c.hint} /></span>}
         <span className="mt-auto flex items-center justify-between pt-4 text-xs text-muted-foreground">
           {flipped ? 'Back to the question' : 'Show the answer'}
           <RotateCcw className="size-3.5" />

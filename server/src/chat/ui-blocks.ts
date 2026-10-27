@@ -16,4 +16,4 @@ Every block may have "title", "note" and "actions": [{"label","prompt"}] (button
 - mindmap: {"type":"mindmap","root":{"label","children":[{"label","children"?}]}}
 - tabs: {"type":"tabs","tabs":[{"label","blocks":[other blocks]}]}
 Ids are like monthly_income. Strict JSON: double quotes, no comments, no trailing commas.
-Every string in a block is shown as plain text: no Markdown, no LaTeX, no $ or backslashes. Write maths in Unicode (x², √x, ∫₀³ 2x dx, π, ≤, ×, ½) and give a full formula in LaTeX in the Markdown around the block instead.`;
+Strings in a block are plain text (no Markdown) with maths in LaTeX: $…$ inline, $$…$$ on its own line, as in your answers. Inside JSON every backslash is doubled: "Tính $\\\\frac{1}{2} + \\\\sqrt{x}$", "$A \\\\cap B = \\\\emptyset$". Not in chart labels, ids, values or calculator expr (those are plain).`;

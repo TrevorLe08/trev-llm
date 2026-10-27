@@ -710,6 +710,7 @@ Các nút như "Tạo bộ flashcard", nút gửi của form hay **Explain** tro
 ## Cần biết
 
 - App tự vẽ giao diện bằng các thành phần có sẵn và **không chạy code** nào của AI.
+- Công thức toán (LaTeX, như $\\frac{1}{2}$ hay $A \\cap B$) hiện đẹp như trong câu trả lời thường, kể cả trong câu hỏi và đáp án quiz.
 - Việc đã tick, số đã nhập, tiến độ học… chỉ giữ trong lúc mở trang; tải lại trang là về như lúc đầu.
 - AI viết sai dạng thì app hiện đoạn code kèm dòng *This interface could not be drawn* và lý do. Nhờ AI "vẽ lại giao diện" là được.
 - Model nhỏ đôi khi viết sai dạng; model mạnh hơn làm ổn định hơn.
@@ -747,6 +748,7 @@ So the AI knows how to draw these, each message carries about 1,000 extra tokens
 ## Good to know
 
 - The app draws the interface with its own components and **runs no code** from the AI.
+- Maths (LaTeX, like $\\frac{1}{2}$ or $A \\cap B$) shows as in ordinary answers, quiz questions and options included.
 - Ticks, numbers you typed and study progress last only while the page is open; reloading starts them over.
 - When the AI gets the format wrong, the app shows the code with *This interface could not be drawn* and the reason. Asking the AI to "draw the interface again" usually fixes it.
 - Small models get the format wrong more often; stronger models are steadier.

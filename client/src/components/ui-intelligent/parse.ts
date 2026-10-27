@@ -277,10 +277,33 @@ function block(v: unknown, at: string, nested: boolean): Block {
   return { ...parsed, ...(title && { title }), ...(note && { note }), ...(actions?.length && { actions }) };
 }
 
+// LaTeX in a block's strings needs its backslashes doubled in JSON ("$\\frac{1}{2}$"), and models often write one, which
+// JSON reads as another character (\f, \t, \n, \b, \r) or refuses (\int, \sqrt). Inside $…$ every lone backslash is
+// doubled; elsewhere only the ones JSON would refuse, so a real \n stays a line break.
+export function fixLatex(src: string) {
+  const math = src.replace(/\$\$[^"]+?\$\$|\$[^$\n"]+?\$/g, (m) => m.replace(/\\+/g, (r) => (r.length % 2 ? `${r}\\` : r)));
+  return math.replace(/(?<!\\)((?:\\\\)*)\\(?=[^"\\/bfnrtu]|u(?![0-9a-fA-F]{4}))/g, '$1\\\\');
+}
+
+// A string of a block as text and maths: $…$ or \(…\) inline, $$…$$ shown on its own. A $ that opens on a space, closes
+// after one or sits before a digit is money ("$5 and $10"), not maths.
+export type Piece = { text: string } | { tex: string; display: boolean };
+export function splitMath(s: string): Piece[] {
+  const out: Piece[] = [];
+  let last = 0;
+  for (const m of s.matchAll(/\$\$([\s\S]+?)\$\$|\\\(([\s\S]+?)\\\)|\$(?=\S)((?:\\\$|[^$\n])+?)(?<=\S)\$(?!\d)/g)) {
+    if (m.index > last) out.push({ text: s.slice(last, m.index) });
+    out.push(m[1] !== undefined ? { tex: m[1].trim(), display: true } : { tex: (m[2] ?? m[3]).trim(), display: false });
+    last = m.index + m[0].length;
+  }
+  if (last < s.length) out.push({ text: s.slice(last) });
+  return out;
+}
+
 export function parseUi(src: string): { block: Block } | { error: string } {
   let raw: unknown;
   try {
-    raw = JSON.parse(src);
+    raw = JSON.parse(fixLatex(src));
   } catch {
     return { error: 'not valid JSON' };
   }

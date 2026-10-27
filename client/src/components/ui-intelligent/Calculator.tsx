@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { Slider } from '@/components/ui/slider.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import type { Block } from './parse.ts';
+import { Tex } from './Tex.tsx';
 import { fmt } from './Chart.tsx';
 
 export default function Calculator({ inputs, outputs }: Extract<Block, { type: 'calculator' }>) {
@@ -22,7 +23,7 @@ export default function Calculator({ inputs, outputs }: Extract<Block, { type: '
         <div key={i.id} className="space-y-2">
           <div className="flex items-center justify-between gap-3 text-sm">
             <label htmlFor={`${uid}-${i.id}`} className="font-medium">
-              {i.label}
+              <Tex text={i.label} />
             </label>
             <span className="flex items-center gap-1.5">
               <Input
@@ -48,7 +49,7 @@ export default function Calculator({ inputs, outputs }: Extract<Block, { type: '
       <div className="grid gap-3 border-t pt-4 sm:grid-cols-2">
         {outputs.map((o, k) => (
           <div key={k} className="rounded-lg bg-muted/50 px-4 py-3">
-            <p className="text-xs text-muted-foreground">{o.label}</p>
+            <p className="text-xs text-muted-foreground"><Tex text={o.label} /></p>
             <p className="mt-0.5 text-xl font-semibold text-emerald-600 tabular-nums dark:text-emerald-400" aria-live="polite">
               {Number.isFinite(results[k]) ? fmt(results[k], o.digits) : '—'}
               {o.unit && <span className="ml-1 text-sm font-normal">{o.unit}</span>}

@@ -41,6 +41,7 @@ import { Input } from '@/components/ui/input.tsx';
 import { MindMap as StudioMindMap } from '@/components/notebooks/MindMap.tsx';
 import { cn } from '@/lib/utils';
 import { numOf, type Block } from './parse.ts';
+import { Tex } from './Tex.tsx';
 import { compose } from './compose.ts';
 
 type Of<T extends Block['type']> = Extract<Block, { type: T }>;
@@ -96,14 +97,14 @@ export function Stats({ items }: Of<'stats'>) {
           <div key={i} className="row-span-4 grid grid-rows-subgrid gap-y-1 rounded-lg border px-4 py-3">
             <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
               {Icon && <Icon className="size-4 shrink-0" />}
-              {s.label}
+              <Tex text={s.label} />
             </p>
             <p className="flex items-baseline gap-1.5 text-2xl font-semibold whitespace-nowrap tabular-nums">
               {s.value}
               {s.unit && <span className="text-sm font-normal text-muted-foreground">{s.unit}</span>}
               {Trend && <Trend className={cn('size-4 self-center', s.trend === 'up' ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive')} />}
             </p>
-            {s.caption ? <p className="text-xs text-muted-foreground">{s.caption}</p> : <span />}
+            {s.caption ? <p className="text-xs text-muted-foreground"><Tex text={s.caption} /></p> : <span />}
             {s.progress !== undefined ? (
               <div className="mt-1 h-1.5 self-end overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={s.progress} aria-valuemin={0} aria-valuemax={100}>
                 <div className="h-full rounded-full bg-emerald-500" style={{ width: `${s.progress}%` }} />
@@ -142,7 +143,7 @@ export function DataTable({ columns, rows }: Of<'table'>) {
                 return (
                   <th key={k} className={cn('px-3 py-2 font-medium', numeric[k] ? 'text-right' : 'text-left')} aria-sort={sort?.k === k ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
                     <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => setSort(sort?.k === k ? (sort.dir === 1 ? { k, dir: -1 } : null) : { k, dir: 1 })}>
-                      {c}
+                      <Tex text={c} />
                       <Arrow className={cn('size-3.5', sort?.k !== k && 'opacity-40')} />
                     </button>
                   </th>
@@ -155,7 +156,7 @@ export function DataTable({ columns, rows }: Of<'table'>) {
               <tr key={i} className="border-t align-top">
                 {r.map((c, k) => (
                   <td key={k} className={cn('px-3 py-2', numeric[k] && 'text-right tabular-nums')}>
-                    {c}
+                    <Tex text={c} />
                   </td>
                 ))}
               </tr>
@@ -224,7 +225,7 @@ export function Checklist({ groups }: Of<'checklist'>) {
             <li key={x.key} className="group flex items-start gap-1 rounded-md hover:bg-accent/50">
               <label className="flex flex-1 cursor-pointer items-start gap-2.5 px-1 py-1.5 text-sm">
                 <Checkbox className="size-5 rounded-full" checked={x.done} onCheckedChange={(c) => edit((l) => l.map((y) => (y.key === x.key ? { ...y, done: c === true } : y)))} />
-                <span className={cn(x.done && 'text-muted-foreground line-through')}>{x.text}</span>
+                <span className={cn(x.done && 'text-muted-foreground line-through')}><Tex text={x.text} /></span>
               </label>
               {/* shown on hover; always on touch screens, which have none */}
               <button
@@ -262,8 +263,8 @@ export function Timeline({ items }: Of<'timeline'>) {
             </div>
             <div className="min-w-0 pb-4">
               {t.time && <p className="text-xs font-medium text-muted-foreground">{t.time}</p>}
-              <p className="text-sm font-medium">{t.title}</p>
-              {t.text && <p className="mt-0.5 text-sm text-muted-foreground">{t.text}</p>}
+              <p className="text-sm font-medium"><Tex text={t.title} /></p>
+              {t.text && <p className="mt-0.5 text-sm text-muted-foreground"><Tex text={t.text} /></p>}
             </div>
           </li>
         );
@@ -278,21 +279,21 @@ export function Compare({ options }: Of<'compare'>) {
       {options.map((o, i) => (
         <div key={i} className={cn('flex flex-col gap-2 rounded-lg border p-4', o.badge && 'border-primary/60')}>
           <div className="flex items-start justify-between gap-2">
-            <p className="font-medium">{o.name}</p>
+            <p className="font-medium"><Tex text={o.name} /></p>
             {o.badge && <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{o.badge}</span>}
           </div>
-          {o.text && <p className="text-sm text-muted-foreground">{o.text}</p>}
+          {o.text && <p className="text-sm text-muted-foreground"><Tex text={o.text} /></p>}
           {o.points.length > 0 && (
             <ul className="list-disc space-y-0.5 pl-4 text-sm">
               {o.points.map((p, k) => (
-                <li key={k}>{p}</li>
+                <li key={k}><Tex text={p} /></li>
               ))}
             </ul>
           )}
           {[...o.pros.map((p) => [p, true] as const), ...o.cons.map((p) => [p, false] as const)].map(([p, good], k) => (
             <p key={k} className="flex items-start gap-1.5 text-sm">
               {good ? <Plus className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" /> : <Minus className="mt-0.5 size-4 shrink-0 text-destructive" />}
-              {p}
+              <Tex text={p} />
             </p>
           ))}
         </div>
@@ -313,7 +314,7 @@ export function Places({ places }: Of<'places'>) {
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium">{p.name}</p>
             {p.address && <p className="text-xs text-muted-foreground">{p.address}</p>}
-            {p.note && <p className="mt-0.5 text-sm">{p.note}</p>}
+            {p.note && <p className="mt-0.5 text-sm"><Tex text={p.note} /></p>}
           </div>
           <a href={href(p)} target="_blank" rel="noopener noreferrer" className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground" title="Open in OpenStreetMap">
             <MapPin className="size-3.5" /> Map <ExternalLink className="size-3" />

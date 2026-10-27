@@ -3,6 +3,7 @@ import { AlertTriangle, Loader2, MessageSquarePlus } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { cn } from '@/lib/utils';
 import { parseUi, type Block } from './parse.ts';
+import { Tex } from './Tex.tsx';
 import { compose } from './compose.ts';
 import Chart from './Chart.tsx';
 import Calculator from './Calculator.tsx';
@@ -73,9 +74,9 @@ function Tabs({ tabs }: Extract<Block, { type: 'tabs' }>) {
 function Section({ b }: { b: Block }) {
   return (
     <section className="space-y-3">
-      {b.title && <h3 className="text-[15px] font-semibold">{b.title}</h3>}
+      {b.title && <h3 className="text-[15px] font-semibold"><Tex text={b.title} /></h3>}
       <Body b={b} />
-      {b.note && <p className="text-xs text-muted-foreground">{b.note}</p>}
+      {b.note && <p className="text-xs text-muted-foreground"><Tex text={b.note} /></p>}
       {b.actions && (
         <div className="flex flex-wrap gap-2">
           {b.actions.map((a, i) => (
