@@ -4,10 +4,11 @@ import { strToU8, zipSync } from 'fflate';
 import { marked, type Tokens } from 'marked';
 import PDFDocument from 'pdfkit';
 import { OFFICE_MIME, TEXT_EXT } from '../core/documents.ts';
-import { deckPptx, type Deck } from './slides.ts';
+import { deckPptx, ICON_NAMES, THEMES, type Body, type Deck, type DeckSlide } from './slides.ts';
 
 // The AI writes Markdown; this builds the real .docx / .pdf / .xlsx / .pptx from it. A message thrown here goes to the model: it says how to fix the input.
 const MAX_SLIDES = 60;
+const MAX_BULLETS = 6; // per slide, then the list goes on on the next
 const MAX_CELLS = 50_000;
 
 // ---------- Markdown, flattened ----------
@@ -314,25 +315,76 @@ function xlsx(md: string) {
 
 // ---------- .pptx ----------
 
+const firstLine = (r: Run[]) => plain(r).split('\n')[0].trim();
+
+// A layout of its own when the slide's content asks for one (see FORMATS); none: bullets.
+function bodyOf(bs: Block[]): Body | undefined {
+  if (bs.length === 1 && bs[0].k === 'table') return { k: 'table', rows: bs[0].rows.map((r) => r.map((c) => plain(c).trim())) };
+  if (bs.length && bs.every((b) => b.q && (b.k === 'p' || b.k === 'li'))) {
+    const lines = bs.flatMap((b) => ('r' in b ? plain(b.r).split('\n') : [])).map((l) => l.trim()).filter(Boolean);
+    const by = lines.length > 1 ? /^[—–-]\s*(.+)$/.exec(lines.at(-1)!) : null;
+    return { k: 'quote', text: (by ? lines.slice(0, -1) : lines).join(' '), by: by?.[1] ?? '' };
+  }
+  const heads = bs.flatMap((b, i) => (b.k === 'h' ? [i] : []));
+  if (heads.length === 2 && heads[0] === 0) {
+    const cols = [bs.slice(0, heads[1]), bs.slice(heads[1])].map(([h, ...rest]) => ({ heading: firstLine((h as { r: Run[] }).r), items: rest.flatMap((b) => (b.k === 'li' || b.k === 'p' ? [firstLine(b.r)] : [])).filter(Boolean) }));
+    if (cols.every((c) => c.items.length)) return { k: 'columns', cols };
+  }
+  if (!bs.length || !bs.every((b) => b.k === 'li' && b.lv === 0)) return;
+  const items = bs as Extract<Block, { k: 'li' }>[];
+  if (items.length >= 2 && items.length <= 6 && items.every((b) => b.ord)) return { k: 'steps', items: items.map((b) => firstLine(b.r)) };
+  // "- **95%** of users": a bold number first
+  if (items.length <= 4 && items.every((b) => b.r[0]?.b && /\d/.test(b.r[0].t) && b.r[0].t.trim().length <= 14))
+    return { k: 'stats', items: items.map((b) => ({ value: b.r[0].t.trim(), label: firstLine(b.r.slice(1)).replace(/^[:–—-]\s*/, '') })) };
+}
+
+// One slide from what follows its "## " heading: Note: and Icon: lines are taken out, every other line is a bullet.
+function slideOf(title: string, bs: Block[]): DeckSlide {
+  const s: DeckSlide = { title, bullets: [], notes: '' };
+  const keep: Block[] = [];
+  for (const b of bs) {
+    const lines = b.k === 'h' || b.k === 'p' || b.k === 'li' ? plain(b.r).split('\n') : b.k === 'code' ? b.t.split('\n') : b.k === 'table' ? b.rows.map((r) => r.map(plain).join(' | ')) : [];
+    let own = b.k === 'table';
+    for (const [j, line] of lines.map((l) => l.trim()).filter(Boolean).entries()) {
+      // "- Note: x" is a bullet, but a Note: line right under a bullet (no blank line) joins that item: it is still the notes
+      const meta = (b.k !== 'li' || j > 0) && /^(notes?|icon):\s*(.*)$/i.exec(line);
+      if (meta && meta[1].toLowerCase() === 'icon') s.icon = meta[2].trim().toLowerCase();
+      else if (meta) s.notes = `${s.notes}${s.notes ? '\n' : ''}${meta[2]}`;
+      else s.bullets.push(line), (own = true);
+    }
+    if (own) keep.push(b);
+  }
+  const body = bodyOf(keep);
+  return body ? { ...s, body } : s;
+}
+
 // Also used to preview a created deck (its slide images), so both read the Markdown the same way.
 export function markdownDeck(md: string) {
   const deck: Deck = { title: '', slides: [] };
+  const groups: { title: string; bs: Block[] }[] = [];
   for (const b of parse('pptx', md)) {
     if (b.k === 'h' && b.n === 1 && !deck.title) deck.title = plain(b.r).trim();
-    else if (b.k === 'h' && b.n === 2) deck.slides.push({ title: plain(b.r).trim() || '-', bullets: [], notes: '' });
-    else if (deck.slides.length) {
-      const s = deck.slides.at(-1)!;
-      const lines = b.k === 'h' || b.k === 'p' || b.k === 'li' ? plain(b.r).split('\n') : b.k === 'code' ? b.t.split('\n') : b.k === 'table' ? b.rows.map((r) => r.map(plain).join(' | ')) : [];
-      for (const [j, line] of lines.map((l) => l.trim()).filter(Boolean).entries()) {
-        // "- Note: x" is a bullet, but a Note: line right under a bullet (no blank line) joins that item: it is still the notes
-        const note = (b.k !== 'li' || j > 0) && /^notes?:\s*(.*)$/i.exec(line);
-        if (note) s.notes = `${s.notes}${s.notes ? '\n' : ''}${note[1]}`;
-        else s.bullets.push(line);
+    else if (b.k === 'h' && b.n === 2) groups.push({ title: plain(b.r).trim() || '-', bs: [] });
+    else if (groups.length) groups.at(-1)!.bs.push(b);
+    else if (b.k === 'p')
+      // before the first slide: the theme, and a line for the cover
+      for (const t of plain(b.r).split('\n').map((l) => l.trim()).filter(Boolean)) {
+        const theme = /^theme:\s*([\w-]+)/i.exec(t);
+        if (theme) deck.theme = theme[1].toLowerCase();
+        else deck.subtitle = deck.subtitle ? `${deck.subtitle} ${t}` : t;
       }
-    }
   }
-  if (!deck.slides.length) throw new Error('pptx: start every slide with a "## Slide title" heading, then "- " bullet lines; a line "Note: ..." is the speaker notes');
-  if (deck.slides.length > MAX_SLIDES) throw new Error(`pptx: ${deck.slides.length} slides; the limit is ${MAX_SLIDES}, so merge or drop some`);
+  if (!groups.length) throw new Error('pptx: start every slide with a "## Slide title" heading, then "- " bullet lines; a line "Note: ..." is the speaker notes');
+  if (groups.length > MAX_SLIDES) throw new Error(`pptx: ${groups.length} slides; the limit is ${MAX_SLIDES}, so merge or drop some`);
+  // a list longer than 6 bullets (the 7x6 rule) goes on as many slides as it needs, "Title (1/2)", "Title (2/2)"
+  deck.slides = groups.flatMap((g) => {
+    const s = slideOf(g.title, g.bs);
+    if (s.body || s.bullets.length <= MAX_BULLETS) return [s];
+    const n = Math.ceil(s.bullets.length / MAX_BULLETS);
+    const per = Math.ceil(s.bullets.length / n);
+    return Array.from({ length: n }, (_, i) => ({ ...s, title: `${s.title} (${i + 1}/${n})`, bullets: s.bullets.slice(i * per, (i + 1) * per), notes: i ? '' : s.notes }));
+  });
+  if (deck.slides.length > MAX_SLIDES) throw new Error(`pptx: ${deck.slides.length} slides once long lists are split; the limit is ${MAX_SLIDES}, so merge or drop some`);
   deck.title ||= deck.slides[0].title;
   return deck;
 }
@@ -349,7 +401,7 @@ const MAX_CREATE = 500_000; // characters per file the AI creates
 
 // For the tools' descriptions: how the AI writes each format.
 export const FORMATS =
-  '.docx/.pdf/.xlsx/.pptx are built from Markdown content. docx/pdf: normal Markdown (headings, lists, tables, code). xlsx: each `## Sheet name` then a Markdown table, first row = column names, a cell starting with `=` is a formula. pptx: `# Deck title`, each `## ` starts a slide, `- ` bullets, a line `Note: …` is the speaker notes.';
+  `.docx/.pdf/.xlsx/.pptx are built from Markdown content. docx/pdf: normal Markdown (headings, lists, tables, code). xlsx: each \`## Sheet name\` then a Markdown table, first row = column names, a cell starting with \`=\` is a formula. pptx: \`# Deck title\`, then optionally a subtitle line and \`Theme:${Object.keys(THEMES).join('|')}\`; each \`## \` starts a slide. Under a slide: \`- \` bullets (2-4 short ones show as cards), or a numbered list (steps), or \`> quote\` (last line \`— who\`), or one table, or two \`### \` headings with bullets (two columns), or \`- **95%** label\` items (big numbers). A \`## \` with nothing under it is a section divider. \`Icon: name\` adds an icon (${ICON_NAMES.join(', ')}); \`Note: …\` is the speaker notes. A good deck: the first slide gives the goal or the problem, the last concludes (key points, next step); one idea per slide; at most 6 bullets of about 7 words each (keywords, not sentences), the details in Note:.`;
 
 // A file the AI wrote, as it is stored: text as is, Word/Excel/PowerPoint/PDF built from its Markdown.
 export async function buildFile(name: string, content: string) {

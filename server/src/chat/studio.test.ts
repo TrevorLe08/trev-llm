@@ -363,7 +363,7 @@ test('slides: shape checked (bullets, notes); a mind map and a deck are made lik
   const slide = (bullets: string[]) => ({ title: 'Cache', bullets, notes: 'Giải thích.' });
   assert.equal(parseShape(JSON.stringify({ title: 'T', slides: [slide(['a']), { title: 'B', bullets: ['b'] }] }), shape).ok, true); // notes may be left out
   assert.match((parseShape(JSON.stringify({ title: 'T', slides: [slide(Array(7).fill('x'))] }), shape) as { error: string }).error, /slides\.0\.bullets: a slide has more than 6 bullets/);
-  assert.match((parseShape(JSON.stringify({ title: 'T', slides: [slide(['ok', 'y'.repeat(161)])] }), shape) as { error: string }).error, /slides\.0\.bullets\.1: a bullet is longer than 160 characters/);
+  assert.match((parseShape(JSON.stringify({ title: 'T', slides: [slide(['ok', 'y'.repeat(101)])] }), shape) as { error: string }).error, /slides\.0\.bullets\.1: a bullet is longer than 100 characters/);
   assert.match((parseShape(JSON.stringify({ title: 'T', slides: [slide([])] }), shape) as { error: string }).error, /slides\.0\.bullets/);
 
   const id = (await call('POST', '/notebooks', { name: 'Maps' })).data.notebook.id as string;
@@ -409,7 +409,7 @@ test('slides: the .pptx has a title slide and every slide with its text and note
   assert.match(xml('ppt/slides/slide2.xml'), /Cache là gì\?[\s\S]*Nằm giữa CPU và RAM[\s\S]*Giảm thời gian chờ/);
   assert.match(xml('ppt/slides/slide3.xml'), /Các cấp[\s\S]*L1 nhỏ và nhanh[\s\S]*L2 lớn hơn[\s\S]*L3 dùng chung/);
   assert.match(xml('ppt/notesSlides/notesSlide2.xml'), /Nói về vị trí của cache\./);
-  assert.match(xml('ppt/slides/slide2.xml'), /sz="2400"/); // the layout's size, no autofit
+  assert.match(xml('ppt/slides/slide2.xml'), /sz="2600"/); // the layout's size (two short bullets are cards), no autofit
   assert.doesNotMatch(xml('ppt/slides/slide2.xml'), /normAutofit|spAutoFit/);
 
   for (const n of [1, 2, 3]) {

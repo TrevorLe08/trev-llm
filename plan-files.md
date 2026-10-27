@@ -105,6 +105,32 @@ Chưa có: xem trước file trong chat thường (chỉ tải về được); q
   - Chat notebook có tool `create_file`, kèm trích dẫn `[n]` chuyển thành chú thích nguồn ở cuối file.
 - Cửa kiểm tra: demo cả hai nơi; các test cũ vẫn xanh.
 
+## Slide đẹp hơn, hướng 1: theme, bố cục tự chọn, icon [xong]
+
+- 4 theme: `ocean`, `forest`, `sunset`, `midnight`. AI chọn bằng dòng `Theme: …`; nếu không có thì app chọn theo tiêu đề.
+- Bố cục tự nhận theo Markdown:
+
+  | Markdown | Bố cục |
+  |---|---|
+  | `##` không có nội dung | slide chuyển chương |
+  | 2 đến 4 gạch đầu dòng ngắn | thẻ |
+  | Danh sách đánh số | các bước |
+  | `> trích dẫn` | trích dẫn |
+  | `- **95%** …` | con số lớn |
+  | Hai đề mục `###` | hai cột |
+  | Bảng | bảng |
+
+  Áp dụng cho cả slide Studio, nhưng Studio chỉ có thẻ, danh sách và icon.
+- Icon: 30 icon lucide (`server/src/chat/slide-icons.json`, tạo bằng `client/scripts/slide-icons.mjs`), vẽ bằng canvas cho cả ảnh xem trước lẫn pptx.
+
+Quy ước soạn slide đã áp dụng:
+- Cỡ chữ: tiêu đề tối thiểu 28pt, nội dung khoảng 24pt (danh sách tối thiểu 20pt), cả bộ slide chỉ dùng một font.
+- Danh sách quá 6 ý tự chia sang slide `(1/2)`, `(2/2)`.
+- Màu chữ đạt độ tương phản WCAG AA 4,5:1 ở mọi theme (có test kiểm tra).
+- AI được nhắc: slide đầu nêu mục tiêu/vấn đề, slide cuối kết luận; mỗi slide một ý; quy tắc 7x6; ý chi tiết để vào `Note:`. Gạch đầu dòng của Studio tối đa 100 ký tự.
+
+Chưa làm: chữ đậm/màu để nhấn mạnh bên trong một gạch đầu dòng; hướng 2 (biểu đồ thật, có chú thích); hướng 3 (ảnh thật từ tài liệu). Chưa mở thử bằng PowerPoint.
+
 ## Giai đoạn 4 (để sau, chỉ làm khi bạn cần)
 
 - Chèn ảnh của project hoặc ảnh lấy từ tài liệu (OCR giai đoạn 2) vào docx, pdf và pptx.

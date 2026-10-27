@@ -251,8 +251,8 @@ export const KINDS: Record<string, Kind> = {
   slides: {
     label: 'Slides',
     ask:
-      'Make a slide deck from these sources, with {n} slides in a logical order for a talk. One idea per slide. Each slide has a short "title" (at most 8 words), 2 to 5 "bullets" (short phrases, each at most 160 characters, not paragraphs) ' +
-      'and "notes": what the speaker should explain on that slide, in 2 to 4 sentences. Do not write a title slide: the app makes one from "title".',
+      'Make a slide deck from these sources, with {n} slides in a logical order for a talk. One idea per slide. Each slide has a short "title" (at most 8 words), 2 to 5 "bullets" (keywords or short phrases of about 7 words, each at most 100 characters, never sentences or paragraphs: the details go in the notes) ' +
+      `an "icon" that fits it (one of: ${INFOGRAPHIC_ICONS.join(', ')}) and "notes": what the speaker should explain on that slide, in 2 to 4 sentences. The first slide gives the goal or the problem, the last one concludes (the key points, what comes next). Do not write a title slide: the app makes one from "title".`,
     counts: { fewer: '5 to 7', standard: '8 to 12', more: '13 to 18' },
     shape: z.object({
       title: z.string().trim().min(1).max(200),
@@ -260,14 +260,15 @@ export const KINDS: Record<string, Kind> = {
         .array(
           z.object({
             title: z.string().trim().min(1).max(150),
-            bullets: z.array(z.string().trim().min(1).max(160, 'a bullet is longer than 160 characters: shorten it')).min(1).max(6, 'a slide has more than 6 bullets: split it or cut some'),
+            bullets: z.array(z.string().trim().min(1).max(100, 'a bullet is longer than 100 characters: keep to about 7 words and put the rest in the notes')).min(1).max(6, 'a slide has more than 6 bullets: split it or cut some'),
             notes: z.string().trim().default(''),
+            icon: z.string().trim().toLowerCase().optional(), // one not on the list shows as a lightbulb
           }),
         )
         .min(1)
         .max(30),
     }),
-    example: '{"title": "a short title for the deck", "slides": [{"title": "slide title", "bullets": ["short point", "another point"], "notes": "what to say about this slide"}]}',
+    example: '{"title": "a short title for the deck", "slides": [{"title": "slide title", "bullets": ["short point", "another point"], "icon": "cpu", "notes": "what to say about this slide"}]}',
   },
   table: {
     label: 'Data table',

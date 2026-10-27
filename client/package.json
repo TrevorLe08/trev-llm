@@ -7,7 +7,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "node --test \"src/**/*.test.ts\"",
-    "icons": "node scripts/file-icons.mjs && node scripts/lobe-icons.mjs"
+    "icons": "node scripts/file-icons.mjs && node scripts/lobe-icons.mjs && node scripts/slide-icons.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.104.4",

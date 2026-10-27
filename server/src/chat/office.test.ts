@@ -65,6 +65,34 @@ test('pptx: slides, bullets and speaker notes', async () => {
   for (const s of ['Cache là gì?', 'nhanh hơn', 'Một đoạn thường', 'Kết luận']) assert.ok(text.includes(s), s);
 });
 
+test('pptx: the Markdown picks each slide its layout, the theme, icons and the cover line', () => {
+  const d = markdownDeck(
+    [
+      '# Cache\nVì sao CPU cần cache\nTheme: Midnight',
+      '## Phần một',
+      '## Các bước\nIcon: CPU\n1. Đọc\n2. Tìm L1\nNote: chậm thôi\n3. Tìm L2',
+      '## Số\n- **95%** trúng cache\n- **100 ns**: đọc RAM',
+      '## Trích\n> Một câu hay\n> — Ai đó',
+      '## So sánh\n### SRAM\n- nhanh\n### DRAM\n- rẻ\n- chậm',
+      '## Bảng\n| A | B |\n|---|---|\n| 1 | 2 |',
+      '## Thường\n- một\n- **hai** ý',
+      '## Lẫn lộn\n1. một\n- hai',
+    ].join('\n\n'),
+  );
+  assert.deepEqual([d.title, d.subtitle, d.theme], ['Cache', 'Vì sao CPU cần cache', 'midnight']);
+  const [section, steps, stats, quote, cols, table, plainList, mixed] = d.slides;
+  assert.deepEqual([section.bullets, section.body], [[], undefined]);
+  assert.deepEqual(steps.body, { k: 'steps', items: ['Đọc', 'Tìm L1', 'Tìm L2'] });
+  assert.deepEqual([steps.icon, steps.notes], ['cpu', 'chậm thôi']);
+  assert.deepEqual(stats.body, { k: 'stats', items: [{ value: '95%', label: 'trúng cache' }, { value: '100 ns', label: 'đọc RAM' }] });
+  assert.deepEqual(quote.body, { k: 'quote', text: 'Một câu hay', by: 'Ai đó' });
+  assert.deepEqual(cols.body, { k: 'columns', cols: [{ heading: 'SRAM', items: ['nhanh'] }, { heading: 'DRAM', items: ['rẻ', 'chậm'] }] });
+  assert.deepEqual(table.body, { k: 'table', rows: [['A', 'B'], ['1', '2']] });
+  assert.equal(plainList.body, undefined); // "hai" is bold but not a number
+  assert.equal(mixed.body, undefined);
+  assert.deepEqual(mixed.bullets, ['một', 'hai']);
+});
+
 test('pptx: speaker notes end up in the file', async () => {
   const parts = unzipSync(await renderFile('pptx', '## A\n\n- x\n\nNote: nói chậm thôi'));
   assert.ok(Object.entries(parts).some(([n, d]) => n.includes('notesSlide') && strFromU8(d).includes('nói chậm thôi')));
@@ -83,4 +111,9 @@ test('errors tell the model how to fix the input', async () => {
 test('odd Markdown never crashes', async () => {
   const odd = '<div>html</div>\n\n![img](x.png)\n\n- [ ] task\n\n[rel](page.md) <br> a\|b\n\n```\n\n```\n\n| only header |\n|---|\n';
   for (const ext of ['docx', 'pdf'] as const) assert.ok((await renderFile(ext, odd)).length > 100);
+});
+
+test('pptx: a list longer than 6 bullets goes on over more slides; its notes stay on the first', () => {
+  const d = markdownDeck(`## Dài\n${Array.from({ length: 14 }, (_, i) => `- ý ${i}`).join('\n')}\nNote: nói\n\n## Ngắn\n- a\n- b`);
+  assert.deepEqual(d.slides.map((s) => [s.title, s.bullets.length, s.notes]), [['Dài (1/3)', 5, 'nói'], ['Dài (2/3)', 5, ''], ['Dài (3/3)', 4, ''], ['Ngắn', 2, '']]);
 });

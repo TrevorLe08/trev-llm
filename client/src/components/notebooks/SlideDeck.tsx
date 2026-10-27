@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 export function SlideDeck({ base, pptx, title, slides }: { base: string; pptx: string; title: string; slides: StudioSlide[] }) {
   const [i, setI] = useState(0);
   const total = slides.length + 1;
-  const image = (n: number) => `${base}/slides/${n}.png`;
+  const image = (n: number) => `${base}/slides/${n}.png?v=2`; // v: the slide design; the images are cached for good
   const go = (to: number) => setI(Math.min(total - 1, Math.max(0, to)));
   const strip = useRef<HTMLDivElement>(null);
 
