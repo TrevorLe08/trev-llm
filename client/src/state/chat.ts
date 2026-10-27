@@ -146,6 +146,8 @@ async function follow(path: string, body: object | null, onFail: (message: strin
       } else if (event === 'tool') {
         clearPhase();
         const call = data as ToolCall;
+        // the AI started a Studio output from a notebook chat: show it in Studio now (it then polls itself until done)
+        if (call.name === 'studio_create' && call.status === 'done') void queryClient.invalidateQueries({ queryKey: ['studio'] });
         lastRound((r) => ({
           ...r,
           thinkMs: r.thinkMs ?? (r.thinkStart !== undefined ? at - r.thinkStart : undefined), // a tool call also ends thinking

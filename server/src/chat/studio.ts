@@ -8,11 +8,12 @@ import { settingsFor } from '../models/model-settings.ts';
 import { listModels } from '../models/providers.ts';
 import { ensureIndexed, searchChunks, sourceChunks, type Passage } from '../rag/chunks.ts';
 import { pageStarts } from '../routes/uploads.ts';
+import type { Entry } from '../tools/index.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { estTokens } from './context.ts';
 import { markdownDeck, SLIDES_FORMAT } from './office.ts';
 import { notebookSources, readable, type Source } from './notebooks.ts';
-import { fileBudget } from './projects.ts';
+import { fileBudget, fn } from './projects.ts';
 import { Params, apiParams } from './schema.ts';
 import { freshSummaries, pagesLabel, type SummaryRow } from './summaries.ts';
 import { cutOff, streamRound } from './stream.ts';
@@ -432,6 +433,41 @@ export function startStudio(notebookId: string, kind: string, provider: Provider
   running.set(id, ac);
   void make(id, notebookId, KINDS[kind], options, provider, model, ac.signal).finally(() => running.delete(id));
   return id;
+}
+
+// A notebook chat's way to start one when the person asks ("make 20 flashcards on chapter 2"): the same pipeline as the
+// Studio buttons, with the chat's provider and the model answering, counted in that chat. who: read when it runs, once
+// Auto has picked the model.
+export function studioTool(notebookId: string, conversationId: string, who: () => { provider: ProviderRow; model: string }): [string, Entry] {
+  const kinds = Object.keys(KINDS);
+  return [
+    'studio_create',
+    {
+      def: fn(
+        'studio_create',
+        `Start making a Studio item from the notebook's ticked sources when the user asks for one: ${kinds.map((k) => `${k} (${KINDS[k].label})`).join(', ')}. It is made in the background and appears in the Studio panel, every quote checked against the sources. Prefer this over writing flashcards, a quiz or a \`\`\`ui study block yourself; after calling it, just tell the user where it will appear.`,
+        {
+          kind: { type: 'string', enum: kinds },
+          topic: { type: 'string', description: "What to focus on, in the user's words (e.g. only chapter 2, for a beginner). Leave out for the whole sources" },
+          count: { type: 'string', enum: ['fewer', 'standard', 'more'], description: 'How many cards or questions' },
+          difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'For flashcards and quiz' },
+          language: { type: 'string', description: "A language name, e.g. Vietnamese. Leave out for the sources' language" },
+        },
+        ['kind'],
+      ),
+      approvalKey: () => null, // what the user asked for, from the sources this chat already reads, with the same model
+      run: async (a) => {
+        const kind = String(a.kind ?? '');
+        if (!KINDS[kind]) return { ok: false, text: `Unknown kind "${kind}". Use one of: ${kinds.join(', ')}` };
+        const o = StudioOptions.safeParse({ topic: a.topic || undefined, count: a.count || undefined, difficulty: a.difficulty || undefined, language: a.language || undefined });
+        if (!o.success) return { ok: false, text: `Wrong options: ${o.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}` };
+        if (!readable(notebookId).length) return { ok: false, text: 'No source is ticked: ask the user to tick the sources to use in the Sources panel, then try again.' };
+        const { provider, model } = who();
+        startStudio(notebookId, kind, provider, model, o.data, conversationId);
+        return { ok: true, text: `Started ${KINDS[kind].label} in Studio. Tell the user it appears in the Studio panel on the right when it is ready (usually within a minute); do not write it out in your answer.` };
+      },
+    },
+  ];
 }
 
 async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions, provider: ProviderRow, model: string, signal: AbortSignal) {

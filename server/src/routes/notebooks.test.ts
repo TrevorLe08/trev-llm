@@ -17,6 +17,9 @@ const { projects } = await import('./projects.ts');
 const { conversations } = await import('./conversations.ts');
 const { chat } = await import('./chat.ts');
 const { checkCites, notebookContext, notebookTools, passageBudget } = await import('../chat/notebooks.ts');
+const { stopStudio, studioTool } = await import('../chat/studio.ts');
+type ProviderRow = import('../core/db.ts').ProviderRow;
+type StudioOutputRow = import('../core/db.ts').StudioOutputRow;
 
 // OpenAI-compatible mock: answers "ok" and keeps every request.
 let answer = 'ok'; // what the mock model writes
@@ -132,7 +135,18 @@ test("a notebook chat reads only the selected sources: the passages matching the
   assert.match(String(seen[0].messages[0].content), /notebook "Study"[\s\S]*Tích phân/);
   assert.doesNotMatch(String(seen[0].messages[0].content), /left out/);
   assert.match(String(seen[0].messages[0].content), /```ui code block/);
-  assert.deepEqual(seen[0].tools?.map((t) => t.function.name).sort(), ['create_file', 'source_read', 'source_search']);
+  assert.deepEqual(seen[0].tools?.map((t) => t.function.name).sort(), ['create_file', 'source_read', 'source_search', 'studio_create']);
+
+  // "Make me flashcards on chapter 2" in the chat: the AI starts them in Studio, counted in this chat
+  const signal = new AbortController().signal;
+  const provider = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', 'lm')!;
+  const [, studio] = studioTool(id, conv.id, () => ({ provider, model: 'main' }));
+  assert.match((await studio.run({ kind: 'podcast' }, signal)).text, /Unknown kind "podcast"/);
+  assert.match((await studio.run({ kind: 'flashcards', topic: 'chương 2', difficulty: 'hard', count: '' }, signal)).text, /^Started Flashcards in Studio/);
+  const made = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ?', id)!;
+  stopStudio(made.id); // the mock answers "ok", not cards
+  assert.deepEqual([made.kind, made.conversation_id, made.model, JSON.parse(made.options)], ['flashcards', conv.id, 'main', { topic: 'chương 2', difficulty: 'hard' }]);
+  run('DELETE FROM studio_outputs WHERE id = ?', made.id);
 
   const list = (await call('GET', '/conversations')).data as { id: string; notebook_id: string | null }[];
   assert.equal(list.find((c) => c.id === conv.id)?.notebook_id, id);
