@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, LevelFormat, Packer, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
+import { AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, LevelFormat, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { strToU8, zipSync } from 'fflate';
 import { marked, type Tokens } from 'marked';
 import PDFDocument from 'pdfkit';
@@ -87,14 +87,19 @@ function parse(ext: string, md: string) {
 
 // ---------- .docx ----------
 
-const MONO = 'Consolas';
-const GREY = { type: ShadingType.CLEAR, fill: 'F3F4F6', color: 'auto' } as const;
-const LINE = { style: BorderStyle.SINGLE, size: 4, color: '999999' };
+// A formal document: Times New Roman 12pt, all black, justified, plain black table lines, A4 with Vietnamese office margins.
+const FONT = 'Times New Roman';
+const MONO = 'Courier New';
+const LINE = { style: BorderStyle.SINGLE, size: 4, color: '000000' };
+const HEAD = (pt: number, italics = false) => ({
+  run: { font: FONT, size: pt * 2, bold: true, italics, color: '000000' },
+  paragraph: { alignment: AlignmentType.LEFT, spacing: { before: 240, after: 120 }, keepNext: true },
+});
 
-function docxRun(x: Run, bold = false) {
+function docxRun(x: Run, bold = false, italics = false) {
   if (x.t === '\n') return new TextRun({ break: 1 });
-  const o = { text: x.t.replace(/\s*\n\s*/g, ' '), bold: x.b || bold, italics: x.i, strike: x.s, font: x.code ? MONO : undefined, shading: x.code ? GREY : undefined };
-  return x.href ? new ExternalHyperlink({ link: x.href, children: [new TextRun({ ...o, color: '0563C1', underline: {} })] }) : new TextRun(o);
+  const o = { text: x.t.replace(/\s*\n\s*/g, ' '), bold: x.b || bold, italics: x.i || italics, strike: x.s, font: x.code ? MONO : undefined };
+  return x.href ? new ExternalHyperlink({ link: x.href, children: [new TextRun({ ...o, underline: {} })] }) : new TextRun(o);
 }
 
 function docxTable(rows: Run[][][]) {
@@ -109,7 +114,7 @@ function docxTable(rows: Run[][][]) {
       (r, i) =>
         new TableRow({
           tableHeader: i === 0,
-          children: widths.map((w, c) => new TableCell({ width: { size: w, type: WidthType.DXA }, margins: { top: 60, bottom: 60, left: 100, right: 100 }, shading: i === 0 ? { ...GREY, fill: 'E5E7EB' } : undefined, children: [new Paragraph({ children: (r[c] ?? []).map((x) => docxRun(x, i === 0)) })] })),
+          children: widths.map((w, c) => new TableCell({ width: { size: w, type: WidthType.DXA }, margins: { top: 40, bottom: 40, left: 100, right: 100 }, children: [new Paragraph({ alignment: i ? AlignmentType.LEFT : AlignmentType.CENTER, spacing: { after: 0 }, children: (r[c] ?? []).map((x) => docxRun(x, i === 0)) })] })),
         }),
     ),
   });
@@ -123,31 +128,41 @@ async function docx(md: string) {
       format: ordered ? LevelFormat.DECIMAL : LevelFormat.BULLET,
       text: ordered ? `%${level + 1}.` : ['•', '◦', '▪'][level % 3],
       alignment: AlignmentType.LEFT,
-      style: { paragraph: { indent: { left: 720 + 360 * level, hanging: 360 } } },
+      style: { paragraph: { indent: { left: 360 + 360 * level, hanging: 360 } } },
     }));
   const heading = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3];
   const children = bs.flatMap((b, idx): (Paragraph | Table)[] => {
     const indent = b.lv ? { left: 720 * b.lv } : undefined;
-    const border = b.q ? { left: { style: BorderStyle.SINGLE, size: 12, color: '9CA3AF', space: 8 } } : undefined;
+    const runs = (r: Run[]) => r.map((x) => docxRun(x, false, b.q)); // a quote: indented italics
     switch (b.k) {
       case 'h':
         return [new Paragraph({ heading: idx === 0 && b.n === 1 ? HeadingLevel.TITLE : heading[Math.min(b.n, 3) - 1], children: b.r.map((x) => docxRun(x)) })];
       case 'li':
-        return [new Paragraph({ numbering: { reference: b.ord ? 'ol' : 'ul', level: Math.min(b.lv, 8), instance: b.ord }, border, children: b.r.map((x) => docxRun(x)) })];
+        return [new Paragraph({ numbering: { reference: b.ord ? 'ol' : 'ul', level: Math.min(b.lv, 8), instance: b.ord }, children: runs(b.r) })];
       case 'table':
         return [docxTable(b.rows), new Paragraph({})];
       case 'code':
-        return b.t.split('\n').map((l) => new Paragraph({ shading: GREY, indent, spacing: { after: 0 }, children: [new TextRun({ text: l, font: MONO, size: 19 })] }));
+        return b.t.split('\n').map((l) => new Paragraph({ alignment: AlignmentType.LEFT, indent: { left: 360 + 720 * b.lv }, spacing: { after: 0 }, children: [new TextRun({ text: l, font: MONO, size: 20 })] }));
       case 'hr':
         return [new Paragraph({ border: { bottom: LINE } })];
       default:
-        return [new Paragraph({ indent, border, children: b.r.map((x) => docxRun(x)) })];
+        return [new Paragraph({ indent, children: runs(b.r) })];
     }
   });
   const doc = new Document({
-    styles: { default: { document: { run: { font: 'Calibri', size: 22 } } } },
+    styles: {
+      default: {
+        document: { run: { font: FONT, size: 24, color: '000000' }, paragraph: { alignment: AlignmentType.JUSTIFIED, spacing: { after: 120, line: 312 } } },
+        title: { ...HEAD(16), paragraph: { alignment: AlignmentType.CENTER, spacing: { after: 240 } } },
+        heading1: HEAD(14),
+        heading2: HEAD(13),
+        heading3: HEAD(12, true),
+        hyperlink: { run: { color: '000000', underline: {} } },
+      },
+    },
     numbering: { config: [{ reference: 'ul', levels: levels(false) }, { reference: 'ol', levels: levels(true) }] },
-    sections: [{ children }],
+    // A4; margins 2 cm, left 3 cm
+    sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1134, bottom: 1134, left: 1701, right: 1134 } } }, children }],
   });
   return Packer.toBuffer(doc);
 }

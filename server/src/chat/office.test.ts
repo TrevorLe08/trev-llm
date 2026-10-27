@@ -14,6 +14,17 @@ test('docx: heading, table cells and Vietnamese come back through officeText', a
   for (const s of ['Báo cáo', 'Tổng quan', VI, 'Bình', '12', 'trích dẫn', 'let a = 1;']) assert.ok(text.includes(s), s);
 });
 
+test('docx: a formal look — Times New Roman 12pt, black, justified, bold table header, no shading, A4', async () => {
+  const parts = unzipSync(await renderFile('docx', MD));
+  const styles = strFromU8(parts['word/styles.xml']);
+  const doc = strFromU8(parts['word/document.xml']);
+  assert.match(styles, /<w:docDefaults>[\s\S]*w:ascii="Times New Roman"[\s\S]*<w:color w:val="000000"\/>[\s\S]*<w:sz w:val="24"\/>[\s\S]*<w:jc w:val="both"\/>[\s\S]*<\/w:docDefaults>/);
+  assert.match(styles, /w:styleId="Heading1"[\s\S]*?<w:sz w:val="28"\/>/);
+  assert.doesNotMatch(doc, /<w:shd /);
+  assert.match(doc, /<w:tblHeader\/>[\s\S]*?<w:b\/>[\s\S]*?Tên/); // the header row's cells are bold
+  assert.match(doc, /<w:pgSz w:w="11906" w:h="16838"/);
+});
+
 test('pdf: Vietnamese text extracts from a multi-page file', async () => {
   const { text } = await pdfText(new Uint8Array(await renderFile('pdf', MD + Array.from({ length: 80 }, (_, i) => `Dòng ${i}: ${VI}`).join('\n\n'))));
   assert.ok(text.includes('Tiếng Việt có dấu: ệ ữ ằ ở Đ đ ỹ'));
