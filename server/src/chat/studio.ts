@@ -10,6 +10,7 @@ import { ensureIndexed, searchChunks, sourceChunks, type Passage } from '../rag/
 import { pageStarts } from '../routes/uploads.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { estTokens } from './context.ts';
+import { markdownDeck, SLIDES_FORMAT } from './office.ts';
 import { notebookSources, readable, type Source } from './notebooks.ts';
 import { fileBudget } from './projects.ts';
 import { Params, apiParams } from './schema.ts';
@@ -20,6 +21,7 @@ import { cutOff, streamRound } from './stream.ts';
 // a data table). Every kind is a request plus the JSON shape the answer must have; the pipeline is shared: the
 // sources (cut to the model's budget) → one call → check the shape → up to two more tries, told what was wrong → save.
 const MAX_TRIES = 3;
+const MAX_BULLET = 120; // characters in a slide's bullet: about 7 words, with room for long Vietnamese words
 const RETRY_MS = Number(process.env.STUDIO_RETRY_MS ?? 1500); // wait before trying again after an error, times the try
 const MIN_ROOM = 200; // tokens: less room left than this and a source is left out rather than sent as a scrap
 const STUDIO_ROOM = 12_000; // tokens of sources per call, whatever the model's window: more is paid on every try and does not make better cards
@@ -250,25 +252,26 @@ export const KINDS: Record<string, Kind> = {
   },
   slides: {
     label: 'Slides',
+    // Written like a .pptx the AI makes in a chat (SLIDES_FORMAT) and read by the same markdownDeck: one set of rules and layouts.
     ask:
-      'Make a slide deck from these sources, with {n} slides in a logical order for a talk. One idea per slide. Each slide has a short "title" (at most 8 words), 2 to 5 "bullets" (keywords or short phrases of about 7 words, each at most 100 characters, never sentences or paragraphs: the details go in the notes) ' +
-      `an "icon" that fits it (one of: ${INFOGRAPHIC_ICONS.join(', ')}) and "notes": what the speaker should explain on that slide, in 2 to 4 sentences. The first slide gives the goal or the problem, the last one concludes (the key points, what comes next). Do not write a title slide: the app makes one from "title".`,
+      'Make a slide deck from these sources, with {n} slides in a logical order for a talk. Put a short title in "title" and the slides in "markdown", written like this: ' +
+      `${SLIDES_FORMAT} Leave out the \`# Deck title\` line: the app makes the cover from "title". Every slide has a short title (at most 8 words) and a Note: line, what the speaker should explain on it in 2 to 4 sentences.`,
     counts: { fewer: '5 to 7', standard: '8 to 12', more: '13 to 18' },
-    shape: z.object({
-      title: z.string().trim().min(1).max(200),
-      slides: z
-        .array(
-          z.object({
-            title: z.string().trim().min(1).max(150),
-            bullets: z.array(z.string().trim().min(1).max(100, 'a bullet is longer than 100 characters: keep to about 7 words and put the rest in the notes')).min(1).max(6, 'a slide has more than 6 bullets: split it or cut some'),
-            notes: z.string().trim().default(''),
-            icon: z.string().trim().toLowerCase().optional(), // one not on the list shows as a lightbulb
-          }),
-        )
-        .min(1)
-        .max(30),
-    }),
-    example: '{"title": "a short title for the deck", "slides": [{"title": "slide title", "bullets": ["short point", "another point"], "icon": "cpu", "notes": "what to say about this slide"}]}',
+    shape: z
+      .object({ title: z.string().trim().min(1).max(200), markdown: z.string().trim().min(1) })
+      .transform((v, ctx) => {
+        try {
+          const deck = { ...markdownDeck(v.markdown), title: v.title };
+          const long = deck.slides.flatMap((s) => (s.body ? [] : s.bullets)).find((b) => b.length > MAX_BULLET);
+          if (long) throw new Error(`a bullet is longer than ${MAX_BULLET} characters ("${long.slice(0, 40)}…"): keep to about 7 words and put the rest in Note:`);
+          return deck;
+        } catch (err) {
+          ctx.addIssue({ code: 'custom', path: ['markdown'], message: (err as Error).message });
+          return z.NEVER;
+        }
+      }),
+    example:
+      '{"title": "a short title for the deck", "markdown": "Theme: ocean\\n\\n## The problem\\nIcon: target\\n- a short point\\n- another point\\nNote: what to say about this slide\\n\\n## How it works\\n1. first step\\n2. second step\\nNote: what to say\\n\\n## Conclusion\\n- the key point\\nNote: what to say"}',
   },
   table: {
     label: 'Data table',

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { Deck } from './slides.ts';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -358,13 +359,17 @@ test('mind map: the tree is held to its depth, its width and its size, and the m
   assert.match(err({ label: ' ' }), /root\.label/);
 });
 
-test('slides: shape checked (bullets, notes); a mind map and a deck are made like the other kinds', async () => {
+test('slides: written as the same Markdown as a .pptx made in a chat; a mind map and a deck are made like the other kinds', async () => {
   const shape = KINDS.slides.shape;
-  const slide = (bullets: string[]) => ({ title: 'Cache', bullets, notes: 'Giải thích.' });
-  assert.equal(parseShape(JSON.stringify({ title: 'T', slides: [slide(['a']), { title: 'B', bullets: ['b'] }] }), shape).ok, true); // notes may be left out
-  assert.match((parseShape(JSON.stringify({ title: 'T', slides: [slide(Array(7).fill('x'))] }), shape) as { error: string }).error, /slides\.0\.bullets: a slide has more than 6 bullets/);
-  assert.match((parseShape(JSON.stringify({ title: 'T', slides: [slide(['ok', 'y'.repeat(101)])] }), shape) as { error: string }).error, /slides\.0\.bullets\.1: a bullet is longer than 100 characters/);
-  assert.match((parseShape(JSON.stringify({ title: 'T', slides: [slide([])] }), shape) as { error: string }).error, /slides\.0\.bullets/);
+  const parsed = (markdown: string) => parseShape(JSON.stringify({ title: 'T', markdown }), shape);
+  const ok = parsed(`Theme: forest\n\n## Bước\n1. a\n2. b\nNote: nói\n\n## Dài\n${Array.from({ length: 8 }, (_, i) => `- ý ${i}`).join('\n')}`);
+  assert.ok(ok.ok);
+  const deck = (ok as unknown as { value: Deck }).value;
+  assert.deepEqual([deck.title, deck.theme, deck.slides[0].body, deck.slides[0].notes], ['T', 'forest', { k: 'steps', items: ['a', 'b'] }, 'nói']);
+  assert.deepEqual(deck.slides.slice(1).map((s) => s.title), ['Dài (1/2)', 'Dài (2/2)']); // a long list is split, as in a chat
+  assert.match((parsed('- x\n- y') as { error: string }).error, /markdown: pptx: start every slide with a "## /);
+  assert.match((parsed(`## A\n- ${'y'.repeat(121)}`) as { error: string }).error, /markdown: a bullet is longer than 120 characters/);
+  assert.equal(parsed(`## A\n| a | b |\n|---|---|\n| ${'y'.repeat(130)} | z |`).ok, true); // a table row is not a bullet
 
   const id = (await call('POST', '/notebooks', { name: 'Maps' })).data.notebook.id as string;
   run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'mm', 'mem.md', 'text/plain', 20, 'RAM và cache là bộ nhớ.', Date.now());
@@ -377,9 +382,9 @@ test('slides: shape checked (bullets, notes); a mind map and a deck are made lik
   assert.doesNotMatch(seen[0].messages[1].content, /"quote"/); // no citations
   assert.match(seen[1].messages.at(-1)!.content, /the tree goes 4 levels below the root: at most 3/);
 
-  o = await make(id, [{ content: JSON.stringify({ title: 'Bài giảng', slides: [slide(['một', 'hai'])] }) }], 'slides', { count: 'more' });
+  o = await make(id, [{ content: JSON.stringify({ title: 'Bài giảng', markdown: '## Cache\n- một\n- hai\nNote: Giải thích.' }) }], 'slides', { count: 'more' });
   assert.deepEqual([o.status, o.title], ['done', 'Bài giảng']);
-  assert.match(seen[0].messages[1].content, /slide deck[\s\S]*13 to 18 slides[\s\S]*Do not write a title slide/);
+  assert.match(seen[0].messages[1].content, /slide deck[\s\S]*13 to 18 slides[\s\S]*Theme: ocean\|forest[\s\S]*at most 6 bullets[\s\S]*Leave out the `# Deck title` line/);
 });
 
 test('slides: the .pptx has a title slide and every slide with its text and notes; the preview is a 1280 x 720 PNG; other outputs are 404', async () => {
@@ -387,13 +392,7 @@ test('slides: the .pptx has a title slide and every slide with its text and note
   const id = (await call('POST', '/notebooks', { name: 'Deck' })).data.notebook.id as string;
   run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'dk', 'dk.md', 'text/plain', 20, 'Cache nằm giữa CPU và RAM.', Date.now());
   await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'dk' }] });
-  const deck = {
-    title: 'Bộ nhớ đệm',
-    slides: [
-      { title: 'Cache là gì?', bullets: ['Nằm giữa CPU và RAM', 'Giảm thời gian chờ'], notes: 'Nói về vị trí của cache.' },
-      { title: 'Các cấp', bullets: ['L1 nhỏ và nhanh', 'L2 lớn hơn', 'L3 dùng chung'], notes: '' },
-    ],
-  };
+  const deck = { title: 'Bộ nhớ đệm', markdown: '## Cache là gì?\n- Nằm giữa CPU và RAM\n- Giảm thời gian chờ\nNote: Nói về vị trí của cache.\n\n## Các cấp\n- L1 nhỏ và nhanh\n- L2 lớn hơn\n- L3 dùng chung' };
   const made = await make(id, [{ content: JSON.stringify(deck) }], 'slides');
   await call('PATCH', `/notebooks/${id}/studio/${made.id}`, { title: 'Bài giảng: Bộ nhớ đệm?' });
   const url = `${base}/notebooks/${id}/studio/${made.id}`;

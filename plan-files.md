@@ -120,7 +120,9 @@ Chưa có: xem trước file trong chat thường (chỉ tải về được); q
   | Hai đề mục `###` | hai cột |
   | Bảng | bảng |
 
-  Áp dụng cho cả slide Studio, nhưng Studio chỉ có thẻ, danh sách và icon.
+  Slide của Studio giờ dùng chung một cách viết với project: model trả JSON `{title, markdown}`, phần markdown viết
+  theo `SLIDES_FORMAT` và được đọc bằng cùng hàm `markdownDeck`. Vì vậy Studio có đủ theme, bố cục, icon, tự chia danh sách
+  dài và các quy ước 7x6. Bộ slide Studio tạo từ trước (dạng JSON cũ) vẫn mở được.
 - Icon: 30 icon lucide (`server/src/chat/slide-icons.json`, tạo bằng `client/scripts/slide-icons.mjs`), vẽ bằng canvas cho cả ảnh xem trước lẫn pptx.
 
 Quy ước soạn slide đã áp dụng:

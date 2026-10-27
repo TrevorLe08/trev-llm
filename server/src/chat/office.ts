@@ -399,9 +399,12 @@ export async function renderFile(ext: 'docx' | 'xlsx' | 'pptx' | 'pdf', markdown
 
 const MAX_CREATE = 500_000; // characters per file the AI creates
 
+// How a deck is written, for create_file and for Studio's slides alike: both read it with markdownDeck.
+export const SLIDES_FORMAT = `\`# Deck title\`, then optionally a subtitle line and \`Theme: ${Object.keys(THEMES).join('|')}\`; each \`## \` starts a slide. Under a slide: \`- \` bullets (2-4 short ones show as cards), or a numbered list (steps), or \`> quote\` (last line \`— who\`), or one table, or two \`### \` headings with bullets (two columns), or \`- **95%** label\` items (big numbers). A \`## \` with nothing under it is a section divider. \`Icon: name\` adds an icon (${ICON_NAMES.join(', ')}); \`Note: …\` is the speaker notes. A good deck: the first slide gives the goal or the problem, the last concludes (key points, next step); one idea per slide; at most 6 bullets of about 7 words each (keywords, not sentences), the details in Note:.`;
+
 // For the tools' descriptions: how the AI writes each format.
 export const FORMATS =
-  `.docx/.pdf/.xlsx/.pptx are built from Markdown content. docx/pdf: normal Markdown (headings, lists, tables, code). xlsx: each \`## Sheet name\` then a Markdown table, first row = column names, a cell starting with \`=\` is a formula. pptx: \`# Deck title\`, then optionally a subtitle line and \`Theme:${Object.keys(THEMES).join('|')}\`; each \`## \` starts a slide. Under a slide: \`- \` bullets (2-4 short ones show as cards), or a numbered list (steps), or \`> quote\` (last line \`— who\`), or one table, or two \`### \` headings with bullets (two columns), or \`- **95%** label\` items (big numbers). A \`## \` with nothing under it is a section divider. \`Icon: name\` adds an icon (${ICON_NAMES.join(', ')}); \`Note: …\` is the speaker notes. A good deck: the first slide gives the goal or the problem, the last concludes (key points, next step); one idea per slide; at most 6 bullets of about 7 words each (keywords, not sentences), the details in Note:.`;
+  `.docx/.pdf/.xlsx/.pptx are built from Markdown content. docx/pdf: normal Markdown (headings, lists, tables, code). xlsx: each \`## Sheet name\` then a Markdown table, first row = column names, a cell starting with \`=\` is a formula. pptx: ${SLIDES_FORMAT}`;
 
 // A file the AI wrote, as it is stored: text as is, Word/Excel/PowerPoint/PDF built from its Markdown.
 export async function buildFile(name: string, content: string) {
