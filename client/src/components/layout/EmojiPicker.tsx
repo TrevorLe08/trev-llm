@@ -46,7 +46,6 @@ export function EmojiPicker({ onPick, height = 380 }: { onPick: (emoji: string) 
         width="100%"
         height={height}
         columns={9}
-        lazyLoadEmojis
         skinTonesDisabled
         previewConfig={{ showPreview: false }}
         components={{ CategoryButton: Tab }}
@@ -60,13 +59,22 @@ export function EmojiPicker({ onPick, height = 380 }: { onPick: (emoji: string) 
 // it (`onPick('')`).
 export function EmojiButton({ emoji, onPick, label, className, children }: { emoji?: string; onPick: (emoji: string) => void; label: string; className?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  // Building the picker takes a few hundred ms: once opened it stays built (hidden while closed), so it opens at once
+  // next time. Its code starts loading when the pointer or focus reaches the button.
+  const [built, setBuilt] = useState(false);
+  const preload = () => void import('emoji-picker-react');
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger aria-label={label} title={label} className={cn('cursor-pointer focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none', className)}>
+    <Popover.Root open={open} onOpenChange={(v) => (setOpen(v), v && setBuilt(true))}>
+      <Popover.Trigger aria-label={label} title={label} onPointerEnter={preload} onFocus={preload} className={cn('cursor-pointer focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none', className)}>
         {emoji ? <EmojiImg emoji={emoji} /> : children}
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content align="start" sideOffset={6} className="z-50 w-[392px] max-w-[calc(100vw-1rem)] rounded-xl border bg-popover p-2 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95">
+      <Popover.Portal forceMount={built || undefined}>
+        <Popover.Content
+          forceMount={built || undefined}
+          align="start"
+          sideOffset={6}
+          className="z-50 w-[392px] max-w-[calc(100vw-1rem)] rounded-xl border bg-popover p-2 text-popover-foreground shadow-md data-[state=closed]:hidden data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+        >
           <EmojiPicker
             onPick={(e) => {
               onPick(e);
