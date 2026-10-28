@@ -409,14 +409,22 @@ export function Quiz({ questions, onExplain }: { questions: StudioQuestion[]; on
             const shown = chose !== undefined;
             const isRight = k === q.answer;
             const why = q.reasons?.[k] || (isRight ? q.explanation : '');
+            const pick = () => !shown && setPicked((p) => Object.assign([...p], { [at]: k }));
+            // not a <button>: an option may hold a code block, whose Copy button cannot sit inside one
             return (
-              <button
+              <div
                 key={k}
-                type="button"
-                disabled={shown}
-                onClick={() => setPicked((p) => Object.assign([...p], { [at]: k }))}
+                role="button"
+                tabIndex={shown ? -1 : 0}
+                aria-disabled={shown}
+                onClick={(e) => !(e.target as HTMLElement).closest('button, a') && pick()}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+                  e.preventDefault();
+                  pick();
+                }}
                 className={cn(
-                  'block w-full rounded-xl border bg-muted/40 px-4 py-3 text-left text-sm transition-colors',
+                  'block w-full rounded-xl border bg-muted/40 px-4 py-3 text-left text-sm transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
                   !shown && 'cursor-pointer hover:bg-accent',
                   shown && isRight && 'border-emerald-500',
                   shown && !isRight && chose === k && 'border-destructive',
@@ -439,7 +447,7 @@ export function Quiz({ questions, onExplain }: { questions: StudioQuestion[]; on
                     <Markdown text={why} />
                   </span>
                 )}
-              </button>
+              </div>
             );
           })}
         </div>

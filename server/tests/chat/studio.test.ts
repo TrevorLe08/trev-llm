@@ -233,6 +233,7 @@ test('flashcards and quiz: shape checked, quotes marked, quiz options shuffled w
   let o = await make(id, [{ content: JSON.stringify({ title: 'Thẻ', cards: [card('RAM?', 'RAM là bộ nhớ truy cập ngẫu nhiên'), card('Ổ cứng?', 'Ổ cứng lưu dữ liệu mãi mãi'), card('Cả hai?', 'mất dữ liệu khi tắt máy')] }) }], 'flashcards');
   assert.deepEqual([o.status, o.title, o.content?.cards.map((c) => c.verified)], ['done', 'Thẻ', [true, false, true]]);
   assert.match(seen[0].messages[1].content, /flashcards[\s\S]*"quote"[\s\S]*--- Source: kt\.md ---/);
+  assert.match(seen[0].messages[1].content, /Every text field is Markdown[\s\S]*never numbered[\s\S]*```cpp\\n#include <iostream>\\n[\s\S]*Math is LaTeX/); // code in a block, math in LaTeX
 
   const q = (n: number) => ({ question: `Câu ${n}?`, options: ['đúng', 'sai 1', 'sai 2', 'sai 3'], answer: 0, explanation: 'vì thế', source: 'kt.md', quote: 'Ổ cứng lưu dữ liệu lâu dài' });
   o = await make(id, [{ content: JSON.stringify({ title: 'Đố', questions: [q(1), q(2), q(3), q(4), q(5), q(6)] }) }], 'quiz');

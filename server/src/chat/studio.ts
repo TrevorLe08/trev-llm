@@ -68,6 +68,12 @@ const Cited = { source: z.string().trim().min(1), quote: z.string().trim().min(1
 const CITE_ASK =
   ' For each one give "source": the source file name exactly as after "--- Source:", and "quote": 10 to 40 words copied exactly from that source that back the answer. ' +
   'Spread them over the sources and over each source from start to end, not only its beginning.';
+// The views draw these fields as Markdown with code highlighting and KaTeX: without this, code came as one line with
+// "1: #include … 2: …" numbers in it.
+const MARKDOWN_ASK =
+  ' Every text field is Markdown. Code of more than one line goes in a fenced block with its language, one line of code per line as it would be written, ' +
+  'never numbered (inside the JSON string a line break is \\n): "```cpp\\n#include <iostream>\\nint main() {\\n    std::cout << \\"Hi\\";\\n}\\n```". ' +
+  'A name, a keyword or one short expression goes in `backticks`. Math is LaTeX: $x^2$ inline, $$\\sum_{i=1}^{n} i$$ on its own line. "quote" stays plain words copied from the source.';
 
 // Letters and digits only, lower case, accents removed: a quote still matches when the model changed a space, a line
 // break, a hyphen or an accent. `at[i]` is where character i of `out` is in the original text.
@@ -196,7 +202,7 @@ export const KINDS: Record<string, Kind> = {
   },
   flashcards: {
     label: 'Flashcards',
-    ask: 'Make {n} flashcards for studying these sources. Each tests one fact: "front" is a question or a term, "back" the short answer.' + CITE_ASK,
+    ask: 'Make {n} flashcards for studying these sources. Each tests one fact: "front" is a question or a term, "back" the short answer.' + MARKDOWN_ASK + CITE_ASK,
     counts: { fewer: '5 to 8', standard: '10 to 15', more: '20 to 30' },
     shape: z.object({
       title: z.string().trim().min(1).max(200),
@@ -209,6 +215,7 @@ export const KINDS: Record<string, Kind> = {
     label: 'Quiz',
     ask:
       'Write {n} multiple-choice questions to test understanding of these sources. Each has 4 options with exactly one correct, the wrong ones plausible; "answer" is the number of the correct option, counting from 0; "explanation" is one sentence on why; "reasons" has one short sentence per option, in the same order, on why that option is right or wrong; "hint" is a short clue that does not give the answer away.' +
+      MARKDOWN_ASK +
       CITE_ASK,
     counts: { fewer: '5 to 6', standard: '8 to 12', more: '15 to 25' },
     shape: z.object({
