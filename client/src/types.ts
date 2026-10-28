@@ -16,6 +16,7 @@ export interface EmbedStatus {
   unindexed: number; // sources no question has read yet
   running: boolean;
   error: string;
+  stored: { providerId: string; model: string; count: number; bytes: number; inUse: boolean }[]; // vectors kept, per model that made them
 }
 
 export interface ModelInfo {

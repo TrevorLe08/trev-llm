@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
-import { Cloud, Folder, List, Loader2, Play, Power } from 'lucide-react';
+import { Cloud, Database, Folder, List, Loader2, Play, Power, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { embeddingQuery, llamaQuery, privacyQuery, providersQuery, queryClient } from '@/api/queries.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
@@ -14,6 +14,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { EmbedStatus } from '@/types.ts';
 
 const OTHER = '\u0000other'; // the "type a name" entry of the model list
+
+const size = (n: number) => `${(n / 1024 ** 2).toFixed(n < 10 * 1024 ** 2 ? 1 : 0)} MB`;
 
 // The model notebook search uses to find passages by meaning (server rag/embed.ts), beside the keyword search.
 export default function EmbeddingPanel() {
@@ -59,6 +61,23 @@ export default function EmbeddingPanel() {
       toast.error((err as Error).message);
     } finally {
       setSaving(false);
+    }
+  };
+  const remove = async (all: boolean) => {
+    const what = all ? 'every vector' : 'the vectors of the models not in use';
+    const ok = await ask({
+      title: all ? 'Delete all vectors?' : 'Delete unused vectors?',
+      description: `This deletes ${what} from the database. Notebooks still find passages by their words; using such a model again means making its vectors again${all ? ', the one in use too' : ''}.`,
+      confirm: 'Delete',
+      destructive: true,
+    });
+    if (ok === null) return;
+    try {
+      const r = await api<EmbedStatus & { deleted: number }>(`/settings/embedding/vectors${all ? '?all=1' : ''}`, 'DELETE');
+      queryClient.setQueryData(embeddingQuery.queryKey, r);
+      toast.success(`${r.deleted.toLocaleString()} vectors deleted`);
+    } catch (err) {
+      toast.error((err as Error).message);
     }
   };
   const build = async () => {
@@ -217,6 +236,29 @@ export default function EmbeddingPanel() {
             </>
           )}
           {st.error && <p className="text-sm text-destructive">Last error: {st.error}</p>}
+          {st.stored.length > 0 && (
+            <div className="space-y-1.5 border-t pt-2 text-sm">
+              {st.stored.map((v) => (
+                <div key={`${v.providerId}:${v.model}`} className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+                  <Database className="size-3.5 shrink-0" />
+                  Stored: {v.count.toLocaleString()} vectors ({size(v.bytes)}) from
+                  <span className="font-medium text-foreground">{v.model}</span>
+                  {providers.find((p) => p.id === v.providerId)?.name && <span>({providers.find((p) => p.id === v.providerId)!.name})</span>}
+                  <Badge variant={v.inUse ? 'secondary' : 'outline'}>{v.inUse ? 'in use' : 'not in use'}</Badge>
+                </div>
+              ))}
+              <div className="flex flex-wrap gap-2 pt-1">
+                {st.stored.some((v) => !v.inUse) && (
+                  <Button size="sm" variant="outline" disabled={st.running} onClick={() => void remove(false)} title="Vectors of models you no longer use">
+                    <Trash2 /> Delete unused vectors
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" disabled={st.running} onClick={() => void remove(true)}>
+                  <Trash2 /> Delete all vectors
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

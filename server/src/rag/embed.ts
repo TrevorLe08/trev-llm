@@ -145,7 +145,27 @@ export function embedStatus() {
     unindexed: n(`SELECT count(DISTINCT a.id) AS n FROM notebook_sources s JOIN attachments a ON a.id = s.attachment_id WHERE a.text IS NOT NULL AND a.id NOT IN (SELECT attachment_id FROM rag_indexed)`),
     running: job.running,
     error: job.error,
+    stored: storedVectors(),
   };
+}
+
+// What rag_vec holds, per model that made it: the one in use, and any left from an earlier one.
+export function storedVectors() {
+  const c = embedChoice();
+  return all<{ model: string; count: number; bytes: number }>('SELECT model, count(*) AS count, sum(length(vec)) AS bytes FROM rag_vec GROUP BY model').map((r) => {
+    const at = r.model.indexOf(':');
+    return { providerId: r.model.slice(0, at), model: r.model.slice(at + 1), count: r.count, bytes: r.bytes, inUse: !!c && r.model === tag(c) };
+  });
+}
+
+// Deletes the vectors of the models not in use, or every vector. VACUUM after: deleted rows are overwritten
+// (secure_delete) but the file only gets smaller this way.
+export function deleteVectors(everything: boolean) {
+  const c = embedChoice();
+  const gone = everything || !c ? run('DELETE FROM rag_vec') : run('DELETE FROM rag_vec WHERE model != ?', tag(c));
+  cache.clear();
+  db.exec('VACUUM');
+  return Number(gone.changes);
 }
 
 // ---------- searching ----------

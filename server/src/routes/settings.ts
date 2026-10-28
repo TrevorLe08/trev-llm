@@ -4,7 +4,7 @@ import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.t
 import { HttpError, friendlyError } from '../core/http.ts';
 import { stopEmbedRouter } from '../models/llama.ts';
 import { getProvider } from '../models/providers.ts';
-import { EmbedChoice, embed, embedAllSources, embedChoice, embedStatus, embeddingModels, setEmbedChoice } from '../rag/embed.ts';
+import { EmbedChoice, deleteVectors, embed, embedAllSources, embedChoice, embedStatus, embeddingModels, job, setEmbedChoice } from '../rag/embed.ts';
 
 export const settings = Router();
 
@@ -57,4 +57,12 @@ settings.post('/embedding/build', (_req, res) => {
   if (!embedChoice()) throw new HttpError(400, 'Pick an embedding model first');
   void embedAllSources();
   res.json(embedStatus());
+});
+
+// ?all=1: every vector; otherwise those of the models not in use. Not while vectors are being made, which would add
+// some back at once.
+settings.delete('/embedding/vectors', (req, res) => {
+  if (job.running) throw new HttpError(409, 'Vectors are being made: wait until it finishes, or turn embedding off first');
+  const deleted = deleteVectors(req.query.all === '1');
+  res.json({ deleted, ...embedStatus() });
 });

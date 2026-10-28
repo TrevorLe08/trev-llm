@@ -683,6 +683,7 @@ Model **chỉ biết tiếng Anh** (ví dụ granite-embedding-english) gần nh
 
 - **Đổi model:** vector của hai model không so được với nhau, nên app tạo lại toàn bộ bằng model mới (thanh tiến độ về 0%). Chọn một model rồi dùng lâu dài.
 - **Turn off:** notebook quay về chỉ tìm theo từ khóa. Vector đã tạo vẫn giữ, bật lại đúng model đó thì không phải tạo lại.
+- **Xóa vector:** dòng **Stored** trong khung trạng thái cho biết vector của từng model đang chiếm bao nhiêu. **Delete unused vectors** xóa vector của các model không còn dùng; **Delete all vectors** xóa hết. Database được thu gọn ngay sau đó. Mỗi đoạn chỉ giữ một vector (model mới ghi đè model cũ), nên dù không xóa thì dung lượng cũng không phình mãi: khoảng 4 KB mỗi đoạn, khoảng 150 MB cho 24 cuốn sách.
 
 ## Khi có lỗi
 
@@ -769,6 +770,7 @@ A model that **only knows English** (granite-embedding-english, for example) is 
 
 - **Changing the model:** two models' vectors do not compare, so the app makes them all again with the new one (the bar goes back to 0%). Pick one model and keep it.
 - **Turn off:** notebooks go back to searching by words only. The vectors already made are kept: turning the same model on again needs no new ones.
+- **Deleting vectors:** the **Stored** lines in the status box show how much each model's vectors take. **Delete unused vectors** removes those of the models no longer in use; **Delete all vectors** removes them all. The database is compacted right after. Each passage keeps one vector (a new model's replaces the old one), so even without deleting the space does not keep growing: about 4 KB per passage, about 150 MB for 24 books.
 
 ## When something fails
 
