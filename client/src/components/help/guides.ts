@@ -482,6 +482,7 @@ Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định)
 ## Hỏi đáp có trích dẫn
 
 - Mỗi câu hỏi chỉ gửi **các đoạn khớp với câu hỏi** từ nguồn đã tick, nên tốn ít token hơn nhiều so với gửi nguyên văn. Khi cần, AI tự tìm thêm bằng \`source_search\` và đọc bằng \`source_read\` (cần model có tool calling).
+- Đoạn được chọn theo **từ khóa**; bật thêm [Embedding](/help/embedding) thì chọn cả theo **nghĩa**, hỏi tiếng Việt vẫn ra sách tiếng Anh.
 - AI ghi **[n]** sau mỗi ý lấy từ nguồn. Bấm **[n]** để xem đoạn trích, tên nguồn và số trang; PDF mở đúng trang. Số không khớp đoạn nào bị đánh dấu là chưa kiểm chứng.
 
 ## Tóm tắt sẵn và Overview
@@ -555,6 +556,7 @@ Drag a column edge to resize it (double-click to reset). Buttons in the top bar 
 ## Questions with citations
 
 - Each question sends **only the passages that match it** from the ticked sources, which costs far fewer tokens than sending them whole. When needed the AI searches further with \`source_search\` and reads with \`source_read\` (this needs a model with tool calling).
+- Passages are chosen by **words**; turn on [Embedding](/help/embedding) and they are chosen by **meaning** too, so a Vietnamese question still finds an English book.
 - The AI writes **[n]** after each point taken from a source. Click **[n]** to see the passage, the source and the page; a PDF opens at that page. A number that matches no passage is flagged as unverified.
 
 ## Prepared summaries and Overview
@@ -602,6 +604,169 @@ You don't have to click Studio: just ask in the notebook's chat, e.g. "make 20 h
 - One notebook per course or topic. Name sources clearly, since citations show the name.
 - Keep Overview off for detailed questions; for whole-book questions prepare summaries and turn it on.
 - Click **[n]** to check anything important before you use it.
+`,
+  },
+
+  embedding: {
+    vi: `**Embedding** giúp notebook tìm đoạn văn trong nguồn **theo nghĩa**, không chỉ theo chữ. Hỏi tiếng Việt vẫn ra đoạn sách tiếng Anh nói cùng ý ("con trỏ hàm" ↔ "function pointers"), nên AI trả lời trúng ngay từ đầu và ít phải tự tìm lại, đỡ token.
+
+## Nó làm gì
+
+- Mỗi nguồn đã được cắt thành các đoạn khoảng 400–500 token. Model embedding biến mỗi đoạn thành một **vector**: một dãy số mô tả ý nghĩa của đoạn đó.
+- Khi bạn hỏi, câu hỏi cũng thành một vector. App lấy các đoạn có vector **gần** nhất với câu hỏi.
+- Tìm theo nghĩa chạy **song song** với tìm theo từ khóa, rồi gộp hai bảng xếp hạng. Từ khóa vẫn giỏi hơn với tên chính xác (\`std::vector\`, tên hàm, mã lỗi, số trang), nên cả hai bổ sung cho nhau.
+- Đoạn gần như giống hệt nhau giữa các sách (một cuốn trích cuốn khác, hai bản in) chỉ giữ một. Đoạn chỉ "gần nhất" mà không thật sự liên quan thì bị bỏ.
+
+## Bật lên
+
+1. Vào **Manage → Models**, chọn tab **Embedding**.
+2. Chọn **provider** rồi **model** (bảng gợi ý bên dưới). Model không có trong danh sách thì chọn **Another model** để gõ tên.
+3. Bấm **Use this model**. App thử model ngay; model lỗi thì báo và không lưu.
+   - Provider **cloud** (Gemini, 9Router…) sẽ hỏi xác nhận trước, vì **toàn bộ chữ của mọi nguồn notebook** sẽ được gửi lên đó một lần, và mỗi câu hỏi cũng được gửi.
+
+Bật xong, khung bên dưới hiện **In use: <model>**, nút **Embed all sources now** và thanh tiến độ.
+
+## Tạo vector cho sách
+
+Có vector thì mới tìm theo nghĩa được. Có hai cách:
+
+- **Embed all sources now:** làm hết mọi nguồn của mọi notebook ngay, chạy nền. Bạn vẫn chat được trong lúc chờ. Nên bấm một lần ngay sau khi bật.
+- **Không bấm gì:** mỗi khi bạn hỏi trong một notebook, app tự tạo dần vector cho các nguồn đang được tick.
+
+Đọc thanh tiến độ:
+
+- **x of y passages embedded (z%):** y là tổng số đoạn của các nguồn notebook, x là số đoạn đã có vector của model đang dùng.
+- **n sources not read yet:** nguồn chưa câu hỏi nào đụng tới nên chưa được cắt thành đoạn; chúng chưa nằm trong số y. **Embed all sources now** cắt và tạo vector cho cả những nguồn này.
+- Đoạn chưa có vector **vẫn tìm được theo từ khóa**, nên dùng được ngay trong lúc chờ.
+
+Thời gian và chi phí cho khoảng 24 cuốn sách (khoảng 15 triệu token):
+
+- **Cloud:** vài phút đến vài chục phút. Gemini bản miễn phí giới hạn số lần gọi mỗi phút: gặp giới hạn thì app tự chờ rồi chạy tiếp. Trả phí thì với gemini-embedding-001 khoảng 0,15 USD cho 1 triệu token, tức vài USD, trả một lần.
+- **Local, GPU:** khoảng 15–30 phút. **Local, CPU:** vài giờ.
+
+## Dùng trong notebook
+
+Không có công tắc nào trong notebook: cứ hỏi như bình thường. Khi đã có model embedding:
+
+- Các đoạn gửi kèm câu hỏi được chọn bằng cả từ khóa lẫn nghĩa.
+- Khi AI tự gọi \`source_search\`, công cụ đó cũng tìm theo cả hai cách.
+- Trích dẫn \`[1]\`, \`[2]\` vẫn như cũ.
+
+Dấu hiệu đang chạy tốt: hỏi tiếng Việt về sách tiếng Anh mà AI trả lời ngay, ít dòng "source_search" hơn trước, và ô Context của chat tốn ít token hơn.
+
+## Chọn model nào
+
+| Model | Ở đâu | Ghi chú |
+|---|---|---|
+| \`gemini-embedding-001\`, \`gemini-embedding-2\` | Provider **Google Gemini** | Cloud, đa ngôn ngữ, nhanh. Dùng key Gemini sẵn có |
+| \`gemini/gemini-embedding-001\`… | Provider **9Router** | Như trên, đi qua 9Router |
+| \`bge-m3\` | File .gguf (llama.cpp) | Local, tìm khác ngôn ngữ rất tốt, chắc chạy |
+| \`Qwen3-Embedding-0.6B\` | File .gguf | Local, điểm benchmark đa ngôn ngữ cao |
+| \`embeddinggemma-2\` | File .gguf | Local, nhẹ (khoảng 300 MB), giỏi code |
+
+Model **chỉ biết tiếng Anh** (ví dụ granite-embedding-english) gần như vô dụng khi bạn hỏi tiếng Việt.
+
+## Model chạy trên máy (llama.cpp)
+
+- File .gguf embedding để **chung thư mục** với model chat (thư mục khai ở tab Text). App đọc bên trong file để nhận ra đâu là model embedding, nên tab Embedding chỉ liệt kê chúng; ở tab Text chúng có nhãn \`embedding\` và không có nút Chat.
+- Model embedding chạy trong **một llama-server riêng**, không đẩy model chat ra khỏi bộ nhớ.
+- Muốn để GPU cho model chat: tab Text → bấm **Restart** trong khung llama.cpp nếu chưa thấy file → **Load settings** của model embedding → **GPU offload** chọn **Layer count…** = **0** → **Save**. Mỗi câu hỏi chỉ chậm thêm chưa tới 1 giây, nhưng tạo vector cho cả kho thì lâu hơn nhiều.
+- Cách gọn: để GPU, bấm **Embed all sources now** lúc không chat, xong thì chuyển về 0 layer.
+
+## Đổi model hoặc tắt
+
+- **Đổi model:** vector của hai model không so được với nhau, nên app tạo lại toàn bộ bằng model mới (thanh tiến độ về 0%). Chọn một model rồi dùng lâu dài.
+- **Turn off:** notebook quay về chỉ tìm theo từ khóa. Vector đã tạo vẫn giữ, bật lại đúng model đó thì không phải tạo lại.
+
+## Khi có lỗi
+
+- Model lỗi, mất mạng, hết quota, hoặc đang bật **Local only** (provider cloud bị chặn): notebook **tự quay về tìm theo từ khóa**, không hỏng câu trả lời. Lỗi hiện ở dòng **Last error** trong tab Embedding.
+- Thanh tiến độ đứng yên: bấm lại **Embed all sources now** để chạy tiếp từ chỗ dừng.
+
+## Giới hạn
+
+- Hiện chỉ chat trong **notebook** dùng embedding; project và Studio vẫn tìm theo từ khóa.
+- Câu hỏi về cả cuốn sách ("cuốn này dạy gì") vẫn nên dùng **Prepare summaries** và **Overview** (xem [Notebooks](/help/notebooks)).
+`,
+    en: `**Embedding** lets a notebook find passages of its sources **by meaning**, not only by their words. A question in Vietnamese still finds the English passage that says the same ("con trỏ hàm" ↔ "function pointers"), so the AI answers right away and searches again less often, which saves tokens.
+
+## What it does
+
+- Every source is already cut into passages of about 400–500 tokens. The embedding model turns each passage into a **vector**: a list of numbers that describes what it means.
+- When you ask, the question becomes a vector too. The app takes the passages whose vectors are **nearest** to it.
+- Search by meaning runs **side by side** with search by words, and the two rankings are merged. Words still do better on exact names (\`std::vector\`, function names, error codes, page numbers), so each covers the other.
+- Passages that are almost the same in several books (one quoting another, two editions) are kept once. A passage that is only "nearest" without being related is dropped.
+
+## Turning it on
+
+1. Go to **Manage → Models** and open the **Embedding** tab.
+2. Pick a **provider**, then a **model** (suggestions below). For a model not in the list, pick **Another model** and type its name.
+3. Press **Use this model**. The app tries the model at once; one that fails is reported and not saved.
+   - A **cloud** provider (Gemini, 9Router…) asks you to confirm first, since **the whole text of every notebook source** is sent there once, and each question is sent too.
+
+Once on, the box below shows **In use: <model>**, the **Embed all sources now** button and a progress bar.
+
+## Making the vectors
+
+Search by meaning needs the vectors. Two ways:
+
+- **Embed all sources now:** does every source of every notebook right away, in the background. You can keep chatting meanwhile. Press it once right after turning it on.
+- **Do nothing:** each time you ask in a notebook, the app makes vectors for its ticked sources bit by bit.
+
+Reading the progress bar:
+
+- **x of y passages embedded (z%):** y is the number of passages of the notebook sources, x those with a vector from the model in use.
+- **n sources not read yet:** sources no question has touched, so they are not cut into passages yet and are not part of y. **Embed all sources now** cuts and embeds those too.
+- A passage without a vector **is still found by its words**, so it works right away while you wait.
+
+Time and cost for about 24 books (about 15 million tokens):
+
+- **Cloud:** a few minutes to a few tens of minutes. Gemini's free tier limits calls per minute: when it hits the limit the app waits and goes on. Paid, gemini-embedding-001 is about 0.15 USD per million tokens, so a few USD, once.
+- **Local, GPU:** about 15–30 minutes. **Local, CPU:** several hours.
+
+## Using it in a notebook
+
+There is no switch in the notebook: just ask as usual. With an embedding model set:
+
+- The passages sent with your question are chosen by both words and meaning.
+- When the AI calls \`source_search\` itself, that tool searches both ways too.
+- Citations \`[1]\`, \`[2]\` work as before.
+
+Signs it works: Vietnamese questions about English books get answered at once, fewer "source_search" lines than before, and the chat's Context panel shows fewer tokens.
+
+## Which model
+
+| Model | Where | Notes |
+|---|---|---|
+| \`gemini-embedding-001\`, \`gemini-embedding-2\` | **Google Gemini** provider | Cloud, many languages, fast. Uses your Gemini key |
+| \`gemini/gemini-embedding-001\`… | **9Router** provider | The same, through 9Router |
+| \`bge-m3\` | .gguf file (llama.cpp) | Local, very good across languages, sure to run |
+| \`Qwen3-Embedding-0.6B\` | .gguf file | Local, high multilingual benchmark scores |
+| \`embeddinggemma-2\` | .gguf file | Local, light (about 300 MB), good with code |
+
+A model that **only knows English** (granite-embedding-english, for example) is close to useless when you ask in Vietnamese.
+
+## Models on this computer (llama.cpp)
+
+- Embedding .gguf files go in the **same folders** as the chat models (set on the Text tab). The app reads inside each file to tell embedding models apart, so the Embedding tab lists only those; on the Text tab they carry an \`embedding\` badge and have no Chat button.
+- The embedding model runs in **its own llama-server** and never pushes the chat model out of memory.
+- To leave the GPU to the chat model: Text tab → press **Restart** in the llama.cpp box if the file is not listed yet → the embedding model's **Load settings** → **GPU offload**: **Layer count…** = **0** → **Save**. Each question is then less than a second slower, but embedding a whole library takes much longer.
+- An easy routine: keep the GPU, press **Embed all sources now** while you are not chatting, then switch to 0 layers.
+
+## Changing the model or turning it off
+
+- **Changing the model:** two models' vectors do not compare, so the app makes them all again with the new one (the bar goes back to 0%). Pick one model and keep it.
+- **Turn off:** notebooks go back to searching by words only. The vectors already made are kept: turning the same model on again needs no new ones.
+
+## When something fails
+
+- The model fails, you are offline, out of quota, or **Local only** is on (cloud providers blocked): notebooks **fall back to searching by words**, and answers still work. The error shows as **Last error** on the Embedding tab.
+- The progress bar stops: press **Embed all sources now** again to go on from where it stopped.
+
+## Limits
+
+- Only **notebook** chats use embeddings for now; projects and Studio still search by words.
+- Questions about a whole book ("what does this book teach") are still best with **Prepare summaries** and **Overview** (see [Notebooks](/help/notebooks)).
 `,
   },
 
@@ -784,7 +949,7 @@ So the AI knows how to draw these, each message carries about 1,000 extra tokens
 
 ![Trang Models](help:models)
 
-Hai tab ở đầu trang: **Text** là các model chat và viết (phần lớn trang này), **Embedding** là model giúp notebook tìm đoạn văn theo nghĩa (xem mục **Embedding** bên dưới).
+Hai tab ở đầu trang: **Text** là các model chat và viết (phần lớn trang này), **Embedding** là model giúp notebook tìm đoạn văn theo nghĩa (xem [Embedding](/help/embedding)).
 
 Ở tab Text, góc trên bên phải chọn **provider**. Mỗi dòng là một model.
 
@@ -824,15 +989,7 @@ Nhóm tham số **llama.cpp only** (Top K, Min P, Repeat penalty) trong Settings
 
 ## Embedding: tìm theo nghĩa cho notebook
 
-Chat trong notebook luôn tìm đoạn văn của nguồn **theo từ khóa**. Chọn thêm một model embedding ở tab **Embedding** thì nó tìm cả **theo nghĩa**: hỏi tiếng Việt vẫn ra đoạn sách tiếng Anh nói cùng ý, và AI ít phải tự tìm lại (đỡ token). Hai cách tìm chạy song song rồi gộp kết quả; đoạn trùng ý giữa các sách bị bỏ bớt.
-
-1. Chọn **provider** và **model**. Nên dùng model biết nhiều thứ tiếng: \`bge-m3\` hoặc \`Qwen3-Embedding\` (file .gguf chạy trên máy), \`gemini-embedding-001\` (Gemini hoặc 9Router). Với llama.cpp chỉ các file .gguf là model embedding mới hiện; model không có trong danh sách thì chọn **Another model** để gõ tên.
-2. Bấm **Use this model**. App thử model ngay; provider **cloud** sẽ hỏi bạn xác nhận trước, vì **toàn bộ chữ của mọi nguồn notebook** sẽ được gửi lên đó (một lần), cùng với mỗi câu hỏi.
-3. Vector được tạo dần khi bạn hỏi, hoặc bấm **Embed all sources now** để làm hết. Thanh tiến độ cho biết bao nhiêu đoạn đã có vector; đoạn chưa có vẫn được tìm theo từ khóa.
-
-- Model lỗi, mất mạng hoặc đang bật **Local only**: notebook tự quay về tìm theo từ khóa, lỗi hiện ở tab Embedding.
-- Đổi model thì app tạo lại vector bằng model mới (vector của hai model không so được với nhau).
-- Model llama.cpp chạy trong một \`llama-server\` riêng, không đẩy model chat ra. Muốn để GPU cho model chat, đặt **GPU offload** thành **Layer count… 0** trong **Load settings** của model embedding (tab Text): hỏi vẫn nhanh, nhưng tạo vector cho cả kho sách lâu hơn nhiều.
+Tab **Embedding** chọn model giúp notebook tìm đoạn văn theo nghĩa (hỏi tiếng Việt vẫn ra sách tiếng Anh). Cách bật, tạo vector, chọn model và chạy trên máy: xem [Embedding](/help/embedding).
 
 ## Mẹo
 
@@ -844,7 +1001,7 @@ Chat trong notebook luôn tìm đoạn văn của nguồn **theo từ khóa**. C
 
 ![The Models page](help:models)
 
-Two tabs at the top: **Text** is the models that chat and write (most of this page), **Embedding** is the model that lets notebooks find passages by meaning (see **Embedding** below).
+Two tabs at the top: **Text** is the models that chat and write (most of this page), **Embedding** is the model that lets notebooks find passages by meaning (see [Embedding](/help/embedding)).
 
 On the Text tab, the top right picks the **provider**. Each row is a model.
 
@@ -884,15 +1041,7 @@ The **llama.cpp only** group (Top K, Min P, Repeat penalty) in Settings is used 
 
 ## Embedding: search by meaning for notebooks
 
-Notebook chats always find passages of your sources **by their words**. Pick an embedding model on the **Embedding** tab and they also find them **by meaning**: a question in Vietnamese finds the English passage that says the same, and the AI searches again less often (fewer tokens). Both searches run side by side and their results are merged; passages that say the same thing in several books are cut down.
-
-1. Pick a **provider** and a **model**. Use one that knows many languages: \`bge-m3\` or \`Qwen3-Embedding\` (.gguf files on this computer), \`gemini-embedding-001\` (Gemini or 9Router). For llama.cpp only the .gguf files that are embedding models are listed; for a model not in the list, pick **Another model** and type its name.
-2. Press **Use this model**. The app tries it at once; a **cloud** provider asks you to confirm first, since **the whole text of every notebook source** is sent there (once), along with each question.
-3. Vectors are made as you ask questions, or press **Embed all sources now** to do them all. The progress bar shows how many passages have one; the others are still found by their words.
-
-- The model fails, you are offline, or **Local only** is on: notebooks fall back to searching by words, and the error shows on the Embedding tab.
-- Changing the model makes the vectors again with the new one (two models' vectors don't compare).
-- A llama.cpp model runs in a \`llama-server\` of its own and never pushes the chat model out. To leave the GPU to the chat model, set **GPU offload** to **Layer count… 0** in the embedding model's **Load settings** (Text tab): questions stay quick, but embedding a whole library takes much longer.
+The **Embedding** tab picks the model that lets notebooks find passages by meaning (a Vietnamese question still finds an English book). Turning it on, making the vectors, choosing a model and running one locally: see [Embedding](/help/embedding).
 
 ## Tips
 
