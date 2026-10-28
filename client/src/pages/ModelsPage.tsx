@@ -6,7 +6,7 @@ import { Cpu, Eye, EyeOff, SlidersHorizontal, Star, FlaskConical, Loader2, Messa
 import { useStore } from '@/state/store.ts';
 import { loadModel, loadModels, setModel, setModelIcon, setHidden, setProvider, starredFirst, toggleStar, testKey, testModel, testModels, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
 import ModelErrorBadge from '@/components/models/ModelErrorBadge.tsx';
-import { modelSettingsQuery, providersQuery } from '@/api/queries.ts';
+import { embeddingQuery, modelSettingsQuery, providersQuery } from '@/api/queries.ts';
 import type { ModelInfo } from '@/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -36,15 +36,17 @@ export default function ModelsPage() {
   const [config, setConfig] = useState<ConfigTarget | null>(null);
   const { data: settings = [] } = useQuery(modelSettingsQuery);
   const { data: providers = [] } = useQuery(providersQuery);
+  const { data: embed } = useQuery(embeddingQuery);
   const { models, error: modelsError, loading: modelsLoading } = useModels();
   const provider = useCurrentProvider();
   const isLlama = provider?.kind === 'llamacpp';
   const [loadCfg, setLoadCfg] = useState<LoadTarget | null>(null);
   const progress = useLlamaProgress(isLlama);
 
-  // hidden models sink to the bottom, so the ones you chat with stay together at the top
+  // hidden models sink to the bottom, so the ones you chat with stay together at the top; embedding models (llama.cpp
+  // files in the same folders) after them
   const shown = starredFirst(models)
-    .sort((a, b) => +!!a.hidden - +!!b.hidden)
+    .sort((a, b) => +!!a.hidden - +!!b.hidden || +(a.type === 'embedding') - +(b.type === 'embedding'))
     .filter((m) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()));
   const toHide = shown.filter((m) => !m.hidden).map((m) => m.id);
   const toShow = shown.filter((m) => m.hidden).map((m) => m.id);
@@ -200,6 +202,11 @@ export default function ModelsPage() {
                         {m.name ?? m.id}
                         {m.vision && <Eye className="size-3.5 text-emerald-600" aria-label="Vision" />}
                         <ModelErrorBadge error={m.error} />
+                        {m.type === 'embedding' && (
+                          <Badge variant="outline" title="Turns passages into vectors for notebook search; it does not chat. Pick it on the Embedding tab.">
+                            {embed?.choice?.providerId === s.providerId && embed.choice.model === m.id ? 'embedding · in use' : 'embedding'}
+                          </Badge>
+                        )}
                         {m.hidden && (
                           <Badge variant="secondary" title="Not offered when you chat, and Auto skips it">
                             hidden
@@ -222,7 +229,7 @@ export default function ModelsPage() {
                     <TableCell className="text-right tabular-nums">{m.maxContext?.toLocaleString() ?? ''}</TableCell>
                     {isLlama && (
                       <TableCell>
-                        <LlamaState m={m} pct={progress[m.id]} />
+                        {m.type !== 'embedding' && <LlamaState m={m} pct={progress[m.id]} />}
                       </TableCell>
                     )}
                     <TableCell className="whitespace-normal">{m.type !== 'embedding' && <TestStatus r={r} model={m.id} />}</TableCell>
@@ -252,7 +259,7 @@ export default function ModelsPage() {
                         )}
                         {isLlama && (
                           <>
-                            {m.loaded.length ? (
+                            {m.type === 'embedding' ? null : m.loaded.length ? (
                               <Button variant="outline" size="sm" onClick={() => void unloadModel(m.id)}>
                                 Unload
                               </Button>

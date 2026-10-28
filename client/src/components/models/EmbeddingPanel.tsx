@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router';
 import { toast } from 'sonner';
-import { Cloud, List, Loader2, Play, Power } from 'lucide-react';
+import { Cloud, Folder, List, Loader2, Play, Power } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { embeddingQuery, privacyQuery, providersQuery, queryClient } from '@/api/queries.ts';
+import { embeddingQuery, llamaQuery, privacyQuery, providersQuery, queryClient } from '@/api/queries.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { ProviderIcon } from '@/components/models/ModelIcon.tsx';
 import { Badge } from '@/components/ui/badge';
@@ -30,6 +31,7 @@ export default function EmbeddingPanel() {
     enabled: !!pick.providerId,
     staleTime: 60_000,
   });
+  const { data: llama } = useQuery({ ...llamaQuery, enabled: provider?.kind === 'llamacpp' });
   const using = st?.choice && providers.find((p) => p.id === st.choice!.providerId);
   const changed = !!pick.model.trim() && (pick.providerId !== st?.choice?.providerId || pick.model.trim() !== st?.choice?.model);
   const pct = st?.passages ? Math.round((100 * st.embedded) / st.passages) : 0;
@@ -153,9 +155,29 @@ export default function EmbeddingPanel() {
       {pick.providerId && !isFetching && !models.length && !modelsError && (
         <p className="max-w-3xl text-sm text-muted-foreground">
           {provider?.kind === 'llamacpp'
-            ? 'No embedding model in your GGUF folders. Download one (for example bge-m3 or Qwen3-Embedding-0.6B in Q8_0) into a folder set on the Text tab, then come back.'
+            ? 'No embedding model in your model folders yet. Put one there (for example bge-m3 or Qwen3-Embedding-0.6B in Q8_0), next to your text models, then come back.'
             : 'This provider lists no embedding model: type its name if it has one.'}
         </p>
+      )}
+      {provider?.kind === 'llamacpp' && llama && (
+        <div className="max-w-3xl space-y-1 text-sm text-muted-foreground">
+          <p>
+            Embedding and text models share the same model folders; embedding files are recognised from their contents and listed here. Add or remove folders on the{' '}
+            <Link to="/models" className="underline underline-offset-2 hover:text-foreground">
+              Text tab
+            </Link>
+            .
+          </p>
+          <ul className="space-y-0.5">
+            {llama.settings.modelDirs.map((d) => (
+              <li key={d} className="flex items-center gap-1.5 font-mono text-xs">
+                <Folder className="size-3.5 shrink-0" />
+                {d}
+              </li>
+            ))}
+            {!llama.settings.modelDirs.length && <li className="text-xs">No model folder yet.</li>}
+          </ul>
+        </div>
       )}
       {provider?.location === 'cloud' && <p className="text-sm text-amber-600">Cloud: the text of every notebook source will be sent to {provider.name}. You are asked to confirm first.</p>}
       {provider?.kind === 'llamacpp' && models.length > 0 && (

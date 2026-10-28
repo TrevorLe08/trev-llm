@@ -3,7 +3,7 @@ import { all, get, type ProviderRow } from '../core/db.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { modelError, type ModelError } from './model-errors.ts';
 import { routerApi, routerKey, scanModels } from './llama.ts';
-import { canStopThinking } from './gguf.ts';
+import { canStopThinking, isEmbeddingModel } from './gguf.ts';
 import { geminiLimits, isChatModel, modelId, vendorHeaders, vendorOf } from './vendors.ts';
 
 export function getProvider(id: string): ProviderRow {
@@ -55,8 +55,11 @@ export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
       const args = m.status.args ?? [];
       const ctx = args.includes('--ctx-size') ? Number(args[args.indexOf('--ctx-size') + 1]) || undefined : undefined;
       const on = m.status.value === 'loaded' || m.status.value === 'sleeping';
+      const file = files.get(m.id);
       return {
         id: m.id,
+        // in the same folders as the chat models; one runs apart, for notebook search (rag/embed.ts)
+        type: file && isEmbeddingModel(file.path) ? 'embedding' : undefined,
         quant: /(?:^|[-_.])((?:I?Q\d[A-Z0-9_]*)|BF16|F16|F32)$/i.exec(m.id)?.[1] ?? null,
         sizeBytes: files.get(m.id)?.sizeBytes,
         format: 'gguf',
