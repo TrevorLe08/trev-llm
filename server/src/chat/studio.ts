@@ -478,6 +478,7 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
           count: { type: 'string', enum: ['fewer', 'standard', 'more'], description: 'How many cards or questions' },
           difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'For flashcards and quiz' },
           language: { type: 'string', description: "A language name, e.g. Vietnamese. Leave out for the sources' language" },
+          thinking: { type: 'string', enum: ['none', 'low', 'medium', 'high'], description: 'How long the model making it may think first. Leave out for low; medium or high only when the user asks' },
         },
         ['kind'],
       ),
@@ -485,7 +486,7 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
       run: async (a) => {
         const kind = String(a.kind ?? '');
         if (!kinds.includes(kind)) return { ok: false, text: `Unknown kind "${kind}". Use one of: ${kinds.join(', ')}` };
-        const o = StudioOptions.safeParse({ topic: a.topic || undefined, count: a.count || undefined, difficulty: a.difficulty || undefined, language: a.language || undefined, ui: ui || undefined });
+        const o = StudioOptions.safeParse({ topic: a.topic || undefined, count: a.count || undefined, difficulty: a.difficulty || undefined, language: a.language || undefined, thinking: a.thinking || undefined, ui: ui || undefined });
         if (!o.success) return { ok: false, text: `Wrong options: ${o.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}` };
         if (!readable(notebookId).length) return { ok: false, text: 'No source is ticked: ask the user to tick the sources to use in the Sources panel, then try again.' };
         const { provider, model } = who();
