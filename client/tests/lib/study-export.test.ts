@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { branchPrompt, csv, explainPrompt, mdTable, reportMarkdown, sourceLine } from '../../src/lib/study-export.ts';
+
+test('csv quotes every cell, doubles quotes, keeps commas and line breaks inside cells', () => {
+  assert.equal(csv([['a', 'b,c'], ['say "hi"', 'x\ny']]), '﻿"a","b,c"\r\n"say ""hi""","x\ny"');
+});
+
+test('reportMarkdown: sections with their source; an unverified quote is said so', () => {
+  const c = { quote: 'bộ nhớ\ntruy cập', source: 'a.pdf', page: 4, verified: true };
+  const md = reportMarkdown('Tóm tắt', [{ heading: 'RAM', body: '- ý một', ...c }, { heading: 'SSD', body: 'ý hai', ...c, page: null, verified: false }]);
+  assert.equal(md, '# Tóm tắt\n\n## RAM\n\n- ý một\n\n> Source: a.pdf, page 4\n> “bộ nhớ truy cập”\n\n## SSD\n\ný hai\n\n> Source: a.pdf (quote not found in the source)\n> “bộ nhớ truy cập”\n');
+  assert.equal(sourceLine(c), 'a.pdf, page 4');
+});
+
+test('explainPrompt: the question and the pick; a wrong pick also names the right answer', () => {
+  const q = { question: 'Lưu lâu dài?', options: ['RAM', 'Ổ cứng'], answer: 1 };
+  assert.equal(explainPrompt(q, 0), 'Tôi đang làm một bài kiểm tra về tài liệu này và nhận được câu hỏi: "Lưu lâu dài?"\n\nTôi đã chọn câu trả lời: "RAM"\n\nCâu trả lời đó không đúng. Câu trả lời đúng là "Ổ cứng"\n\nHãy giúp tôi hiểu vì sao câu trả lời của tôi không đúng.');
+  assert.match(explainPrompt(q, 1), /chọn câu trả lời: "Ổ cứng"\n\nCâu trả lời đó đúng\./);
+});
+
+test('branchPrompt: the branch with its path from the root, and how it relates to the one above it', () => {
+  assert.equal(branchPrompt(['Bộ nhớ', 'RAM', 'DDR5']), 'Dựa trên các tài liệu này, hãy giải thích «Bộ nhớ › RAM › DDR5»: nó là gì và nó liên quan thế nào đến «Bộ nhớ › RAM».');
+  assert.equal(branchPrompt(['Bộ nhớ']), 'Dựa trên các tài liệu này, hãy giải thích «Bộ nhớ»: nó là gì và gồm những ý chính nào.');
+});
+
+test('mdTable: a header line, and a cell keeps a | and loses its line breaks', () => {
+  assert.equal(mdTable([['A', 'B'], ['x|y', 'one\ntwo']]), '| A | B |\n|---|---|\n| x\\|y | one two |');
+});

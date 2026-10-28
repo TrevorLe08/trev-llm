@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { aboutUser, estTokens, splitContext, styleGuide } from '../../src/chat/context.ts';
+
+test('context split adds up to the real prompt_tokens', () => {
+  assert.equal(estTokens('abcd'), 1);
+  assert.equal(estTokens('ệệ'), 1);
+  // text only: parts scale to match the reported total exactly
+  const tools = { mcp: [{ name: 'mcp__a__x', tokens: 10 }, { name: 'mcp__a__y', tokens: 30 }], skills: [{ name: 'pdf', tokens: 10 }] };
+  const a = splitContext({ system: 10, ...tools, chat: 30, files: 60, images: 0 }, 300);
+  assert.deepEqual([a.system, a.mcp, a.skills, a.files, a.images, a.system + a.mcp + a.skills + a.chat + a.files + a.images], [20, 80, 20, 120, 0, 300]);
+  assert.deepEqual(a.mcpItems, [{ name: 'mcp__a__y', tokens: 60 }, { name: 'mcp__a__x', tokens: 20 }]); // scaled too, biggest first
+  // with images: what the text can't explain is attributed to images
+  const b = splitContext({ system: 0, mcp: [], skills: [], chat: 100, files: 0, images: 2 }, 600);
+  assert.deepEqual([b.chat, b.images, b.imageCount, b.estimated], [100, 500, 2, false]);
+  // no usage from the provider: raw estimates, flagged
+  assert.equal(splitContext({ system: 1.4, mcp: [], skills: [], chat: 2, files: 0, images: 0 }).estimated, true);
+});
+
+test('styleGuide turns the personalization settings into prompt rules; defaults add nothing', () => {
+  assert.equal(styleGuide(undefined), '');
+  assert.equal(styleGuide({ tone: 'default', warmth: 'default', instructions: '  ' }), '');
+  const g = styleGuide({ tone: 'friendly', emoji: 'less', headers: 'more', instructions: ' Gọi tôi là bro ' });
+  assert.match(g, /^Response style the user chose:\n- Be warm and chatty/);
+  assert.match(g, /\n- Do not use emoji\.\n- Organise answers with headings/);
+  assert.match(g, /custom instructions \(they take priority over the style above\):\nGọi tôi là bro$/);
+  assert.equal(styleGuide({ instructions: 'x' }), "The user's custom instructions (they take priority over the style above):\nx");
+});
+
+test('aboutUser puts the profile into the system prompt, empty when there is none', () => {
+  assert.equal(aboutUser(undefined), '');
+  assert.equal(aboutUser({ name: '  ', bio: '' }), '');
+  assert.equal(aboutUser({ name: ' Triết ', bio: 'Sinh viên CNTT' }), 'Thông tin về người dùng:\nTên: Triết\nGiới thiệu: Sinh viên CNTT');
+});

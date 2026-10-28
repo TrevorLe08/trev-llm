@@ -6,7 +6,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc --noEmit",
     "start": "tsx src/index.ts",
-    "test": "tsx --test \"src/**/*.test.ts\"",
+    "test": "tsx --test \"tests/**/*.test.ts\"",
     "reset-lock": "tsx src/reset-lock.ts"
   },
   "dependencies": {

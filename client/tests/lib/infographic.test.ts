@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { THEMES, WIDTH, contrast, layoutInfographic, wrap, type Item } from '../../src/lib/infographic.ts';
+
+// A monospace font: every character is half the font size wide.
+const measure = (text: string, size: number) => text.length * size * 0.5;
+const cite = { source: 'a.pdf', quote: 'q', page: 2, verified: true };
+const point = (i: number, text = 'Một câu ngắn.') => ({ icon: 'cpu', heading: `Ý ${i}`, text, ...cite });
+const minimal = { title: 'Bộ nhớ đệm', stats: [], points: [point(1), point(2), point(3)], takeaway: 'Nhớ điều này.' };
+const full = {
+  ...minimal,
+  subtitle: 'Vì sao CPU không chờ RAM',
+  stats: [{ value: '32 bit', label: 'độ rộng', ...cite }, { value: '1971', label: 'năm ra đời', ...cite, verified: false }],
+  points: [point(1), point(2, 'Một câu dài hơn nhiều, '.repeat(12)), point(3), point(4)],
+  steps: { heading: 'Cách hoạt động', items: [{ label: 'Tra', text: 'Tìm trong cache.' }, { label: 'Trượt', text: 'Đọc từ RAM.' }, { label: 'Nạp', text: 'Chép vào cache.' }] },
+  compare: { heading: 'SRAM và DRAM', columns: ['SRAM', 'DRAM'] as [string, string], rows: [{ label: 'Tốc độ', cells: ['nhanh', 'chậm hơn'] as [string, string] }, { label: 'Giá', cells: ['đắt', 'rẻ'] as [string, string] }] },
+};
+const bottom = (i: Item) => (i.kind === 'text' ? i.y + i.lines.length * i.lh : i.kind === 'line' ? Math.max(i.y1, i.y2) : i.kind === 'mark' ? i.y + 10 : i.y + (i.kind === 'icon' ? i.size : i.h));
+const rects = (items: Item[]) => items.filter((i): i is Extract<Item, { kind: 'rect' }> => i.kind === 'rect');
+
+test('wrap: greedy lines no wider than the width; a word wider than the width is broken', () => {
+  assert.deepEqual(wrap('aaa bbb ccc ddd', 50, 10, false, measure), ['aaa bbb', 'ccc ddd']); // 10 characters of 5 px
+  assert.deepEqual(wrap('  one   two ', 100, 10, false, measure), ['one two']);
+  assert.deepEqual(wrap('x'.repeat(25), 50, 10, false, measure), ['x'.repeat(10), 'x'.repeat(10), 'x'.repeat(5)]);
+  assert.deepEqual(wrap('', 50, 10, false, measure), []);
+});
+
+test('the colour themes keep every text on its background at a contrast of 4.5 or more', () => {
+  for (const [name, c] of Object.entries(THEMES))
+    for (const [fg, bg] of [['ink', 'bg'], ['ink', 'card'], ['ink', 'accentSoft'], ['muted', 'bg'], ['muted', 'card'], ['onAccent', 'accent'], ['accent', 'bg'], ['accent', 'card']] as const)
+      assert.ok(contrast(c[fg], c[bg]) >= 4.5, `${name}: ${fg} on ${bg} is ${contrast(c[fg], c[bg]).toFixed(2)}`);
+  assert.equal(contrast('#000000', '#ffffff'), 21);
+});
+
+test('layout: everything is inside the poster, which is as tall as its content', () => {
+  const a = layoutInfographic(minimal, measure);
+  const b = layoutInfographic(full, measure);
+  assert.equal(a.width, WIDTH);
+  assert.ok(b.height > a.height);
+  for (const l of [a, b]) {
+    assert.equal(l.height, Math.ceil(Math.max(...l.items.map(bottom)) + 40)); // a bottom margin of 40
+    assert.ok(l.items.every((i) => (i.kind === 'rect' ? i.x >= 0 && i.x + i.w <= WIDTH : i.kind === 'line' ? Math.max(i.x1, i.x2) <= WIDTH : i.x <= WIDTH)));
+  }
+  // more text, more height
+  const longer = layoutInfographic({ ...minimal, points: [point(1, 'chữ '.repeat(80)), point(2), point(3)] }, measure);
+  assert.ok(longer.height > a.height);
+  assert.ok(layoutInfographic({ ...minimal, points: [...minimal.points, point(4), point(5), point(6)] }, measure).height > a.height);
+});
+
+test('layout: the cards of a row are as tall as the tallest; the cards of another row are not', () => {
+  const l = layoutInfographic({ ...minimal, points: [point(1), point(2, 'Một câu dài hơn nhiều, '.repeat(12)), point(3), point(4)] }, measure);
+  const cards = rects(l.items).filter((r) => r.fill === 'card' && r.r === 16);
+  assert.equal(cards.length, 4);
+  assert.equal(cards[0].h, cards[1].h);
+  assert.equal(cards[2].h, cards[3].h);
+  assert.ok(cards[0].h > cards[2].h);
+  assert.equal(cards[0].y, cards[1].y);
+  assert.ok(cards[2].y > cards[0].y + cards[0].h); // a gap between the rows
+
+  // the headline numbers are a row of their own, above the ideas
+  const all = rects(layoutInfographic(full, measure).items).filter((r) => r.fill === 'card' && r.r === 16);
+  assert.equal(all.length, 6);
+  assert.deepEqual([all[0].y === all[1].y, all[0].h === all[1].h, all[2].y > all[0].y + all[0].h], [true, true, true]);
+});
+
+test('layout: a section that is not there leaves no gap', () => {
+  const header = (l: ReturnType<typeof layoutInfographic>) => rects(l.items)[0].h; // the accent band
+  const firstCard = (l: ReturnType<typeof layoutInfographic>) => rects(l.items).find((r) => r.fill === 'accentSoft')!.y; // the icon box of the first point
+  const a = layoutInfographic(minimal, measure);
+  assert.equal(firstCard(a), header(a) + 32 + 24); // straight under the header, no empty stats row
+  const withStats = layoutInfographic({ ...minimal, stats: full.stats }, measure);
+  assert.ok(firstCard(withStats) > firstCard(a) + 60);
+  // steps and comparison: nothing of them without
+  const types = (l: ReturnType<typeof layoutInfographic>) => l.items.filter((i) => i.kind === 'line' && i.color === 'accentSoft').length;
+  assert.equal(types(a), 0);
+  assert.equal(types(layoutInfographic({ ...minimal, steps: full.steps }, measure)), 2); // a connector between each two steps
+  // no subtitle: a shorter header
+  assert.ok(header(layoutInfographic({ ...minimal, subtitle: 'Một dòng' }, measure)) > header(a));
+});
+
+test('layout: an item that was not found in its source is marked; the sources are listed once each', () => {
+  const l = layoutInfographic(full, measure);
+  const marks = l.items.filter((i) => i.kind === 'mark');
+  assert.equal(marks.length, 1);
+  assert.match((marks[0] as { tip: string }).tip, /not found in a\.pdf/);
+  const footer = l.items.filter((i) => i.kind === 'text' && i.size === 14);
+  assert.equal(footer.length, 1);
+  assert.deepEqual((footer[0] as { lines: string[] }).lines, ['a.pdf, page 2']);
+  const two = layoutInfographic({ ...full, points: [{ ...point(1), page: 5 }, { ...point(2), page: 3 }, { ...point(3), page: null }, { ...point(4), source: 'b.md', page: null }] }, measure);
+  assert.deepEqual((two.items.find((i) => i.kind === 'text' && i.size === 14) as { lines: string[] }).lines, ['a.pdf, pages 2, 3, 5 · b.md']);
+});

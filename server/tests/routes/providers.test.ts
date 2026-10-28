@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import express, { type ErrorRequestHandler } from 'express';
+
+// Isolated data dir; must be set before db.ts is loaded.
+const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
+process.env.DATA_DIR = dataDir;
+const { db, run } = await import('../../src/core/db.ts');
+const { HttpError } = await import('../../src/core/http.ts');
+const { providers } = await import('../../src/routes/providers.ts');
+
+// An OpenAI-compatible server with two models.
+const mock = http.createServer((_req, res) =>
+  res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'gemini-x', object: 'model' }, { id: 'other', object: 'model' }] })),
+);
+mock.listen(0);
+const app = express().use(express.json()).use('/providers', providers);
+app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
+const server = app.listen(0);
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+after(() => {
+  server.close();
+  mock.close();
+  db.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+const call = async (method: string, url: string, body?: unknown) => {
+  const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: r.status, data: await r.json() };
+};
+
+test('a provider keeps the icon it was given or picked; a blank one goes back to the guess', async () => {
+  const add = await call('POST', '/providers', { name: 'Gem', kind: 'openai', base_url: 'http://127.0.0.1:1/v1', icon: 'lobe:gemini' });
+  assert.equal(add.data.icon, 'lobe:gemini');
+  const id = add.data.id;
+  const plain = (await call('POST', '/providers', { name: 'Plain', kind: 'openai', base_url: 'http://127.0.0.1:1/v1' })).data;
+  assert.equal(plain.icon, '');
+
+  await call('PUT', `/providers/${id}/icon`, { icon: '🍌' });
+  assert.equal((await call('GET', '/providers')).data.find((p: { id: string }) => p.id === id).icon, '🍌');
+  // editing the provider in Settings keeps the icon when the form does not send one
+  await call('PUT', `/providers/${id}`, { name: 'Gem 2', kind: 'openai', base_url: 'http://127.0.0.1:1/v1' });
+  assert.equal((await call('GET', '/providers')).data.find((p: { id: string }) => p.id === id).icon, '🍌');
+  await call('PUT', `/providers/${id}/icon`, { icon: null });
+  assert.equal((await call('GET', '/providers')).data.find((p: { id: string }) => p.id === id).icon, '');
+  assert.equal((await call('PUT', `/providers/${id}/icon`, { icon: 'x'.repeat(65) })).status, 400);
+});
+
+test('a model keeps the icon the user picked until it is reset; a deleted provider takes its icons along', async () => {
+  run("INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES ('p', 'P', 'openai', ?, '', 'cloud')", `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`);
+  const icons = async () => Object.fromEntries((await call('GET', '/providers/p/models')).data.map((m: { id: string; icon?: string }) => [m.id, m.icon ?? null]));
+  assert.deepEqual(await icons(), { 'gemini-x': null, other: null });
+
+  await call('PUT', '/providers/p/icons', { model: 'gemini-x', icon: 'lobe:gemini' });
+  await call('PUT', '/providers/p/icons', { model: 'other', icon: '🍌' });
+  await call('PUT', '/providers/p/icons', { model: 'other', icon: '🦙' });
+  assert.deepEqual(await icons(), { 'gemini-x': 'lobe:gemini', other: '🦙' });
+
+  await call('PUT', '/providers/p/icons', { model: 'gemini-x', icon: null });
+  assert.deepEqual(await icons(), { 'gemini-x': null, other: '🦙' });
+  assert.equal((await call('PUT', '/providers/p/icons', { model: 'other', icon: 'x'.repeat(65) })).status, 400);
+
+  await call('DELETE', '/providers/p');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM model_icons').get()!.n, 0);
+});

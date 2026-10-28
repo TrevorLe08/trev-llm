@@ -114,7 +114,7 @@ Settings → Personalization: chọn giọng văn, độ ấm áp, emoji, bảng
   - `src/chat/` — sinh câu trả lời: `generate.ts` (Auto, vòng tool, lưu kết quả), `stream.ts` (đọc stream + watchdog), `history.ts` (dựng tin nhắn gửi model), `store.ts` (truy vấn hội thoại), `context.ts`, `tree.ts`, `schema.ts`.
   - `src/tools/` — MCP và skills.
   - `src/routes/` — các router Express, chỉ nhận request và gọi các module trên.
-  - Test nằm cạnh module (`*.test.ts`).
+  - Test nằm trong `server/tests/` và `client/tests/`, cùng cấu trúc thư mục với `src/` (`server/tests/rag/embed.test.ts` kiểm `server/src/rag/embed.ts`).
 - `client/` — React 19 + Vite + Tailwind v4 + zustand. Import trong client dùng `@/…` (= `client/src/`).
   - `src/api/` — gọi server (`client.ts`: `api`, `sse`), các query TanStack, trạng thái mạng, llama.cpp.
   - `src/state/` — zustand: `store.ts` (cài đặt giao diện, theme), `chat.ts` (gửi / stream / stop / nhánh), `models.ts` (chọn model, test, preset).
