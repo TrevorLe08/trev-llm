@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { Send } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
+import { Textarea } from '@/components/ui/textarea.tsx';
 import { Checkbox } from '@/components/ui/checkbox.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select.tsx';
 import { fillPrompt, type Block } from './parse.ts';
@@ -12,6 +13,7 @@ import { compose } from './compose.ts';
 export default function Form({ fields, submit }: Extract<Block, { type: 'form' }>) {
   const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(fields.filter((f) => f.kind === 'checkbox').map((f) => [f.id, 'no'])));
   const set = (id: string, v: string) => setVals((x) => ({ ...x, [id]: v }));
+  const [picked, setPicked] = useState<Record<string, string[]>>({}); // 'checks' fields
   const uid = useId(); // a chat can hold several forms with the same field ids
 
   return (
@@ -19,7 +21,7 @@ export default function Form({ fields, submit }: Extract<Block, { type: 'form' }
       className="divide-y"
       onSubmit={(e) => {
         e.preventDefault();
-        compose(fillPrompt(submit.prompt, vals));
+        compose(fillPrompt(submit.prompt, { ...vals, ...Object.fromEntries(Object.entries(picked).map(([k, v]) => [k, v.join(', ')])) }));
       }}
     >
       {fields.map((f) => {
@@ -58,6 +60,21 @@ export default function Form({ fields, submit }: Extract<Block, { type: 'form' }
                   </label>
                 ))}
               </div>
+            ) : f.kind === 'checks' ? (
+              <div id={fid} role="group" aria-label={f.label} className="space-y-0.5">
+                {f.options.map((o) => (
+                  <label key={o} className="flex cursor-pointer items-center gap-2.5 rounded-md px-1 py-1.5 text-sm hover:bg-accent/50">
+                    <Checkbox
+                      className="size-5 rounded-full"
+                      checked={picked[f.id]?.includes(o) ?? false}
+                      onCheckedChange={(c) => setPicked((p) => ({ ...p, [f.id]: f.options.filter((x) => (x === o ? c === true : p[f.id]?.includes(x))) }))}
+                    />
+                    <Tex text={o} />
+                  </label>
+                ))}
+              </div>
+            ) : f.kind === 'textarea' ? (
+              <Textarea id={fid} placeholder={f.placeholder} value={vals[f.id] ?? ''} onChange={(e) => set(f.id, e.target.value)} className="min-h-24" />
             ) : (
               <Input id={fid} type={f.kind === 'number' ? 'number' : 'text'} placeholder={f.placeholder} value={vals[f.id] ?? ''} onChange={(e) => set(f.id, e.target.value)} />
             )}

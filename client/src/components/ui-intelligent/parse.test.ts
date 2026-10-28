@@ -76,6 +76,14 @@ test('forms: prompts only use their fields, and are filled in', () => {
   assert.equal(b.type === 'form' && fillPrompt(b.submit.prompt, { city: 'Huế', days: ' ' }), 'Lịch (not given) ngày ở Huế');
   assert.match(bad({ type: 'form', fields: [{ id: 'a', label: 'A' }], submit: { label: 'x', prompt: '{b}' } }), /\{b\}/);
   assert.match(bad({ type: 'form', fields: [{ id: 'a', label: 'A', kind: 'select', options: ['x'] }], submit: { label: 'x', prompt: 'y' } }), /at least 2/);
+  assert.match(bad({ type: 'form', fields: [{ id: 'a', label: 'A', kind: 'checks' }], submit: { label: 'x', prompt: 'y' } }), /options/);
+});
+
+test('cards: grid by default, list when asked; each needs a title', () => {
+  const b = ok({ type: 'cards', layout: 'list', items: [{ title: 'Research Agent', icon: 'search', tag: 'AI', prompt: 'Build one' }, { title: 'Tutor' }] });
+  assert.ok(b.type === 'cards' && b.layout === 'list' && b.items[0].prompt === 'Build one' && b.items[1].text === undefined);
+  assert.equal(ok({ type: 'cards', items: [{ title: 'x' }] }).type === 'cards' && (ok({ type: 'cards', items: [{ title: 'x' }] }) as Extract<Block, { type: 'cards' }>).layout, 'grid');
+  assert.match(bad({ type: 'cards', items: [{ text: 'no title' }] }), /title/);
 });
 
 test('tabs hold other blocks but not more tabs; title, note and actions are kept', () => {

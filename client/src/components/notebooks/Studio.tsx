@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useMatch, useNavigate } from 'react-router';
-import { AlertTriangle, ChartNoAxesCombined, CircleHelp, FileText, GraduationCap, Info, Layers, LayoutDashboard, ListChecks, Loader2, MessageSquare, MoreVertical, Network, Pencil, Presentation, Table2, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChartNoAxesCombined, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, Loader2, MessageSquare, MoreVertical, Network, Pencil, Presentation, Table2, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { conversationsQuery, queryClient, studioQuery } from '@/api/queries.ts';
 import type { InfographicContent, NotebookView, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
@@ -19,8 +19,7 @@ import { ask } from '@/components/layout/AskDialog.tsx';
 import { Infographic } from '@/components/notebooks/Infographic.tsx';
 import { MindMap } from '@/components/notebooks/MindMap.tsx';
 import { SlideDeck } from '@/components/notebooks/SlideDeck.tsx';
-import { DataTable, Flashcards, Quiz, Report, Source, Unverified } from '@/components/notebooks/StudyViews.tsx';
-import UiBlock from '@/components/ui-intelligent/UiBlock.tsx';
+import { DataTable, Flashcards, Quiz, Report } from '@/components/notebooks/StudyViews.tsx';
 import { CreateDialog, PromptDialog, type StudioKind } from '@/components/notebooks/StudioDialogs.tsx';
 
 // What Studio can make; the server has the request and JSON shape of each (server/src/chat/studio.ts).
@@ -86,15 +85,6 @@ const KINDS: StudioKind[] = [
     text: 'text-orange-500',
     topic: { label: 'Describe the table you want', hints: ['The key terms, with columns: term, meaning, example', 'Every algorithm in the sources with its complexity and use', 'The main findings of each source: source, claim, evidence'] },
   },
-  // offered only while Settings → Personalization → Interactive answers is on
-  {
-    kind: 'interactive',
-    label: 'Interactive',
-    icon: LayoutDashboard,
-    bg: 'bg-fuchsia-500/15',
-    text: 'text-fuchsia-500',
-    topic: { label: FOCUS, hints: ['A dashboard of the key numbers', 'A timeline of the events in chapter 1', 'Compare the methods side by side'] },
-  },
 ];
 const kindOf = (kind: string) => KINDS.find((k) => k.kind === kind) ?? KINDS[0];
 
@@ -102,7 +92,6 @@ const kindOf = (kind: string) => KINDS.find((k) => k.kind === kind) ?? KINDS[0];
 // in the top bar; below, what was made (newest first; one being made updates by itself), each with a ⋮ menu.
 export default function Studio({ notebookId, sources }: { notebookId: string; sources: NotebookView['sources'] }) {
   const { data: outputs = [] } = useQuery(studioQuery(notebookId));
-  const ui = useStore((s) => s.intelligentUi);
   const { provider, blocked } = useDestination();
   const [open, setOpen] = useState<StudioOutput | null>(null);
   const [creating, setCreating] = useState<StudioKind | null>(null);
@@ -131,12 +120,12 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
 
   // true when it started (the dialog closes)
   const make = async (kind: string, options: StudioOptions) => {
-    const { providerId, model } = useStore.getState();
+    const { providerId, model, intelligentUi } = useStore.getState();
     if (!model || model === AUTO) return void showError('Pick a model in the top bar first: Auto cannot choose one for Studio.'), false;
     if (blocked) return void showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`), false;
     if (!(await confirmCloudSend(provider, 0, undefined, notebookId))) return false;
     // made in the chat that is open (its tokens are counted there)
-    const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio`, 'POST', { kind, providerId, model, options, conversationId: chatId }));
+    const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio`, 'POST', { kind, providerId, model, options: { ...options, ui: intelligentUi || undefined }, conversationId: chatId }));
     save(list);
     return !!list;
   };
@@ -154,7 +143,7 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
       <h2 className="font-medium">Studio</h2>
       <p className="mt-1 text-xs text-muted-foreground">Made from your sources with the model in the top bar.</p>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        {KINDS.filter((k) => ui || k.kind !== 'interactive').map((k) => (
+        {KINDS.map((k) => (
           <button
             key={k.kind}
             type="button"
@@ -227,7 +216,7 @@ function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { note
   const left = o.sources.filter((s) => s.part !== 'all');
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className={cn('flex max-h-[85vh] flex-col gap-3', o.content?.rows || o.content?.root ? 'sm:max-w-5xl' : o.content?.slides || o.kind === 'infographic' || o.kind === 'interactive' ? 'sm:max-w-4xl' : 'sm:max-w-2xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
+      <DialogContent className={cn('flex max-h-[85vh] flex-col gap-3', o.content?.rows || o.content?.root ? 'sm:max-w-5xl' : o.content?.slides || o.kind === 'infographic' ? 'sm:max-w-4xl' : 'sm:max-w-2xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader className="pr-8">
           <DialogTitle className="text-base">{o.title}</DialogTitle>
           <DialogDescription>
@@ -241,17 +230,7 @@ function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { note
           </p>
         )}
         <div className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-          {o.kind === 'interactive' && o.content?.block ? (
-            <div className="space-y-3">
-              <Unverified items={o.content.cites ?? []} />
-              <UiBlock text={JSON.stringify(o.content.block)} fallback={null} />
-              <div className="space-y-1.5">
-                {o.content.cites?.map((c, i) => (
-                  <Source key={i} c={c} />
-                ))}
-              </div>
-            </div>
-          ) : o.kind === 'infographic' && o.content ? (
+          {o.kind === 'infographic' && o.content ? (
             <Infographic title={o.title} data={o.content as unknown as InfographicContent} />
           ) : o.content?.cards ? (
             <Flashcards title={o.title} cards={o.content.cards} onSave={onSaveCards} />

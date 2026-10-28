@@ -33,13 +33,14 @@ const TOPIC_MIN_SCORE = 0.3; // of the best passage's score, for the passages th
 
 // What the person chose in the Studio dialog; all optional (the dialog's defaults). count: how many cards or questions
 // (kinds with `counts`); language: a language name, none = the sources' own; topic: what to focus on, in their words;
-// sources: the ids to use, none = the ticked ones.
+// sources: the ids to use, none = the ticked ones; ui: Interactive answers is on, so reports may hold ```ui blocks.
 export const StudioOptions = z.object({
   count: z.enum(['fewer', 'standard', 'more']).optional(),
   difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
   language: z.string().trim().min(1).max(40).optional(),
   topic: z.string().trim().max(2000).optional(),
   sources: z.array(z.string().min(1)).max(500).optional(),
+  ui: z.boolean().optional(),
 });
 export type StudioOptions = z.infer<typeof StudioOptions>;
 const DIFFICULTY = {
@@ -50,6 +51,7 @@ const DIFFICULTY = {
 interface Kind {
   label: string;
   ask: string; // "{n}" is the number of items for the count chosen (counts)
+  uiAsk?: string; // added to ask while Interactive answers is on
   counts?: Record<'fewer' | 'standard' | 'more', string>;
   shape: z.ZodType<{ title: string }>;
   example: string;
@@ -100,12 +102,28 @@ export async function verifyCites<T extends { source: string; quote: string }>(d
 }
 
 // A report is sections, each with the passage it rests on; Summary, Study guide and FAQ differ only in the request.
+// While Interactive answers is on a body may hold ```ui blocks like a chat answer, checked by the client's own parser so
+// what is saved can be drawn.
+const UI_FENCE = /```ui\s*\n([\s\S]*?)```/g;
 const report = (label: string, ask: string): Kind => ({
   label,
   ask: ask + ' Each section has a short "heading" and a "body" in Markdown (paragraphs or bullet points).' + CITE_ASK,
+  uiAsk:
+    'Where a view helps more than text (key numbers, figures to compare, a trend, steps, alternatives), a body may also hold one ```ui code block with one JSON object, which the app draws; only numbers and facts the sources state; no "form" blocks. Inside the body string its quotes are escaped like any other. The format:\n' +
+    UI_FORMAT,
   shape: z.object({
     title: z.string().trim().min(1).max(200),
-    sections: z.array(z.object({ heading: z.string().trim().min(1), body: z.string().trim().min(1), ...Cited })).min(2).max(20),
+    sections: z
+      .array(
+        z.object({ heading: z.string().trim().min(1), body: z.string().trim().min(1), ...Cited }).superRefine((s, ctx) => {
+          for (const [, json] of s.body.matchAll(UI_FENCE)) {
+            const r = parseUi(json);
+            if ('error' in r) ctx.addIssue({ code: 'custom', path: ['body'], message: `ui block: ${r.error}` });
+          }
+        }),
+      )
+      .min(2)
+      .max(20),
   }),
   example: '{"title": "a short title", "sections": [{"heading": "section heading", "body": "Markdown text", "source": "file name", "quote": "words copied exactly from the source"}]}',
   check: async (v, docs) => ({ ...v, sections: await verifyCites(docs, v.sections) }),
@@ -292,26 +310,6 @@ export const KINDS: Record<string, Kind> = {
     example: '{"title": "a short title", "columns": ["Term", "Meaning"], "rows": [{"cells": ["RAM", "working memory"], "source": "file name", "quote": "words copied exactly from the source"}]}',
     check: async (v, docs) => ({ ...v, rows: await verifyCites(docs, v.rows) }),
   },
-  // One interface from the chat's Interactive answers (stats, chart, timeline…), offered while that setting is on. The
-  // block is checked by the client's own parser, so what is saved is what the app can draw.
-  interactive: {
-    label: 'Interactive',
-    ask:
-      'Make one interactive view of the most important content of these sources; the app draws it. Pick what suits the content: stats for headline numbers, chart for figures over time or by group, table for items and their attributes, timeline for events or steps, compare for alternatives, checklist for a procedure, mindmap for how ideas connect; tabs to put 2 to 4 of them together. ' +
-      'Only numbers and facts the sources state. Put it in "block", written in this format:\n' +
-      UI_FORMAT +
-      '\nNo "study" or "form" blocks: Studio makes flashcards and quizzes itself. "cites": 1 to 8 passages the content rests on.' +
-      CITE_ASK,
-    shape: z
-      .object({ title: z.string().trim().min(1).max(200), block: z.record(z.string(), z.unknown()), cites: z.array(z.object(Cited)).min(1).max(8) })
-      .superRefine((v, ctx) => {
-        const r = parseUi(JSON.stringify(v.block));
-        if ('error' in r) ctx.addIssue({ code: 'custom', path: ['block'], message: r.error });
-        else if (/"type":"(study|form)"/.test(JSON.stringify(v.block))) ctx.addIssue({ code: 'custom', path: ['block'], message: 'no study or form blocks' });
-      }),
-    example: '{"title": "a short title", "block": {"type": "stats", "title": "…", "items": [{"label": "what it measures", "value": "32", "unit": "%"}]}, "cites": [{"source": "file name", "quote": "words copied exactly from the source"}]}',
-    check: async (v, docs) => ({ ...v, cites: await verifyCites(docs, v.cites) }),
-  },
 };
 
 // A flashcard as edited in the app: one the person adds has no passage behind it (verified false).
@@ -327,6 +325,7 @@ export const EditedCard = z.object({
 // The request for one kind with what the person chose: how many, how hard, and what to focus on.
 export function request(kind: Kind, o: StudioOptions) {
   const parts = [kind.ask.replace('{n}', kind.counts?.[o.count ?? 'standard'] ?? '')];
+  if (o.ui && kind.uiAsk) parts.push(kind.uiAsk);
   if (o.difficulty && o.difficulty !== 'medium') parts.push(DIFFICULTY[o.difficulty]);
   if (o.topic) parts.push(`The user asked for this (follow it, using only the sources): ${o.topic}`);
   return parts.join('\n');
@@ -434,6 +433,8 @@ export const stopStudio = (id: string) => running.get(id)?.abort();
 
 // A server stopped mid-way leaves rows marked running that nothing will finish.
 run("UPDATE studio_outputs SET status = 'error', error = 'Stopped: the app was restarted while this was being made.' WHERE status = 'running'");
+// the Interactive kind is gone (reports hold ```ui blocks instead); its items would show as empty lists
+run("DELETE FROM studio_outputs WHERE kind = 'interactive'");
 
 export type StudioView = ReturnType<typeof studioOutputs>[number];
 export const studioOutputs = (notebookId: string) =>
@@ -460,9 +461,9 @@ export function startStudio(notebookId: string, kind: string, provider: Provider
 
 // A notebook chat's way to start one when the person asks ("make 20 flashcards on chapter 2"): the same pipeline as the
 // Studio buttons, with the chat's provider and the model answering, counted in that chat. who: read when it runs, once
-// Auto has picked the model. ui: Interactive answers is on, which also offers the Interactive kind.
+// Auto has picked the model. ui: Interactive answers is on, so reports may hold ```ui blocks.
 export function studioTool(notebookId: string, conversationId: string, who: () => { provider: ProviderRow; model: string }, ui: boolean): [string, Entry] {
-  const kinds = Object.keys(KINDS).filter((k) => ui || k !== 'interactive');
+  const kinds = Object.keys(KINDS);
   return [
     'studio_create',
     {
@@ -482,7 +483,7 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
       run: async (a) => {
         const kind = String(a.kind ?? '');
         if (!kinds.includes(kind)) return { ok: false, text: `Unknown kind "${kind}". Use one of: ${kinds.join(', ')}` };
-        const o = StudioOptions.safeParse({ topic: a.topic || undefined, count: a.count || undefined, difficulty: a.difficulty || undefined, language: a.language || undefined });
+        const o = StudioOptions.safeParse({ topic: a.topic || undefined, count: a.count || undefined, difficulty: a.difficulty || undefined, language: a.language || undefined, ui: ui || undefined });
         if (!o.success) return { ok: false, text: `Wrong options: ${o.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}` };
         if (!readable(notebookId).length) return { ok: false, text: 'No source is ticked: ask the user to tick the sources to use in the Sources panel, then try again.' };
         const { provider, model } = who();

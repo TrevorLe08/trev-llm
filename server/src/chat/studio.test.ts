@@ -16,7 +16,7 @@ process.env.STUDIO_RETRY_MS = '10';
 const { db, get, run, UPLOAD_DIR } = await import('../core/db.ts');
 const { HttpError } = await import('../core/http.ts');
 const { notebooks } = await import('../routes/notebooks.ts');
-const { KINDS, parseShape, studioInput, studioSample, verifyCites } = await import('./studio.ts');
+const { KINDS, parseShape, request, studioInput, studioSample, verifyCites } = await import('./studio.ts');
 const { setLocalOnlyMode } = await import('./privacy.ts');
 
 // OpenAI-compatible mock: each request takes the next scripted reply; an HTTP status instead fails it.
@@ -491,13 +491,15 @@ test('infographic: a made one has its stats and points checked against the sourc
   assert.match(seen[1].messages.at(-1)!.content, /points\.0\.text: longer than 220 characters/);
 });
 
-test('interactive: the block is checked by the same parser as a chat ```ui block; no study or form; quotes checked', async () => {
-  const shape = KINDS.interactive.shape;
-  const cites = [{ source: 'a.md', quote: 'words from the source' }];
-  const err = (block: unknown) => (parseShape(JSON.stringify({ title: 'T', block, cites }), shape) as { ok: boolean; error?: string }).error;
-  assert.equal(parseShape(JSON.stringify({ title: 'T', block: { type: 'stats', items: [{ label: 'Tốc độ', value: '4×' }] }, cites }), shape).ok, true);
-  assert.match(err({ type: 'chart', labels: ['a', 'b'], series: [{ values: [1] }] })!, /block: series\[0\]\.values needs one number per label/);
-  assert.match(err({ type: 'video' })!, /unknown type "video"/);
-  assert.match(err({ type: 'tabs', tabs: [{ label: 'A', blocks: [{ type: 'form', fields: [{ id: 'a', label: 'A' }], submit: { label: 'x', prompt: 'y' } }] }] })!, /no study or form/);
-  assert.match(KINDS.interactive.ask, /- timeline: /); // the format the chat is taught
+test('reports: a ```ui block in a body is checked by the same parser as a chat one', () => {
+  const shape = KINDS.summary.shape;
+  const cite = { source: 'a.md', quote: 'words from the source' };
+  const ui =(block: unknown) => `Text.\n\n\`\`\`ui\n${JSON.stringify(block)}\n\`\`\``;
+  const doc = (body: string) => JSON.stringify({ title: 'T', sections: [{ heading: 'A', body, ...cite }, { heading: 'B', body: 'plain', ...cite }] });
+  assert.equal(parseShape(doc(ui({ type: 'stats', items: [{ label: 'Tốc độ', value: '4×' }] })), shape).ok, true);
+  assert.match((parseShape(doc(ui({ type: 'chart', labels: ['a', 'b'], series: [{ values: [1] }] })), shape) as { error: string }).error, /ui block: series\[0\]\.values needs one number per label/);
+  assert.match((parseShape(doc(ui({ type: 'video' })), shape) as { error: string }).error, /unknown type "video"/);
+  assert.doesNotMatch(request(KINDS.summary, {}), /- timeline: /); // Interactive answers off: no format, no tokens
+  assert.match(request(KINDS.summary, { ui: true }), /- timeline: /); // on: the format the chat is taught
+  assert.equal(KINDS.interactive, undefined);
 });

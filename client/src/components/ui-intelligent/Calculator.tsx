@@ -54,6 +54,11 @@ export default function Calculator({ inputs, outputs }: Extract<Block, { type: '
               {Number.isFinite(results[k]) ? fmt(results[k], o.digits) : '—'}
               {o.unit && <span className="ml-1 text-sm font-normal">{o.unit}</span>}
             </p>
+            {o.bar && Number.isFinite(results[k]) && (
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={o.label} aria-valuenow={Math.round(results[k])} aria-valuemin={0} aria-valuemax={100}>
+                <div className="h-full rounded-full bg-emerald-500 transition-[width]" style={{ width: `${Math.min(100, Math.max(0, results[k]))}%` }} />
+              </div>
+            )}
           </div>
         ))}
       </div>

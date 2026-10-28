@@ -9,7 +9,7 @@ import Chart from './Chart.tsx';
 import Calculator from './Calculator.tsx';
 import Form from './Form.tsx';
 import StudyDeck from './StudyDeck.tsx';
-import { Checklist, Compare, DataTable, MindMap, Places, Stats, Timeline } from './Views.tsx';
+import { Cards, Checklist, Compare, DataTable, MindMap, Places, Stats, Timeline } from './Views.tsx';
 
 // True while the reply holding the block is still being written: a half-written block is waited for, not refused.
 export const UiLive = createContext(false);
@@ -24,6 +24,8 @@ function Body({ b }: { b: Block }) {
       return <DataTable {...b} />;
     case 'calculator':
       return <Calculator {...b} />;
+    case 'cards':
+      return <Cards {...b} />;
     case 'checklist':
       return <Checklist {...b} />;
     case 'timeline':

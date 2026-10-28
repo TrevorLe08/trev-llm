@@ -511,7 +511,6 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 | **Slides** | Bộ slide xem trước từng trang, tải .pptx (xem [AI tạo file](/help/files)) |
 | **Infographic** | Poster số liệu và ý chính, tải SVG/PNG |
 | **Data table** | Bảng theo các cột bạn mô tả |
-| **Interactive** | Một giao diện thông minh dựng từ nguồn: thẻ số liệu, biểu đồ, mốc thời gian, so sánh… kèm đoạn trích kiểm chứng. Chỉ hiện khi bật **Interactive answers** (xem [Giao diện thông minh](/help/interactive)) |
 
 Bấm một loại để mở hộp tùy chọn: số lượng (**Fewer / Standard / More**), độ khó (cho thẻ và quiz), ngôn ngữ, nguồn dùng, và ô **Focus** để nói rõ bạn muốn gì (ví dụ "chỉ chương về bộ nhớ"). Kết quả chạy nền, rời trang vẫn chạy tiếp.
 
@@ -579,7 +578,6 @@ Studio makes study material from the ticked sources, with the model chosen in th
 | **Slides** | A deck previewed slide by slide, .pptx download (see [AI-made files](/help/files)) |
 | **Infographic** | A poster of numbers and key ideas, SVG/PNG download |
 | **Data table** | A table with the columns you describe |
-| **Interactive** | An interactive view built from the sources: stat cards, a chart, a timeline, a comparison… with checked quotes. Shown only while **Interactive answers** is on (see [Interactive answers](/help/interactive)) |
 
 Clicking a kind opens its options: how many (**Fewer / Standard / More**), difficulty (cards and quizzes), language, which sources, and a **Focus** box to say what you want (e.g. "only the chapter on memory"). It runs in the background, so you can leave the page.
 
@@ -693,6 +691,7 @@ AI tự chọn khi thấy giao diện giúp ích hơn; câu hỏi đơn giản v
 | **Bảng** | Bấm tiêu đề cột để sắp xếp; bảng dài có ô lọc |
 | **Máy tính** | Kéo thanh trượt hoặc gõ số, kết quả tính lại ngay (ngân sách, khoản vay…) |
 | **Checklist** | Tick việc đã xong, thêm việc mới, xóa việc |
+| **Thẻ** | Lưới hoặc danh sách thẻ có icon; bấm thẻ để đưa câu hỏi vào ô chat, lọc theo nhóm và tìm |
 | **Mốc thời gian** | Lộ trình, kế hoạch theo tuần, các bước |
 | **So sánh** | 2 đến 4 lựa chọn với ưu và nhược điểm |
 | **Địa điểm** | Danh sách nơi đến; bấm **Map** để mở OpenStreetMap |
@@ -707,11 +706,11 @@ Các nút như "Tạo bộ flashcard", nút gửi của form hay **Explain** tro
 
 ## Trong Studio của notebook
 
-Studio có thêm nút **Interactive**: AI dựng một giao diện (thẻ số liệu, biểu đồ, bảng, mốc thời gian, so sánh, sơ đồ…) từ các nguồn đã tick, chỉ dùng số liệu có trong nguồn, kèm đoạn trích được kiểm chứng. Kết quả được lưu lại như các mục Studio khác, và nhờ trong chat notebook ("làm dashboard số liệu chương 2") cũng được. Nút này chỉ hiện khi bật Interactive answers. Xem [Notebooks](/help/notebooks).
+Khi bật, các mục **Summary**, **Study guide** và **FAQ** của Studio có thể kèm giao diện ngay trong từng phần (thẻ số liệu, biểu đồ, mốc thời gian, so sánh…), chỉ dùng số liệu có trong nguồn. Giao diện được kiểm trước khi lưu, sai dạng thì AI làm lại. Xem [Notebooks](/help/notebooks).
 
 ## Tắt để tiết kiệm token
 
-Để AI biết cách vẽ, mỗi tin nhắn kèm thêm khoảng 1.000 token hướng dẫn. Không cần thì tắt ở Settings → Personalization → **Interactive answers**. Khi tắt, AI chỉ trả lời bằng chữ và Studio của notebook ẩn nút **Interactive**; giao diện trong các câu trả lời cũ và các mục Interactive đã làm vẫn hiện.
+Để AI biết cách vẽ, mỗi tin nhắn kèm thêm khoảng 1.000 token hướng dẫn. Không cần thì tắt ở Settings → Personalization → **Interactive answers**. Khi tắt, AI chỉ trả lời bằng chữ, kể cả các mục Studio làm sau đó; giao diện trong các câu trả lời và mục Studio cũ vẫn hiện.
 
 ## Cần biết
 
@@ -735,6 +734,7 @@ The AI picks this when an interface helps more; simple questions still get text.
 | **Table** | Click a column header to sort; long tables get a filter box |
 | **Calculator** | Drag sliders or type numbers and the results update at once (budgets, loans…) |
 | **Checklist** | Tick what is done, add new tasks, remove tasks |
+| **Cards** | A grid or list of tiles with icons; a tile puts its prompt in the chat box; filter by group and search |
 | **Timeline** | Roadmaps, week-by-week plans, steps |
 | **Comparison** | 2 to 4 options with pros and cons |
 | **Places** | Places to go; **Map** opens OpenStreetMap |
@@ -749,11 +749,11 @@ Buttons like "Make flashcards", a form's button or **Explain** in a quiz **send 
 
 ## In a notebook's Studio
 
-Studio gets an **Interactive** button: the AI builds one interface (stat cards, a chart, a table, a timeline, a comparison, a mind map…) from the ticked sources, using only numbers the sources state, with checked quotes. It is kept like other Studio items, and asking in the notebook chat ("make a dashboard of chapter 2's numbers") works too. The button only shows while Interactive answers is on. See [Notebooks](/help/notebooks).
+While it is on, Studio's **Summary**, **Study guide** and **FAQ** can hold interfaces right inside their sections (stat cards, a chart, a timeline, a comparison…), using only numbers the sources state. Each one is checked before it is saved; one in the wrong format makes the AI try again. See [Notebooks](/help/notebooks).
 
 ## Turn it off to save tokens
 
-So the AI knows how to draw these, each message carries about 1,000 extra tokens of instructions. If you don't need them, turn them off in Settings → Personalization → **Interactive answers**. When off, the AI answers in text only and a notebook's Studio hides its **Interactive** button; interfaces in earlier answers and Interactive items already made still show.
+So the AI knows how to draw these, each message carries about 1,000 extra tokens of instructions. If you don't need them, turn them off in Settings → Personalization → **Interactive answers**. When off, the AI answers in text only, Studio items made after that too; interfaces in earlier answers and Studio items still show.
 
 ## Good to know
 

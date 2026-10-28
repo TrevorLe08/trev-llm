@@ -33,6 +33,32 @@ import {
   Users,
   Wallet,
   Zap,
+  ArrowUpRight,
+  Bug,
+  ChevronRight,
+  Compass,
+  Database,
+  FileText,
+  GitBranch,
+  GraduationCap,
+  Image as ImageIcon,
+  Kanban,
+  Layers,
+  LayoutDashboard,
+  ListChecks,
+  Map as MapIcon,
+  MessageSquare,
+  Monitor,
+  Palette,
+  PenTool,
+  Search,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Timer,
+  WandSparkles,
+  Workflow,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
@@ -72,6 +98,30 @@ const ICONS: Record<string, LucideIcon> = {
   idea: Lightbulb,
   rocket: Rocket,
   flag: Flag,
+  dashboard: LayoutDashboard,
+  search: Search,
+  tool: Wrench,
+  palette: Palette,
+  school: GraduationCap,
+  database: Database,
+  monitor: Monitor,
+  phone: Smartphone,
+  bug: Bug,
+  workflow: Workflow,
+  image: ImageIcon,
+  pen: PenTool,
+  wand: WandSparkles,
+  file: FileText,
+  shield: ShieldCheck,
+  tasks: ListChecks,
+  kanban: Kanban,
+  timer: Timer,
+  compass: Compass,
+  sparkles: Sparkles,
+  map: MapIcon,
+  chat: MessageSquare,
+  layers: Layers,
+  branch: GitBranch,
 };
 
 // Columns that divide the cards evenly (4 cards: 2 × 2, or 4 in a row when the reply is wide enough), by the width of
@@ -322,6 +372,74 @@ export function Places({ places }: Of<'places'>) {
         </li>
       ))}
     </ol>
+  );
+}
+
+// Tiles to explore: each one with a prompt is a button that puts it in the chat box. Tags give filter chips, a long
+// set a search box.
+export function Cards({ layout, items }: Of<'cards'>) {
+  const [tag, setTag] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const tags = [...new Set(items.flatMap((t) => (t.tag ? [t.tag] : [])))];
+  const needle = q.trim().toLowerCase();
+  const shown = items.filter((t) => (!tag || t.tag === tag) && (!needle || `${t.title} ${t.text ?? ''}`.toLowerCase().includes(needle)));
+  const chip = (label: string, on: boolean, pick: () => void) => (
+    <button
+      key={label}
+      type="button"
+      role="radio"
+      aria-checked={on}
+      onClick={pick}
+      className={cn('rounded-full border px-3 py-1 text-sm transition-colors hover:bg-accent', on && 'border-foreground bg-foreground text-background hover:bg-foreground/90')}
+    >
+      {label}
+    </button>
+  );
+  const list = layout === 'list';
+  return (
+    <div className="space-y-3">
+      {items.length > 6 && <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" className="h-9 rounded-full" />}
+      {tags.length > 1 && (
+        <div role="radiogroup" className="flex flex-wrap gap-2">
+          {chip('All', !tag, () => setTag(null))}
+          {tags.map((t) => chip(t, tag === t, () => setTag(t)))}
+        </div>
+      )}
+      <div className={cn('grid gap-3', list ? 'grid-cols-1' : 'grid-cols-1 @md:grid-cols-2')}>
+        {shown.map((t, i) => {
+          const Icon = t.icon ? ICONS[t.icon.toLowerCase()] : undefined;
+          const inner = (
+            <>
+              {Icon && <Icon className={cn('size-5 shrink-0', list ? 'mt-0.5' : 'mb-1')} />}
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-2 font-medium">
+                  <Tex text={t.title} />
+                  {t.badge && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-normal text-primary">{t.badge}</span>}
+                </p>
+                {t.text && <p className="mt-0.5 text-sm text-muted-foreground"><Tex text={t.text} /></p>}
+                {t.prompt && !list && (
+                  <p className="mt-2 flex items-center gap-1 text-xs font-medium">
+                    Explore <ArrowUpRight className="size-3.5" />
+                  </p>
+                )}
+              </div>
+              {t.prompt && list && <ChevronRight className="size-4 shrink-0 self-center text-muted-foreground" />}
+            </>
+          );
+          const box = cn('flex gap-3 rounded-lg border p-4 text-left', !list && 'flex-col gap-1');
+          return t.prompt ? (
+            <button key={i} type="button" title={t.prompt} onClick={() => compose(t.prompt!)} className={cn(box, 'transition-colors hover:bg-accent/50')}>
+              {inner}
+            </button>
+          ) : (
+            <div key={i} className={box}>
+              {inner}
+            </div>
+          );
+        })}
+        {!shown.length && <p className="text-sm text-muted-foreground">Nothing matches.</p>}
+      </div>
+    </div>
   );
 }
 

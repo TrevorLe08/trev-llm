@@ -24,7 +24,7 @@ export interface Stat {
 export interface Field {
   id: string;
   label: string;
-  kind: 'text' | 'number' | 'select' | 'choice' | 'checkbox';
+  kind: 'text' | 'textarea' | 'number' | 'select' | 'choice' | 'checks' | 'checkbox';
   options: string[];
   placeholder?: string;
 }
@@ -39,6 +39,14 @@ export interface Question {
   answer: number; // index in options
   explanation: string;
 }
+export interface Tile {
+  title: string;
+  text?: string;
+  icon?: string;
+  tag?: string; // tiles with tags get filter chips
+  badge?: string;
+  prompt?: string; // put in the chat box when clicked
+}
 export interface MindNode {
   label: string;
   children?: MindNode[];
@@ -51,8 +59,9 @@ export type Block = Base &
     | {
         type: 'calculator';
         inputs: { id: string; label: string; min: number; max: number; step: number; value: number; unit?: string }[];
-        outputs: { id?: string; label: string; expr: Expr; unit?: string; digits: number }[];
+        outputs: { id?: string; label: string; expr: Expr; unit?: string; digits: number; bar: boolean }[];
       }
+    | { type: 'cards'; layout: 'grid' | 'list'; items: Tile[] }
     | { type: 'checklist'; groups: { name: string; items: string[] }[] }
     | { type: 'timeline'; items: { time?: string; title: string; text?: string; done: boolean; icon?: string }[] }
     | { type: 'compare'; options: { name: string; badge?: string; text?: string; pros: string[]; cons: string[]; points: string[] }[] }
@@ -169,10 +178,20 @@ function body(b: Raw, type: string, nested: boolean): Block {
         const oid = opt(o.id, (x) => id(x, `${at}.id`));
         if (oid) names.add(oid);
         const digits = Math.min(6, Math.max(0, Math.round(opt(o.digits, (d) => num(d, `${at}.digits`)) ?? 2)));
-        return { id: oid, label: str(o.label, `${at}.label`, 80), expr, unit: opt(o.unit, (u) => str(u, `${at}.unit`, 20)), digits };
+        return { id: oid, label: str(o.label, `${at}.label`, 80), expr, unit: opt(o.unit, (u) => str(u, `${at}.unit`, 20)), digits, bar: o.bar === true };
       });
       return { type, inputs, outputs };
     }
+    case 'cards':
+      return {
+        type,
+        layout: b.layout === 'list' ? 'list' : 'grid',
+        items: list(b.items, 'items', 24, (v, at) => {
+          const t = obj(v, at);
+          const s = (k: string, max: number) => opt(t[k], (x) => str(x, `${at}.${k}`, max));
+          return { title: str(t.title, `${at}.title`, 80), text: s('text', 300), icon: s('icon', 30), tag: s('tag', 30), badge: s('badge', 30), prompt: s('prompt', 2000) };
+        }),
+      };
     case 'checklist': {
       const group = (v: unknown, at: string) => {
         const g = obj(v, at);
@@ -218,8 +237,8 @@ function body(b: Raw, type: string, nested: boolean): Block {
       if (Array.isArray(b.fields) && b.fields.length > 12) throw new Bad('a form has at most 12 fields'); // its prompt names them
       const fields = list(b.fields, 'fields', 12, (v, at): Field => {
         const f = obj(v, at);
-        const kind = (['text', 'number', 'select', 'choice', 'checkbox'] as const).find((k) => k === f.kind) ?? 'text';
-        const options = kind === 'select' || kind === 'choice' ? strs(f.options, `${at}.options`, 12, 2) : [];
+        const kind = (['text', 'textarea', 'number', 'select', 'choice', 'checks', 'checkbox'] as const).find((k) => k === f.kind) ?? 'text';
+        const options = kind === 'select' || kind === 'choice' || kind === 'checks' ? strs(f.options, `${at}.options`, 12, 2) : [];
         return { id: id(f.id, `${at}.id`), label: str(f.label, `${at}.label`, 100), kind, options, placeholder: opt(f.placeholder, (x) => str(x, `${at}.placeholder`, 100)) };
       });
       const submit = action(b.submit, 'submit');
