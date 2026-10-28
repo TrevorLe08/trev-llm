@@ -1,6 +1,6 @@
 # Trev AI 🍌
 
-Web chat chạy local với model từ **llama.cpp** (chạy trên máy), **9router** và API key của OpenAI, Gemini, Claude, OpenRouter. Trong app có trang **Help** (sidebar, `/help`): 14 hướng dẫn chi tiết kèm hình minh họa (mục cuối là thư viện giao diện thông minh vẽ sống, bấm thử được), mỗi phần một địa chỉ riêng (`/help/projects`, `/help/notebooks`, `/help/interactive`…), bằng tiếng Việt và tiếng Anh. Nội dung ở `client/src/components/help/guides.ts`, hình ở `client/public/help-img/`.
+Web chat chạy local với model từ **llama.cpp** (chạy trên máy), **9router** và API key của OpenAI, Gemini, Claude, OpenRouter. Trong app có trang **Help** (sidebar, `/help`): 15 hướng dẫn chi tiết kèm hình minh họa (mục cuối là thư viện giao diện thông minh vẽ sống, bấm thử được), mỗi phần một địa chỉ riêng (`/help/projects`, `/help/notebooks`, `/help/interactive`…), bằng tiếng Việt và tiếng Anh. Nội dung ở `client/src/components/help/guides.ts`, hình ở `client/public/help-img/`.
 
 ## Chạy
 

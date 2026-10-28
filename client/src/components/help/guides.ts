@@ -624,7 +624,11 @@ You don't have to click Studio: just ask in the notebook's chat, e.g. "make 20 h
 3. Bấm **Use this model**. App thử model ngay; model lỗi thì báo và không lưu.
    - Provider **cloud** (Gemini, 9Router…) sẽ hỏi xác nhận trước, vì **toàn bộ chữ của mọi nguồn notebook** sẽ được gửi lên đó một lần, và mỗi câu hỏi cũng được gửi.
 
-Bật xong, khung bên dưới hiện **In use: <model>**, nút **Embed all sources now** và thanh tiến độ.
+![Hỏi xác nhận trước khi gửi nguồn lên cloud](help:embedding-confirm)
+
+Bật xong, khung bên dưới hiện **In use: <model>**, nút **Embed all sources now** và thanh tiến độ:
+
+![Tab Embedding khi đang tạo vector](help:embedding-tab)
 
 ## Tạo vector cho sách
 
@@ -668,6 +672,8 @@ Model **chỉ biết tiếng Anh** (ví dụ granite-embedding-english) gần nh
 
 ## Model chạy trên máy (llama.cpp)
 
+![Các file .gguf embedding trong danh sách model](help:embedding-local)
+
 - File .gguf embedding để **chung thư mục** với model chat (thư mục khai ở tab Text). App đọc bên trong file để nhận ra đâu là model embedding, nên tab Embedding chỉ liệt kê chúng; ở tab Text chúng có nhãn \`embedding\` và không có nút Chat.
 - Model embedding chạy trong **một llama-server riêng**, không đẩy model chat ra khỏi bộ nhớ.
 - Muốn để GPU cho model chat: tab Text → bấm **Restart** trong khung llama.cpp nếu chưa thấy file → **Load settings** của model embedding → **GPU offload** chọn **Layer count…** = **0** → **Save**. Mỗi câu hỏi chỉ chậm thêm chưa tới 1 giây, nhưng tạo vector cho cả kho thì lâu hơn nhiều.
@@ -704,7 +710,11 @@ Model **chỉ biết tiếng Anh** (ví dụ granite-embedding-english) gần nh
 3. Press **Use this model**. The app tries the model at once; one that fails is reported and not saved.
    - A **cloud** provider (Gemini, 9Router…) asks you to confirm first, since **the whole text of every notebook source** is sent there once, and each question is sent too.
 
-Once on, the box below shows **In use: <model>**, the **Embed all sources now** button and a progress bar.
+![The confirmation before sources go to a cloud provider](help:embedding-confirm)
+
+Once on, the box below shows **In use: <model>**, the **Embed all sources now** button and a progress bar:
+
+![The Embedding tab while vectors are being made](help:embedding-tab)
 
 ## Making the vectors
 
@@ -747,6 +757,8 @@ Signs it works: Vietnamese questions about English books get answered at once, f
 A model that **only knows English** (granite-embedding-english, for example) is close to useless when you ask in Vietnamese.
 
 ## Models on this computer (llama.cpp)
+
+![The embedding .gguf files in the model list](help:embedding-local)
 
 - Embedding .gguf files go in the **same folders** as the chat models (set on the Text tab). The app reads inside each file to tell embedding models apart, so the Embedding tab lists only those; on the Text tab they carry an \`embedding\` badge and have no Chat button.
 - The embedding model runs in **its own llama-server** and never pushes the chat model out of memory.
