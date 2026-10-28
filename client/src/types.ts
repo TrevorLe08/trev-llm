@@ -268,6 +268,7 @@ export interface StudioOptions {
   topic?: string;
   sources?: string[];
   ui?: boolean; // Interactive answers was on: report sections may hold ```ui blocks
+  thinking?: 'none' | 'low' | 'medium' | 'high'; // how much a reasoning model may think; absent = low
 }
 
 export interface NotebookView {

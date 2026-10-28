@@ -39,9 +39,11 @@ const LANGUAGES = [
 const languageName = (v?: string) => LANGUAGES.find(([k]) => k === v)?.[1] ?? v;
 const COUNTS = { fewer: 'Fewer', standard: 'Standard', more: 'More' } as const;
 const LEVELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard' } as const;
+const THINKING = { none: 'Off', low: 'Low', medium: 'Medium', high: 'High' } as const;
+const READS = 12_000; // tokens of sources Studio sends at most (server chat/studio.ts: STUDIO_ROOM)
 
 // A row of choices joined into one pill; the chosen one has a tick.
-function Choice<T extends string>({ value, options, onChange, label }: { value: T; options: Record<T, string>; onChange: (v: T) => void; label: string }) {
+function Choice<T extends string>({ value, options, onChange, label, def }: { value: T; options: Record<T, string>; onChange: (v: T) => void; label: string; def: T }) {
   return (
     <div role="radiogroup" aria-label={label} className="flex w-fit overflow-hidden rounded-full border">
       {(Object.keys(options) as T[]).map((k, i) => (
@@ -55,7 +57,7 @@ function Choice<T extends string>({ value, options, onChange, label }: { value: 
         >
           {value === k && <Check className="size-4" />}
           {options[k]}
-          {k === 'standard' || k === 'medium' ? ' (default)' : ''}
+          {k === def ? ' (default)' : ''}
         </button>
       ))}
     </div>
@@ -98,6 +100,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
   const [count, setCount] = useState<keyof typeof COUNTS>('standard');
   const [difficulty, setDifficulty] = useState<keyof typeof LEVELS>('medium');
   const [language, setLanguage] = useState('auto');
+  const [thinking, setThinking] = useState<keyof typeof THINKING>('low');
   const [topic, setTopic] = useState('');
   const [picked, setPicked] = useState(() => sources.filter((s) => s.selected).map((s) => s.id));
   const [busy, setBusy] = useState(false);
@@ -109,6 +112,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
     if (k.count) o.count = count;
     if (k.difficulty) o.difficulty = difficulty;
     if (language !== 'auto') o.language = language;
+    if (thinking !== 'low') o.thinking = thinking;
     if (topic.trim()) o.topic = topic.trim();
     if (await onCreate(o)) onClose();
     else setBusy(false);
@@ -129,13 +133,13 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
           {k.count && (
             <div className="space-y-2">
               <p className="text-sm font-medium">Number of {k.count}</p>
-              <Choice label={`Number of ${k.count}`} value={count} options={COUNTS} onChange={setCount} />
+              <Choice label={`Number of ${k.count}`} value={count} options={COUNTS} onChange={setCount} def="standard" />
             </div>
           )}
           {k.difficulty && (
             <div className="space-y-2">
               <p className="text-sm font-medium">Difficulty</p>
-              <Choice label="Difficulty" value={difficulty} options={LEVELS} onChange={setDifficulty} />
+              <Choice label="Difficulty" value={difficulty} options={LEVELS} onChange={setDifficulty} def="medium" />
             </div>
           )}
           <div className="space-y-2">
@@ -152,6 +156,14 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
                 ))}
               </SelectContent>
             </Select>
+          </div>
+          <div className="space-y-2 sm:col-span-2">
+            <p className="text-sm font-medium">Thinking</p>
+            <Choice label="Thinking" value={thinking} options={THINKING} onChange={setThinking} def="low" />
+            <p className="text-xs text-muted-foreground">
+              How long a reasoning model may think first. Low is enough for most; Medium or High checks hard questions and answers more carefully but can cost several times the
+              tokens. Models on this computer (llama.cpp) only switch it off.
+            </p>
           </div>
           <div className="space-y-2">
             <p className="text-sm font-medium">Sources</p>
@@ -173,7 +185,13 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
           />
         </div>
         <DialogFooter className="items-center border-t pt-4 sm:justify-between">
-          <p className="text-xs text-muted-foreground">{picked.length ? `Reads up to ~${fmtTokens(tokens)} tokens of sources` : 'Pick at least one source.'}</p>
+          <p className="text-xs text-muted-foreground">
+            {!picked.length
+              ? 'Pick at least one source.'
+              : tokens <= READS
+                ? `Reads all of them, ~${fmtTokens(tokens)} tokens`
+                : `~${fmtTokens(tokens)} tokens of sources: reads about ${fmtTokens(READS)} of them, ${topic.trim() ? 'the passages most about what you typed' : 'passages spread over each'}`}
+          </p>
           <Button onClick={() => void create()} disabled={busy || !picked.length}>
             Create
           </Button>
@@ -187,7 +205,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
 export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind; onClose: () => void }) {
   const { options } = o;
   const [copied, setCopied] = useState(false);
-  const choices = [k.count && options.count && `${COUNTS[options.count]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`].filter(
+  const choices = [k.count && options.count && `${COUNTS[options.count]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`].filter(
     (c): c is string => !!c,
   );
   return (

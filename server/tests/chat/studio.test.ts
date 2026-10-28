@@ -167,6 +167,8 @@ test('studio: retries with the error, starts over after a cut-off or an outage, 
   assert.match(seen[0].messages[1].content, /key points[\s\S]*--- Source: notes\.md ---\nRAM lưu/);
   assert.match(seen[1].messages.at(-1)!.content, /cannot be used: there is no JSON object in it/);
   assert.match(seen[2].messages.at(-1)!.content, /does not have the right shape: points/);
+  await make(id, [{ content: '{"title":"RAM","points":["RAM lưu dữ liệu tạm."]}' }], 'keypoints', { thinking: 'high' });
+  assert.equal(seen[0].reasoning_effort, 'high'); // unless more was asked for
 
   // cut off at the limit, then an outage: both start over (no "carry on" from half an object)
   o = await make(id, [{ content: '{"title":"RAM","poi', finish: 'length' }, { status: 503 }, { content: '{"title":"Bộ nhớ","points":["a"]}' }]);
@@ -195,8 +197,8 @@ test('studio: retries with the error, starts over after a cut-off or an outage, 
 
   // delete one, then the notebook takes the rest with it
   const all = (await call('GET', `/notebooks/${id}/studio`)).data as Out[];
-  assert.equal(all.length, 4);
-  assert.equal(((await call('DELETE', `/notebooks/${id}/studio/${all[0].id}`)).data as Out[]).length, 3);
+  assert.equal(all.length, 5);
+  assert.equal(((await call('DELETE', `/notebooks/${id}/studio/${all[0].id}`)).data as Out[]).length, 4);
   await call('DELETE', `/notebooks/${id}`);
   assert.equal(get<{ n: number }>('SELECT COUNT(*) AS n FROM studio_outputs')!.n, 0);
 });

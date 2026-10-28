@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useMatch, useNavigate } from 'react-router';
-import { AlertTriangle, ChartNoAxesCombined, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, Loader2, MessageSquare, MoreVertical, Network, Pencil, Presentation, Table2, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChartNoAxesCombined, ChevronDown, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, Loader2, MessageSquare, MoreVertical, Network, Pencil, Presentation, Table2, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { conversationsQuery, queryClient, studioQuery } from '@/api/queries.ts';
 import type { InfographicContent, NotebookView, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
@@ -213,6 +213,46 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
   );
 }
 
+const NOTICE_KEY = 'studio-sources-notice'; // '1': the details are shown, in every output
+
+// Which sources were only partly read, folded to one line unless opened (the choice is remembered).
+function SourcesNotice({ o, left }: { o: StudioOutput; left: StudioOutput['sources'] }) {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(NOTICE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggle = () => {
+    setOpen(!open);
+    try {
+      localStorage.setItem(NOTICE_KEY, open ? '0' : '1');
+    } catch {
+      // private mode: not remembered
+    }
+  };
+  const none = left.filter((s) => s.part === 'none').length;
+  const summary = `${o.options.topic ? 'Read only the passages about the focus' : 'Read excerpts'}: ${left.length} of ${o.sources.length} sources not read whole${none ? `, ${none} not at all` : ''}`;
+  return (
+    <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-400">
+      <button type="button" onClick={toggle} aria-expanded={open} className="flex w-full cursor-pointer items-center gap-2 text-left">
+        <AlertTriangle className="size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1 truncate">{summary}</span>
+        <span className="shrink-0 underline-offset-2 hover:underline">{open ? 'Hide' : 'Details'}</span>
+        <ChevronDown className={cn('size-3.5 shrink-0 transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <p className="mt-1.5 pb-0.5">
+          {o.options.topic
+            ? `Only the passages most about the focus were read (Studio reads about 12k tokens of sources): ${left.map((s) => `${s.name} (${s.part === 'part' ? 'some passages' : 'none on this focus'})`).join(', ')}.`
+            : `Too long to read whole (Studio reads about 12k tokens of sources), so passages spread over each were read: ${left.map((s) => `${s.name} (${s.part === 'part' ? 'excerpts' : 'not read'})`).join(', ')}.`}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { notebookId: string; o: StudioOutput; onClose: () => void; onSaveCards: (cards: StudioCard[]) => Promise<boolean>; onExplain: (text: string) => void }) {
   const left = o.sources.filter((s) => s.part !== 'all');
   return (
@@ -225,11 +265,7 @@ function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { note
             {o.tokens ? ` · ${fmtTokens(o.tokens)} tokens` : ''}
           </DialogDescription>
         </DialogHeader>
-        {left.length > 0 && (
-          <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
-            Too long for this model, so not all of it was read: {left.map((s) => `${s.name} (${s.part === 'part' ? 'excerpts' : 'not read'})`).join(', ')}.
-          </p>
-        )}
+        {left.length > 0 && <SourcesNotice o={o} left={left} />}
         {/* SPLIT: a summary or study guide fills this box, its two panes scrolling apart (StudyViews.tsx: Split) */}
         <div className={cn('relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto', SPLIT.has(o.kind) && '@container flex flex-col')}>
           {o.kind === 'infographic' && o.content ? (

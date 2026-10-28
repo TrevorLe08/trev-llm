@@ -42,6 +42,7 @@ export const StudioOptions = z.object({
   topic: z.string().trim().max(2000).optional(),
   sources: z.array(z.string().min(1)).max(500).optional(),
   ui: z.boolean().optional(),
+  thinking: z.enum(['none', 'low', 'medium', 'high']).optional(), // how much a reasoning model may think; absent = low
 });
 export type StudioOptions = z.infer<typeof StudioOptions>;
 const DIFFICULTY = {
@@ -515,9 +516,9 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
     },
     { role: 'user', content: `${request(kind, o)}\n\n${input.text}` },
   ];
-  // Low reasoning: left to its default a thinking model spent 120k tokens thinking over one quiz from 12k of sources,
-  // and laying out what the sources say needs little of it. (llama.cpp models think as usual: they cost nothing.)
-  const params = { ...apiParams(Params.parse(settingsFor(provider.id, model).params), provider), ...effortParams(info, 'low', provider.kind) };
+  // Low reasoning unless asked for more: left to its default a thinking model spent 120k tokens thinking over one quiz
+  // from 12k of sources, and laying out what the sources say needs little of it. llama.cpp models only switch it off.
+  const params = { ...apiParams(Params.parse(settingsFor(provider.id, model).params), provider), ...effortParams(info, o.thinking ?? 'low', provider.kind) };
   let messages = base;
   let tokens = 0;
   let error = '';
