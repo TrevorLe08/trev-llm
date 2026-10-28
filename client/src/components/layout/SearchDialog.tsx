@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { Boxes, CircleHelp, Folder, FolderPlus, MessageSquare, Plug, Plus, Puzzle, Search, Settings } from 'lucide-react';
-import { conversationsQuery, projectsQuery } from '@/api/queries.ts';
+import { BookOpen, BookPlus, Boxes, CircleHelp, Folder, FolderPlus, MessageSquare, Plug, Plus, Puzzle, Search, Settings } from 'lucide-react';
+import { conversationsQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
+import { askNewNotebook } from '@/state/notebooks.ts';
 import { chatPath } from '@/lib/paths.ts';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { EmojiImg } from '@/components/layout/EmojiPicker.tsx';
 
-type Kind = 'chat' | 'project' | 'page' | 'action';
+type Kind = 'chat' | 'project' | 'notebook' | 'page' | 'action';
 interface Item {
   key: string;
   kind: Kind;
@@ -26,12 +28,14 @@ const TABS = [
   ['all', 'All'],
   ['chat', 'Chats'],
   ['project', 'Projects'],
+  ['notebook', 'Notebooks'],
   ['page', 'Pages'],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
 const PAGES = [
   ['/projects', Folder, 'Projects'],
+  ['/notebooks', BookOpen, 'Notebooks'],
   ['/models', Boxes, 'Models'],
   ['/mcp', Plug, 'MCP'],
   ['/skills', Puzzle, 'Skills'],
@@ -41,9 +45,9 @@ const PAGES = [
 
 const RECENTS = 6; // chats shown before anything is typed
 const PER_SECTION = 6; // per kind on the "All" tab once a query is typed
-const SECTION_TITLE: Record<Kind, string> = { chat: 'Chats', project: 'Projects', page: 'Pages', action: 'Actions' };
+const SECTION_TITLE: Record<Kind, string> = { chat: 'Chats', project: 'Projects', notebook: 'Notebooks', page: 'Pages', action: 'Actions' };
 
-// Search palette: chats (their titles and messages, searched by the server), projects, pages, and quick actions.
+// Search palette: chats (their titles and messages, searched by the server), projects, notebooks, pages, and quick actions.
 export default function SearchDialog({ open, onOpenChange, onNewProject }: { open: boolean; onOpenChange: (open: boolean) => void; onNewProject: () => void }) {
   const navigate = useNavigate();
   const [q, setQ] = useState('');
@@ -67,6 +71,7 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
   // keepPreviousData: the list stays put while a new search loads instead of flashing empty
   const { data: chats = [] } = useQuery({ ...conversationsQuery(debounced), placeholderData: keepPreviousData, enabled: open });
   const { data: projects = [] } = useQuery({ ...projectsQuery, enabled: open });
+  const { data: notebooks = [] } = useQuery({ ...notebooksQuery, enabled: open });
 
   const sections = useMemo((): Section[] => {
     const go = (to: string) => () => {
@@ -76,6 +81,7 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
     const needle = q.trim().toLowerCase();
     const match = (s: string) => !needle || s.toLowerCase().includes(needle);
     const projectName = new Map(projects.map((p) => [p.id, p.name]));
+    const notebookName = new Map(notebooks.map((n) => [n.id, n.name]));
     const actions: Item[] = [
       { key: 'a:chat', kind: 'action', label: 'New chat', icon: <Plus />, run: go('/') },
       {
@@ -88,6 +94,17 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
           onNewProject();
         },
       },
+      {
+        key: 'a:notebook',
+        kind: 'action',
+        label: 'New notebook',
+        icon: <BookPlus />,
+        run: async () => {
+          onOpenChange(false);
+          const id = await askNewNotebook();
+          if (id) navigate(`/notebooks/${id}`);
+        },
+      },
     ];
     const all: Record<Kind, Item[]> = {
       // the server already filtered the chats by `debounced`; until it catches up the previous list stays
@@ -95,11 +112,14 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
         key: `c:${c.id}`,
         kind: 'chat',
         label: c.title,
-        hint: (c.project_id && projectName.get(c.project_id)) || undefined,
+        hint: (c.project_id && projectName.get(c.project_id)) || (c.notebook_id && notebookName.get(c.notebook_id)) || undefined,
         icon: <MessageSquare />,
         run: go(chatPath(c.id, c.project_id, c.notebook_id)),
       })),
       project: projects.filter((p) => match(p.name)).map((p) => ({ key: `p:${p.id}`, kind: 'project', label: p.name, icon: <Folder />, run: go(`/projects/${p.id}`) })),
+      notebook: notebooks
+        .filter((n) => match(n.name))
+        .map((n) => ({ key: `n:${n.id}`, kind: 'notebook', label: n.name, icon: n.icon ? <EmojiImg emoji={n.icon} className="size-4" /> : <BookOpen />, run: go(`/notebooks/${n.id}`) })),
       page: PAGES.filter(([, , name]) => match(name)).map(([to, Icon, name]) => ({ key: `g:${to}`, kind: 'page', label: name, icon: <Icon />, run: go(to) })),
       action: actions.filter((a) => match(a.label)),
     };
@@ -109,8 +129,8 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
         { kind: 'chat', title: 'Recents', items: all.chat.slice(0, RECENTS) },
         { kind: 'action', items: all.action },
       ];
-    return (['chat', 'project', 'page', 'action'] as Kind[]).map((kind) => ({ kind, items: all[kind].slice(0, PER_SECTION) }));
-  }, [q, tab, chats, projects, navigate, onOpenChange, onNewProject]);
+    return (['chat', 'project', 'notebook', 'page', 'action'] as Kind[]).map((kind) => ({ kind, items: all[kind].slice(0, PER_SECTION) }));
+  }, [q, tab, chats, projects, notebooks, navigate, onOpenChange, onNewProject]);
 
   const flat = sections.flatMap((s) => s.items);
 
@@ -143,7 +163,7 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
             autoFocus
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search chats, projects and pages…"
+            placeholder="Search chats, projects, notebooks and pages…"
             aria-label="Search"
             className="min-w-0 flex-1 bg-transparent py-1 pr-6 text-base outline-hidden placeholder:text-muted-foreground"
           />

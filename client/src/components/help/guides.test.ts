@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { GUIDES } from './guides.ts';
 import { SECTIONS, type HelpLang } from './sections.ts';
+import { parseUi } from '../ui-intelligent/parse.ts';
 
 const LANGS: HelpLang[] = ['vi', 'en'];
 const publicDir = new URL('../../../public/help-img/', import.meta.url);
@@ -29,4 +30,16 @@ test('links between guides point at real sections', () => {
 test('both languages show the same screenshots in the same order', () => {
   const shots = (t: string) => [...t.matchAll(/\(help:([\w-]+)\)/g)].map((m) => m[1]);
   for (const s of SECTIONS) assert.deepEqual(shots(GUIDES[s.id].vi), shots(GUIDES[s.id].en), s.id);
+});
+
+test('every ```ui block in the guides can be drawn', () => {
+  let n = 0;
+  for (const s of SECTIONS)
+    for (const l of LANGS)
+      for (const [, json] of GUIDES[s.id][l].matchAll(/```ui\n([\s\S]*?)\n```/g)) {
+        const r = parseUi(json);
+        assert.ok(!('error' in r), `${s.id}/${l}: ${'error' in r && r.error}`);
+        n++;
+      }
+  assert.ok(n >= 28, `only ${n} blocks`); // the gallery: 14 in each language
 });

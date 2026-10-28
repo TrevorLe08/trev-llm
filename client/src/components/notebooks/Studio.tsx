@@ -19,7 +19,7 @@ import { ask } from '@/components/layout/AskDialog.tsx';
 import { Infographic } from '@/components/notebooks/Infographic.tsx';
 import { MindMap } from '@/components/notebooks/MindMap.tsx';
 import { SlideDeck } from '@/components/notebooks/SlideDeck.tsx';
-import { DataTable, Flashcards, Quiz, Report } from '@/components/notebooks/StudyViews.tsx';
+import { DataTable, Faq, Flashcards, KeyPoints, Quiz, StudyGuide, SummaryView } from '@/components/notebooks/StudyViews.tsx';
 import { CreateDialog, PromptDialog, type StudioKind } from '@/components/notebooks/StudioDialogs.tsx';
 
 // What Studio can make; the server has the request and JSON shape of each (server/src/chat/studio.ts).
@@ -87,6 +87,7 @@ const KINDS: StudioKind[] = [
   },
 ];
 const kindOf = (kind: string) => KINDS.find((k) => k.kind === kind) ?? KINDS[0];
+const SPLIT = new Set(['summary', 'studyguide']);
 
 // Studio on the notebook page: a tile opens the dialog of what to make (from which sources, how), made with the model
 // in the top bar; below, what was made (newest first; one being made updates by itself), each with a ⋮ menu.
@@ -216,7 +217,7 @@ function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { note
   const left = o.sources.filter((s) => s.part !== 'all');
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className={cn('flex max-h-[85vh] flex-col gap-3', o.content?.rows || o.content?.root ? 'sm:max-w-5xl' : o.content?.slides || o.kind === 'infographic' ? 'sm:max-w-4xl' : 'sm:max-w-2xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
+      <DialogContent className={cn('flex max-h-[85vh] flex-col gap-3', o.content?.rows || o.content?.root ? 'sm:max-w-5xl' : o.content?.slides || o.kind === 'infographic' || SPLIT.has(o.kind) ? 'sm:max-w-4xl' : 'sm:max-w-2xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader className="pr-8">
           <DialogTitle className="text-base">{o.title}</DialogTitle>
           <DialogDescription>
@@ -229,15 +230,20 @@ function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { note
             Too long for this model, so not all of it was read: {left.map((s) => `${s.name} (${s.part === 'part' ? 'excerpts' : 'not read'})`).join(', ')}.
           </p>
         )}
-        <div className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+        {/* SPLIT: a summary or study guide fills this box, its two panes scrolling apart (StudyViews.tsx: Split) */}
+        <div className={cn('relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto', SPLIT.has(o.kind) && '@container flex flex-col')}>
           {o.kind === 'infographic' && o.content ? (
             <Infographic title={o.title} data={o.content as unknown as InfographicContent} />
           ) : o.content?.cards ? (
             <Flashcards title={o.title} cards={o.content.cards} onSave={onSaveCards} />
           ) : o.content?.questions ? (
             <Quiz questions={o.content.questions} onExplain={onExplain} />
+          ) : o.content?.sections && o.kind === 'faq' ? (
+            <Faq title={o.title} sections={o.content.sections} onAsk={onExplain} />
+          ) : o.content?.sections && o.kind === 'studyguide' ? (
+            <StudyGuide id={o.id} title={o.title} sections={o.content.sections} onAsk={onExplain} />
           ) : o.content?.sections ? (
-            <Report title={o.title} sections={o.content.sections} />
+            <SummaryView title={o.title} sections={o.content.sections} onAsk={onExplain} />
           ) : o.content?.root ? (
             <MindMap title={o.title} root={o.content.root} onAsk={onExplain} />
           ) : o.content?.slides ? (
@@ -245,11 +251,7 @@ function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { note
           ) : o.content?.rows ? (
             <DataTable title={o.title} columns={o.content.columns ?? []} rows={o.content.rows} />
           ) : (
-            <ol className="list-decimal space-y-2 pl-6 text-sm">
-              {o.content?.points?.map((p, i) => (
-                <li key={i}>{p}</li>
-              ))}
-            </ol>
+            <KeyPoints id={o.id} title={o.title} points={o.content?.points ?? []} onAsk={onExplain} />
           )}
         </div>
       </DialogContent>

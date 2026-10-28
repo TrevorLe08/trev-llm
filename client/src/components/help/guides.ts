@@ -1,4 +1,5 @@
 import type { HelpLang } from './sections.ts';
+import { gallery } from './gallery.ts';
 
 // The Help guides (Markdown), one per section id and language. Button and menu names are written as they appear in the app.
 // ![alt](help:name) is a screenshot: HelpPage swaps it for /help-img/<name>-light|dark.png to match the theme.
@@ -53,7 +54,7 @@ Gõ tin nhắn ở ô dưới cùng. **Enter** để gửi, **Shift + Enter** đ
 ![Thanh bên](help:sidebar)
 
 - **New chat** mở cuộc chat mới, nút bên cạnh thu gọn thanh bên.
-- **Search** (hoặc **Ctrl + K**) tìm chat, project và trang. Xem [Chat hiệu quả](/help/chat).
+- **Search** (hoặc **Ctrl + K**) tìm chat, project, notebook và trang. Xem [Chat hiệu quả](/help/chat).
 - **Projects:** mỗi project là một thư mục chat có chung hướng dẫn và file nguồn, xem [Projects](/help/projects). Nút thư mục có dấu + tạo project mới.
 - **Notebooks:** học và nghiên cứu từ tài liệu, có trích dẫn và Studio, xem [Notebooks](/help/notebooks).
 - **Chats:** mỗi dòng có menu **…** để **Rename**, **Move to project** hoặc **Delete**.
@@ -114,7 +115,7 @@ Type in the box at the bottom. **Enter** sends, **Shift + Enter** starts a new l
 ![The sidebar](help:sidebar)
 
 - **New chat** opens a fresh chat; the button next to it collapses the sidebar.
-- **Search** (or **Ctrl + K**) finds chats, projects and pages. See [Chatting well](/help/chat).
+- **Search** (or **Ctrl + K**) finds chats, projects, notebooks and pages. See [Chatting well](/help/chat).
 - **Projects:** a project is a folder of chats that share instructions and source files, see [Projects](/help/projects). The folder button with a + makes a new one.
 - **Notebooks:** study and research from your documents, with citations and Studio, see [Notebooks](/help/notebooks).
 - **Chats:** every row has a **…** menu with **Rename**, **Move to project** and **Delete**.
@@ -176,9 +177,9 @@ Bấm ô **Search** ở thanh bên hoặc nhấn **Ctrl + K** ở bất kỳ đ�
 
 ![Hộp tìm kiếm](help:search)
 
-- Chưa gõ gì: hiện **Recents** (chat gần đây) và **Actions** (New chat, New project).
-- Khi gõ: tìm trong tiêu đề **và nội dung** các chat, tên project và các trang (Models, MCP, Skills, Settings, Help).
-- Các tab **All / Chats / Projects / Pages** lọc theo loại. Phím **Tab** đổi tab, **↑ ↓** di chuyển, **Enter** mở, **Esc** đóng.
+- Chưa gõ gì: hiện **Recents** (chat gần đây) và **Actions** (New chat, New project, New notebook).
+- Khi gõ: tìm trong tiêu đề **và nội dung** các chat, tên project, tên notebook và các trang (Projects, Notebooks, Models, MCP, Skills, Settings, Help). Chat thuộc project hay notebook hiện kèm tên của nó.
+- Các tab **All / Chats / Projects / Notebooks / Pages** lọc theo loại. Phím **Tab** đổi tab, **↑ ↓** di chuyển, **Enter** mở, **Esc** đóng.
 
 ## Panel bên phải
 
@@ -242,9 +243,9 @@ Click **Search** in the sidebar or press **Ctrl + K** anywhere:
 
 ![The search box](help:search)
 
-- Nothing typed yet: **Recents** (latest chats) and **Actions** (New chat, New project).
-- While typing: searches chat titles **and message text**, project names and pages (Models, MCP, Skills, Settings, Help).
-- The **All / Chats / Projects / Pages** tabs filter by kind. **Tab** changes tab, **↑ ↓** moves, **Enter** opens, **Esc** closes.
+- Nothing typed yet: **Recents** (latest chats) and **Actions** (New chat, New project, New notebook).
+- While typing: searches chat titles **and message text**, project names, notebook names and pages (Projects, Notebooks, Models, MCP, Skills, Settings, Help). A chat in a project or notebook shows its name.
+- The **All / Chats / Projects / Notebooks / Pages** tabs filter by kind. **Tab** changes tab, **↑ ↓** moves, **Enter** opens, **Esc** closes.
 
 ## The right panel
 
@@ -503,14 +504,16 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 
 | Loại | Kết quả |
 |---|---|
-| **Key points** | Các ý chính |
+| **Key points** | Thẻ ý chính, 3 ý quan trọng nhất được làm nổi; tick ý đã nhớ, **Review one by one** để ôn từng ý, nút hỏi thêm trong chat |
 | **Flashcards** | Thẻ lật, đánh dấu biết hoặc chưa, tính điểm; sửa, thêm, xóa, xáo thẻ |
 | **Quiz** | Từng câu một, có gợi ý, giải thích vì sao đúng hay sai, nút **Explain** để hỏi tiếp trong chat |
-| **Summary**, **Study guide**, **FAQ** | Báo cáo có trích dẫn |
-| **Mind map** | Sơ đồ mở hoặc gập từng nhánh, tải SVG/PNG; bấm dấu **?** cạnh một ý để hỏi về nó |
+| **Summary** | Đọc từng phần: bên trái là số phút đọc và danh sách các phần, bên phải là phần đang mở với **Previous / Next**; hai bên cuộn riêng |
+| **Study guide** | Học từng phần, hai bên cuộn riêng: bên trái là các phần kèm tiến độ, **Got it** đánh dấu đã học và sang phần tiếp, **Quiz me in the chat** nhờ AI ra câu hỏi kiểm tra |
+| **FAQ** | Câu hỏi bấm để mở, ô tìm trong câu hỏi và câu trả lời, **Expand all**, **Ask more** để hỏi tiếp |
+| **Mind map** | Sơ đồ mở hoặc gập từng nhánh; kéo để di chuyển, **Ctrl + cuộn chuột** hoặc nút − / + để zoom, nút vừa khung; tải SVG/PNG; bấm dấu **?** cạnh một ý để hỏi về nó |
 | **Slides** | Bộ slide xem trước từng trang, tải .pptx (xem [AI tạo file](/help/files)) |
 | **Infographic** | Poster số liệu và ý chính, tải SVG/PNG |
-| **Data table** | Bảng theo các cột bạn mô tả |
+| **Data table** | Bảng theo các cột bạn mô tả: tìm, bấm tiêu đề để sắp xếp, xem dạng **Table / Cards / Chart** (Chart khi có cột số), bấm một dòng để xem đoạn trích |
 
 Bấm một loại để mở hộp tùy chọn: số lượng (**Fewer / Standard / More**), độ khó (cho thẻ và quiz), ngôn ngữ, nguồn dùng, và ô **Focus** để nói rõ bạn muốn gì (ví dụ "chỉ chương về bộ nhớ"). Kết quả chạy nền, rời trang vẫn chạy tiếp.
 
@@ -520,6 +523,8 @@ Không cần bấm Studio cũng được: cứ nhờ trong chat của notebook, 
 - Menu **⋮** của mỗi kết quả: **Rename**, **Prompt and sources** (xem lời nhắc và nguồn đã dùng), **Delete**.
 - Xuất file không tốn token: báo cáo ra Word hoặc PDF, bảng ra Excel, Word, PDF hoặc CSV, thẻ ghi nhớ ra Excel hoặc CSV.
 - Token Studio dùng được tính vào chat đang mở; trang notebook liệt kê token Studio theo từng chat.
+- Ý đã nhớ ở Key points và phần đã học ở Study guide được nhớ trong trình duyệt này, mở lại vẫn còn.
+- Khi bật **Interactive answers**, Summary, Study guide và FAQ có thể kèm biểu đồ, thẻ số liệu… ngay trong từng phần, xem [Giao diện thông minh](/help/interactive).
 
 ## Mẹo
 
@@ -570,14 +575,16 @@ Studio makes study material from the ticked sources, with the model chosen in th
 
 | Kind | What you get |
 |---|---|
-| **Key points** | The main points |
+| **Key points** | Cards of the main points, the three most important stand out; tick what you remember, **Review one by one** to go through them, a button to ask more in the chat |
 | **Flashcards** | Cards to flip, mark known or not, a score; edit, add, delete, shuffle |
 | **Quiz** | One question at a time, hints, why each option is right or wrong, an **Explain** button to ask more in the chat |
-| **Summary**, **Study guide**, **FAQ** | Reports with citations |
-| **Mind map** | Branches that open and close, SVG/PNG download; click **?** by a point to ask about it |
+| **Summary** | Read it part by part: minutes to read and the parts on the left, the open part on the right with **Previous / Next**; each side scrolls on its own |
+| **Study guide** | Learn it part by part, each side scrolling on its own: the parts on the left with your progress, **Got it** marks one learned and moves on, **Quiz me in the chat** has the AI ask you questions |
+| **FAQ** | Questions that open on a click, a search over questions and answers, **Expand all**, **Ask more** to follow up |
+| **Mind map** | Branches that open and close; drag to move, **Ctrl + wheel** or the − / + buttons to zoom, Fit; SVG/PNG download; click **?** by a point to ask about it |
 | **Slides** | A deck previewed slide by slide, .pptx download (see [AI-made files](/help/files)) |
 | **Infographic** | A poster of numbers and key ideas, SVG/PNG download |
-| **Data table** | A table with the columns you describe |
+| **Data table** | A table with the columns you describe: search, click a header to sort, view as **Table / Cards / Chart** (Chart when a column holds numbers), click a row to see its quote |
 
 Clicking a kind opens its options: how many (**Fewer / Standard / More**), difficulty (cards and quizzes), language, which sources, and a **Focus** box to say what you want (e.g. "only the chapter on memory"). It runs in the background, so you can leave the page.
 
@@ -587,6 +594,8 @@ You don't have to click Studio: just ask in the notebook's chat, e.g. "make 20 h
 - The **⋮** menu of each result: **Rename**, **Prompt and sources** (the prompt and sources used), **Delete**.
 - Exports cost no tokens: reports to Word or PDF, tables to Excel, Word, PDF or CSV, flashcards to Excel or CSV.
 - Studio's tokens count towards the open chat; the notebook page lists Studio tokens by chat.
+- What you tick as remembered in Key points and learned in a Study guide is kept in this browser, so it is still there next time.
+- With **Interactive answers** on, Summary, Study guide and FAQ can hold charts, stat cards… inside their parts, see [Interactive answers](/help/interactive).
 
 ## Tips
 
@@ -678,7 +687,9 @@ In a notebook, Studio results have download buttons: reports to Word or PDF, tab
   },
 
   interactive: {
-    vi: `Với **giao diện thông minh** (Interactive answers), AI có thể trả lời bằng giao diện bấm được ngay trong chat thay vì chỉ có chữ: biểu đồ, máy tính, checklist, quiz… Có trong cả chat thường, chat project và chat notebook.
+    vi: `Với **giao diện thông minh** (Interactive answers), AI có thể trả lời bằng giao diện bấm được ngay trong chat thay vì chỉ có chữ: biểu đồ, máy tính, checklist, quiz… Có trong cả chat thường, chat project và chat notebook. Trong chat notebook và project, AI được nhắc vẽ giao diện khi tài liệu có số liệu, các bước, mốc thời gian hay thứ cần so sánh.
+
+Xem minh họa sống của từng loại ở [Thư viện giao diện thông minh](/help/ui-gallery).
 
 AI tự chọn khi thấy giao diện giúp ích hơn; câu hỏi đơn giản vẫn được trả lời bằng chữ. Muốn chắc chắn có thì nói thẳng: "vẽ biểu đồ doanh thu", "làm máy tính ngân sách tháng", "cho mình bộ flashcard theo cấp độ".
 
@@ -689,15 +700,15 @@ AI tự chọn khi thấy giao diện giúp ích hơn; câu hỏi đơn giản v
 | **Thẻ số liệu** | Vài con số chính, có thanh tiến độ và mũi tên tăng hoặc giảm |
 | **Biểu đồ** | Cột, đường hoặc tròn; rê chuột để xem giá trị |
 | **Bảng** | Bấm tiêu đề cột để sắp xếp; bảng dài có ô lọc |
-| **Máy tính** | Kéo thanh trượt hoặc gõ số, kết quả tính lại ngay (ngân sách, khoản vay…) |
+| **Máy tính** | Kéo thanh trượt hoặc gõ số, kết quả tính lại ngay (ngân sách, khoản vay…); kết quả có thể kèm thanh tiến độ |
 | **Checklist** | Tick việc đã xong, thêm việc mới, xóa việc |
 | **Thẻ** | Lưới hoặc danh sách thẻ có icon; bấm thẻ để đưa câu hỏi vào ô chat, lọc theo nhóm và tìm |
 | **Mốc thời gian** | Lộ trình, kế hoạch theo tuần, các bước |
 | **So sánh** | 2 đến 4 lựa chọn với ưu và nhược điểm |
 | **Địa điểm** | Danh sách nơi đến; bấm **Map** để mở OpenStreetMap |
-| **Form** | AI hỏi lại nhiều thứ một lúc; bấm nút gửi thì câu trả lời được đưa vào ô chat |
+| **Form** | AI hỏi lại nhiều thứ một lúc (ô chữ, ô văn bản dài, số, chọn một, chọn nhiều); bấm nút gửi thì câu trả lời được đưa vào ô chat |
 | **Bộ học** | Flashcard và quiz theo cấp độ, đánh dấu thẻ đã thuộc, chấm điểm quiz cuối bài |
-| **Sơ đồ tư duy** | Các ý và nhánh con |
+| **Sơ đồ tư duy** | Các ý và nhánh con; kéo để di chuyển, Ctrl + cuộn chuột để zoom |
 | **Tab** | Gộp nhiều khối trên vào một khung |
 
 ## Nút trong giao diện
@@ -721,7 +732,9 @@ Khi bật, các mục **Summary**, **Study guide** và **FAQ** của Studio có 
 - Model nhỏ đôi khi viết sai dạng; model mạnh hơn làm ổn định hơn.
 - Con số trong giao diện do AI đưa ra và có thể chỉ là ví dụ (thường có ghi chú bên dưới). Kiểm tra trước khi dùng.
 `,
-    en: `With **Interactive answers**, the AI can answer with an interface you can click right in the chat instead of only text: charts, calculators, checklists, quizzes… It works in ordinary, project and notebook chats.
+    en: `With **Interactive answers**, the AI can answer with an interface you can click right in the chat instead of only text: charts, calculators, checklists, quizzes… It works in ordinary, project and notebook chats. In notebook and project chats the AI is nudged to draw one when the documents hold numbers, steps, dates or things to compare.
+
+See a live example of every kind in the [Interactive UI gallery](/help/ui-gallery).
 
 The AI picks this when an interface helps more; simple questions still get text. To be sure you get one, ask: "chart the revenue", "make a monthly budget calculator", "give me flashcards in levels".
 
@@ -732,15 +745,15 @@ The AI picks this when an interface helps more; simple questions still get text.
 | **Stat cards** | A few key numbers, with progress bars and up or down arrows |
 | **Chart** | Bar, line or pie; hover to see the values |
 | **Table** | Click a column header to sort; long tables get a filter box |
-| **Calculator** | Drag sliders or type numbers and the results update at once (budgets, loans…) |
+| **Calculator** | Drag sliders or type numbers and the results update at once (budgets, loans…); a result can have a progress bar |
 | **Checklist** | Tick what is done, add new tasks, remove tasks |
 | **Cards** | A grid or list of tiles with icons; a tile puts its prompt in the chat box; filter by group and search |
 | **Timeline** | Roadmaps, week-by-week plans, steps |
 | **Comparison** | 2 to 4 options with pros and cons |
 | **Places** | Places to go; **Map** opens OpenStreetMap |
-| **Form** | The AI asks several things at once; its button puts your answers in the chat box |
+| **Form** | The AI asks several things at once (text, long text, numbers, one choice, several choices); its button puts your answers in the chat box |
 | **Study deck** | Flashcards and a quiz in levels, mark cards known, the quiz is graded at the end |
-| **Mind map** | Ideas and their branches |
+| **Mind map** | Ideas and their branches; drag to move, Ctrl + wheel to zoom |
 | **Tabs** | Several of the above in one frame |
 
 ## Buttons in an interface
@@ -1448,4 +1461,6 @@ The AI wrote the interface in the wrong format, so the app shows the code and th
 Try a new chat, reload the page (F5), or restart \`pnpm dev\`. Chat data lives in the \`server/data\` folder, so restarting does not lose chats.
 `,
   },
+
+  'ui-gallery': { vi: gallery('vi'), en: gallery('en') },
 };

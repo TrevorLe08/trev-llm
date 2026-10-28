@@ -1,4 +1,4 @@
-import { Boxes, Bot, CircleHelp, FileOutput, FolderKanban, Gauge, LayoutDashboard, MessageSquare, NotebookText, Plug, Puzzle, Rocket, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
+import { Boxes, Bot, CircleHelp, FileOutput, FolderKanban, Gauge, LayoutDashboard, MessageSquare, NotebookText, Plug, Puzzle, Rocket, Shapes, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
 
 export type HelpLang = 'vi' | 'en';
 
@@ -25,5 +25,6 @@ export const SECTIONS: HelpSection[] = [
   { id: 'mcp', icon: Plug, title: { vi: 'MCP', en: 'MCP' }, summary: { vi: 'Nối công cụ ngoài cho AI và kiểm soát quyền.', en: 'Connect outside tools and control permissions.' } },
   { id: 'skills', icon: Puzzle, title: { vi: 'Skills', en: 'Skills' }, summary: { vi: 'Dạy AI một quy trình, gọi bằng /tên-skill.', en: 'Teach the AI a routine, call it with /skill-name.' } },
   { id: 'troubleshooting', icon: CircleHelp, title: { vi: 'Xử lý sự cố', en: 'Troubleshooting' }, summary: { vi: 'Model không trả lời, không thấy model, quên mật khẩu…', en: 'Model will not answer, no models listed, forgot password…' } },
+  { id: 'ui-gallery', icon: Shapes, title: { vi: 'Thư viện giao diện thông minh', en: 'Interactive UI gallery' }, summary: { vi: 'Minh họa sống từng loại giao diện, bấm thử được ngay.', en: 'A live example of every kind of interface, to click right here.' } },
 ];
 

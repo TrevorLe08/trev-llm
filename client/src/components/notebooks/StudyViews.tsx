@@ -1,14 +1,50 @@
-import { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Download, Minus, MoreVertical, Pencil, Plus, RotateCcw, Shuffle, Sparkles, Trash2, X } from 'lucide-react';
+import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
+  BarChart3,
+  BookOpen,
+  Check,
+  ChevronDown,
+  Circle,
+  CircleCheck,
+  CircleHelp,
+  Clock,
+  Download,
+  GraduationCap,
+  LayoutGrid,
+  ListOrdered,
+  MessageCircleQuestion,
+  Minus,
+  MoreVertical,
+  Pencil,
+  Plus,
+  Quote,
+  RotateCcw,
+  Search,
+  Shuffle,
+  Sparkles,
+  Table2,
+  Trash2,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import type { Cited, StudioCard, StudioQuestion, StudioRow, StudioSection } from '@/types.ts';
 import { toast } from 'sonner';
-import { csv, downloadOffice, explainPrompt, mdTable, reportMarkdown, sourceLine } from '@/lib/study-export.ts';
+import { csv, downloadOffice, explainPrompt, mdTable, pointPrompt, pointsMarkdown, quizPrompt, reportMarkdown, sectionPrompt, sourceLine } from '@/lib/study-export.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import Markdown from '@/components/chat/Markdown.tsx';
+import Chart from '@/components/ui-intelligent/Chart.tsx';
+import { numOf } from '@/components/ui-intelligent/parse.ts';
 
 // Flashcards and quizzes made by Studio. Every card and question carries the passage it came from; the server looked
 // that passage up in the source (verified, page). One that is not there is shown as such: check it before trusting it.
@@ -438,72 +474,571 @@ export function Quiz({ questions, onExplain }: { questions: StudioQuestion[]; on
   );
 }
 
-// A report: its sections as Markdown, each with the passage it rests on; saved as a .md file.
-export function Report({ title, sections }: { title: string; sections: StudioSection[] }) {
+// What was ticked in one Studio output (key points remembered, study-guide sections learned), kept in this browser.
+function useTicked(id: string) {
+  const key = `studio-ticked:${id}`;
+  const [ticked, setTicked] = useState<Set<number>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(key) ?? '[]') as number[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const store = (next: Set<number>) => {
+    setTicked(next);
+    try {
+      localStorage.setItem(key, JSON.stringify([...next]));
+    } catch {
+      // storage blocked (private window): kept until the dialog closes
+    }
+  };
+  const toggle = (i: number, on = !ticked.has(i)) => {
+    const next = new Set(ticked);
+    if (on) next.add(i);
+    else next.delete(i);
+    store(next);
+  };
+  return { ticked, toggle, reset: () => store(new Set()) };
+}
+
+function Progress({ done, total, label }: { done: number; total: number; label: string }) {
+  const pct = total ? Math.round((done / total) * 100) : 0;
   return (
-    <div className="space-y-4">
-      <Unverified items={sections} />
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" onClick={() => save(`${title}.md`, reportMarkdown(title, sections), 'text/markdown')}>
-          <Download /> Export Markdown
-        </Button>
-        <OfficeButtons name={title} kinds={['docx', 'pdf']} markdown={() => reportMarkdown(title, sections)} />
+    <div className="space-y-1.5">
+      <div className="flex justify-between text-xs text-muted-foreground">
+        <span>{label}</span>
+        <span className="tabular-nums">
+          {done}/{total} · {pct}%
+        </span>
       </div>
-      {sections.map((s, i) => (
-        <section key={i} className="space-y-2">
-          <h3 className="text-base font-semibold">{s.heading}</h3>
-          <div className="text-sm">
-            <Markdown text={s.body} />
-          </div>
-          <Source c={s} />
-        </section>
-      ))}
+      <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+        <div className="h-full rounded-full bg-emerald-500 transition-[width]" style={{ width: `${pct}%` }} />
+      </div>
     </div>
   );
 }
 
-// A table the AI extracted from the sources: one row per item, with where it was found; saved as CSV.
+function ExportBar({ title, markdown, children }: { title: string; markdown: () => string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button variant="outline" size="sm" onClick={() => save(`${title}.md`, markdown(), 'text/markdown')}>
+        <Download /> Markdown
+      </Button>
+      <OfficeButtons name={title} kinds={['docx', 'pdf']} markdown={markdown} />
+      {children}
+    </div>
+  );
+}
+
+// A number in a circle; `strong` for the ones that matter most.
+const Num = ({ n, strong, done }: { n: number; strong?: boolean; done?: boolean }) => (
+  <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums', done ? 'bg-emerald-500 text-white' : strong ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground')}>
+    {done ? <Check className="size-4" /> : n}
+  </span>
+);
+
+// A heading without the "1." the AI often numbers it with, since the views number sections themselves.
+const bare = (heading: string) => heading.replace(/^\d+[.)]\s+/, '');
+
+// The passage a section rests on: folded away when it was found in the source, shown in full when it was not.
+function Cite({ c }: { c: Cited }) {
+  if (!c.verified) return <Source c={c} />;
+  return (
+    <details className="group text-xs text-muted-foreground">
+      <summary className="flex cursor-pointer list-none items-center gap-1 hover:text-foreground">
+        <Quote className="size-3.5" /> {sourceLine(c)}
+        <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" />
+      </summary>
+      <p className="mt-1 border-l-2 pl-2 italic">“{c.quote}”</p>
+    </details>
+  );
+}
+
+const AskButton = ({ label, onClick }: { label: string; onClick: () => void }) => (
+  <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground" aria-label={label} title={label} onClick={onClick}>
+    <MessageCircleQuestion />
+  </Button>
+);
+
+// Key points, most important first: the first three stand out; each can be ticked as remembered (kept in this browser),
+// gone through one at a time, or asked about in the chat.
+export function KeyPoints({ id, title, points, onAsk }: { id: string; title: string; points: string[]; onAsk: (text: string) => void }) {
+  const { ticked, toggle, reset } = useTicked(id);
+  const [review, setReview] = useState<number | null>(null);
+
+  if (review !== null) {
+    const next = () => setReview(review < points.length - 1 ? review + 1 : null);
+    return (
+      <div className="space-y-4">
+        <Progress done={ticked.size} total={points.length} label="Remembered" />
+        <div className="flex min-h-56 flex-col justify-center gap-4 rounded-2xl border bg-muted/30 p-6">
+          <p className="text-xs font-medium text-muted-foreground">
+            Point {review + 1} of {points.length}
+            {review < 3 && ' · one of the most important'}
+          </p>
+          <div className="text-base leading-relaxed">
+            <Markdown text={points[review]} />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={() => setReview(null)}>
+            <X /> End review
+          </Button>
+          <Button variant="outline" size="sm" className="ml-auto rounded-full" disabled={review === 0} onClick={() => setReview(review - 1)}>
+            <ArrowLeft /> Previous
+          </Button>
+          <Button variant="outline" size="sm" className="rounded-full" onClick={() => (toggle(review, false), next())}>
+            <RotateCcw /> Still learning
+          </Button>
+          <Button size="sm" className="rounded-full" onClick={() => (toggle(review, true), next())}>
+            <Check /> Got it
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <ExportBar title={title} markdown={() => pointsMarkdown(title, points)}>
+        <Button size="sm" className="ml-auto rounded-full" onClick={() => setReview(points.findIndex((_, i) => !ticked.has(i)) >= 0 ? points.findIndex((_, i) => !ticked.has(i)) : 0)}>
+          <GraduationCap /> Review one by one
+        </Button>
+      </ExportBar>
+      <div className="flex items-end gap-3">
+        <div className="flex-1">
+          <Progress done={ticked.size} total={points.length} label="Remembered" />
+        </div>
+        {ticked.size > 0 && (
+          <Button variant="ghost" size="sm" onClick={reset}>
+            <RotateCcw /> Reset
+          </Button>
+        )}
+      </div>
+      <ol className="space-y-2">
+        {points.map((p, i) => (
+          <li key={i} className={cn('flex items-start gap-3 rounded-xl border p-3 transition-opacity', i < 3 && 'border-primary/30 bg-primary/5', ticked.has(i) && 'opacity-60')}>
+            <Num n={i + 1} strong={i < 3} done={ticked.has(i)} />
+            <div className="min-w-0 flex-1 pt-0.5 text-sm">
+              <Markdown text={p} />
+            </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={cn('shrink-0', ticked.has(i) ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground')}
+              aria-pressed={ticked.has(i)}
+              aria-label={`Remembered point ${i + 1}`}
+              title={ticked.has(i) ? 'Remembered' : 'Mark as remembered'}
+              onClick={() => toggle(i)}
+            >
+              {ticked.has(i) ? <CircleCheck /> : <Circle />}
+            </Button>
+            <AskButton label="Explain this in the chat" onClick={() => onAsk(pointPrompt(p))} />
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+// Two panes that scroll apart once the dialog is wide enough: the parts on the left, the open one on the right; one
+// column scrolled as a whole on a narrow one. Studio's dialog makes room for it (Studio.tsx: SPLIT).
+function Split({ head, nav, label, children }: { head: ReactNode; nav: ReactNode; label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-4 @2xl:min-h-0 @2xl:flex-1">
+      <div className="space-y-3">{head}</div>
+      <div className="grid gap-4 @2xl:min-h-0 @2xl:flex-1 @2xl:grid-cols-[16rem_minmax(0,1fr)] @2xl:grid-rows-[minmax(0,1fr)]">
+        <nav aria-label={label} className="space-y-3 @2xl:overflow-y-auto @2xl:pr-1">
+          {nav}
+        </nav>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// The list of parts in a Split: a number (a tick once learned) and the heading; the open one is marked.
+function PartList({ sections, at, onPick, done }: { sections: StudioSection[]; at: number; onPick: (i: number) => void; done?: Set<number> }) {
+  return (
+    <ol className="space-y-0.5">
+      {sections.map((x, i) => (
+        <li key={i}>
+          <button
+            type="button"
+            aria-current={i === at ? 'step' : undefined}
+            onClick={() => onPick(i)}
+            className={cn('flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent/50', i === at && 'bg-accent font-medium')}
+          >
+            <Num n={i + 1} strong={i === at} done={done?.has(i)} />
+            <span className="line-clamp-2 pt-1">{bare(x.heading)}</span>
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+// The open part of a Split, scrolled on its own; `key` it by the part so a new one starts at the top.
+function PartPane({ s, n, total, actions }: { s: StudioSection; n: number; total: number; actions: ReactNode }) {
+  return (
+    <article className="flex min-w-0 flex-col rounded-xl border @2xl:min-h-0">
+      <div className="space-y-3 p-4 @2xl:min-h-0 @2xl:flex-1 @2xl:overflow-y-auto">
+        <p className="text-xs font-medium text-muted-foreground">
+          Part {n} of {total}
+        </p>
+        <h3 className="text-lg font-semibold">{bare(s.heading)}</h3>
+        <div className="text-sm">
+          <Markdown text={s.body} />
+        </div>
+        <Cite c={s} />
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">{actions}</div>
+    </article>
+  );
+}
+
+// A summary read one part at a time: how long it is and its parts on the left, the open part on the right.
+export function SummaryView({ title, sections, onAsk }: { title: string; sections: StudioSection[]; onAsk: (text: string) => void }) {
+  const [at, setAt] = useState(0);
+  const s = sections[at];
+  const words = sections.reduce((n, x) => n + x.body.split(/\s+/).length, 0);
+  const sources = new Set(sections.map((x) => x.source)).size;
+  const facts: [string, LucideIcon][] = [
+    [`${Math.max(1, Math.round(words / 200))} min to read`, Clock],
+    [`${sections.length} ${sections.length === 1 ? 'part' : 'parts'}`, ListOrdered],
+    [`${sources} ${sources === 1 ? 'source' : 'sources'}`, BookOpen],
+  ];
+  return (
+    <Split
+      label="Parts"
+      head={
+        <>
+          <Unverified items={sections} />
+          <ExportBar title={title} markdown={() => reportMarkdown(title, sections)} />
+        </>
+      }
+      nav={
+        <>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            {facts.map(([text, Icon]) => (
+              <span key={text} className="flex items-center gap-1">
+                <Icon className="size-3.5" /> {text}
+              </span>
+            ))}
+          </div>
+          <PartList sections={sections} at={at} onPick={setAt} />
+        </>
+      }
+    >
+      <PartPane
+        key={at}
+        s={s}
+        n={at + 1}
+        total={sections.length}
+        actions={
+          <>
+            <Button variant="outline" size="sm" className="rounded-full" onClick={() => onAsk(sectionPrompt(bare(s.heading)))}>
+              <MessageCircleQuestion /> Ask about this
+            </Button>
+            <Button variant="outline" size="sm" className="ml-auto rounded-full" disabled={at === 0} onClick={() => setAt(at - 1)}>
+              <ArrowLeft /> Previous
+            </Button>
+            <Button size="sm" className="rounded-full" disabled={at === sections.length - 1} onClick={() => setAt(at + 1)}>
+              Next <ArrowRight />
+            </Button>
+          </>
+        }
+      />
+    </Split>
+  );
+}
+
+// A FAQ as questions that open on a click, with a search over questions and answers (a search opens every match).
+export function Faq({ title, sections, onAsk }: { title: string; sections: StudioSection[]; onAsk: (text: string) => void }) {
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState<Set<number>>(() => new Set([0]));
+  const uid = useId();
+  const needle = q.trim().toLowerCase();
+  const shown = sections.map((s, i) => [s, i] as const).filter(([s]) => !needle || `${s.heading} ${s.body}`.toLowerCase().includes(needle));
+  const isOpen = (i: number) => !!needle || open.has(i);
+  const allOpen = shown.every(([, i]) => isOpen(i));
+  const toggle = (i: number) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(i)) next.add(i);
+      return next;
+    });
+  return (
+    <div className="space-y-4">
+      <Unverified items={sections} />
+      <ExportBar title={title} markdown={() => reportMarkdown(title, sections)} />
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${sections.length} questions…`} className="rounded-full pl-9" aria-label="Search the questions" />
+        </div>
+        {!needle && (
+          <Button variant="outline" size="sm" onClick={() => setOpen(allOpen ? new Set() : new Set(sections.map((_, i) => i)))}>
+            {allOpen ? 'Collapse all' : 'Expand all'}
+          </Button>
+        )}
+      </div>
+      <div className="divide-y overflow-hidden rounded-xl border">
+        {shown.map(([s, i]) => (
+          <div key={i}>
+            <h3>
+              <button
+                type="button"
+                aria-expanded={isOpen(i)}
+                aria-controls={`${uid}-${i}`}
+                onClick={() => toggle(i)}
+                className={cn('flex w-full items-start gap-3 px-4 py-3 text-left text-sm font-medium transition-colors hover:bg-accent/40', isOpen(i) && 'bg-muted/40')}
+              >
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-xs font-semibold text-primary">Q</span>
+                <span className="flex-1 pt-0.5">{s.heading}</span>
+                <ChevronDown className={cn('mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform', isOpen(i) && 'rotate-180')} />
+              </button>
+            </h3>
+            {isOpen(i) && (
+              <div id={`${uid}-${i}`} className="space-y-2 px-4 pt-1 pb-4 pl-13 text-sm">
+                <Markdown text={s.body} />
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Cite c={s} />
+                  </div>
+                  <Button variant="ghost" size="sm" className="shrink-0 text-muted-foreground" onClick={() => onAsk(sectionPrompt(s.heading))}>
+                    <MessageCircleQuestion /> Ask more
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+        {!shown.length && <p className="px-4 py-6 text-center text-sm text-muted-foreground">No question matches “{q.trim()}”.</p>}
+      </div>
+    </div>
+  );
+}
+
+// A study guide learned one part at a time: the parts on the left with what was learned (kept in this browser), the
+// open part on the right with "got it" to move on and a quiz on it in the chat.
+export function StudyGuide({ id, title, sections, onAsk }: { id: string; title: string; sections: StudioSection[]; onAsk: (text: string) => void }) {
+  const { ticked, toggle, reset } = useTicked(id);
+  const [at, setAt] = useState(() => Math.max(0, sections.findIndex((_, i) => !ticked.has(i))));
+  const s = sections[at];
+  const last = at === sections.length - 1;
+  return (
+    <Split
+      label="Parts"
+      head={
+        <>
+          <Unverified items={sections} />
+          <ExportBar title={title} markdown={() => reportMarkdown(title, sections)} />
+          {ticked.size === sections.length && (
+            <p className="flex items-center gap-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
+              <CircleCheck className="size-4 shrink-0" /> Every part learned. Quiz yourself on any of them to be sure.
+            </p>
+          )}
+        </>
+      }
+      nav={
+        <>
+          <Progress done={ticked.size} total={sections.length} label="Learned" />
+          <PartList sections={sections} at={at} onPick={setAt} done={ticked} />
+          {ticked.size > 0 && (
+            <Button variant="ghost" size="sm" onClick={reset}>
+              <RotateCcw /> Start over
+            </Button>
+          )}
+        </>
+      }
+    >
+      <PartPane
+        key={at}
+        s={s}
+        n={at + 1}
+        total={sections.length}
+        actions={
+          <>
+            <Button variant="outline" size="sm" className="rounded-full" onClick={() => onAsk(quizPrompt(bare(s.heading)))}>
+              <CircleHelp /> Quiz me in the chat
+            </Button>
+            <Button variant="outline" size="sm" className="ml-auto rounded-full" disabled={at === 0} onClick={() => setAt(at - 1)}>
+              <ArrowLeft /> Previous
+            </Button>
+            {ticked.has(at) && last ? (
+              <Button size="sm" className="rounded-full" onClick={() => toggle(at, false)}>
+                <RotateCcw /> Not learned yet
+              </Button>
+            ) : (
+              <Button size="sm" className="rounded-full" onClick={() => (toggle(at, true), !last && setAt(at + 1))}>
+                <Check /> Got it{!last && <ArrowRight />}
+              </Button>
+            )}
+          </>
+        }
+      />
+    </Split>
+  );
+}
+
+// A table the AI extracted from the sources: searchable and sortable, as a table, as cards or (with a column of numbers)
+// as a chart; a click on a row shows the passage it came from. Saved as CSV, Excel, Word or PDF.
 export function DataTable({ title, columns, rows }: { title: string; columns: string[]; rows: StudioRow[] }) {
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState<{ k: number; dir: 1 | -1 } | null>(null);
+  const [view, setView] = useState<'table' | 'cards' | 'chart'>('table');
+  const [openRow, setOpenRow] = useState<StudioRow | null>(null);
   const table = () => [[...columns, 'Source', 'Page'], ...rows.map((r) => [...r.cells, r.source, r.page ? String(r.page) : ''])];
+  // a column of numbers sorts by number and can be charted against the first column
+  const numeric = useMemo(() => columns.map((_, k) => rows.some((r) => r.cells[k]) && rows.every((r) => !r.cells[k] || numOf(r.cells[k]) !== null)), [columns, rows]);
+  const charted = numeric.flatMap((n, k) => (n && k > 0 ? [k] : []));
+  const [chartPick, setChartPick] = useState<number | null>(null);
+  const chartCol = chartPick ?? charted[0];
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const list = needle ? rows.filter((r) => r.cells.some((c) => c.toLowerCase().includes(needle))) : rows;
+    if (!sort) return list;
+    const { k, dir } = sort;
+    return [...list].sort((a, b) => dir * (numeric[k] ? (numOf(a.cells[k]) ?? -Infinity) - (numOf(b.cells[k]) ?? -Infinity) : a.cells[k].localeCompare(b.cells[k])));
+  }, [rows, q, sort, numeric]);
+  const views: ['table' | 'cards' | 'chart', string, LucideIcon][] = [
+    ['table', 'Table', Table2],
+    ['cards', 'Cards', LayoutGrid],
+  ];
+  if (charted.length) views.push(['chart', 'Chart', BarChart3]);
+
   return (
     <div className="space-y-3">
       <Unverified items={rows} />
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" onClick={() => downloadCsv(title, table())}>
-          <Download /> Export CSV
+          <Download /> CSV
         </Button>
         <OfficeButtons name={title} kinds={['xlsx', 'docx', 'pdf']} markdown={() => `# ${title}\n\n${mdTable(table())}`} />
       </div>
-      <div className="overflow-x-auto rounded-lg border">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-muted/60">
-            <tr>
-              {columns.map((c, i) => (
-                <th key={i} className="px-3 py-2 font-medium">
-                  {c}
-                </th>
-              ))}
-              <th className="px-3 py-2 font-medium">Source</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={i} className="border-t align-top">
-                {r.cells.map((c, k) => (
-                  <td key={k} className="px-3 py-2">
-                    {c}
-                  </td>
-                ))}
-                <td className={cn('px-3 py-2 text-xs', r.verified ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-400')} title={r.quote}>
-                  {!r.verified && <AlertTriangle className="mr-1 inline size-3.5" />}
-                  {sourceLine(r)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-48 flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${rows.length} rows…`} className="rounded-full pl-9" aria-label="Search the rows" />
+        </div>
+        <div role="radiogroup" aria-label="View" className="flex rounded-full border p-0.5">
+          {views.map(([v, label, Icon]) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={view === v}
+              onClick={() => setView(v)}
+              className={cn('flex items-center gap-1.5 rounded-full px-3 py-1 text-xs transition-colors', view === v ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground')}
+            >
+              <Icon className="size-3.5" /> {label}
+            </button>
+          ))}
+        </div>
       </div>
-      <p className="text-xs text-muted-foreground">Hover a source to see the passage it was taken from.</p>
+      {q && (
+        <p className="text-xs text-muted-foreground">
+          {shown.length} of {rows.length} rows
+        </p>
+      )}
+
+      {view === 'chart' && charted.length ? (
+        <div className="@container space-y-3 rounded-xl border p-4">
+          {/* one column at a time: columns of numbers rarely share a scale (a count beside a year) */}
+          {charted.length > 1 && (
+            <div role="radiogroup" aria-label="Column to chart" className="flex flex-wrap gap-1.5">
+              {charted.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={chartCol === k}
+                  onClick={() => setChartPick(k)}
+                  className={cn('rounded-full border px-3 py-1 text-xs transition-colors hover:bg-accent', chartCol === k && 'border-foreground bg-foreground text-background hover:bg-foreground/90')}
+                >
+                  {columns[k]}
+                </button>
+              ))}
+            </div>
+          )}
+          {/* shortcut: the first 40 rows only, as more bars do not fit; a search narrows what is charted */}
+          <Chart type="chart" kind="bar" labels={shown.slice(0, 40).map((r) => r.cells[0])} series={[{ name: columns[chartCol], values: shown.slice(0, 40).map((r) => numOf(r.cells[chartCol]) ?? 0) }]} />
+        </div>
+      ) : view === 'cards' ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {shown.map((r, i) => (
+            <div key={i} className="flex flex-col gap-2 rounded-xl border p-4">
+              <p className="font-medium">{r.cells[0]}</p>
+              <dl className="space-y-1.5 text-sm">
+                {columns.slice(1).map((c, k) => (
+                  <div key={k}>
+                    <dt className="text-xs text-muted-foreground">{c}</dt>
+                    <dd>{r.cells[k + 1] || '—'}</dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="mt-auto border-t pt-2">
+                <Cite c={r} />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-muted/60">
+              <tr>
+                {columns.map((c, k) => {
+                  const Arrow = sort?.k !== k ? ArrowUpDown : sort.dir === 1 ? ArrowUp : ArrowDown;
+                  return (
+                    <th key={k} className={cn('px-3 py-2 font-medium', numeric[k] && 'text-right')} aria-sort={sort?.k === k ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+                      <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => setSort(sort?.k !== k ? { k, dir: 1 } : sort.dir === 1 ? { k, dir: -1 } : null)}>
+                        {c}
+                        <Arrow className={cn('size-3.5', sort?.k !== k && 'opacity-40')} />
+                      </button>
+                    </th>
+                  );
+                })}
+                <th className="px-3 py-2 font-medium">Source</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((r, i) => (
+                <Fragment key={i}>
+                  <tr className={cn('cursor-pointer border-t align-top transition-colors hover:bg-accent/40', openRow === r && 'bg-muted/40')} onClick={() => setOpenRow(openRow === r ? null : r)}>
+                    {r.cells.map((c, k) => (
+                      <td key={k} className={cn('px-3 py-2', numeric[k] && 'text-right tabular-nums')}>
+                        {c}
+                      </td>
+                    ))}
+                    <td className="px-3 py-2">
+                      <button
+                        type="button"
+                        aria-expanded={openRow === r}
+                        className={cn('inline-flex items-start gap-1 text-left text-xs', r.verified ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-400')}
+                        onClick={(e) => (e.stopPropagation(), setOpenRow(openRow === r ? null : r))}
+                      >
+                        {!r.verified && <AlertTriangle className="size-3.5 shrink-0" />}
+                        {sourceLine(r)}
+                      </button>
+                    </td>
+                  </tr>
+                  {openRow === r && (
+                    <tr className="bg-muted/40">
+                      <td colSpan={columns.length + 1} className="px-3 pb-3">
+                        <Source c={r} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {!shown.length && <p className="text-center text-sm text-muted-foreground">No row matches “{q.trim()}”.</p>}
+      {view === 'table' && shown.length > 0 && <p className="text-xs text-muted-foreground">Click a row to see the passage it was taken from.</p>}
     </div>
   );
 }

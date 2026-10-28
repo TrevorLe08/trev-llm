@@ -20,6 +20,12 @@ export function branchPrompt(path: string[]) {
     : `Dựa trên các tài liệu này, hãy giải thích ${name(path)}: nó là gì và gồm những ý chính nào.`;
 }
 
+// What the "ask" buttons of key points, summaries, FAQs and study guides send to the notebook's chat.
+export const pointPrompt = (point: string) => `Dựa trên các tài liệu này, hãy giải thích kỹ hơn ý chính sau và cho một ví dụ: "${point}"`;
+export const sectionPrompt = (heading: string) => `Dựa trên các tài liệu này, hãy giải thích kỹ hơn phần «${heading}» và cho ví dụ.`;
+export const quizPrompt = (heading: string) => `Dựa trên các tài liệu này, cho tôi 3 câu hỏi ngắn để tự kiểm tra phần «${heading}», đáp án để ở cuối.`;
+export const pointsMarkdown = (title: string, points: string[]) => `# ${title}\n\n${points.map((p, i) => `${i + 1}. ${p}`).join('\n')}\n`;
+
 // Rows as a Markdown table (the first is the header), for the Word/Excel/PDF exports.
 export const mdTable = (rows: string[][]) =>
   rows.map((r, i) => `| ${r.map((c) => c.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()).join(' | ')} |${i ? '' : `\n|${r.map(() => '---').join('|')}|`}`).join('\n');
