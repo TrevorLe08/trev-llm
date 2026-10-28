@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
-import { AlertTriangle, Bot, Files, FolderOpen, FolderPlus, FolderUp, Loader2, MessagesSquare, MoreHorizontal, NotebookPen, Pencil, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, Files, FolderOpen, FolderPlus, FolderUp, Loader2, MessagesSquare, MoreHorizontal, NotebookPen, Pencil, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import { conversationsQuery, projectQuery } from '@/api/queries.ts';
 import { addProjectFiles, createProjectFolder, deleteProject, updateProject } from '@/state/projects.ts';
 import { chatPath } from '@/lib/paths.ts';
@@ -24,7 +24,6 @@ import { cn } from '@/lib/utils';
 import { FolderInput, PROJECT_FILE_HINT, projectFilesOnly } from '@/components/projects/NewProjectDialog.tsx';
 import FileTree from '@/components/projects/FileTree.tsx';
 import FileViewer from '@/components/projects/FileViewer.tsx';
-import { HelperDialog, HelperList, MAX_HELPERS } from '@/components/projects/Helpers.tsx';
 
 // Above this the files no longer fit whole in a typical local model (8–64k tokens): the AI reads what it needs.
 const WARN_TOKENS = 30_000;
@@ -65,7 +64,6 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
   const openedFile = v.files.find((f) => f.id === opened);
   const navigate = useNavigate();
   const [editing, setEditing] = useState<'details' | 'instructions' | null>(null);
-  const [helper, setHelper] = useState<number | 'new' | null>(null); // the helper being edited
   const [progress, setProgress] = useState(''); // "12/80" while uploading
   const input = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
@@ -168,19 +166,6 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
           {project.instructions && <p className="line-clamp-4 text-sm whitespace-pre-wrap text-muted-foreground">{project.instructions}</p>}
         </Panel>
         <Panel
-          icon={<Bot />}
-          title="Helpers"
-          action={
-            v.helpers.length < MAX_HELPERS && (
-              <Button variant="ghost" size="sm" onClick={() => setHelper('new')}>
-                Add
-              </Button>
-            )
-          }
-        >
-          <HelperList v={v} onEdit={setHelper} />
-        </Panel>
-        <Panel
           icon={<Files />}
           title="Sources"
           action={
@@ -260,7 +245,6 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
       {openedFile && <FileViewer projectId={project.id} file={openedFile} onClose={() => setOpened(null)} />}
       {editing === 'instructions' && <InstructionsDialog v={v} onClose={() => setEditing(null)} />}
       {editing === 'details' && <DetailsDialog v={v} onClose={() => setEditing(null)} />}
-      {helper !== null && <HelperDialog v={v} index={helper === 'new' ? null : helper} onClose={() => setHelper(null)} />}
     </div>
   );
 }

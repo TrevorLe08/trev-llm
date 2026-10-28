@@ -2,14 +2,13 @@ import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import path from 'node:path';
-import { all, db, get, run, UPLOAD_DIR, type AttachmentRow, type ProjectRow, type ProviderRow } from '../core/db.ts';
+import { all, db, get, run, UPLOAD_DIR, type AttachmentRow, type ProjectRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
 import { markdownDeck } from '../chat/office.ts';
 import { layoutDeck, slidePng } from '../chat/slides.ts';
 import { OFFICE_MIME } from '../core/documents.ts';
-import { Helpers, projectHelpers } from '../chat/helpers.ts';
 import { MAX_BYTES, MAX_FILES, getProject, projectFiles, projectFolders } from '../chat/projects.ts';
 import { attachmentIdsOf, dropUnusedAttachments, flushDeleted } from '../chat/store.ts';
 
@@ -21,7 +20,7 @@ function view(id: string) {
   const files = projectFiles(id).map((f) => ({ id: f.id, name: f.name, path: f.path, mime: f.mime, size: f.size, ai: !!f.ai, tokens: Math.round(estTokens(f.text ?? '')) }));
   // what may be sent whole: the files the AI created are only listed
   const tokens = Math.round(estTokens(project.description) + estTokens(project.instructions)) + files.reduce((n, f) => n + (f.ai ? 0 : f.tokens), 0);
-  return { project, files, folders: projectFolders(id), helpers: projectHelpers(project), tokens };
+  return { project, files, folders: projectFolders(id), tokens };
 }
 
 // active_at: the latest change to the project or any of its chats ("Recent activity").
@@ -49,21 +48,14 @@ projects.get('/:id', (req, res) => {
 
 projects.patch('/:id', (req, res) => {
   const b = z
-    .object({ name: z.string().trim().min(1).max(100), icon: z.string().trim().max(16), description: z.string().trim().max(2000), instructions: z.string().max(20_000), localOnly: z.boolean(), helpers: Helpers })
+    .object({ name: z.string().trim().min(1).max(100), icon: z.string().trim().max(16), description: z.string().trim().max(2000), instructions: z.string().max(20_000), localOnly: z.boolean() })
     .partial()
     .parse(req.body);
   const p = getProject(req.params.id);
   const localOnly = b.localOnly ?? !!p.local_only;
-  // Helpers a chat could not use anyway are refused here; one that turns unusable later (provider deleted, Local only
-  // switched on) is just left out of the chats until it works again.
-  for (const h of b.helpers ?? []) {
-    const provider = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', h.providerId);
-    if (!provider) throw new HttpError(400, `Helper "${h.name}": its provider no longer exists`);
-    if (localOnly && provider.location === 'cloud') throw new HttpError(400, `Helper "${h.name}": this project is local only and ${provider.name} is a cloud provider`);
-  }
   run(
-    'UPDATE projects SET name = ?, icon = ?, description = ?, instructions = ?, local_only = ?, helpers_json = ?, updated_at = ? WHERE id = ?',
-    b.name ?? p.name, b.icon ?? p.icon, b.description ?? p.description, b.instructions ?? p.instructions, +localOnly, b.helpers ? JSON.stringify(b.helpers) : p.helpers_json, Date.now(), p.id,
+    'UPDATE projects SET name = ?, icon = ?, description = ?, instructions = ?, local_only = ?, updated_at = ? WHERE id = ?',
+    b.name ?? p.name, b.icon ?? p.icon, b.description ?? p.description, b.instructions ?? p.instructions, +localOnly, Date.now(), p.id,
   );
   res.json(view(p.id));
 });

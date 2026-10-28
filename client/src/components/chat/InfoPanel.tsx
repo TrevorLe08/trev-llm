@@ -5,13 +5,12 @@ import { ChevronDown, Plug, Puzzle } from 'lucide-react';
 import { toggleFold, useStore } from '@/state/store.ts';
 import { useModels, useSelectedModel } from '@/state/models.ts';
 import { conversationQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
-import type { Attachment, Message, ProjectView } from '@/types.ts';
+import type { Attachment, Message } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import ContextUsage, { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { FileChip } from '@/components/chat/FileChip.tsx';
 import FileTree from '@/components/projects/FileTree.tsx';
 import FileViewer from '@/components/projects/FileViewer.tsx';
-import { ProviderModelIcon } from '@/components/models/ModelIcon.tsx';
 import { useStudioSpend } from '@/components/notebooks/StudioTokens.tsx';
 
 // A part of the panel; its heading hides or shows it, remembered like the sidebar's sections.
@@ -63,49 +62,6 @@ function Sources({ projectId }: { projectId: string }) {
   );
 }
 
-type HelperUse = { model: string; tasks: number; tokens: number };
-
-const HELPER_COLORS = ['bg-sky-500', 'bg-violet-500', 'bg-emerald-500', 'bg-orange-500', 'bg-pink-500'];
-
-// Like the Context panel, for the helpers: where their tokens went. They fill no window of their own, so the bar is
-// split by helper instead.
-function HelperUsage({ helpers, project }: { helpers: [string, HelperUse][]; project?: ProjectView }) {
-  const total = helpers.reduce((n, [, h]) => n + h.tokens, 0);
-  const tasks = helpers.reduce((n, [, h]) => n + h.tasks, 0);
-  const rows = helpers.map(([name, h], i) => ({ name, ...h, color: HELPER_COLORS[i % HELPER_COLORS.length], providerId: project?.helpers.find((x) => x.name === name)?.providerId }));
-  return (
-    <div className="space-y-3 text-xs">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-sm font-medium">{fmtTokens(total)} tokens</span>
-        <span className="text-muted-foreground tabular-nums">
-          ×{tasks} task{tasks > 1 ? 's' : ''}
-        </span>
-      </div>
-      <div className="flex h-1.5 gap-px overflow-hidden rounded-full bg-muted">
-        {rows
-          .filter((r) => r.tokens > 0)
-          .map((r) => (
-            <div key={r.name} className={r.color} style={{ width: `${(r.tokens / total) * 100}%` }} title={`${r.name}: ${r.tokens.toLocaleString()}`} />
-          ))}
-      </div>
-      <ul className="space-y-1.5">
-        {rows.map((r) => (
-          <li key={r.name} className="flex items-center gap-2" title={`${r.name} (${r.model}): ${r.tasks} task${r.tasks > 1 ? 's' : ''}`}>
-            <span className={cn('size-2.5 shrink-0 rounded-[3px]', r.color)} />
-            <ProviderModelIcon providerId={r.providerId} model={r.model} className="size-3.5" />
-            <span className="min-w-0 flex-1 truncate">
-              {r.name} <span className="text-muted-foreground">{r.model}</span>
-            </span>
-            <span className="text-muted-foreground tabular-nums">{fmtTokens(r.tokens)}</span>
-            <span className="w-10 text-right font-medium tabular-nums">{total ? `${((r.tokens / total) * 100).toFixed(1)}%` : ''}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="text-[0.6875rem] text-muted-foreground">Tokens the helpers spent in this chat (their own reads, billed by their providers). Not part of the Context above, which only counts what this chat's model receives.</p>
-    </div>
-  );
-}
-
 const count = (names: string[]) => [...names.reduce((m, n) => m.set(n, (m.get(n) ?? 0) + 1), new Map<string, number>())];
 
 const parse = (args: string): Record<string, unknown> => {
@@ -116,12 +72,10 @@ const parse = (args: string): Record<string, unknown> => {
   }
 };
 
-// What this chat used: skills (by /name or by the AI reading/running them) and MCP tools, each with how often;
-// and the helpers that got tasks (delegate), with the tokens they spent (shown in a project chat's "Helper context").
+// What this chat used: skills (by /name or by the AI reading/running them) and MCP tools, each with how often.
 function usage(messages: Message[], skillNames: Set<string>) {
   const skills: string[] = [];
   const tools: string[] = [];
-  const helpers = new Map<string, HelperUse>();
   for (const m of messages) {
     if (m.role === 'user') {
       const name = /^\/([\w.-]+)/.exec(m.content)?.[1];
@@ -130,17 +84,13 @@ function usage(messages: Message[], skillNames: Set<string>) {
     for (const c of (m.steps ?? []).flatMap((r) => r.calls)) {
       if (c.name.startsWith('skill_')) skills.push(String(parse(c.args).skill ?? '?'));
       else tools.push(c.name.replace(/^mcp__(.+?)__/, '$1 › ').replace(/^project_/, 'project › ')); // MCP or the built-in project tools
-      for (const h of c.helpers ?? []) {
-        const n = helpers.get(h.helper) ?? { model: h.model, tasks: 0, tokens: 0 };
-        helpers.set(h.helper, { model: h.model, tasks: n.tasks + 1, tokens: n.tokens + (h.tokens ?? 0) });
-      }
     }
   }
-  return { skills: count(skills), tools: count(tools), helpers: [...helpers] };
+  return { skills: count(skills), tools: count(tools) };
 }
 
 // Right panel of a chat: how full the context is, which skills / MCP tools were used, and which files were sent
-// (in a project chat, which helpers worked and the tokens they spent: such a chat takes no attachments).
+// (a project chat takes no attachments: its Sources are listed instead).
 // Model settings (system prompt, sampling) live on the Models page.
 // notebook: inside a notebook's left panel (components/notebooks/SourcesPanel.tsx), which lists the sources itself:
 // only the context, the skills and the tools.
@@ -157,7 +107,7 @@ export default function InfoPanel({ conversationId, notebook: inPanel }: { conve
   // With Auto there is no selected model: use the window of the model that actually answered.
   const model = useSelectedModel() ?? models.find((m) => m.id === lastReply?.model);
   const ctx = model?.loaded[0]?.contextLength ?? model?.maxContext ?? undefined;
-  const { skills, tools, helpers } = usage(messages, new Set(skillList.map((s) => s.name)));
+  const { skills, tools } = usage(messages, new Set(skillList.map((s) => s.name)));
   const files: Attachment[] = messages.flatMap((m) => (m.role === 'user' ? m.attachments : []));
   const projectId = current?.conversation.project_id;
   const project = useQuery({ ...projectQuery(projectId ?? ''), enabled: !!projectId }).data;
@@ -217,22 +167,7 @@ export default function InfoPanel({ conversationId, notebook: inPanel }: { conve
         )}
       </Section>
 
-      {inPanel ? null : projectId ? (
-        <Section id="helpers" title="Helper context">
-          {helpers.length ? (
-            <HelperUsage helpers={helpers} project={project} />
-          ) : project?.helpers.length ? (
-            <p className="text-xs text-muted-foreground">No helper has worked in this chat yet. Type /helper to run one, or the AI may call one itself.</p>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              This project has no helpers.{' '}
-              <Link to={`/projects/${projectId}`} className="underline hover:text-foreground">
-                Add one on the project page
-              </Link>
-            </p>
-          )}
-        </Section>
-      ) : notebookId ? (
+      {inPanel || projectId ? null : notebookId ? (
         <Section id="sources" title="Sources" extra={notebook ? <span className="font-normal tabular-nums">{notebook.sources.length}</span> : null}>
           <p className="text-xs text-muted-foreground">
             {notebook && `${notebook.sources.filter((s) => s.selected).length} of ${notebook.sources.length} are ticked: this chat reads those. `}

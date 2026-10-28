@@ -13,8 +13,6 @@ export interface ToolCall {
   startedAt?: number; // when it started running (after approval)
   ms?: number; // how long it ran
   file?: { id: string; path: string }; // a project file the call created, for the chat to link to
-  // delegate: each helper task it ran; while it runs, `running` and what the helper is doing (`step`)
-  helpers?: { helper: string; model: string; ok: boolean; ms: number; tokens?: number; running?: boolean; step?: string }[];
 }
 
 // One model turn: the text it wrote, then the tools it called (empty for the final answer).
@@ -27,11 +25,11 @@ export interface Round {
 
 type Args = Record<string, unknown>;
 // image: shown to the model in a message after the tool results (a tool result itself can only be text).
-export type ToolResult = { ok: boolean; text: string; image?: ChatCompletionContentPartImage; file?: ToolCall['file']; helpers?: ToolCall['helpers'] };
+export type ToolResult = { ok: boolean; text: string; image?: ChatCompletionContentPartImage; file?: ToolCall['file'] };
 export interface Entry {
   def: ChatCompletionTool;
   approvalKey: (args: Args) => string | null; // null = safe, runs without asking
-  run: (args: Args, signal: AbortSignal, progress?: (p: Pick<ToolResult, 'helpers'>) => void) => Promise<ToolResult>; // progress: shown while it runs
+  run: (args: Args, signal: AbortSignal) => Promise<ToolResult>;
 }
 
 export interface Toolset {
@@ -172,13 +170,13 @@ export function approvalKey(ts: Toolset, c: ToolCall): string | null {
   return e && args ? e.approvalKey(args) : null;
 }
 
-export async function runTool(ts: Toolset, c: ToolCall, signal: AbortSignal, progress?: (p: Pick<ToolResult, 'helpers'>) => void): Promise<ToolResult> {
+export async function runTool(ts: Toolset, c: ToolCall, signal: AbortSignal): Promise<ToolResult> {
   const e = ts.entries.get(c.name);
   if (!e) return { ok: false, text: `Không có tool tên ${c.name}` };
   const args = parseArgs(c.args);
   if (!args) return { ok: false, text: `Tham số không phải JSON object hợp lệ: ${c.args}` };
   try {
-    const r = await e.run(args, signal, progress);
+    const r = await e.run(args, signal);
     return { ...r, text: r.text.length > MAX_RESULT ? `${r.text.slice(0, MAX_RESULT)}\n…[đã cắt]` : r.text };
   } catch (err) {
     return { ok: false, text: (err as Error).message };

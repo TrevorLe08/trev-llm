@@ -1,6 +1,6 @@
 import { api } from '@/api/client.ts';
 import { projectQuery, queryClient, refreshConversations, setConversation } from '@/api/queries.ts';
-import type { Attachment, ConvView, Helper, ProjectView } from '@/types.ts';
+import type { Attachment, ConvView, ProjectView } from '@/types.ts';
 import { guard, showError } from '@/state/store.ts';
 import { relPath } from '@/components/chat/FileDrop.tsx';
 
@@ -16,7 +16,7 @@ export async function createProject(name: string, description = '') {
   return v.project.id;
 }
 
-export async function updateProject(id: string, patch: { name?: string; icon?: string; description?: string; instructions?: string; localOnly?: boolean; helpers?: Helper[] }) {
+export async function updateProject(id: string, patch: { name?: string; icon?: string; description?: string; instructions?: string; localOnly?: boolean }) {
   const v = await guard(() => api<ProjectView>(`/projects/${id}`, 'PATCH', patch));
   if (!v) return false;
   setProject(v);

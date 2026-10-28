@@ -140,8 +140,10 @@ if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projec
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('project_files', 'ai')) db.exec('ALTER TABLE project_files ADD COLUMN ai INTEGER NOT NULL DEFAULT 0');
 // The icon the user picked for a provider ("lobe:<logo>" or an emoji); '' = guessed from its name in the browser.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'icon')) db.exec("ALTER TABLE providers ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
-// The models the project's chats may hand work to (chat/helpers.ts), as a JSON array.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'helpers_json')) db.exec("ALTER TABLE projects ADD COLUMN helpers_json TEXT NOT NULL DEFAULT '[]'");
+// Left by features that are gone: the project helpers (models a project's chats could hand work to) and skill_sources,
+// a table from before the git history that nothing reads.
+if (db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'helpers_json')) db.exec('ALTER TABLE projects DROP COLUMN helpers_json');
+db.exec('DROP TABLE IF EXISTS skill_sources');
 
 export const all = <T>(sql: string, ...params: SQLInputValue[]) => db.prepare(sql).all(...params) as T[];
 export const get = <T>(sql: string, ...params: SQLInputValue[]) => db.prepare(sql).get(...params) as T | undefined;
@@ -217,7 +219,6 @@ export interface ProjectRow {
   description: string;
   instructions: string;
   local_only: number; // 1 = local providers only
-  helpers_json: string; // Helper[] (chat/helpers.ts)
   created_at: number;
   updated_at: number;
 }

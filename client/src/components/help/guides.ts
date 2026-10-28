@@ -163,13 +163,12 @@ Gõ \`/\` ở bất kỳ đâu trong tin nhắn (đầu ô hoặc sau dấu các
 
 - **/compact** tóm tắt chat để giải phóng context, xem [Token và context](/help/context). Có thể thêm yêu cầu phía sau, ví dụ \`/compact giữ lại các quyết định về code\`.
 - **/tên-skill** gọi một skill bạn đã cài, xem [Skills](/help/skills).
-- **/helper** (chỉ trong chat của project có helper) tự tay giao việc cho một helper, xem [Helpers](/help/helpers).
 
 ## Sửa tin nhắn, nhánh và trả lời lại
 
 - **Sửa tin nhắn** của bạn không ghi đè: nó tạo một **nhánh** mới. Mũi tên **‹ ›** dưới tin nhắn để chuyển giữa các nhánh, nên bạn thử câu hỏi khác mà không mất câu trả lời cũ.
 - **Regenerate** bắt model trả lời lại câu hỏi đó, cũng thành nhánh mới.
-- **Stop** dừng câu trả lời đang chạy, phần đã viết được giữ lại. Dừng giữa chừng một việc của helper thì helper dừng luôn.
+- **Stop** dừng câu trả lời đang chạy, phần đã viết được giữ lại.
 
 ## Tìm kiếm nhanh
 
@@ -229,13 +228,12 @@ Type \`/\` anywhere in a message (at the start or after a space) and suggestions
 
 - **/compact** summarises the chat to free up context, see [Tokens and context](/help/context). You can add a request after it, e.g. \`/compact keep the code decisions\`.
 - **/skill-name** runs a skill you installed, see [Skills](/help/skills).
-- **/helper** (only in a project chat whose project has helpers) hands a task to a helper yourself, see [Helpers](/help/helpers).
 
 ## Editing, branches and regenerating
 
 - **Editing** one of your messages does not overwrite it: it starts a new **branch**. The **‹ ›** arrows under a message switch between branches, so you can try another question without losing the old answer.
 - **Regenerate** makes the model answer that question again, also as a new branch.
-- **Stop** ends the running answer; what was written is kept. Stopping in the middle of a helper's work stops the helper too.
+- **Stop** ends the running answer; what was written is kept.
 
 ## Quick search
 
@@ -275,7 +273,7 @@ The button at the top right shows or hides it. It tells you how many tokens the 
 - Thanh màu và danh sách bên dưới chia ra từng phần: **Messages**, **Summary (/compact)**, **System prompt**, **Project files**, **MCP tools**, **Skills**, **Attachments**, **Images**, rồi **Last reply** (câu trả lời gần nhất) và **Free** (còn trống).
 - Dòng chú thích nhỏ: *Total from the provider; the breakdown is estimated.* Tổng số do provider báo, còn cách chia ra là ước lượng.
 
-Panel còn có **Skills used**, **Tools used** và một mục cuối: **Files sent** ở chat thường, hoặc **Helper context** ở chat của project (chat project không đính kèm file). **Helper context** cho biết mỗi helper đã làm bao nhiêu việc và tốn bao nhiêu token; số này **không** nằm trong thanh Context ở trên.
+Panel còn có **Skills used**, **Tools used** và một mục cuối: **Files sent** ở chat thường (chat project không đính kèm file; nó có mục **Sources** liệt kê file của project).
 
 ## Giới hạn của model lấy từ đâu
 
@@ -315,7 +313,7 @@ Khi thanh Context đầy dần, gõ **/compact** (có thể thêm yêu cầu, v�
 - The coloured bar and the list below split it into parts: **Messages**, **Summary (/compact)**, **System prompt**, **Project files**, **MCP tools**, **Skills**, **Attachments**, **Images**, then **Last reply** and **Free**.
 - The small note: *Total from the provider; the breakdown is estimated.* The total comes from the provider, the split is an estimate.
 
-The panel also lists **Skills used**, **Tools used** and a last section: **Files sent** in a normal chat, or **Helper context** in a project chat (project chats take no attachments). **Helper context** shows how many tasks each helper did and how many tokens it spent; those are **not** part of the Context bar above.
+The panel also lists **Skills used**, **Tools used** and a last section: **Files sent** in a normal chat (project chats take no attachments; they get a **Sources** section listing the project's files instead).
 
 ## Where a model's limit comes from
 
@@ -401,7 +399,6 @@ Công tắc **Local only** ở đầu cột phải: khi bật, chat của projec
 
 - Một project cho một đề tài; chat mới cho mỗi câu hỏi lớn.
 - Đặt tên file nguồn rõ ràng (\`chuong-2-solar.md\` tốt hơn \`final2.md\`) vì AI chọn file theo tên.
-- Việc nặng đọc tài liệu: dùng [Helpers](/help/helpers) để model rẻ đọc thay.
 `,
     en: `Use a **project** for long work on the same documents and the same way of working (a thesis, a codebase, a course). A project gathers three things: shared instructions, source files and the related chats.
 
@@ -456,7 +453,6 @@ The **Local only** switch at the top of the right column: when on, the project's
 
 - One project per topic; a new chat for each big question.
 - Name source files clearly (\`chapter-2-solar.md\` beats \`final2.md\`), since the AI picks files by name.
-- Heavy document reading: use [Helpers](/help/helpers) so a cheap model reads for you.
 `,
   },
 
@@ -514,6 +510,8 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 | **Slides** | Bộ slide xem trước từng trang, tải .pptx (xem [AI tạo file](/help/files)) |
 | **Infographic** | Poster số liệu và ý chính, tải SVG/PNG |
 | **Data table** | Bảng theo các cột bạn mô tả: tìm, bấm tiêu đề để sắp xếp, xem dạng **Table / Cards / Chart** (Chart khi có cột số), bấm một dòng để xem đoạn trích |
+
+Xem và bấm thử giao diện thật của Key points, Summary, FAQ, Study guide và Data table ở [Thư viện giao diện thông minh](/help/ui-gallery).
 
 Bấm một loại để mở hộp tùy chọn: số lượng (**Fewer / Standard / More**), độ khó (cho thẻ và quiz), ngôn ngữ, nguồn dùng, và ô **Focus** để nói rõ bạn muốn gì (ví dụ "chỉ chương về bộ nhớ"). Kết quả chạy nền, rời trang vẫn chạy tiếp.
 
@@ -585,6 +583,8 @@ Studio makes study material from the ticked sources, with the model chosen in th
 | **Slides** | A deck previewed slide by slide, .pptx download (see [AI-made files](/help/files)) |
 | **Infographic** | A poster of numbers and key ideas, SVG/PNG download |
 | **Data table** | A table with the columns you describe: search, click a header to sort, view as **Table / Cards / Chart** (Chart when a column holds numbers), click a row to see its quote |
+
+See and try the real Key points, Summary, FAQ, Study guide and Data table views in the [Interactive UI gallery](/help/ui-gallery).
 
 Clicking a kind opens its options: how many (**Fewer / Standard / More**), difficulty (cards and quizzes), language, which sources, and a **Focus** box to say what you want (e.g. "only the chapter on memory"). It runs in the background, so you can leave the page.
 
@@ -779,111 +779,6 @@ So the AI knows how to draw these, each message carries about 1,000 extra tokens
 `,
   },
 
-  helpers: {
-    vi: `**Helper** là một model cố định mà AI chính của project có thể **giao việc** cho. Ví dụ AI chính là model mạnh (đắt), còn helper là model rẻ hoặc chạy trên máy bạn để đọc và tóm tắt tài liệu dài. Mỗi project có tối đa **5 helper**.
-
-![Cột bên phải của project, mục Helpers](help:project-side)
-
-## Thêm một helper
-
-Ở trang project, mục **Helpers** → **Add**. Bấm vào một helper có sẵn để sửa.
-
-![Hộp thoại helper](help:helper-dialog)
-
-- **Name:** tên ngắn, chỉ gồm chữ thường không dấu, số, \`-\` và \`_\` (ví dụ \`reader\`). Bạn và AI gọi helper bằng tên này.
-- **Provider** và **Model:** model sẽ làm việc. Chọn giống ô chọn model ở trang chủ.
-- **When to use it:** *quan trọng nhất*. Một câu cho AI chính biết khi nào nên dùng helper này, ví dụ "đọc và tóm tắt tài liệu dài".
-- **Instructions for the helper** (tùy chọn): dặn riêng cho helper, ví dụ "tóm tắt trung thực, giữ nguyên số liệu".
-- **Thinking** (với model biết suy nghĩ): mức suy nghĩ riêng cho helper. Để Default thì theo cài đặt của model.
-- **Test:** gửi thử để chắc model chạy được. **Delete:** xóa helper.
-
-## Dùng helper trong chat
-
-Trong chat của project có hai cách:
-
-- **Để AI tự quyết:** cứ giao việc, AI chính chọn helper theo ô **When to use it**. Hoặc nói thẳng: *"Nhờ reader đọc chương 1–3 rồi tóm tắt"*. AI có thể không gọi helper.
-- **Tự tay gọi bằng /helper:** gõ \`/helper\`, chọn tên helper trong danh sách hiện ra, rồi viết việc cần làm: \`/helper reader Tóm tắt chương 2 thành ba ý\`. Helper **chắc chắn chạy** với đúng việc bạn viết, không phụ thuộc AI chính có muốn gọi hay không. Kết quả của helper được đưa cho AI chính, AI chính viết câu trả lời cuối.
-
-Về \`/helper\`:
-
-- Chỉ có trong chat của **project có helper dùng được**. Chat thường không có lệnh này: gõ \`/helper\` ở đó chỉ là chữ thường và AI không biết helper là gì.
-- Helper **không thấy cuộc trò chuyện**, nên hãy viết việc cho đầy đủ: tên file, câu hỏi, dạng câu trả lời mong muốn. Muốn AI chính chuyển nguyên văn kết quả thì ghi vào việc, ví dụ "…trả lời đúng nguyên văn của helper".
-- Gõ sai tên helper, thiếu việc, hoặc project chưa có helper thì app báo lỗi kèm danh sách tên đúng và **không gửi gì đi**.
-- **Nhiều helper, hoặc một helper nhiều lần:** viết ngay sau \`/helper\`: \`reader,writer\` (hai helper), \`reader*3\` (reader nhận 3 việc), \`reader*2,writer\`, hoặc \`all\` (mỗi helper một việc; \`all*2\` là mỗi helper hai việc). Bạn chọn helper và viết yêu cầu chung, ví dụ \`/helper reader,writer reader tóm tắt chương 1, writer làm quiz chương 1\`. **AI chính tự chia yêu cầu và viết việc riêng cho từng helper**, chỉ giao cho đúng các helper bạn chọn. Tối đa 20 việc, chạy tối đa 4 việc cùng lúc, số còn lại xếp hàng. Mỗi việc tốn token riêng, nên chỉ dùng khi bạn thật sự cần.
-- **Cho AI chính được dùng nhiều helper:** \`/helpers 6 So sánh ba chương rồi tóm tắt\` cho phép AI chính tự chia việc và giao tối đa 6 việc cho câu trả lời này (tối đa 20). Không có lệnh này, AI chính tự gọi **tối đa 3 việc** mỗi câu trả lời, để không tốn token ngoài ý muốn.
-- Helper bị lỗi (model sập, hết hạn mức...): AI chính **không chờ và không gọi lại** helper đó, mà tự làm tiếp phần việc bằng công cụ của project và nói rõ phần helper không làm được.
-- Giao việc cho helper cloud từ chat local vẫn hỏi lại trước như thường lệ. **Stop** dừng cả helper.
-
-- AI chính gọi helper bằng công cụ \`delegate\`, tối đa **3 việc** mỗi câu trả lời (nhiều hơn khi bạn cho phép bằng \`/helper\` hoặc \`/helpers\`). Helper tự đọc file nguồn rồi trả chữ về, AI chính viết câu trả lời cuối cho bạn.
-- Khi đang chạy, thẻ công cụ hiện mỗi helper đang làm gì (ví dụ *read notes.md…*). Xong thì hiện thời gian và số token. Mục **Helper context** ở panel bên phải cộng việc và token theo từng helper trong chat đó.
-- **Stop** dừng cả helper.
-
-## Giới hạn và an toàn
-
-- Helper **chỉ đọc**: không tạo hay sửa file, không gọi helper khác, không dùng MCP hay skill.
-- Mỗi việc tối đa 8 vòng công cụ, 5 phút và 20.000 ký tự kết quả; AI chính tự gọi tối đa 3 việc mỗi câu trả lời; bạn cho phép thêm bằng \`/helper\` hoặc \`/helpers\` (tối đa 20 việc, 4 việc chạy cùng lúc).
-- Chat dùng model **local** mà giao việc cho helper **cloud** sẽ hiện thẻ hỏi lại, vì file nguồn sẽ ra ngoài qua helper.
-- Project bật **Local only** không lưu được helper cloud. Bật Local only sau khi đã có helper cloud thì helper đó hiện **Blocked** và chat bỏ qua nó. Nhãn **Missing** nghĩa là provider của helper đã bị xóa: hãy chọn lại.
-
-## Khi nào nên dùng
-
-- **Nên:** AI chính mạnh/đắt, helper rẻ hoặc local, việc là đọc nhiều tài liệu hoặc kiểm tra chéo.
-- **Không nên:** project nhỏ. Mỗi helper đọc lại file riêng nên **tổng token tăng**; chỉ có lợi khi helper rẻ hơn rõ rệt.
-- Đặt **Thinking** thấp cho helper đọc hiểu đơn giản.
-`,
-    en: `A **helper** is a fixed model the project's main AI can **hand tasks to**. For example the main AI is a strong (pricey) model and a helper is a cheap or local one that reads and summarises long documents. A project can have up to **5 helpers**.
-
-![The project's right column, Helpers section](help:project-side)
-
-## Add a helper
-
-On the project page, **Helpers** → **Add**. Click an existing helper to edit it.
-
-![The helper dialog](help:helper-dialog)
-
-- **Name:** a short name of lowercase letters (no accents), digits, \`-\` and \`_\` (for example \`reader\`). You and the AI call the helper by it.
-- **Provider** and **Model:** the model that will do the work. Pick it like the model box on the home page.
-- **When to use it:** *the most important field*. One sentence telling the main AI when to use this helper, e.g. "read and summarise long documents".
-- **Instructions for the helper** (optional): specific orders, e.g. "summarise faithfully, keep numbers exact".
-- **Thinking** (for thinking models): the helper's own level. Default follows the model's settings.
-- **Test:** sends a test to make sure the model works. **Delete:** removes the helper.
-
-## Using helpers in a chat
-
-In a project chat there are two ways:
-
-- **Let the AI decide:** just give the task and the main AI picks a helper by **When to use it**. Or say it outright: *"Have reader go through chapters 1–3 and summarise"*. The AI may still choose not to call a helper.
-- **Call one yourself with /helper:** type \`/helper\`, pick a helper's name from the list, then write the task: \`/helper reader Summarise chapter 2 in three points\`. The helper **definitely runs** with exactly the task you wrote, whether or not the main AI would have called it. The helper's result goes to the main AI, which writes the final answer.
-
-About \`/helper\`:
-
-- It only exists in a **project chat with a usable helper**. A normal chat has no such command: typing \`/helper\` there is just text, and the AI doesn't know what helpers are.
-- A helper **does not see the conversation**, so write the task in full: file names, the question, the form of answer. To have the main AI pass the result on unchanged, say so in the task, e.g. "…reply with the helper's answer word for word".
-- A wrong helper name, a missing task, or a project without helpers gives an error with the right names and **sends nothing**.
-- **Several helpers, or one helper several times:** write it right after \`/helper\`: \`reader,writer\` (two helpers), \`reader*3\` (three tasks for reader), \`reader*2,writer\`, or \`all\` (one task per helper; \`all*2\` is two each). You pick the helpers and write one request, e.g. \`/helper reader,writer reader summarises chapter 1, writer makes a quiz on chapter 1\`. **The main AI splits the request and writes each helper its own task**, and hands work only to the helpers you picked. Up to 20 tasks, at most 4 running at once, the rest wait their turn. Each task costs its own tokens, so use it when you really need it.
-- **Let the main AI use more helpers:** \`/helpers 6 Compare the three chapters and summarise\` lets the main AI split the work itself and hand out up to 6 tasks in this answer (up to 20). Without it the main AI starts **at most 3 tasks** per answer on its own, so tokens are not spent behind your back.
-- When a helper fails (model down, quota used up...): the main AI **does not wait for it or call it again**, it carries on with the project tools and says which part the helper could not do.
-- Handing work to a cloud helper from a local chat still asks first, as usual. **Stop** stops the helper too.
-
-- The main AI calls helpers with the \`delegate\` tool, up to **3 tasks** per answer (more when you allow it with \`/helper\` or \`/helpers\`). A helper reads the sources itself and sends text back; the main AI writes the final answer to you.
-- While running, the tool card shows what each helper is doing (e.g. *read notes.md…*). When done it shows time and tokens. The **Helper context** section of the right panel adds tasks and tokens per helper for that chat.
-- **Stop** stops the helper too.
-
-## Limits and safety
-
-- Helpers are **read-only**: they never create or change files, call other helpers, or use MCP or skills.
-- Each task has at most 8 tool rounds, 5 minutes and 20,000 characters of output; the main AI starts at most 3 tasks per answer on its own; you allow more with \`/helper\` or \`/helpers\` (up to 20 tasks, 4 running at once).
-- In a chat on a **local** model, handing work to a **cloud** helper shows a card asking first, since the sources would leave the computer.
-- A **Local only** project cannot save a cloud helper. Turning Local only on after a cloud helper exists marks it **Blocked** and chats skip it. **Missing** means the helper's provider was deleted: pick another.
-
-## When to use them
-
-- **Good:** a strong/pricey main AI, cheap or local helpers, jobs that read lots of documents or cross-check facts.
-- **Not worth it:** small projects. Each helper re-reads the files itself, so **total tokens go up**; it only pays off when the helper is clearly cheaper.
-- Give simple reading helpers a low **Thinking** level.
-`,
-  },
-
   models: {
     vi: `Trang **Models** (Manage → Models) là nơi bạn xem, thử và chỉnh từng model của một provider.
 
@@ -911,7 +806,7 @@ Mỗi model có icon để nhận ra hãng. App tự đoán theo tên (\`gemini�
 2. Tab **Logos** là logo các hãng (chia Popular, Models, Providers, Apps, có ô tìm); tab **Emoji** để chọn emoji (có bộ chọn sẵn, hoặc gõ/dán emoji bất kỳ).
 3. **Auto** quay lại icon tự đoán.
 
-Icon hiện ở trang Models, ô chọn model, avatar câu trả lời và ô chọn model của helper. **Provider** cũng có icon, chọn y như vậy: Settings → Providers → bấm icon bên trái ô **Name**.
+Icon hiện ở trang Models, ô chọn model và avatar câu trả lời. **Provider** cũng có icon, chọn y như vậy: Settings → Providers → bấm icon bên trái ô **Name**.
 
 ## Model chạy trên máy với llama.cpp
 
@@ -957,7 +852,7 @@ Every model has an icon so you can tell the company. The app guesses from the na
 2. The **Logos** tab has company logos (grouped as Popular, Models, Providers, Apps, with a search box); the **Emoji** tab has emoji (a ready set, or type/paste any emoji).
 3. **Auto** goes back to the guessed icon.
 
-Icons appear on the Models page, the model box, answer avatars and the helper's model box. **Providers** get icons too, picked the same way: Settings → Providers → click the icon left of **Name**.
+Icons appear on the Models page, the model box and answer avatars. **Providers** get icons too, picked the same way: Settings → Providers → click the icon left of **Name**.
 
 ## Local models with llama.cpp
 
@@ -1358,11 +1253,10 @@ Khung vàng dưới câu trả lời cho biết lý do:
 - **Connection closed:** nhà cung cấp hoặc cổng trung gian (9router…) đóng kết nối giữa chừng mà không báo lỗi. App tự nhờ model viết tiếp tối đa 2 lần; nếu vẫn đứt thì hiện khung này. Bấm **Continue** hoặc **Regenerate**; lỗi này thường là nhất thời ở phía nhà cung cấp.
 - **Content filter:** bộ lọc nội dung của nhà cung cấp chặn. Thử diễn đạt lại câu hỏi hoặc đổi model.
 
-## Công cụ, skill hay helper không chạy
+## Công cụ hay skill không chạy
 
 - Bật nút **Tools** ở ô chat. Model phải hỗ trợ **tool calling**; model không hỗ trợ sẽ không gọi được công cụ.
 - Thẻ hỏi **Allow / Deny** đang chờ bạn trả lời? AI chờ cho tới khi bạn chọn.
-- Helper hiện **Blocked** hoặc **Missing**: xem [Helpers](/help/helpers).
 
 ## Provider cloud bị từ chối
 
@@ -1424,11 +1318,10 @@ The yellow box under the answer says why:
 - **Connection closed:** the provider or a gateway (9router…) closed the connection mid-answer without an error. The app asks the model to carry on up to 2 times itself; if it still breaks you see this box. Press **Continue** or **Regenerate**; it is usually a temporary problem on the provider's side.
 - **Content filter:** the provider's content filter stopped it. Try rewording the question or another model.
 
-## Tools, skills or helpers don't run
+## Tools or skills don't run
 
 - Turn the **Tools** button on in the chat box. The model must support **tool calling**; otherwise it can't call tools.
 - Is an **Allow / Deny** card waiting? The AI waits until you choose.
-- A helper shows **Blocked** or **Missing**: see [Helpers](/help/helpers).
 
 ## A cloud provider is refused
 

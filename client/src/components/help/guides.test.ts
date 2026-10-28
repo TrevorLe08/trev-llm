@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { GUIDES } from './guides.ts';
 import { SECTIONS, type HelpLang } from './sections.ts';
 import { parseUi } from '../ui-intelligent/parse.ts';
+import { studioDemos } from './studio-demos.ts';
 
 const LANGS: HelpLang[] = ['vi', 'en'];
 const publicDir = new URL('../../../public/help-img/', import.meta.url);
@@ -42,4 +43,16 @@ test('every ```ui block in the guides can be drawn', () => {
         n++;
       }
   assert.ok(n >= 28, `only ${n} blocks`); // the gallery: 14 in each language
+});
+
+test('every {{studio:<kind>}} in the guides has a sample to draw', () => {
+  const kinds = new Set(Object.keys(studioDemos('vi')));
+  let n = 0;
+  for (const s of SECTIONS)
+    for (const l of LANGS)
+      for (const [, kind] of GUIDES[s.id][l].matchAll(/\{\{studio:(\w+)\}\}/g)) {
+        assert.ok(kinds.has(kind), `${s.id}/${l}: no sample for ${kind}`);
+        n++;
+      }
+  assert.equal(n, 10); // the gallery: 5 in each language
 });

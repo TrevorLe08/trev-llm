@@ -1,6 +1,6 @@
 # Trev AI 🍌
 
-Web chat chạy local với model từ **llama.cpp** (chạy trên máy), **9router** và API key của OpenAI, Gemini, Claude, OpenRouter. Trong app có trang **Help** (sidebar, `/help`): 15 hướng dẫn chi tiết kèm hình minh họa (mục cuối là thư viện giao diện thông minh vẽ sống, bấm thử được), mỗi phần một địa chỉ riêng (`/help/projects`, `/help/notebooks`, `/help/interactive`…), bằng tiếng Việt và tiếng Anh. Nội dung ở `client/src/components/help/guides.ts`, hình ở `client/public/help-img/`.
+Web chat chạy local với model từ **llama.cpp** (chạy trên máy), **9router** và API key của OpenAI, Gemini, Claude, OpenRouter. Trong app có trang **Help** (sidebar, `/help`): 14 hướng dẫn chi tiết kèm hình minh họa (mục cuối là thư viện giao diện thông minh vẽ sống, bấm thử được), mỗi phần một địa chỉ riêng (`/help/projects`, `/help/notebooks`, `/help/interactive`…), bằng tiếng Việt và tiếng Anh. Nội dung ở `client/src/components/help/guides.ts`, hình ở `client/public/help-img/`.
 
 ## Chạy
 
@@ -20,7 +20,7 @@ Mở http://localhost:7331. API chạy ở `127.0.0.1:7332` (đổi bằng biế
 
 Settings → Providers → **Add provider** → bấm **OpenAI**, **Google Gemini**, **Anthropic Claude** hoặc **OpenRouter** để điền sẵn địa chỉ, rồi dán API key (có link lấy key ngay dưới ô) → Add → **Test connection**.
 
-- Các hãng này được gọi qua endpoint tương thích OpenAI của chính họ, nên chat, công cụ, ảnh và helper đều dùng được như 9router. App tự xử lý vài khác biệt:
+- Các hãng này được gọi qua endpoint tương thích OpenAI của chính họ, nên chat, công cụ và ảnh đều dùng được như 9router. App tự xử lý vài khác biệt:
   - Claude: không gửi `temperature` và `top_p` (Claude 4.7 trở lên từ chối các giá trị này); danh sách model lấy bằng header `x-api-key`.
   - OpenAI: `max_tokens` được gửi thành `max_completion_tokens` (model reasoning của OpenAI cần vậy).
   - Danh sách model của OpenAI và Gemini bỏ các model không chat được (embedding, giọng nói, tạo ảnh, video).
@@ -40,9 +40,9 @@ Settings → Providers → **Add provider** → bấm **OpenAI**, **Google Gemin
 
 ## Icon của model
 
-Mỗi model có icon để dễ nhận ra: app tự đoán hãng theo tên (`gemini/…` → Gemini, `groq/openai/gpt-oss…` → OpenAI, `…nemotron…` → NVIDIA…), không đoán được thì hiện robot. Đổi icon ở trang **Models**: bấm icon cạnh ngôi sao → chọn **Logos** (hơn 330 logo của LobeHub, chia **Popular / Models / Providers / Apps** và có ô tìm) hoặc **Emoji** (chọn sẵn hoặc gõ/dán emoji bất kỳ); **Auto** quay lại icon tự đoán. Icon hiện ở trang Models, ô chọn model, avatar câu trả lời và ô chọn model của helper.
+Mỗi model có icon để dễ nhận ra: app tự đoán hãng theo tên (`gemini/…` → Gemini, `groq/openai/gpt-oss…` → OpenAI, `…nemotron…` → NVIDIA…), không đoán được thì hiện robot. Đổi icon ở trang **Models**: bấm icon cạnh ngôi sao → chọn **Logos** (hơn 330 logo của LobeHub, chia **Popular / Models / Providers / Apps** và có ô tìm) hoặc **Emoji** (chọn sẵn hoặc gõ/dán emoji bất kỳ); **Auto** quay lại icon tự đoán. Icon hiện ở trang Models, ô chọn model và avatar câu trả lời.
 
-**Provider** cũng có icon, chọn y như vậy: Settings → Providers → bấm icon bên trái ô Name (provider mới thì chọn lúc thêm). Tự đoán theo tên và địa chỉ (`Google Gemini`, `api.openai.com`, OpenRouter, Groq, Ollama…); 9router và llama.cpp không có logo riêng nên hiện robot cho tới khi bạn chọn. Icon provider hiện ở ô chọn provider (thanh trên, trang Models, helper). Logo lấy từ [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT); logo là nhãn hiệu của từng hãng.
+**Provider** cũng có icon, chọn y như vậy: Settings → Providers → bấm icon bên trái ô Name (provider mới thì chọn lúc thêm). Tự đoán theo tên và địa chỉ (`Google Gemini`, `api.openai.com`, OpenRouter, Groq, Ollama…); 9router và llama.cpp không có logo riêng nên hiện robot cho tới khi bạn chọn. Icon provider hiện ở ô chọn provider (thanh trên, trang Models). Logo lấy từ [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT); logo là nhãn hiệu của từng hãng.
 
 ## MCP và Skills
 
@@ -86,16 +86,6 @@ Sidebar → **Projects** → nút thư mục "+" để tạo project. Mỗi proj
   - Nhờ AI trong chat ("tạo 20 flashcard về chương 2") thì AI gửi yêu cầu sang Studio bằng `studio_create`, kết quả hiện ở cột Studio như khi bấm nút.
   - Khi bật Interactive answers, Summary, Study guide và FAQ có thể kèm khối ` ```ui ` trong từng phần; khối được kiểm bằng chính `parse.ts` của client trước khi lưu. Tắt thì Studio làm như thường, không tốn thêm token.
   - Xóa nguồn hay xóa notebook không xóa tệp mà project, chat hoặc notebook khác còn dùng.
-- **Helpers (model phụ):** panel **Helpers** ở trang project → Add. Mỗi helper là một model cố định do bạn chọn (provider + model), kèm tên, "When to use it" và hướng dẫn riêng (tùy chọn). Tối đa 5 helper.
-  - Trong chat của project, AI chính giao việc cho helper bằng tool `delegate`, tối đa 3 việc mỗi câu trả lời (nhiều hơn khi bạn cho phép bằng `/helper` hoặc `/helpers`). Helper tự đọc file nguồn rồi trả chữ về cho AI chính, AI chính viết câu trả lời cuối.
-  - **Tự gọi bằng `/helper`:** trong chat của project có helper, gõ `/helper <tên> <việc>` (menu gợi ý tên) để helper chắc chắn chạy với đúng việc bạn viết, không phụ thuộc AI chính. Lệnh này chỉ có trong project; ở chat thường nó là chữ thường và AI không biết gì về helper. Sai tên hoặc thiếu việc thì báo lỗi, không gửi gì.
-  - **Nhiều helper do bạn cho phép:** `/helper reader,writer <yêu cầu>`, `/helper reader*3 <yêu cầu>` (một helper nhận nhiều việc), `/helper all <yêu cầu>` (mỗi helper một việc): bạn chọn helper, AI chính tự chia yêu cầu và viết việc riêng cho từng helper (chỉ giao cho các helper đã chọn); tối đa 20 việc, chạy tối đa 4 việc cùng lúc. `/helper <tên> <việc>` với một tên thì chạy đúng việc bạn viết. `/helpers <N> <yêu cầu>` cho phép AI chính tự chia và giao tối đa N việc (N đến 20). Không có hai lệnh này, AI chính tự gọi **tối đa 3 việc** mỗi câu trả lời để khỏi tốn token ngoài ý muốn.
-  - Helper bị lỗi thì AI chính không chờ và không gọi lại helper đó: nó tự làm tiếp bằng công cụ của project và nói rõ phần helper không làm được.
-  - Helper **chỉ đọc**: không tạo hay sửa file, không gọi helper khác, không dùng MCP hay skill.
-  - Giới hạn: mỗi việc tối đa 8 vòng tool và 5 phút, AI chính tự gọi tối đa 3 việc mỗi câu trả lời. Khi helper đang chạy, thẻ tool hiện nó đang làm gì (ví dụ `read notes.md…`); xong thì hiện thời gian và số token. Mục **Helper context** ở panel phải của chat project cộng số việc và token theo từng helper (thay cho mục Files sent, vì chat project không đính kèm file). Bấm Stop thì helper dừng luôn.
-  - Helper dùng system prompt và tham số lưu ở trang Models cho model đó. Với model biết suy nghĩ, chọn được mức **Thinking** riêng cho helper (Off / Low / Medium / High); để Default thì theo cài đặt của model.
-  - Chat dùng model local mà giao việc cho helper cloud thì hỏi lại trước, vì file nguồn sẽ ra ngoài qua helper. Project **Local only** không lưu được helper cloud; bật Local only sau khi đã có helper cloud thì helper đó hiện "Blocked" và chat bỏ qua nó.
-  - Nên dùng khi AI chính mạnh/đắt còn helper rẻ hoặc chạy local: mỗi helper đọc lại file riêng nên tổng token tăng.
 - **Chat trong project không đính kèm file:** kéo file vào ô chat thì file được thêm vào project.
 - Chat trong project có địa chỉ riêng `/projects/<projectId>/chat/<chatId>`; chat thường là `/chat/<chatId>`. Link cũ tự chuyển sang đúng địa chỉ.
 - Chat thường có thể chuyển **vào** một project (menu "…" → Move to project), nhưng chat trong project thì ở luôn trong project đó: không gỡ ra hay chuyển sang project khác. Xóa project thì **xóa luôn các chat bên trong**.

@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { ArrowUp, Bot, BookOpenText, Cloud, Loader2, Minimize2, Paperclip, Puzzle, ShieldCheck, Square, UserRound, Wrench, X } from 'lucide-react';
+import { ArrowUp, BookOpenText, Cloud, Loader2, Minimize2, Paperclip, Puzzle, ShieldCheck, Square, UserRound, Wrench, X } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { showError, toggleOverview, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
 import { compact, send, stop } from '@/state/chat.ts';
 import { selectedModel } from '@/state/models.ts';
-import { conversationQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
+import { conversationQuery, notebookQuery, skillsQuery } from '@/api/queries.ts';
 import { confirmCloudSend, useDestination } from '@/state/privacy.ts';
 import { onCompose } from '@/components/ui-intelligent/compose.ts';
 import { addProjectFiles } from '@/state/projects.ts';
@@ -16,12 +16,12 @@ import type { Attachment } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { chatPath } from '@/lib/paths.ts';
-import { helperTasks, insertSlash, insertWord, slashAt } from '@/lib/slash';
+import { insertSlash, slashAt } from '@/lib/slash';
 import { CHAT_ACCEPT, FileChip, rejectReason } from '@/components/chat/FileChip.tsx';
 import { projectFilesOnly } from '@/components/projects/NewProjectDialog.tsx';
 import { sourceFilesOnly } from '@/components/notebooks/sources.ts';
 import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.tsx';
-import SlashMenu, { COMMANDS, HELPER_COMMAND, HELPERS_COMMAND, ranked, type Option } from '@/components/chat/SlashMenu.tsx';
+import SlashMenu, { COMMANDS, ranked, type Option } from '@/components/chat/SlashMenu.tsx';
 import EffortPicker from '@/components/chat/EffortPicker.tsx';
 
 
@@ -36,7 +36,6 @@ export default function Composer({ conversationId, projectId, notebookId, placeh
   const inNotebook = notebookId ?? chat?.notebook_id ?? undefined; // …or become this notebook's sources
   const { provider, cloud, blocked } = useDestination(inProject);
   const prepared = useQuery({ ...notebookQuery(inNotebook ?? ''), enabled: !!inNotebook }).data?.sources.some((s) => s.selected && s.summary?.status === 'done' && !s.summary.stale);
-  const helpers = useQuery({ ...projectQuery(inProject ?? ''), enabled: !!inProject }).data?.helpers ?? []; // /helper only exists in a project
   const navigate = useNavigate();
   const streaming = useStore((s) => !!s.streaming);
   const [text, setText] = useState('');
@@ -50,32 +49,18 @@ export default function Composer({ conversationId, projectId, notebookId, placeh
   const [below, setBelow] = useState(false); // the slash menu opens under the box when the box sits too high for it above
 
   // Slash menu: a "/word" being typed anywhere (start of the text or after a space) lists skills; at the very start
-  // it also lists commands. The server inlines each named skill's SKILL.md; commands run here. After "/helper " the
-  // project's helpers are listed instead.
+  // it also lists commands. The server inlines each named skill's SKILL.md; commands run here.
   const { data: skills = null, refetch: refetchSkills } = useQuery(skillsQuery);
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState(false); // Esc pressed
   const at = slashAt(text, caret);
   const slash = at?.query;
-  const helperArg = helpers.length && !/\S/.test(text[caret] ?? ' ') ? /^\s*\/helper\s+(\S*)$/i.exec(text.slice(0, caret)) : null;
-  const helperOptions: Option[] = helperArg
-    ? ranked(
-        [
-          ...helpers.map((h) => ({ kind: 'helper' as const, name: h.name, description: h.when || h.model, providerId: h.providerId, model: h.model })),
-          { kind: 'helper' as const, name: 'all', description: 'Every helper once (all*2: each twice)' },
-        ],
-        helperArg[1].toLowerCase(),
-      )
-    : [];
-  const menuOpen = (!!at || helperOptions.length > 0) && !dismissed;
+  const menuOpen = !!at && !dismissed;
   const q = slash?.toLowerCase() ?? '';
-  const commands = menuOpen && at?.start === 0 ? ranked(helpers.length ? [...COMMANDS, HELPER_COMMAND, HELPERS_COMMAND] : COMMANDS, q) : [];
+  const commands = menuOpen && at?.start === 0 ? ranked(COMMANDS, q) : [];
   const skillMatches = menuOpen && at ? ranked((skills ?? []).filter((s) => s.enabled), q) : [];
-  const options: Option[] = helperOptions.length ? helperOptions : [...commands.map((c) => ({ ...c, kind: 'command' as const })), ...skillMatches.map((s) => ({ ...s, kind: 'skill' as const }))];
-  // "/helper reader …", "/helper reader*2,writer …" or "/helper all …" typed in full: the helpers it runs, one per task
-  const running = helperTasks(/^\s*\/helper\s+(\S+)(?:\s|$)/i.exec(text)?.[1].toLowerCase() ?? '', helpers.map((h) => h.name));
-  const allowed = helpers.length ? Number(/^\s*\/helpers\s+(\d{1,2})(?:\s|$)/i.exec(text)?.[1]) || 0 : 0; // "/helpers 6 …": the AI may start up to 6 helper tasks
+  const options: Option[] = [...commands.map((c) => ({ ...c, kind: 'command' as const })), ...skillMatches.map((s) => ({ ...s, kind: 'skill' as const }))];
   // Same rule as the server's expandSkillCommand: "/name" of an enabled skill as a word of its own.
   const named = new Set([...text.matchAll(/(?<=^|\s)\/(\S+)/g)].map((m) => m[1]));
   const picked = skills?.filter((s) => s.enabled && named.has(s.name)) ?? [];
@@ -103,10 +88,10 @@ export default function Composer({ conversationId, projectId, notebookId, placeh
   useEffect(() => {
     setActive(0);
     setDismissed(false);
-  }, [slash, helperArg?.[1]]);
+  }, [slash]);
   const pick = (o: Option) => {
-    // a helper's name replaces the word after "/helper "; anything else replaces the "/word" being typed
-    const r = o.kind === 'helper' && helperArg ? insertWord(text, caret - helperArg[1].length, helperArg[1].length, o.name) : at && insertSlash(text, at, o.name);
+    // the picked name replaces the "/word" being typed
+    const r = at && insertSlash(text, at, o.name);
     if (!r) return;
     setText(r.text);
     setCaret(r.caret);
@@ -203,21 +188,11 @@ export default function Composer({ conversationId, projectId, notebookId, placeh
             <Loader2 className="size-3.5 animate-spin" /> {adding}
           </div>
         )}
-        {(command || running || allowed > 0 || picked.length > 0) && (
+        {(command || picked.length > 0) && (
           <div className="flex flex-wrap gap-1.5 px-3 pt-3">
             {command && (
               <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-xs font-medium text-primary" title={command.description}>
                 <Minimize2 className="size-3.5" /> Compact this chat
-              </span>
-            )}
-            {running && (
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-xs font-medium text-primary" title={helpers.find((h) => h.name === running[0])?.when || helpers.find((h) => h.name === running[0])?.model}>
-                <Bot className="size-3.5" /> {running.length > 1 ? `The AI splits this into ${running.length} helper tasks: ${[...new Set(running)].join(', ')}` : `Run helper ${running[0]} yourself`}
-              </span>
-            )}
-            {allowed > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-xs font-medium text-primary" title="Without this the AI starts at most 3 helper tasks on its own">
-                <Bot className="size-3.5" /> The AI may use up to {Math.min(allowed, 20)} helper tasks
               </span>
             )}
             {picked.map((s) => (

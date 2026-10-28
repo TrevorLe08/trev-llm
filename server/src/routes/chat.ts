@@ -5,7 +5,6 @@ import { HttpError } from '../core/http.ts';
 import { getJob, watch } from '../core/jobs.ts';
 import { getProvider } from '../models/providers.ts';
 import { generate } from '../chat/generate.ts';
-import { checkHelperCommand } from '../chat/helpers.ts';
 import { SendBody, Settings } from '../chat/schema.ts';
 import { allMessages, attachmentsOf, getConversation, getMessage, insertUser } from '../chat/store.ts';
 import { afterSummary, pathTo } from '../chat/tree.ts';
@@ -34,7 +33,6 @@ chat.post('/conversations/:id/messages', async (req, res) => {
   const conv = getConversation(req.params.id);
   checkProvider(conv, b.providerId);
   checkAttachments(conv, b.attachmentIds);
-  checkHelperCommand(conv, b.content);
   const userId = insertUser(conv, conv.leaf_id, b.content, b.attachmentIds);
   await generate(res, conv, userId, b);
 });
@@ -67,7 +65,6 @@ chat.post('/messages/:id/edit', async (req, res) => {
   const conv = getConversation(m.conversation_id);
   checkProvider(conv, b.providerId);
   checkAttachments(conv, b.attachmentIds, attachmentsOf(m).map((a) => a.id));
-  checkHelperCommand(conv, b.content);
   const userId = insertUser(conv, m.parent_id, b.content, b.attachmentIds);
   await generate(res, conv, userId, b);
 });

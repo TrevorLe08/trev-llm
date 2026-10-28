@@ -95,8 +95,6 @@ export interface ToolCall {
   startedAt?: number; // when it started running (server clock, same machine)
   ms?: number; // how long it ran
   file?: { id: string; path: string }; // a project file the call created (project_create_file)
-  // delegate: each helper task it ran; while it runs, `running` and what the helper is doing (`step`)
-  helpers?: { helper: string; model: string; ok: boolean; ms: number; tokens?: number; running?: boolean; step?: string }[];
 }
 
 // One model turn of a tool-using reply: its text, then the tools it called.
@@ -295,18 +293,7 @@ export interface ProjectView {
   // path: inside the project, e.g. src/a.ts; ai: created by the AI in a chat (listed apart, not sent whole)
   files: { id: string; name: string; path: string; mime: string; size: number; ai: boolean; tokens: number }[];
   folders: string[]; // folders the user made (they may be empty)
-  helpers: Helper[];
   tokens: number;
-}
-
-// A fixed model a project's chats may hand work to (delegate). It only reads the project files.
-export interface Helper {
-  name: string; // what the main model calls it by: a-z, 0-9, - and _
-  providerId: string;
-  model: string;
-  when: string; // shown to the main model: when to use it
-  instructions: string; // added to the helper's own system prompt
-  effort?: Effort; // how much it thinks; unset = the model's own settings
 }
 
 // System prompt + params saved for one model ('*', '*' = the defaults for every model).

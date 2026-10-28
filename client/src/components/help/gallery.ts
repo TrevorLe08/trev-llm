@@ -7,6 +7,8 @@ export function gallery(lang: HelpLang) {
   const t = (vi: string, en: string) => (lang === 'vi' ? vi : en);
   const ui = (block: object) => `\`\`\`ui\n${JSON.stringify(block)}\n\`\`\``;
   const part = (n: number, name: string, what: string, ask: string, block: object) => `## ${n}. ${name}\n\n${what}\n\n> ${t('Thử hỏi', 'Try asking')}: “${ask}”\n\n${ui(block)}`;
+  // a Studio view, drawn by HelpSectionPage where {{studio:<kind>}} stands (StudioDemo.tsx)
+  const studio = (n: number, kind: string, name: string, what: string) => `## ${n}. ${name}\n\n${what}\n\n> ${t('Cách làm', 'How')}: ${t(`bấm **${name}** trong cột Studio của notebook, hoặc nhờ trong chat notebook.`, `click **${name}** in a notebook's Studio column, or ask in the notebook's chat.`)}\n\n{{studio:${kind}}}`;
 
   return [
     t(
@@ -205,5 +207,15 @@ export function gallery(lang: HelpLang) {
         { label: t('Theo kênh', 'By channel'), blocks: [{ type: 'chart', kind: 'pie', labels: ['Website', 'App', t('Cửa hàng', 'Store')], series: [{ name: t('Đơn hàng', 'Orders'), values: [610, 452, 222] }] }] },
       ],
     }),
+
+    t(
+      '---\n\nCác mục dưới đây là giao diện **Studio trong notebook**: Studio làm chúng từ các nguồn đã tick, mỗi ý kèm đoạn trích được kiểm lại trong nguồn (đoạn không tìm thấy hiện màu vàng). Dữ liệu dưới đây là mẫu, nhưng giao diện là thật: tick, chuyển phần, tìm, đổi kiểu xem đều được. Xem thêm ở [Notebooks](/help/notebooks).',
+      '---\n\nThe parts below are the **Studio views in a notebook**: Studio makes them from the ticked sources, each point with a quote checked against the source (one not found shows in yellow). The data is a sample but the views are real: tick, move between parts, search and switch views. More in [Notebooks](/help/notebooks).',
+    ),
+    studio(15, 'keypoints', 'Key points', t('Các ý chính, quan trọng nhất trước: 3 ý đầu được làm nổi. Tick ý đã nhớ, **Review one by one** để ôn từng ý, nút 💬 hỏi kỹ hơn trong chat.', 'The main points, most important first: the first three stand out. Tick what you remember, **Review one by one** to go through them, 💬 to ask more in the chat.')),
+    studio(16, 'summary', 'Summary', t('Đọc từng phần: bên trái là số phút đọc và các phần, bên phải là phần đang mở với **Previous / Next**. Hai bên cuộn riêng.', 'Read part by part: minutes to read and the parts on the left, the open part on the right with **Previous / Next**. Each side scrolls on its own.')),
+    studio(17, 'faq', 'FAQ', t('Câu hỏi bấm để mở; ô tìm lọc cả câu hỏi lẫn câu trả lời và tự mở các câu khớp. **Ask more** hỏi tiếp trong chat.', 'Questions open on a click; the search covers questions and answers and opens every match. **Ask more** follows up in the chat.')),
+    studio(18, 'studyguide', 'Study guide', t('Học từng phần: bên trái là tiến độ và các phần, **Got it** đánh dấu đã học rồi sang phần tiếp, **Quiz me in the chat** nhờ AI ra câu hỏi kiểm tra. Phần đã học được nhớ trong trình duyệt.', 'Learn part by part: progress and the parts on the left, **Got it** marks one learned and moves on, **Quiz me in the chat** has the AI quiz you. What you learned is kept in this browser.')),
+    studio(19, 'table', 'Data table', t('Tìm, bấm tiêu đề để sắp xếp, xem dạng **Table / Cards / Chart** (Chart khi có cột số, chọn từng cột). Bấm một dòng để xem đoạn trích.', 'Search, click a header to sort, view as **Table / Cards / Chart** (Chart when a column holds numbers, one column at a time). Click a row to see its quote.')),
   ].join('\n\n');
 }

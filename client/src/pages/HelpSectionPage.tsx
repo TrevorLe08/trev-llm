@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { SECTIONS } from '@/components/help/sections.ts';
 import { GUIDES } from '@/components/help/guides.ts';
 import { LangToggle, useHelpLang } from '@/components/help/HelpLang.tsx';
+import { StudioDemo } from '@/components/help/StudioDemo.tsx';
 import Markdown from '@/components/chat/Markdown.tsx';
 import { useStore } from '@/state/store.ts';
 import { cn } from '@/lib/utils';
@@ -66,7 +67,8 @@ export default function HelpSectionPage() {
           </div>
 
           <div lang={lang} data-selectable onClick={onClick} className="[&_img]:max-h-[28rem] [&_img]:max-w-full [&_img]:border [&_img]:shadow-sm [&_img]:rounded-lg">
-            <Markdown text={text} />
+            {/* {{studio:<kind>}} splits the guide: a sample Studio item drawn by the real view sits there */}
+            {text.split(/\{\{studio:(\w+)\}\}/).map((part, k) => (k % 2 ? <StudioDemo key={k} kind={part} lang={lang} /> : <Markdown key={k} text={part} />))}
           </div>
 
           <div className="mt-10 grid gap-3 border-t pt-6 sm:grid-cols-2">

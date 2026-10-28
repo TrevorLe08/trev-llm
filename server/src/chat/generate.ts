@@ -13,13 +13,12 @@ import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitD
 import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, type ContextParts } from './context.ts';
 import { createFileTool } from './files.ts';
 import { toApiMessages, toolCallParams } from './history.ts';
-import { helperTools } from './helpers.ts';
 import { checkCites, notebookContext, notebookTools, type Cite, type NotebookPlan } from './notebooks.ts';
 import { fileBudget, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
 import { allMessages, attachmentsOf, loadAttachments, setLeaf, view } from './store.ts';
-import { cutOff, streamRound, type PendingCall } from './stream.ts';
+import { cutOff, streamRound } from './stream.ts';
 import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
@@ -90,23 +89,17 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // After `start`, so the UI shows the reply box while slow MCP servers start up.
     const withTools = s.tools && !compact;
     if (withTools) send('phase', { label: 'Starting tools (MCP, skills)…' });
-    // Project chats always get the project file tools ("Tools" in the chat box is for MCP and skills), other chats create_file,
-    // and delegate when the project has helper models.
+    // Project chats always get the project file tools ("Tools" in the chat box is for MCP and skills), other chats create_file.
     let info: ModelInfo | undefined; // the answering model, once known: its context size and vision shape the project part
     const cites: Cite[] = []; // a notebook chat: the passages this reply may cite as [n]
-    const last = history.at(-1);
-    const helpers: ReturnType<typeof helperTools> = conv.project_id && !compact ? helperTools(conv.project_id, provider, last?.role === 'user' ? last.content : '') : { entries: [], prompt: '' };
     const toolset = withEntries(
       withTools ? await buildToolset() : null,
       compact ? []
-      : conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false), ...helpers.entries]
+      : conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false)]
       : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui), createFileTool(cites)]
       : [createFileTool()],
     );
     const useTools = !!toolset?.defs.length;
-    // "/helper <who> <task>" ending the chat: the user runs those helpers, so the first round is this delegate call,
-    // made here instead of by the model, and the model's first words come after the helpers' answers.
-    const forcedCall: PendingCall | undefined = helpers.forced && { id: randomUUID(), name: 'delegate', args: JSON.stringify({ tasks: helpers.forced }) };
     // Only messages after the latest /compact summary are sent; the summary goes into the system message.
     const { summary, rest } = afterSummary(history);
     const earlier = summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;
@@ -121,7 +114,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       conv.notebook_id ? notebookContext(conv.notebook_id, budget, questions, cites, s.overview) : projectContext(conv.project_id, budget, vision);
     let project = await contextFor(fileBudget(), true); // until the model is known
     const systemMessages = (): ChatCompletionMessageParam[] => {
-      const text = [cfg.systemPrompt, project.text, helpers.prompt, about, earlier, useTools ? toolset!.prompt : ''].filter(Boolean).join('\n\n');
+      const text = [cfg.systemPrompt, project.text, about, earlier, useTools ? toolset!.prompt : ''].filter(Boolean).join('\n\n');
       return text ? [{ role: 'system', content: text }] : [];
     };
     const parts: ContextParts = {
@@ -129,7 +122,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       ...toolParts(useTools ? toolset : null),
       chat: 0,
       summary: estTokens(earlier),
-      project: estTokens(project.text) + estTokens(helpers.prompt),
+      project: estTokens(project.text),
       files: 0,
       images: 0,
     };
@@ -216,13 +209,12 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         info = infos?.find((i) => i.id === model);
         if (conv.project_id || conv.notebook_id) {
           project = await contextFor(fileBudget(info), info?.vision !== false);
-          parts.project = estTokens(project.text) + estTokens(helpers.prompt);
+          parts.project = estTokens(project.text);
           parts.images = chatImages + project.images.length;
         }
         let wrapUp = false; // tool limit reached: one last round, tools off, to write the answer
         const maxRounds = conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
         for (let step = 1; ; step++) {
-          const forced = step === 1 ? forcedCall : undefined;
           const body = {
             model,
             messages: [...systemMessages(), ...withProjectImages(apiMessages, project.images)],
@@ -234,20 +226,18 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           } as ChatCompletionCreateParamsStreaming;
           const started = Date.now();
           usage = undefined;
-          stopPhase = forced || resumeAt !== undefined ? () => {} : await waitPhase(provider, model, send); // a carry-on request has its own label
+          stopPhase = resumeAt !== undefined ? () => {} : await waitPhase(provider, model, send); // a carry-on request has its own label
           if (wrapUp) send('phase', { label: `Tool limit reached (${maxRounds} rounds): writing the answer from what was found…` });
-          const streamed = forced
-            ? { calls: [forced], finish: null }
-            : await streamRound(
-                provider,
-                body,
-                ac.signal,
-                () => stopPhase(), // first chunk: the model is answering
-                (c, r) => {
-                  const split = splitter.push(c);
-                  add(split.content, r + split.reasoning);
-                },
-              );
+          const streamed = await streamRound(
+            provider,
+            body,
+            ac.signal,
+            () => stopPhase(), // first chunk: the model is answering
+            (c, r) => {
+              const split = splitter.push(c);
+              add(split.content, r + split.reasoning);
+            },
+          );
           usage = streamed.usage;
           finish = streamed.finish ?? finish;
           cut = cutOff(streamed);
@@ -303,11 +293,10 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               c.status = 'running';
               c.startedAt = Date.now();
               send('tool', c);
-              const r = await runTool(toolset!, c, ac.signal, (p) => send('tool', Object.assign(c, p)));
+              const r = await runTool(toolset!, c, ac.signal);
               Object.assign(c, { status: r.ok ? 'done' : 'error', result: r.text, ms: Date.now() - c.startedAt });
               if (r.image) shown.push({ type: 'text', text: `${c.name} result:` }, r.image);
               if (r.file) c.file = r.file;
-              if (r.helpers) c.helpers = r.helpers;
             }
             send('tool', c);
             apiMessages.push({ role: 'tool', tool_call_id: c.id, content: c.result ?? '' });

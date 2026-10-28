@@ -1,4 +1,4 @@
-import { Boxes, Bot, CircleHelp, FileOutput, FolderKanban, Gauge, LayoutDashboard, MessageSquare, NotebookText, Plug, Puzzle, Rocket, Shapes, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
+import { Boxes, CircleHelp, FileOutput, FolderKanban, Gauge, LayoutDashboard, MessageSquare, NotebookText, Plug, Puzzle, Rocket, Shapes, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
 
 export type HelpLang = 'vi' | 'en';
 
@@ -18,13 +18,12 @@ export const SECTIONS: HelpSection[] = [
   { id: 'notebooks', icon: NotebookText, title: { vi: 'Notebooks', en: 'Notebooks' }, summary: { vi: 'Hỏi đáp có trích dẫn từ tài liệu, OCR, tóm tắt và Studio.', en: 'Cited answers from your documents, OCR, summaries and Studio.' } },
   { id: 'files', icon: FileOutput, title: { vi: 'AI tạo file', en: 'AI-made files' }, summary: { vi: 'Word, Excel, PowerPoint, PDF và quy ước slide.', en: 'Word, Excel, PowerPoint, PDF and slide conventions.' } },
   { id: 'interactive', icon: LayoutDashboard, title: { vi: 'Giao diện thông minh', en: 'Interactive answers' }, summary: { vi: 'Biểu đồ, máy tính, checklist, quiz ngay trong chat.', en: 'Charts, calculators, checklists and quizzes in the chat.' } },
-  { id: 'helpers', icon: Bot, title: { vi: 'Helpers (model phụ)', en: 'Helpers' }, summary: { vi: 'Cho AI chính giao việc cho các model khác.', en: 'Let the main AI hand tasks to other models.' } },
   { id: 'models', icon: Boxes, title: { vi: 'Models và icon', en: 'Models and icons' }, summary: { vi: 'Sao, Test, cài đặt từng model, icon và llama.cpp.', en: 'Stars, Test, per-model settings, icons and llama.cpp.' } },
   { id: 'privacy', icon: ShieldCheck, title: { vi: 'Riêng tư', en: 'Privacy' }, summary: { vi: 'Local và Cloud, Local only, khóa app.', en: 'Local vs Cloud, Local only, app lock.' } },
   { id: 'personalization', icon: Sparkles, title: { vi: 'Cá nhân hóa', en: 'Personalization' }, summary: { vi: 'Hồ sơ, giọng văn và custom instructions.', en: 'Profile, tone and custom instructions.' } },
   { id: 'mcp', icon: Plug, title: { vi: 'MCP', en: 'MCP' }, summary: { vi: 'Nối công cụ ngoài cho AI và kiểm soát quyền.', en: 'Connect outside tools and control permissions.' } },
   { id: 'skills', icon: Puzzle, title: { vi: 'Skills', en: 'Skills' }, summary: { vi: 'Dạy AI một quy trình, gọi bằng /tên-skill.', en: 'Teach the AI a routine, call it with /skill-name.' } },
   { id: 'troubleshooting', icon: CircleHelp, title: { vi: 'Xử lý sự cố', en: 'Troubleshooting' }, summary: { vi: 'Model không trả lời, không thấy model, quên mật khẩu…', en: 'Model will not answer, no models listed, forgot password…' } },
-  { id: 'ui-gallery', icon: Shapes, title: { vi: 'Thư viện giao diện thông minh', en: 'Interactive UI gallery' }, summary: { vi: 'Minh họa sống từng loại giao diện, bấm thử được ngay.', en: 'A live example of every kind of interface, to click right here.' } },
+  { id: 'ui-gallery', icon: Shapes, title: { vi: 'Thư viện giao diện thông minh', en: 'Interactive UI gallery' }, summary: { vi: 'Minh họa sống từng loại giao diện trong chat và Studio của notebook, bấm thử được ngay.', en: 'A live example of every interface in the chat and in a notebook’s Studio, to click right here.' } },
 ];
 
