@@ -1,0 +1,218 @@
+import OpenAI from 'openai';
+import { z } from 'zod';
+import { all, db, get, run, type ProviderRow } from '../core/db.ts';
+import { friendlyError } from '../core/http.ts';
+import { getSetting, setSetting } from '../core/settings.ts';
+import { assertMayUse } from '../chat/privacy.ts';
+import { isEmbeddingModel } from '../models/gguf.ts';
+import { embedRouterKey, scanModels } from '../models/llama.ts';
+import { openaiClient } from '../models/providers.ts';
+import { modelId, vendorOf } from '../models/vendors.ts';
+import { ensureIndexed, searchChunks, type Passage } from './chunks.ts';
+
+// Search by meaning beside the keyword search: each passage of rag_fts gets a vector from the embedding model picked on
+// the Models page, a question gets one too, and the passages nearest to it are ranked together with BM25's. A question
+// in Vietnamese then finds the English passage that says the same. Without a model, or while it fails or has not got to
+// a source yet, the keyword search alone answers, as before.
+export const EmbedChoice = z.object({ providerId: z.string().min(1), model: z.string().trim().min(1).max(300) });
+export type EmbedChoice = z.infer<typeof EmbedChoice>;
+
+export function embedChoice(): EmbedChoice | null {
+  try {
+    return EmbedChoice.parse(JSON.parse(getSetting('embedding') ?? 'null'));
+  } catch {
+    return null;
+  }
+}
+export const setEmbedChoice = (c: EmbedChoice | null) => setSetting('embedding', c && JSON.stringify(c));
+const tag = (c: EmbedChoice) => `${c.providerId}:${c.model}`; // kept with each vector: another model's do not compare
+
+const BATCH = 32; // passages per request
+const MAX_DIMS = 1024; // shortcut: longer vectors are cut to 1024 (fine for Matryoshka models: Gemini, OpenAI, Qwen3); keep them whole if a model without that ever needs more
+const QUERY_WAIT = 20_000; // ms; the first question may wait for a local model to load
+
+const unit = (v: number[]) => {
+  const out = Float32Array.from(v.slice(0, MAX_DIMS));
+  const n = Math.hypot(...out) || 1;
+  return out.map((x) => x / n);
+};
+export const dot = (a: Float32Array, b: Float32Array) => {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+  return s;
+};
+
+// Refused (privacy.ts) for a cloud provider in local-only mode, like every other request to a model.
+export async function embed(c: EmbedChoice, input: string[], signal?: AbortSignal): Promise<Float32Array[]> {
+  const p = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', c.providerId);
+  if (!p) throw new Error('The embedding provider no longer exists');
+  assertMayUse(p);
+  const client = p.kind === 'llamacpp' ? new OpenAI({ ...(await embedRouterKey()), maxRetries: 0 }) : await openaiClient(p);
+  const res = await client.embeddings.create({ model: c.model, input, encoding_format: 'float' }, { signal });
+  return res.data.sort((a, b) => a.index - b.index).map((d) => unit(d.embedding));
+}
+
+// What can be picked: llama.cpp's GGUF files that are embedding models, 9Router's own list of embedding models (its
+// usual list leaves them out), else the models of the provider's list named like one.
+export async function embeddingModels(p: ProviderRow): Promise<string[]> {
+  if (p.kind === 'llamacpp') return scanModels().filter((m) => isEmbeddingModel(m.path)).map((m) => m.id);
+  const vendor = vendorOf(p);
+  if (vendor === 'anthropic') return []; // no embedding API
+  if (!vendor) {
+    const res = await fetch(`${p.base_url.replace(/\/$/, '')}/models/embedding`, { headers: { Authorization: `Bearer ${p.api_key || 'none'}` }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    const list = res?.ok ? ((await res.json().catch(() => ({}))) as { data?: { id: string }[] }).data : undefined;
+    if (list?.length) return list.map((m) => m.id);
+  }
+  return (await (await openaiClient(p)).models.list()).data.map((m) => modelId(m.id)).filter((id) => /embed/i.test(id));
+}
+
+// ---------- making the vectors, in the background ----------
+const queue = new Set<string>(); // uploads with passages still to embed
+export const job = { running: false, error: '' };
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function embedPatiently(c: EmbedChoice, input: string[]) {
+  for (let t = 0; ; t++) {
+    try {
+      return await embed(c, input);
+    } catch (err) {
+      if (t >= 4 || (err as { status?: number }).status !== 429) throw err;
+      await wait(15_000 * (t + 1)); // rate limited (a free tier): wait it out
+    }
+  }
+}
+
+// Embeds the passages of these uploads that have no vector from the current model (none yet, or another model's).
+export function queueEmbedding(ids: string[]) {
+  if (!embedChoice()) return;
+  for (const id of ids) queue.add(id);
+  if (!job.running) void drain();
+}
+
+async function drain() {
+  job.running = true;
+  job.error = '';
+  try {
+    for (let c = embedChoice(); c && queue.size; c = embedChoice()) {
+      const id = queue.values().next().value!;
+      const model = tag(c);
+      const todo = all<{ id: number; text: string; heading: string }>(
+        'SELECT rowid AS id, text, heading FROM rag_fts f WHERE attachment_id = ? AND NOT EXISTS (SELECT 1 FROM rag_vec v WHERE v.chunk_id = f.rowid AND v.model = ?)',
+        id, model,
+      );
+      for (let i = 0; i < todo.length && embedChoice() && tag(embedChoice()!) === model; i += BATCH) {
+        const part = todo.slice(i, i + BATCH);
+        const vecs = await embedPatiently(c, part.map((p) => (p.heading ? `${p.heading}\n${p.text}` : p.text)));
+        db.exec('BEGIN');
+        try {
+          part.forEach((p, j) => run('INSERT OR REPLACE INTO rag_vec (chunk_id, attachment_id, model, vec) VALUES (?, ?, ?, ?)', p.id, id, model, new Uint8Array(vecs[j].buffer)));
+          db.exec('COMMIT');
+        } catch (err) {
+          db.exec('ROLLBACK');
+          throw err;
+        }
+      }
+      queue.delete(id);
+    }
+  } catch (err) {
+    job.error = friendlyError(err, 'Embedding');
+    queue.clear(); // asked again by the next question, or by Build on the Models page
+  } finally {
+    job.running = false;
+  }
+}
+
+// Every source of every notebook: cut into passages first if no question has done it yet.
+export async function embedAllSources() {
+  const ids = all<{ id: string }>('SELECT DISTINCT a.id FROM notebook_sources s JOIN attachments a ON a.id = s.attachment_id WHERE a.text IS NOT NULL').map((r) => r.id);
+  try {
+    await ensureIndexed(ids);
+  } catch (err) {
+    job.error = friendlyError(err, 'Indexing');
+  }
+  queueEmbedding(ids);
+}
+
+export function embedStatus() {
+  const c = embedChoice();
+  const n = (sql: string, ...a: string[]) => get<{ n: number }>(sql, ...a)!.n;
+  const inNotebooks = 'attachment_id IN (SELECT attachment_id FROM notebook_sources)';
+  return {
+    choice: c,
+    passages: n(`SELECT count(*) AS n FROM rag_fts WHERE ${inNotebooks}`),
+    embedded: c ? n(`SELECT count(*) AS n FROM rag_vec WHERE model = ? AND ${inNotebooks}`, tag(c)) : 0,
+    // sources no question has read yet: their passages are not counted until then (or Build)
+    unindexed: n(`SELECT count(DISTINCT a.id) AS n FROM notebook_sources s JOIN attachments a ON a.id = s.attachment_id WHERE a.text IS NOT NULL AND a.id NOT IN (SELECT attachment_id FROM rag_indexed)`),
+    running: job.running,
+    error: job.error,
+  };
+}
+
+// ---------- searching ----------
+// The vectors of one upload, kept in memory while their count stays the same (new ones written, or the passages cut again).
+const cache = new Map<string, { model: string; count: number; ids: number[]; vecs: Float32Array[] }>();
+function vectorsOf(id: string, model: string) {
+  const count = get<{ n: number }>('SELECT count(*) AS n FROM rag_vec WHERE attachment_id = ? AND model = ?', id, model)!.n;
+  const had = cache.get(id);
+  if (had?.model === model && had.count === count) return had;
+  const rows = all<{ chunk_id: number; vec: Uint8Array }>('SELECT chunk_id, vec FROM rag_vec WHERE attachment_id = ? AND model = ?', id, model);
+  const v = { model, count, ids: rows.map((r) => r.chunk_id), vecs: rows.map((r) => new Float32Array(new Uint8Array(r.vec).buffer)) };
+  cache.set(id, v);
+  return v;
+}
+
+const RRF = 60; // reciprocal rank fusion: a passage's score is the sum of 1 / (RRF + rank) over the two rankings
+const FLOOR = 0.3; // shortcut: cosine under which a passage is unrelated for any model; tune per model if one scores everything high
+const SPREAD = 0.15; // of cosine below the nearest passage: further ones are only nearest by default
+const SAME = 0.97; // cosine above which two passages say the same (one book quoting another, an edition twice)
+
+// Both rankings into one, best first, each passage once, near-duplicates of a better one left out.
+export function fuse(lists: Passage[][], limit: number, vecOf: (id: number) => Float32Array | undefined): Passage[] {
+  const by = new Map<number, Passage>();
+  for (const list of lists)
+    list.forEach((p, i) => {
+      const s = 1 / (RRF + i + 1);
+      const had = by.get(p.id);
+      by.set(p.id, { ...(had ?? p), score: (had?.score ?? 0) + s });
+    });
+  const kept: Passage[] = [];
+  for (const p of [...by.values()].sort((a, b) => b.score - a.score)) {
+    const v = vecOf(p.id);
+    if (v && kept.some((k) => { const w = vecOf(k.id); return !!w && dot(v, w) > SAME; })) continue;
+    if (kept.push(p) >= limit) break;
+  }
+  return kept;
+}
+
+// The passages of these uploads that best match `query`, by its words and by its meaning. Embeds what is missing as it goes.
+export async function hybridSearch(query: string, ids: string[], limit: number): Promise<Passage[]> {
+  const words = searchChunks(query, ids, limit);
+  const c = embedChoice();
+  if (!c || !ids.length || !query.trim()) return words;
+  queueEmbedding(ids);
+  let q: Float32Array;
+  try {
+    [q] = await embed(c, [query], AbortSignal.timeout(QUERY_WAIT));
+  } catch (err) {
+    job.error = friendlyError(err, 'Embedding');
+    return words;
+  }
+  const model = tag(c);
+  const vec = new Map<number, Float32Array>();
+  const near: { id: number; sim: number }[] = [];
+  for (const id of ids) {
+    const v = vectorsOf(id, model);
+    v.ids.forEach((cid, i) => {
+      vec.set(cid, v.vecs[i]);
+      near.push({ id: cid, sim: dot(q, v.vecs[i]) });
+    });
+  }
+  near.sort((a, b) => b.sim - a.sim);
+  const best = near[0]?.sim ?? 0;
+  const top = near.slice(0, limit).filter((x) => x.sim >= Math.max(FLOOR, best - SPREAD));
+  if (!top.length) return words;
+  const rows = new Map(
+    all<Passage>(`SELECT rowid AS id, attachment_id, start, page, heading, text, 0 AS score FROM rag_fts WHERE rowid IN (${top.map(() => '?').join(', ')})`, ...top.map((x) => x.id)).map((p) => [p.id, p]),
+  );
+  return fuse([words, top.flatMap((x) => rows.get(x.id) ?? [])], limit, (id) => vec.get(id));
+}

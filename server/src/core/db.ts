@@ -72,6 +72,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS rag_fts USING fts5(
 -- uploads already cut into rag_fts passages
 CREATE TABLE IF NOT EXISTS rag_indexed (attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE);
 CREATE TRIGGER IF NOT EXISTS rag_drop AFTER DELETE ON attachments BEGIN DELETE FROM rag_fts WHERE attachment_id = old.id; END;
+-- a vector per rag_fts passage for search by meaning (rag/embed.ts); model: "<provider id>:<model>" that made it
+CREATE TABLE IF NOT EXISTS rag_vec (chunk_id INTEGER PRIMARY KEY, attachment_id TEXT NOT NULL, model TEXT NOT NULL, vec BLOB NOT NULL);
+CREATE INDEX IF NOT EXISTS rag_vec_source ON rag_vec (attachment_id, model);
+CREATE TRIGGER IF NOT EXISTS rag_vec_drop AFTER DELETE ON attachments BEGIN DELETE FROM rag_vec WHERE attachment_id = old.id; END;
 -- a set of sources to study from, apart from projects (chat/notebooks.ts); selected = 0: left out of its chats
 CREATE TABLE IF NOT EXISTS notebooks (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS notebook_sources (

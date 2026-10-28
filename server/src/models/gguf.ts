@@ -1,9 +1,10 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 
-// Reads one string value (e.g. tokenizer.chat_template) from a GGUF file's metadata without loading the model.
+// Reads one string value (e.g. tokenizer.chat_template) from a GGUF file's metadata without loading the model. With a
+// RegExp: the first key that matches, its value if a string, else '' (the key is there).
 // The header is a list of typed key/values; big arrays (the vocabulary) come before the template, so they are skipped
 // by reading through them in chunks.
-export function ggufString(file: string, wanted: string): string | undefined {
+export function ggufString(file: string, wanted: string | RegExp): string | undefined {
   const fd = openSync(file, 'r');
   let buf = Buffer.alloc(0);
   let pos = 0; // file offset of buf[0]
@@ -50,7 +51,7 @@ export function ggufString(file: string, wanted: string): string | undefined {
     for (let i = 0; i < kvs; i++) {
       const key = str();
       const type = u32();
-      if (key === wanted && type === 8) return str();
+      if (typeof wanted === 'string' ? key === wanted && type === 8 : wanted.test(key)) return type === 8 ? str() : (skip(type), '');
       skip(type);
     }
     return undefined;
@@ -61,18 +62,27 @@ export function ggufString(file: string, wanted: string): string | undefined {
   }
 }
 
-// Whether a model's chat template lets thinking be switched off with chat_template_kwargs.enable_thinking.
-const cache = new Map<string, { mtime: number; thinking: boolean }>();
-export function canStopThinking(file: string): boolean {
+// Read once per file version: these scans read through the vocabulary.
+const cache = new Map<string, { mtime: number; value: boolean }>();
+function cached(kind: string, file: string, read: () => boolean): boolean {
   let mtime: number;
   try {
     mtime = statSync(file).mtimeMs;
   } catch {
     return false;
   }
-  const hit = cache.get(file);
-  if (hit?.mtime === mtime) return hit.thinking;
-  const thinking = /enable_thinking/.test(ggufString(file, 'tokenizer.chat_template') ?? '');
-  cache.set(file, { mtime, thinking });
-  return thinking;
+  const hit = cache.get(`${kind}:${file}`);
+  if (hit?.mtime === mtime) return hit.value;
+  const value = read();
+  cache.set(`${kind}:${file}`, { mtime, value });
+  return value;
 }
+
+// Whether a model's chat template lets thinking be switched off with chat_template_kwargs.enable_thinking.
+export const canStopThinking = (file: string) => cached('thinking', file, () => /enable_thinking/.test(ggufString(file, 'tokenizer.chat_template') ?? ''));
+
+// Whether a GGUF makes embeddings rather than text: an encoder architecture (BERT and its kin: bge-m3, e5, nomic,
+// EmbeddingGemma), or a pooling type, which converted embedding models of chat architectures (Qwen3-Embedding) carry.
+const ENCODERS = /^(bert|nomic-bert|nomic-bert-moe|jina-bert-v2|jina-bert-v3|modern-bert|neo-bert|t5encoder|gemma-embedding)$/;
+export const isEmbeddingModel = (file: string) =>
+  cached('embedding', file, () => ENCODERS.test(ggufString(file, 'general.architecture') ?? '') || ggufString(file, /\.pooling_type$/) !== undefined);

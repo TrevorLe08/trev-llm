@@ -99,6 +99,7 @@ export function chunkText(text: string, starts: number[] | null): Chunk[] {
 export function dropIndex(id: string) {
   run('DELETE FROM rag_fts WHERE attachment_id = ?', id);
   run('DELETE FROM rag_indexed WHERE attachment_id = ?', id);
+  run('DELETE FROM rag_vec WHERE attachment_id = ?', id);
 }
 
 // Cuts the uploads not yet in the index into passages (a PDF gets its page starts first, which may rewrite its text).

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useShallow } from 'zustand/react/shallow';
 import { Cpu, Eye, EyeOff, SlidersHorizontal, Star, FlaskConical, Loader2, MessageSquare, RefreshCw, Search } from 'lucide-react';
 import { useStore } from '@/state/store.ts';
@@ -23,10 +23,14 @@ import LlamaState from '@/components/models/LlamaState.tsx';
 import IconPicker from '@/components/models/IconPicker.tsx';
 import { ProviderIcon } from '@/components/models/ModelIcon.tsx';
 import { iconFor } from '@/lib/model-icons.ts';
+import EmbeddingPanel from '@/components/models/EmbeddingPanel.tsx';
+import { cn as join } from '@/lib/utils';
 
 export default function ModelsPage() {
   const s = useStore(useShallow((st) => ({ providerId: st.providerId, tests: st.tests })));
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const embedding = params.get('tab') === 'embedding'; // text models chat; an embedding model only helps notebook search
   const [q, setQ] = useState('');
   const [testingAll, setTestingAll] = useState(false);
   const [config, setConfig] = useState<ConfigTarget | null>(null);
@@ -56,76 +60,109 @@ export default function ModelsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <div>
             <h1 className="text-xl font-semibold">Models</h1>
-            <p className="text-sm text-muted-foreground">Configure each model (system prompt, parameters), test whether models work, and load / unload local models.</p>
+            <p className="text-sm text-muted-foreground">
+              {embedding
+                ? 'The model notebook search uses to find passages by meaning.'
+                : 'Configure each model (system prompt, parameters), test whether models work, and load / unload local models.'}
+            </p>
           </div>
-          <Select value={s.providerId} onValueChange={(v) => void setProvider(v)}>
-            <SelectTrigger className="ml-auto w-48" aria-label="Provider">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {providers.map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  <ProviderIcon provider={p} className="size-4" />
-                  {p.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button variant="outline" onClick={() => void loadModels()}>
-            <RefreshCw /> Reload
-          </Button>
-          <Button variant="outline" onClick={() => setConfig({ providerId: '*', model: '*', title: 'Defaults for all models', llama: true })}>
-            <SlidersHorizontal /> Defaults for all models
-          </Button>
-        </div>
-
-        {isLlama && <LlamaPanel onDefaults={() => setLoadCfg({ model: '*', title: 'Default load settings for all llama.cpp models' })} />}
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-64">
-            <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input className="pl-8" placeholder="Filter models…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter models" />
-          </div>
-          <Button
-            disabled={testingAll || !testable.length}
-            onClick={async () => {
-              setTestingAll(true);
-              await testModels(testable);
-              setTestingAll(false);
-            }}
-          >
-            {testingAll ? <Loader2 className="animate-spin" /> : <FlaskConical />}
-            {isLlama ? 'Test loaded models' : 'Test all'} ({testable.length})
-          </Button>
-          {/* acts on what the filter shows: filter "gemini", hide those, then show the few you want */}
-          {toHide.length > 0 && (
-            <Button variant="outline" onClick={() => void setHidden(toHide, true)} title="Hidden models are not offered when you chat, and Auto skips them. They are not deleted.">
-              <EyeOff /> Hide {q.trim() ? 'shown' : 'all'} ({toHide.length})
-            </Button>
-          )}
-          {toShow.length > 0 && (
-            <Button variant="outline" onClick={() => void setHidden(toShow, false)}>
-              <Eye /> Show {q.trim() ? 'shown' : 'all'} hidden ({toShow.length})
-            </Button>
-          )}
-          {(okCount > 0 || errCount > 0) && (
-            <span className="text-sm text-muted-foreground">
-              <span className="text-emerald-600">{okCount} working</span> · <span className="text-destructive">{errCount} failed</span>
-            </span>
+          {!embedding && (
+            <>
+              <Select value={s.providerId} onValueChange={(v) => void setProvider(v)}>
+                <SelectTrigger className="ml-auto w-48" aria-label="Provider">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {providers.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      <ProviderIcon provider={p} className="size-4" />
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button variant="outline" onClick={() => void loadModels()}>
+                <RefreshCw /> Reload
+              </Button>
+              <Button variant="outline" onClick={() => setConfig({ providerId: '*', model: '*', title: 'Defaults for all models', llama: true })}>
+                <SlidersHorizontal /> Defaults for all models
+              </Button>
+            </>
           )}
         </div>
 
-        {modelsError && <p className="text-sm text-destructive">{modelsError}</p>}
-        {modelsLoading && !models.length && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
-        <div className="rounded-lg border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="pl-4">Model</TableHead>
-                {isLlama && (
-                  <>
-                    <TableHead>Quant</TableHead>
-                    <TableHead className="text-right">Size</TableHead>
+        <div className="inline-flex rounded-lg bg-muted p-1" role="tablist" aria-label="Model type">
+          {(
+            [
+              ['', 'Text', 'Models that chat and write'],
+              ['embedding', 'Embedding', 'The model that turns passages into vectors for notebook search'],
+            ] as const
+          ).map(([tab, label, title]) => (
+            <button
+              key={label}
+              role="tab"
+              aria-selected={embedding === !!tab}
+              title={title}
+              onClick={() => setParams(tab ? { tab } : {}, { replace: true })}
+              className={cn('cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors', embedding === !!tab && 'bg-background text-foreground shadow-sm')}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {embedding ? (
+          <EmbeddingPanel />
+        ) : (
+          <>
+
+            {isLlama && <LlamaPanel onDefaults={() => setLoadCfg({ model: '*', title: 'Default load settings for all llama.cpp models' })} />}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-64">
+                <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input className="pl-8" placeholder="Filter models…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter models" />
+              </div>
+              <Button
+                disabled={testingAll || !testable.length}
+                onClick={async () => {
+                  setTestingAll(true);
+                  await testModels(testable);
+                  setTestingAll(false);
+                }}
+              >
+                {testingAll ? <Loader2 className="animate-spin" /> : <FlaskConical />}
+                {isLlama ? 'Test loaded models' : 'Test all'} ({testable.length})
+              </Button>
+              {/* acts on what the filter shows: filter "gemini", hide those, then show the few you want */}
+              {toHide.length > 0 && (
+                <Button variant="outline" onClick={() => void setHidden(toHide, true)} title="Hidden models are not offered when you chat, and Auto skips them. They are not deleted.">
+                  <EyeOff /> Hide {q.trim() ? 'shown' : 'all'} ({toHide.length})
+                </Button>
+              )}
+              {toShow.length > 0 && (
+                <Button variant="outline" onClick={() => void setHidden(toShow, false)}>
+                  <Eye /> Show {q.trim() ? 'shown' : 'all'} hidden ({toShow.length})
+                </Button>
+              )}
+              {(okCount > 0 || errCount > 0) && (
+                <span className="text-sm text-muted-foreground">
+                  <span className="text-emerald-600">{okCount} working</span> · <span className="text-destructive">{errCount} failed</span>
+                </span>
+              )}
+            </div>
+
+            {modelsError && <p className="text-sm text-destructive">{modelsError}</p>}
+            {modelsLoading && !models.length && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+            <div className="rounded-lg border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="pl-4">Model</TableHead>
+                    {isLlama && (
+                      <>
+                        <TableHead>Quant</TableHead>
+                        <TableHead className="text-right">Size</TableHead>
                   </>
                 )}
                 <TableHead className="text-right">Max context</TableHead>
@@ -261,6 +298,8 @@ export default function ModelsPage() {
             </TableBody>
           </Table>
         </div>
+          </>
+        )}
       </div>
       <ModelConfigDialog target={config} onClose={() => setConfig(null)} />
       <LlamaLoadDialog target={loadCfg} onClose={() => setLoadCfg(null)} />

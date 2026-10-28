@@ -1,6 +1,6 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query';
 import { api } from '@/api/client.ts';
-import type { ConvSummary, ConvView, LlamaLoadConfig, LlamaStatus, McpServer, ModelInfo, ModelSettings, Notebook, NotebookView, Preset, Project, ProjectView, Provider, Skill, StudioOutput } from '@/types.ts';
+import type { ConvSummary, ConvView, EmbedStatus, LlamaLoadConfig, LlamaStatus, McpServer, ModelInfo, ModelSettings, Notebook, NotebookView, Preset, Project, ProjectView, Provider, Skill, StudioOutput } from '@/types.ts';
 
 // Server data lives here (cached, shared, refetched on demand); zustand keeps only UI state and the live stream.
 export const queryClient = new QueryClient({
@@ -38,6 +38,12 @@ export const studioQuery = (id: string) =>
   });
 
 export const privacyQuery = queryOptions({ queryKey: ['privacy'], queryFn: () => api<{ localOnly: boolean }>('/settings/privacy') });
+// polled while sources are being embedded
+export const embeddingQuery = queryOptions({
+  queryKey: ['embedding'],
+  queryFn: () => api<EmbedStatus>('/settings/embedding'),
+  refetchInterval: (q) => (q.state.data?.running ? 2000 : false),
+});
 export const authQuery = queryOptions({ queryKey: ['auth'], queryFn: () => api<{ enabled: boolean; unlocked: boolean }>('/auth') });
 
 export const presetsQuery = queryOptions({ queryKey: ['presets'], queryFn: () => api<Preset[]>('/presets') });

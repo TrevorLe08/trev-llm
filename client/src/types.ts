@@ -8,6 +8,16 @@ export interface Provider {
   icon: string; // picked by the user: "lobe:<logo>" or an emoji; '' = guessed from the name (lib/model-icons.ts)
 }
 
+// Notebook search by meaning (Models page, Embedding tab): the model in use and how far its vectors have got.
+export interface EmbedStatus {
+  choice: { providerId: string; model: string } | null;
+  passages: number; // of notebook sources read so far
+  embedded: number; // of those, with a vector from this model
+  unindexed: number; // sources no question has read yet
+  running: boolean;
+  error: string;
+}
+
 export interface ModelInfo {
   id: string;
   type?: string;

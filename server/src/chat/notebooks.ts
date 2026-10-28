@@ -1,7 +1,8 @@
 import { all, get, type AttachmentRow, type NotebookRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { pageAt } from '../core/documents.ts';
-import { ensureIndexed, listPassages, searchChunks, type Passage } from '../rag/chunks.ts';
+import { ensureIndexed, listPassages, type Passage } from '../rag/chunks.ts';
+import { hybridSearch } from '../rag/embed.ts';
 import { pageStarts } from '../routes/uploads.ts';
 import type { Entry } from '../tools/index.ts';
 import { estTokens } from './context.ts';
@@ -120,7 +121,7 @@ export async function notebookContext(id: string, budget: number, questions: str
   const picked: Passage[] = [];
   let used = 0;
   for (const [i, q] of questions.entries()) {
-    const hits = routeHits(searchChunks(q, ids, POOL), ids.length);
+    const hits = routeHits(await hybridSearch(q, ids, POOL), ids.length);
     const cap = i === 0 ? room : Math.min(room, used + room / 4); // an earlier question only tops up
     for (const p of hits) {
       if (p.score < hits[0].score * MIN_SCORE) break; // the rest barely match
@@ -159,7 +160,7 @@ export function notebookTools(id: string, cites: Cite[] = []): [string, Entry][]
       {
         def: fn(
           'source_search',
-          "Search the notebook's selected sources. Returns the passages that match best (ranked; any of the words may match; case and accents ignored) with source, page and the offset to read from.",
+          "Search the notebook's selected sources. Returns the passages that match best (ranked by the words, any of which may match, case and accents ignored, and by meaning when an embedding model is set) with source, page and the offset to read from.",
           { query: { type: 'string' } },
           ['query'],
         ),
@@ -169,7 +170,7 @@ export function notebookTools(id: string, cites: Cite[] = []): [string, Entry][]
           if (!q.trim()) return { ok: false, text: 'Empty query' };
           const docs = readable(id);
           await ensureIndexed(docs.map((s) => s.id));
-          const hits = searchChunks(q, docs.map((s) => s.id), RANKED);
+          const hits = await hybridSearch(q, docs.map((s) => s.id), RANKED);
           const names = new Map(docs.map((s) => [s.id, s.name]));
           const first = cites.length + 1;
           cites.push(...hits.map((h) => citeOf(h, names.get(h.attachment_id)!)));

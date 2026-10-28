@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 // Isolated data dir; must be set before db.ts is loaded.
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
-const { LoadConfig, presetText, scanModels } = await import('./llama.ts');
+const { LoadConfig, embedPreset, presetText, scanModels } = await import('./llama.ts');
 const { db } = await import('../core/db.ts');
 after(() => {
   db.close();
@@ -45,4 +45,14 @@ test('preset file: defaults, per-model settings, no section injection', () => {
   assert.equal(LoadConfig.safeParse({ extra: 'x = 1\n[evil]\nmodel = /etc/passwd' }).success, false);
   assert.equal(LoadConfig.safeParse({ 'cache-type-k': 'q8_0', 'n-gpu-layers': 'all' }).success, true);
   assert.equal(LoadConfig.safeParse({ 'flash-attn': 'yes' }).success, false);
+});
+
+test('embedding preset: only the picked model, with embeddings on, big batches and its own load settings', () => {
+  const models = [{ id: 'bge-m3-Q8_0', path: 'C:\\m\\bge.gguf', sizeBytes: 1 }, { id: 'chat', path: 'C:\\m\\chat.gguf', sizeBytes: 1 }];
+  const text = embedPreset('bge-m3-Q8_0', models, { '*': { 'ctx-size': 131072 }, 'bge-m3-Q8_0': { 'n-gpu-layers': 0 } }, { binary: '', modelDirs: [], modelsMax: 1, device: '' });
+  assert.equal(
+    text,
+    ['version = 1', '', '[*]', 'embeddings = true', 'ctx-size = 8192', 'batch-size = 2048', 'ubatch-size = 2048', '', '[bge-m3-Q8_0]', 'model = C:/m/bge.gguf', 'n-gpu-layers = 0', ''].join('\n'),
+  );
+  assert.doesNotMatch(embedPreset(null, models), /\[chat\]/);
 });

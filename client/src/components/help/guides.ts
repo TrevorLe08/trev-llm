@@ -784,7 +784,9 @@ So the AI knows how to draw these, each message carries about 1,000 extra tokens
 
 ![Trang Models](help:models)
 
-Góc trên bên phải chọn **provider**. Mỗi dòng là một model.
+Hai tab ở đầu trang: **Text** là các model chat và viết (phần lớn trang này), **Embedding** là model giúp notebook tìm đoạn văn theo nghĩa (xem mục **Embedding** bên dưới).
+
+Ở tab Text, góc trên bên phải chọn **provider**. Mỗi dòng là một model.
 
 ## Các nút trên mỗi dòng
 
@@ -820,6 +822,18 @@ Chọn provider **llama.cpp** để chạy file \`.gguf\` ngay trên máy. App t
 
 Nhóm tham số **llama.cpp only** (Top K, Min P, Repeat penalty) trong Settings chỉ llama.cpp dùng; các provider khác bỏ qua.
 
+## Embedding: tìm theo nghĩa cho notebook
+
+Chat trong notebook luôn tìm đoạn văn của nguồn **theo từ khóa**. Chọn thêm một model embedding ở tab **Embedding** thì nó tìm cả **theo nghĩa**: hỏi tiếng Việt vẫn ra đoạn sách tiếng Anh nói cùng ý, và AI ít phải tự tìm lại (đỡ token). Hai cách tìm chạy song song rồi gộp kết quả; đoạn trùng ý giữa các sách bị bỏ bớt.
+
+1. Chọn **provider** và **model**. Nên dùng model biết nhiều thứ tiếng: \`bge-m3\` hoặc \`Qwen3-Embedding\` (file .gguf chạy trên máy), \`gemini-embedding-001\` (Gemini hoặc 9Router). Với llama.cpp chỉ các file .gguf là model embedding mới hiện; model không có trong danh sách thì chọn **Another model** để gõ tên.
+2. Bấm **Use this model**. App thử model ngay; provider **cloud** sẽ hỏi bạn xác nhận trước, vì **toàn bộ chữ của mọi nguồn notebook** sẽ được gửi lên đó (một lần), cùng với mỗi câu hỏi.
+3. Vector được tạo dần khi bạn hỏi, hoặc bấm **Embed all sources now** để làm hết. Thanh tiến độ cho biết bao nhiêu đoạn đã có vector; đoạn chưa có vẫn được tìm theo từ khóa.
+
+- Model lỗi, mất mạng hoặc đang bật **Local only**: notebook tự quay về tìm theo từ khóa, lỗi hiện ở tab Embedding.
+- Đổi model thì app tạo lại vector bằng model mới (vector của hai model không so được với nhau).
+- Model llama.cpp chạy trong một \`llama-server\` riêng, không đẩy model chat ra. Muốn để GPU cho model chat, đặt **GPU offload** thành **Layer count… 0** trong **Load settings** của model embedding (tab Text): hỏi vẫn nhanh, nhưng tạo vector cho cả kho sách lâu hơn nhiều.
+
 ## Mẹo
 
 - Gắn sao 2–3 model bạn hay dùng; chat thường ngày cứ để **Auto**.
@@ -830,7 +844,9 @@ Nhóm tham số **llama.cpp only** (Top K, Min P, Repeat penalty) trong Settings
 
 ![The Models page](help:models)
 
-The top right picks the **provider**. Each row is a model.
+Two tabs at the top: **Text** is the models that chat and write (most of this page), **Embedding** is the model that lets notebooks find passages by meaning (see **Embedding** below).
+
+On the Text tab, the top right picks the **provider**. Each row is a model.
 
 ## Buttons on each row
 
@@ -865,6 +881,18 @@ Choose the **llama.cpp** provider to run \`.gguf\` files on this computer. The a
 5. With an NVIDIA card, llama.cpp's CUDA build reads prompts much faster.
 
 The **llama.cpp only** group (Top K, Min P, Repeat penalty) in Settings is used by llama.cpp alone; other providers ignore it.
+
+## Embedding: search by meaning for notebooks
+
+Notebook chats always find passages of your sources **by their words**. Pick an embedding model on the **Embedding** tab and they also find them **by meaning**: a question in Vietnamese finds the English passage that says the same, and the AI searches again less often (fewer tokens). Both searches run side by side and their results are merged; passages that say the same thing in several books are cut down.
+
+1. Pick a **provider** and a **model**. Use one that knows many languages: \`bge-m3\` or \`Qwen3-Embedding\` (.gguf files on this computer), \`gemini-embedding-001\` (Gemini or 9Router). For llama.cpp only the .gguf files that are embedding models are listed; for a model not in the list, pick **Another model** and type its name.
+2. Press **Use this model**. The app tries it at once; a **cloud** provider asks you to confirm first, since **the whole text of every notebook source** is sent there (once), along with each question.
+3. Vectors are made as you ask questions, or press **Embed all sources now** to do them all. The progress bar shows how many passages have one; the others are still found by their words.
+
+- The model fails, you are offline, or **Local only** is on: notebooks fall back to searching by words, and the error shows on the Embedding tab.
+- Changing the model makes the vectors again with the new one (two models' vectors don't compare).
+- A llama.cpp model runs in a \`llama-server\` of its own and never pushes the chat model out. To leave the GPU to the chat model, set **GPU offload** to **Layer count… 0** in the embedding model's **Load settings** (Text tab): questions stay quick, but embedding a whole library takes much longer.
 
 ## Tips
 

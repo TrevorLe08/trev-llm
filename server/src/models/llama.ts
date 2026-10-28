@@ -10,6 +10,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { DATA_DIR, all, get, run } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
+import { getSetting as appSetting } from '../core/settings.ts';
 
 const DIR = path.join(DATA_DIR, 'llama');
 const PRESET = path.join(DIR, 'models.ini');
@@ -143,22 +144,48 @@ interface Router {
   url: string; // http://127.0.0.1:port
   key: string;
 }
-let router: Router | null = null;
-let starting: Promise<Router> | null = null; // one start at a time, however many requests ask
-const PID_FILE = path.join(DIR, 'router.pid');
+// One llama-server in router mode. The chat models share one; the model picked for embeddings (rag/embed.ts) gets its
+// own, so a search never unloads the chat model (models-max) and the two load settings stay apart.
+interface Lane {
+  preset: string;
+  pidFile: string;
+  text: () => string;
+  max: () => number;
+  router: Router | null;
+  starting: Promise<Router> | null; // one start at a time, however many requests ask
+}
+const chat: Lane = { preset: PRESET, pidFile: path.join(DIR, 'router.pid'), text: () => presetText(), max: () => settings().modelsMax, router: null, starting: null };
+const embedLane: Lane = { preset: path.join(DIR, 'embed.ini'), pidFile: path.join(DIR, 'embed.pid'), text: () => embedPreset(), max: () => 1, router: null, starting: null };
+
+// The GGUF picked for embeddings, read from the app setting rag/embed.ts writes (null: none, or not a llama.cpp one).
+function embedModel(): string | null {
+  try {
+    const c = JSON.parse(appSetting('embedding') ?? 'null') as { providerId: string; model: string } | null;
+    return c && get<{ kind: string }>('SELECT kind FROM providers WHERE id = ?', c.providerId)?.kind === 'llamacpp' ? c.model : null;
+  } catch {
+    return null;
+  }
+}
+// Its own load settings apply; a passage of about 800 tokens must fit one batch, which embeddings cannot split.
+export function embedPreset(model = embedModel(), models = scanModels(), configs = loadConfigs(), s = settings()) {
+  const m = models.find((x) => x.id === model);
+  const lines = ['version = 1', '', '[*]', ...(s.device ? [`device = ${iniValue(s.device)}`] : []), 'embeddings = true', ...section({ 'ctx-size': 8192, 'batch-size': 2048, 'ubatch-size': 2048 }), ''];
+  if (m) lines.push(`[${m.id}]`, `model = ${m.path.replaceAll('\\', '/')}`, ...section(configs[m.id] ?? {}), '');
+  return lines.join('\n');
+}
 
 // A router left behind by a previous run of this app (killed hard) would keep its model in VRAM: stop it,
 // but only if that PID is still a llama-server.
-function killStale() {
-  if (!existsSync(PID_FILE)) return;
-  const pid = Number(readFileSync(PID_FILE, 'utf8'));
+function killStale(pidFile: string) {
+  if (!existsSync(pidFile)) return;
+  const pid = Number(readFileSync(pidFile, 'utf8'));
   try {
     const out = execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true });
     if (/llama-server/i.test(out)) process.kill(pid);
   } catch {
     // not Windows, or already gone
   }
-  rmSync(PID_FILE, { force: true });
+  rmSync(pidFile, { force: true });
 }
 const logTail: string[] = [];
 const remember = (chunk: Buffer) => {
@@ -178,51 +205,54 @@ const freePort = () =>
     });
   });
 
-// Starts the router if it is not running and waits until it answers.
-export function ensureRouter(): Promise<Router> {
-  if (router && router.proc.exitCode === null) return Promise.resolve(router);
-  starting ??= start().finally(() => (starting = null));
-  return starting;
+// Starts a router if it is not running and waits until it answers.
+function ensure(lane: Lane): Promise<Router> {
+  if (lane.router && lane.router.proc.exitCode === null) return Promise.resolve(lane.router);
+  lane.starting ??= start(lane).finally(() => (lane.starting = null));
+  return lane.starting;
 }
+export const ensureRouter = () => ensure(chat);
 
-async function start(): Promise<Router> {
-  const s = settings();
-  const bin = findBinary(s);
+async function start(lane: Lane): Promise<Router> {
+  const bin = findBinary();
   if (!bin) throw new HttpError(400, 'llama-server not found. Install llama.cpp (winget install ggml.llamacpp) or set its path on the Models page.');
   mkdirSync(DIR, { recursive: true });
-  killStale();
-  writeFileSync(PRESET, presetText(scanModels(s.modelDirs), loadConfigs(), s));
+  killStale(lane.pidFile);
+  writeFileSync(lane.preset, lane.text());
   const port = await freePort();
   const key = randomBytes(24).toString('hex'); // the router allows any web origin; the key keeps other sites out
-  const proc = spawn(bin, ['--host', '127.0.0.1', '--port', String(port), '--api-key', key, '--models-preset', PRESET, '--models-max', String(s.modelsMax)], {
+  const proc = spawn(bin, ['--host', '127.0.0.1', '--port', String(port), '--api-key', key, '--models-preset', lane.preset, '--models-max', String(lane.max())], {
     cwd: DIR,
     windowsHide: true,
   });
-  if (proc.pid) writeFileSync(PID_FILE, String(proc.pid));
+  if (proc.pid) writeFileSync(lane.pidFile, String(proc.pid));
   proc.stdout?.on('data', remember);
   proc.stderr?.on('data', remember);
   proc.on('exit', () => {
-    if (router?.proc === proc) router = null;
+    if (lane.router?.proc === proc) lane.router = null;
   });
   const url = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100; i++) {
     if (proc.exitCode !== null) throw new HttpError(502, `llama-server exited (code ${proc.exitCode}): ${logTail.slice(-3).join(' | ')}`);
     const ok = await fetch(`${url}/health`, { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.ok, () => false);
-    if (ok) return (router = { proc, url, key });
+    if (ok) return (lane.router = { proc, url, key });
     await new Promise((r) => setTimeout(r, 200));
   }
   proc.kill();
   throw new HttpError(504, 'llama-server did not start in time (20s)');
 }
 
-export function stopRouter() {
-  router?.proc.kill();
-  router = null;
-  rmSync(PID_FILE, { force: true });
+function stop(lane: Lane) {
+  lane.router?.proc.kill();
+  lane.router = null;
+  rmSync(lane.pidFile, { force: true });
 }
-process.on('exit', stopRouter);
+export const stopRouter = () => stop(chat);
+// After the embedding model or its load settings change: it starts again with them on next use.
+export const stopEmbedRouter = () => stop(embedLane);
+process.on('exit', () => (stop(chat), stop(embedLane)));
 
-export const routerInfo = () => (router && router.proc.exitCode === null ? { running: true, url: router.url, pid: router.proc.pid } : { running: false });
+export const routerInfo = () => (chat.router && chat.router.proc.exitCode === null ? { running: true, url: chat.router.url, pid: chat.router.proc.pid } : { running: false });
 
 // Calls the router's own API (model management); errors come back as HttpError with llama.cpp's message.
 export async function routerApi<T>(p: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
@@ -242,6 +272,7 @@ export async function routerApi<T>(p: string, init: { method?: string; body?: un
 export async function applyPresets() {
   mkdirSync(DIR, { recursive: true });
   writeFileSync(PRESET, presetText());
+  stopEmbedRouter();
   if (routerInfo().running) await routerApi('/models?reload=1');
 }
 
@@ -258,10 +289,11 @@ export function listDevices(): { id: string; name: string }[] {
   }
 }
 
-export const routerKey = async () => {
-  const r = await ensureRouter();
+export const routerKey = async (lane = chat) => {
+  const r = await ensure(lane);
   return { baseURL: `${r.url}/v1`, apiKey: r.key };
 };
+export const embedRouterKey = () => routerKey(embedLane);
 
 // Follows the router's event stream for one model while it loads: progress 0..100, then `loaded`.
 // Returns a stop function (call it once tokens arrive or the request fails).
