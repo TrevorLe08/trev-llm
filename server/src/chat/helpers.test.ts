@@ -334,6 +334,7 @@ test('/helper runs the helper the user picked, and the main model never decides 
   assert.ok(mainCalls[0].messages.some((m) => m.role === 'tool'));
   assert.match(String(mainCalls[0].messages[0].content), /starting a message with "\/helper <name> <task>"/);
   assert.match(String(mainCalls[0].messages[0].content), /```ui code block/);
+  assert.match(String(mainCalls[0].messages[0].content), /In this project, draw a ```ui block/);
 
   // What cannot run is refused with what would work, and nothing is saved.
   const before = (await messages(conv)).length;
@@ -405,6 +406,7 @@ test('outside a project /helper is plain text and the model is told nothing abou
   const [system, ...rest] = seen[0].messages;
   assert.equal(system.role, 'system');
   assert.match(String(system.content), /```ui code block/); // interactive answers are offered in every chat
+  assert.doesNotMatch(String(system.content), /In this (notebook|project)/); // the nudges are for notebook and project chats
   assert.doesNotMatch(String(system.content), /helper/);
   assert.deepEqual(rest, [{ role: 'user', content: '/helper reader read my notes' }]);
 

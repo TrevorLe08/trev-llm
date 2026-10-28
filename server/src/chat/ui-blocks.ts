@@ -22,3 +22,9 @@ Other strings in a block are plain text (no Markdown). Maths in any string is La
 // project and notebook.
 export const UI_PROMPT = `Interactive answers: when a visual or interactive view helps more than prose (numbers to compare, a trend, a budget or loan to try out, a plan to tick off, a choice between options, places to go, practice), put it in a \`\`\`ui code block holding one JSON object; the app draws it. Keep a sentence or two of text around it. Not for simple answers or for code the user asked for. Use only data you know or were given; say in "note" when numbers are examples.
 ${UI_FORMAT}`;
+
+// Added in a notebook chat: its "answer from the sources, cite [n]" prompt otherwise keeps every answer to prose.
+export const UI_NOTEBOOK = `In this notebook, draw a \`\`\`ui block whenever the passages hold numbers, a process or steps, events in time, alternatives to compare, or several items with attributes (stats, chart, timeline, compare, table, mindmap), built only from what the passages say. Cite them in the text around the block: a [n] inside the block is not read. Flashcards and quizzes go to studio_create.`;
+
+// Added in a project chat: its files and code otherwise keep every answer to prose and code.
+export const UI_PROJECT = `In this project, draw a \`\`\`ui block whenever it shows the answer better than prose: a table of the files, functions, endpoints or options asked about; a chart or stats of numbers in the files; a timeline of steps or a plan; a checklist of tasks or fixes; compare for alternatives; a mindmap of how the parts connect. Built only from the files and what you know; code the user asked for is still written as code.`;

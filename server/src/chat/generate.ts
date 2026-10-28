@@ -22,7 +22,7 @@ import { allMessages, attachmentsOf, loadAttachments, setLeaf, view } from './st
 import { cutOff, streamRound, type PendingCall } from './stream.ts';
 import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
-import { UI_PROMPT } from './ui-blocks.ts';
+import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 
 const MAX_TOOL_ROUNDS = 50; // back-to-back tool rounds before the model must answer with what it has
 // A notebook chat: each round sends all the passages found so far again, so a model that keeps reading costs fast.
@@ -113,7 +113,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // The system message is built per request: with Auto, the picked model's own prompt applies.
     const messages = toApiMessages(rest, '', useTools);
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
-    const about = [aboutUser(s.user), styleGuide(s.style), s.ui && !compact ? UI_PROMPT : ''].filter(Boolean).join('\n\n');
+    const about = [aboutUser(s.user), styleGuide(s.style), s.ui && !compact ? UI_PROMPT : '', s.ui && !compact ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : ''].filter(Boolean).join('\n\n');
     // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
     // may send only the passages matching the latest two questions instead).
     const questions = history.filter((m) => m.role === 'user').slice(-2).reverse().map((m) => m.content);

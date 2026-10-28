@@ -135,6 +135,7 @@ test("a notebook chat reads only the selected sources: the passages matching the
   assert.match(String(seen[0].messages[0].content), /notebook "Study"[\s\S]*Tích phân/);
   assert.doesNotMatch(String(seen[0].messages[0].content), /left out/);
   assert.match(String(seen[0].messages[0].content), /```ui code block/);
+  assert.match(String(seen[0].messages[0].content), /In this notebook, draw a ```ui block/);
   assert.deepEqual(seen[0].tools?.map((t) => t.function.name).sort(), ['create_file', 'source_read', 'source_search', 'studio_create']);
 
   // "Make me flashcards on chapter 2" in the chat: the AI starts them in Studio, counted in this chat
