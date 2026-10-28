@@ -5,8 +5,9 @@ import { all, run, type ProviderRow, type StudioOutputRow } from '../core/db.ts'
 import { pageAt } from '../core/documents.ts';
 import { friendlyError } from '../core/http.ts';
 import { settingsFor } from '../models/model-settings.ts';
-import { listModels } from '../models/providers.ts';
-import { ensureIndexed, searchChunks, sourceChunks, type Passage } from '../rag/chunks.ts';
+import { effortParams, listModels } from '../models/providers.ts';
+import { ensureIndexed, sourceChunks, type Passage } from '../rag/chunks.ts';
+import { hybridSearch } from '../rag/embed.ts';
 import { pageStarts } from '../routes/uploads.ts';
 import type { Entry } from '../tools/index.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
@@ -374,7 +375,7 @@ export async function studioSample(docs: Source[], budget: number, topic?: strin
   await ensureIndexed(ids);
   const chosen = new Map<string, Passage[]>(ids.map((id) => [id, []]));
   const summaries = new Map<string, SummaryRow[]>();
-  const hits = topic ? searchChunks(topic, ids, 100).filter((p, _i, a) => p.score >= a[0].score * TOPIC_MIN_SCORE) : [];
+  const hits = topic ? (await hybridSearch(topic, ids, 100)).filter((p, _i, a) => p.score >= a[0].score * TOPIC_MIN_SCORE) : [];
   if (hits.length) {
     let left = budget;
     for (const p of hits) {
@@ -514,7 +515,9 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
     },
     { role: 'user', content: `${request(kind, o)}\n\n${input.text}` },
   ];
-  const params = apiParams(Params.parse(settingsFor(provider.id, model).params), provider);
+  // Low reasoning: left to its default a thinking model spent 120k tokens thinking over one quiz from 12k of sources,
+  // and laying out what the sources say needs little of it. (llama.cpp models think as usual: they cost nothing.)
+  const params = { ...apiParams(Params.parse(settingsFor(provider.id, model).params), provider), ...effortParams(info, 'low', provider.kind) };
   let messages = base;
   let tokens = 0;
   let error = '';
