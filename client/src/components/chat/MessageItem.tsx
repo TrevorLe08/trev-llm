@@ -172,6 +172,14 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
           </div>
         )}
 
+        {/* a notebook answer of some length that cites nothing did not come from the sources, whatever it says */}
+        {!live && !editing && !!m.stats?.sources && !Object.keys(m.stats.sources.cites ?? {}).length && m.content.length > 200 && (
+          <div role="note" className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+            <AlertTriangle className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1">This answer cites none of the notebook's sources: it comes from the AI's own knowledge, not your documents.</span>
+          </div>
+        )}
+
         {!live && !editing && !!m.stats?.sources?.bad?.length && (
           <div role="alert" className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
             <AlertTriangle className="size-4 shrink-0" />

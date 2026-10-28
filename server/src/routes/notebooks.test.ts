@@ -183,6 +183,7 @@ test('the passages matching the question, within the budget, each once', async (
   const heads = follow.text.match(/^\[\d+\] .*$/gm)!;
   assert.equal(heads.length, follow.sources!.passages);
   assert.match((await notebookContext(id, 4096, ['xyzzy'])).text, /No passage of the sources matched/);
+  assert.match(follow.text, /sources do not cover the question[^]*begin your answer with one short line/); // a question they do not cover is flagged up front
 
   // a real reply records what it sent from the sources
   const conv = (await call('POST', '/conversations', { notebookId: id })).data.conversation.id;

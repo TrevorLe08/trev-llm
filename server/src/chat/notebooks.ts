@@ -106,7 +106,13 @@ function overviewPart(sums: { s: Source; rows: SummaryRow[] }[], room: number) {
 export async function notebookContext(id: string, budget: number, questions: string[] = [], cites: Cite[] = [], overview = false): Promise<NotebookPlan> {
   const n = get<NotebookRow>('SELECT * FROM notebooks WHERE id = ?', id);
   if (!n) return { text: '', images: [] };
-  const head = `This conversation is about the user's notebook "${n.name}". Answer from its sources, the documents the user selected: say plainly when they do not cover something, and never guess what a source says.`;
+  // Searching always returns something, even for a question the sources know nothing about (a pharmacy question in a
+  // C++ notebook still lands near some passage), so the model is the one that judges, and says so up front.
+  const head = [
+    `This conversation is about the user's notebook "${n.name}". Answer from its sources, the documents the user selected, before anything you know yourself, and never guess what a source says.`,
+    "The passages given are search results: some may not be about the question at all. Use only what actually answers it.",
+    "When the sources do not cover the question, or cover only part of it, begin your answer with one short line that says so, in the user's language (for example: \"⚠️ Tài liệu trong notebook không đề cập đến …\"). After that line you may answer from general knowledge, saying that it does not come from the sources and without citation numbers.",
+  ].join(' ');
   const docs = readable(id);
   if (!docs.length) return { text: `${head}\nNo source is selected yet: answer from what you know, and say that sources can be added or selected on the notebook page.`, images: [] };
   const sizes = docs.map((s) => estTokens(s.text ?? ''));
