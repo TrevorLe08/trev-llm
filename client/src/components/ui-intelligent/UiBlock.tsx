@@ -65,8 +65,8 @@ function Tabs({ tabs }: Extract<Block, { type: 'tabs' }>) {
           </button>
         ))}
       </div>
-      {/* one height for every tab, so switching does not make the answer jump; longer content scrolls inside */}
-      <div role="tabpanel" tabIndex={0} className="h-[min(28rem,65vh)] space-y-5 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable]">
+      {/* short content keeps its own height; past the cap it scrolls inside instead of stretching the answer */}
+      <div role="tabpanel" tabIndex={0} className="max-h-[min(28rem,65vh)] space-y-5 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable]">
         {tabs[at].blocks.map((b, i) => (
           <Section key={`${at}-${i}`} b={b} />
         ))}
