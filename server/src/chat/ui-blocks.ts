@@ -5,7 +5,8 @@ export const UI_FORMAT = `Every block may have "title", "note" and "actions": [{
 - table: {"type":"table","columns":[…],"rows":[[…]]}; the user can sort and filter it
 - calculator: {"type":"calculator","inputs":[{"id","label","min","max","step"?,"value"?,"unit"?}],"outputs":[{"id"?,"label","expr","unit"?,"digits"?,"bar"?: true to also draw it as a 0-100 progress bar}]}; expr uses input ids and earlier output ids with + - * / ^ ( ) min max round abs sqrt floor ceil pow log exp; write 10% as 10/100; at most 16 inputs and 8 outputs
 - cards: {"type":"cards","layout"?: "grid"|"list","items":[{"title","text"?,"icon"?,"tag"?,"badge"?,"prompt"?}]}; tiles to explore (kinds of something, next steps, a menu of options); one with a prompt is clickable and puts it in the chat box; tags give filter chips; at most 24 items
-- checklist: {"type":"checklist","items":[…]} or "groups":[{"name","items":[…]}]; the user can tick, add and remove items (a to-do list)
+- checklist: {"type":"checklist","ordered"?: true,"items":[…]} or "groups":[{"name","items":[…]}]; an item is its text or {"text","hint"?}; the user can tick, add and remove items. "ordered" for steps done in turn (how to solve an exercise, a procedure): numbered, the next one picked out; give each step a hint that helps without giving the answer away
+- text: {"type":"text","text"}; a passage in Markdown: a worked solution, an answer, code (fenced, with its language) or formulas; e.g. the "Answer" tab next to the steps
 - timeline: {"type":"timeline","items":[{"time"?,"title","text"?,"done"?,"icon"?}]}
 - compare: {"type":"compare","options":[{"name","badge"?,"text"?,"points"?,"pros"?,"cons"?}]}; 2 to 4 options
 - places: {"type":"places","places":[{"name","address"?,"note"?,"lat"?,"lng"?}]}
@@ -14,7 +15,7 @@ export const UI_FORMAT = `Every block may have "title", "note" and "actions": [{
 - mindmap: {"type":"mindmap","root":{"label","children":[{"label","children"?}]}}
 - tabs: {"type":"tabs","tabs":[{"label","blocks":[other blocks]}]}
 Ids are like monthly_income. Strict JSON: double quotes, no comments, no trailing commas.
-In a study block the question, options, explanation, front, back and hint may use Markdown: \`inline code\`, **bold**, lists, and code of more than one statement as a fenced block with its language and real line breaks, e.g. "Dòng nào sai?\\n\`\`\`cpp\\nint x = 3;\\nif (x = 5) {\\n  cout << \\"Bang 5\\";\\n}\\n\`\`\`". Never squeeze several lines of code into one line.
+A text block, a card's text, a checklist item's hint, and in a study block the question, options, explanation, front, back and hint may use Markdown: \`inline code\`, **bold**, lists, and code of more than one statement as a fenced block with its language and real line breaks, e.g. "Dòng nào sai?\\n\`\`\`cpp\\nint x = 3;\\nif (x = 5) {\\n  cout << \\"Bang 5\\";\\n}\\n\`\`\`". Never squeeze several lines of code into one line.
 Other strings in a block are plain text (no Markdown). Maths in any string is LaTeX: $…$ inline, $$…$$ on its own line, as in your answers. Inside JSON every backslash is doubled: "Tính $\\\\frac{1}{2} + \\\\sqrt{x}$", "$A \\\\cap B = \\\\emptyset$". Not in chart labels, ids, values or calculator expr (those are plain).`;
 
 // Interactive answers: the AI writes a ```ui block of JSON and the client draws it with its own components

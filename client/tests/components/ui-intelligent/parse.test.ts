@@ -59,8 +59,16 @@ test('table cells become text and rows are padded to the columns', () => {
   assert.deepEqual('rows' in b && b.rows, [['T1', '12'], ['T2', '']]);
 });
 
-test('checklist from items or groups', () => {
-  assert.deepEqual(ok({ type: 'checklist', items: ['a', 'b'] }), { type: 'checklist', groups: [{ name: '', items: ['a', 'b'] }] });
+test('checklist from items or groups; an item may carry a hint; steps when ordered', () => {
+  assert.deepEqual(ok({ type: 'checklist', items: ['a', 'b'] }), { type: 'checklist', ordered: false, groups: [{ name: '', items: [{ text: 'a' }, { text: 'b' }] }] });
+  const b = ok({ type: 'checklist', ordered: true, groups: [{ name: 'G', items: [{ text: 'Đọc n', hint: 'Dùng `cin >> n`' }, { text: 'x', hint: '' }] }] });
+  assert.deepEqual(b.type === 'checklist' && [b.ordered, b.groups[0].items], [true, [{ text: 'Đọc n', hint: 'Dùng `cin >> n`' }, { text: 'x', hint: undefined }]]);
+  assert.match(bad({ type: 'checklist', items: [{ hint: 'no text' }] }), /items\[0\]\.text must be text/);
+});
+
+test('text: a Markdown passage, required', () => {
+  assert.deepEqual(ok({ type: 'text', title: 'Đáp án', text: '```cpp\nint main() {}\n```' }), { type: 'text', title: 'Đáp án', text: '```cpp\nint main() {}\n```' });
+  assert.match(bad({ type: 'text' }), /text must be text/);
 });
 
 test('study: levels hold cards, questions or both; answers must point at an option', () => {

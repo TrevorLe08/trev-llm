@@ -62,12 +62,11 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
-import { Checkbox } from '@/components/ui/checkbox.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { MindMap as StudioMindMap } from '@/components/notebooks/MindMap.tsx';
 import { cn } from '@/lib/utils';
 import { numOf, type Block } from './parse.ts';
-import { Tex } from './Tex.tsx';
+import { Rich, Tex } from './Tex.tsx';
 import { compose } from './compose.ts';
 
 type Of<T extends Block['type']> = Extract<Block, { type: T }>;
@@ -191,7 +190,7 @@ export function DataTable({ columns, rows }: Of<'table'>) {
               {columns.map((c, k) => {
                 const Arrow = sort?.k !== k ? ArrowUpDown : sort.dir === 1 ? ArrowUp : ArrowDown;
                 return (
-                  <th key={k} className={cn('px-3 py-2 font-medium', numeric[k] ? 'text-right' : 'text-left')} aria-sort={sort?.k === k ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+                  <th key={k} className="px-3 py-2 text-left font-medium" aria-sort={sort?.k === k ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
                     <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => setSort(sort?.k === k ? (sort.dir === 1 ? { k, dir: -1 } : null) : { k, dir: 1 })}>
                       <Tex text={c} />
                       <Arrow className={cn('size-3.5', sort?.k !== k && 'opacity-40')} />
@@ -205,7 +204,7 @@ export function DataTable({ columns, rows }: Of<'table'>) {
             {shown.map((r, i) => (
               <tr key={i} className="border-t align-top">
                 {r.map((c, k) => (
-                  <td key={k} className={cn('px-3 py-2', numeric[k] && 'text-right tabular-nums')}>
+                  <td key={k} className={cn('px-3 py-2', numeric[k] && 'tabular-nums')}>
                     <Tex text={c} />
                   </td>
                 ))}
@@ -219,20 +218,25 @@ export function DataTable({ columns, rows }: Of<'table'>) {
   );
 }
 
-export function Checklist({ groups }: Of<'checklist'>) {
+// A to-do list, or with `ordered` the steps of a task done in turn: numbered and joined by a line, the next one picked
+// out. An item may open a hint (Markdown: code, maths). The bar fills as items are ticked; the user can add and remove them.
+export function Checklist({ ordered, groups }: Of<'checklist'>) {
   const [g, setG] = useState(0);
   // each item keeps its key when others are added or removed
-  const [lists, setLists] = useState(() => groups.map((x, gi) => x.items.map((text, i) => ({ key: `${gi}.${i}`, text, done: false }))));
-  const [draft, setDraft] = useState('');
+  const [lists, setLists] = useState(() => groups.map((x, gi) => x.items.map((it, i) => ({ key: `${gi}.${i}`, ...it, done: false }))));
+  const [hint, setHint] = useState<string | null>(null); // the item whose hint is open
+  const [draft, setDraft] = useState<string | null>(null); // null: the add box is closed
   const items = lists[g];
   const n = items.filter((x) => x.done).length;
+  const finished = items.length > 0 && n === items.length;
+  const next = ordered ? items.find((x) => !x.done)?.key : undefined;
   const edit = (f: (list: typeof items) => typeof items) => setLists((all) => all.map((l, i) => (i === g ? f(l) : l)));
   const add = () => {
-    const text = draft.trim();
-    if (!text) return;
-    edit((l) => [...l, { key: crypto.randomUUID(), text, done: false }]);
-    setDraft('');
+    const text = draft?.trim();
+    if (text) edit((l) => [...l, { key: crypto.randomUUID(), text, done: false }]);
+    setDraft(null);
   };
+  const noun = ordered ? 'step' : 'task';
   return (
     <div className="space-y-3">
       {groups.length > 1 && (
@@ -251,47 +255,112 @@ export function Checklist({ groups }: Of<'checklist'>) {
           ))}
         </div>
       )}
-      <div className="rounded-lg border p-3">
-        <div className="mb-2 flex items-center justify-between text-sm">
-          <span className="font-medium">{groups[g].name}</span>
-          <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums">
-            {n}/{items.length}
-          </span>
+      <div className="rounded-lg border">
+        <div className="space-y-2 border-b px-4 py-3">
+          <div className="flex items-center gap-2 text-sm">
+            {finished ? <CircleCheck className="size-4 text-emerald-500" /> : <ListChecks className="size-4 text-muted-foreground" />}
+            <span className="flex-1 font-medium">{finished ? 'All done' : groups[g].name || (ordered ? 'Steps' : 'To do')}</span>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {n}/{items.length} · {items.length ? Math.round((n / items.length) * 100) : 0}%
+            </span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+            <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-300" style={{ width: `${items.length ? (n / items.length) * 100 : 0}%` }} />
+          </div>
         </div>
-        <form
-          className="mb-2 flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            add();
-          }}
-        >
-          <Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Add a task…" className="h-8 rounded-full" maxLength={200} />
-          <Button type="submit" variant="secondary" size="sm" className="rounded-full" disabled={!draft.trim()}>
-            <Plus /> Add
-          </Button>
-        </form>
-        <ul className="space-y-1">
-          {items.map((x) => (
-            <li key={x.key} className="group flex items-start gap-1 rounded-md hover:bg-accent/50">
-              <label className="flex flex-1 cursor-pointer items-start gap-2.5 px-1 py-1.5 text-sm">
-                <Checkbox checked={x.done} onCheckedChange={(c) => edit((l) => l.map((y) => (y.key === x.key ? { ...y, done: c === true } : y)))} />
-                <span className={cn(x.done && 'text-muted-foreground line-through')}><Tex text={x.text} /></span>
-              </label>
-              {/* shown on hover; always on touch screens, which have none */}
-              <button
-                type="button"
-                aria-label={`Remove ${x.text}`}
-                onClick={() => edit((l) => l.filter((y) => y.key !== x.key))}
-                className="p-1.5 text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-              >
-                <Trash2 className="size-3.5" />
-              </button>
-            </li>
-          ))}
-          {!items.length && <li className="px-1 py-1.5 text-sm text-muted-foreground">Nothing here yet.</li>}
+        <ul className="p-2">
+          {items.map((x, i) => {
+            const isNext = x.key === next;
+            const toggle = () => edit((l) => l.map((y) => (y.key === x.key ? { ...y, done: !y.done } : y)));
+            return (
+              <li key={x.key} className={cn('group relative rounded-md px-2 py-2', isNext && 'bg-primary/5')}>
+                {ordered && i < items.length - 1 && (
+                  <span aria-hidden className={cn('absolute top-9 -bottom-2 left-[1.1875rem] w-px', x.done ? 'bg-emerald-500/60' : 'bg-border')} />
+                )}
+                <div className="flex items-start gap-1">
+                  <button type="button" role="checkbox" aria-checked={x.done} onClick={toggle} className="flex flex-1 items-start gap-3 text-left text-sm">
+                    <span className="flex flex-col items-center self-stretch">
+                      <span
+                        className={cn(
+                          'relative z-10 flex size-6 shrink-0 items-center justify-center rounded-full border bg-card text-xs font-medium tabular-nums transition-colors',
+                          x.done ? 'border-emerald-500 bg-emerald-500 text-white' : isNext ? 'border-primary text-primary ring-3 ring-primary/15' : 'border-muted-foreground/40 text-muted-foreground group-hover:border-foreground/60',
+                        )}
+                      >
+                        {x.done ? <Check className="size-3.5" /> : ordered ? i + 1 : null}
+                      </span>
+                      {/* an open hint's branch starts under the circle, however many lines the step takes */}
+                      {x.hint && hint === x.key && <span aria-hidden className="relative z-10 w-0.5 flex-1 bg-amber-500/60" />}
+                    </span>
+                    <span className={cn('min-w-0 pt-0.5', x.done && 'text-muted-foreground line-through', isNext && 'font-medium')}>
+                      <Tex text={x.text} />
+                      {isNext && <span className="ml-2 rounded-full bg-primary/10 px-1.5 py-0.5 text-[0.6875rem] font-medium text-primary no-underline">Next</span>}
+                    </span>
+                  </button>
+                  {x.hint && (
+                    <button
+                      type="button"
+                      aria-expanded={hint === x.key}
+                      aria-label={`Hint for ${x.text}`}
+                      title="Hint"
+                      onClick={() => setHint(hint === x.key ? null : x.key)}
+                      className={cn('rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-amber-500', hint === x.key && 'text-amber-500')}
+                    >
+                      <Lightbulb className="size-3.5" />
+                    </button>
+                  )}
+                  {/* shown on hover; always on touch screens, which have none */}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${x.text}`}
+                    onClick={() => edit((l) => l.filter((y) => y.key !== x.key))}
+                    className="rounded-md p-1.5 text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+                {x.hint && hint === x.key && (
+                  // a branch growing out of the step: down from its circle, then across into the hint
+                  <div className="relative mt-2 ml-9">
+                    <span aria-hidden className="absolute -top-2 -left-[calc(1.5rem+1px)] z-10 h-[1.625rem] w-[calc(1.5rem+1px)] rounded-bl-xl border-b-2 border-l-2 border-amber-500/60" />
+                    <div className="flex gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-sm">
+                      <Lightbulb className="mt-0.5 size-3.5 shrink-0 text-amber-500" />
+                      <Rich text={x.hint} className="min-w-0 flex-1" />
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+          {!items.length && <li className="px-2 py-2 text-sm text-muted-foreground">Nothing here yet.</li>}
         </ul>
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-emerald-500 transition-[width]" style={{ width: `${items.length ? (n / items.length) * 100 : 0}%` }} />
+        <div className="border-t px-2 py-1.5">
+          {draft === null ? (
+            <button type="button" onClick={() => setDraft('')} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+              <Plus className="size-4" /> Add a {noun}
+            </button>
+          ) : (
+            <form
+              className="flex gap-2 p-1"
+              onSubmit={(e) => {
+                e.preventDefault();
+                add();
+              }}
+            >
+              <Input
+                autoFocus
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => e.key === 'Escape' && setDraft(null)}
+                onBlur={() => !draft.trim() && setDraft(null)}
+                placeholder={`New ${noun}…`}
+                className="h-8"
+                maxLength={200}
+              />
+              <Button type="submit" size="sm" disabled={!draft.trim()}>
+                Add
+              </Button>
+            </form>
+          )}
         </div>
       </div>
     </div>
@@ -416,7 +485,7 @@ export function Cards({ layout, items }: Of<'cards'>) {
                   <Tex text={t.title} />
                   {t.badge && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-normal text-primary">{t.badge}</span>}
                 </p>
-                {t.text && <p className="mt-0.5 text-sm text-muted-foreground"><Tex text={t.text} /></p>}
+                {t.text && <Rich text={t.text} className="mt-0.5 text-sm text-muted-foreground" />}
                 {t.prompt && !list && (
                   <p className="mt-2 flex items-center gap-1 text-xs font-medium">
                     Explore <ArrowUpRight className="size-3.5" />

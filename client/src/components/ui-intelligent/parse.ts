@@ -62,7 +62,8 @@ export type Block = Base &
         outputs: { id?: string; label: string; expr: Expr; unit?: string; digits: number; bar: boolean }[];
       }
     | { type: 'cards'; layout: 'grid' | 'list'; items: Tile[] }
-    | { type: 'checklist'; groups: { name: string; items: string[] }[] }
+    | { type: 'checklist'; ordered: boolean; groups: { name: string; items: { text: string; hint?: string }[] }[] } // ordered: steps to do in turn
+    | { type: 'text'; text: string } // Markdown: code, maths, lists (an answer, a worked solution)
     | { type: 'timeline'; items: { time?: string; title: string; text?: string; done: boolean; icon?: string }[] }
     | { type: 'compare'; options: { name: string; badge?: string; text?: string; pros: string[]; cons: string[]; points: string[] }[] }
     | { type: 'places'; places: { name: string; address?: string; note?: string; lat?: number; lng?: number }[] }
@@ -189,16 +190,24 @@ function body(b: Raw, type: string, nested: boolean): Block {
         items: list(b.items, 'items', 24, (v, at) => {
           const t = obj(v, at);
           const s = (k: string, max: number) => opt(t[k], (x) => str(x, `${at}.${k}`, max));
-          return { title: str(t.title, `${at}.title`, 80), text: s('text', 300), icon: s('icon', 30), tag: s('tag', 30), badge: s('badge', 30), prompt: s('prompt', 2000) };
+          return { title: str(t.title, `${at}.title`, 80), text: s('text', 1000), icon: s('icon', 30), tag: s('tag', 30), badge: s('badge', 30), prompt: s('prompt', 2000) };
         }),
       };
     case 'checklist': {
       const group = (v: unknown, at: string) => {
         const g = obj(v, at);
-        return { name: opt(g.name, (n) => str(n, `${at}.name`, 60)) ?? '', items: strs(g.items, `${at}.items`, 30) };
+        // an item is its text, or {"text","hint"} with a hint the user can open
+        const item = (x: unknown, a: string) => {
+          if (typeof x !== 'object' || x === null) return { text: str(x, a, 200) };
+          const t = obj(x, a);
+          return { text: str(t.text, `${a}.text`, 200), hint: opt(t.hint, (h) => str(h, `${a}.hint`, 2000)) };
+        };
+        return { name: opt(g.name, (n) => str(n, `${at}.name`, 60)) ?? '', items: list(g.items, `${at}.items`, 30, item) };
       };
-      return { type, groups: b.groups !== undefined ? list(b.groups, 'groups', 6, group) : [group({ items: b.items }, 'checklist')] };
+      return { type, ordered: b.ordered === true, groups: b.groups !== undefined ? list(b.groups, 'groups', 6, group) : [group({ items: b.items }, 'checklist')] };
     }
+    case 'text':
+      return { type, text: str(b.text, 'text', 8000) };
     case 'timeline':
       return {
         type,

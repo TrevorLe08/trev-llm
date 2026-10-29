@@ -76,7 +76,7 @@ export function gallery(lang: HelpLang) {
       ],
     }),
 
-    part(5, 'Checklist', t('Tick việc đã xong, thêm việc mới, xóa việc. Nhiều danh sách thì có nút chuyển.', 'Tick what is done, add tasks, remove them. Several lists get buttons to switch.'), t('Lên checklist chuẩn bị đi Đà Lạt 3 ngày', 'Make a checklist for a 3-day trip to the mountains'), {
+    part(5, 'Checklist', t('Tick việc đã xong, thêm việc mới, xóa việc. Nhiều danh sách thì có nút chuyển. Dạng theo bước xem ở mục 15.', 'Tick what is done, add tasks, remove them. Several lists get buttons to switch. Steps in order: see part 15.'), t('Lên checklist chuẩn bị đi Đà Lạt 3 ngày', 'Make a checklist for a 3-day trip to the mountains'), {
       type: 'checklist',
       title: t('Chuẩn bị chuyến đi', 'Getting ready for the trip'),
       groups: [
@@ -208,14 +208,40 @@ export function gallery(lang: HelpLang) {
       ],
     }),
 
+    part(15, t('Các bước và đáp án', 'Steps and an answer'), t('Checklist **theo bước**: đánh số, bước kế tiếp được làm nổi, bấm 💡 để xem gợi ý (có thể có code, công thức). Khối **văn bản** in code và công thức đầy đủ, hợp để giấu đáp án sau một tab.', 'A checklist **in steps**: numbered, the next one picked out, 💡 opens a hint (code and maths allowed). A **text** block prints code and maths in full, good for an answer kept behind a tab.'), t('Chia bài tính tổng các số chẵn thành các bước, có gợi ý, thêm tab đáp án', 'Split "sum the even numbers" into steps with hints, plus an answer tab'), {
+      type: 'tabs',
+      title: t('Tổng các số chẵn từ 1 đến n', 'Sum of the even numbers from 1 to n'),
+      tabs: [
+        {
+          label: t('Các bước', 'Steps'),
+          blocks: [
+            {
+              type: 'checklist',
+              ordered: true,
+              items: [
+                { text: t('Đọc n', 'Read n'), hint: '`cin >> n;`' },
+                { text: t('Tạo biến tổng bằng 0', 'Start a total at 0'), hint: t('Dùng `long long` nếu n lớn.', 'Use `long long` when n is large.') },
+                { text: t('Duyệt các số chẵn từ 2 đến n', 'Go through the even numbers from 2 to n'), hint: t('Bước nhảy 2: `for (int i = 2; i <= n; i += 2)`', 'Step by 2: `for (int i = 2; i <= n; i += 2)`') },
+                { text: t('Kiểm tra bằng công thức', 'Check with the formula'), hint: t('Với $k = \\lfloor n/2 \\rfloor$ thì tổng là $k(k+1)$.', 'With $k = \\lfloor n/2 \\rfloor$ the sum is $k(k+1)$.') },
+              ],
+            },
+          ],
+        },
+        {
+          label: t('Đáp án', 'Answer'),
+          blocks: [{ type: 'text', text: '```cpp\n#include <iostream>\nusing namespace std;\n\nint main() {\n    long long n, sum = 0;\n    cin >> n;\n    for (long long i = 2; i <= n; i += 2) sum += i;\n    cout << sum;\n}\n```\n\n' + t('Kiểm tra: $n = 10$ cho $2 + 4 + 6 + 8 + 10 = 30 = 5 \\cdot 6$.', 'Check: $n = 10$ gives $2 + 4 + 6 + 8 + 10 = 30 = 5 \\cdot 6$.') }],
+        },
+      ],
+    }),
+
     t(
       '---\n\nCác mục dưới đây là giao diện **Studio trong notebook**: Studio làm chúng từ các nguồn đã tick, mỗi ý kèm đoạn trích được kiểm lại trong nguồn (đoạn không tìm thấy hiện màu vàng). Dữ liệu dưới đây là mẫu, nhưng giao diện là thật: tick, chuyển phần, tìm, đổi kiểu xem đều được. Xem thêm ở [Notebooks](/help/notebooks).',
       '---\n\nThe parts below are the **Studio views in a notebook**: Studio makes them from the ticked sources, each point with a quote checked against the source (one not found shows in yellow). The data is a sample but the views are real: tick, move between parts, search and switch views. More in [Notebooks](/help/notebooks).',
     ),
-    studio(15, 'keypoints', 'Key points', t('Các ý chính, quan trọng nhất trước: 3 ý đầu được làm nổi. Tick ý đã nhớ, **Review one by one** để ôn từng ý, nút 💬 hỏi kỹ hơn trong chat.', 'The main points, most important first: the first three stand out. Tick what you remember, **Review one by one** to go through them, 💬 to ask more in the chat.')),
-    studio(16, 'summary', 'Summary', t('Đọc từng phần: bên trái là số phút đọc và các phần, bên phải là phần đang mở với **Previous / Next**. Hai bên cuộn riêng.', 'Read part by part: minutes to read and the parts on the left, the open part on the right with **Previous / Next**. Each side scrolls on its own.')),
-    studio(17, 'faq', 'FAQ', t('Câu hỏi bấm để mở; ô tìm lọc cả câu hỏi lẫn câu trả lời và tự mở các câu khớp. **Ask more** hỏi tiếp trong chat.', 'Questions open on a click; the search covers questions and answers and opens every match. **Ask more** follows up in the chat.')),
-    studio(18, 'studyguide', 'Study guide', t('Học từng phần: bên trái là tiến độ và các phần, **Got it** đánh dấu đã học rồi sang phần tiếp, **Quiz me in the chat** nhờ AI ra câu hỏi kiểm tra. Phần đã học được nhớ trong trình duyệt.', 'Learn part by part: progress and the parts on the left, **Got it** marks one learned and moves on, **Quiz me in the chat** has the AI quiz you. What you learned is kept in this browser.')),
-    studio(19, 'table', 'Data table', t('Tìm, bấm tiêu đề để sắp xếp, xem dạng **Table / Cards / Chart** (Chart khi có cột số, chọn từng cột). Bấm một dòng để xem đoạn trích.', 'Search, click a header to sort, view as **Table / Cards / Chart** (Chart when a column holds numbers, one column at a time). Click a row to see its quote.')),
+    studio(16, 'keypoints', 'Key points', t('Các ý chính, quan trọng nhất trước: 3 ý đầu được làm nổi. Tick ý đã nhớ, **Review one by one** để ôn từng ý, nút 💬 hỏi kỹ hơn trong chat.', 'The main points, most important first: the first three stand out. Tick what you remember, **Review one by one** to go through them, 💬 to ask more in the chat.')),
+    studio(17, 'summary', 'Summary', t('Đọc từng phần: bên trái là số phút đọc và các phần, bên phải là phần đang mở với **Previous / Next**. Hai bên cuộn riêng.', 'Read part by part: minutes to read and the parts on the left, the open part on the right with **Previous / Next**. Each side scrolls on its own.')),
+    studio(18, 'faq', 'FAQ', t('Câu hỏi bấm để mở; ô tìm lọc cả câu hỏi lẫn câu trả lời và tự mở các câu khớp. **Ask more** hỏi tiếp trong chat.', 'Questions open on a click; the search covers questions and answers and opens every match. **Ask more** follows up in the chat.')),
+    studio(19, 'studyguide', 'Study guide', t('Học từng phần: bên trái là tiến độ và các phần, **Got it** đánh dấu đã học rồi sang phần tiếp, **Quiz me in the chat** nhờ AI ra câu hỏi kiểm tra. Phần đã học được nhớ trong trình duyệt.', 'Learn part by part: progress and the parts on the left, **Got it** marks one learned and moves on, **Quiz me in the chat** has the AI quiz you. What you learned is kept in this browser.')),
+    studio(20, 'table', 'Data table', t('Tìm, bấm tiêu đề để sắp xếp, xem dạng **Table / Cards / Chart** (Chart khi có cột số, chọn từng cột). Bấm một dòng để xem đoạn trích.', 'Search, click a header to sort, view as **Table / Cards / Chart** (Chart when a column holds numbers, one column at a time). Click a row to see its quote.')),
   ].join('\n\n');
 }

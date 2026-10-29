@@ -3,7 +3,7 @@ import { AlertTriangle, Loader2, MessageSquarePlus } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { cn } from '@/lib/utils';
 import { parseUi, type Block } from './parse.ts';
-import { Tex } from './Tex.tsx';
+import { Rich, Tex } from './Tex.tsx';
 import { compose } from './compose.ts';
 import Chart from './Chart.tsx';
 import Calculator from './Calculator.tsx';
@@ -42,6 +42,8 @@ function Body({ b }: { b: Block }) {
       return <MindMap {...b} />;
     case 'tabs':
       return <Tabs {...b} />;
+    case 'text':
+      return <Rich text={b.text} className="text-sm" />;
   }
 }
 
@@ -63,7 +65,8 @@ function Tabs({ tabs }: Extract<Block, { type: 'tabs' }>) {
           </button>
         ))}
       </div>
-      <div role="tabpanel" className="space-y-5">
+      {/* one height for every tab, so switching does not make the answer jump; longer content scrolls inside */}
+      <div role="tabpanel" tabIndex={0} className="h-[min(28rem,65vh)] space-y-5 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable]">
         {tabs[at].blocks.map((b, i) => (
           <Section key={`${at}-${i}`} b={b} />
         ))}
