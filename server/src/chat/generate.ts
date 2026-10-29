@@ -10,18 +10,20 @@ import { settingsFor } from '../models/model-settings.ts';
 import { effortParams, getProvider, listModels, listModelsWithState, type ModelInfo } from '../models/providers.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round } from '../tools/index.ts';
-import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, type ContextParts } from './context.ts';
+import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
 import { toApiMessages, toolCallParams } from './history.ts';
 import { checkCites, notebookContext, notebookTools, type Cite, type NotebookPlan } from './notebooks.ts';
 import { fileBudget, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
-import { allMessages, attachmentsOf, loadAttachments, setLeaf, view } from './store.ts';
+import { allMessages, attachmentsOf, keepOnlySummary, loadAttachments, setLeaf, view } from './store.ts';
 import { cutOff, streamRound } from './stream.ts';
 import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
+
+const earlierText = (summary: string) => summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;
 
 const MAX_TOOL_ROUNDS = 50; // back-to-back tool rounds before the model must answer with what it has
 // A notebook chat: each round sends all the passages found so far again, so a model that keeps reading costs fast.
@@ -103,7 +105,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const useTools = !!toolset?.defs.length;
     // Only messages after the latest /compact summary are sent; the summary goes into the system message.
     const { summary, rest } = afterSummary(history);
-    const earlier = summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;
+    const earlier = earlierText(summary);
     // The system message is built per request: with Auto, the picked model's own prompt applies.
     const messages = toApiMessages(rest, '', useTools);
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
@@ -338,6 +340,14 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const totalMs = Date.now() - t0;
     if (!error && !ac.signal.aborted && cut === 'dropped' && !content && !reasoning && !steps) error = `${provider.name} closed the connection before sending an answer.`;
     const genSec = (genMs - (ttft ?? 0)) / 1000;
+    const compacted = !!compact && !!content && !error && !ac.signal.aborted;
+    // What the next message sends once the summary replaces the chat: the last reply's parts minus its messages and
+    // attachments, plus the summary (estimated; the next reply reports the real total).
+    const prev = history.findLast((m) => m.role === 'assistant' && m.stats_json)?.stats_json;
+    const before = prev ? (JSON.parse(prev) as { context?: ContextSplit }).context : undefined;
+    const after = compacted
+      ? { ...(before ?? splitContext(parts)), chat: 0, files: 0, images: 0, imageCount: 0, summary: estTokens(earlierText(content)), estimated: true }
+      : undefined;
     if (!content && !reasoning && !steps && error) {
       run('DELETE FROM messages WHERE id = ?', assistantId);
       setLeaf(conv.id, parentId);
@@ -352,11 +362,13 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         totalMs,
         sources: project.sources && { ...project.sources, ...checkCites(content, cites) },
         finishReason: ac.signal.aborted ? 'stopped' : (cut ?? finish ?? undefined), // 'length' | 'content_filter' | 'dropped' show a notice under the answer
+        after, // a /compact summary: the context the chat now sends
       };
       run(
         'UPDATE messages SET content = ?, reasoning = ?, stats_json = ?, steps_json = ?, attachments_json = ? WHERE id = ?',
         content, reasoning, JSON.stringify(stats), steps, JSON.stringify(conv.project_id ? [] : created(rounds)), assistantId,
       );
+      if (compacted) keepOnlySummary(conv.id, assistantId); // the summary replaces the chat: its messages are deleted
     }
     if (error) send('error', { message: error });
   }

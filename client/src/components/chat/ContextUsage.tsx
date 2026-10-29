@@ -56,7 +56,8 @@ export function StudioRow({ spend }: { spend: StudioSpend }) {
 
 // Context of the last reply: what its prompt was made of + the reply itself, against the model's context window.
 // filesLabel: what the project part is called (a notebook's sources). studio: in a notebook's chat, what Studio spent in it.
-export default function ContextUsage({ stats, ctx, filesLabel = 'Project files', studio }: { stats?: Stats; ctx?: number; filesLabel?: string; studio?: StudioSpend }) {
+// compacted: stats are the estimate a /compact summary left, not a reply's.
+export default function ContextUsage({ stats, ctx, filesLabel = 'Project files', studio, compacted }: { stats?: Stats; ctx?: number; filesLabel?: string; studio?: StudioSpend; compacted?: boolean }) {
   if (!stats)
     return (
       <div className="space-y-3">
@@ -130,7 +131,13 @@ export default function ContextUsage({ stats, ctx, filesLabel = 'Project files',
           Messages take {pct(split.chat)} of the window and are sent again with every message. Type <b>/compact</b> to replace them with a short summary.
         </p>
       )}
-      <p className="text-[0.6875rem] text-muted-foreground">{split?.estimated ? 'Estimated: the provider reports no token counts.' : 'Total from the provider; the breakdown is estimated.'}</p>
+      <p className="text-[0.6875rem] text-muted-foreground">
+        {compacted
+          ? 'Estimated after /compact: what the chat sends from now on, before your message. The next reply shows the real total.'
+          : split?.estimated
+            ? 'Estimated: the provider reports no token counts.'
+            : 'Total from the provider; the breakdown is estimated.'}
+      </p>
       {studio && <StudioRow spend={studio} />}
     </div>
   );

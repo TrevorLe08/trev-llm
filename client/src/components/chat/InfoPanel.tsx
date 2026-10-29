@@ -102,8 +102,9 @@ export default function InfoPanel({ conversationId, notebook: inPanel }: { conve
   const messages = conversationId ? (current?.messages ?? []) : [];
 
   // Context use = what the last reply cost (its prompt + the reply itself) vs. the model's context window.
-  // a /compact summary's numbers are about the old history, not what the chat now sends
-  const lastReply = messages.findLast((m) => m.role === 'assistant' && (m.stats?.promptTokens || m.stats?.context));
+  // After /compact, until the next reply: what the chat now sends (the summary's own numbers are about the old history).
+  const lastReply = messages.findLast((m) => (m.role === 'assistant' && (m.stats?.promptTokens || m.stats?.context)) || (m.role === 'summary' && m.stats?.after));
+  const compacted = lastReply?.role === 'summary';
   // With Auto there is no selected model: use the window of the model that actually answered.
   const model = useSelectedModel() ?? models.find((m) => m.id === lastReply?.model);
   const ctx = model?.loaded[0]?.contextLength ?? model?.maxContext ?? undefined;
@@ -121,7 +122,7 @@ export default function InfoPanel({ conversationId, notebook: inPanel }: { conve
   return (
     <Root style={inPanel ? undefined : { width }} className={inPanel ? 'space-y-6' : 'h-full space-y-6 overflow-y-auto bg-sidebar/50 p-4'}>
       <Section id="context" title="Context">
-        <ContextUsage stats={lastReply?.stats ?? undefined} ctx={ctx} filesLabel={notebookId ? 'Sources' : 'Project files'} studio={notebookId ? studio : undefined} />
+        <ContextUsage stats={compacted ? { context: lastReply.stats!.after } : (lastReply?.stats ?? undefined)} compacted={compacted} ctx={ctx} filesLabel={notebookId ? 'Sources' : 'Project files'} studio={notebookId ? studio : undefined} />
         {inPanel && sent && <p className="text-xs text-muted-foreground">Last reply got {sent.passages} matching passage{sent.passages === 1 ? '' : 's'} (~{fmtTokens(sent.tokens)} tokens).</p>}
       </Section>
 

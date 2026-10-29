@@ -62,6 +62,17 @@ export function dropUnusedAttachments(ids: string[]) {
   }
 }
 
+// After /compact: the summary stands in for the whole chat, so every other message (every branch) is deleted and the
+// summary becomes the first one. Files the AI made in those replies move onto the summary, so they stay downloadable.
+export function keepOnlySummary(conversationId: string, summaryId: string) {
+  const others = allMessages(conversationId).filter((m) => m.id !== summaryId);
+  const made = new Map(others.filter((m) => m.role === 'assistant').flatMap((m) => attachmentsOf(m).map((a) => [a.id, a])));
+  run('DELETE FROM messages WHERE conversation_id = ? AND id != ?', conversationId, summaryId);
+  run('UPDATE messages SET parent_id = NULL, attachments_json = ? WHERE id = ?', JSON.stringify([...made.values()]), summaryId);
+  dropUnusedAttachments(attachmentIdsOf(others));
+  flushDeleted();
+}
+
 // After a delete: write the overwritten pages back (secure_delete) and empty the write-ahead log, so deleted chats
 // don't linger in it.
 export const flushDeleted = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE)');

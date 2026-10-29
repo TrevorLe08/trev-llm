@@ -290,8 +290,8 @@ Panel còn có **Skills used**, **Tools used** và một mục cuối: **Files s
 Khi thanh Context đầy dần, gõ **/compact** (có thể thêm yêu cầu, ví dụ \`/compact giữ lại các quyết định về code\`).
 
 - Model tóm tắt cuộc trò chuyện. Từ tin sau, nó chỉ nhận **bản tóm tắt + tin mới**, nên rẻ và nhanh hơn.
-- Bản tóm tắt hiện thành dải *Conversation compacted*, bấm vào để đọc. Các tin phía trên bị làm mờ nhưng vẫn xem lại được.
-- Muốn lấy lại toàn bộ lịch sử: sửa một tin nhắn nằm trước điểm gộp để rẽ nhánh.
+- Bản tóm tắt hiện thành dải *Conversation compacted*, bấm vào để đọc. Tóm tắt xong, **các tin trước đó bị xóa hẳn** (cả các nhánh) để chat gọn lại; file AI đã tạo trong đó vẫn tải được ngay dưới dải tóm tắt.
+- Ô **Context** cập nhật ngay: phần Messages về 0, chỉ còn bản tóm tắt. Câu trả lời kế tiếp cho số thật.
 
 ## Cách tiết kiệm token
 
@@ -330,8 +330,8 @@ The panel also lists **Skills used**, **Tools used** and a last section: **Files
 When the Context bar fills up, type **/compact** (optionally with a request, e.g. \`/compact keep the code decisions\`).
 
 - The model summarises the conversation. From the next message it only receives the **summary + new messages**, which is cheaper and faster.
-- The summary appears as a *Conversation compacted* strip you can click to read. Messages above it are dimmed but still viewable.
-- To get the full history back: edit a message from before the compaction point to branch off.
+- The summary appears as a *Conversation compacted* strip you can click to read. Once it is written, **the earlier messages are deleted** (every branch) to keep the chat short; files the AI made in them can still be downloaded under the strip.
+- The **Context** panel updates at once: Messages drop to 0, leaving the summary. The next reply shows the real numbers.
 
 ## Ways to save tokens
 

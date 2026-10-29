@@ -4,7 +4,7 @@ import type { Skill } from '@/types.ts';
 import { cn } from '@/lib/utils';
 
 // Built-in slash commands; only offered at the start of the message.
-export const COMMANDS = [{ name: 'compact', description: 'Summarize the chat so far to free up context (add instructions after it)' }];
+export const COMMANDS = [{ name: 'compact', description: 'Summarize the chat so far and delete the messages it replaces (add instructions after it)' }];
 export type Option = { kind: 'command' | 'skill'; name: string; description: string; dir?: string };
 const TITLE = { command: 'Commands', skill: 'Skills' };
 

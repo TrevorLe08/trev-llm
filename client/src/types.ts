@@ -95,6 +95,7 @@ export interface Stats {
   totalMs?: number;
   sources?: { tokens: number; passages: number; cites?: Record<number, Cite>; bad?: number[] }; // a notebook chat: what went from its sources, what the answer cited
   finishReason?: string;
+  after?: Stats['context']; // a /compact summary: what the chat sends from now on (estimated)
 }
 
 export interface ToolCall {

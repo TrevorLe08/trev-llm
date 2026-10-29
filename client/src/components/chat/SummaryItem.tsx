@@ -8,6 +8,7 @@ import { ask } from '@/components/layout/AskDialog.tsx';
 import Markdown from '@/components/chat/Markdown.tsx';
 import { Elapsed } from '@/components/chat/Thinking.tsx';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
+import { ReplyFiles } from '@/components/projects/CreatedFiles.tsx';
 
 // A /compact summary: a divider in the chat that opens to show the summary the model now gets instead of the
 // messages above it.
@@ -27,7 +28,7 @@ export default function SummaryItem({ m, content, live, busy }: { m: Message; co
           aria-expanded={open}
           disabled={!content}
           className="flex items-center gap-1.5 rounded-full border bg-background px-3 py-1 hover:bg-accent disabled:cursor-default disabled:hover:bg-background"
-          title="The model now gets this summary instead of the messages above"
+          title="The model now gets this summary instead of the earlier messages, which were deleted"
         >
           <Minimize2 className="size-3.5" /> {label}
           {live && <Elapsed start={live.startedAt} />}
@@ -37,9 +38,11 @@ export default function SummaryItem({ m, content, live, busy }: { m: Message; co
           <div className="h-px flex-1 bg-border" />
           {!live && (
             <span className="flex opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-              <Button variant="ghost" size="icon-xs" disabled={busy} onClick={() => void regenerate(m.id)} aria-label="Write the summary again" title="Write the summary again">
-                <RefreshCw />
-              </Button>
+              {m.parent_id && ( // once the messages it replaced are deleted there is nothing to summarize again
+                <Button variant="ghost" size="icon-xs" disabled={busy} onClick={() => void regenerate(m.id)} aria-label="Write the summary again" title="Write the summary again">
+                  <RefreshCw />
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 size="icon-xs"
@@ -61,6 +64,11 @@ export default function SummaryItem({ m, content, live, busy }: { m: Message; co
       {(open || live) && content && (
         <div className="mt-3 rounded-lg border bg-muted/30 px-4 py-3">
           <Markdown text={content} />
+        </div>
+      )}
+      {m.attachments.length > 0 && ( // files the AI made in the deleted messages
+        <div className="mt-3">
+          <ReplyFiles files={m.attachments} />
         </div>
       )}
     </div>

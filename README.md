@@ -56,7 +56,7 @@ Vào **Cài đặt → MCP / Skills**, rồi bật "Công cụ" ở ô nhập ti
 
 ## Lệnh /compact
 
-Gõ `/compact` (có thể thêm yêu cầu phía sau, ví dụ `/compact giữ lại các quyết định về code`) để model tóm tắt hội thoại. Từ tin nhắn sau, model chỉ nhận bản tóm tắt + các tin mới, đỡ tốn token. Bản tóm tắt hiện thành dải "Conversation compacted" bấm vào để xem; tin nhắn phía trên được làm mờ (vẫn đọc lại được). Muốn có lại toàn bộ lịch sử thì sửa một tin nhắn trước điểm gộp để rẽ nhánh.
+Gõ `/compact` (có thể thêm yêu cầu phía sau, ví dụ `/compact giữ lại các quyết định về code`) để model tóm tắt hội thoại. Từ tin nhắn sau, model chỉ nhận bản tóm tắt + các tin mới, đỡ tốn token. Bản tóm tắt hiện thành dải "Conversation compacted" bấm vào để xem. Tóm tắt xong thì các tin nhắn trước đó (cả các nhánh) bị xóa hẳn, file AI đã tạo trong đó chuyển xuống dưới dải tóm tắt; ô Context cập nhật ngay theo bản tóm tắt.
 
 ## Projects
 
