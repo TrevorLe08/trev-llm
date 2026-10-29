@@ -22,7 +22,7 @@ export const Tex = memo(function Tex({ text }: { text: string }) {
 // Interface blocks are "not-prose" (so the chat's styles stay out of them), which also turns off prose inside: inline code,
 // paragraphs and lists are styled here instead. Code blocks have their own look.
 const RICH =
-  '[&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-foreground/10 [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:text-[0.9em] [&_p]:my-1 [&_strong]:font-semibold [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5';
+  '[&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-foreground/10 [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:text-[0.9em] [&_p]:my-1 [&_strong]:font-semibold [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_:is(h1,h2,h3,h4)]:mt-3 [&_:is(h1,h2,h3,h4)]:mb-1 [&_:is(h1,h2,h3,h4)]:font-semibold [&_:is(h1,h2,h3,h4):first-child]:mt-0 [&_:is(h1,h2)]:text-base [&_:is(h3,h4)]:text-[0.9375rem]';
 export function Rich({ text, className }: { text: string; className?: string }) {
   return /[`*\n]/.test(text) ? <Markdown text={text} className={cn(RICH, className)} /> : <Tex text={text} />;
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compile } from '../../../src/components/ui-intelligent/expr.ts';
-import { fillPrompt, fixLatex, numOf, parseUi, splitMath, splitUnit, type Block } from '../../../src/components/ui-intelligent/parse.ts';
+import { ICON_NAMES, fillPrompt, fixLatex, iconKey, numOf, parseUi, splitMath, splitUnit, type Block } from '../../../src/components/ui-intelligent/parse.ts';
 
 const ok = (v: unknown) => {
   const r = parseUi(JSON.stringify(v));
@@ -64,6 +64,27 @@ test('checklist from items or groups; an item may carry a hint; steps when order
   const b = ok({ type: 'checklist', ordered: true, groups: [{ name: 'G', items: [{ text: 'Đọc n', hint: 'Dùng `cin >> n`' }, { text: 'x', hint: '' }] }] });
   assert.deepEqual(b.type === 'checklist' && [b.ordered, b.groups[0].items], [true, [{ text: 'Đọc n', hint: 'Dùng `cin >> n`' }, { text: 'x', hint: undefined }]]);
   assert.match(bad({ type: 'checklist', items: [{ hint: 'no text' }] }), /items\[0\]\.text must be text/);
+});
+
+test('icons: other names map to ours; when some items have one, the rest get a default so they line up', () => {
+  assert.deepEqual(['Document', 'map-pin', 'lucide-users', 'slides', 'notes', 'quizzes', 'books', 'nonsense', ''].map((n) => iconKey(n)), ['file', 'pin', 'users', 'layers', 'file', 'tasks', 'book', undefined, undefined]);
+  const c = ok({ type: 'cards', items: [{ title: 'a', icon: 'presentation' }, { title: 'b', icon: 'weird' }, { title: 'c' }] });
+  assert.deepEqual(c.type === 'cards' && c.items.map((t) => t.icon), ['monitor', 'sparkles', 'sparkles']);
+  const none = ok({ type: 'cards', items: [{ title: 'a', icon: 'weird' }, { title: 'b' }] });
+  assert.deepEqual(none.type === 'cards' && none.items.map((t) => t.icon), [undefined, undefined]); // none fits: no icons at all
+  const s = ok({ type: 'stats', items: [{ label: 'x', value: '1', icon: 'money' }, { label: 'y', value: '2' }] });
+  assert.deepEqual(s.type === 'stats' && s.items.map((t) => t.icon), ['money', 'chart']);
+  const t = ok({ type: 'timeline', items: [{ title: 'x', icon: 'deadline' }, { title: 'y' }] });
+  assert.deepEqual(t.type === 'timeline' && t.items.map((x) => x.icon), ['timer', undefined]); // a timeline step without one shows its number
+});
+
+test('exercises: each needs a question and an answer; title and hint are optional', () => {
+  const b = ok({ type: 'exercises', items: [{ title: 'Quãng đường', question: 'Tính $\\int_0^4 v\\,dt$', hint: 'Lấy nguyên hàm', answer: '$80$ m' }, { question: 'q', answer: 'a', hint: '' }] });
+  assert.deepEqual(b.type === 'exercises' && b.items, [
+    { title: 'Quãng đường', question: 'Tính $\\int_0^4 v\\,dt$', hint: 'Lấy nguyên hàm', answer: '$80$ m' },
+    { title: undefined, question: 'q', hint: undefined, answer: 'a' },
+  ]);
+  assert.match(bad({ type: 'exercises', items: [{ question: 'q' }] }), /items\[0\]\.answer must be text/);
 });
 
 test('text: a Markdown passage, required', () => {
@@ -161,3 +182,12 @@ test('maths in a string: $…$, \\(…\\) and $$…$$; money is left alone', () 
   assert.deepEqual(splitMath('no maths'), [{ text: 'no maths' }]);
 });
 
+
+test('the icon names are the same where they are drawn and where the AI is told them', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const views = await readFile(new URL('../../../src/components/ui-intelligent/Views.tsx', import.meta.url), 'utf8');
+  const drawn = /const ICONS[^{]*\{([^}]*)\}/.exec(views)![1].match(/^\s*(\w+):/gm)!.map((k) => k.trim().slice(0, -1));
+  const prompt = await readFile(new URL('../../../../server/src/chat/ui-blocks.ts', import.meta.url), 'utf8');
+  const told = /icons: ([a-z ]+)/.exec(prompt)![1].trim().split(' ');
+  assert.deepEqual([drawn.sort(), told.sort()], [[...ICON_NAMES].sort(), [...ICON_NAMES].sort()]);
+});

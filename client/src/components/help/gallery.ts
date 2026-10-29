@@ -121,13 +121,13 @@ export function gallery(lang: HelpLang) {
       ],
     }),
 
-    part(9, t('So sánh', 'Comparison'), t('2 đến 4 lựa chọn đặt cạnh nhau, có ưu và nhược điểm; lựa chọn có huy hiệu được làm nổi.', '2 to 4 options side by side with pros and cons; one with a badge stands out.'), t('So sánh tự học, bootcamp và đại học để học lập trình', 'Compare self-study, a bootcamp and university for learning to code'), {
+    part(9, t('So sánh', 'Comparison'), t('2 đến 4 lựa chọn đặt cạnh nhau, mỗi loại (đặc điểm, ưu, nhược) có nhãn riêng. Danh sách dài thì có nút chuyển **Key points / Pros / Cons** để xem từng loại cho mọi lựa chọn. Chỉ một lựa chọn có huy hiệu thì nó được làm nổi.', '2 to 4 options side by side, each kind of list (key points, pros, cons) under its own label. Long lists get a **Key points / Pros / Cons** switch to see one kind across every option. When only one option has a badge, it stands out.'), t('So sánh tự học, bootcamp và đại học để học lập trình', 'Compare self-study, a bootcamp and university for learning to code'), {
       type: 'compare',
       title: t('Học lập trình theo cách nào?', 'How to learn to code?'),
       options: [
-        { name: t('Tự học online', 'Self-study online'), pros: [t('Rẻ hoặc miễn phí', 'Cheap or free'), t('Tự chọn tốc độ', 'Your own pace')], cons: [t('Dễ bỏ dở', 'Easy to give up'), t('Ít người hướng dẫn', 'Little guidance')] },
-        { name: 'Bootcamp', badge: t('Đề xuất', 'Suggested'), text: t('Hợp khi muốn đi làm nhanh', 'Good to get a job fast'), pros: [t('Lộ trình rõ ràng', 'A clear path'), t('Có dự án thực tế', 'Real projects')], cons: [t('Học phí cao', 'Costly')] },
-        { name: t('Đại học', 'University'), pros: [t('Nền tảng vững', 'Strong foundations'), t('Có bằng cấp', 'A degree')], cons: [t('Mất 4 năm', 'Takes 4 years')] },
+        { name: t('Tự học online', 'Self-study online'), points: [t('Chi phí: 0–2 triệu', 'Cost: low'), t('Thời gian: tùy bạn', 'Time: up to you')], pros: [t('Rẻ hoặc miễn phí', 'Cheap or free'), t('Tự chọn tốc độ', 'Your own pace')], cons: [t('Dễ bỏ dở', 'Easy to give up'), t('Ít người hướng dẫn', 'Little guidance')] },
+        { name: 'Bootcamp', badge: t('Đề xuất', 'Suggested'), text: t('Hợp khi muốn đi làm nhanh', 'Good to get a job fast'), points: [t('Chi phí: 30–80 triệu', 'Cost: high'), t('Thời gian: 3–6 tháng', 'Time: 3–6 months')], pros: [t('Lộ trình rõ ràng', 'A clear path'), t('Có dự án thực tế', 'Real projects')], cons: [t('Học phí cao', 'Costly')] },
+        { name: t('Đại học', 'University'), points: [t('Chi phí: theo học phí trường', 'Cost: tuition'), t('Thời gian: 4 năm', 'Time: 4 years')], pros: [t('Nền tảng vững', 'Strong foundations'), t('Có bằng cấp', 'A degree')], cons: [t('Mất 4 năm', 'Takes 4 years')] },
       ],
     }),
 
@@ -234,14 +234,33 @@ export function gallery(lang: HelpLang) {
       ],
     }),
 
+    part(16, t('Bài tập', 'Exercises'), t('Một bộ bài luyện, mỗi bài một thẻ: **Hint** và **Answer** mở ngay dưới bài đó, **Mark done** đánh dấu đã làm, thanh trên cùng đếm số bài xong. Đề, gợi ý và đáp án đều có thể có công thức, code.', 'A set of practice problems, one card each: **Hint** and **Answer** open right under that problem, **Mark done** ticks it, the bar on top counts what is done. Questions, hints and answers may hold maths and code.'), t('Cho bài tập tích phân thực tế, kèm gợi ý và đáp án', 'Give me real-life integral exercises with hints and answers'), {
+      type: 'exercises',
+      title: t('Ứng dụng tích phân', 'Integrals in practice'),
+      items: [
+        {
+          title: t('Quãng đường xe chạy', 'How far the car goes'),
+          question: t('Vận tốc của xe là $v(t) = 3t^2 + 2t$ (m/s). Trong 4 giây đầu xe đi được bao nhiêu mét?', 'The speed of a car is $v(t) = 3t^2 + 2t$ (m/s). How far does it go in the first 4 seconds?'),
+          hint: t('Quãng đường là tích phân của vận tốc: $s = \\int_0^4 v(t)\\,dt$.', 'Distance is the integral of speed: $s = \\int_0^4 v(t)\\,dt$.'),
+          answer: '$$s = \\int_0^4 (3t^2 + 2t)\\,dt = [t^3 + t^2]_0^4 = 64 + 16 = \\boxed{80\\text{ m}}$$',
+        },
+        {
+          title: t('Nước chảy vào bể', 'Water into a tank'),
+          question: t('Lưu lượng nước là $q(t) = 12 - 0.5t$ (lít/phút) với $0 \\le t \\le 10$. Trong 10 phút bể nhận bao nhiêu lít?', 'Water flows in at $q(t) = 12 - 0.5t$ (litres/minute) for $0 \\le t \\le 10$. How many litres in 10 minutes?'),
+          hint: t('Lấy tích phân lưu lượng từ 0 đến 10.', 'Integrate the flow from 0 to 10.'),
+          answer: '$$V = [12t - 0.25t^2]_0^{10} = 120 - 25 = \\boxed{95}$$',
+        },
+      ],
+    }),
+
     t(
       '---\n\nCác mục dưới đây là giao diện **Studio trong notebook**: Studio làm chúng từ các nguồn đã tick, mỗi ý kèm đoạn trích được kiểm lại trong nguồn (đoạn không tìm thấy hiện màu vàng). Dữ liệu dưới đây là mẫu, nhưng giao diện là thật: tick, chuyển phần, tìm, đổi kiểu xem đều được. Xem thêm ở [Notebooks](/help/notebooks).',
       '---\n\nThe parts below are the **Studio views in a notebook**: Studio makes them from the ticked sources, each point with a quote checked against the source (one not found shows in yellow). The data is a sample but the views are real: tick, move between parts, search and switch views. More in [Notebooks](/help/notebooks).',
     ),
-    studio(16, 'keypoints', 'Key points', t('Các ý chính, quan trọng nhất trước: 3 ý đầu được làm nổi. Tick ý đã nhớ, **Review one by one** để ôn từng ý, nút 💬 hỏi kỹ hơn trong chat.', 'The main points, most important first: the first three stand out. Tick what you remember, **Review one by one** to go through them, 💬 to ask more in the chat.')),
-    studio(17, 'summary', 'Summary', t('Đọc từng phần: bên trái là số phút đọc và các phần, bên phải là phần đang mở với **Previous / Next**. Hai bên cuộn riêng.', 'Read part by part: minutes to read and the parts on the left, the open part on the right with **Previous / Next**. Each side scrolls on its own.')),
-    studio(18, 'faq', 'FAQ', t('Câu hỏi bấm để mở; ô tìm lọc cả câu hỏi lẫn câu trả lời và tự mở các câu khớp. **Ask more** hỏi tiếp trong chat.', 'Questions open on a click; the search covers questions and answers and opens every match. **Ask more** follows up in the chat.')),
-    studio(19, 'studyguide', 'Study guide', t('Học từng phần: bên trái là tiến độ và các phần, **Got it** đánh dấu đã học rồi sang phần tiếp, **Quiz me in the chat** nhờ AI ra câu hỏi kiểm tra. Phần đã học được nhớ trong trình duyệt.', 'Learn part by part: progress and the parts on the left, **Got it** marks one learned and moves on, **Quiz me in the chat** has the AI quiz you. What you learned is kept in this browser.')),
-    studio(20, 'table', 'Data table', t('Tìm, bấm tiêu đề để sắp xếp, xem dạng **Table / Cards / Chart** (Chart khi có cột số, chọn từng cột). Bấm một dòng để xem đoạn trích.', 'Search, click a header to sort, view as **Table / Cards / Chart** (Chart when a column holds numbers, one column at a time). Click a row to see its quote.')),
+    studio(17, 'keypoints', 'Key points', t('Các ý chính, quan trọng nhất trước: 3 ý đầu được làm nổi. Tick ý đã nhớ, **Review one by one** để ôn từng ý, nút 💬 hỏi kỹ hơn trong chat.', 'The main points, most important first: the first three stand out. Tick what you remember, **Review one by one** to go through them, 💬 to ask more in the chat.')),
+    studio(18, 'summary', 'Summary', t('Đọc từng phần: bên trái là số phút đọc và các phần, bên phải là phần đang mở với **Previous / Next**. Hai bên cuộn riêng.', 'Read part by part: minutes to read and the parts on the left, the open part on the right with **Previous / Next**. Each side scrolls on its own.')),
+    studio(19, 'faq', 'FAQ', t('Câu hỏi bấm để mở; ô tìm lọc cả câu hỏi lẫn câu trả lời và tự mở các câu khớp. **Ask more** hỏi tiếp trong chat.', 'Questions open on a click; the search covers questions and answers and opens every match. **Ask more** follows up in the chat.')),
+    studio(20, 'studyguide', 'Study guide', t('Học từng phần: bên trái là tiến độ và các phần, **Got it** đánh dấu đã học rồi sang phần tiếp, **Quiz me in the chat** nhờ AI ra câu hỏi kiểm tra. Phần đã học được nhớ trong trình duyệt.', 'Learn part by part: progress and the parts on the left, **Got it** marks one learned and moves on, **Quiz me in the chat** has the AI quiz you. What you learned is kept in this browser.')),
+    studio(21, 'table', 'Data table', t('Tìm, bấm tiêu đề để sắp xếp, xem dạng **Table / Cards / Chart** (Chart khi có cột số, chọn từng cột). Bấm một dòng để xem đoạn trích.', 'Search, click a header to sort, view as **Table / Cards / Chart** (Chart when a column holds numbers, one column at a time). Click a row to see its quote.')),
   ].join('\n\n');
 }

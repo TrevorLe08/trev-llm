@@ -64,6 +64,7 @@ export type Block = Base &
     | { type: 'cards'; layout: 'grid' | 'list'; items: Tile[] }
     | { type: 'checklist'; ordered: boolean; groups: { name: string; items: { text: string; hint?: string }[] }[] } // ordered: steps to do in turn
     | { type: 'text'; text: string } // Markdown: code, maths, lists (an answer, a worked solution)
+    | { type: 'exercises'; items: { title?: string; question: string; hint?: string; answer: string }[] } // Markdown in all but the title
     | { type: 'timeline'; items: { time?: string; title: string; text?: string; done: boolean; icon?: string }[] }
     | { type: 'compare'; options: { name: string; badge?: string; text?: string; pros: string[]; cons: string[]; points: string[] }[] }
     | { type: 'places'; places: { name: string; address?: string; note?: string; lat?: number; lng?: number }[] }
@@ -119,19 +120,59 @@ function mind(v: unknown, at: string, depth: number, count: { n: number }): Mind
   return { label: str(n.label, `${at}.label`, 120), ...(kids?.length && { children: kids }) };
 }
 
+// The icon names the AI is given (server/src/chat/ui-blocks.ts), drawn by ICONS in Views.tsx, and other words models pick
+// for the same pictures.
+export const ICON_NAMES = new Set(
+  'wallet money target calendar chart users clock star check alert trending pin book heart zap cart home globe brain bot code idea rocket flag dashboard search tool palette school database monitor phone bug workflow image pen wand file shield tasks kanban timer compass sparkles map chat layers branch'.split(' '),
+);
+const ICON_ALIASES: Record<string, string> = {
+  document: 'file', doc: 'file', note: 'file', paper: 'file', text: 'file', report: 'file', outline: 'file', page: 'file',
+  slide: 'layers', presentation: 'monitor', screen: 'monitor', laptop: 'monitor', computer: 'monitor', mobile: 'phone',
+  quiz: 'tasks', quizzes: 'tasks', test: 'tasks', exam: 'tasks', checklist: 'tasks', todo: 'tasks', list: 'tasks', task: 'tasks',
+  question: 'chat', message: 'chat', mail: 'chat', email: 'chat', comment: 'chat', discussion: 'chat', talk: 'chat',
+  education: 'school', graduation: 'school', student: 'school', class: 'school', study: 'book', learn: 'book', learning: 'book', library: 'book', reading: 'book',
+  team: 'users', people: 'users', user: 'users', person: 'users', group: 'users', community: 'users',
+  time: 'clock', hour: 'clock', deadline: 'timer', stopwatch: 'timer', date: 'calendar', schedule: 'calendar', event: 'calendar',
+  location: 'pin', place: 'pin', mappin: 'pin', address: 'pin',
+  dollar: 'money', finance: 'money', cash: 'money', price: 'money', cost: 'money', budget: 'wallet', payment: 'wallet',
+  growth: 'trending', trend: 'trending', increase: 'trending', warning: 'alert', danger: 'alert', risk: 'alert', error: 'alert',
+  success: 'check', done: 'check', complete: 'check', ok: 'check', lightbulb: 'idea', bulb: 'idea', tip: 'idea', hint: 'idea',
+  ai: 'brain', mind: 'brain', think: 'brain', robot: 'bot', agent: 'bot', settings: 'tool', gear: 'tool', wrench: 'tool', tools: 'tool',
+  analytics: 'chart', stat: 'chart', graph: 'chart', bar: 'chart', goal: 'target', aim: 'target', objective: 'target',
+  security: 'shield', lock: 'shield', safe: 'shield', web: 'globe', world: 'globe', internet: 'globe', language: 'globe',
+  photo: 'image', picture: 'image', design: 'palette', art: 'palette', color: 'palette', write: 'pen', edit: 'pen', draw: 'pen',
+  magic: 'wand', launch: 'rocket', start: 'rocket', speed: 'zap', fast: 'zap', energy: 'zap', power: 'zap', love: 'heart', health: 'heart',
+  favorite: 'star', rating: 'star', shop: 'cart', shopping: 'cart', store: 'cart', house: 'home', data: 'database', storage: 'database',
+  process: 'workflow', flow: 'workflow', step: 'workflow', pipeline: 'workflow', git: 'branch', stack: 'layers', layer: 'layers',
+  explore: 'compass', navigation: 'compass', direction: 'compass', board: 'kanban', debug: 'bug', find: 'search', magnifier: 'search',
+  terminal: 'code', programming: 'code', developer: 'code', milestone: 'flag', finish: 'flag', sparkle: 'sparkles', new: 'sparkles',
+};
+// An icon name the app draws, from what the AI wrote ("Document", "map-pin", "lucide-users", "slides"); undefined if none fits.
+export function iconKey(name?: string) {
+  if (!name) return undefined;
+  const n = name.toLowerCase().replace(/^lucide/, '').replace(/[^a-z]/g, '');
+  for (const k of [n, n.replace(/s$/, ''), n.replace(/es$/, '')]) if (ICON_NAMES.has(k) || ICON_ALIASES[k]) return ICON_NAMES.has(k) ? k : ICON_ALIASES[k];
+}
+// Items in one block line up only if all of them have an icon or none has: when some do, the rest get `fallback`.
+const fillIcons = <T extends { icon?: string }>(items: T[], fallback: string): T[] => {
+  const keys = items.map((x) => iconKey(x.icon));
+  const any = keys.some(Boolean);
+  return items.map((x, i) => ({ ...x, icon: keys[i] ?? (any ? fallback : undefined) }));
+};
+
 function body(b: Raw, type: string, nested: boolean): Block {
   switch (type) {
     case 'stats':
       return {
         type,
-        items: list(b.items, 'items', 8, (v, at) => {
+        items: fillIcons(list(b.items, 'items', 8, (v, at) => {
           const s = obj(v, at);
           const progress = opt(s.progress, (p) => Math.min(100, Math.max(0, num(p, `${at}.progress`))));
           const trend = s.trend === 'up' || s.trend === 'down' ? s.trend : undefined;
           const [unit, rest] = splitUnit(opt(s.unit, (u) => str(u, `${at}.unit`, 60)));
           const caption = opt(s.text, (t) => str(t, `${at}.text`, 120)) ?? rest;
           return { label: str(s.label, `${at}.label`, 80), value: str(s.value, `${at}.value`, 40), unit, caption, progress, trend, icon: opt(s.icon, (i) => str(i, `${at}.icon`, 30)) };
-        }),
+        }), 'chart'),
       };
     case 'chart': {
       const kind = b.kind === 'line' || b.kind === 'pie' ? b.kind : 'bar';
@@ -187,11 +228,11 @@ function body(b: Raw, type: string, nested: boolean): Block {
       return {
         type,
         layout: b.layout === 'list' ? 'list' : 'grid',
-        items: list(b.items, 'items', 24, (v, at) => {
+        items: fillIcons(list(b.items, 'items', 24, (v, at) => {
           const t = obj(v, at);
           const s = (k: string, max: number) => opt(t[k], (x) => str(x, `${at}.${k}`, max));
           return { title: str(t.title, `${at}.title`, 80), text: s('text', 1000), icon: s('icon', 30), tag: s('tag', 30), badge: s('badge', 30), prompt: s('prompt', 2000) };
-        }),
+        }), 'sparkles'),
       };
     case 'checklist': {
       const group = (v: unknown, at: string) => {
@@ -208,12 +249,25 @@ function body(b: Raw, type: string, nested: boolean): Block {
     }
     case 'text':
       return { type, text: str(b.text, 'text', 8000) };
+    case 'exercises':
+      return {
+        type,
+        items: list(b.items, 'items', 12, (v, at) => {
+          const e = obj(v, at);
+          return {
+            title: opt(e.title, (x) => str(x, `${at}.title`, 120)),
+            question: str(e.question, `${at}.question`, 3000),
+            hint: opt(e.hint, (x) => str(x, `${at}.hint`, 2000)),
+            answer: str(e.answer, `${at}.answer`, 4000),
+          };
+        }),
+      };
     case 'timeline':
       return {
         type,
         items: list(b.items, 'items', 30, (v, at) => {
           const t = obj(v, at);
-          return { time: opt(t.time, (x) => str(x, `${at}.time`, 40)), title: str(t.title, `${at}.title`, 120), text: opt(t.text, (x) => str(x, `${at}.text`, 600)), done: t.done === true, icon: opt(t.icon, (x) => str(x, `${at}.icon`, 30)) };
+          return { time: opt(t.time, (x) => str(x, `${at}.time`, 40)), title: str(t.title, `${at}.title`, 120), text: opt(t.text, (x) => str(x, `${at}.text`, 600)), done: t.done === true, icon: iconKey(opt(t.icon, (x) => str(x, `${at}.icon`, 30))) }; // no icon: its number
         }),
       };
     case 'compare':

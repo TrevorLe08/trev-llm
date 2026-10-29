@@ -15,6 +15,7 @@ import {
   Clock,
   Code,
   ExternalLink,
+  Eye,
   Flag,
   Globe,
   Heart,
@@ -71,7 +72,8 @@ import { compose } from './compose.ts';
 
 type Of<T extends Block['type']> = Extract<Block, { type: T }>;
 
-// The names the AI is told it may use (server/src/chat/ui-blocks.ts); anything else shows no icon.
+// The names the AI is told it may use (server/src/chat/ui-blocks.ts), the same as ICON_NAMES in parse.ts, which turns
+// other names into these.
 const ICONS: Record<string, LucideIcon> = {
   wallet: Wallet,
   money: Banknote,
@@ -367,6 +369,74 @@ export function Checklist({ ordered, groups }: Of<'checklist'>) {
   );
 }
 
+// Practice problems, one card each: its hint and answer stay closed until asked for, right under that problem, and a
+// tick marks it done; the bar counts the ticks.
+export function Exercises({ items }: Of<'exercises'>) {
+  const [open, setOpen] = useState<Record<string, boolean>>({}); // `${i}.hint` / `${i}.answer`
+  const [done, setDone] = useState<boolean[]>(() => items.map(() => false));
+  const n = done.filter(Boolean).length;
+  const flip = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }));
+  const chip = (on: boolean) => cn('h-7 rounded-full text-xs', on && 'border-foreground/40 bg-accent');
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-3 text-xs text-muted-foreground">
+        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+          <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-300" style={{ width: `${(n / items.length) * 100}%` }} />
+        </div>
+        <span className="tabular-nums">
+          {n}/{items.length} done
+        </span>
+      </div>
+      <ol className="space-y-3">
+        {items.map((e, i) => (
+          <li key={i} className={cn('rounded-lg border p-4 transition-colors', done[i] && 'border-emerald-500/40 bg-emerald-500/5')}>
+            <div className="flex items-start gap-3">
+              <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums', done[i] ? 'bg-emerald-500 text-white' : 'bg-muted')}>
+                {done[i] ? <Check className="size-3.5" /> : i + 1}
+              </span>
+              <div className="min-w-0 flex-1 space-y-1 text-sm">
+                {e.title && <p className="text-[0.9375rem] font-semibold"><Tex text={e.title} /></p>}
+                <Rich text={e.question} />
+              </div>
+            </div>
+            <div className="mt-3 ml-9 flex flex-wrap gap-2">
+              {e.hint && (
+                <Button variant="outline" size="sm" className={chip(!!open[`${i}.hint`])} aria-expanded={!!open[`${i}.hint`]} onClick={() => flip(`${i}.hint`)}>
+                  <Lightbulb className="text-amber-500" /> Hint
+                </Button>
+              )}
+              <Button variant="outline" size="sm" className={chip(!!open[`${i}.answer`])} aria-expanded={!!open[`${i}.answer`]} onClick={() => flip(`${i}.answer`)}>
+                <Eye /> Answer
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className={cn(chip(false), done[i] && 'border-emerald-500/50 text-emerald-600 dark:text-emerald-400')}
+                aria-pressed={done[i]}
+                onClick={() => setDone((d) => d.map((x, k) => (k === i ? !x : x)))}
+              >
+                <Check /> {done[i] ? 'Done' : 'Mark done'}
+              </Button>
+            </div>
+            {e.hint && open[`${i}.hint`] && (
+              <div className="mt-3 ml-9 flex gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-sm">
+                <Lightbulb className="mt-0.5 size-3.5 shrink-0 text-amber-500" />
+                <div className="min-w-0 flex-1"><Rich text={e.hint} /></div>
+              </div>
+            )}
+            {open[`${i}.answer`] && (
+              <div className="mt-3 ml-9 space-y-1 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-sm">
+                <p className="text-[0.6875rem] font-medium tracking-wide text-emerald-600 uppercase dark:text-emerald-400">Answer</p>
+                <Rich text={e.answer} />
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 export function Timeline({ items }: Of<'timeline'>) {
   return (
     <ol>
@@ -392,31 +462,77 @@ export function Timeline({ items }: Of<'timeline'>) {
   );
 }
 
+const ASPECTS = [
+  { key: 'points', label: 'Key points', tone: 'text-muted-foreground' },
+  { key: 'pros', label: 'Pros', tone: 'text-emerald-600 dark:text-emerald-400' },
+  { key: 'cons', label: 'Cons', tone: 'text-destructive' },
+] as const;
+type Aspect = (typeof ASPECTS)[number]['key'];
+
+// Options side by side, their key points, pros and cons each under its own label. When the lists are long, a switch
+// shows one kind at a time across every option, so the cards stay short and the same kind lines up. A badge picks out
+// an option only when one option has it; when every one has one it is just a label.
 export function Compare({ options }: Of<'compare'>) {
+  const kinds = ASPECTS.filter((a) => options.some((o) => o[a.key].length));
+  const total = options.reduce((n, o) => n + o.points.length + o.pros.length + o.cons.length, 0);
+  const tabbed = kinds.length > 1 && total > 12;
+  const [at, setAt] = useState<Aspect>(kinds[0]?.key ?? 'points');
+  const shown = tabbed ? kinds.filter((a) => a.key === at) : kinds;
+  const picked = options.filter((o) => o.badge).length === 1;
   return (
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-3">
-      {options.map((o, i) => (
-        <div key={i} className={cn('flex flex-col gap-2 rounded-lg border p-4', o.badge && 'border-primary/60')}>
-          <div className="flex items-start justify-between gap-2">
-            <p className="font-medium"><Tex text={o.name} /></p>
-            {o.badge && <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{o.badge}</span>}
-          </div>
-          {o.text && <p className="text-sm text-muted-foreground"><Tex text={o.text} /></p>}
-          {o.points.length > 0 && (
-            <ul className="list-disc space-y-0.5 pl-4 text-sm">
-              {o.points.map((p, k) => (
-                <li key={k}><Tex text={p} /></li>
-              ))}
-            </ul>
-          )}
-          {[...o.pros.map((p) => [p, true] as const), ...o.cons.map((p) => [p, false] as const)].map(([p, good], k) => (
-            <p key={k} className="flex items-start gap-1.5 text-sm">
-              {good ? <Plus className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" /> : <Minus className="mt-0.5 size-4 shrink-0 text-destructive" />}
-              <Tex text={p} />
-            </p>
+    <div className="space-y-3">
+      {tabbed && (
+        <div role="radiogroup" aria-label="Show" className="inline-flex rounded-lg bg-muted p-0.5">
+          {kinds.map((a) => (
+            <button
+              key={a.key}
+              type="button"
+              role="radio"
+              aria-checked={at === a.key}
+              onClick={() => setAt(a.key)}
+              className={cn('rounded-md px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground', at === a.key && 'bg-background text-foreground shadow-xs')}
+            >
+              {a.label}
+            </button>
           ))}
         </div>
-      ))}
+      )}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-3">
+        {options.map((o, i) => (
+          <div key={i} className={cn('flex flex-col gap-3 rounded-lg border p-4', picked && o.badge && 'border-primary/60 ring-1 ring-primary/20')}>
+            <div className="space-y-1">
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-medium"><Tex text={o.name} /></p>
+                {o.badge && <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{o.badge}</span>}
+              </div>
+              {o.text && <p className="text-sm text-muted-foreground"><Tex text={o.text} /></p>}
+            </div>
+            {shown.map((a) =>
+              o[a.key].length ? (
+                <div key={a.key} className="space-y-1.5 border-t pt-3">
+                  {!tabbed && <p className={cn('text-[0.6875rem] font-medium tracking-wide uppercase', a.tone)}>{a.label}</p>}
+                  <ul className="space-y-1">
+                    {o[a.key].map((p, k) => (
+                      <li key={k} className="flex items-start gap-2 text-sm">
+                        {a.key === 'pros' ? (
+                          <Plus className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        ) : a.key === 'cons' ? (
+                          <Minus className="mt-0.5 size-4 shrink-0 text-destructive" />
+                        ) : (
+                          <span className="mx-1.5 mt-2 size-1 shrink-0 rounded-full bg-muted-foreground" />
+                        )}
+                        <span className="min-w-0"><Tex text={p} /></span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                tabbed && <p key={a.key} className="border-t pt-3 text-sm text-muted-foreground">None</p>
+              ),
+            )}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
