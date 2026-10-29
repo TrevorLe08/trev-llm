@@ -1,4 +1,7 @@
 import express, { type ErrorRequestHandler } from 'express';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import multer from 'multer';
 import { ZodError } from 'zod';
 import { HttpError } from './core/http.ts';
@@ -51,6 +54,13 @@ app.use('/api', modelSettings);
 app.use('/api', llama);
 app.use('/api/settings', settings);
 app.get('/api/network', async (_req, res) => void res.json({ online: await internetUp() }));
+
+// The built page (pnpm app: scripts/start.mjs), so one server runs the whole app; in dev Vite serves it instead.
+const DIST = fileURLToPath(new URL('../../client/dist/', import.meta.url));
+if (existsSync(DIST)) {
+  app.use(express.static(DIST, { index: false, setHeaders: (res, file) => /[\\/]assets[\\/]/.test(file) && res.setHeader('Cache-Control', 'public, max-age=31536000, immutable') }));
+  app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(DIST, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } })); // the app's own routes
+}
 
 const onError: ErrorRequestHandler = (err, _req, res, _next) => {
   const status = err instanceof HttpError ? err.status : err instanceof ZodError || err instanceof multer.MulterError ? 400 : 500;

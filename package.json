@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "app": "node scripts/start.mjs",
     "dev": "pnpm -r --parallel dev",
     "build": "pnpm -r build",
     "test": "pnpm -r test"
