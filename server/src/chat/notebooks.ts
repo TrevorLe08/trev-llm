@@ -251,7 +251,7 @@ export function notebookTools(id: string, cites: Cite[] = []): [string, Entry][]
       {
         def: fn(
           'notebook_create_note',
-          'Save a note in this notebook when the user asks for notes, a summary or anything to keep, a file or a document included: a notebook keeps what you write as notes, never as files to download. Markdown, complete. Cite sources as [n] like in your answers: they are listed at the end of the note. It is added unticked, so chats do not read it until the user ticks it.',
+          'Save a note in this notebook when the user asks for notes, a summary or anything to keep, a file or a document included: a notebook keeps what you write as notes, never as files to download. Markdown, complete. Cite sources as [n] like in your answers: the app lists them at the end of the note, so write no list of sources yourself. It is added unticked, so chats do not read it until the user ticks it.',
           { title: { type: 'string', description: 'Short title, e.g. Chapter 3 summary' }, content: { type: 'string', description: 'The whole note, in Markdown' } },
           ['title', 'content'],
         ),

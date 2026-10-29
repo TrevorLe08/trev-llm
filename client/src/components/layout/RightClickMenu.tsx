@@ -39,7 +39,8 @@ const ITEM =
 // only what fits where it was opened: Copy on selected text, Paste in a text field, and Reply on text selected in a chat
 // message or a Studio item other than a quiz. Reply shows that text above a chat box (Composer) and quotes it in the
 // message sent; from a Studio item it goes to the latest chat of the notebook or project, or of the app. With none of
-// them, nothing opens. Nothing opens on a left click or a selection either.
+// them, nothing opens. Nothing opens on a left click or a selection either. Links, images and Shift+right-click keep the
+// browser's menu.
 export function RightClickMenu({ children }: { children: ReactElement }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -56,8 +57,17 @@ export function RightClickMenu({ children }: { children: ReactElement }) {
       const sel = window.getSelection();
       if (e.button === 2) before.current = { text: sel?.toString() ?? '', node: sel?.anchorNode ?? null };
     };
+    // the browser's own menu on a link, an image or a video (open in a new tab, save…), or anywhere with Shift (Inspect):
+    // stopped before React sees it, so this menu neither opens nor blocks that one
+    const native = (e: MouseEvent) => {
+      if (e.shiftKey || (e.target as Element).closest?.('a[href], img, video')) e.stopPropagation();
+    };
     document.addEventListener('pointerdown', down, true);
-    return () => document.removeEventListener('pointerdown', down, true);
+    document.addEventListener('contextmenu', native, true);
+    return () => {
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('contextmenu', native, true);
+    };
   }, []);
 
   // false: nothing fits here, so no menu

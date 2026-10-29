@@ -58,6 +58,9 @@ test('lists, quotes and headings act on whole lines, skip blank ones and replace
   assert.equal(run('[a\n\nb]', h(2)), '[## a\n\n## b]');
   assert.equal(run('[### a]', h(1)), '[# a]');
   assert.equal(run('[## a]', h(0)), '[a]');
+  assert.equal(run('[# Title]', bullet), '[- Title]'); // a list replaces a heading…
+  assert.equal(run('[- item]', h(2)), '[## item]'); // …and a heading a list item
+  assert.equal(run('[> said]', h(1)), '[> # said]'); // a quote stays a quote
   assert.equal(run('one\n[two\n]three', bullet), 'one\n[- two]\nthree'); // a selection ending at a line start leaves that line
 });
 

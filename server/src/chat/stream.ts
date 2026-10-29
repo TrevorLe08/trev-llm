@@ -1,6 +1,9 @@
+import type Anthropic from '@anthropic-ai/sdk';
 import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions';
 import type { ProviderRow } from '../core/db.ts';
+import { claudeClient, finishOf, ownBlocks, toClaude, type ClaudeExtra } from '../models/anthropic.ts';
 import { openaiClient } from '../models/providers.ts';
+import { vendorOf } from '../models/vendors.ts';
 
 const IDLE_MS = 90_000; // silence mid-answer treated as a dropped stream (before the first chunk the model may be thinking)
 
@@ -13,7 +16,7 @@ export interface PendingCall {
 
 export interface StreamedRound {
   calls: PendingCall[]; // tool calls the model asked for (named ones only)
-  usage?: { prompt_tokens: number; completion_tokens: number };
+  usage?: { prompt_tokens: number; completion_tokens: number; cached?: number }; // cached: prompt tokens read from Claude's cache
   finish: string | null; // last finish_reason seen in this round
 }
 
@@ -22,7 +25,7 @@ export interface StreamedRound {
 export const cutOff = (r: StreamedRound) => (r.finish === 'length' || r.finish === 'content_filter' ? r.finish : !r.finish && !r.usage && !r.calls.length ? ('dropped' as const) : undefined);
 
 // Reads one model turn. `onChunk` fires on every chunk (the first one means the model is answering);
-// `onDelta` gets the raw text / reasoning pieces as they arrive.
+// `onDelta` gets the raw text / reasoning pieces as they arrive. Claude goes through its own API (models/anthropic.ts).
 export async function streamRound(
   provider: ProviderRow,
   body: ChatCompletionCreateParamsStreaming,
@@ -41,35 +44,57 @@ export async function streamRound(
   let ended = false;
   let silent: string | undefined;
   let timer: NodeJS.Timeout | undefined;
+  const tick = (done: boolean) => {
+    onChunk();
+    if (done) ended = true;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      silent = ended ? '' : `${provider.name} stopped sending data for over ${IDLE_MS / 1000} seconds mid-answer`;
+      cut.abort();
+    }, ended ? 3000 : IDLE_MS);
+  };
+  let claude: ReturnType<Anthropic['messages']['stream']> | null = null;
+  let turn: Anthropic.ContentBlock[] = []; // Claude's turn as built so far (the SDK clears it at message_stop)
   try {
-    const stream = await (await openaiClient(provider)).chat.completions.create(body, { signal: cut.signal });
-    for await (const chunk of stream) {
-      onChunk();
-      if (chunk.choices[0]?.finish_reason) ended = true;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        silent = ended ? '' : `${provider.name} stopped sending data for over ${IDLE_MS / 1000} seconds mid-answer`;
-        cut.abort();
-      }, ended ? 3000 : IDLE_MS);
-      if (chunk.usage) usage = chunk.usage;
-      const choice = chunk.choices[0];
-      if (!choice) continue;
-      finish = choice.finish_reason ?? finish;
-      const d = choice.delta as {
-        content?: string | null;
-        reasoning_content?: string;
-        reasoning?: string;
-        tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string }; extra_content?: unknown }[];
-      };
-      // Tool calls arrive in pieces keyed by index; some providers send each call whole.
-      for (const tc of d.tool_calls ?? []) {
-        const p = (pending[tc.index ?? pending.length] ??= { id: '', name: '', args: '' });
-        if (tc.id) p.id = tc.id;
-        if (tc.function?.name) p.name += tc.function.name;
-        if (tc.function?.arguments) p.args += tc.function.arguments;
-        if (tc.extra_content) p.extra = tc.extra_content;
+    if (vendorOf(provider) === 'anthropic') claude = claudeClient(provider).messages.stream(toClaude(body), { signal: cut.signal });
+    if (claude)
+      for await (const e of claude) {
+        tick(e.type === 'message_delta' && !!e.delta.stop_reason);
+        turn = claude.currentMessage?.content ?? turn;
+        if (e.type === 'content_block_delta')
+          if (e.delta.type === 'text_delta') onDelta(e.delta.text, '');
+          else if (e.delta.type === 'thinking_delta') onDelta('', e.delta.thinking);
+        if (e.type === 'message_delta') {
+          finish = finishOf(e.delta.stop_reason) ?? finish;
+          const u = claude.currentMessage!.usage; // input counts come with message_start, the output count here
+          const cached = u.cache_read_input_tokens ?? 0;
+          usage = { prompt_tokens: u.input_tokens + cached + (u.cache_creation_input_tokens ?? 0), completion_tokens: e.usage.output_tokens, cached };
+        }
       }
-      onDelta(d.content ?? '', d.reasoning_content ?? d.reasoning ?? '');
+    else {
+      const stream = await (await openaiClient(provider)).chat.completions.create(body, { signal: cut.signal });
+      for await (const chunk of stream) {
+        tick(!!chunk.choices[0]?.finish_reason);
+        if (chunk.usage) usage = chunk.usage;
+        const choice = chunk.choices[0];
+        if (!choice) continue;
+        finish = choice.finish_reason ?? finish;
+        const d = choice.delta as {
+          content?: string | null;
+          reasoning_content?: string;
+          reasoning?: string;
+          tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string }; extra_content?: unknown }[];
+        };
+        // Tool calls arrive in pieces keyed by index; some providers send each call whole.
+        for (const tc of d.tool_calls ?? []) {
+          const p = (pending[tc.index ?? pending.length] ??= { id: '', name: '', args: '' });
+          if (tc.id) p.id = tc.id;
+          if (tc.function?.name) p.name += tc.function.name;
+          if (tc.function?.arguments) p.args += tc.function.arguments;
+          if (tc.extra_content) p.extra = tc.extra_content;
+        }
+        onDelta(d.content ?? '', d.reasoning_content ?? d.reasoning ?? '');
+      }
     }
   } catch (err) {
     if (silent !== '' || signal.aborted) throw silent ? new Error(silent) : err; // '' = answer done, just closed late
@@ -77,5 +102,7 @@ export async function streamRound(
     clearTimeout(timer);
     signal.removeEventListener('abort', relay);
   }
+  for (const b of turn) if (b.type === 'tool_use') pending.push({ id: b.id, name: b.name, args: JSON.stringify(b.input ?? {}) });
+  if (pending[0] && claude) pending[0].extra = { anthropic: ownBlocks(turn) } satisfies ClaudeExtra; // sent back unchanged (models/anthropic.ts)
   return { calls: pending.filter((p) => p?.name), usage, finish };
 }

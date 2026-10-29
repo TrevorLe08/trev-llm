@@ -66,10 +66,10 @@ export function lineStyle(v: string, s: number, e: number, kind: 'bullet' | 'num
     const mark = kind === 'bullet' ? '- ' : kind === 'number' ? '1. ' : kind === 'quote' ? '> ' : level ? `${'#'.repeat(level)} ` : '';
     return { from: b.from, to: b.to, insert: mark, select: [b.from + mark.length, b.from + mark.length] };
   }
-  if (kind === 'heading')
+  if (kind === 'heading') // a heading replaces a heading or a list item; a quoted line stays quoted
     return replaceBlock(
       b,
-      rows.map((r) => ((r.marker + r.rest).trim() ? `${r.indent}${level ? `${'#'.repeat(level)} ` : ''}${/^#/.test(r.marker) ? '' : r.marker}${r.rest}` : r.indent + r.marker + r.rest)),
+      rows.map((r) => ((r.marker + r.rest).trim() ? `${r.indent}${isQuote(r.marker) ? r.marker : ''}${level ? `${'#'.repeat(level)} ` : ''}${r.rest}` : r.indent + r.marker + r.rest)),
     );
   const has = kind === 'bullet' ? isBullet : kind === 'number' ? isNumber : isQuote;
   const off = filled.every((r) => has(r.marker));
@@ -81,7 +81,7 @@ export function lineStyle(v: string, s: number, e: number, kind: 'bullet' | 'num
       const blank = !(r.marker + r.rest).trim();
       if (off) return blank ? r.indent : r.indent + (has(r.marker) ? '' : r.marker) + r.rest;
       if (blank) return kind === 'quote' && i < last && i > rows.findIndex((x) => (x.marker + x.rest).trim()) ? `${r.indent}>` : r.indent;
-      const keep = kind === 'quote' || !(isBullet(r.marker) || isNumber(r.marker)) ? r.marker : ''; // a list replaces a list
+      const keep = isQuote(r.marker) ? r.marker : ''; // a list replaces a list or a heading
       if (kind === 'quote') return `${r.indent}> ${r.marker}${r.rest}`;
       return `${r.indent}${kind === 'bullet' ? '- ' : `${++n}. `}${keep}${r.rest}`;
     }),
