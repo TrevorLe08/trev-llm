@@ -36,7 +36,6 @@ export const Style = z
     emoji: Level,
     visual: Level,
     headers: Level,
-    instructions: z.string().max(5000),
   })
   .partial();
 export type Style = z.infer<typeof Style>;

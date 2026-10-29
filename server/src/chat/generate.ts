@@ -10,7 +10,7 @@ import { settingsFor } from '../models/model-settings.ts';
 import { effortParams, getProvider, listModels, listModelsWithState, type ModelInfo } from '../models/providers.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round } from '../tools/index.ts';
-import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, type ContextParts, type ContextSplit } from './context.ts';
+import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
 import { toApiMessages, toolCallParams } from './history.ts';
 import { checkCites, notebookContext, notebookTools, type Cite, type NotebookPlan } from './notebooks.ts';
@@ -109,7 +109,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // The system message is built per request: with Auto, the picked model's own prompt applies.
     const messages = toApiMessages(rest, '', useTools);
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
-    const about = [aboutUser(s.user), styleGuide(s.style), s.ui && !compact ? UI_PROMPT : '', s.ui && !compact ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : ''].filter(Boolean).join('\n\n');
+    const about = [s.ui && !compact ? UI_PROMPT : '', s.ui && !compact ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : '', aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
     // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
     // may send only the passages matching the latest two questions instead).
     const questions = history.filter((m) => m.role === 'user').slice(-2).reverse().map((m) => m.content);
@@ -117,11 +117,13 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       conv.notebook_id ? notebookContext(conv.notebook_id, budget, questions, cites, s.overview) : projectContext(conv.project_id, budget, vision);
     let project = await contextFor(fileBudget(), true); // until the model is known
     const systemMessages = (): ChatCompletionMessageParam[] => {
-      const text = [cfg.systemPrompt, project.text, about, earlier, useTools ? toolset!.prompt : ''].filter(Boolean).join('\n\n');
+      // The app's guidance first, then the user's own (which wins where they disagree), then what changes from message to
+      // message (sources, summary), so the start stays the same and providers can cache it.
+      const text = [useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), project.text, earlier].filter(Boolean).join('\n\n');
       return text ? [{ role: 'system', content: text }] : [];
     };
     const parts: ContextParts = {
-      system: estTokens(cfg.systemPrompt) + estTokens(about),
+      system: estTokens(userPrompt(cfg.systemPrompt)) + estTokens(about),
       ...toolParts(useTools ? toolset : null),
       chat: 0,
       summary: estTokens(earlier),
@@ -181,7 +183,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const useModel = (m: string) => {
       model = m;
       cfg = cfgFor(m);
-      parts.system = estTokens(cfg.systemPrompt) + estTokens(about);
+      parts.system = estTokens(userPrompt(cfg.systemPrompt)) + estTokens(about);
       saveCfg(cfg);
       run('UPDATE messages SET model = ? WHERE id = ?', m, assistantId);
       send('model', { id: assistantId, model: m });

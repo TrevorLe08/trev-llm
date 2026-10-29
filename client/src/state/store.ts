@@ -21,7 +21,7 @@ interface State {
   toolsEnabled: boolean;
   overview: boolean; // a notebook chat answers from the prepared summaries of whole sources
   shareProfile: boolean; // send profile name + bio to the model
-  shareWithCloud: boolean; // also send profile + custom instructions to cloud models (off: local models only)
+  shareWithCloud: boolean; // also send the profile to cloud models (off: local models only)
   locked: boolean; // the server answered "app locked": show the lock screen
   effort: Effort | ''; // reasoning picked in the chat box; '' = the model's settings
   sidebarWidth: number;
@@ -59,9 +59,8 @@ export interface Style {
   emoji: Level;
   visual: Level;
   headers: Level;
-  instructions: string;
 }
-export const DEFAULT_STYLE: Style = { tone: 'default', warmth: 'default', enthusiasm: 'default', emoji: 'default', visual: 'default', headers: 'default', instructions: '' };
+export const DEFAULT_STYLE: Style = { tone: 'default', warmth: 'default', enthusiasm: 'default', emoji: 'default', visual: 'default', headers: 'default' };
 
 // A notebook's own screen has Sources on the left and Studio on the right, each with a width and a shown/hidden switch.
 export interface NotebookPanels {
@@ -106,16 +105,20 @@ export const useStore = create<State>()(
     }),
     {
       name: 'web-genai',
-      version: 2,
+      version: 3,
       partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }) =>
         ({ showParams, showSidebar, folded, toolsEnabled, overview, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
-      // Before v2 a light/dark choice was stored as `dark`.
+      // Before v2 a light/dark choice was stored as `dark`. Before v3 Personalization had its own custom instructions:
+      // they join the default system prompt too.
       migrate: (old, version) => {
         const { systemPrompt = '', params = {}, dark, ...rest } = old as Record<string, unknown> & { systemPrompt?: string; params?: Params; dark?: boolean };
+        const { instructions = '', ...style } = (rest.style ?? {}) as Partial<Style> & { instructions?: string };
         const had = version === 0 && (systemPrompt.trim() || Object.keys(params).length);
+        const moved = [had ? systemPrompt.trim() : '', instructions.trim()].filter(Boolean).join('\n\n');
         const theme = (rest.theme as Theme | undefined) ?? (dark === undefined ? 'system' : dark ? 'dark' : 'light');
-        return { ...rest, theme, legacy: had ? { systemPrompt, params } : (rest.legacy ?? null) } as unknown as State;
+        const legacy = had || moved ? { systemPrompt: moved, params: had ? params : {} } : (rest.legacy ?? null);
+        return { ...rest, ...(rest.style ? { style } : {}), theme, legacy } as unknown as State;
       },
     },
   ),

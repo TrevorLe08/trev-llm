@@ -53,18 +53,23 @@ export const loadModels = () => refreshModels(get().providerId);
 
 // ---------- model settings (system prompt + params per model, '*' = defaults for every model) ----------
 export async function saveModelSettings(v: ModelSettings) {
-  await guard(async () => queryClient.setQueryData(modelSettingsQuery.queryKey, await api<ModelSettings[]>('/model-settings', 'PUT', v)));
+  return !!(await guard(async () => (queryClient.setQueryData(modelSettingsQuery.queryKey, await api<ModelSettings[]>('/model-settings', 'PUT', v)), true)));
 }
 
-// One-time move of the old browser-only prompt/params to the server, as the defaults for every model (unless set there).
+// One-time move of what the browser used to keep (the old global prompt/params, Personalization's custom instructions)
+// to the server: added to the default system prompt for every model.
 export function useLegacySettings() {
   const legacy = useStore((s) => s.legacy);
   useEffect(() => {
     if (!legacy) return;
     void (async () => {
       const list = await queryClient.fetchQuery(modelSettingsQuery).catch(() => null);
-      if (!list) return;
-      if (!list.some((x) => x.providerId === '*')) await saveModelSettings({ providerId: '*', model: '*', ...legacy });
+      if (!list) return; // locked or offline: try again next time
+      const base = list.find((x) => x.providerId === '*');
+      const add = legacy.systemPrompt.trim();
+      const prompt = !base?.systemPrompt.trim() ? add : !add || base.systemPrompt.includes(add) ? base.systemPrompt : `${base.systemPrompt.trimEnd()}\n\n${add}`;
+      if (prompt !== base?.systemPrompt || Object.keys(legacy.params).length)
+        if (!(await saveModelSettings({ providerId: '*', model: '*', systemPrompt: prompt, params: { ...legacy.params, ...base?.params } }))) return;
       set({ legacy: null });
     })();
   }, [legacy]);

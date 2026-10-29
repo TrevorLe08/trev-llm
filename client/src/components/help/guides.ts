@@ -1090,7 +1090,7 @@ Dưới ô nhập chat luôn có một dòng cho biết tin nhắn đi đâu. G�
 
 ## Hồ sơ và hướng dẫn cá nhân
 
-Tên, bio và custom instructions của bạn **chỉ gửi cho model local**. Muốn gửi cho cả model cloud, bật **Share profile & custom instructions with cloud models**. Giọng văn, emoji và các lựa chọn định dạng thì luôn được gửi. Xem [Cá nhân hóa](/help/personalization).
+Tên và bio của bạn **chỉ gửi cho model local**. Muốn gửi cho cả model cloud, bật **Share profile with cloud models**. Giọng văn, emoji, các lựa chọn định dạng và system prompt thì luôn được gửi. Xem [Cá nhân hóa](/help/personalization).
 
 ## Khóa app
 
@@ -1137,7 +1137,7 @@ Under the chat box a line always says where the message goes. Sending **attachme
 
 ## Your profile and personal instructions
 
-Your name, bio and custom instructions **only go to local models**. To send them to cloud models too, turn on **Share profile & custom instructions with cloud models**. Tone, emoji and format choices are always sent. See [Personalization](/help/personalization).
+Your name and bio **only go to local models**. To send them to cloud models too, turn on **Share profile with cloud models**. Tone, emoji and format choices and the system prompt are always sent. See [Personalization](/help/personalization).
 
 ## App lock
 
@@ -1188,10 +1188,9 @@ Settings → **Personalization** chỉnh cách AI viết, áp dụng cho **mọi
 - **Visual answers:** bảng, sơ đồ, ví dụ minh họa.
 - **Headers and lists:** tiêu đề và gạch đầu dòng thay cho đoạn văn.
 - **Interactive answers:** cho AI trả lời bằng biểu đồ, máy tính, checklist, quiz… ngay trong chat (xem [Giao diện thông minh](/help/interactive)). Tắt đi thì mỗi tin nhắn đỡ khoảng 1.000 token.
-- **Custom instructions:** khung chữ tự do (tối đa 5000 ký tự). Khi mâu thuẫn với các lựa chọn bên trên thì **custom instructions thắng**.
 - **Reset** đưa mọi thứ về mặc định.
 
-> Ví dụ custom instructions: "Nói chuyện thân mật như bạn bè. Với câu hỏi lập trình thì chính xác và có cấu trúc. Nếu tôi sai, cứ nói thẳng."
+> Muốn dặn AI bằng lời (xưng hô, cách trả lời…), viết vào **system prompt**: Models → **Defaults for all models** cho mọi model, hoặc Settings của một model cho riêng nó. Khi mâu thuẫn với các lựa chọn bên trên thì **system prompt thắng**.
 
 ## Giao diện sáng / tối
 
@@ -1224,10 +1223,9 @@ Settings → **Personalization** tunes how the AI writes, for **every chat and e
 - **Visual answers:** tables, diagrams and worked examples.
 - **Headers and lists:** headings and bullet points instead of paragraphs.
 - **Interactive answers:** lets the AI answer with charts, calculators, checklists, quizzes… in the chat (see [Interactive answers](/help/interactive)). Turning it off saves about 1,000 tokens per message.
-- **Custom instructions:** a free text box (up to 5000 characters). When it disagrees with the options above, **custom instructions win**.
 - **Reset** returns everything to default.
 
-> Example custom instructions: "Talk to me casually, like a friend. For coding questions be precise and structured. If I'm wrong, say so directly."
+> To tell the AI things in your own words (how to address you, how to answer…), write them in the **system prompt**: Models → **Defaults for all models** for every model, or one model's Settings for just that one. When it disagrees with the options above, **the system prompt wins**.
 
 ## Light / dark theme
 

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { Textarea } from '@/components/ui/textarea';
+import { Link } from 'react-router';
 
 const TONES: [Tone, string, string][] = [
   ['default', 'Default', 'The model’s own style'],
@@ -110,21 +110,13 @@ export function PersonalizationSettings() {
           <Switch id="style-ui" checked={ui} onCheckedChange={setIntelligentUi} />
         </Row>
       </div>
-      <div className="space-y-2">
-        <Label htmlFor="style-instructions">Custom instructions</Label>
-        <Textarea
-          id="style-instructions"
-          value={style.instructions}
-          onChange={(e) => setStyle({ instructions: e.target.value })}
-          maxLength={5000}
-          className="min-h-40"
-          placeholder="e.g. Talk to me casually, like a friend. For coding questions be precise and structured. If I'm wrong, say so directly."
-        />
-        <p className="flex justify-between gap-4 text-xs text-muted-foreground">
-          <span>Extra instructions and context for all chats. They win over the options above when the two disagree.</span>
-          <span className="shrink-0 tabular-nums">{style.instructions.length} / 5000</span>
-        </p>
-      </div>
+      <p className="text-xs text-muted-foreground">
+        Instructions for every chat go in the system prompt:{' '}
+        <Link to="/models" className="text-primary underline-offset-4 hover:underline">
+          Models → Defaults for all models
+        </Link>{' '}
+        (or one model's own Settings). It wins over the options above when the two disagree.
+      </p>
     </section>
   );
 }

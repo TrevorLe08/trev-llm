@@ -99,14 +99,14 @@ Chat thường chỉ nhận ảnh và tài liệu (PDF, Word, Excel, PowerPoint,
 - Mỗi provider được gắn nhãn **Local** (chạy trên máy này, dữ liệu không ra ngoài) hoặc **Cloud** (gửi qua internet). Đổi ở Settings → Providers → "Where it runs". 9router tính là cloud vì nó chuyển tiếp lên các model online.
 - Dưới ô chat luôn có dòng cho biết tin nhắn đi đâu. Gửi file đính kèm, hoặc mở chat trong project có file, bằng model cloud sẽ hỏi lại trước.
 - **Local only:** bật cho từng project (panel phải của trang project) hoặc cho toàn app (Settings → Privacy). Khi bật, server từ chối mọi yêu cầu tới provider cloud.
-- Tên, bio và custom instructions chỉ gửi cho model local, trừ khi bật "Share profile & custom instructions with cloud models" trong Settings → Privacy.
+- Tên và bio chỉ gửi cho model local, trừ khi bật "Share profile with cloud models" trong Settings → Privacy.
 - **Khóa app (tùy chọn):** Settings → Privacy → App lock. Khi đã đặt mật khẩu, app và API chỉ mở sau khi nhập mật khẩu; khởi động lại server là khóa lại. Quên mật khẩu thì chạy `pnpm --dir server reset-lock`. Khóa app **không mã hóa** dữ liệu trên ổ: muốn mã hóa thì bật BitLocker / Device encryption của Windows.
 - Xóa chat, tin nhắn hoặc project thì xóa luôn file đính kèm không còn dùng. SQLite ghi đè vùng đã xóa (`secure_delete`). File tải lên mà chưa gửi sẽ tự xóa sau 1 ngày.
 - Ảnh trỏ tới trang web khác trong câu trả lời của AI chỉ tải khi bạn bấm, để tránh rò rỉ dữ liệu qua URL ảnh.
 
 ## Personalization
 
-Settings → Personalization: chọn giọng văn, độ ấm áp, emoji, bảng biểu, tiêu đề/gạch đầu dòng và viết custom instructions. Cài đặt lưu trong trình duyệt và được gửi kèm mọi tin nhắn.
+Settings → Personalization: chọn giọng văn, độ ấm áp, emoji, bảng biểu, tiêu đề/gạch đầu dòng. Lời dặn riêng (xưng hô, cách trả lời…) viết vào system prompt ở Models → Defaults for all models; nó thắng các lựa chọn này khi mâu thuẫn. Cài đặt lưu trong trình duyệt và được gửi kèm mọi tin nhắn.
 
 ## Cấu trúc
 

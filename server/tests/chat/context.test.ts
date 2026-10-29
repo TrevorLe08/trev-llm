@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aboutUser, estTokens, splitContext, styleGuide } from '../../src/chat/context.ts';
+import { aboutUser, estTokens, splitContext, styleGuide, userPrompt } from '../../src/chat/context.ts';
 
 test('context split adds up to the real prompt_tokens', () => {
   assert.equal(estTokens('abcd'), 1);
@@ -19,12 +19,15 @@ test('context split adds up to the real prompt_tokens', () => {
 
 test('styleGuide turns the personalization settings into prompt rules; defaults add nothing', () => {
   assert.equal(styleGuide(undefined), '');
-  assert.equal(styleGuide({ tone: 'default', warmth: 'default', instructions: '  ' }), '');
-  const g = styleGuide({ tone: 'friendly', emoji: 'less', headers: 'more', instructions: ' Gọi tôi là bro ' });
+  assert.equal(styleGuide({ tone: 'default', warmth: 'default' }), '');
+  const g = styleGuide({ tone: 'friendly', emoji: 'less', headers: 'more' });
   assert.match(g, /^Response style the user chose:\n- Be warm and chatty/);
   assert.match(g, /\n- Do not use emoji\.\n- Organise answers with headings/);
-  assert.match(g, /custom instructions \(they take priority over the style above\):\nGọi tôi là bro$/);
-  assert.equal(styleGuide({ instructions: 'x' }), "The user's custom instructions (they take priority over the style above):\nx");
+});
+
+test("the user's system prompt is labelled as winning over the style options; none adds nothing", () => {
+  assert.equal(userPrompt(''), '');
+  assert.match(userPrompt('Gọi tôi là bro'), /follow these\):\nGọi tôi là bro$/);
 });
 
 test('aboutUser puts the profile into the system prompt, empty when there is none', () => {

@@ -63,14 +63,12 @@ export function styleGuide(s?: Style) {
     return level === 'more' || level === 'less' ? v[level] : '';
   });
   const rules = [s?.tone && TONES[s.tone], ...levels].filter(Boolean);
-  const custom = s?.instructions?.trim();
-  return [
-    rules.length && `Response style the user chose:\n${rules.map((r) => `- ${r}`).join('\n')}`,
-    custom && `The user's custom instructions (they take priority over the style above):\n${custom}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  return rules.length ? `Response style the user chose:\n${rules.map((r) => `- ${r}`).join('\n')}` : '';
 }
+
+// Model-facing: the system prompt the user wrote (Models page), placed after the app's guidance and the style options so
+// that it wins where they disagree.
+export const userPrompt = (p: string) => p && `The user's own instructions for every answer (where they disagree with the style options or the app's defaults above, follow these):\n${p}`;
 
 // Rough tokenizer-free estimate: ~4 ASCII chars per token, ~2 for other scripts (Vietnamese diacritics, CJK…).
 export function estTokens(s: string): number {

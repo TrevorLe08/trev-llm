@@ -48,8 +48,8 @@ export function PrivacySettings() {
           </Row>
           <Row
             id="privacy-share"
-            title="Share profile & custom instructions with cloud models"
-            help="Off: your name, bio and custom instructions go to local models only. Tone, emoji and format choices are always sent."
+            title="Share profile with cloud models"
+            help="Off: your name and bio go to local models only. Tone, emoji and format choices and the system prompt are always sent."
           >
             <Switch id="privacy-share" checked={shareWithCloud} onCheckedChange={setShareWithCloud} />
           </Row>

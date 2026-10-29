@@ -21,7 +21,7 @@ export const SECTIONS: HelpSection[] = [
   { id: 'interactive', icon: LayoutDashboard, title: { vi: 'Giao diện thông minh', en: 'Interactive answers' }, summary: { vi: 'Biểu đồ, máy tính, checklist, quiz ngay trong chat.', en: 'Charts, calculators, checklists and quizzes in the chat.' } },
   { id: 'models', icon: Boxes, title: { vi: 'Models và icon', en: 'Models and icons' }, summary: { vi: 'Sao, Test, cài đặt từng model, icon và llama.cpp.', en: 'Stars, Test, per-model settings, icons and llama.cpp.' } },
   { id: 'privacy', icon: ShieldCheck, title: { vi: 'Riêng tư', en: 'Privacy' }, summary: { vi: 'Local và Cloud, Local only, khóa app.', en: 'Local vs Cloud, Local only, app lock.' } },
-  { id: 'personalization', icon: Sparkles, title: { vi: 'Cá nhân hóa', en: 'Personalization' }, summary: { vi: 'Hồ sơ, giọng văn và custom instructions.', en: 'Profile, tone and custom instructions.' } },
+  { id: 'personalization', icon: Sparkles, title: { vi: 'Cá nhân hóa', en: 'Personalization' }, summary: { vi: 'Hồ sơ, giọng văn và định dạng câu trả lời.', en: 'Profile, tone and answer format.' } },
   { id: 'mcp', icon: Plug, title: { vi: 'MCP', en: 'MCP' }, summary: { vi: 'Nối công cụ ngoài cho AI và kiểm soát quyền.', en: 'Connect outside tools and control permissions.' } },
   { id: 'skills', icon: Puzzle, title: { vi: 'Skills', en: 'Skills' }, summary: { vi: 'Dạy AI một quy trình, gọi bằng /tên-skill.', en: 'Teach the AI a routine, call it with /skill-name.' } },
   { id: 'troubleshooting', icon: CircleHelp, title: { vi: 'Xử lý sự cố', en: 'Troubleshooting' }, summary: { vi: 'Model không trả lời, không thấy model, quên mật khẩu…', en: 'Model will not answer, no models listed, forgot password…' } },
