@@ -34,7 +34,7 @@ export function NotebookWorkspace() {
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 px-4 py-2">
+      <header className="flex items-center gap-2 border-b px-4 py-2">
         <Link to="/" className="mr-1 text-xl leading-none" aria-label="Trev AI" title="Trev AI: back to chat">
           🍌
         </Link>
@@ -93,28 +93,28 @@ export function NotebookWorkspace() {
           {showRight ? <PanelRightClose /> : <PanelRightOpen />}
         </Button>
       </header>
-      {/* Each side panel keeps its own width; hidden, it is display: none (no animation: that laid the panel out on every frame; also out of the tab order). */}
-      <div className="flex min-h-0 flex-1 px-3 pb-3">
+      {/* Panels joined like the chat layout: a resize handle is the line between two. Each side panel keeps its own width; hidden, it is display: none (no animation: that laid the panel out on every frame; also out of the tab order). */}
+      <div className="flex min-h-0 flex-1">
         <div style={{ width: left }} className={cn('shrink-0 overflow-hidden', !showLeft && 'hidden')}>
-          <aside style={{ width: left }} className="h-full overflow-y-auto rounded-xl border bg-sidebar/50" aria-label="Sources">
+          <aside style={{ width: left }} className="h-full overflow-y-auto bg-sidebar/50" aria-label="Sources">
             <SourcesPanel v={data} conversationId={conversationId} openNote={openNote} onOpenNote={setNote} onHide={() => setNotebookPanels({ showLeft: false })} />
           </aside>
         </div>
         {showLeft && (
-          <div className="flex px-1">
+          <div className="flex">
             <ResizeHandle label="Sources width" edge="right" value={left} onChange={(w) => setNotebookPanels({ left: w })} min={240} max={560} reset={320} />
           </div>
         )}
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <Outlet />
         </div>
         {showRight && (
-          <div className="flex px-1">
+          <div className="flex">
             <ResizeHandle label="Studio width" edge="left" value={right} onChange={(w) => setNotebookPanels({ right: w })} min={260} max={640} reset={360} />
           </div>
         )}
         <div style={{ width: right }} className={cn('shrink-0 overflow-hidden', !showRight && 'hidden')}>
-          <aside style={{ width: right }} className="h-full overflow-y-auto rounded-xl border bg-sidebar/50 p-4" aria-label="Studio">
+          <aside style={{ width: right }} className="h-full overflow-y-auto bg-sidebar/50 p-4" aria-label="Studio">
             {openNote ? <NoteEditor notebookId={notebook.id} noteId={openNote} onClose={() => setNote(null)} /> : <Studio notebookId={notebook.id} sources={sources} />}
           </aside>
         </div>

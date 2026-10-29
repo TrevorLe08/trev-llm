@@ -32,7 +32,7 @@ export function Radio({ className, checked, ...props }: Omit<React.ComponentProp
   return (
     <span className={cn('relative flex size-5 shrink-0', className)}>
       <input type="radio" checked={checked} className="peer absolute inset-0 m-0 cursor-pointer opacity-0 disabled:cursor-default" {...props} />
-      <span className="pointer-events-none size-5 rounded-full border border-input shadow-xs peer-checked:border-[6px] peer-checked:border-foreground peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50 peer-disabled:opacity-70 dark:bg-input/30 dark:peer-checked:bg-background" />
+      <span className="pointer-events-none size-5 rounded-full border border-input shadow-xs peer-checked:border-[6px] peer-checked:border-primary peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50 peer-disabled:opacity-70 dark:bg-input/30 dark:peer-checked:bg-background" />
     </span>
   );
 }
