@@ -27,10 +27,14 @@ export async function renameConversation(id: string, title: string) {
   });
 }
 
-export async function deleteConversation(id: string) {
+export const deleteConversation = (id: string) => deleteConversations([id]);
+
+export async function deleteConversations(ids: string[]) {
   await guard(async () => {
-    await api(`/conversations/${id}`, 'DELETE');
-    queryClient.removeQueries({ queryKey: conversationQuery(id).queryKey });
+    for (const id of ids) {
+      await api(`/conversations/${id}`, 'DELETE');
+      queryClient.removeQueries({ queryKey: conversationQuery(id).queryKey });
+    }
     await refreshConversations();
   });
 }

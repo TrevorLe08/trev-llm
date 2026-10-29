@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useMatch, useNavigate } from 'react-router';
 import { AlertTriangle, ChartNoAxesCombined, ChevronDown, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, Loader2, MessageSquare, MoreVertical, Network, Pencil, Presentation, Table2, Trash2 } from 'lucide-react';
@@ -21,6 +21,7 @@ import { MindMap } from '@/components/notebooks/MindMap.tsx';
 import { SlideDeck } from '@/components/notebooks/SlideDeck.tsx';
 import { DataTable, Faq, Flashcards, KeyPoints, Quiz, StudyGuide, SummaryView, unverified } from '@/components/notebooks/StudyViews.tsx';
 import { CreateDialog, PromptDialog, type StudioKind } from '@/components/notebooks/StudioDialogs.tsx';
+import { onReply } from '@/components/ui-intelligent/compose.ts';
 
 // What Studio can make; the server has the request and JSON shape of each (server/src/chat/studio.ts).
 // text: the colour of its icon; bg: of the tile behind it. The rest is what its dialog asks (StudioDialogs.tsx).
@@ -266,6 +267,7 @@ function Warnings({ o }: { o: StudioOutput }) {
 }
 
 function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { notebookId: string; o: StudioOutput; onClose: () => void; onSaveCards: (cards: StudioCard[]) => Promise<boolean>; onExplain: (text: string) => void }) {
+  useEffect(() => onReply(onClose), [onClose]); // Reply on its text (right-click menu): close, so the chat it went to shows
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       {/* one height for every output, so moving between parts, cards or questions does not resize the dialog */}
@@ -281,7 +283,8 @@ function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { note
           </div>
         </DialogHeader>
         {/* SPLIT: a summary or study guide fills this box, its two panes scrolling apart (StudyViews.tsx: Split) */}
-        <div className={cn('relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto', SPLIT.has(o.kind) && '@container flex flex-col')}>
+        {/* its text can be selected, to copy or (data-studio, not in a quiz) to Reply on: layout/RightClickMenu.tsx */}
+        <div data-selectable data-studio={o.kind} className={cn('relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto', SPLIT.has(o.kind) && '@container flex flex-col')}>
           {o.kind === 'infographic' && o.content ? (
             <Infographic title={o.title} data={o.content as unknown as InfographicContent} />
           ) : o.content?.cards ? (

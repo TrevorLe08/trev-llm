@@ -33,6 +33,8 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
   const [draft, setDraft] = useState('');
   const [copied, setCopied] = useState(false);
   const content = live ? roundsText(live.rounds) : m.content;
+  // a message sent with Reply (ChatMenu) opens with the quoted lines ("> …") and a blank line: drawn as a quote
+  const quoted = m.role === 'user' ? /^((?:>.*(?:\n|$))+)\n?/.exec(content) : null;
   const rounds = live?.rounds ?? m.steps;
   const usedTools = !!rounds?.some((r) => r.calls.length);
   // it started a Studio item or made a file: an answer about that has nothing to cite
@@ -129,7 +131,12 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
             </div>
           </div>
         ) : isUser ? (
-          content && <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-primary px-4 py-2 whitespace-pre-wrap text-primary-foreground">{content}</div>
+          content && (
+            <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-primary px-4 py-2 whitespace-pre-wrap text-primary-foreground">
+              {quoted && <p className="mb-2 border-l-2 border-primary-foreground/50 pl-2.5 text-primary-foreground/75">{quoted[1].replace(/^> ?/gm, '').trimEnd()}</p>}
+              {quoted ? content.slice(quoted[0].length) : content}
+            </div>
+          )
         ) : (
           <div className="w-full min-w-0">
             {usedTools ? (

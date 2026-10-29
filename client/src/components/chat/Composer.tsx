@@ -9,7 +9,7 @@ import { compact, send, stop } from '@/state/chat.ts';
 import { selectedModel } from '@/state/models.ts';
 import { conversationQuery, notebookQuery, skillsQuery } from '@/api/queries.ts';
 import { confirmCloudSend, useDestination } from '@/state/privacy.ts';
-import { onCompose } from '@/components/ui-intelligent/compose.ts';
+import { onCompose, onReply, takeReply } from '@/components/ui-intelligent/compose.ts';
 import { addProjectFiles } from '@/state/projects.ts';
 import { addSources } from '@/state/notebooks.ts';
 import type { Attachment } from '@/types.ts';
@@ -39,6 +39,7 @@ export default function Composer({ conversationId, projectId, notebookId, placeh
   const navigate = useNavigate();
   const streaming = useStore((s) => !!s.streaming);
   const [text, setText] = useState('');
+  const [quote, setQuote] = useState(''); // Reply in the chat's right-click menu: sent as a Markdown quote before the text
   const [files, setFiles] = useState<Attachment[]>([]);
   const [pending, setPending] = useState<string[]>([]); // names still uploading
   const [adding, setAdding] = useState(''); // progress of files going to the project
@@ -84,6 +85,22 @@ export default function Composer({ conversationId, projectId, notebookId, placeh
       }),
     [],
   );
+  useEffect(
+    () =>
+      onReply((away) => {
+        if (away) return;
+        setQuote(takeReply());
+        area.current?.focus();
+      }),
+    [],
+  );
+  useEffect(() => {
+    const t = takeReply(); // a Reply that opened this chat
+    if (t) {
+      setQuote(t);
+      area.current?.focus();
+    }
+  }, []);
   // Typing after Esc brings the menu back; Esc only hides it for the current text.
   useEffect(() => {
     setActive(0);
@@ -166,8 +183,10 @@ export default function Composer({ conversationId, projectId, notebookId, placeh
     }
     // a project's files go along once its first chat starts; attached files every time they are new
     if (!(await confirmCloudSend(provider, files.length, conversationId ? undefined : projectId, conversationId ? undefined : notebookId))) return;
-    void send(conversationId, text, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId, notebookId)), projectId, notebookId);
+    const said = quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text}` : text;
+    void send(conversationId, said, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId, notebookId)), projectId, notebookId);
     setText('');
+    setQuote('');
     setFiles([]);
   };
 
@@ -222,13 +241,21 @@ export default function Composer({ conversationId, projectId, notebookId, placeh
             ))}
           </div>
         )}
+        {quote && (
+          <div className="flex items-start gap-2 px-4 pt-3">
+            <p className="line-clamp-2 min-w-0 flex-1 border-l-2 border-muted-foreground/40 pl-2.5 text-sm whitespace-pre-line text-muted-foreground">{quote}</p>
+            <Button variant="ghost" size="icon-xs" className="shrink-0" onClick={() => setQuote('')} aria-label="Remove the quote" title="Remove the quote">
+              <X />
+            </Button>
+          </div>
+        )}
         <textarea
           ref={area}
           rows={1}
           aria-controls={menuOpen ? 'skill-menu' : undefined}
           aria-activedescendant={menuOpen && options.length ? `slash-opt-${active}` : undefined}
           value={text}
-          placeholder={placeholder ?? 'Message… (Enter to send, Shift+Enter for a new line, / for commands and skills, drop files here)'}
+          placeholder={quote ? 'Reply…' : placeholder ?? 'Message… (Enter to send, Shift+Enter for a new line, / for commands and skills, drop files here)'}
           aria-label="Message"
           className="field-sizing-content block max-h-60 min-h-12 w-full resize-none bg-transparent px-4 py-3 text-sm outline-none placeholder:text-muted-foreground"
           onChange={(e) => {

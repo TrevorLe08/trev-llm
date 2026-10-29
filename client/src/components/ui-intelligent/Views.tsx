@@ -274,7 +274,7 @@ export function Checklist({ groups }: Of<'checklist'>) {
           {items.map((x) => (
             <li key={x.key} className="group flex items-start gap-1 rounded-md hover:bg-accent/50">
               <label className="flex flex-1 cursor-pointer items-start gap-2.5 px-1 py-1.5 text-sm">
-                <Checkbox className="size-5 rounded-full" checked={x.done} onCheckedChange={(c) => edit((l) => l.map((y) => (y.key === x.key ? { ...y, done: c === true } : y)))} />
+                <Checkbox checked={x.done} onCheckedChange={(c) => edit((l) => l.map((y) => (y.key === x.key ? { ...y, done: c === true } : y)))} />
                 <span className={cn(x.done && 'text-muted-foreground line-through')}><Tex text={x.text} /></span>
               </label>
               {/* shown on hover; always on touch screens, which have none */}

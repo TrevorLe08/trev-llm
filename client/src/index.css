@@ -116,7 +116,9 @@
   [data-selectable] {
     user-select: text;
   }
-  [data-msg] button {
+  [data-msg] button,
+  [data-selectable] button,
+  [data-selectable] [role='button'] {
     user-select: none;
   }
   button:not(:disabled),

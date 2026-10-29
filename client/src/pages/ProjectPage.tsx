@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import { AlertTriangle, Files, FolderOpen, FolderPlus, FolderUp, Loader2, MessagesSquare, MoreHorizontal, NotebookPen, Pencil, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import { conversationsQuery, projectQuery } from '@/api/queries.ts';
 import { addProjectFiles, createProjectFolder, deleteProject, updateProject } from '@/state/projects.ts';
@@ -17,6 +17,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import TopBar from '@/components/layout/TopBar.tsx';
 import Composer from '@/components/chat/Composer.tsx';
+import { ChatList } from '@/components/chat/ChatList.tsx';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { ACCEPT } from '@/components/chat/FileChip.tsx';
 import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.tsx';
@@ -122,16 +123,7 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
         <Composer projectId={project.id} placeholder={`New chat in ${project.name}`} />
 
         {chats.length ? (
-          <ul className="divide-y">
-            {chats.map((c) => (
-              <li key={c.id} className="rounded-md hover:bg-accent/50">
-                <Link to={chatPath(c.id, project.id)} className="flex min-w-0 flex-col gap-0.5 px-3 py-3">
-                  <span className="truncate text-sm font-medium">{c.title}</span>
-                  <span className="text-xs text-muted-foreground">Last message {new Date(c.updated_at).toLocaleString()}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <ChatList chats={chats} href={(c) => chatPath(c.id, project.id)} />
         ) : (
           <div className="flex flex-col items-center gap-3 py-16 text-center text-sm text-muted-foreground">
             <MessagesSquare className="size-6" />

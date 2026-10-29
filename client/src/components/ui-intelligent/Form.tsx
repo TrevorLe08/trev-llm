@@ -29,7 +29,7 @@ export default function Form({ fields, submit }: Extract<Block, { type: 'form' }
         if (f.kind === 'checkbox')
           return (
             <label key={f.id} className="flex items-center gap-2 py-3 text-sm first:pt-0">
-              <Checkbox className="size-5 rounded-full" aria-label={f.label} checked={vals[f.id] === 'yes'} onCheckedChange={(c) => set(f.id, c === true ? 'yes' : 'no')} />
+              <Checkbox aria-label={f.label} checked={vals[f.id] === 'yes'} onCheckedChange={(c) => set(f.id, c === true ? 'yes' : 'no')} />
               <Tex text={f.label} />
             </label>
           );
@@ -65,7 +65,6 @@ export default function Form({ fields, submit }: Extract<Block, { type: 'form' }
                 {f.options.map((o) => (
                   <label key={o} className="flex cursor-pointer items-center gap-2.5 rounded-md px-1 py-1.5 text-sm hover:bg-accent/50">
                     <Checkbox
-                      className="size-5 rounded-full"
                       checked={picked[f.id]?.includes(o) ?? false}
                       onCheckedChange={(c) => setPicked((p) => ({ ...p, [f.id]: f.options.filter((x) => (x === o ? c === true : p[f.id]?.includes(x))) }))}
                     />

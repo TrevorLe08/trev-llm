@@ -7,6 +7,7 @@ import { AskDialog } from '@/components/layout/AskDialog.tsx';
 import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
 import Sidebar from '@/components/layout/Sidebar.tsx';
 import LockScreen from '@/components/privacy/LockScreen.tsx';
+import { RightClickMenu } from '@/components/layout/RightClickMenu.tsx';
 
 // App shell shared by every page: sidebar, the routed page, dialogs and toasts.
 export function Layout() {
@@ -29,16 +30,18 @@ export function Layout() {
     );
 
   return (
-    <div className="flex h-full">
-      {!inNotebook && <Sidebar />}
-      {showSidebar && (
-        <ResizeHandle label="Sidebar width" edge="right" value={sidebarWidth} onChange={setSidebarWidth} min={200} max={480} reset={256} />
-      )}
-      <main className="flex min-w-0 flex-1 flex-col">
-        <Outlet />
-      </main>
-      <AskDialog />
-      <Toaster richColors closeButton position="bottom-right" />
-    </div>
+    <RightClickMenu>
+      <div className="flex h-full">
+        {!inNotebook && <Sidebar />}
+        {showSidebar && (
+          <ResizeHandle label="Sidebar width" edge="right" value={sidebarWidth} onChange={setSidebarWidth} min={200} max={480} reset={256} />
+        )}
+        <main className="flex min-w-0 flex-1 flex-col">
+          <Outlet />
+        </main>
+        <AskDialog />
+        <Toaster richColors closeButton position="bottom-right" />
+      </div>
+    </RightClickMenu>
   );
 }

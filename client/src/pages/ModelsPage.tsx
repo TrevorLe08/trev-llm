@@ -59,14 +59,33 @@ export default function ModelsPage() {
   return (
     <div className="flex-1 overflow-y-auto p-6">
       <div className="mx-auto max-w-6xl space-y-4">
+        <div>
+          <h1 className="text-xl font-semibold">Models</h1>
+          <p className="text-sm text-muted-foreground">
+            {embedding
+              ? 'The model notebook search uses to find passages by meaning.'
+              : 'Configure each model (system prompt, parameters), test whether models work, and load / unload local models.'}
+          </p>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div>
-            <h1 className="text-xl font-semibold">Models</h1>
-            <p className="text-sm text-muted-foreground">
-              {embedding
-                ? 'The model notebook search uses to find passages by meaning.'
-                : 'Configure each model (system prompt, parameters), test whether models work, and load / unload local models.'}
-            </p>
+          <div className="inline-flex rounded-lg bg-muted p-1" role="tablist" aria-label="Model type">
+            {(
+              [
+                ['', 'Text', 'Models that chat and write'],
+                ['embedding', 'Embedding', 'The model that turns passages into vectors for notebook search'],
+              ] as const
+            ).map(([tab, label, title]) => (
+              <button
+                key={label}
+                role="tab"
+                aria-selected={embedding === !!tab}
+                title={title}
+                onClick={() => setParams(tab ? { tab } : {}, { replace: true })}
+                className={cn('cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors', embedding === !!tab && 'bg-background text-foreground shadow-sm')}
+              >
+                {label}
+              </button>
+            ))}
           </div>
           {!embedding && (
             <>
@@ -91,26 +110,6 @@ export default function ModelsPage() {
               </Button>
             </>
           )}
-        </div>
-
-        <div className="inline-flex rounded-lg bg-muted p-1" role="tablist" aria-label="Model type">
-          {(
-            [
-              ['', 'Text', 'Models that chat and write'],
-              ['embedding', 'Embedding', 'The model that turns passages into vectors for notebook search'],
-            ] as const
-          ).map(([tab, label, title]) => (
-            <button
-              key={label}
-              role="tab"
-              aria-selected={embedding === !!tab}
-              title={title}
-              onClick={() => setParams(tab ? { tab } : {}, { replace: true })}
-              className={cn('cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors', embedding === !!tab && 'bg-background text-foreground shadow-sm')}
-            >
-              {label}
-            </button>
-          ))}
         </div>
 
         {embedding ? (
