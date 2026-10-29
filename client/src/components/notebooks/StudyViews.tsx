@@ -61,16 +61,8 @@ export function Source({ c }: { c: Cited }) {
   );
 }
 
+// Shown in Studio's header (Studio.tsx: Warnings); each such item is marked where it is.
 export const unverified = (items: Cited[]) => items.filter((i) => !i.verified).length;
-
-export function Unverified({ items }: { items: Cited[] }) {
-  const n = unverified(items);
-  return n ? (
-    <p className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
-      <AlertTriangle className="size-4 shrink-0" /> {n} of {items.length} could not be matched to the sources and are marked: the AI may have got them wrong.
-    </p>
-  ) : null;
-}
 
 function save(name: string, text: string, type: string) {
   const a = document.createElement('a');
@@ -297,7 +289,6 @@ export function Flashcards({ title, cards, onSave }: { title: string; cards: Stu
   );
   return (
     <div className="space-y-3">
-      <Unverified items={deck} />
       <p className="text-center text-xs text-muted-foreground">Press Space to flip the card, ← / → to move</p>
       <div className="relative h-80 [perspective:2400px]">
         {/* keyed by the card: the next one starts on its front, not mid-turn showing its answer */}
@@ -394,9 +385,8 @@ export function Quiz({ questions, onExplain }: { questions: StudioQuestion[]; on
     );
 
   return (
-    <div className="flex h-[min(34rem,62vh)] flex-col">
+    <div className="flex h-full flex-col">
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
-        {at === 0 && <Unverified items={questions} />}
         <p className="text-xs text-muted-foreground tabular-nums">
           {at + 1}/{questions.length}
         </p>
@@ -721,7 +711,6 @@ export function SummaryView({ title, sections, onAsk }: { title: string; section
       label="Parts"
       head={
         <>
-          <Unverified items={sections} />
           <ExportBar title={title} markdown={() => reportMarkdown(title, sections)} />
         </>
       }
@@ -778,7 +767,6 @@ export function Faq({ title, sections, onAsk }: { title: string; sections: Studi
     });
   return (
     <div className="space-y-4">
-      <Unverified items={sections} />
       <ExportBar title={title} markdown={() => reportMarkdown(title, sections)} />
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
@@ -839,19 +827,16 @@ export function StudyGuide({ id, title, sections, onAsk }: { id: string; title: 
     <Split
       label="Parts"
       head={
-        <>
-          <Unverified items={sections} />
-          <ExportBar title={title} markdown={() => reportMarkdown(title, sections)} />
-          {ticked.size === sections.length && (
-            <p className="flex items-center gap-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
-              <CircleCheck className="size-4 shrink-0" /> Every part learned. Quiz yourself on any of them to be sure.
-            </p>
-          )}
-        </>
+        <ExportBar title={title} markdown={() => reportMarkdown(title, sections)} />
       }
       nav={
         <>
           <Progress done={ticked.size} total={sections.length} label="Learned" />
+          {ticked.size === sections.length && (
+            <p className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
+              <CircleCheck className="size-3.5 shrink-0" /> All learned. Quiz yourself to be sure.
+            </p>
+          )}
           <PartList sections={sections} at={at} onPick={setAt} done={ticked} />
           {ticked.size > 0 && (
             <Button variant="ghost" size="sm" onClick={reset}>
@@ -918,7 +903,6 @@ export function DataTable({ title, columns, rows }: { title: string; columns: st
 
   return (
     <div className="space-y-3">
-      <Unverified items={rows} />
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" onClick={() => downloadCsv(title, table())}>
           <Download /> CSV

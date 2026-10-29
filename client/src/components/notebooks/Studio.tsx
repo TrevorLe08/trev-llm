@@ -19,7 +19,7 @@ import { ask } from '@/components/layout/AskDialog.tsx';
 import { Infographic } from '@/components/notebooks/Infographic.tsx';
 import { MindMap } from '@/components/notebooks/MindMap.tsx';
 import { SlideDeck } from '@/components/notebooks/SlideDeck.tsx';
-import { DataTable, Faq, Flashcards, KeyPoints, Quiz, StudyGuide, SummaryView } from '@/components/notebooks/StudyViews.tsx';
+import { DataTable, Faq, Flashcards, KeyPoints, Quiz, StudyGuide, SummaryView, unverified } from '@/components/notebooks/StudyViews.tsx';
 import { CreateDialog, PromptDialog, type StudioKind } from '@/components/notebooks/StudioDialogs.tsx';
 
 // What Studio can make; the server has the request and JSON shape of each (server/src/chat/studio.ts).
@@ -215,8 +215,9 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
 
 const NOTICE_KEY = 'studio-sources-notice'; // '1': the details are shown, in every output
 
-// Which sources were only partly read, folded to one line unless opened (the choice is remembered).
-function SourcesNotice({ o, left }: { o: StudioOutput; left: StudioOutput['sources'] }) {
+// What may be off in an output (sources only partly read, quotes not found in them): a small button on the header's
+// line, the details under it once opened (the choice is remembered).
+function Warnings({ o }: { o: StudioOutput }) {
   const [open, setOpen] = useState(() => {
     try {
       return localStorage.getItem(NOTICE_KEY) === '1';
@@ -232,40 +233,53 @@ function SourcesNotice({ o, left }: { o: StudioOutput; left: StudioOutput['sourc
       // private mode: not remembered
     }
   };
-  const none = left.filter((s) => s.part === 'none').length;
-  const summary = `${o.options.topic ? 'Read only the passages about the focus' : 'Read excerpts'}: ${left.length} of ${o.sources.length} sources not read whole${none ? `, ${none} not at all` : ''}`;
+  const left = o.sources.filter((s) => s.part !== 'all');
+  const items = o.content?.cards ?? o.content?.questions ?? o.content?.sections ?? o.content?.rows ?? [];
+  const off = unverified(items);
+  const short = [left.length > 0 && `${left.length}/${o.sources.length} sources partly read`, off > 0 && `${off} unchecked`].filter(Boolean);
+  if (!short.length) return null;
   return (
-    <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-400">
-      <button type="button" onClick={toggle} aria-expanded={open} className="flex w-full cursor-pointer items-center gap-2 text-left">
-        <AlertTriangle className="size-3.5 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{summary}</span>
-        <span className="shrink-0 underline-offset-2 hover:underline">{open ? 'Hide' : 'Details'}</span>
-        <ChevronDown className={cn('size-3.5 shrink-0 transition-transform', open && 'rotate-180')} />
+    <>
+      <button type="button" onClick={toggle} aria-expanded={open} className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-xs text-amber-700 hover:bg-amber-500/20 dark:text-amber-400">
+        <AlertTriangle className="size-3 shrink-0" />
+        {short.join(' · ')}
+        <ChevronDown className={cn('size-3 shrink-0 transition-transform', open && 'rotate-180')} />
       </button>
       {open && (
-        <p className="mt-1.5 pb-0.5">
-          {o.options.topic
-            ? `Only the passages most about the focus were read (Studio reads about 12k tokens of sources): ${left.map((s) => `${s.name} (${s.part === 'part' ? 'some passages' : 'none on this focus'})`).join(', ')}.`
-            : `Too long to read whole (Studio reads about 12k tokens of sources), so passages spread over each were read: ${left.map((s) => `${s.name} (${s.part === 'part' ? 'excerpts' : 'not read'})`).join(', ')}.`}
-        </p>
+        <div className="basis-full space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+          {left.length > 0 && (
+            <p>
+              {o.options.topic
+                ? `Only the passages most about the focus were read (Studio reads about 12k tokens of sources): ${left.map((s) => `${s.name} (${s.part === 'part' ? 'some passages' : 'none on this focus'})`).join(', ')}.`
+                : `Too long to read whole (Studio reads about 12k tokens of sources), so passages spread over each were read: ${left.map((s) => `${s.name} (${s.part === 'part' ? 'excerpts' : 'not read'})`).join(', ')}.`}
+            </p>
+          )}
+          {off > 0 && (
+            <p>
+              {off} of {items.length} could not be matched to the sources and are marked: the AI may have got them wrong.
+            </p>
+          )}
+        </div>
       )}
-    </div>
+    </>
   );
 }
 
 function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { notebookId: string; o: StudioOutput; onClose: () => void; onSaveCards: (cards: StudioCard[]) => Promise<boolean>; onExplain: (text: string) => void }) {
-  const left = o.sources.filter((s) => s.part !== 'all');
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className={cn('flex max-h-[85vh] flex-col gap-3', o.content?.rows || o.content?.root ? 'sm:max-w-5xl' : o.content?.slides || o.kind === 'infographic' || SPLIT.has(o.kind) ? 'sm:max-w-4xl' : 'sm:max-w-2xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
+      {/* one height for every output, so moving between parts, cards or questions does not resize the dialog */}
+      <DialogContent className={cn('flex h-[85vh] flex-col gap-3', o.content?.rows || o.content?.root ? 'sm:max-w-5xl' : o.content?.slides || o.kind === 'infographic' || SPLIT.has(o.kind) ? 'sm:max-w-4xl' : 'sm:max-w-2xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader className="pr-8">
           <DialogTitle className="text-base">{o.title}</DialogTitle>
-          <DialogDescription>
-            {KINDS.find((k) => k.kind === o.kind)?.label} from {o.sources.length} source{o.sources.length === 1 ? '' : 's'} · {o.model}
-            {o.tokens ? ` · ${fmtTokens(o.tokens)} tokens` : ''}
-          </DialogDescription>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <DialogDescription>
+              {KINDS.find((k) => k.kind === o.kind)?.label} from {o.sources.length} source{o.sources.length === 1 ? '' : 's'} · {o.model}
+              {o.tokens ? ` · ${fmtTokens(o.tokens)} tokens` : ''}
+            </DialogDescription>
+            <Warnings o={o} />
+          </div>
         </DialogHeader>
-        {left.length > 0 && <SourcesNotice o={o} left={left} />}
         {/* SPLIT: a summary or study guide fills this box, its two panes scrolling apart (StudyViews.tsx: Split) */}
         <div className={cn('relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto', SPLIT.has(o.kind) && '@container flex flex-col')}>
           {o.kind === 'infographic' && o.content ? (

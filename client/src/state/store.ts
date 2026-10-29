@@ -29,6 +29,7 @@ interface State {
   notebookPanels: NotebookPanels; // the side panels of a notebook's own screen
   theme: Theme;
   dark: boolean; // what is shown: the theme, or the OS setting for 'system'
+  textSize: number; // the page's root font size in % of 16px (Settings → Personalization); rem text and spacing follow it
   providerId: string;
   model: string;
   // Prompt/params saved in this browser before they moved to per-model settings on the server; uploaded once, then cleared.
@@ -93,6 +94,7 @@ export const useStore = create<State>()(
       notebookPanels: { left: 320, right: 360, showLeft: true, showRight: true },
       theme: 'system',
       dark: OS_DARK.matches,
+      textSize: 112.5, // index.css's own default
       providerId: '9router',
       model: '',
       legacy: null,
@@ -105,8 +107,8 @@ export const useStore = create<State>()(
     {
       name: 'web-genai',
       version: 2,
-      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, providerId, model, legacy, profile, style, intelligentUi }) =>
-        ({ showParams, showSidebar, folded, toolsEnabled, overview, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, providerId, model, legacy, profile, style, intelligentUi }),
+      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }) =>
+        ({ showParams, showSidebar, folded, toolsEnabled, overview, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
       // Before v2 a light/dark choice was stored as `dark`.
       migrate: (old, version) => {
@@ -144,6 +146,12 @@ export const setParamsWidth = (paramsWidth: number) => set({ paramsWidth });
 export const setNotebookPanels = (patch: Partial<NotebookPanels>) => set((s) => ({ notebookPanels: { ...s.notebookPanels, ...patch } }));
 export const setTheme = (theme: Theme) => set({ theme, dark: resolveDark(theme) });
 OS_DARK.addEventListener('change', () => get().theme === 'system' && set({ dark: OS_DARK.matches }));
+const applyTextSize = (pct: number) => void (document.documentElement.style.fontSize = `${pct}%`);
+applyTextSize(get().textSize); // before the first render, so the page does not jump
+export const setTextSize = (textSize: number) => {
+  applyTextSize(textSize);
+  set({ textSize });
+};
 export const setEffort = (effort: Effort | '') => set({ effort });
 export const toggleShareProfile = () => set((s) => ({ shareProfile: !s.shareProfile }));
 export const setShareWithCloud = (shareWithCloud: boolean) => set({ shareWithCloud });

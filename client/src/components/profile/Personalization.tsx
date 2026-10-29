@@ -1,5 +1,5 @@
 import { RotateCcw } from 'lucide-react';
-import { DEFAULT_STYLE, setIntelligentUi, setStyle, useStore, type Level, type Style, type Tone } from '@/state/store.ts';
+import { DEFAULT_STYLE, setIntelligentUi, setStyle, setTextSize, useStore, type Level, type Style, type Tone } from '@/state/store.ts';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -25,6 +25,14 @@ const LEVELS: [keyof Style, string, string][] = [
   ['headers', 'Headers and lists', 'Headings and bullet points instead of paragraphs'],
 ];
 
+// The page's root font size in % of 16px (state/store.ts: textSize).
+const SIZES: [number, string][] = [
+  [100, 'Small (16px)'],
+  [112.5, 'Default (18px)'],
+  [125, 'Large (20px)'],
+  [137.5, 'Larger (22px)'],
+];
+
 const Row = ({ id, label, help, children }: { id: string; label: string; help: string; children: React.ReactNode }) => (
   <div className="flex items-center justify-between gap-4 py-3">
     <div className="min-w-0">
@@ -38,10 +46,27 @@ const Row = ({ id, label, help, children }: { id: string; label: string; help: s
 export function PersonalizationSettings() {
   const style = useStore((s) => s.style);
   const ui = useStore((s) => s.intelligentUi);
+  const textSize = useStore((s) => s.textSize);
   const changed = JSON.stringify(style) !== JSON.stringify(DEFAULT_STYLE);
 
   return (
     <section className="space-y-4">
+      <div className="rounded-lg border px-4">
+        <Row id="text-size" label="Text size" help="Text and spacing across the app, in this browser">
+          <Select value={String(textSize)} onValueChange={(v) => setTextSize(Number(v))}>
+            <SelectTrigger id="text-size" size="sm" className="w-40 shrink-0">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end">
+              {SIZES.map(([v, label]) => (
+                <SelectItem key={v} value={String(v)}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Row>
+      </div>
       <div className="flex items-start justify-between gap-4">
         <p className="text-sm text-muted-foreground">How the AI writes its answers, in every chat and with every model. Applied right away.</p>
         <Button variant="outline" size="sm" disabled={!changed} onClick={() => setStyle(DEFAULT_STYLE)}>
