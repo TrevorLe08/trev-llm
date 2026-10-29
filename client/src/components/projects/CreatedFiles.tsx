@@ -45,7 +45,7 @@ export default function CreatedFiles({ conversationId, rounds }: { conversationI
   );
 }
 
-// The files a reply made in an ordinary or notebook chat (create_file); a click downloads one.
+// The files a reply made in an ordinary chat (create_file); a click downloads one.
 export function ReplyFiles({ files }: { files: Attachment[] }) {
   return (
     <div className="flex flex-wrap gap-2">

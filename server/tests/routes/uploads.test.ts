@@ -13,7 +13,7 @@ const { db, get, run, UPLOAD_DIR } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { pageAt, pdfText } = await import('../../src/core/documents.ts');
 const { uploads, pageStarts } = await import('../../src/routes/uploads.ts');
-const { createFileTool, withSources } = await import('../../src/chat/files.ts');
+const { createFileTool } = await import('../../src/chat/files.ts');
 
 const app = express().use(express.json()).use('/uploads', uploads);
 app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
@@ -84,7 +84,7 @@ test('an uploaded PDF keeps its page starts; one from before is read again from 
   assert.equal(get('SELECT 1 FROM attachment_pages WHERE attachment_id = ?', 'old'), undefined);
 });
 
-test('create_file keeps a file for the reply; it downloads, and a notebook file names the passages it cites', async () => {
+test('create_file keeps a file for the reply; it downloads', async () => {
   const [, tool] = createFileTool();
   const r = await tool.run({ name: '../notes/Báo cáo.docx', content: '# Báo cáo\n\nNội dung' }, {} as never);
   assert.equal(r.file?.path, 'Báo cáo.docx'); // a name, never a path
@@ -98,14 +98,6 @@ test('create_file keeps a file for the reply; it downloads, and a notebook file 
   assert.equal(bytes.subarray(0, 2).toString(), 'PK');
   await assert.rejects(tool.run({ name: 'x.exe', content: 'hi' }, {} as never), /Only text and code files/);
   await assert.rejects(tool.run({ name: '..', content: 'hi' }, {} as never), /Give the file a name/);
-
-  const cites = [{ name: 'A.pdf', page: 3 }, { name: 'B.pdf', page: null }] as never[];
-  assert.equal(withSources('a.md', 'no cites [9]', cites), 'no cites [9]');
-  assert.equal(withSources('a.md', 'x [2] y [1] [2] [7]', cites), 'x [2] y [1] [2] [7]\n\n## Sources\n\n- [1] A.pdf, p. 3\n- [2] B.pdf\n');
-  assert.match(withSources('a.xlsx', '| a |\n|---|\n| [1] |', cites), /## Sources\n\n\| # \| Source \|\n\|---\|---\|\n\| \[1\] \| A.pdf, p. 3 \|/);
-  const [, nb] = createFileTool(cites);
-  const sheet = await nb.run({ name: 't.xlsx', content: '## Data\n\n| a |\n|---|\n| [1] |' }, {} as never);
-  assert.match(get<{ text: string }>('SELECT text FROM attachments WHERE id = ?', sheet.file!.id)!.text, /## Sources/);
 });
 
 test('render builds Word/Excel/PDF from Markdown made in the page, without storing it', async () => {

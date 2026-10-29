@@ -477,6 +477,7 @@ Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định)
 - **Tick** nguồn nào thì chat và Studio đọc nguồn đó. **Select all sources** chọn hoặc bỏ tất cả. Con số bên phải là số token của nguồn; rê chuột vào thì hiện nút xóa.
 - **PDF scan** (không bôi đen được chữ) được đọc bằng OCR ngay trên máy, không tốn token. Dòng nguồn hiện *Reading scan 12/300* trong lúc đọc, khoảng 5 giây một trang dày. Tắt app giữa chừng thì lần sau đọc tiếp từ trang dở. Tam giác vàng nghĩa là có trang đọc kém: kiểm lại trước khi trích. PDF tối đa 300 MB.
 - **Create note** viết ghi chú bằng Markdown, tự lưu khi bạn gõ. Ghi chú cũng là một nguồn: tick thì chat đọc được.
+- Nhờ AI trong chat "lưu thành ghi chú" hay "làm file tóm tắt" thì nó tạo **ghi chú** trong notebook (công cụ \`notebook_create_note\`), không tạo file tải về. Ghi chú AI viết **chưa được tick**, để chat không đọc lại lời AI như tài liệu; đọc thấy ổn thì tick. Cuối ghi chú có mục **Sources** liệt kê các trích dẫn [n]. Muốn có file thì dùng nút tải của Studio.
 - Xóa nguồn không xóa tệp mà project, chat hay notebook khác còn dùng.
 
 ## Hỏi đáp có trích dẫn
@@ -551,6 +552,7 @@ Drag a column edge to resize it (double-click to reset). Buttons in the top bar 
 - **Tick** the sources the chat and Studio should read. **Select all sources** ticks or clears them all. The number on the right is the source's tokens; hover to show the delete button.
 - **Scanned PDFs** (text you cannot select) are read with OCR on this computer, at no token cost. The row shows *Reading scan 12/300* meanwhile, about 5 seconds per dense page. Close the app halfway and it carries on from that page next time. A yellow triangle means some pages read poorly: check them before quoting. PDFs up to 300 MB.
 - **Create note** writes a Markdown note, saved as you type. A note is a source too: tick it and the chat reads it.
+- Ask the AI in the chat to "save this as a note" or "make a summary file" and it makes a **note** in the notebook (the \`notebook_create_note\` tool), never a file to download. A note the AI wrote starts **unticked**, so chats don't read the AI's words back as a document; tick it once it reads right. Its end has a **Sources** section listing the [n] citations. For a file, use Studio's download buttons.
 - Removing a source never deletes a file that a project, chat or other notebook still uses.
 
 ## Questions with citations
@@ -785,13 +787,13 @@ A model that **only knows English** (granite-embedding-english, for example) is 
   },
 
   files: {
-    vi: `AI tạo được file **Word (.docx)**, **Excel (.xlsx)**, **PowerPoint (.pptx)**, **PDF** và file chữ hay code, trong cả chat thường, chat project và chat notebook. Cứ nhờ như bình thường: "làm file Word báo cáo về…", "xuất bảng này ra Excel", "soạn 8 slide giới thiệu…".
+    vi: `AI tạo được file **Word (.docx)**, **Excel (.xlsx)**, **PowerPoint (.pptx)**, **PDF** và file chữ hay code, trong chat thường và chat project. Chat notebook không tạo file: nhờ ở đó thì AI lưu thành **ghi chú** trong notebook. Cứ nhờ như bình thường: "làm file Word báo cáo về…", "xuất bảng này ra Excel", "soạn 8 slide giới thiệu…".
 
 AI không chạy code để tạo file. Nó chỉ viết nội dung bằng Markdown, app tự dựng file, nên chữ Việt luôn đúng dấu và máy không cần cài Office.
 
 ## File nằm ở đâu
 
-- **Chat thường và chat notebook:** file hiện ngay dưới câu trả lời, bấm để tải về. File bị xóa cùng chat. File tạo trong notebook có thêm mục **Sources** cuối file, liệt kê các trích dẫn [n].
+- **Chat thường:** file hiện ngay dưới câu trả lời, bấm để tải về. File bị xóa cùng chat.
 - **Chat project:** file được lưu vào mục **Created by AI** của project. Bấm vào để xem trước (Word, Excel, PDF hiện nội dung; PowerPoint hiện ảnh từng slide), tải về, hoặc **Use as a source**. Xem [Projects](/help/projects).
 
 ## Mỗi loại trông thế nào
@@ -824,13 +826,13 @@ Trong notebook, kết quả Studio có nút tải: báo cáo ra Word hoặc PDF,
 - Tối đa 500.000 ký tự mỗi file, 50.000 ô Excel, 60 slide.
 - File AI tạo không bao giờ tự chạy. Với script (.bat, .ps1, .py…), hãy đọc code trước khi chạy.
 `,
-    en: `The AI can make **Word (.docx)**, **Excel (.xlsx)**, **PowerPoint (.pptx)**, **PDF** and text or code files, in ordinary, project and notebook chats alike. Just ask: "make a Word report on…", "export this table to Excel", "write 8 slides introducing…".
+    en: `The AI can make **Word (.docx)**, **Excel (.xlsx)**, **PowerPoint (.pptx)**, **PDF** and text or code files, in ordinary and project chats. Notebook chats make no files: asked there, the AI saves a **note** in the notebook. Just ask: "make a Word report on…", "export this table to Excel", "write 8 slides introducing…".
 
 The AI runs no code to make files. It only writes the content in Markdown and the app builds the file, so accents always come out right and you don't need Office installed.
 
 ## Where files go
 
-- **Ordinary and notebook chats:** the file appears right under the answer; click it to download. It is deleted with the chat. A file made in a notebook gets a **Sources** section at the end listing its [n] citations.
+- **Ordinary chats:** the file appears right under the answer; click it to download. It is deleted with the chat.
 - **Project chats:** the file is saved under the project's **Created by AI**. Click it to preview (Word, Excel and PDF show their content; PowerPoint shows each slide), download, or **Use as a source**. See [Projects](/help/projects).
 
 ## What each kind looks like

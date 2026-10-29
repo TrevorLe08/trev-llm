@@ -89,14 +89,15 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // After `start`, so the UI shows the reply box while slow MCP servers start up.
     const withTools = s.tools && !compact;
     if (withTools) send('phase', { label: 'Starting tools (MCP, skills)…' });
-    // Project chats always get the project file tools ("Tools" in the chat box is for MCP and skills), other chats create_file.
+    // Project chats always get the project file tools ("Tools" in the chat box is for MCP and skills), notebook chats
+    // their sources, Studio and notes (no files: what they write stays in the notebook), ordinary chats create_file.
     let info: ModelInfo | undefined; // the answering model, once known: its context size and vision shape the project part
     const cites: Cite[] = []; // a notebook chat: the passages this reply may cite as [n]
     const toolset = withEntries(
       withTools ? await buildToolset() : null,
       compact ? []
       : conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false)]
-      : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui), createFileTool(cites)]
+      : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui)]
       : [createFileTool()],
     );
     const useTools = !!toolset?.defs.length;

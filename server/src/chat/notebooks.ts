@@ -1,7 +1,10 @@
-import { all, get, type AttachmentRow, type NotebookRow } from '../core/db.ts';
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { all, get, run, UPLOAD_DIR, type AttachmentRow, type NotebookRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { pageAt } from '../core/documents.ts';
-import { ensureIndexed, listPassages, type Passage } from '../rag/chunks.ts';
+import { dropIndex, ensureIndexed, listPassages, type Passage } from '../rag/chunks.ts';
 import { hybridSearch } from '../rag/embed.ts';
 import { pageStarts } from '../routes/uploads.ts';
 import type { Entry } from '../tools/index.ts';
@@ -27,6 +30,38 @@ export const notebookSources = (id: string) =>
   all<Source>('SELECT a.*, s.selected, s.note FROM notebook_sources s JOIN attachments a ON a.id = s.attachment_id WHERE s.notebook_id = ? ORDER BY a.name COLLATE NOCASE', id);
 // The sources a chat reads: selected, and with text (an image has none).
 export const readable = (id: string) => notebookSources(id).filter((s) => s.selected && s.text !== null);
+
+// A note's name is its title, made unique among the notebook's sources because the AI cites sources by name.
+export const uniqueName = (notebookId: string, title: string, except?: string) => {
+  const taken = new Set(notebookSources(notebookId).filter((s) => s.id !== except).map((s) => s.name));
+  let name = title;
+  for (let n = 2; taken.has(name); n++) name = `${title} (${n})`;
+  return name;
+};
+export const saveNote = (id: string, name: string, text: string) => {
+  run('UPDATE attachments SET name = ?, size = ?, text = ? WHERE id = ?', name, Buffer.byteLength(text), text, id);
+  writeFileSync(path.join(UPLOAD_DIR, id), text);
+  dropIndex(id);
+};
+// The passages a note cites as [n], listed at its end: the numbers only mean something in the reply that wrote it.
+export function withSources(content: string, cites: Cite[]) {
+  const used = [...new Set([...content.matchAll(/\[(\d+)\]/g)].map((m) => +m[1]))].filter((n) => cites[n - 1]).sort((a, b) => a - b);
+  if (!used.length) return content;
+  const list = used.map((n) => `- [${n}] ${cites[n - 1].name}${cites[n - 1].page ? `, p. ${cites[n - 1].page}` : ''}`);
+  return `${content.trimEnd()}\n\n## Sources\n\n${list.join('\n')}\n`;
+}
+// A note: a Markdown source of the notebook, written by the user (ticked) or by the AI (notebook_create_note: unticked,
+// so what the AI wrote is not read back as a source until the user ticks it).
+export function addNote(notebookId: string, title: string, text: string, selected: boolean) {
+  if (notebookSources(notebookId).length >= MAX_SOURCES) throw new HttpError(400, `A notebook holds up to ${MAX_SOURCES} sources`);
+  const id = randomUUID();
+  const name = uniqueName(notebookId, title);
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', id, name, 'text/markdown', 0, '', Date.now());
+  saveNote(id, name, text);
+  run('INSERT INTO notebook_sources (notebook_id, attachment_id, added_at, note, selected) VALUES (?, ?, ?, 1, ?)', notebookId, id, Date.now(), selected ? 1 : 0);
+  run('UPDATE notebooks SET updated_at = ? WHERE id = ?', Date.now(), notebookId);
+  return { id, name };
+}
 
 // Tokens of passages a reply gets: a quarter of the model's file budget, 1.5k to 8k (less for a small local model).
 export const passageBudget = (budget: number) => Math.min(budget, 8000, Math.max(1500, Math.floor(budget / 4)));
@@ -208,6 +243,23 @@ export function notebookTools(id: string, cites: Cite[] = []): [string, Entry][]
           cites.push({ attachment_id: s.id, name: s.name, page, heading: '', start: from, length: Math.max(0, Math.min(READ_CHUNK, s.text!.length - from)) });
           const label = `[${cites.length}] ${s.name}${page ? `, from page ${page}` : ''} (cite it as [${cites.length}])`;
           return { ok: true, text: `${label}\n${s.text!.slice(from, end)}${more > 0 ? `\n…[${more} more characters: call source_read with offset ${end}]` : ''}` };
+        },
+      },
+    ],
+    [
+      'notebook_create_note',
+      {
+        def: fn(
+          'notebook_create_note',
+          'Save a note in this notebook when the user asks for notes, a summary or anything to keep, a file or a document included: a notebook keeps what you write as notes, never as files to download. Markdown, complete. Cite sources as [n] like in your answers: they are listed at the end of the note. It is added unticked, so chats do not read it until the user ticks it.',
+          { title: { type: 'string', description: 'Short title, e.g. Chapter 3 summary' }, content: { type: 'string', description: 'The whole note, in Markdown' } },
+          ['title', 'content'],
+        ),
+        approvalKey: () => null, // only adds a note
+        run: async (a) => {
+          const title = String(a.title ?? '').trim().slice(0, 200) || 'Note';
+          const { name } = addNote(id, title, withSources(String(a.content ?? ''), cites), false);
+          return { ok: true, text: `Saved the note "${name}" in the notebook, unticked: the user finds it under Sources.` };
         },
       },
     ],

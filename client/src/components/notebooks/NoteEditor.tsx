@@ -5,6 +5,7 @@ import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
 import { removeSource, saveNote } from '@/state/notebooks.ts';
 import { cn } from '@/lib/utils';
+import { clearMarks, codeBlock, divider, enter, inline, lineStyle, link, type Edit } from '@/lib/note-format.ts';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -13,13 +14,6 @@ import { ask } from '@/components/layout/AskDialog.tsx';
 
 const textKey = (notebookId: string, noteId: string) => ['notebook-source-text', notebookId, noteId];
 const SAVE_MS = 700; // after the last keystroke
-
-// Markdown marks removed from a selection ("clear formatting").
-const plain = (s: string) =>
-  s
-    .replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+)/gm, '')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/(\*\*|__|\*|_|`)/g, '');
 
 // A note is a Markdown text source of the notebook: the chats read it like any other source. The toolbar writes the
 // Markdown marks for you (the text stays plain Markdown); Preview shows it as it will read. Saved as you type.
@@ -53,7 +47,7 @@ function Editor({ notebookId, noteId, first, onClose }: { notebookId: string; no
   const [title, setTitle] = useState(first.title);
   const [text, setText] = useState(first.text);
   const [preview, setPreview] = useState(false);
-  const [state, setState] = useState<'saved' | 'saving'>('saved');
+  const [state, setState] = useState<'saved' | 'saving' | 'failed'>('saved');
   const area = useRef<HTMLTextAreaElement>(null);
   const latest = useRef({ title, text });
   const dirty = useRef(false);
@@ -64,8 +58,19 @@ function Editor({ notebookId, noteId, first, onClose }: { notebookId: string; no
     dirty.current = false;
     const { title, text } = latest.current;
     queryClient.setQueryData(textKey(notebookId, noteId), { name: title, text });
-    await saveNote(notebookId, noteId, { title: title.trim() || undefined, text });
-    if (!dirty.current) setState('saved');
+    const v = await saveNote(notebookId, noteId, { title: title.trim() || undefined, text });
+    if (dirty.current) return; // typed on meanwhile: that saves next
+    if (!v) {
+      dirty.current = true; // the next keystroke, or Retry, saves it again
+      return setState('failed');
+    }
+    setState('saved');
+    // the name the server kept: made unique among the sources ("Notes (2)"), or the old one for an empty title
+    const name = v.sources.find((x) => x.id === noteId)?.name;
+    if (name && name !== title) {
+      setTitle(name);
+      queryClient.setQueryData(textKey(notebookId, noteId), { name, text });
+    }
   };
   const change = (patch: Partial<typeof first>) => {
     if (patch.title !== undefined) setTitle(patch.title);
@@ -88,33 +93,22 @@ function Editor({ notebookId, noteId, first, onClose }: { notebookId: string; no
     document.execCommand('insertText', false, s);
     if (select) a.setSelectionRange(select[0], select[1]);
   };
-  const wrap = (l: string, r = l, placeholder = 'text') => {
+  // A toolbar action (lib/note-format.ts) on the text and selection; false: it had nothing to do.
+  const edit = (fn: (v: string, s: number, e: number) => Edit | null) => {
     const a = area.current!;
-    const [s, e] = [a.selectionStart, a.selectionEnd];
-    const inner = a.value.slice(s, e) || placeholder;
-    put(s, e, l + inner + r, [s + l.length, s + l.length + inner.length]);
+    const x = fn(a.value, a.selectionStart, a.selectionEnd);
+    if (x) put(x.from, x.to, x.insert, x.select);
+    return !!x;
   };
-  // Applies to every line the selection touches.
-  const lines = (fn: (line: string, i: number) => string) => {
-    const a = area.current!;
-    const from = a.value.lastIndexOf('\n', a.selectionStart - 1) + 1;
-    const nl = a.value.indexOf('\n', a.selectionEnd);
-    const to = nl < 0 ? a.value.length : nl;
-    const out = a.value.slice(from, to).split('\n').map(fn).join('\n');
-    put(from, to, out, [from, from + out.length]);
-  };
-  const toggle = (mark: string) => lines((l) => (l.startsWith(mark) ? l.slice(mark.length) : mark + l));
-  const style = (level: number) => lines((l) => (level ? '#'.repeat(level) + ' ' : '') + l.replace(/^#{1,6}\s+/, ''));
-  const link = () => {
-    const a = area.current!;
-    const [s, e] = [a.selectionStart, a.selectionEnd];
-    const label = a.value.slice(s, e) || 'link text';
-    put(s, e, `[${label}](https://)`, [s + label.length + 3, s + label.length + 11]);
-  };
-  const clear = () => {
-    const a = area.current!;
-    const [s, e] = [a.selectionStart, a.selectionEnd];
-    if (s !== e) put(s, e, plain(a.value.slice(s, e)));
+  const bold = () => edit((v, s, e) => inline(v, s, e, '**'));
+  const italic = () => edit((v, s, e) => inline(v, s, e, '*'));
+  // Ctrl+B / I / K, and Enter going on with a list or a quote
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return; // typing with an IME (Vietnamese Telex…): its keys are the IME's
+    const key = e.key.toLowerCase();
+    const mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+    const done = mod ? (key === 'b' ? bold() : key === 'i' ? italic() : key === 'k' ? edit(link) : false) : key === 'enter' && !e.shiftKey && !e.altKey && edit(enter);
+    if (done) e.preventDefault();
   };
   const undo = (what: 'undo' | 'redo') => {
     area.current?.focus();
@@ -122,24 +116,30 @@ function Editor({ notebookId, noteId, first, onClose }: { notebookId: string; no
   };
 
   const tools: ({ icon: typeof Bold; label: string; run: () => void } | null)[] = [
-    { icon: Bold, label: 'Bold', run: () => wrap('**') },
-    { icon: Italic, label: 'Italic', run: () => wrap('_') },
-    { icon: Link2, label: 'Link', run: link },
-    { icon: Code, label: 'Code', run: () => wrap('`', '`', 'code') },
-    { icon: Code2, label: 'Code block', run: () => wrap('\n```\n', '\n```\n', 'code') },
+    { icon: Bold, label: 'Bold (Ctrl+B)', run: bold },
+    { icon: Italic, label: 'Italic (Ctrl+I)', run: italic },
+    { icon: Link2, label: 'Link (Ctrl+K)', run: () => edit(link) },
+    { icon: Code, label: 'Code', run: () => edit((v, s, e) => inline(v, s, e, '`', 'code')) },
+    { icon: Code2, label: 'Code block', run: () => edit(codeBlock) },
     null,
-    { icon: List, label: 'Bulleted list', run: () => toggle('- ') },
-    { icon: ListOrdered, label: 'Numbered list', run: () => lines((l, i) => (/^\d+\.\s/.test(l) ? l.replace(/^\d+\.\s/, '') : `${i + 1}. ${l}`)) },
-    { icon: Quote, label: 'Quote', run: () => toggle('> ') },
-    { icon: Minus, label: 'Divider', run: () => put(area.current!.selectionEnd, area.current!.selectionEnd, '\n\n---\n\n') },
-    { icon: RemoveFormatting, label: 'Clear formatting of the selection', run: clear },
+    { icon: List, label: 'Bulleted list', run: () => edit((v, s, e) => lineStyle(v, s, e, 'bullet')) },
+    { icon: ListOrdered, label: 'Numbered list', run: () => edit((v, s, e) => lineStyle(v, s, e, 'number')) },
+    { icon: Quote, label: 'Quote', run: () => edit((v, s, e) => lineStyle(v, s, e, 'quote')) },
+    { icon: Minus, label: 'Divider', run: () => edit((v, _s, e) => divider(v, e)) },
+    { icon: RemoveFormatting, label: 'Clear formatting (the selection, or the line)', run: () => edit(clearMarks) },
   ];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex items-center gap-2">
         <Input className="h-auto flex-1 border-0 bg-transparent px-0 text-xl font-medium shadow-none focus-visible:ring-0 dark:bg-transparent" value={title} onChange={(e) => change({ title: e.target.value })} aria-label="Note title" placeholder="Untitled note" maxLength={100} />
-        <span className="text-xs text-muted-foreground">{state === 'saving' ? 'Saving…' : 'Saved'}</span>
+        {state === 'failed' ? (
+          <button type="button" className="text-xs text-destructive hover:underline" onClick={() => void flush()}>
+            Not saved · Retry
+          </button>
+        ) : (
+          <span className="text-xs text-muted-foreground">{state === 'saving' ? 'Saving…' : 'Saved'}</span>
+        )}
         <Button
           variant="ghost"
           size="icon-sm"
@@ -175,7 +175,7 @@ function Editor({ notebookId, noteId, first, onClose }: { notebookId: string; no
               ['Heading 2', 2],
               ['Heading 3', 3],
             ].map(([label, level]) => (
-              <DropdownMenuItem key={label} onSelect={() => style(level as number)}>
+              <DropdownMenuItem key={label} onSelect={() => edit((v, s, e) => lineStyle(v, s, e, 'heading', level as number))}>
                 {label}
               </DropdownMenuItem>
             ))}
@@ -201,6 +201,7 @@ function Editor({ notebookId, noteId, first, onClose }: { notebookId: string; no
           ref={area}
           value={text}
           onChange={(e) => change({ text: e.target.value })}
+          onKeyDown={keys}
           placeholder="Write here. The chats of this notebook read this note like a source; untick it on the left to leave it out."
           className={cn('min-h-0 flex-1 resize-none bg-transparent text-sm leading-relaxed outline-none placeholder:text-muted-foreground')}
           aria-label="Note text"

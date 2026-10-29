@@ -152,6 +152,8 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         const call = data as ToolCall;
         // the AI started a Studio output from a notebook chat: show it in Studio now (it then polls itself until done)
         if (call.name === 'studio_create' && call.status === 'done') void queryClient.invalidateQueries({ queryKey: ['studio'] });
+        // …or saved a note: it shows in Sources at once
+        if (call.name === 'notebook_create_note' && call.status === 'done') void queryClient.invalidateQueries({ queryKey: ['notebook'] });
         lastRound((r) => ({
           ...r,
           thinkMs: r.thinkMs ?? (r.thinkStart !== undefined ? at - r.thinkStart : undefined), // a tool call also ends thinking

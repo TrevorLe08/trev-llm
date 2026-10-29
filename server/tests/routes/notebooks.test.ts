@@ -125,6 +125,15 @@ test("a notebook chat reads only the selected sources: the passages matching the
   assert.match((await tools.get('source_read')!.run({ name: 'integrals.md' }, new AbortController().signal)).text, /^\[\d+\] integrals\.md \(cite it as \[\d+\]\)\nTích phân/);
   assert.equal((await tools.get('source_read')!.run({ name: 'secret.md' }, new AbortController().signal)).ok, false);
 
+  // "Save this as notes": a note in the notebook, unticked, its [n] named at the end; never a file to download
+  const cites = [{ name: 'integrals.md', page: 3 }] as never[];
+  const [, note] = notebookTools(id, cites).find(([n]) => n === 'notebook_create_note')!;
+  assert.match((await note.run({ title: 'integrals.md', content: 'Tích phân [1], không [9].' }, new AbortController().signal)).text, /Saved the note "integrals\.md \(2\)"/);
+  const saved = (await call('GET', `/notebooks/${id}`)).data.sources.find((s: { name: string }) => s.name === 'integrals.md (2)');
+  assert.deepEqual([saved.note, saved.selected], [true, false]);
+  assert.equal(get<{ text: string }>('SELECT text FROM attachments WHERE id = ?', saved.id)!.text, 'Tích phân [1], không [9].\n\n## Sources\n\n- [1] integrals.md, p. 3\n');
+  await call('DELETE', `/notebooks/${id}/sources/${saved.id}`);
+
   // Through a real reply: the system prompt carries the notebook, the tools are the source tools, nothing of projects.
   const conv = (await call('POST', '/conversations', { notebookId: id })).data.conversation;
   assert.equal(conv.notebook_id, id);
@@ -136,7 +145,7 @@ test("a notebook chat reads only the selected sources: the passages matching the
   assert.doesNotMatch(String(seen[0].messages[0].content), /left out/);
   assert.match(String(seen[0].messages[0].content), /```ui code block/);
   assert.match(String(seen[0].messages[0].content), /In this notebook, draw a ```ui block/);
-  assert.deepEqual(seen[0].tools?.map((t) => t.function.name).sort(), ['create_file', 'source_read', 'source_search', 'studio_create']);
+  assert.deepEqual(seen[0].tools?.map((t) => t.function.name).sort(), ['notebook_create_note', 'source_read', 'source_search', 'studio_create']);
 
   // "Make me flashcards on chapter 2" in the chat: the AI starts them in Studio, counted in this chat
   const signal = new AbortController().signal;
