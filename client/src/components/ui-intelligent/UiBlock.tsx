@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { cn } from '@/lib/utils';
 import { parseUi, type Block } from './parse.ts';
 import { Rich, Tex } from './Tex.tsx';
-import { compose } from './compose.ts';
+import { OLD_TITLE, useCompose } from './compose.ts';
 import Chart from './Chart.tsx';
 import Calculator from './Calculator.tsx';
 import Form from './Form.tsx';
@@ -79,6 +79,7 @@ function Tabs({ tabs }: Extract<Block, { type: 'tabs' }>) {
 
 // One block: its title, what it draws, its note and its buttons.
 function Section({ b }: { b: Block }) {
+  const send = useCompose();
   return (
     <section className="space-y-3">
       {b.title && <h3 className="text-[0.9375rem] font-semibold"><Tex text={b.title} /></h3>}
@@ -87,7 +88,7 @@ function Section({ b }: { b: Block }) {
       {b.actions && (
         <div className="flex flex-wrap gap-2">
           {b.actions.map((a, i) => (
-            <Button key={i} variant="outline" size="sm" className="rounded-full" onClick={() => compose(a.prompt)} title={a.prompt}>
+            <Button key={i} variant="outline" size="sm" className="rounded-full" disabled={!send} onClick={() => send?.(a.prompt)} title={send ? a.prompt : OLD_TITLE}>
               <MessageSquarePlus /> {a.label}
             </Button>
           ))}

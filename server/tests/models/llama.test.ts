@@ -55,4 +55,6 @@ test('embedding preset: only the picked model, with embeddings on, big batches a
     ['version = 1', '', '[*]', 'embeddings = true', 'ctx-size = 8192', 'batch-size = 2048', 'ubatch-size = 2048', '', '[bge-m3-Q8_0]', 'model = C:/m/bge.gguf', 'n-gpu-layers = 0', ''].join('\n'),
   );
   assert.doesNotMatch(embedPreset(null, models), /\[chat\]/);
+  // a reranker's lane: the same, with reranking on instead
+  assert.match(embedPreset('bge-m3-Q8_0', models, {}, { binary: '', modelDirs: [], modelsMax: 1, device: '' }, true), /^\[\*\]\nreranking = true\n/m);
 });

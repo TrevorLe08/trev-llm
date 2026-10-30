@@ -16,6 +16,10 @@ import Thinking, { Elapsed } from '@/components/chat/Thinking.tsx';
 import { UserAvatar } from '@/components/profile/Profile.tsx';
 import StepsGroup from '@/components/chat/StepsGroup.tsx';
 import SummaryItem from '@/components/chat/SummaryItem.tsx';
+import { UiOld } from '@/components/ui-intelligent/compose.ts';
+import { fmtUsd, replyCost } from '@/lib/cost.ts';
+import { useQuery } from '@tanstack/react-query';
+import { modelPricesQuery } from '@/api/queries.ts';
 import CreatedFiles, { ReplyFiles } from '@/components/projects/CreatedFiles.tsx';
 
 // Shown under an answer that did not end normally (stats.finishReason, set by the server).
@@ -29,6 +33,7 @@ const CUT: Record<string, string> = {
 export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: boolean }) {
   const live = useStore((s) => (s.streaming?.id === m.id ? s.streaming : null));
   const busy = useStore((s) => !!s.streaming);
+  const { data: prices = [] } = useQuery(modelPricesQuery);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [copied, setCopied] = useState(false);
@@ -67,9 +72,11 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
 
   if (m.role === 'summary') return <SummaryItem m={m} content={content} live={live} busy={busy} />;
 
+  const cost = replyCost(m.stats, m.model, prices);
   const stats = m.stats && [
     m.stats.tokensPerSec && `${m.stats.tokensPerSec.toFixed(1)} tok/s`,
     m.stats.completionTokens && `${m.stats.completionTokens} tokens`,
+    cost !== undefined && fmtUsd(cost),
     m.stats.ttftMs !== undefined && `TTFT ${(m.stats.ttftMs / 1000).toFixed(2)}s`,
     m.stats.finishReason && `stop: ${m.stats.finishReason}`,
     m.stats.totalMs !== undefined && `total ${fmtDuration(m.stats.totalMs)}`,
@@ -138,35 +145,37 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
             </div>
           )
         ) : (
-          <div className="w-full min-w-0">
-            {usedTools ? (
-              <div className="flex flex-col gap-2">
-                <StepsGroup rounds={steps} messageId={m.id} live={!!live} perRound={perRound} />
-                {answer && <Markdown text={answer} cites={m.stats?.sources} live={!!live} />}
-                {rounds && <CreatedFiles conversationId={m.conversation_id} rounds={rounds} />}
-                {m.attachments.length > 0 && <ReplyFiles files={m.attachments} />}
-              </div>
-            ) : content ? (
-              <Markdown text={content} cites={m.stats?.sources} live={!!live} />
-            ) : (
-              live &&
-              !reasoning &&
-              !live.phase && (
-                <span className="flex gap-1 py-2" aria-label="Replying">
-                  {[0, 150, 300].map((d) => (
-                    <span key={d} className="size-1.5 animate-bounce rounded-full bg-muted-foreground" style={{ animationDelay: `${d}ms` }} />
-                  ))}
-                </span>
-              )
-            )}
-            {live?.phase && (
-              <div className="flex items-center gap-2 py-1 text-sm text-muted-foreground" role="status">
-                <Loader2 className="size-3.5 shrink-0 animate-spin" />
-                <span>{live.phase.label}</span>
-                <Elapsed start={live.phase.at} />
-              </div>
-            )}
-          </div>
+          <UiOld.Provider value={!isLast}>
+            <div className="w-full min-w-0">
+              {usedTools ? (
+                <div className="flex flex-col gap-2">
+                  <StepsGroup rounds={steps} messageId={m.id} live={!!live} perRound={perRound} />
+                  {answer && <Markdown text={answer} cites={m.stats?.sources} live={!!live} />}
+                  {rounds && <CreatedFiles conversationId={m.conversation_id} rounds={rounds} />}
+                  {m.attachments.length > 0 && <ReplyFiles files={m.attachments} />}
+                </div>
+              ) : content ? (
+                <Markdown text={content} cites={m.stats?.sources} live={!!live} />
+              ) : (
+                live &&
+                !reasoning &&
+                !live.phase && (
+                  <span className="flex gap-1 py-2" aria-label="Replying">
+                    {[0, 150, 300].map((d) => (
+                      <span key={d} className="size-1.5 animate-bounce rounded-full bg-muted-foreground" style={{ animationDelay: `${d}ms` }} />
+                    ))}
+                  </span>
+                )
+              )}
+              {live?.phase && (
+                <div className="flex items-center gap-2 py-1 text-sm text-muted-foreground" role="status">
+                  <Loader2 className="size-3.5 shrink-0 animate-spin" />
+                  <span>{live.phase.label}</span>
+                  <Elapsed start={live.phase.at} />
+                </div>
+              )}
+            </div>
+          </UiOld.Provider>
         )}
 
         {!live && !editing && !isUser && CUT[m.stats?.finishReason ?? ''] && (

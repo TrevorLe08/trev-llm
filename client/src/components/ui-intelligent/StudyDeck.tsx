@@ -5,7 +5,7 @@ import { explainPrompt } from '@/lib/study-export.ts';
 import { cn } from '@/lib/utils';
 import type { Block } from './parse.ts';
 import { Radio, Rich } from './Tex.tsx';
-import { compose } from './compose.ts';
+import { OLD_TITLE, useCompose } from './compose.ts';
 
 type Study = Extract<Block, { type: 'study' }>;
 
@@ -14,6 +14,7 @@ const pill = (on: boolean) => cn('flex-1 rounded-full px-3 py-1.5 text-sm font-m
 
 // A learning deck: levels of flashcards and a quiz over all of them, graded at the end. Nothing is kept after a reload.
 export default function StudyDeck({ levels }: Study) {
+  const send = useCompose();
   const cardsTotal = levels.reduce((n, l) => n + l.cards.length, 0);
   const questions = levels.flatMap((l) => l.questions.map((q) => ({ ...q, level: l.name })));
   const [level, setLevel] = useState(() => Math.max(0, levels.findIndex((l) => l.cards.length)));
@@ -126,7 +127,7 @@ export default function StudyDeck({ levels }: Study) {
                 <div className="flex flex-wrap items-start gap-2 border-t pt-2 text-sm text-muted-foreground">
                   {q.explanation && <div className="min-w-0 flex-1"><Rich text={q.explanation} className="prose-sm" /></div>}
                   {picked[i] !== undefined && picked[i] !== q.answer && (
-                    <Button variant="outline" size="sm" onClick={() => compose(explainPrompt(q, picked[i]))}>
+                    <Button variant="outline" size="sm" disabled={!send} title={send ? undefined : OLD_TITLE} onClick={() => send?.(explainPrompt(q, picked[i]))}>
                       <Sparkles /> Explain
                     </Button>
                   )}

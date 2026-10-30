@@ -1,8 +1,17 @@
+import { createContext, useContext } from 'react';
+
 // A button in a reply's interface puts its prompt in the chat box (Composer listens), so the user sees and sends it
 // with every check the chat box makes (model, cloud, streaming).
 const EVENT = 'trev:compose';
 
 export const compose = (text: string) => window.dispatchEvent(new CustomEvent(EVENT, { detail: text }));
+
+// Only the latest answer's interface writes into the chat box: in an older one (UiOld, set by MessageItem) these
+// buttons show but are off, so a block from earlier in the chat cannot put words in the user's mouth now. Ticking,
+// flipping and sorting still work there.
+export const UiOld = createContext(false);
+export const OLD_TITLE = "Only the latest answer's buttons write into the chat box";
+export const useCompose = () => (useContext(UiOld) ? null : compose);
 
 export function onCompose(f: (text: string) => void) {
   const h = (e: Event) => f((e as CustomEvent<string>).detail);

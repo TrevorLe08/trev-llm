@@ -261,6 +261,103 @@ export default function EmbeddingPanel() {
           )}
         </div>
       )}
+      <RerankSection />
+    </div>
+  );
+}
+
+// The optional reranker (server rag/rerank.ts): reorders the best passages a notebook search found, reading the question
+// and each passage together. A llama.cpp one runs in its own llama-server, like the embedding model.
+function RerankSection() {
+  const { data: providers = [] } = useQuery(providersQuery);
+  const { data: privacy } = useQuery(privacyQuery);
+  const { data: st } = useQuery({ queryKey: ['rerank'], queryFn: () => api<{ choice: { providerId: string; model: string } | null; error: string }>('/settings/rerank') });
+  const [draft, setDraft] = useState<{ providerId: string; model: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const pick = draft ?? st?.choice ?? { providerId: '', model: '' };
+  const provider = providers.find((p) => p.id === pick.providerId);
+  const { data: models = [] } = useQuery({
+    queryKey: ['rerank-models', pick.providerId],
+    queryFn: () => api<string[]>(`/settings/rerank/models?providerId=${encodeURIComponent(pick.providerId)}`),
+    enabled: !!pick.providerId,
+  });
+  const changed = !!pick.model.trim() && (pick.providerId !== st?.choice?.providerId || pick.model.trim() !== st?.choice?.model);
+
+  const save = async (choice: { providerId: string; model: string } | null) => {
+    let confirmCloud = false;
+    if (choice && provider?.location === 'cloud') {
+      const ok = await ask({
+        title: `Send your questions to ${provider.name}?`,
+        description: `Each notebook question and the passages found for it (about 20) are sent to ${provider.name} to be scored. Keep a local model if your sources must stay on this computer.`,
+        confirm: `Send to ${provider.name}`,
+      });
+      if (ok === null) return;
+      confirmCloud = true;
+    }
+    setSaving(true);
+    try {
+      queryClient.setQueryData(['rerank'], await api('/settings/rerank', 'PUT', { choice, confirmCloud }));
+      setDraft(null);
+      toast.success(choice ? `Notebook search is reranked by ${choice.model}` : 'Reranking off');
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="max-w-3xl space-y-3 border-t pt-4">
+      <div>
+        <h3 className="text-sm font-medium">Reranker (optional)</h3>
+        <p className="text-sm text-muted-foreground">
+          Reads the question with each of the best ~20 passages found and puts the ones that really answer it first. More exact, a little slower. For example bge-reranker-v2-m3
+          (local GGUF, many languages), or a provider with a /rerank endpoint (Jina, Cohere, vLLM…).
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={pick.providerId} onValueChange={(v) => setDraft({ providerId: v, model: '' })}>
+          <SelectTrigger className="w-48" aria-label="Reranker provider">
+            <SelectValue placeholder="Provider" />
+          </SelectTrigger>
+          <SelectContent>
+            {providers.map((p) => (
+              <SelectItem key={p.id} value={p.id} disabled={privacy?.localOnly && p.location === 'cloud'}>
+                <ProviderIcon provider={p} className="size-4" />
+                {p.name}
+                {p.location === 'cloud' && <Cloud className="size-3.5 text-muted-foreground" aria-label="Cloud" />}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Input className="w-80" list="rerank-models" placeholder="Model name" value={pick.model} onChange={(e) => setDraft({ ...pick, model: e.target.value })} aria-label="Reranker model" />
+        <datalist id="rerank-models">
+          {models.map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+        <Button disabled={!changed || saving} onClick={() => void save({ providerId: pick.providerId, model: pick.model.trim() })}>
+          {saving && <Loader2 className="animate-spin" />} Use this model
+        </Button>
+        {st?.choice && (
+          <Button variant="outline" disabled={saving} onClick={() => void save(null)}>
+            <Power /> Turn off
+          </Button>
+        )}
+      </div>
+      {provider?.kind === 'llamacpp' && !models.length && (
+        <p className="text-sm text-muted-foreground">No reranker in your model folders yet (a GGUF with "rerank" in its name, for example bge-reranker-v2-m3-Q8_0).</p>
+      )}
+      <p className="text-sm text-muted-foreground">
+        {st?.choice ? (
+          <>
+            In use: <span className="font-medium text-foreground">{st.choice.model}</span> ({providers.find((p) => p.id === st.choice!.providerId)?.name ?? 'provider removed'})
+          </>
+        ) : (
+          'Off: passages are ranked by their words and meaning only.'
+        )}
+      </p>
+      {st?.error && <p className="text-sm text-destructive">Last error: {st.error}</p>}
     </div>
   );
 }

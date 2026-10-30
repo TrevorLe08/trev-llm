@@ -687,6 +687,11 @@ Model **chỉ biết tiếng Anh** (ví dụ granite-embedding-english) gần nh
 - **Turn off:** notebook quay về chỉ tìm theo từ khóa. Vector đã tạo vẫn giữ, bật lại đúng model đó thì không phải tạo lại.
 - **Xóa vector:** dòng **Stored** trong khung trạng thái cho biết vector của từng model đang chiếm bao nhiêu. **Delete unused vectors** xóa vector của các model không còn dùng; **Delete all vectors** xóa hết. Database được thu gọn ngay sau đó. Mỗi đoạn chỉ giữ một vector (model mới ghi đè model cũ), nên dù không xóa thì dung lượng cũng không phình mãi: khoảng 4 KB mỗi đoạn, khoảng 150 MB cho 24 cuốn sách.
 
+## Reranker và câu hỏi nối tiếp
+
+- **Reranker (tùy chọn)**, cuối tab Embedding: một model đọc câu hỏi cùng ~20 đoạn tìm được tốt nhất và xếp lại, đoạn trả lời đúng lên đầu. Chính xác hơn, chậm hơn một chút. Ví dụ: bge-reranker-v2-m3 (GGUF trên máy, chạy trong llama-server riêng như model embedding), hoặc provider có endpoint \`/rerank\` (Jina, Cohere, vLLM…).
+- **Câu hỏi nối tiếp** ("nó dùng để làm gì?") hoặc câu dài hỏi nhiều ý: trước khi tìm, chính model đang trả lời viết lại câu hỏi thành vài truy vấn rõ nghĩa (tối đa 8 giây, quá thì tìm theo câu gốc). Các truy vấn hiện ở dòng **Last reply got … passages** trong ô Context của notebook.
+
 ## Khi có lỗi
 
 - Model lỗi, mất mạng, hết quota, hoặc đang bật **Local only** (provider cloud bị chặn): notebook **tự quay về tìm theo từ khóa**, không hỏng câu trả lời. Lỗi hiện ở dòng **Last error** trong tab Embedding.
@@ -773,6 +778,11 @@ A model that **only knows English** (granite-embedding-english, for example) is 
 - **Changing the model:** two models' vectors do not compare, so the app makes them all again with the new one (the bar goes back to 0%). Pick one model and keep it.
 - **Turn off:** notebooks go back to searching by words only. The vectors already made are kept: turning the same model on again needs no new ones.
 - **Deleting vectors:** the **Stored** lines in the status box show how much each model's vectors take. **Delete unused vectors** removes those of the models no longer in use; **Delete all vectors** removes them all. The database is compacted right after. Each passage keeps one vector (a new model's replaces the old one), so even without deleting the space does not keep growing: about 4 KB per passage, about 150 MB for 24 books.
+
+## Reranker and follow-up questions
+
+- **Reranker (optional)**, at the end of the Embedding tab: a model reads the question with the ~20 best passages found and reorders them, the ones that really answer it first. More exact, a little slower. For example bge-reranker-v2-m3 (a local GGUF, in its own llama-server like the embedding model), or a provider with a \`/rerank\` endpoint (Jina, Cohere, vLLM…).
+- **Follow-up questions** ("what is it for?") or long questions asking several things: before searching, the answering model rewrites the question as a few clear queries (8 seconds at most, else the question is searched as it is). The queries show in the notebook's Context box, on the **Last reply got … passages** line.
 
 ## When something fails
 
@@ -894,7 +904,7 @@ AI tự chọn khi thấy giao diện giúp ích hơn; câu hỏi đơn giản v
 
 ## Nút trong giao diện
 
-Các nút như "Tạo bộ flashcard", nút gửi của form hay **Explain** trong quiz **không tự gửi gì**. Chúng chỉ đưa câu hỏi vào ô chat để bạn xem, sửa, rồi tự bấm gửi.
+Các nút như "Tạo bộ flashcard", nút gửi của form hay **Explain** trong quiz **không tự gửi gì**. Chúng chỉ đưa câu hỏi vào ô chat để bạn xem, sửa, rồi tự bấm gửi. Chỉ câu trả lời **mới nhất** mới bấm được các nút này; ở câu cũ chúng bị tắt (tick, lật thẻ, sắp xếp thì vẫn dùng được).
 
 ## Trong Studio của notebook
 
@@ -939,7 +949,7 @@ The AI picks this when an interface helps more; simple questions still get text.
 
 ## Buttons in an interface
 
-Buttons like "Make flashcards", a form's button or **Explain** in a quiz **send nothing by themselves**. They only put a prompt in the chat box for you to read, edit and send.
+Buttons like "Make flashcards", a form's button or **Explain** in a quiz **send nothing by themselves**. They only put a prompt in the chat box for you to read, edit and send. Only the **latest** answer's buttons do this; in older answers they are off (ticking, flipping and sorting still work).
 
 ## In a notebook's Studio
 

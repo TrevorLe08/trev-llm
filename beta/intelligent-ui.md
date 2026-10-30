@@ -1,7 +1,7 @@
 # Intelligent UI (GPT-6) và kế hoạch áp dụng cho Trev AI
 
 - **Ngày viết:** 21/10/2026 (thứ Tư).
-- **Trạng thái:** nghiên cứu xong, **chưa làm gì trong code**. Phần "Áp dụng cho Trev AI" là đề xuất, chưa được duyệt.
+- **Trạng thái (30/10/2026):** **đã làm**, rộng hơn bản v1 ở dưới: khối ```` ```ui ```` với khoảng 15 loại (`client/src/components/ui-intelligent/`, prompt ở `server/src/chat/ui-blocks.ts`), bật tắt trong Personalization, nút chỉ điền ô chat và chỉ ở câu trả lời mới nhất. Khác kế hoạch: khối Địa điểm có link OpenStreetMap.
 - **Cách đọc:** phần 1 là sự kiện bên ngoài (có thể đã lỗi thời, xem ngày). Phần 2 trở đi là ý tưởng của mình cho app, đọc phần 4 trước nếu chỉ muốn biết sẽ làm gì.
 
 ## 1. Nghiên cứu: Intelligent UI là gì

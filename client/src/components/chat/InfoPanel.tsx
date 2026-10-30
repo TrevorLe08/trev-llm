@@ -4,7 +4,8 @@ import { Link } from 'react-router';
 import { ChevronDown, Plug, Puzzle } from 'lucide-react';
 import { toggleFold, useStore } from '@/state/store.ts';
 import { useModels, useSelectedModel } from '@/state/models.ts';
-import { conversationQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
+import { conversationQuery, modelPricesQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
+import { fmtUsd, replyCost } from '@/lib/cost.ts';
 import type { Attachment, Message } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import ContextUsage, { fmtTokens } from '@/components/chat/ContextUsage.tsx';
@@ -117,13 +118,26 @@ export default function InfoPanel({ conversationId, notebook: inPanel }: { conve
   const notebook = useQuery({ ...notebookQuery(notebookId ?? ''), enabled: !!notebookId }).data;
   const sent = messages.findLast((m) => m.stats?.sources)?.stats?.sources;
   const studio = useStudioSpend(notebookId ?? '', conversationId ?? '');
+  // What the replies on screen cost, for those whose model has a price (Models page → its Settings)
+  const { data: prices = [] } = useQuery(modelPricesQuery);
+  const costs = messages.flatMap((m) => (m.role === 'assistant' ? (replyCost(m.stats, m.model, prices) ?? []) : []));
 
   const Root = inPanel ? 'div' : 'aside';
   return (
     <Root style={inPanel ? undefined : { width }} className={inPanel ? 'space-y-6' : 'h-full space-y-6 overflow-y-auto bg-sidebar/50 p-4'}>
       <Section id="context" title="Context">
         <ContextUsage stats={compacted ? { context: lastReply.stats!.after } : (lastReply?.stats ?? undefined)} compacted={compacted} ctx={ctx} filesLabel={notebookId ? 'Sources' : 'Project files'} studio={notebookId ? studio : undefined} />
-        {inPanel && sent && <p className="text-xs text-muted-foreground">Last reply got {sent.passages} matching passage{sent.passages === 1 ? '' : 's'} (~{fmtTokens(sent.tokens)} tokens).</p>}
+        {inPanel && sent && (
+          <p className="text-xs text-muted-foreground">
+            Last reply got {sent.passages} matching passage{sent.passages === 1 ? '' : 's'} (~{fmtTokens(sent.tokens)} tokens)
+            {sent.queries?.length ? <>, searching also for {sent.queries.map((q) => `“${q}”`).join(', ')}</> : null}.
+          </p>
+        )}
+        {costs.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            This chat cost <span className="font-medium text-foreground">{fmtUsd(costs.reduce((a, b) => a + b, 0))}</span> over {costs.length} priced repl{costs.length === 1 ? 'y' : 'ies'}.
+          </p>
+        )}
       </Section>
 
       {projectId && (

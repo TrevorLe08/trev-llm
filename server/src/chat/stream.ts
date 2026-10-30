@@ -16,7 +16,7 @@ export interface PendingCall {
 
 export interface StreamedRound {
   calls: PendingCall[]; // tool calls the model asked for (named ones only)
-  usage?: { prompt_tokens: number; completion_tokens: number; cached?: number }; // cached: prompt tokens read from Claude's cache
+  usage?: { prompt_tokens: number; completion_tokens: number; cached?: number }; // cached: prompt tokens read from the provider's cache
   finish: string | null; // last finish_reason seen in this round
 }
 
@@ -75,7 +75,7 @@ export async function streamRound(
       const stream = await (await openaiClient(provider)).chat.completions.create(body, { signal: cut.signal });
       for await (const chunk of stream) {
         tick(!!chunk.choices[0]?.finish_reason);
-        if (chunk.usage) usage = chunk.usage;
+        if (chunk.usage) usage = { prompt_tokens: chunk.usage.prompt_tokens, completion_tokens: chunk.usage.completion_tokens, cached: chunk.usage.prompt_tokens_details?.cached_tokens || undefined };
         const choice = chunk.choices[0];
         if (!choice) continue;
         finish = choice.finish_reason ?? finish;

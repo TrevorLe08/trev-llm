@@ -98,6 +98,8 @@ CREATE TABLE IF NOT EXISTS tool_allow (key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS llama_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS llama_config (model TEXT PRIMARY KEY, args_json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS model_settings (provider_id TEXT NOT NULL, model TEXT NOT NULL, system_prompt TEXT NOT NULL DEFAULT '', params_json TEXT NOT NULL DEFAULT '{}', PRIMARY KEY (provider_id, model));
+-- what a model costs, USD per million tokens, typed in by the user (shown as the cost of replies); cached: input read from a cache
+CREATE TABLE IF NOT EXISTS model_prices (provider_id TEXT NOT NULL, model TEXT NOT NULL, input REAL NOT NULL, cached REAL, output REAL NOT NULL, PRIMARY KEY (provider_id, model));
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, instructions TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL

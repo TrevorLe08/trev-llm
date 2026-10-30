@@ -88,12 +88,13 @@ export interface Stats {
     estimated: boolean;
   };
   promptTokens?: number;
+  billed?: { prompt: number; cached: number; provider: string }; // input tokens paid for over all rounds, for the cost (lib/cost.ts)
   completionTokens?: number;
   tokensPerSec?: number;
   ttftMs?: number;
   thinkMs?: number; // total thinking time
   totalMs?: number;
-  sources?: { tokens: number; passages: number; cites?: Record<number, Cite>; bad?: number[] }; // a notebook chat: what went from its sources, what the answer cited
+  sources?: { tokens: number; passages: number; cites?: Record<number, Cite>; bad?: number[]; queries?: string[] }; // a notebook chat: what went from its sources, what the answer cited
   finishReason?: string;
   after?: Stats['context']; // a /compact summary: what the chat sends from now on (estimated)
 }
@@ -310,6 +311,15 @@ export interface ProjectView {
 }
 
 // System prompt + params saved for one model ('*', '*' = the defaults for every model).
+// USD per million tokens, typed in on the Models page; cached: input read from the provider's cache
+export interface ModelPrice {
+  providerId: string;
+  model: string;
+  input: number;
+  cached: number | null;
+  output: number;
+}
+
 export interface ModelSettings {
   providerId: string;
   model: string;

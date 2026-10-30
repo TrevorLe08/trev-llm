@@ -156,20 +156,30 @@ interface Lane {
 }
 const chat: Lane = { preset: PRESET, pidFile: path.join(DIR, 'router.pid'), text: () => presetText(), max: () => settings().modelsMax, router: null, starting: null };
 const embedLane: Lane = { preset: path.join(DIR, 'embed.ini'), pidFile: path.join(DIR, 'embed.pid'), text: () => embedPreset(), max: () => 1, router: null, starting: null };
+// The reranker (rag/rerank.ts) gets a third, set up like the embedding one but scoring passages against a question.
+const rerankLane: Lane = {
+  preset: path.join(DIR, 'rerank.ini'),
+  pidFile: path.join(DIR, 'rerank.pid'),
+  text: () => embedPreset(laneModel('rerank'), undefined, undefined, undefined, true),
+  max: () => 1,
+  router: null,
+  starting: null,
+};
 
-// The GGUF picked for embeddings, read from the app setting rag/embed.ts writes (null: none, or not a llama.cpp one).
-function embedModel(): string | null {
+// The GGUF picked in an app setting (rag/embed.ts writes 'embedding', rag/rerank.ts 'rerank'); null: none, or not a llama.cpp one.
+function laneModel(key: string): string | null {
   try {
-    const c = JSON.parse(appSetting('embedding') ?? 'null') as { providerId: string; model: string } | null;
+    const c = JSON.parse(appSetting(key) ?? 'null') as { providerId: string; model: string } | null;
     return c && get<{ kind: string }>('SELECT kind FROM providers WHERE id = ?', c.providerId)?.kind === 'llamacpp' ? c.model : null;
   } catch {
     return null;
   }
 }
 // Its own load settings apply; a passage of about 800 tokens must fit one batch, which embeddings cannot split.
-export function embedPreset(model = embedModel(), models = scanModels(), configs = loadConfigs(), s = settings()) {
+// rank: a reranker, scoring a question and a passage together.
+export function embedPreset(model = laneModel('embedding'), models = scanModels(), configs = loadConfigs(), s = settings(), rank = false) {
   const m = models.find((x) => x.id === model);
-  const lines = ['version = 1', '', '[*]', ...(s.device ? [`device = ${iniValue(s.device)}`] : []), 'embeddings = true', ...section({ 'ctx-size': 8192, 'batch-size': 2048, 'ubatch-size': 2048 }), ''];
+  const lines = ['version = 1', '', '[*]', ...(s.device ? [`device = ${iniValue(s.device)}`] : []), rank ? 'reranking = true' : 'embeddings = true', ...section({ 'ctx-size': 8192, 'batch-size': 2048, 'ubatch-size': 2048 }), ''];
   if (m) lines.push(`[${m.id}]`, `model = ${m.path.replaceAll('\\', '/')}`, ...section(configs[m.id] ?? {}), '');
   return lines.join('\n');
 }
@@ -250,7 +260,8 @@ function stop(lane: Lane) {
 export const stopRouter = () => stop(chat);
 // After the embedding model or its load settings change: it starts again with them on next use.
 export const stopEmbedRouter = () => stop(embedLane);
-process.on('exit', () => (stop(chat), stop(embedLane)));
+export const stopRerankRouter = () => stop(rerankLane);
+process.on('exit', () => (stop(chat), stop(embedLane), stop(rerankLane)));
 
 export const routerInfo = () => (chat.router && chat.router.proc.exitCode === null ? { running: true, url: chat.router.url, pid: chat.router.proc.pid } : { running: false });
 
@@ -294,6 +305,7 @@ export const routerKey = async (lane = chat) => {
   return { baseURL: `${r.url}/v1`, apiKey: r.key };
 };
 export const embedRouterKey = () => routerKey(embedLane);
+export const rerankRouterKey = () => routerKey(rerankLane);
 
 // Follows the router's event stream for one model while it loads: progress 0..100, then `loaded`.
 // Returns a stop function (call it once tokens arrive or the request fails).

@@ -5,7 +5,8 @@ import { all, get, run, UPLOAD_DIR, type AttachmentRow, type NotebookRow } from 
 import { HttpError } from '../core/http.ts';
 import { pageAt } from '../core/documents.ts';
 import { dropIndex, ensureIndexed, listPassages, type Passage } from '../rag/chunks.ts';
-import { hybridSearch } from '../rag/embed.ts';
+import { fuse, hybridSearch } from '../rag/embed.ts';
+import { rerankHits } from '../rag/rerank.ts';
 import { pageStarts } from '../routes/uploads.ts';
 import type { Entry } from '../tools/index.ts';
 import { estTokens } from './context.ts';
@@ -103,6 +104,7 @@ export interface SourcesSent {
   passages: number;
   cites?: Record<number, Cite>;
   bad?: number[];
+  queries?: string[]; // what the latest question was also searched as (rag/queries.ts)
 }
 export type NotebookPlan = ProjectPlan & { sources?: SourcesSent };
 
@@ -137,8 +139,9 @@ function overviewPart(sums: { s: Source; rows: SummaryRow[] }[], room: number) {
 // Model-facing. Not the sources whole: the passages that best match `questions` (the latest user message, then a
 // quarter more for the one before, for a follow-up like "and the second one?"), within passageBudget. The sources
 // themselves are only listed; the source tools open them. `cites` (this reply's) starts over with these passages.
-// overview: the sources that have summaries (chat/summaries.ts) send those instead of passages.
-export async function notebookContext(id: string, budget: number, questions: string[] = [], cites: Cite[] = [], overview = false): Promise<NotebookPlan> {
+// overview: the sources that have summaries (chat/summaries.ts) send those instead of passages. rewrites: the latest
+// question as search queries (rag/queries.ts), searched beside it and ranked together with it.
+export async function notebookContext(id: string, budget: number, questions: string[] = [], cites: Cite[] = [], overview = false, rewrites: string[] = []): Promise<NotebookPlan> {
   const n = get<NotebookRow>('SELECT * FROM notebooks WHERE id = ?', id);
   if (!n) return { text: '', images: [] };
   // Searching always returns something, even for a question the sources know nothing about (a pharmacy question in a
@@ -162,7 +165,10 @@ export async function notebookContext(id: string, budget: number, questions: str
   const picked: Passage[] = [];
   let used = 0;
   for (const [i, q] of questions.entries()) {
-    const hits = routeHits(await hybridSearch(q, ids, POOL), ids.length);
+    const asked = i === 0 ? [q, ...rewrites] : [q];
+    const lists = await Promise.all(asked.map((x) => hybridSearch(x, ids, POOL)));
+    const fused = lists.length > 1 ? fuse(lists, POOL, () => undefined) : lists[0];
+    const hits = routeHits(i === 0 ? await rerankHits(rewrites.length ? rewrites.join('; ') : q, fused) : fused, ids.length); // a reranker, if picked, reorders the best of them
     const cap = i === 0 ? room : Math.min(room, used + room / 4); // an earlier question only tops up
     for (const p of hits) {
       if (p.score < hits[0].score * MIN_SCORE) break; // the rest barely match
@@ -189,7 +195,7 @@ export async function notebookContext(id: string, budget: number, questions: str
   ].filter(Boolean).join(' ');
   const passages = picked.map((p, i) => `[${overviewed.cites.length + i + 1}] ${name.get(p.attachment_id)}${p.page ? `, page ${p.page}` : ''}${p.heading ? ` · ${p.heading}` : ''}\n${p.text}`);
   const text = [head, [...listed, note].filter(Boolean).join('\n'), ...overviewed.blocks, ...passages].join('\n\n');
-  return { text, images: [], sources: { tokens: Math.round(used + overviewed.used), passages: overviewed.cites.length + picked.length } };
+  return { text, images: [], sources: { tokens: Math.round(used + overviewed.used), passages: overviewed.cites.length + picked.length, ...(rewrites.length && { queries: rewrites }) } };
 }
 
 // Search and read the selected sources, for what the passages sent with the question do not cover. What they return

@@ -7,7 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select.tsx';
 import { fillPrompt, type Block } from './parse.ts';
 import { Radio, Tex } from './Tex.tsx';
-import { compose } from './compose.ts';
+import { OLD_TITLE, useCompose } from './compose.ts';
 
 // Questions the AI asks back: what is filled in becomes the next message, put in the chat box to send.
 export default function Form({ fields, submit }: Extract<Block, { type: 'form' }>) {
@@ -15,13 +15,14 @@ export default function Form({ fields, submit }: Extract<Block, { type: 'form' }
   const set = (id: string, v: string) => setVals((x) => ({ ...x, [id]: v }));
   const [picked, setPicked] = useState<Record<string, string[]>>({}); // 'checks' fields
   const uid = useId(); // a chat can hold several forms with the same field ids
+  const send = useCompose();
 
   return (
     <form
       className="divide-y"
       onSubmit={(e) => {
         e.preventDefault();
-        compose(fillPrompt(submit.prompt, { ...vals, ...Object.fromEntries(Object.entries(picked).map(([k, v]) => [k, v.join(', ')])) }));
+        send?.(fillPrompt(submit.prompt, { ...vals, ...Object.fromEntries(Object.entries(picked).map(([k, v]) => [k, v.join(', ')])) }));
       }}
     >
       {fields.map((f) => {
@@ -81,7 +82,7 @@ export default function Form({ fields, submit }: Extract<Block, { type: 'form' }
         );
       })}
       <div className="pt-3">
-        <Button type="submit" className="w-full rounded-full">
+        <Button type="submit" className="w-full rounded-full" disabled={!send} title={send ? undefined : OLD_TITLE}>
           <Send /> {submit.label}
         </Button>
       </div>

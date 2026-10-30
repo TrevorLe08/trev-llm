@@ -21,6 +21,7 @@ import { allMessages, attachmentsOf, keepOnlySummary, loadAttachments, setLeaf, 
 import { cutOff, streamRound } from './stream.ts';
 import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
+import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 
 const earlierText = (summary: string) => summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;
@@ -113,8 +114,12 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
     // may send only the passages matching the latest two questions instead).
     const questions = history.filter((m) => m.role === 'user').slice(-2).reverse().map((m) => m.content);
-    const contextFor = async (budget: number, vision: boolean): Promise<NotebookPlan> =>
-      conv.notebook_id ? notebookContext(conv.notebook_id, budget, questions, cites, s.overview) : projectContext(conv.project_id, budget, vision);
+    // A notebook question is also searched as the answering model rewrites it (rag/queries.ts), asked once that model is known.
+    let rewrites: Promise<string[]> | undefined;
+    const contextFor = async (budget: number, vision: boolean, model?: string): Promise<NotebookPlan> =>
+      conv.notebook_id
+        ? notebookContext(conv.notebook_id, budget, questions, cites, s.overview, model && !compact ? await (rewrites ??= searchQueries(provider, model, info, history, ac.signal)) : [])
+        : projectContext(conv.project_id, budget, vision);
     let project = await contextFor(fileBudget(), true); // until the model is known
     const systemMessages = (): ChatCompletionMessageParam[] => {
       // The app's guidance first, then the user's own (which wins where they disagree), then what changes from message to
@@ -147,8 +152,9 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const rounds: Round[] = [{ content: '', calls: [] }];
     let reasoning = '';
     let ttft: number | undefined;
-    let usage: { prompt_tokens: number; completion_tokens: number } | undefined; // of the latest round
+    let usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined; // of the latest round
     let completionTokens = 0;
+    const billed = { prompt: 0, cached: 0 }; // over all rounds: each one sends the prompt again
     let genMs = 0; // time spent streaming, excluding time waiting on tools/approvals
     let finish: string | null = null;
     let cut: ReturnType<typeof cutOff>; // how the last round ended, when not normally
@@ -213,7 +219,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         if ((s.effort || conv.project_id || conv.notebook_id) && !infos) infos = await listModels(provider).catch(() => []);
         info = infos?.find((i) => i.id === model);
         if (conv.project_id || conv.notebook_id) {
-          project = await contextFor(fileBudget(info), info?.vision !== false);
+          project = await contextFor(fileBudget(info), info?.vision !== false, model);
           parts.project = estTokens(project.text);
           parts.images = chatImages + project.images.length;
         }
@@ -253,6 +259,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           thinkStart = undefined;
           genMs += Date.now() - started;
           completionTokens += usage?.completion_tokens ?? 0;
+          billed.prompt += usage?.prompt_tokens ?? 0;
+          billed.cached += usage?.cached ?? 0;
 
           // The upstream (a gateway, or the model's own server) sometimes closes a stream early without an error. Ask the
           // model to carry on from what it wrote; its words go on in the same round, so the answer reads as one.
@@ -358,6 +366,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         context: splitContext(parts, usage?.prompt_tokens),
         promptTokens: usage?.prompt_tokens,
         completionTokens: completionTokens || undefined,
+        billed: billed.prompt ? { ...billed, provider: provider.id } : undefined, // for its cost (model prices, on the client)
         tokensPerSec: completionTokens && genSec > 0 ? completionTokens / genSec : undefined,
         ttftMs: ttft,
         thinkMs: rounds.reduce((n, r) => n + (r.thinkMs ?? 0), 0) || undefined,

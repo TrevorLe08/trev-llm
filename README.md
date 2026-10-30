@@ -28,7 +28,8 @@ Settings → Providers → **Add provider** → bấm **OpenAI**, **Google Gemin
   - Danh sách model của OpenAI và Gemini bỏ các model không chat được (embedding, giọng nói, tạo ảnh, video).
 - Ô **Context** trong chat hiện `đã dùng / giới hạn` và phần còn lại: Gemini lấy từ danh sách model riêng của Google (`inputTokenLimit`), Claude lấy `max_input_tokens`, OpenRouter báo sẵn. Riêng OpenAI không công bố context trong danh sách model, nên với OpenAI ô này chỉ hiện số token đã dùng.
 - Key lưu trên máy này (`server/data/app.db`, không mã hóa) và không bao giờ gửi về trình duyệt.
-- Giới hạn: lớp tương thích OpenAI của Claude không trả phần suy nghĩ và bỏ qua `reasoning_effort`; Anthropic ghi rõ lớp này chủ yếu để thử nghiệm. Gemini ghi lớp này vẫn đang beta.
+- Chat với Claude đi qua API Messages của Anthropic (`@anthropic-ai/sdk`), có prompt caching, phần suy nghĩ và mức effort; Studio và tóm tắt vẫn qua lớp tương thích OpenAI. Gemini ghi lớp tương thích của họ vẫn đang beta.
+- **Giá:** Models → Settings của một model → *Price (USD per 1M tokens)*. Có giá thì mỗi câu trả lời hiện số tiền ngay dưới nó, và ô Context hiện tổng của chat.
 - Các provider này luôn là **Cloud**, nên Local only và hộp hỏi lại khi gửi file vẫn áp dụng.
 
 ## Chạy model local bằng llama.cpp
@@ -128,3 +129,4 @@ Settings → Personalization: chọn giọng văn, độ ấm áp, emoji, bảng
 
 - `pnpm test` — test của server và client.
 - `pnpm build` — typecheck server, build client.
+- `pnpm --filter server rag-eval data/rag-eval/<bộ>.json [--show]` — chấm việc tìm đoạn của một notebook trên bộ câu hỏi có đáp án (cách viết bộ ở đầu `server/src/rag-eval.ts`).

@@ -1,7 +1,7 @@
 # NotebookLM: cơ chế, đối chiếu với Gemini, và cách tích hợp vào Trev AI
 
 - **Ngày viết:** 21/10/2026 (thứ Tư).
-- **Trạng thái:** nghiên cứu xong, **chưa viết dòng code nào**. Phần 6 là đề xuất thiết kế, chưa được duyệt.
+- **Trạng thái (30/10/2026):** **đã làm** cả 8 bước của 6.10: trang PDF, OCR, BM25 (FTS5), embedding + RRF, trích dẫn có kiểm, tóm tắt sẵn (Overview), câu hỏi trung gian (`server/src/rag/queries.ts`), rerank tùy chọn (`server/src/rag/rerank.ts`), prompt caching Claude và tiền mỗi câu trả lời (giá nhập ở Models). Đo theo 6.11: `pnpm --filter server rag-eval data/rag-eval/cntt.json` (bộ 41 câu cho notebook CNTT: lần đầu tìm đúng 36/38, MRR 0,89, chỉ từ khóa).
 - **Mục tiêu của dự án:** làm một bản "NotebookLM clone" trong Trev AI: nạp tài liệu (hàng trăm trang), hỏi đáp có trích dẫn, tốn ít token, dùng được với model miễn phí, model local và API trả phí (Claude).
 - **Cách đọc:** phần 1 đến 4 là sự kiện bên ngoài (có thể đã lỗi thời, xem ngày ở trên). Phần 5 là hiện trạng của app. Phần 6 trở đi là thiết kế. Nếu chỉ cần biết sẽ làm gì thì đọc phần 6.
 

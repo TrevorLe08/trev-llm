@@ -1,8 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { deletePreset, saveModelSettings, savePreset } from '@/state/models.ts';
-import { modelSettingsQuery, presetsQuery } from '@/api/queries.ts';
+import { api } from '@/api/client.ts';
+import { modelPricesQuery, modelSettingsQuery, presetsQuery, queryClient } from '@/api/queries.ts';
 import type { ModelSettings, Params } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -72,6 +74,10 @@ function Form({ target, all, onClose }: { target: ConfigTarget; all: ModelSettin
   const [systemPrompt, setSystemPrompt] = useState(saved?.systemPrompt ?? '');
   const [params, setParams] = useState<Params>(saved?.params ?? {});
   const set = (patch: Partial<Params>) => setParams((p) => ({ ...p, ...patch }));
+  // USD per million tokens, for the cost shown under replies; a model's own, so not on "Defaults for all models"
+  const { data: prices = [] } = useQuery(modelPricesQuery);
+  const had = prices.find((p) => p.providerId === target.providerId && p.model === target.model);
+  const [price, setPrice] = useState({ input: had?.input.toString() ?? '', cached: had?.cached?.toString() ?? '', output: had?.output.toString() ?? '' });
   // What applies when a field is left empty: the defaults for every model (shown as placeholders), else the model's own.
   const inherited = (k: keyof Params) => base?.params[k];
 
@@ -114,6 +120,17 @@ function Form({ target, all, onClose }: { target: ConfigTarget; all: ModelSettin
     // unset fields are dropped, so they keep following the defaults
     const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== '')) as Params;
     await saveModelSettings({ providerId: target.providerId, model: target.model, systemPrompt, params: clean });
+    if (!isAll) {
+      const [input, cached, output] = [price.input, price.cached, price.output].map((v) => (v.trim() === '' ? null : Number(v)));
+      const next = input === null && output === null ? null : { input: input ?? 0, cached, output: output ?? 0 };
+      if (next || had)
+        try {
+          queryClient.setQueryData(modelPricesQuery.queryKey, await api('/model-prices', 'PUT', { providerId: target.providerId, model: target.model, price: next }));
+        } catch (err) {
+          toast.error((err as Error).message);
+          return;
+        }
+    }
     onClose();
   };
 
@@ -239,6 +256,31 @@ function Form({ target, all, onClose }: { target: ConfigTarget; all: ModelSettin
             />
           </div>
         </Section>
+
+        {!isAll && (
+          <Section title="Price (USD per 1M tokens)">
+            <div className="grid grid-cols-3 gap-3">
+              {(['input', 'cached', 'output'] as const).map((k) => (
+                <div key={k} className="space-y-1">
+                  <Label htmlFor={`price-${k}`} className="font-normal">
+                    {k === 'input' ? 'Input' : k === 'cached' ? 'Cached input' : 'Output'}
+                  </Label>
+                  <Input
+                    id={`price-${k}`}
+                    type="number"
+                    min={0}
+                    step="any"
+                    className="h-8"
+                    placeholder={k === 'cached' ? 'as input' : '0'}
+                    value={price[k]}
+                    onChange={(e) => setPrice((p) => ({ ...p, [k]: e.target.value }))}
+                  />
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">From the provider's price page. Shows what each reply cost, under it and in the chat's Context panel. Empty: not shown.</p>
+          </Section>
+        )}
 
         {/* Only llama.cpp understands these; the server never sends them to other providers. */}
         {(target.llama || isAll) && <Section title={isAll ? 'llama.cpp only (others ignore these)' : 'llama.cpp only'}>{DEFS.filter((d) => d.llamaOnly).map(row)}</Section>}

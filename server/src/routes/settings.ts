@@ -2,9 +2,10 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
-import { stopEmbedRouter } from '../models/llama.ts';
+import { stopEmbedRouter, stopRerankRouter } from '../models/llama.ts';
 import { getProvider } from '../models/providers.ts';
 import { EmbedChoice, deleteVectors, embed, embedAllSources, embedChoice, embedStatus, embeddingModels, job, setEmbedChoice } from '../rag/embed.ts';
+import { rerank, rerankChoice, rerankModels, setRerankChoice, status as rerankStatus } from '../rag/rerank.ts';
 
 export const settings = Router();
 
@@ -50,6 +51,32 @@ settings.put('/embedding', async (req, res) => {
       throw new HttpError(400, friendlyError(err, b.choice.model));
     }
   res.json(embedStatus());
+});
+
+// The optional reranker for notebook search (rag/rerank.ts). Passages go to a cloud one only after the user confirmed it.
+settings.get('/rerank', (_req, res) => void res.json({ choice: rerankChoice(), error: rerankStatus.error }));
+
+settings.get('/rerank/models', (req, res) => void res.json(rerankModels(getProvider(String(req.query.providerId)))));
+
+settings.put('/rerank', async (req, res) => {
+  const b = z.object({ choice: EmbedChoice.nullable(), confirmCloud: z.boolean().optional() }).parse(req.body);
+  const before = rerankChoice();
+  if (b.choice) {
+    const p = getProvider(b.choice.providerId);
+    if (p.location === 'cloud' && !b.confirmCloud) throw new HttpError(400, `Confirm first: questions and the passages found for them will be sent to ${p.name}`);
+    assertMayUse(p);
+  }
+  setRerankChoice(b.choice);
+  stopRerankRouter(); // a local model starts again as the new one
+  rerankStatus.error = '';
+  if (b.choice)
+    try {
+      await rerank(b.choice, 'test', ['a test passage', 'another'], AbortSignal.timeout(120_000)); // a model that cannot rerank is refused now
+    } catch (err) {
+      setRerankChoice(before);
+      throw new HttpError(400, friendlyError(err, b.choice.model));
+    }
+  res.json({ choice: rerankChoice(), error: '' });
 });
 
 // Embeds every notebook source now rather than as questions reach them.

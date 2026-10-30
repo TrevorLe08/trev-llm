@@ -68,7 +68,8 @@ import { MindMap as StudioMindMap } from '@/components/notebooks/MindMap.tsx';
 import { cn } from '@/lib/utils';
 import { numOf, type Block } from './parse.ts';
 import { Rich, Tex } from './Tex.tsx';
-import { compose } from './compose.ts';
+import { OLD_TITLE, useCompose } from './compose.ts';
+import { toast } from 'sonner';
 
 type Of<T extends Block['type']> = Extract<Block, { type: T }>;
 
@@ -563,6 +564,7 @@ export function Places({ places }: Of<'places'>) {
 // Tiles to explore: each one with a prompt is a button that puts it in the chat box. Tags give filter chips, a long
 // set a search box.
 export function Cards({ layout, items }: Of<'cards'>) {
+  const send = useCompose();
   const [tag, setTag] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const tags = [...new Set(items.flatMap((t) => (t.tag ? [t.tag] : [])))];
@@ -602,18 +604,18 @@ export function Cards({ layout, items }: Of<'cards'>) {
                   {t.badge && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-normal text-primary">{t.badge}</span>}
                 </p>
                 {t.text && <Rich text={t.text} className="mt-0.5 text-sm text-muted-foreground" />}
-                {t.prompt && !list && (
+                {t.prompt && send && !list && (
                   <p className="mt-2 flex items-center gap-1 text-xs font-medium">
                     Explore <ArrowUpRight className="size-3.5" />
                   </p>
                 )}
               </div>
-              {t.prompt && list && <ChevronRight className="size-4 shrink-0 self-center text-muted-foreground" />}
+              {t.prompt && send && list && <ChevronRight className="size-4 shrink-0 self-center text-muted-foreground" />}
             </>
           );
           const box = cn('flex gap-3 rounded-lg border p-4 text-left', !list && 'flex-col gap-1');
-          return t.prompt ? (
-            <button key={i} type="button" title={t.prompt} onClick={() => compose(t.prompt!)} className={cn(box, 'transition-colors hover:bg-accent/50')}>
+          return t.prompt && send ? (
+            <button key={i} type="button" title={t.prompt} onClick={() => send(t.prompt!)} className={cn(box, 'transition-colors hover:bg-accent/50')}>
               {inner}
             </button>
           ) : (
@@ -629,5 +631,6 @@ export function Cards({ layout, items }: Of<'cards'>) {
 }
 
 export function MindMap({ title, root }: Of<'mindmap'>) {
-  return <StudioMindMap title={title ?? root.label} root={root} onAsk={compose} />;
+  const send = useCompose();
+  return <StudioMindMap title={title ?? root.label} root={root} onAsk={send ?? (() => toast(OLD_TITLE))} />;
 }
