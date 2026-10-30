@@ -57,7 +57,7 @@ export const toolAllowQuery = queryOptions({ queryKey: ['tool-allow'], queryFn: 
 
 export const modelSettingsQuery = queryOptions({ queryKey: ['model-settings'], queryFn: () => api<ModelSettings[]>('/model-settings') });
 export const modelPricesQuery = queryOptions({ queryKey: ['model-prices'], queryFn: () => api<ModelPrice[]>('/model-prices') });
-export const usageQuery = (range: string) => queryOptions({ queryKey: ['usage', range], queryFn: () => api<UsageReport>(`/usage?range=${range}`) });
+export const usageQuery = (range: string, page = 0) => queryOptions({ queryKey: ['usage', range, page], queryFn: () => api<UsageReport>(`/usage?range=${range}&page=${page}`) });
 
 export const llamaQuery = queryOptions({ queryKey: ['llama'], queryFn: () => api<LlamaStatus>('/llama') });
 export const llamaConfigQuery = queryOptions({ queryKey: ['llama-config'], queryFn: () => api<Record<string, LlamaLoadConfig>>('/llama/config') });

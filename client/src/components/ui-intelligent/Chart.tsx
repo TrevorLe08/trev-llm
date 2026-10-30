@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { Block } from './parse.ts';
+import { ticks } from './ticks.ts';
 
 type ChartBlock = Extract<Block, { type: 'chart' }>;
 
@@ -7,23 +8,26 @@ type ChartBlock = Extract<Block, { type: 'chart' }>;
 export const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6'];
 export const fmt = (n: number, digits = 2) => n.toLocaleString(undefined, { maximumFractionDigits: digits });
 
-// 4-6 round steps covering lo..hi (both include 0, so bars grow from the axis).
-function ticks(lo: number, hi: number) {
-  if (lo === hi) hi = lo + 1;
-  const raw = (hi - lo) / 4;
-  const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = ([1, 2, 2.5, 5, 10].find((m) => m * mag >= raw) ?? 10) * mag;
-  const out: number[] = [];
-  for (let t = Math.floor(lo / step) * step; t < hi + step / 2; t += step) out.push(Number(t.toPrecision(12)));
-  return out;
+// The chart is drawn at the width it is shown at, so its text keeps its size however wide the page is.
+function useWidth(fallback: number) {
+  const [w, setW] = useState(fallback);
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(240, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w] as const;
 }
 
-const W = 600;
 const H = 260;
 const PAD = { l: 56, r: 12, t: 12, b: 28 };
 
 function Axes({ labels, series, unit, kind }: ChartBlock) {
   const [at, setAt] = useState<number | null>(null);
+  const [box, W] = useWidth(600);
   const all = series.flatMap((s) => s.values);
   const ys = ticks(Math.min(0, ...all), Math.max(0, ...all));
   const [lo, hi] = [ys[0], ys.at(-1)!];
@@ -31,11 +35,11 @@ function Axes({ labels, series, unit, kind }: ChartBlock) {
   const slot = (W - PAD.l - PAD.r) / labels.length;
   const cx = (i: number) => PAD.l + slot * (i + 0.5);
   const bar = Math.min(48, (slot * 0.7) / series.length);
-  const every = Math.ceil(labels.length / 12); // label at most 12 ticks under the axis
+  const every = Math.ceil(labels.length / Math.max(2, Math.floor((W - PAD.l - PAD.r) / 52))); // labels about 52 px apart at most
 
   return (
-    <div className="relative" onMouseLeave={() => setAt(null)}>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full overflow-visible text-muted-foreground" role="img" aria-label={`${kind} chart`}>
+    <div ref={box} className="relative" onMouseLeave={() => setAt(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block w-full overflow-visible text-muted-foreground" role="img" aria-label={`${kind} chart`}>
         {ys.map((t) => (
           <g key={t}>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="currentColor" strokeOpacity={t === 0 ? 0.5 : 0.15} strokeDasharray={t === 0 ? undefined : '3 4'} />

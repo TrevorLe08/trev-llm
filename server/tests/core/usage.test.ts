@@ -41,6 +41,9 @@ test('the report adds up by model, kind and time, from the start of the range', 
   assert.deepEqual(r.byKind.map((x) => (x as { kind: string }).kind).sort(), ['chat', 'embed', 'search']);
   assert.equal(r.hourly, false);
   assert.equal(r.recent.length, 4);
-  assert.equal(usageReport('all').totals.requests, 5);
+  for (let i = 0; i < 12; i++) logUsage({ kind: 'chat' }, 'p', 'm', { input: i, output: 0 });
+  const [p0, p1] = [usageReport('30d', new Date(), 0), usageReport('30d', new Date(), 1)];
+  assert.deepEqual([p0.recent.length, p1.recent.length, (p0.recent[0] as { input: number }).input, (p1.recent[0] as { input: number }).input], [10, 6, 11, 1]); // 16 calls: newest first, 10 a page
+  assert.equal(usageReport('all').totals.requests, 17);
   assert.equal(usageReport('today').hourly, true);
 });

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { providersQuery, usageQuery } from '@/api/queries.ts';
 import { usePriceBook } from '@/state/models.ts';
 import type { ModelPrice, Provider, UsageKind, UsageReport, UsageSums } from '@/types.ts';
@@ -57,7 +58,8 @@ function buckets(r: UsageReport, range: string): string[] {
 export default function UsagePage() {
   const [range, setRange] = useState<string>('today');
   const [show, setShow] = useState<'tokens' | 'requests'>('tokens');
-  const { data: r, error, isFetching } = useQuery({ ...usageQuery(range), refetchInterval: 30_000 });
+  const [page, setPage] = useState(0); // of the latest calls
+  const { data: r, error, isFetching } = useQuery({ ...usageQuery(range, page), placeholderData: keepPreviousData, refetchInterval: 30_000 });
   const { data: providers = [] } = useQuery(providersQuery);
   const ids = useMemo(() => [...new Set(r?.byModel.map((m) => m.providerId) ?? [])], [r]);
   const prices = usePriceBook(ids);
@@ -104,7 +106,10 @@ export default function UsagePage() {
               type="button"
               role="radio"
               aria-checked={range === k}
-              onClick={() => setRange(k)}
+              onClick={() => {
+                setRange(k);
+                setPage(0);
+              }}
               className={cn('rounded-md px-3 py-1 text-sm text-muted-foreground transition-colors hover:text-foreground', range === k && 'bg-background text-foreground shadow-xs')}
             >
               {l}
@@ -187,7 +192,7 @@ export default function UsagePage() {
             <td className="max-w-64 truncate py-1.5 font-mono text-xs" title={m.model}>
               {m.model}
             </td>
-            <td className="py-1.5">
+            <td className="py-1.5 pl-4">
               <ProviderName p={provider(m.providerId)} id={m.providerId} />
             </td>
             <Num>{m.requests.toLocaleString()}</Num>
@@ -200,7 +205,25 @@ export default function UsagePage() {
         ))}
       </Table>
 
-      <Table title="Latest calls" head={['When', 'What for', 'Model', 'In', 'Out', 'Chat']}>
+      <Table
+        title="Latest calls"
+        head={['When', 'What for', 'Model', 'In', 'Out', 'Chat']}
+        footer={
+          r.totals.requests > r.pageSize && (
+            <div className="flex items-center justify-end gap-2 pt-2 text-xs text-muted-foreground">
+              <span className="tabular-nums">
+                {(r.page * r.pageSize + 1).toLocaleString()}–{Math.min((r.page + 1) * r.pageSize, r.totals.requests).toLocaleString()} of {r.totals.requests.toLocaleString()}
+              </span>
+              <Button variant="outline" size="icon-sm" disabled={page === 0} onClick={() => setPage(page - 1)} aria-label="Newer calls" title="Newer calls">
+                <ChevronLeft />
+              </Button>
+              <Button variant="outline" size="icon-sm" disabled={(page + 1) * r.pageSize >= r.totals.requests} onClick={() => setPage(page + 1)} aria-label="Older calls" title="Older calls">
+                <ChevronRight />
+              </Button>
+            </div>
+          )
+        }
+      >
         {r.recent.map((c) => {
           const href = c.conversationId && c.chat ? (c.notebookId ? `/notebooks/${c.notebookId}/chat/${c.conversationId}` : c.projectId ? `/projects/${c.projectId}/chat/${c.conversationId}` : `/chat/${c.conversationId}`) : null;
           return (
@@ -208,13 +231,13 @@ export default function UsagePage() {
               <td className="py-1.5 whitespace-nowrap text-muted-foreground" title={new Date(c.at).toLocaleString()}>
                 {ago(c.at)}
               </td>
-              <td className="py-1.5 whitespace-nowrap">{KINDS[c.kind] ?? c.kind}</td>
-              <td className="max-w-56 truncate py-1.5 font-mono text-xs" title={c.model}>
+              <td className="py-1.5 pl-4 whitespace-nowrap">{KINDS[c.kind] ?? c.kind}</td>
+              <td className="max-w-56 truncate py-1.5 pl-4 font-mono text-xs" title={c.model}>
                 {c.model}
               </td>
               <Num className="text-orange-600 dark:text-orange-400">{fmtTokens(c.input)}</Num>
               <Num className="text-emerald-600 dark:text-emerald-400">{fmtTokens(c.output)}</Num>
-              <td className="max-w-48 truncate py-1.5">
+              <td className="max-w-56 truncate py-1.5 pl-4" title={c.chat ?? undefined}>
                 {href ? (
                   <Link to={href} className="hover:underline">
                     {c.chat}
@@ -241,7 +264,7 @@ function Card({ label, value, tone, note }: { label: string; value: string; tone
   );
 }
 
-function Table({ title, head, children }: { title: string; head: string[]; children: React.ReactNode }) {
+function Table({ title, head, children, footer }: { title: string; head: string[]; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
     <section className="space-y-2 rounded-xl border p-4">
       <h2 className="text-sm font-medium">{title}</h2>
@@ -250,7 +273,7 @@ function Table({ title, head, children }: { title: string; head: string[]; child
           <thead>
             <tr className="text-left text-xs text-muted-foreground">
               {head.map((h, i) => (
-                <th key={i} className={cn('pb-1.5 font-medium', i > 0 && h && !['Provider', 'What for', 'Model', 'Chat'].includes(h) && 'text-right')}>
+                <th key={i} className={cn('pb-1.5 font-medium whitespace-nowrap', i > 0 && 'pl-4', i > 0 && h && !['Provider', 'What for', 'Model', 'Chat'].includes(h) && 'text-right')}>
                   {h}
                 </th>
               ))}
@@ -259,11 +282,12 @@ function Table({ title, head, children }: { title: string; head: string[]; child
           <tbody>{children}</tbody>
         </table>
       </div>
+      {footer}
     </section>
   );
 }
 
-const Num = ({ children, className }: { children: React.ReactNode; className?: string }) => <td className={cn('py-1.5 pl-3 text-right whitespace-nowrap tabular-nums', className)}>{children}</td>;
+const Num = ({ children, className }: { children: React.ReactNode; className?: string }) => <td className={cn('py-1.5 pl-4 text-right whitespace-nowrap tabular-nums', className)}>{children}</td>;
 
 function ProviderName({ p, id }: { p?: Provider; id: string }) {
   return p ? (

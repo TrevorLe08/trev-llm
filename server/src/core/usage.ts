@@ -36,8 +36,11 @@ export function backfillUsage() {
 export const RANGES = { today: 0, '24h': 24 * 3600_000, '7d': 7 * 86_400_000, '30d': 30 * 86_400_000, all: Infinity } as const;
 export type Range = keyof typeof RANGES;
 
-// Totals, by model and by kind, over time and the latest calls, since the start of `range` (today: since local midnight).
-export function usageReport(range: Range, now = new Date()) {
+export const PAGE = 10; // latest calls per page
+
+// Totals, by model and by kind, over time and the latest calls (page `page`, newest first), since the start of `range`
+// (today: since local midnight).
+export function usageReport(range: Range, now = new Date(), page = 0) {
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const from = range === 'today' ? midnight : range === 'all' ? 0 : now.getTime() - RANGES[range];
   const sum = 'count(*) AS requests, sum(input) AS input, sum(cached) AS cached, sum(output) AS output';
@@ -54,8 +57,10 @@ export function usageReport(range: Range, now = new Date()) {
     recent: all(
       `SELECT u.id, u.at, u.provider_id AS providerId, u.model, u.kind, u.input, u.cached, u.output, u.conversation_id AS conversationId, u.notebook_id AS notebookId,
         c.project_id AS projectId, c.title AS chat
-      FROM usage_log u LEFT JOIN conversations c ON c.id = u.conversation_id WHERE u.at >= ? ORDER BY u.at DESC LIMIT 50`,
-      from,
+      FROM usage_log u LEFT JOIN conversations c ON c.id = u.conversation_id WHERE u.at >= ? ORDER BY u.at DESC, u.id DESC LIMIT ? OFFSET ?`,
+      from, PAGE, page * PAGE,
     ),
+    page,
+    pageSize: PAGE,
   };
 }
