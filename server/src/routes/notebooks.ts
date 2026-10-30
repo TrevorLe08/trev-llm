@@ -13,6 +13,7 @@ import { attachment, deckPptx, fileName, layoutDeck, slidePng, type Deck } from 
 import { EditedCard, KINDS, startStudio, stopStudio, StudioOptions, studioOutputs } from '../chat/studio.ts';
 import { AUTO } from '../models/auto.ts';
 import { getProvider } from '../models/providers.ts';
+import { embedAllSources, embedChoice, notebookEmbedStatus } from '../rag/embed.ts';
 import { attachmentIdsOf, dropUnusedAttachments, flushDeleted } from '../chat/store.ts';
 
 export const notebooks = Router();
@@ -68,6 +69,19 @@ notebooks.post('/', (req, res) => {
 
 notebooks.get('/:id', (req, res) => {
   res.json(view(req.params.id));
+});
+
+// Search by meaning for this notebook only (rag/embed.ts): how far its sources are embedded, and embedding them now
+// rather than as questions reach them.
+notebooks.get('/:id/embedding', (req, res) => {
+  res.json(notebookEmbedStatus(getNotebook(req.params.id).id));
+});
+
+notebooks.post('/:id/embedding', async (req, res) => {
+  const n = getNotebook(req.params.id);
+  if (!embedChoice()) throw new HttpError(400, 'Pick an embedding model first, on the Models page (Embedding tab)');
+  await embedAllSources(n.id);
+  res.json(notebookEmbedStatus(n.id));
 });
 
 notebooks.patch('/:id', (req, res) => {

@@ -2,7 +2,7 @@ import { memo, useState } from 'react';
 import { AlertTriangle, Loader2, Sparkles, Check, ChevronLeft, ChevronRight, Copy, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { useStore } from '@/state/store.ts';
 import { deleteMessage, editAndSend, editInPlace, regenerate, send, switchBranch, roundsText } from '@/state/chat.ts';
-import { AUTO, useModels } from '@/state/models.ts';
+import { AUTO, useModels, usePrices } from '@/state/models.ts';
 import ModelIcon from '@/components/models/ModelIcon.tsx';
 import type { Message } from '@/types.ts';
 import { Button } from '@/components/ui/button';
@@ -18,8 +18,6 @@ import StepsGroup from '@/components/chat/StepsGroup.tsx';
 import SummaryItem from '@/components/chat/SummaryItem.tsx';
 import { UiOld } from '@/components/ui-intelligent/compose.ts';
 import { fmtUsd, replyCost } from '@/lib/cost.ts';
-import { useQuery } from '@tanstack/react-query';
-import { modelPricesQuery } from '@/api/queries.ts';
 import CreatedFiles, { ReplyFiles } from '@/components/projects/CreatedFiles.tsx';
 
 // Shown under an answer that did not end normally (stats.finishReason, set by the server).
@@ -33,7 +31,7 @@ const CUT: Record<string, string> = {
 export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: boolean }) {
   const live = useStore((s) => (s.streaming?.id === m.id ? s.streaming : null));
   const busy = useStore((s) => !!s.streaming);
-  const { data: prices = [] } = useQuery(modelPricesQuery);
+  const prices = usePrices();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [copied, setCopied] = useState(false);

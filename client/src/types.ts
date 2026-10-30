@@ -36,6 +36,7 @@ export interface ModelInfo {
   icon?: string; // picked by the user: "lobe:<logo>" or an emoji; absent = guessed from the name (lib/model-icons.ts)
   error?: { at: number; status?: number; label: string; message: string }; // last error this model answered with
   reasoning?: Effort[]; // reasoning_effort values it takes; absent = no reasoning control
+  price?: { input: number; cached: number | null; output: number }; // USD per million tokens, when the provider lists it (OpenRouter)
 }
 
 export type Effort = 'none' | 'low' | 'medium' | 'high';
@@ -311,6 +312,24 @@ export interface ProjectView {
 }
 
 // System prompt + params saved for one model ('*', '*' = the defaults for every model).
+// The Usage page (server core/usage.ts): every model call's tokens, added up since the start of a range.
+export type UsageKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed';
+export interface UsageSums {
+  requests: number;
+  input: number | null; // null: no call in the range
+  cached: number | null;
+  output: number | null;
+}
+export interface UsageReport {
+  from: number;
+  hourly: boolean; // series by hour (today, 24h), else by day
+  totals: UsageSums;
+  byModel: (UsageSums & { providerId: string; model: string; last: number })[];
+  byKind: (UsageSums & { kind: UsageKind })[];
+  series: (UsageSums & { t: string })[]; // t: local 'YYYY-MM-DD HH:00' or 'YYYY-MM-DD'
+  recent: { id: number; at: number; providerId: string; model: string; kind: UsageKind; input: number; cached: number; output: number; conversationId: string | null; notebookId: string | null; projectId: string | null; chat: string | null }[];
+}
+
 // USD per million tokens, typed in on the Models page; cached: input read from the provider's cache
 export interface ModelPrice {
   providerId: string;

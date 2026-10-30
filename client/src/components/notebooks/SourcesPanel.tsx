@@ -1,5 +1,9 @@
 import { useRef, useState } from 'react';
-import { AlertTriangle, BookText, Loader2, NotebookPen, PanelLeftClose, Plus, StickyNote, X } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { AlertTriangle, BookText, CircleCheck, CircleDashed, Loader2, NotebookPen, PanelLeftClose, Plus, ScanSearch, StickyNote, X } from 'lucide-react';
+import { api } from '@/api/client.ts';
+import { queryClient } from '@/api/queries.ts';
 import { addSources, createNote, prepareSummaries, removeSource, selectAllSources, selectSource } from '@/state/notebooks.ts';
 import { AUTO } from '@/state/models.ts';
 import { useStore } from '@/state/store.ts';
@@ -35,6 +39,8 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
   const ready = large.filter((s) => s.summary?.status === 'done' && !s.summary.stale);
   const making = large.some((s) => busy(s.summary));
   const missing = large.some((s) => s.selected && !busy(s.ocr) && !busy(s.summary) && !ready.includes(s));
+  const embedding = useEmbedState(notebook.id, sources.length);
+  const vectors = new Map(embedding.st?.model ? embedding.st.sources.map((x) => [x.id, x]) : []);
 
   const add = async (list: File[]) => {
     const ok = sourceFilesOnly(list);
@@ -78,6 +84,7 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
       </div>
       {sources.length ? (
         <div>
+          <MeaningSearch {...embedding} notebookId={notebook.id} />
           <label className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground">
             <span className="flex-1">Select all sources</span>
             <Checkbox
@@ -111,6 +118,7 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
                       {s.name}
                     </span>
                   )}
+                  {vectors.has(s.id) && <EmbedMark v={vectors.get(s.id)!} model={embedding.st!.model!} />}
                   {m?.status === 'done' && !m.stale && (
                     <Button variant="ghost" size="icon-xs" aria-label={`Summaries of ${s.name}`} title="Read the summaries of this source" onClick={() => setReading({ id: s.id, name: s.name })}>
                       <BookText />
@@ -193,6 +201,104 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
         )}
       </div>
       <SummaryDialog notebookId={notebook.id} source={reading} onClose={() => setReading(null)} />
+    </div>
+  );
+}
+
+interface SourceVectors {
+  id: string;
+  passages: number;
+  embedded: number;
+  indexed: boolean; // read and cut into passages yet
+}
+interface EmbedState {
+  model: string | null; // the embedding model in use; null: none, notebooks search by words only
+  passages: number;
+  embedded: number;
+  unindexed: number; // sources no question has read yet: their passages are not counted until then
+  running: boolean;
+  error: string;
+  sources: SourceVectors[];
+}
+
+// How far this notebook's sources are embedded (server rag/embed.ts), asked again every 1.5 s while that runs.
+function useEmbedState(notebookId: string, count: number) {
+  const key = ['notebook-embedding', notebookId, count]; // a source added or removed: counted again
+  const { data: st } = useQuery({
+    queryKey: key,
+    queryFn: () => api<EmbedState>(`/notebooks/${notebookId}/embedding`),
+    refetchInterval: (q) => (q.state.data?.running ? 1500 : false),
+  });
+  return { st, qkey: key };
+}
+
+// One source's state beside its name: embedded (searchable by meaning), partly, or not yet (found by its words only).
+function EmbedMark({ v, model }: { v: SourceVectors; model: string }) {
+  const done = v.indexed && v.passages > 0 && v.embedded >= v.passages;
+  const some = v.embedded > 0 && !done;
+  const title = done
+    ? `Embedded with ${model}: found by meaning and by words`
+    : some
+      ? `Partly embedded: ${v.embedded} of ${v.passages} passages. The rest are found by their words only`
+      : 'Not embedded yet: found by its words only';
+  const Icon = done ? CircleCheck : some ? ScanSearch : CircleDashed;
+  return (
+    <span className={cn('flex shrink-0 items-center gap-0.5 text-[0.6875rem] tabular-nums', done ? 'text-emerald-600 dark:text-emerald-400' : some ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground/60')} title={title} aria-label={title}>
+      <Icon className="size-3.5" />
+      {some && `${Math.round((100 * v.embedded) / v.passages)}%`}
+    </span>
+  );
+}
+
+// Search by meaning for this notebook alone: whether its sources are embedded, and a button to do it now rather than as
+// questions reach them, without embedding every other notebook (the Models page does that).
+function MeaningSearch({ st, qkey, notebookId }: { st?: EmbedState; qkey: unknown[]; notebookId: string }) {
+  if (!st?.model) return null;
+  const done = st.passages > 0 && st.embedded >= st.passages && !st.unindexed;
+  const pct = st.passages ? Math.round((100 * st.embedded) / st.passages) : 0;
+  const start = async () => {
+    try {
+      queryClient.setQueryData(qkey, await api<EmbedState>(`/notebooks/${notebookId}/embedding`, 'POST'));
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  };
+  const ready = st.sources.filter((x) => x.indexed && x.passages > 0 && x.embedded >= x.passages).length;
+  const state = done
+    ? 'Embedded: searchable by meaning'
+    : st.running
+      ? `Embedding… ${pct}%`
+      : ready
+        ? `Embedded: ${ready} of ${st.sources.length} sources`
+        : 'Not embedded yet';
+  return (
+    <div className={cn('mb-2 space-y-1.5 rounded-lg border px-3 py-2 text-xs', done ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-amber-500/30 bg-amber-500/5')}>
+      <div className="flex items-center gap-2">
+        {done ? (
+          <CircleCheck className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+        ) : st.running ? (
+          <Loader2 className="size-4 shrink-0 animate-spin text-amber-600 dark:text-amber-400" />
+        ) : (
+          <CircleDashed className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        )}
+        <div className="min-w-0 flex-1" title={`Embedding model: ${st.model}`}>
+          <p className={cn('font-medium', done ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400')}>{state}</p>
+          {!done && (
+            <p className="text-muted-foreground">The others are found by their words only, until embedded.</p>
+          )}
+        </div>
+        {!done && !st.running && (
+          <Button variant="outline" size="sm" onClick={() => void start()} title="Embed this notebook's sources now, not the other notebooks'">
+            Embed this notebook
+          </Button>
+        )}
+      </div>
+      {st.running && (
+        <div className="h-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Passages embedded">
+          <div className="h-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+        </div>
+      )}
+      {st.error && !st.running && <p className="text-destructive">Last error: {st.error}</p>}
     </div>
   );
 }

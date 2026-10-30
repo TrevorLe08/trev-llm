@@ -1,0 +1,61 @@
+import { all, get, run } from './db.ts';
+
+// Every model call the app makes, with the tokens the provider counted: the Usage page. Kept apart from the messages,
+// so deleting a chat or /compact does not take its usage with it.
+export type UseKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed';
+export interface Use {
+  kind: UseKind;
+  conversationId?: string | null;
+  notebookId?: string | null;
+}
+
+export function logUsage(use: Use, providerId: string, model: string, t: { input: number; cached?: number; output: number }) {
+  run(
+    'INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output, conversation_id, notebook_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    Date.now(), providerId, model, use.kind, Math.max(0, t.input), Math.max(0, t.cached ?? 0), Math.max(0, t.output), use.conversationId ?? null, use.notebookId ?? null,
+  );
+}
+
+// Once, on a database from before the log: the replies, Studio items and summaries it still holds. Their split is
+// partly unknown: a reply counted only its last round's input, Studio and summaries only a total (put down as input).
+export function backfillUsage() {
+  if (get('SELECT 1 FROM usage_log LIMIT 1')) return;
+  run(`INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output, conversation_id, notebook_id)
+    SELECT m.created_at, COALESCE(json_extract(m.stats_json, '$.billed.provider'), c.provider_id, ''), COALESCE(m.model, c.model, ''),
+      CASE m.role WHEN 'summary' THEN 'compact' ELSE 'chat' END,
+      COALESCE(json_extract(m.stats_json, '$.billed.prompt'), json_extract(m.stats_json, '$.promptTokens'), 0),
+      COALESCE(json_extract(m.stats_json, '$.billed.cached'), 0), COALESCE(json_extract(m.stats_json, '$.completionTokens'), 0), c.id, c.notebook_id
+    FROM messages m JOIN conversations c ON c.id = m.conversation_id
+    WHERE m.role IN ('assistant', 'summary') AND m.stats_json IS NOT NULL`);
+  run(`INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output, conversation_id, notebook_id)
+    SELECT created_at, provider_id, model, 'studio', tokens, 0, 0, conversation_id, notebook_id FROM studio_outputs WHERE tokens > 0`);
+  run(`INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output, conversation_id, notebook_id)
+    SELECT created_at, provider_id, model, 'summary', tokens, 0, 0, NULL, NULL FROM summary_jobs WHERE tokens > 0`);
+}
+
+export const RANGES = { today: 0, '24h': 24 * 3600_000, '7d': 7 * 86_400_000, '30d': 30 * 86_400_000, all: Infinity } as const;
+export type Range = keyof typeof RANGES;
+
+// Totals, by model and by kind, over time and the latest calls, since the start of `range` (today: since local midnight).
+export function usageReport(range: Range, now = new Date()) {
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const from = range === 'today' ? midnight : range === 'all' ? 0 : now.getTime() - RANGES[range];
+  const sum = 'count(*) AS requests, sum(input) AS input, sum(cached) AS cached, sum(output) AS output';
+  const hourly = range === 'today' || range === '24h';
+  // local time buckets: an hour for a day, a day otherwise
+  const bucket = hourly ? "strftime('%Y-%m-%d %H:00', at / 1000, 'unixepoch', 'localtime')" : "strftime('%Y-%m-%d', at / 1000, 'unixepoch', 'localtime')";
+  return {
+    from,
+    hourly,
+    totals: get<{ requests: number; input: number | null; cached: number | null; output: number | null }>(`SELECT ${sum} FROM usage_log WHERE at >= ?`, from)!,
+    byModel: all(`SELECT provider_id AS providerId, model, ${sum}, max(at) AS last FROM usage_log WHERE at >= ? GROUP BY provider_id, model ORDER BY sum(input) + sum(output) DESC`, from),
+    byKind: all(`SELECT kind, ${sum} FROM usage_log WHERE at >= ? GROUP BY kind ORDER BY sum(input) + sum(output) DESC`, from),
+    series: all(`SELECT ${bucket} AS t, ${sum} FROM usage_log WHERE at >= ? GROUP BY t ORDER BY t`, from),
+    recent: all(
+      `SELECT u.id, u.at, u.provider_id AS providerId, u.model, u.kind, u.input, u.cached, u.output, u.conversation_id AS conversationId, u.notebook_id AS notebookId,
+        c.project_id AS projectId, c.title AS chat
+      FROM usage_log u LEFT JOIN conversations c ON c.id = u.conversation_id WHERE u.at >= ? ORDER BY u.at DESC LIMIT 50`,
+      from,
+    ),
+  };
+}

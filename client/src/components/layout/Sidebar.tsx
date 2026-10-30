@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
-import { BookOpen, BookOpenText, BookPlus, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Lock, Folder, FolderInput, FolderOpen, FolderPlus, Loader2, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
+import { Activity, BookOpen, BookOpenText, BookPlus, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Lock, Folder, FolderInput, FolderOpen, FolderPlus, Loader2, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
 import { setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
 import { deleteConversation, renameConversation } from '@/state/chat.ts';
 import { moveConversation } from '@/state/projects.ts';
@@ -32,6 +32,7 @@ import { UserAvatar } from '@/components/profile/Profile.tsx';
 // Grouped under one "Manage" menu; Chat stays a direct link.
 const MANAGE = [
   ['/models', Boxes, 'Models'],
+  ['/usage', Activity, 'Usage'],
   ['/mcp', Plug, 'MCP'],
   ['/skills', Puzzle, 'Skills'],
   ['/settings', Settings, 'Settings'],
@@ -57,7 +58,7 @@ function ManageMenu({ rail }: { rail?: boolean }) {
   const lockOn = useQuery(authQuery).data?.enabled;
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className={cn(navClass({ isActive: active }, rail ? '' : 'w-full justify-start'), 'data-[state=open]:bg-sidebar-accent')} aria-label="Manage" title="Models, MCP, Skills, Settings">
+      <DropdownMenuTrigger className={cn(navClass({ isActive: active }, rail ? '' : 'w-full justify-start'), 'data-[state=open]:bg-sidebar-accent')} aria-label="Manage" title="Models, Usage, MCP, Skills, Settings">
         <SlidersHorizontal />
         {!rail && (
           <>

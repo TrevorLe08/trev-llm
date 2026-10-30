@@ -1,6 +1,6 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query';
 import { api } from '@/api/client.ts';
-import type { ConvSummary, ConvView, EmbedStatus, LlamaLoadConfig, LlamaStatus, McpServer, ModelInfo, ModelPrice, ModelSettings, Notebook, NotebookView, Preset, Project, ProjectView, Provider, Skill, StudioOutput } from '@/types.ts';
+import type { ConvSummary, ConvView, EmbedStatus, LlamaLoadConfig, LlamaStatus, McpServer, ModelInfo, ModelPrice, ModelSettings, UsageReport, Notebook, NotebookView, Preset, Project, ProjectView, Provider, Skill, StudioOutput } from '@/types.ts';
 
 // Server data lives here (cached, shared, refetched on demand); zustand keeps only UI state and the live stream.
 export const queryClient = new QueryClient({
@@ -57,6 +57,7 @@ export const toolAllowQuery = queryOptions({ queryKey: ['tool-allow'], queryFn: 
 
 export const modelSettingsQuery = queryOptions({ queryKey: ['model-settings'], queryFn: () => api<ModelSettings[]>('/model-settings') });
 export const modelPricesQuery = queryOptions({ queryKey: ['model-prices'], queryFn: () => api<ModelPrice[]>('/model-prices') });
+export const usageQuery = (range: string) => queryOptions({ queryKey: ['usage', range], queryFn: () => api<UsageReport>(`/usage?range=${range}`) });
 
 export const llamaQuery = queryOptions({ queryKey: ['llama'], queryFn: () => api<LlamaStatus>('/llama') });
 export const llamaConfigQuery = queryOptions({ queryKey: ['llama-config'], queryFn: () => api<Record<string, LlamaLoadConfig>>('/llama/config') });

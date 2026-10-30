@@ -19,6 +19,8 @@ import { tools } from './routes/tools.ts';
 import { modelSettings } from './routes/model-settings.ts';
 import { llama } from './routes/llama.ts';
 import { uploads } from './routes/uploads.ts';
+import { usage } from './routes/usage.ts';
+import { backfillUsage } from './core/usage.ts';
 import { internetUp } from './core/network.ts';
 import { startOcr } from './rag/ocr.ts';
 import { startSummaries } from './chat/summaries.ts';
@@ -53,6 +55,7 @@ app.use('/api', tools);
 app.use('/api', modelSettings);
 app.use('/api', llama);
 app.use('/api/settings', settings);
+app.use('/api/usage', usage);
 app.get('/api/network', async (_req, res) => void res.json({ online: await internetUp() }));
 
 // The built page (pnpm app: scripts/start.mjs), so one server runs the whole app; in dev Vite serves it instead.
@@ -72,6 +75,7 @@ const onError: ErrorRequestHandler = (err, _req, res, _next) => {
 app.use(onError);
 
 sweepUnsentUploads();
+backfillUsage(); // a database from before the usage log: what its chats, Studio and summaries still hold
 startOcr(); // scans left unread when the app stopped
 startSummaries(); // summaries left unfinished
 app.listen(PORT, '127.0.0.1', () => console.log(`API: http://127.0.0.1:${PORT}`));

@@ -5,9 +5,13 @@ import type { ModelPrice, Stats } from '@/types.ts';
 export function replyCost(stats: Stats | null | undefined, model: string | null, prices: ModelPrice[]): number | undefined {
   const b = stats?.billed;
   const p = b && prices.find((x) => x.providerId === b.provider && x.model === model);
-  if (!b || !p) return undefined;
-  const cached = Math.min(b.cached, b.prompt);
-  return ((b.prompt - cached) * p.input + cached * (p.cached ?? p.input) + (stats.completionTokens ?? 0) * p.output) / 1e6;
+  return b && p ? tokenCost({ input: b.prompt, cached: b.cached, output: stats.completionTokens ?? 0 }, p) : undefined;
+}
+
+// Tokens at a price (USD per million); `input` includes the cached part.
+export function tokenCost(t: { input: number; cached: number; output: number }, p: Pick<ModelPrice, 'input' | 'cached' | 'output'>) {
+  const cached = Math.min(t.cached, t.input);
+  return ((t.input - cached) * p.input + cached * (p.cached ?? p.input) + t.output * p.output) / 1e6;
 }
 
 // $0.0012 under a cent, $0.34 above; enough digits to tell small sums apart.

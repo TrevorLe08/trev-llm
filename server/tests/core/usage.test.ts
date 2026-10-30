@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+
+// Isolated data dir; must be set before db.ts is loaded.
+const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
+process.env.DATA_DIR = dataDir;
+const { db, all, run } = await import('../../src/core/db.ts');
+const { backfillUsage, logUsage, usageReport } = await import('../../src/core/usage.ts');
+after(() => {
+  db.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('an old database is backfilled once from its replies, Studio items and summaries', () => {
+  const t = Date.now() - 3600_000;
+  run("INSERT INTO conversations (id, title, provider_id, model, created_at, updated_at) VALUES ('c', 'Chat', 'p', 'm', ?, ?)", t, t);
+  run(
+    "INSERT INTO messages (id, conversation_id, role, content, model, stats_json, created_at) VALUES ('a', 'c', 'assistant', 'hi', 'm', ?, ?)",
+    JSON.stringify({ promptTokens: 100, completionTokens: 10 }), t,
+  );
+  run("INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('u', 'c', 'user', 'q', ?)", t); // no tokens: not counted
+  backfillUsage();
+  backfillUsage(); // twice: nothing added
+  assert.deepEqual(all('SELECT provider_id, model, kind, input, output, conversation_id FROM usage_log').map((r) => ({ ...(r as object) })), [
+    { provider_id: 'p', model: 'm', kind: 'chat', input: 100, output: 10, conversation_id: 'c' },
+  ]);
+});
+
+test('the report adds up by model, kind and time, from the start of the range', () => {
+  logUsage({ kind: 'chat', conversationId: 'c' }, 'p', 'm', { input: 1000, cached: 400, output: 50 });
+  logUsage({ kind: 'search', conversationId: 'c' }, 'p', 'm', { input: 200, output: 20 });
+  logUsage({ kind: 'embed' }, 'e', 'bge', { input: 500, output: 0 });
+  run("INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output) VALUES (?, 'p', 'm', 'chat', 9999, 0, 9)", Date.now() - 40 * 86_400_000); // too old for 30d
+
+  const r = usageReport('30d');
+  assert.deepEqual({ ...r.totals }, { requests: 4, input: 1800, cached: 400, output: 80 }); // with the backfilled reply
+  assert.deepEqual(r.byModel.map((x) => { const m = x as { providerId: string; model: string; requests: number }; return [m.providerId, m.model, m.requests]; }), [['p', 'm', 3], ['e', 'bge', 1]]);
+  assert.deepEqual(r.byKind.map((x) => (x as { kind: string }).kind).sort(), ['chat', 'embed', 'search']);
+  assert.equal(r.hourly, false);
+  assert.equal(r.recent.length, 4);
+  assert.equal(usageReport('all').totals.requests, 5);
+  assert.equal(usageReport('today').hourly, true);
+});

@@ -293,6 +293,10 @@ Khi thanh Context đầy dần, gõ **/compact** (có thể thêm yêu cầu, v�
 - Bản tóm tắt hiện thành dải *Conversation compacted*, bấm vào để đọc. Tóm tắt xong, **các tin trước đó bị xóa hẳn** (cả các nhánh) để chat gọn lại; file AI đã tạo trong đó vẫn tải được ngay dưới dải tóm tắt.
 - Ô **Context** cập nhật ngay: phần Messages về 0, chỉ còn bản tóm tắt. Câu trả lời kế tiếp cho số thật.
 
+## Trang Usage
+
+Manage → **Usage**: mọi lần app gọi model (chat, viết lại câu hỏi khi tìm trong notebook, /compact, Studio, tóm tắt nguồn, embedding) cùng số token nhà cung cấp đếm được, theo **Today / 24h / 7 days / 30 days / All**: tổng, biểu đồ theo giờ hoặc ngày, theo provider, theo việc, theo model và các lần gọi gần nhất. Cột tiền chỉ có khi model có giá (nhập ở Settings của model, hoặc provider tự báo như OpenRouter); đây là ước tính, không phải hóa đơn. Xóa chat thì số liệu vẫn còn.
+
 ## Cách tiết kiệm token
 
 1. **Mỗi chủ đề một chat.** Đây là cách hiệu quả nhất.
@@ -332,6 +336,10 @@ When the Context bar fills up, type **/compact** (optionally with a request, e.g
 - The model summarises the conversation. From the next message it only receives the **summary + new messages**, which is cheaper and faster.
 - The summary appears as a *Conversation compacted* strip you can click to read. Once it is written, **the earlier messages are deleted** (every branch) to keep the chat short; files the AI made in them can still be downloaded under the strip.
 - The **Context** panel updates at once: Messages drop to 0, leaving the summary. The next reply shows the real numbers.
+
+## The Usage page
+
+Manage → **Usage**: every model call the app makes (chat, rewriting a question for notebook search, /compact, Studio, source summaries, embedding) with the tokens the provider counted, over **Today / 24h / 7 days / 30 days / All**: totals, a chart by hour or day, by provider, by use, by model and the latest calls. Costs show only for models with a price (typed in a model's Settings, or listed by the provider, like OpenRouter); they are estimates, not the bill. Deleting a chat keeps its usage.
 
 ## Ways to save tokens
 
@@ -634,9 +642,10 @@ Bật xong, khung bên dưới hiện **In use: <model>**, nút **Embed all sour
 
 ## Tạo vector cho sách
 
-Có vector thì mới tìm theo nghĩa được. Có hai cách:
+Có vector thì mới tìm theo nghĩa được. Có ba cách:
 
-- **Embed all sources now:** làm hết mọi nguồn của mọi notebook ngay, chạy nền. Bạn vẫn chat được trong lúc chờ. Nên bấm một lần ngay sau khi bật.
+- **Embed this notebook** (cột Sources của một notebook, dòng *Search by meaning*): chỉ làm các nguồn của notebook đó, không đụng tới notebook khác. Dòng này cũng cho biết notebook đó đã xong bao nhiêu.
+- **Embed all sources now** (tab Embedding): làm hết mọi nguồn của mọi notebook ngay, chạy nền. Bạn vẫn chat được trong lúc chờ.
 - **Không bấm gì:** mỗi khi bạn hỏi trong một notebook, app tự tạo dần vector cho các nguồn đang được tick.
 
 Đọc thanh tiến độ:
@@ -726,10 +735,11 @@ Once on, the box below shows **In use: <model>**, the **Embed all sources now** 
 
 ## Making the vectors
 
-Search by meaning needs the vectors. Two ways:
+Search by meaning needs the vectors. Three ways:
 
-- **Embed all sources now:** does every source of every notebook right away, in the background. You can keep chatting meanwhile. Press it once right after turning it on.
+- **Embed all sources now** (Embedding tab): does every source of every notebook right away, in the background. You can keep chatting meanwhile.
 - **Do nothing:** each time you ask in a notebook, the app makes vectors for its ticked sources bit by bit.
+- **Embed this notebook** (a notebook's Sources column, the *Search by meaning* line): only that notebook's sources, leaving the other notebooks alone. The line also shows how far that notebook has got.
 
 Reading the progress bar:
 

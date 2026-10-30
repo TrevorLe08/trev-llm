@@ -4,7 +4,7 @@ import { Loader2, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { deletePreset, saveModelSettings, savePreset } from '@/state/models.ts';
 import { api } from '@/api/client.ts';
-import { modelPricesQuery, modelSettingsQuery, presetsQuery, queryClient } from '@/api/queries.ts';
+import { modelPricesQuery, modelSettingsQuery, modelsQuery, presetsQuery, queryClient } from '@/api/queries.ts';
 import type { ModelSettings, Params } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -77,6 +77,7 @@ function Form({ target, all, onClose }: { target: ConfigTarget; all: ModelSettin
   // USD per million tokens, for the cost shown under replies; a model's own, so not on "Defaults for all models"
   const { data: prices = [] } = useQuery(modelPricesQuery);
   const had = prices.find((p) => p.providerId === target.providerId && p.model === target.model);
+  const listed = useQuery({ ...modelsQuery(target.providerId), enabled: !isAll }).data?.find((m) => m.id === target.model)?.price; // the provider's own (OpenRouter)
   const [price, setPrice] = useState({ input: had?.input.toString() ?? '', cached: had?.cached?.toString() ?? '', output: had?.output.toString() ?? '' });
   // What applies when a field is left empty: the defaults for every model (shown as placeholders), else the model's own.
   const inherited = (k: keyof Params) => base?.params[k];
@@ -271,14 +272,19 @@ function Form({ target, all, onClose }: { target: ConfigTarget; all: ModelSettin
                     min={0}
                     step="any"
                     className="h-8"
-                    placeholder={k === 'cached' ? 'as input' : '0'}
+                    placeholder={listed?.[k]?.toString() ?? (k === 'cached' ? 'as input' : '0')}
                     value={price[k]}
                     onChange={(e) => setPrice((p) => ({ ...p, [k]: e.target.value }))}
                   />
                 </div>
               ))}
             </div>
-            <p className="text-xs text-muted-foreground">From the provider's price page. Shows what each reply cost, under it and in the chat's Context panel. Empty: not shown.</p>
+            <p className="text-xs text-muted-foreground">
+              {listed
+                ? "This provider lists its prices (shown dimmed): they are used unless you type others. "
+                : "OpenAI, Gemini, Claude and 9Router do not list prices with their models: copy them from the provider's price page. "}
+              Shows what each reply cost, under it and in the chat's Context panel. Empty: not shown.
+            </p>
           </Section>
         )}
 

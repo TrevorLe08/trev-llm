@@ -3,8 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { ChevronDown, Plug, Puzzle } from 'lucide-react';
 import { toggleFold, useStore } from '@/state/store.ts';
-import { useModels, useSelectedModel } from '@/state/models.ts';
-import { conversationQuery, modelPricesQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
+import { useModels, usePrices, useSelectedModel } from '@/state/models.ts';
+import { conversationQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
 import { fmtUsd, replyCost } from '@/lib/cost.ts';
 import type { Attachment, Message } from '@/types.ts';
 import { cn } from '@/lib/utils';
@@ -119,7 +119,7 @@ export default function InfoPanel({ conversationId, notebook: inPanel }: { conve
   const sent = messages.findLast((m) => m.stats?.sources)?.stats?.sources;
   const studio = useStudioSpend(notebookId ?? '', conversationId ?? '');
   // What the replies on screen cost, for those whose model has a price (Models page → its Settings)
-  const { data: prices = [] } = useQuery(modelPricesQuery);
+  const prices = usePrices();
   const costs = messages.flatMap((m) => (m.role === 'assistant' ? (replyCost(m.stats, m.model, prices) ?? []) : []));
 
   const Root = inPanel ? 'div' : 'aside';

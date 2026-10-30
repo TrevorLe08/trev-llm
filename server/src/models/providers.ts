@@ -34,6 +34,7 @@ export interface ModelInfo {
   hidden?: boolean; // kept off the model pickers (and Auto); still listed on the Models page
   error?: ModelError; // last error this model answered with
   reasoning?: Effort[]; // reasoning_effort values the model takes; absent = no reasoning control
+  price?: { input: number; cached: number | null; output: number }; // USD per million tokens, when the provider lists it (OpenRouter)
   icon?: string; // picked by the user: "lobe:<logo>" or an emoji; absent = guessed from the name in the browser
 }
 
@@ -45,6 +46,14 @@ interface RouterModel {
   context_length?: number;
   status: { value: string; args?: string[]; failed?: boolean };
   architecture?: { input_modalities?: string[] };
+}
+
+// A model list's per-token prices (OpenRouter's shape) per million tokens; none when missing or not a fixed price (-1).
+export function priceOf(p?: { prompt?: string; completion?: string; input_cache_read?: string }): ModelInfo['price'] {
+  const per = (v?: string) => (v === undefined || v === '' || !(Number(v) >= 0) ? null : +(Number(v) * 1e6).toPrecision(12)); // 2e-7 × 1e6 = 0.2, not 0.19999999999999998
+  const input = per(p?.prompt);
+  const output = per(p?.completion);
+  return input === null || output === null ? undefined : { input, cached: per(p?.input_cache_read), output };
 }
 
 export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
@@ -82,6 +91,7 @@ export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
       context_length?: number;
       max_input_tokens?: number | null;
       display_name?: string;
+      pricing?: { prompt?: string; completion?: string; input_cache_read?: string }; // OpenRouter: USD per token
     };
     const limits = vendor === 'gemini' ? await geminiLimits(p.api_key) : new Map<string, { context: number; chat: boolean }>();
     return list.data
@@ -91,7 +101,7 @@ export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
         const reasoning = x.capabilities?.reasoning ? EFFORTS.slice(x.capabilities.thinkingCanDisable ? 0 : 1) : undefined;
         const vision = x.capabilities?.vision ?? x.capabilities?.image_input?.supported;
         const maxContext = x.context_length ?? x.max_input_tokens ?? limits.get(modelId(m.id))?.context ?? undefined;
-        return { id: modelId(m.id), name: x.display_name, vision, maxContext: maxContext || undefined, loaded: [], reasoning };
+        return { id: modelId(m.id), name: x.display_name, vision, maxContext: maxContext || undefined, loaded: [], reasoning, price: priceOf(x.pricing) };
       });
   } catch (err) {
     throw new HttpError(502, friendlyError(err, p.name));

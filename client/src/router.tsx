@@ -8,6 +8,7 @@ import McpSettings from '@/pages/McpPage.tsx';
 import SkillDetail from '@/pages/SkillDetailPage.tsx';
 import SkillSettings from '@/pages/SkillsPage.tsx';
 import ModelsPage from '@/pages/ModelsPage.tsx';
+import UsagePage from '@/pages/UsagePage.tsx';
 import ProjectPage from '@/pages/ProjectPage.tsx';
 import ProjectsPage from '@/pages/ProjectsPage.tsx';
 import NotebookPage from '@/pages/NotebookPage.tsx';
@@ -62,6 +63,16 @@ export const router = createBrowserRouter([
         ],
       },
       { path: 'models', element: <ModelsPage />, loader: prefetchModels },
+      {
+        path: 'usage',
+        element: (
+          <div className="flex-1 overflow-y-auto p-6">
+            <div className="mx-auto max-w-6xl">
+              <UsagePage />
+            </div>
+          </div>
+        ),
+      },
       { path: 'mcp', element: <Page children={<McpSettings />} />, loader: () => (void queryClient.prefetchQuery(mcpQuery), null) },
       {
         path: 'skills',

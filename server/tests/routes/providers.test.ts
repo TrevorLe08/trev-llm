@@ -69,3 +69,11 @@ test('a model keeps the icon the user picked until it is reset; a deleted provid
   await call('DELETE', '/providers/p');
   assert.equal(db.prepare('SELECT count(*) AS n FROM model_icons').get()!.n, 0);
 });
+
+test("a model list's per-token prices (OpenRouter) become prices per million; variable or missing ones none", async () => {
+  const { priceOf } = await import('../../src/models/providers.ts');
+  assert.deepEqual(priceOf({ prompt: '0.000003', completion: '0.000015', input_cache_read: '0.0000002' }), { input: 3, cached: 0.2, output: 15 });
+  assert.deepEqual(priceOf({ prompt: '0', completion: '0' }), { input: 0, cached: null, output: 0 }); // a free model
+  assert.equal(priceOf({ prompt: '-1', completion: '-1' }), undefined); // openrouter/auto: depends on the model it picks
+  assert.equal(priceOf(undefined), undefined);
+});

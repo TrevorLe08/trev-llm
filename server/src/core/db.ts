@@ -99,6 +99,12 @@ CREATE TABLE IF NOT EXISTS llama_settings (key TEXT PRIMARY KEY, value TEXT NOT 
 CREATE TABLE IF NOT EXISTS llama_config (model TEXT PRIMARY KEY, args_json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS model_settings (provider_id TEXT NOT NULL, model TEXT NOT NULL, system_prompt TEXT NOT NULL DEFAULT '', params_json TEXT NOT NULL DEFAULT '{}', PRIMARY KEY (provider_id, model));
 -- what a model costs, USD per million tokens, typed in by the user (shown as the cost of replies); cached: input read from a cache
+-- every model call with the tokens counted (core/usage.ts): the Usage page; kind: chat, compact, search, studio, summary, embed
+CREATE TABLE IF NOT EXISTS usage_log (
+  id INTEGER PRIMARY KEY, at INTEGER NOT NULL, provider_id TEXT NOT NULL, model TEXT NOT NULL, kind TEXT NOT NULL,
+  input INTEGER NOT NULL, cached INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL, conversation_id TEXT, notebook_id TEXT
+);
+CREATE INDEX IF NOT EXISTS usage_log_at ON usage_log(at);
 CREATE TABLE IF NOT EXISTS model_prices (provider_id TEXT NOT NULL, model TEXT NOT NULL, input REAL NOT NULL, cached REAL, output REAL NOT NULL, PRIMARY KEY (provider_id, model));
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, instructions TEXT NOT NULL DEFAULT '',

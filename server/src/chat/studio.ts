@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { z } from 'zod';
-import { all, run, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
+import { all, get, run, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import { pageAt } from '../core/documents.ts';
 import { friendlyError } from '../core/http.ts';
 import { settingsFor } from '../models/model-settings.ts';
@@ -529,6 +529,7 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
   const params = { ...apiParams(Params.parse(settingsFor(provider.id, model).params), provider), ...effortParams(info, o.thinking ?? 'low', provider.kind) };
   let messages = base;
   let tokens = 0;
+  const use = { kind: 'studio' as const, notebookId, conversationId: get<{ c: string | null }>('SELECT conversation_id AS c FROM studio_outputs WHERE id = ?', id)?.c };
   let error = '';
   for (let tries = 1; tries <= MAX_TRIES; tries++) {
     run('UPDATE studio_outputs SET tries = ?, updated_at = ? WHERE id = ?', tries, Date.now(), id);
@@ -536,7 +537,7 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
     let text = '';
     try {
       const body = { model, messages, stream: true, stream_options: { include_usage: true }, ...params } as ChatCompletionCreateParamsStreaming;
-      const r = await streamRound(provider, body, signal, () => {}, (c) => (text += splitter.push(c).content));
+      const r = await streamRound(provider, body, signal, () => {}, (c) => (text += splitter.push(c).content), use);
       text += splitter.flush().content;
       tokens += (r.usage?.prompt_tokens ?? 0) + (r.usage?.completion_tokens ?? 0);
       run('UPDATE studio_outputs SET tokens = ? WHERE id = ?', tokens || null, id);

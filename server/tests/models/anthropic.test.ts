@@ -1,9 +1,21 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
 import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions';
 import type { ProviderRow } from '../../src/core/db.ts';
-import { finishOf, toClaude } from '../../src/models/anthropic.ts';
-import { streamRound } from '../../src/chat/stream.ts';
+
+// Isolated data dir (a round is logged for the Usage page); must be set before db.ts is loaded.
+const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
+process.env.DATA_DIR = dataDir;
+const { db, get } = await import('../../src/core/db.ts');
+const { finishOf, toClaude } = await import('../../src/models/anthropic.ts');
+const { streamRound } = await import('../../src/chat/stream.ts');
+after(() => {
+  db.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
 
 const req = (o: Partial<ChatCompletionCreateParamsStreaming>) => ({ model: 'claude-opus-5-5', stream: true, messages: [], ...o }) as ChatCompletionCreateParamsStreaming;
 
@@ -110,7 +122,7 @@ test('streamRound reads Claude through its own API: text, thinking, tool calls k
     const text: string[] = [];
     const thought: string[] = [];
     let chunks = 0;
-    const r = await streamRound(provider, req({ messages: [{ role: 'system', content: 'S' }, { role: 'user', content: 'Q' }], max_tokens: 100 }), new AbortController().signal, () => chunks++, (c, t) => (c && text.push(c), t && thought.push(t)));
+    const r = await streamRound(provider, req({ messages: [{ role: 'system', content: 'S' }, { role: 'user', content: 'Q' }], max_tokens: 100 }), new AbortController().signal, () => chunks++, (c, t) => (c && text.push(c), t && thought.push(t)), { kind: 'chat', conversationId: 'conv' });
     assert.equal(sent[0].url, 'https://api.anthropic.com/v1/messages'); // not the OpenAI-compatible /chat/completions
     assert.equal(sent[0].headers.get('authorization'), 'Bearer sk-test'); // how SDK 1.x sends an API key
     assert.deepEqual(sent[0].body.cache_control, { type: 'ephemeral' });
@@ -119,6 +131,7 @@ test('streamRound reads Claude through its own API: text, thinking, tool calls k
     assert.ok(chunks >= 10);
     assert.equal(r.finish, 'tool_calls');
     assert.deepEqual(r.usage, { prompt_tokens: 9340, completion_tokens: 25, cached: 9000 });
+    assert.deepEqual({ ...get<object>('SELECT provider_id, model, kind, input, cached, output, conversation_id FROM usage_log') }, { provider_id: 'c', model: 'claude-opus-5-5', kind: 'chat', input: 9340, cached: 9000, output: 25, conversation_id: 'conv' }); // for the Usage page
     assert.equal(r.calls.length, 1);
     assert.deepEqual([r.calls[0].id, r.calls[0].name, JSON.parse(r.calls[0].args)], ['toolu_1', 'source_search', { query: 'vòng lặp' }]);
     assert.deepEqual(r.calls[0].extra, {

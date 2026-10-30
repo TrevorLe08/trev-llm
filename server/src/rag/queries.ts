@@ -1,5 +1,6 @@
 import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions';
 import type { ProviderRow } from '../core/db.ts';
+import type { Use } from '../core/usage.ts';
 import { streamRound } from '../chat/stream.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { effortParams, type ModelInfo } from '../models/providers.ts';
@@ -39,6 +40,7 @@ export async function searchQueries(
   info: ModelInfo | undefined,
   turns: { role: string; content: string }[],
   signal: AbortSignal,
+  use: Use,
 ): Promise<string[]> {
   const asked = turns.filter((t) => t.role === 'user');
   const question = asked.at(-1)?.content.trim() ?? '';
@@ -63,7 +65,7 @@ export async function searchQueries(
   const splitter = new ThinkSplitter();
   let text = '';
   try {
-    await streamRound(provider, body, AbortSignal.any([signal, AbortSignal.timeout(WAIT)]), () => {}, (c) => (text += splitter.push(c).content));
+    await streamRound(provider, body, AbortSignal.any([signal, AbortSignal.timeout(WAIT)]), () => {}, (c) => (text += splitter.push(c).content), use);
   } catch {
     return [];
   }

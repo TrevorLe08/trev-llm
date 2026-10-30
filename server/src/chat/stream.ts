@@ -4,6 +4,7 @@ import type { ProviderRow } from '../core/db.ts';
 import { claudeClient, finishOf, ownBlocks, toClaude, type ClaudeExtra } from '../models/anthropic.ts';
 import { openaiClient } from '../models/providers.ts';
 import { vendorOf } from '../models/vendors.ts';
+import { logUsage, type Use } from '../core/usage.ts';
 
 const IDLE_MS = 90_000; // silence mid-answer treated as a dropped stream (before the first chunk the model may be thinking)
 
@@ -26,12 +27,14 @@ export const cutOff = (r: StreamedRound) => (r.finish === 'length' || r.finish =
 
 // Reads one model turn. `onChunk` fires on every chunk (the first one means the model is answering);
 // `onDelta` gets the raw text / reasoning pieces as they arrive. Claude goes through its own API (models/anthropic.ts).
+// `use`: what the call is for, logged with its tokens for the Usage page (core/usage.ts).
 export async function streamRound(
   provider: ProviderRow,
   body: ChatCompletionCreateParamsStreaming,
   signal: AbortSignal,
   onChunk: () => void,
   onDelta: (content: string, reasoning: string) => void,
+  use: Use,
 ): Promise<StreamedRound> {
   const pending: PendingCall[] = [];
   let usage: StreamedRound['usage'];
@@ -101,6 +104,8 @@ export async function streamRound(
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', relay);
+    // counted even when it failed or was stopped: a provider may still charge for it (0 when it reported nothing)
+    logUsage(use, provider.id, body.model, { input: usage?.prompt_tokens ?? 0, cached: usage?.cached, output: usage?.completion_tokens ?? 0 });
   }
   for (const b of turn) if (b.type === 'tool_use') pending.push({ id: b.id, name: b.name, args: JSON.stringify(b.input ?? {}) });
   if (pending[0] && claude) pending[0].extra = { anthropic: ownBlocks(turn) } satisfies ClaudeExtra; // sent back unchanged (models/anthropic.ts)

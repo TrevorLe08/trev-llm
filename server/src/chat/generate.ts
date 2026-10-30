@@ -118,7 +118,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     let rewrites: Promise<string[]> | undefined;
     const contextFor = async (budget: number, vision: boolean, model?: string): Promise<NotebookPlan> =>
       conv.notebook_id
-        ? notebookContext(conv.notebook_id, budget, questions, cites, s.overview, model && !compact ? await (rewrites ??= searchQueries(provider, model, info, history, ac.signal)) : [])
+        ? notebookContext(conv.notebook_id, budget, questions, cites, s.overview, model && !compact ? await (rewrites ??= searchQueries(provider, model, info, history, ac.signal, { kind: 'search', conversationId: conv.id, notebookId: conv.notebook_id })) : [])
         : projectContext(conv.project_id, budget, vision);
     let project = await contextFor(fileBudget(), true); // until the model is known
     const systemMessages = (): ChatCompletionMessageParam[] => {
@@ -248,6 +248,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               const split = splitter.push(c);
               add(split.content, r + split.reasoning);
             },
+            { kind: compact ? 'compact' : 'chat', conversationId: conv.id, notebookId: conv.notebook_id },
           );
           usage = streamed.usage;
           finish = streamed.finish ?? finish;

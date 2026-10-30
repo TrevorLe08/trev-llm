@@ -222,7 +222,7 @@ async function summarise(job: JobRow, provider: ProviderRow, system: string, use
     const splitter = new ThinkSplitter();
     let text = '';
     try {
-      const r = await streamRound(provider, body, new AbortController().signal, () => {}, (c) => (text += splitter.push(c).content));
+      const r = await streamRound(provider, body, new AbortController().signal, () => {}, (c) => (text += splitter.push(c).content), { kind: 'summary' });
       text += splitter.flush().content;
       run('UPDATE summary_jobs SET tokens = tokens + ? WHERE attachment_id = ?', (r.usage?.prompt_tokens ?? 0) + (r.usage?.completion_tokens ?? 0), job.attachment_id);
       const cut = cutOff(r);

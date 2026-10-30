@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { all, db, get, run, type ProviderRow } from '../core/db.ts';
 import { friendlyError } from '../core/http.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
+import { logUsage } from '../core/usage.ts';
 import { assertMayUse } from '../chat/privacy.ts';
 import { isEmbeddingModel } from '../models/gguf.ts';
 import { embedRouterKey, scanModels } from '../models/llama.ts';
@@ -49,6 +50,7 @@ export async function embed(c: EmbedChoice, input: string[], signal?: AbortSigna
   assertMayUse(p);
   const client = p.kind === 'llamacpp' ? new OpenAI({ ...(await embedRouterKey()), maxRetries: 0 }) : await openaiClient(p);
   const res = await client.embeddings.create({ model: c.model, input, encoding_format: 'float' }, { signal });
+  logUsage({ kind: 'embed' }, c.providerId, c.model, { input: res.usage?.prompt_tokens ?? 0, output: 0 });
   return res.data.sort((a, b) => a.index - b.index).map((d) => unit(d.embedding));
 }
 
@@ -122,9 +124,12 @@ async function drain() {
   }
 }
 
-// Every source of every notebook: cut into passages first if no question has done it yet.
-export async function embedAllSources() {
-  const ids = all<{ id: string }>('SELECT DISTINCT a.id FROM notebook_sources s JOIN attachments a ON a.id = s.attachment_id WHERE a.text IS NOT NULL').map((r) => r.id);
+// Every source of every notebook, or of one: cut into passages first if no question has done it yet.
+export async function embedAllSources(notebookId?: string) {
+  const ids = all<{ id: string }>(
+    `SELECT DISTINCT a.id FROM notebook_sources s JOIN attachments a ON a.id = s.attachment_id WHERE a.text IS NOT NULL${notebookId ? ' AND s.notebook_id = ?' : ''}`,
+    ...(notebookId ? [notebookId] : []),
+  ).map((r) => r.id);
   try {
     await ensureIndexed(ids);
   } catch (err) {
@@ -146,6 +151,31 @@ export function embedStatus() {
     running: job.running,
     error: job.error,
     stored: storedVectors(),
+  };
+}
+
+// The same for one notebook's sources, shown on its page: how far search by meaning has got there.
+export function notebookEmbedStatus(notebookId: string) {
+  const c = embedChoice();
+  const n = (sql: string, ...a: string[]) => get<{ n: number }>(sql, ...a)!.n;
+  const mine = 'attachment_id IN (SELECT attachment_id FROM notebook_sources WHERE notebook_id = ?)';
+  const ids = all<{ id: string }>('SELECT attachment_id AS id FROM notebook_sources WHERE notebook_id = ?', notebookId).map((r) => r.id);
+  return {
+    model: c?.model ?? null,
+    passages: n(`SELECT count(*) AS n FROM rag_fts WHERE ${mine}`, notebookId),
+    embedded: c ? n(`SELECT count(*) AS n FROM rag_vec WHERE model = ? AND ${mine}`, tag(c), notebookId) : 0,
+    unindexed: n(`SELECT count(*) AS n FROM notebook_sources s JOIN attachments a ON a.id = s.attachment_id WHERE s.notebook_id = ? AND a.text IS NOT NULL AND a.id NOT IN (SELECT attachment_id FROM rag_indexed)`, notebookId),
+    running: job.running && ids.some((id) => queue.has(id)),
+    error: job.error,
+    // each source: its passages (none until it is read: indexed) and how many have this model's vector
+    sources: all<{ id: string; passages: number; embedded: number; indexed: number }>(
+      `SELECT s.attachment_id AS id, (SELECT count(*) FROM rag_fts f WHERE f.attachment_id = s.attachment_id) AS passages,
+        ${c ? '(SELECT count(*) FROM rag_vec v WHERE v.attachment_id = s.attachment_id AND v.model = ?)' : '0'} AS embedded,
+        EXISTS (SELECT 1 FROM rag_indexed i WHERE i.attachment_id = s.attachment_id) AS indexed
+      FROM notebook_sources s WHERE s.notebook_id = ?`,
+      ...(c ? [tag(c)] : []),
+      notebookId,
+    ).map((r) => ({ ...r, indexed: !!r.indexed })),
   };
 }
 

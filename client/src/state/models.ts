@@ -1,8 +1,8 @@
-import { useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo } from 'react';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client.ts';
-import { modelSettingsQuery, modelsQuery, presetsQuery, providersQuery, queryClient, refreshModels } from '@/api/queries.ts';
-import type { ModelInfo, ModelSettings, Params, Preset } from '@/types.ts';
+import { modelPricesQuery, modelSettingsQuery, modelsQuery, presetsQuery, providersQuery, queryClient, refreshModels } from '@/api/queries.ts';
+import type { ModelInfo, ModelPrice, ModelSettings, Params, Preset } from '@/types.ts';
 import { get, guard, set, useStore, type TestResult } from '@/state/store.ts';
 
 // Model value meaning "let the server pick a model for each reply".
@@ -15,6 +15,25 @@ export function useModels() {
   const providerId = useStore((s) => s.providerId);
   const q = useQuery(modelsQuery(providerId));
   return { models: q.data ?? [], error: q.error?.message ?? null, loading: q.isFetching };
+}
+
+// Prices for what replies cost (lib/cost.ts): the ones typed in on the Models page first, then those the provider in
+// use lists itself (OpenRouter). shortcut: another provider's own prices are not looked up; type them in for its old replies.
+export function usePrices(): ModelPrice[] {
+  const { data: typed = [] } = useQuery(modelPricesQuery);
+  const providerId = useStore((s) => s.providerId);
+  const { models } = useModels();
+  return useMemo(() => [...typed, ...models.flatMap((m) => (m.price ? [{ providerId, model: m.id, ...m.price }] : []))], [typed, models, providerId]);
+}
+
+// Every price known for these providers: the typed ones first, then those each lists itself (OpenRouter). Only
+// OpenAI-style providers are asked: listing llama.cpp's models would start its server.
+export function usePriceBook(providerIds: string[]): ModelPrice[] {
+  const { data: typed = [] } = useQuery(modelPricesQuery);
+  const { data: providers = [] } = useQuery(providersQuery);
+  const ids = providerIds.filter((id) => providers.find((p) => p.id === id)?.kind === 'openai');
+  const lists = useQueries({ queries: ids.map((id) => ({ ...modelsQuery(id), retry: false })) });
+  return [...typed, ...lists.flatMap((q, i) => (q.data ?? []).flatMap((m) => (m.price ? [{ providerId: ids[i], model: m.id, ...m.price }] : [])))];
 }
 
 export function useSelectedModel(): ModelInfo | undefined {
