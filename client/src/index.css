@@ -196,6 +196,22 @@ body[data-resizing] .panel-anim {
   font-weight: var(--shiki-dark-font-weight) !important;
 }
 
+/* Numbered code lines (CodeBlock in Markdown.tsx): the numbers are drawn, not part of the text, so copying or selecting
+   the code leaves them out. The block sets where counting starts and the gutter's width. */
+.code-lines .line::before {
+  counter-increment: line;
+  content: counter(line);
+  display: inline-block;
+  width: var(--gutter, 2ch);
+  margin-right: 1.25rem;
+  text-align: right;
+  color: #a0a1a7;
+  user-select: none;
+}
+.dark .code-lines .line::before {
+  color: #4b5263;
+}
+
 /* Collapsible <details> in chat (remark-br.ts): content slides open/closed, chevron turns. Browsers without
    ::details-content just open instantly. */
 .prose details {

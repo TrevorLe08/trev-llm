@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type ComponentProps, type ReactElement } from 'react';
+import { Fragment, memo, useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement } from 'react';
 import ReactMarkdown, { type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -12,6 +12,7 @@ import type { Stats } from '@/types.ts';
 import { CiteContext, CiteRef } from '@/components/chat/Citations.tsx';
 import ZoomImage from '@/components/chat/ZoomImage.tsx';
 import { hostOf, isOwnImage } from '@/lib/images';
+import { PLAIN, stripLineNumbers } from '@/lib/code-lines';
 import UiBlock, { UiLive } from '@/components/ui-intelligent/UiBlock.tsx';
 import { cn } from '@/lib/utils';
 
@@ -22,7 +23,12 @@ const THEMES = { light: 'one-light', dark: 'one-dark-pro' };
 function CodeBlock({ children }: ComponentProps<'pre'> & ExtraProps) {
   const code = children as ReactElement<{ className?: string; children?: string }>;
   const lang = /language-(\S+)/.exec(code?.props?.className ?? '')?.[1];
-  const text = String(code?.props?.children ?? '').replace(/\n$/, '');
+  const raw = String(code?.props?.children ?? '').replace(/\n$/, '');
+  const plain = PLAIN.has(lang ?? 'text');
+  const { text, start } = plain ? { text: raw, start: 1 } : stripLineNumbers(raw);
+  const lines = text.split('\n');
+  // code of 3 lines or more gets numbered lines (CSS in index.css), so the AI need not write them in nor the reader count
+  const numbered = !plain && lines.length >= 3;
   const [hl, setHl] = useState<{ text: string; html: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const ran = useRef(false);
@@ -66,14 +72,26 @@ function CodeBlock({ children }: ComponentProps<'pre'> & ExtraProps) {
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
-      {html ? (
-        // Shiki escapes the code itself, so this HTML is safe to inject.
-        <div className="leading-relaxed [&_pre]:overflow-x-auto [&_pre]:p-4" dangerouslySetInnerHTML={{ __html: html }} />
-      ) : (
-        <pre className="overflow-x-auto p-4 leading-relaxed text-[#383a42] dark:text-[#abb2bf]">
-          <code>{text}</code>
-        </pre>
-      )}
+      <div
+        className={cn(numbered && 'code-lines')}
+        style={numbered ? ({ counterReset: `line ${start - 1}`, '--gutter': `${String(start + lines.length - 1).length}ch` } as CSSProperties) : undefined}
+      >
+        {html ? (
+          // Shiki escapes the code itself, so this HTML is safe to inject.
+          <div className="leading-relaxed [&_pre]:overflow-x-auto [&_pre]:p-4" dangerouslySetInnerHTML={{ __html: html }} />
+        ) : (
+          <pre className="overflow-x-auto p-4 leading-relaxed text-[#383a42] dark:text-[#abb2bf]">
+            <code>
+              {lines.map((l, i) => (
+                <Fragment key={i}>
+                  {i > 0 && '\n'}
+                  <span className="line">{l}</span>
+                </Fragment>
+              ))}
+            </code>
+          </pre>
+        )}
+      </div>
     </div>
   );
 }

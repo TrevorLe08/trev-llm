@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useMatch, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, BookOpen, Loader2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Trash2 } from 'lucide-react';
@@ -26,6 +26,18 @@ export function NotebookWorkspace() {
   const { data: chat } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
   const [note, setNote] = useState<string | null>(null);
   const { left, right, showLeft, showRight } = useStore((s) => s.notebookPanels);
+  // Showing or hiding a panel slides it (its width animates for a moment); resizing does not, so it follows the mouse.
+  const [seen, setSeen] = useState([showLeft, showRight]);
+  const [sliding, setSliding] = useState(false);
+  if (seen[0] !== showLeft || seen[1] !== showRight) {
+    setSeen([showLeft, showRight]);
+    setSliding(true);
+  }
+  useEffect(() => {
+    if (!sliding) return;
+    const t = setTimeout(() => setSliding(false), 260);
+    return () => clearTimeout(t);
+  }, [sliding, showLeft, showRight]);
   const navigate = useNavigate();
   if (error) return <p className="m-auto text-sm text-muted-foreground">{error.message}</p>;
   if (!data) return <Loader2 className="m-auto size-5 animate-spin text-muted-foreground" />;
@@ -93,10 +105,16 @@ export function NotebookWorkspace() {
           {showRight ? <PanelRightClose /> : <PanelRightOpen />}
         </Button>
       </header>
-      {/* Panels joined like the chat layout: a resize handle is the line between two. Each side panel keeps its own width; hidden, it is display: none (no animation: that laid the panel out on every frame; also out of the tab order). */}
+      {/* Panels joined like the chat layout: a resize handle is the line between two. A side panel keeps its own width
+          inside a wrapper that opens and closes (so its content is not laid out again on every frame); closed, it is
+          inert: out of the tab order and away from screen readers. */}
       <div className="flex min-h-0 flex-1">
-        <div style={{ width: left }} className={cn('shrink-0 overflow-hidden', !showLeft && 'hidden')}>
-          <aside style={{ width: left }} className="h-full overflow-y-auto bg-sidebar/50" aria-label="Sources">
+        <div style={{ width: showLeft ? left : 0 }} className={cn('shrink-0 overflow-hidden', sliding && 'transition-[width] duration-200 ease-out motion-reduce:transition-none')} inert={!showLeft}>
+          <aside
+            style={{ width: left }}
+            className={cn('h-full overflow-y-auto bg-sidebar/50', sliding && 'transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-none', !showLeft && '-translate-x-6 opacity-0')}
+            aria-label="Sources"
+          >
             <SourcesPanel v={data} conversationId={conversationId} openNote={openNote} onOpenNote={setNote} onHide={() => setNotebookPanels({ showLeft: false })} />
           </aside>
         </div>
@@ -113,8 +131,12 @@ export function NotebookWorkspace() {
             <ResizeHandle label="Studio width" edge="left" value={right} onChange={(w) => setNotebookPanels({ right: w })} min={260} max={640} reset={360} />
           </div>
         )}
-        <div style={{ width: right }} className={cn('shrink-0 overflow-hidden', !showRight && 'hidden')}>
-          <aside style={{ width: right }} className="h-full overflow-y-auto bg-sidebar/50 p-4" aria-label="Studio">
+        <div style={{ width: showRight ? right : 0 }} className={cn('shrink-0 overflow-hidden', sliding && 'transition-[width] duration-200 ease-out motion-reduce:transition-none')} inert={!showRight}>
+          <aside
+            style={{ width: right }}
+            className={cn('h-full overflow-y-auto bg-sidebar/50 p-4', sliding && 'transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-none', !showRight && 'translate-x-6 opacity-0')}
+            aria-label="Studio"
+          >
             {openNote ? <NoteEditor notebookId={notebook.id} noteId={openNote} onClose={() => setNote(null)} /> : <Studio notebookId={notebook.id} sources={sources} />}
           </aside>
         </div>
