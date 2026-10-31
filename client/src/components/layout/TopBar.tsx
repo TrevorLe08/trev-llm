@@ -25,7 +25,7 @@ import { useCloudBlock } from '@/state/privacy.ts';
 export default function TopBar({ lockedProviderId, projectId, bare }: { lockedProviderId?: string | null; projectId?: string | null; bare?: boolean }) {
   // Only the fields shown here: the stream itself changes every frame and must not re-render the bar.
   const s = useStore(
-    useShallow((st) => ({ providerId: st.providerId, model: st.model, showParams: st.showParams, busy: !!st.streaming, test: st.tests[testKey(st.providerId, st.model)] })),
+    useShallow((st) => ({ providerId: st.providerId, model: st.model, showParams: st.narrow ? st.drawer === 'info' : st.showParams, busy: !!st.streaming, test: st.tests[testKey(st.providerId, st.model)] })),
   );
   const [config, setConfig] = useState<ConfigTarget | null>(null);
   const { data: providers = [] } = useQuery(providersQuery);

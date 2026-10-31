@@ -38,6 +38,8 @@ interface State {
   style: Style;
   intelligentUi: boolean; // the AI may answer with interactive blocks (components/ui-intelligent); its format costs tokens
   streaming: Streaming | null;
+  narrow: boolean; // a window of half a PC screen or an iPad: side panels open over the page instead of beside it
+  drawer: DrawerId | null; // narrow: the one panel open over the page (not kept; showSidebar & co. stay the wide choices)
   tests: Record<string, TestResult>; // key: `${providerId}:${model}`, kept for this session only
 }
 
@@ -75,6 +77,7 @@ export type TestResult = { status: 'busy' } | { status: 'ok'; ms: number; reply:
 export type Theme = 'light' | 'dark' | 'system';
 const OS_DARK = matchMedia('(prefers-color-scheme: dark)');
 const resolveDark = (t: Theme) => (t === 'system' ? OS_DARK.matches : t === 'dark');
+const NARROW = matchMedia('(max-width: 1024px)'); // css px, whatever the text size
 
 export const useStore = create<State>()(
   persist(
@@ -101,6 +104,8 @@ export const useStore = create<State>()(
       style: DEFAULT_STYLE,
       intelligentUi: true,
       streaming: null,
+      narrow: NARROW.matches,
+      drawer: null,
       tests: {},
     }),
     {
@@ -138,17 +143,23 @@ export async function guard<T>(fn: () => Promise<T>): Promise<T | undefined> {
 }
 
 export const showError = (message: string) => void toast.error(message);
-export const toggleParams = () => set((s) => ({ showParams: !s.showParams }));
+export type DrawerId = 'sidebar' | 'info' | 'sources' | 'studio';
+export const closeDrawer = () => set({ drawer: null });
+const toggleDrawer = (d: DrawerId) => set((s) => ({ drawer: s.drawer === d ? null : d }));
+export const toggleParams = () => (get().narrow ? toggleDrawer('info') : set((s) => ({ showParams: !s.showParams })));
 export const saveProfile = (profile: Profile) => set({ profile });
 export const setStyle = (patch: Partial<Style>) => set((s) => ({ style: { ...s.style, ...patch } }));
 export const setIntelligentUi = (intelligentUi: boolean) => set({ intelligentUi });
 export const toggleFold = (key: string) => set((s) => ({ folded: s.folded.includes(key) ? s.folded.filter((k) => k !== key) : [...s.folded, key] }));
-export const toggleSidebar = () => set((s) => ({ showSidebar: !s.showSidebar }));
+export const toggleSidebar = () => (get().narrow ? toggleDrawer('sidebar') : set((s) => ({ showSidebar: !s.showSidebar })));
 export const setSidebarWidth = (sidebarWidth: number) => set({ sidebarWidth });
 export const setParamsWidth = (paramsWidth: number) => set({ paramsWidth });
 export const setNotebookPanels = (patch: Partial<NotebookPanels>) => set((s) => ({ notebookPanels: { ...s.notebookPanels, ...patch } }));
+export const toggleNotebookPanel = (side: 'left' | 'right') =>
+  get().narrow ? toggleDrawer(side === 'left' ? 'sources' : 'studio') : set((s) => ({ notebookPanels: { ...s.notebookPanels, [side === 'left' ? 'showLeft' : 'showRight']: !s.notebookPanels[side === 'left' ? 'showLeft' : 'showRight'] } }));
 export const setTheme = (theme: Theme) => set({ theme, dark: resolveDark(theme) });
 OS_DARK.addEventListener('change', () => get().theme === 'system' && set({ dark: OS_DARK.matches }));
+NARROW.addEventListener('change', () => set({ narrow: NARROW.matches, drawer: null }));
 const applyTextSize = (pct: number) => void (document.documentElement.style.fontSize = `${pct}%`);
 applyTextSize(get().textSize); // before the first render, so the page does not jump
 export const setTextSize = (textSize: number) => {

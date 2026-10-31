@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { BookOpen, FolderOpen } from 'lucide-react';
-import { setParamsWidth, useStore } from '@/state/store.ts';
+import { closeDrawer, setParamsWidth, useStore } from '@/state/store.ts';
+import Drawer from '@/components/layout/Drawer.tsx';
 import { applyConversationSettings, resume } from '@/state/chat.ts';
 import { conversationQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
 import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
@@ -14,7 +15,8 @@ import InfoPanel from '@/components/chat/InfoPanel.tsx';
 export function ChatPage() {
   const { conversationId, notebookId } = useParams();
   const inNotebook = !!notebookId; // its panels are the notebook's (components/notebooks/Workspace.tsx)
-  const showParams = useStore((s) => s.showParams);
+  const narrow = useStore((s) => s.narrow);
+  const showParams = useStore((s) => (s.narrow ? s.drawer === 'info' : s.showParams));
   const paramsWidth = useStore((s) => s.paramsWidth);
   const { data } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
   const project = useQuery(projectsQuery).data?.find((p) => p.id === data?.conversation.project_id);
@@ -47,9 +49,14 @@ export function ChatPage() {
       )}
       <div className="flex min-h-0 flex-1">
         <ChatView conversationId={conversationId} />
-        {!inNotebook && showParams && <ResizeHandle label="Info panel width" edge="left" value={paramsWidth} onChange={setParamsWidth} min={260} max={560} reset={320} />}
+        {!inNotebook && !narrow && showParams && <ResizeHandle label="Info panel width" edge="left" value={paramsWidth} onChange={setParamsWidth} min={260} max={560} reset={320} />}
         {/* Stays mounted so closing can animate; inert while closed so it is out of the tab order. */}
-        {!inNotebook && (
+        {!inNotebook && narrow && (
+          <Drawer side="right" open={showParams} onClose={closeDrawer} width={paramsWidth} label="Info panel" header>
+            <InfoPanel conversationId={conversationId} />
+          </Drawer>
+        )}
+        {!inNotebook && !narrow && (
           <div style={{ width: showParams ? paramsWidth : 0 }} className="panel-anim shrink-0 overflow-hidden" inert={!showParams}>
             <InfoPanel conversationId={conversationId} />
           </div>

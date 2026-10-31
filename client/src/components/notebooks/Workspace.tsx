@@ -4,7 +4,8 @@ import { Link, Outlet, useMatch, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, BookOpen, Loader2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Trash2 } from 'lucide-react';
 import { conversationQuery, conversationsQuery, notebookQuery } from '@/api/queries.ts';
 import { deleteNotebook, renameNotebook, setNotebookIcon } from '@/state/notebooks.ts';
-import { setNotebookPanels, useStore } from '@/state/store.ts';
+import { closeDrawer, setNotebookPanels, toggleNotebookPanel, useStore } from '@/state/store.ts';
+import Drawer from '@/components/layout/Drawer.tsx';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -38,11 +39,18 @@ export function NotebookWorkspace() {
     const t = setTimeout(() => setSliding(false), 260);
     return () => clearTimeout(t);
   }, [sliding, showLeft, showRight]);
+  // narrow: a panel opens over the chat, one at a time; showLeft/showRight stay the wide layout's choice
+  const narrow = useStore((s) => s.narrow);
+  const drawer = useStore((s) => s.drawer);
+  const openLeft = narrow ? drawer === 'sources' : showLeft;
+  const openRight = narrow ? drawer === 'studio' : showRight;
   const navigate = useNavigate();
   if (error) return <p className="m-auto text-sm text-muted-foreground">{error.message}</p>;
   if (!data) return <Loader2 className="m-auto size-5 animate-spin text-muted-foreground" />;
   const { notebook, sources } = data;
   const openNote = sources.some((s) => s.id === note) ? note : null; // a deleted note closes
+  const sourcesBody = <SourcesPanel v={data} conversationId={conversationId} openNote={openNote} onOpenNote={setNote} onHide={narrow ? closeDrawer : () => setNotebookPanels({ showLeft: false })} />;
+  const studioBody = openNote ? <NoteEditor notebookId={notebook.id} noteId={openNote} onClose={() => setNote(null)} /> : <Studio notebookId={notebook.id} sources={sources} />;
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">
@@ -56,8 +64,8 @@ export function NotebookWorkspace() {
             <ArrowLeft />
           </Link>
         </Button>
-        <Button variant="ghost" size="icon-sm" onClick={() => setNotebookPanels({ showLeft: !showLeft })} aria-label={showLeft ? 'Hide sources' : 'Show sources'} title={showLeft ? 'Hide sources' : 'Show sources'} aria-pressed={showLeft}>
-          {showLeft ? <PanelLeftClose /> : <PanelLeftOpen />}
+        <Button variant="ghost" size="icon-sm" onClick={() => toggleNotebookPanel('left')} aria-label={openLeft ? 'Hide sources' : 'Show sources'} title={openLeft ? 'Hide sources' : 'Show sources'} aria-pressed={openLeft}>
+          {openLeft ? <PanelLeftClose /> : <PanelLeftOpen />}
         </Button>
         <EmojiButton emoji={notebook.icon} onPick={(e) => void setNotebookIcon(notebook.id, e)} label="Change the icon" className="flex size-8 items-center justify-center rounded-md text-xl hover:bg-accent">
           <BookOpen className="size-5 text-muted-foreground" />
@@ -101,46 +109,64 @@ export function NotebookWorkspace() {
         <div className="ml-auto flex shrink-0 items-center">
           <TopBar bare lockedProviderId={chat?.conversation.provider_id} />
         </div>
-        <Button variant="ghost" size="icon-sm" onClick={() => setNotebookPanels({ showRight: !showRight })} aria-label={showRight ? 'Hide Studio' : 'Show Studio'} title={showRight ? 'Hide Studio' : 'Show Studio'} aria-pressed={showRight}>
-          {showRight ? <PanelRightClose /> : <PanelRightOpen />}
+        <Button variant="ghost" size="icon-sm" onClick={() => toggleNotebookPanel('right')} aria-label={openRight ? 'Hide Studio' : 'Show Studio'} title={openRight ? 'Hide Studio' : 'Show Studio'} aria-pressed={openRight}>
+          {openRight ? <PanelRightClose /> : <PanelRightOpen />}
         </Button>
       </header>
       {/* Panels joined like the chat layout: a resize handle is the line between two. A side panel keeps its own width
           inside a wrapper that opens and closes (so its content is not laid out again on every frame); closed, it is
           inert: out of the tab order and away from screen readers. */}
-      <div className="flex min-h-0 flex-1">
-        <div style={{ width: showLeft ? left : 0 }} className={cn('shrink-0 overflow-hidden', sliding && 'transition-[width] duration-200 ease-out motion-reduce:transition-none')} inert={!showLeft}>
-          <aside
-            style={{ width: left }}
-            className={cn('h-full overflow-y-auto bg-sidebar/50', sliding && 'transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-none', !showLeft && '-translate-x-6 opacity-0')}
-            aria-label="Sources"
-          >
-            <SourcesPanel v={data} conversationId={conversationId} openNote={openNote} onOpenNote={setNote} onHide={() => setNotebookPanels({ showLeft: false })} />
-          </aside>
-        </div>
-        {showLeft && (
-          <div className="flex">
-            <ResizeHandle label="Sources width" edge="right" value={left} onChange={(w) => setNotebookPanels({ left: w })} min={240} max={560} reset={320} />
+      {narrow ? (
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <Outlet />
           </div>
-        )}
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <Outlet />
+          <Drawer side="left" open={openLeft} onClose={closeDrawer} width={left} label="Sources">
+            <aside className="h-full overflow-y-auto bg-sidebar/50" aria-label="Sources">
+              {sourcesBody}
+            </aside>
+          </Drawer>
+          <Drawer side="right" open={openRight} onClose={closeDrawer} width={right} label="Studio" header>
+            <aside className="h-full overflow-y-auto bg-sidebar/50 p-4" aria-label="Studio">
+              {studioBody}
+            </aside>
+          </Drawer>
         </div>
-        {showRight && (
-          <div className="flex">
-            <ResizeHandle label="Studio width" edge="left" value={right} onChange={(w) => setNotebookPanels({ right: w })} min={260} max={640} reset={360} />
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          <div style={{ width: showLeft ? left : 0 }} className={cn('shrink-0 overflow-hidden', sliding && 'transition-[width] duration-200 ease-out motion-reduce:transition-none')} inert={!showLeft}>
+            <aside
+              style={{ width: left }}
+              className={cn('h-full overflow-y-auto bg-sidebar/50', sliding && 'transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-none', !showLeft && '-translate-x-6 opacity-0')}
+              aria-label="Sources"
+            >
+              {sourcesBody}
+            </aside>
           </div>
-        )}
-        <div style={{ width: showRight ? right : 0 }} className={cn('shrink-0 overflow-hidden', sliding && 'transition-[width] duration-200 ease-out motion-reduce:transition-none')} inert={!showRight}>
-          <aside
-            style={{ width: right }}
-            className={cn('h-full overflow-y-auto bg-sidebar/50 p-4', sliding && 'transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-none', !showRight && 'translate-x-6 opacity-0')}
-            aria-label="Studio"
-          >
-            {openNote ? <NoteEditor notebookId={notebook.id} noteId={openNote} onClose={() => setNote(null)} /> : <Studio notebookId={notebook.id} sources={sources} />}
-          </aside>
+          {showLeft && (
+            <div className="flex">
+              <ResizeHandle label="Sources width" edge="right" value={left} onChange={(w) => setNotebookPanels({ left: w })} min={240} max={560} reset={320} />
+            </div>
+          )}
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <Outlet />
+          </div>
+          {showRight && (
+            <div className="flex">
+              <ResizeHandle label="Studio width" edge="left" value={right} onChange={(w) => setNotebookPanels({ right: w })} min={260} max={640} reset={360} />
+            </div>
+          )}
+          <div style={{ width: showRight ? right : 0 }} className={cn('shrink-0 overflow-hidden', sliding && 'transition-[width] duration-200 ease-out motion-reduce:transition-none')} inert={!showRight}>
+            <aside
+              style={{ width: right }}
+              className={cn('h-full overflow-y-auto bg-sidebar/50 p-4', sliding && 'transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-none', !showRight && 'translate-x-6 opacity-0')}
+              aria-label="Studio"
+            >
+              {studioBody}
+            </aside>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

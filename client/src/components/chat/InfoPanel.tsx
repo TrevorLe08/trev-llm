@@ -124,7 +124,7 @@ export default function InfoPanel({ conversationId, notebook: inPanel }: { conve
 
   const Root = inPanel ? 'div' : 'aside';
   return (
-    <Root style={inPanel ? undefined : { width }} className={inPanel ? 'space-y-6' : 'h-full space-y-6 overflow-y-auto bg-sidebar/50 p-4'}>
+    <Root style={inPanel ? undefined : { width }} className={inPanel ? 'space-y-6' : 'h-full max-w-full space-y-6 overflow-y-auto bg-sidebar/50 p-4'}>
       <Section id="context" title="Context">
         <ContextUsage stats={compacted ? { context: lastReply.stats!.after } : (lastReply?.stats ?? undefined)} compacted={compacted} ctx={ctx} filesLabel={notebookId ? 'Sources' : 'Project files'} studio={notebookId ? studio : undefined} />
         {inPanel && sent && (

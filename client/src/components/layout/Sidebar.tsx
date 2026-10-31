@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
 import { Activity, BookOpen, BookOpenText, BookPlus, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Lock, Folder, FolderInput, FolderOpen, FolderPlus, Loader2, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
-import { setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
+import { closeDrawer, setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
+import Drawer from '@/components/layout/Drawer.tsx';
 import { deleteConversation, renameConversation } from '@/state/chat.ts';
 import { moveConversation } from '@/state/projects.ts';
 import { askNewNotebook } from '@/state/notebooks.ts';
@@ -240,7 +241,8 @@ function GroupRow({ fold, name, emoji, to, current, chats, projects, icons: [Clo
 }
 
 export default function Sidebar() {
-  const showSidebar = useStore((s) => s.showSidebar);
+  const narrow = useStore((s) => s.narrow);
+  const showSidebar = useStore((s) => (s.narrow ? s.drawer === 'sidebar' : s.showSidebar));
   const width = useStore((s) => s.sidebarWidth);
   const currentId = useOpenChatId();
   const currentProject = useMatch('/projects/:projectId')?.params.projectId;
@@ -276,12 +278,15 @@ export default function Sidebar() {
   const chatsOpen = !folded.includes('chats');
   const userName = useStore((s) => s.profile.name);
 
+  const dialogs = (
+    <>
+      {searchDialog}
+      <NewProjectDialog open={creating} onOpenChange={setCreating} />
+    </>
+  );
   // Collapsed: a thin icon rail so navigation and "new chat" stay one click away.
-  if (!showSidebar)
-    return (
-      // the shell animates its width (see .panel-anim); the content inside keeps its own width and is clipped meanwhile
-      <div style={{ width: 56 }} className="panel-anim shrink-0 overflow-hidden">
-      <aside className="flex h-full w-14 flex-col items-center gap-1 border-r border-sidebar-border bg-sidebar py-3 text-sidebar-foreground">
+  const rail = (
+      <aside style={{ width: 56 }} className="flex h-full flex-col items-center gap-1 border-r border-sidebar-border bg-sidebar py-3 text-sidebar-foreground">
         <Link to="/" className="mb-1 text-xl leading-none" aria-label="Trev AI" title="Trev AI">
           🍌
         </Link>
@@ -309,14 +314,10 @@ export default function Sidebar() {
           <ManageMenu rail />
         </nav>
       </aside>
-      {searchDialog}
-      <NewProjectDialog open={creating} onOpenChange={setCreating} />
-      </div>
-    );
+  );
 
-  return (
-    <div style={{ width }} className="panel-anim shrink-0 overflow-hidden">
-    <aside style={{ width }} className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
+  const panel = (
+    <aside style={{ width: narrow ? '100%' : width }} className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
       <div className="space-y-2 p-3">
         <Link to="/" className="flex items-center gap-2 px-1 pb-1 font-semibold">
           <span className="text-xl leading-none" aria-hidden>
@@ -443,9 +444,25 @@ export default function Sidebar() {
           <UserAvatar className="-mx-0.5 size-5 text-[0.625rem]" /> <span className="truncate">{userName || 'Profile'}</span>
         </NavLink>
       </nav>
-      {searchDialog}
-      <NewProjectDialog open={creating} onOpenChange={setCreating} />
     </aside>
+  );
+
+  // Narrow: the rail stays, the sidebar opens over the page.
+  if (narrow)
+    return (
+      <>
+        <div className="shrink-0">{rail}</div>
+        <Drawer side="left" open={showSidebar} onClose={closeDrawer} width={width} label="Sidebar">
+          {panel}
+        </Drawer>
+        {dialogs}
+      </>
+    );
+  // Wide: the shell animates its width (see .panel-anim); the content inside keeps its own width and is clipped meanwhile.
+  return (
+    <div style={{ width: showSidebar ? width : 56 }} className="panel-anim shrink-0 overflow-hidden">
+      {showSidebar ? panel : rail}
+      {dialogs}
     </div>
   );
 }
