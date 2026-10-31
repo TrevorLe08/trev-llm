@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compile } from '../../../src/components/ui-intelligent/expr.ts';
-import { ICON_NAMES, fillPrompt, fixLatex, iconKey, numOf, parseUi, splitMath, splitUnit, type Block } from '../../../src/components/ui-intelligent/parse.ts';
+import { ICON_NAMES, balance, fillPrompt, fixLatex, iconKey, numOf, parseUi, splitMath, splitUnit, type Block } from '../../../src/components/ui-intelligent/parse.ts';
 
 const ok = (v: unknown) => {
   const r = parseUi(JSON.stringify(v));
@@ -122,7 +122,8 @@ test('tabs hold other blocks but not more tabs; title, note and actions are kept
 });
 
 test('broken or unknown blocks are refused with a reason', () => {
-  assert.equal(bad('{"type": "stats", "items": ['), 'not valid JSON');
+  assert.equal(bad('{"type": "stats", "items": [,]}'), 'not valid JSON');
+  assert.match(bad('{"type": "stats", "items": ['), /items must be a list/); // cut off: closed, then refused for what it lacks
   assert.match(bad({ type: 'video' }), /unknown type "video"/);
   assert.match(bad([1]), /must be an object/);
   assert.match(bad({ type: 'stats', items: [{ label: 'x' }] }), /items\[0\]\.value must be text/);
@@ -190,4 +191,14 @@ test('the icon names are the same where they are drawn and where the AI is told 
   const prompt = await readFile(new URL('../../../../server/src/chat/ui-blocks.ts', import.meta.url), 'utf8');
   const told = /icons: ([a-z ]+)/.exec(prompt)![1].trim().split(' ');
   assert.deepEqual([drawn.sort(), told.sort()], [[...ICON_NAMES].sort(), [...ICON_NAMES].sort()]);
+});
+
+test('brackets a model miscounted are put right; brackets inside strings are left alone', () => {
+  const tabs = { type: 'tabs', tabs: [{ label: 'A', blocks: [{ type: 'text', text: 'if (a[0]) { x(); } "q" \\' }] }] };
+  const json = JSON.stringify(tabs);
+  assert.equal(balance(json), json); // correct JSON is kept as it is
+  assert.deepEqual(ok(tabs), parseUi(`${json}]}`).block as Block); // one too many at the end
+  assert.ok('block' in parseUi(json.slice(0, -2))); // the last two missing
+  assert.ok('block' in parseUi(json.replace('}]}]}', '}]}}'))); // a "]" skipped before a "}"
+  assert.ok('error' in parseUi('{"type": "text", "text": }'));
 });

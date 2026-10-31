@@ -382,12 +382,46 @@ export function splitMath(s: string): Piece[] {
   return out;
 }
 
+// Models lose count of brackets at the end of a deep block ("…}]}]}]}" with one too many, or one missing). Outside
+// strings: a closer that closes nothing is dropped, one that skips an open bracket closes that first, and what is still
+// open at the end is closed.
+export function balance(src: string) {
+  const open: string[] = [];
+  let out = '';
+  let inStr = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (inStr) {
+      if (c === '\\') out += c + (src[++i] ?? '');
+      else {
+        if (c === '"') inStr = false;
+        out += c;
+      }
+      continue;
+    }
+    if (c === '"') inStr = true;
+    else if (c === '{' || c === '[') open.push(c === '{' ? '}' : ']');
+    else if (c === '}' || c === ']') {
+      if (!open.includes(c)) continue;
+      while (open.at(-1) !== c) out += open.pop();
+      open.pop();
+    }
+    out += c;
+  }
+  return out + open.reverse().join('');
+}
+
 export function parseUi(src: string): { block: Block } | { error: string } {
   let raw: unknown;
+  const fixed = fixLatex(src);
   try {
-    raw = JSON.parse(fixLatex(src));
+    raw = JSON.parse(fixed);
   } catch {
-    return { error: 'not valid JSON' };
+    try {
+      raw = JSON.parse(balance(fixed));
+    } catch {
+      return { error: 'not valid JSON' };
+    }
   }
   try {
     return { block: block(raw, 'block', false) };
