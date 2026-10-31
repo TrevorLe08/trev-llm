@@ -292,8 +292,11 @@ export default function UsagePage() {
       <Table title="By model" head={['Model', 'Provider', 'Requests', 'Input', 'Cached', 'Output', 'Cost', 'Last used']}>
         {r.byModel.map((m, i) => (
           <tr key={`${m.providerId}:${m.model}`} className="border-t">
-            <td className="max-w-64 truncate py-1.5 font-mono text-xs" title={m.model}>
-              {m.model}
+            <td className="max-w-64 py-1.5 font-mono text-xs" title={m.model}>
+              <span className="flex items-center gap-1.5">
+                <ModelIcon model={m.model} className="size-3.5" />
+                <span className="truncate">{m.model}</span>
+              </span>
             </td>
             <td className="py-1.5 pl-4">
               <ProviderName p={provider(m.providerId)} id={m.providerId} />
@@ -335,8 +338,11 @@ export default function UsagePage() {
                 {ago(c.at)}
               </td>
               <td className="py-1.5 pl-4 whitespace-nowrap">{KINDS[c.kind] ?? c.kind}</td>
-              <td className="max-w-56 truncate py-1.5 pl-4 font-mono text-xs" title={c.model}>
-                {c.model}
+              <td className="max-w-56 py-1.5 pl-4 font-mono text-xs" title={c.model}>
+                <span className="flex items-center gap-1.5">
+                  <ModelIcon model={c.model} className="size-3.5" />
+                  <span className="truncate">{c.model}</span>
+                </span>
               </td>
               <Num className="text-orange-600 dark:text-orange-400">{exact(c.input)}</Num>
               <Num className="text-emerald-600 dark:text-emerald-400">{exact(c.output)}</Num>
