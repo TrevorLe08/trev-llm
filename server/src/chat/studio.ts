@@ -30,6 +30,7 @@ const MAX_BULLET = 120; // characters in a slide's bullet: about 7 words, with r
 const RETRY_MS = Number(process.env.STUDIO_RETRY_MS ?? 1500); // wait before trying again after an error, times the try
 const MIN_ROOM = 200; // tokens: less room left than this and a source is left out rather than sent as a scrap
 const STUDIO_ROOM = 12_000; // tokens of sources per call, whatever the model's window: more is paid on every try and does not make better cards
+const STUDIO_SYSTEM = "You make study material from the user's documents. Use only what the sources say. Reply with one JSON object and nothing else.";
 const TOPIC_MIN_SCORE = 0.3; // of the best passage's score, for the passages that match the chosen topic
 
 // What the person chose in the Studio dialog; all optional (the dialog's defaults). count: how many cards or questions
@@ -517,12 +518,14 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
     if (sample.text) input = sample;
   }
   run('UPDATE studio_outputs SET sources = ? WHERE id = ?', JSON.stringify(input.used), id);
+  // The same system message for every kind and the sources first, what to make after them: a provider's prompt cache then
+  // reuses the sources for the next item made from them and for each retry, at a fraction of the price of fresh input.
   const base: ChatCompletionMessageParam[] = [
+    { role: 'system', content: STUDIO_SYSTEM },
     {
-      role: 'system',
-      content: `You make study material from the user's documents. Use only what the sources say. Write in ${o.language ?? 'the language of the sources'}. Reply with one JSON object and nothing else, in this shape:\n${kind.example}`,
+      role: 'user',
+      content: `${input.text}\n\n---\n\n${request(kind, o)}\nWrite in ${o.language ?? 'the language of the sources'}. Reply with one JSON object and nothing else, in this shape:\n${kind.example}`,
     },
-    { role: 'user', content: `${request(kind, o)}\n\n${input.text}` },
   ];
   // Low reasoning unless asked for more: left to its default a thinking model spent 120k tokens thinking over one quiz
   // from 12k of sources, and laying out what the sources say needs little of it. llama.cpp models only switch it off.

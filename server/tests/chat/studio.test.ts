@@ -164,7 +164,7 @@ test('studio: retries with the error, starts over after a cut-off or an outage, 
   assert.deepEqual([o.status, o.title, o.content?.points, o.tries, o.tokens], ['done', 'RAM', ['RAM lưu dữ liệu tạm.'], 3, 330]);
   assert.deepEqual(o.sources, [{ id: 'src', name: 'notes.md', part: 'all' }]);
   assert.equal(seen[0].reasoning_effort, 'low'); // a thinking model is kept from spending far more on thinking than on the sources
-  assert.match(seen[0].messages[1].content, /key points[\s\S]*--- Source: notes\.md ---\nRAM lưu/);
+  assert.match(seen[0].messages[1].content, /^--- Source: notes\.md ---\nRAM lưu[\s\S]*key points/); // the sources first, so a prompt cache reuses them
   assert.match(seen[1].messages.at(-1)!.content, /cannot be used: there is no JSON object in it/);
   assert.match(seen[2].messages.at(-1)!.content, /does not have the right shape: points/);
   await make(id, [{ content: '{"title":"RAM","points":["RAM lưu dữ liệu tạm."]}' }], 'keypoints', { thinking: 'high' });
@@ -232,7 +232,7 @@ test('flashcards and quiz: shape checked, quotes marked, quiz options shuffled w
   const card = (front: string, quote: string) => ({ front, back: 'b', source: 'kt.md', quote });
   let o = await make(id, [{ content: JSON.stringify({ title: 'Thẻ', cards: [card('RAM?', 'RAM là bộ nhớ truy cập ngẫu nhiên'), card('Ổ cứng?', 'Ổ cứng lưu dữ liệu mãi mãi'), card('Cả hai?', 'mất dữ liệu khi tắt máy')] }) }], 'flashcards');
   assert.deepEqual([o.status, o.title, o.content?.cards.map((c) => c.verified)], ['done', 'Thẻ', [true, false, true]]);
-  assert.match(seen[0].messages[1].content, /flashcards[\s\S]*"quote"[\s\S]*--- Source: kt\.md ---/);
+  assert.match(seen[0].messages[1].content, /--- Source: kt\.md ---[\s\S]*flashcards[\s\S]*"quote"/);
   assert.match(seen[0].messages[1].content, /Every text field is Markdown[\s\S]*never numbered[\s\S]*```cpp\\n#include <iostream>\\n[\s\S]*Math is LaTeX/); // code in a block, math in LaTeX
 
   const q = (n: number) => ({ question: `Câu ${n}?`, options: ['đúng', 'sai 1', 'sai 2', 'sai 3'], answer: 0, explanation: 'vì thế', source: 'kt.md', quote: 'Ổ cứng lưu dữ liệu lâu dài' });
@@ -258,7 +258,7 @@ test('reports and the data table: sections and rows carry checked quotes; a ragg
   for (const [kind, label] of [['summary', 'summary'], ['studyguide', 'study guide'], ['faq', 'FAQ']]) {
     const o = await make(id, [{ content: JSON.stringify(rep) }], kind);
     assert.deepEqual([o.status, o.content?.sections.map((x) => x.verified)], ['done', [true, false]], kind);
-    assert.match(seen[0].messages[1].content, new RegExp(`${label}[\\s\\S]*"heading"[\\s\\S]*--- Source: ht\\.md ---`), kind);
+    assert.match(seen[0].messages[1].content, new RegExp(`--- Source: ht\\.md ---[\\s\\S]*${label}[\\s\\S]*"heading"`), kind);
   }
   // fewer than two sections is not a report
   assert.match((await make(id, [{ content: JSON.stringify({ title: 'T', sections: [rep.sections[0]] }) }, { content: JSON.stringify(rep) }], 'summary')).tries.toString(), /2/);
@@ -282,17 +282,22 @@ test('the dialog options: how many, how hard, the language, the topic and which 
   const options = { count: 'more', difficulty: 'hard', language: 'English', topic: 'chỉ về RAM', sources: ['o2'] };
   const o = (await make(id, [{ content: cards }], 'flashcards', options)) as Out & { options: object };
   assert.equal(o.status, 'done');
-  const [system, user] = seen[0].messages.map((m) => m.content);
-  assert.match(system, /Write in English\./);
-  assert.match(user, /Make 20 to 30 flashcards[\s\S]*Make it hard[\s\S]*chỉ về RAM[\s\S]*--- Source: ram\.md ---/);
+  const user = seen[0].messages[1].content;
+  assert.match(user, /--- Source: ram\.md ---[\s\S]*Make 20 to 30 flashcards[\s\S]*Make it hard[\s\S]*chỉ về RAM[\s\S]*Write in English\./);
   assert.doesNotMatch(user, /cpu\.md/); // only the chosen source, though both are ticked
   assert.deepEqual(o.options, options);
   assert.deepEqual(o.sources.map((s) => s.name), ['ram.md']);
 
   // the defaults: standard count, no difficulty line, the sources' language, every ticked source
   await make(id, [{ content: cards }], 'flashcards');
-  assert.match(seen[0].messages[0].content, /Write in the language of the sources/);
-  assert.match(seen[0].messages[1].content, /Make 10 to 15 flashcards(?![\s\S]*Make it)[\s\S]*cpu\.md[\s\S]*ram\.md/);
+  assert.match(seen[0].messages[1].content, /cpu\.md[\s\S]*ram\.md[\s\S]*Make 10 to 15 flashcards(?![\s\S]*Make it)[\s\S]*Write in the language of the sources/);
+  // another kind from the same sources starts with the same text, which a provider's prompt cache reuses
+  const flashcards = seen[0].messages.map((m) => m.content);
+  await make(id, [{ content: '{"title":"T","points":["p"]}' }], 'keypoints');
+  const keypoints = seen[0].messages.map((m) => m.content);
+  assert.equal(keypoints[0], flashcards[0]);
+  const shared = flashcards[1].slice(0, flashcards[1].indexOf('\n\n---\n\n'));
+  assert.ok(shared.includes('ram.md') && keypoints[1].startsWith(shared));
 
   const renamed = (await call('PATCH', `/notebooks/${id}/studio/${o.id}`, { title: '  Thẻ RAM ' })).data as Out[];
   assert.equal(renamed.find((x) => x.id === o.id)?.title, 'Thẻ RAM');
@@ -382,7 +387,7 @@ test('slides: written as the same Markdown as a .pptx made in a chat; a mind map
   const deep = { title: 'Bộ nhớ', root: { label: 'a', children: [{ label: 'b', children: [{ label: 'c', children: [{ label: 'd', children: [{ label: 'e' }] }] }] }] } };
   let o = await make(id, [{ content: JSON.stringify(deep) }, { content: JSON.stringify(tree) }], 'mindmap', { count: 'fewer', language: 'Vietnamese' });
   assert.deepEqual([o.status, o.tries, (o.content as unknown as typeof tree).root.children.length], ['done', 2, 2]);
-  assert.match(seen[0].messages[1].content, /mind map[\s\S]*3 to 5 main branches[\s\S]*--- Source: mem\.md ---/);
+  assert.match(seen[0].messages[1].content, /--- Source: mem\.md ---[\s\S]*mind map[\s\S]*3 to 5 main branches/);
   assert.doesNotMatch(seen[0].messages[1].content, /"quote"/); // no citations
   assert.match(seen[1].messages.at(-1)!.content, /the tree goes 4 levels below the root: at most 3/);
 
@@ -485,7 +490,7 @@ test('infographic: a made one has its stats and points checked against the sourc
   assert.deepEqual(c.stats.map((s) => [s.verified, s.page]), [[true, 1], [false, null]]);
   assert.deepEqual(c.points.map((p) => [p.verified, p.page]), [[true, 1], [true, 2], [false, null]]);
   assert.equal(c.steps, undefined);
-  assert.match(seen[0].messages[1].content, /infographic[\s\S]*4 to 5 main ideas[\s\S]*cpu, memory-stick[\s\S]*"quote"[\s\S]*--- Source: kien-truc\.pdf ---/);
+  assert.match(seen[0].messages[1].content, /--- Source: kien-truc\.pdf ---[\s\S]*infographic[\s\S]*4 to 5 main ideas[\s\S]*cpu, memory-stick[\s\S]*"quote"/);
   assert.match(seen[0].messages[1].content, /never invented or worked out by you/);
 
   // too long a point: told what, and tried again
