@@ -58,7 +58,8 @@ Gõ tin nhắn ở ô dưới cùng. **Enter** để gửi, **Shift + Enter** đ
 - **Projects:** mỗi project là một thư mục chat có chung hướng dẫn và file nguồn, xem [Projects](/help/projects). Nút thư mục có dấu + tạo project mới.
 - **Notebooks:** học và nghiên cứu từ tài liệu, có trích dẫn và Studio, xem [Notebooks](/help/notebooks).
 - **Chats:** mỗi dòng có menu **…** để **Rename**, **Move to project** hoặc **Delete**.
-- **Manage** mở Models, MCP, Skills và Settings. **Profile** ở dưới cùng mở hồ sơ của bạn.
+- **Manage** mở Models, Usage, MCP, Skills và Settings. **Profile** ở dưới cùng mở hồ sơ của bạn.
+- **Cửa sổ hẹp** (từ 1024 px trở xuống: nửa màn hình PC, iPad): thanh bên thu thành dải icon. Mở ra thì nó trượt đè lên trang, phía sau tối lại; bấm vào chỗ tối, nhấn **Esc** hoặc mở một chat để đóng. Panel bên phải của chat và hai cột của notebook cũng vậy, mỗi lúc một cái.
 
 ## Làm gì tiếp theo
 
@@ -119,7 +120,8 @@ Type in the box at the bottom. **Enter** sends, **Shift + Enter** starts a new l
 - **Projects:** a project is a folder of chats that share instructions and source files, see [Projects](/help/projects). The folder button with a + makes a new one.
 - **Notebooks:** study and research from your documents, with citations and Studio, see [Notebooks](/help/notebooks).
 - **Chats:** every row has a **…** menu with **Rename**, **Move to project** and **Delete**.
-- **Manage** opens Models, MCP, Skills and Settings. **Profile** at the bottom opens your profile.
+- **Manage** opens Models, Usage, MCP, Skills and Settings. **Profile** at the bottom opens your profile.
+- **Narrow windows** (1024 px or less: half a PC screen, an iPad): the sidebar shrinks to a strip of icons. Opened, it slides over the page, which is dimmed behind it; click the dimmed part, press **Esc** or open a chat to close it. The chat's right panel and a notebook's two columns work the same way, one at a time.
 
 ## What next
 
@@ -182,7 +184,7 @@ Bấm ô **Search** ở thanh bên hoặc nhấn **Ctrl + K** ở bất kỳ đ�
 
 ## Panel bên phải
 
-Nút ở góc trên phải bật tắt panel. Nó cho biết chat đã dùng bao nhiêu token, skill nào, công cụ nào và file nào đã được gửi. Chi tiết ở [Token và context](/help/context).
+Nút ở góc trên phải bật tắt panel. Nó cho biết chat đã dùng bao nhiêu token, skill nào, công cụ nào và file nào đã được gửi. Chi tiết ở [Token và context](/help/context). Trên cửa sổ hẹp panel trượt đè lên chat, có nút đóng ở thanh tiêu đề của nó.
 
 ## Câu trả lời có file và giao diện
 
@@ -247,7 +249,7 @@ Click **Search** in the sidebar or press **Ctrl + K** anywhere:
 
 ## The right panel
 
-The button at the top right shows or hides it. It tells you how many tokens the chat used, which skills, tools and files were involved. Details in [Tokens and context](/help/context).
+The button at the top right shows or hides it. It tells you how many tokens the chat used, which skills, tools and files were involved. Details in [Tokens and context](/help/context). On a narrow window it slides over the chat, with a close button in its own title bar.
 
 ## Answers with files and interfaces
 
@@ -300,7 +302,11 @@ Manage → **Usage**: mọi lần app gọi model (chat, viết lại câu hỏi
 - Số token ghi đầy đủ (1,412,345 chứ không làm tròn thành 1.4M), để so được với trang của nhà cung cấp.
 - Embedding qua Gemini (Google hay 9Router) không báo số token, nên app ước lượng theo độ dài văn bản. Các lần gọi trước khi có ước lượng này vẫn ghi 0.
 - **Latest calls** hiện 10 lần gọi mỗi trang, mới nhất trước; dùng hai nút mũi tên ở cuối bảng để xem các trang cũ hơn.
+![Trang Usage trong 7 ngày](help:usage)
+
 - **Ô tìm kiếm** lọc theo tên model, tên provider hoặc tên chat. **Show filters** mở các tag *What for*, *Provider*, *Model*: bấm một lần để chỉ lấy tag đó (xanh), bấm lần hai để loại tag đó ra (đỏ, gạch ngang), bấm lần ba để bỏ. *Model* là một menu giống ô chọn model (có icon và số lần gọi), bấm từng dòng cũng xoay vòng như vậy; model đã chọn hiện thành tag bên cạnh. Trong cùng một nhóm, các tag được chọn tính là "một trong số đó"; giữa các nhóm thì phải khớp tất cả. Mọi số liệu, biểu đồ và bảng đều theo bộ lọc.
+
+![Bộ lọc: lấy Chat replies và Question rewrites, loại Google Gemini](help:usage-filters)
 
 ## Cách tiết kiệm token
 
@@ -311,6 +317,8 @@ Manage → **Usage**: mọi lần app gọi model (chat, viết lại câu hỏi
 5. **Tắt Tools** khi không cần: danh sách công cụ MCP và skill cũng chiếm context (dòng *MCP tools* và *Skills*).
 6. **Đừng dán cả file lớn** khi chỉ cần vài đoạn.
 7. Với project nhiều file: để model tự tìm file bằng công cụ thay vì gửi nguyên văn, xem [Projects](/help/projects).
+8. **Studio:** chọn model rẻ trước khi bấm tạo, xem [Notebooks](/help/notebooks).
+9. Xem tiền và token đi đâu ở trang **Usage** (phần trên), lọc theo việc hoặc model để tìm chỗ tốn nhất.
 `,
     en: `Every time you send a message, the model receives the **whole** conversation again (plus system instructions, files and tools). The longer a chat gets, the more tokens each message costs, the slower it is, and in the end it hits the model's limit. The **Context** panel makes this visible.
 
@@ -349,7 +357,11 @@ Manage → **Usage**: every model call the app makes (chat, rewriting a question
 - Token counts are written in full (1,412,345 rather than 1.4M), so they can be checked against the provider's own page.
 - Embedding through Gemini (Google or 9Router) reports no token count, so the app estimates it from the length of the text. Calls from before this estimate still show 0.
 - **Latest calls** shows 10 calls a page, newest first; the two arrow buttons under the table go to older pages.
+![The Usage page over 7 days](help:usage)
+
 - **The search box** narrows to a model, provider or chat title. **Show filters** opens tags for *What for*, *Provider* and *Model*: click once to include only that tag (blue), again to exclude it (red, struck through), once more to clear it. *Model* is a menu like the model picker (with icons and call counts) whose rows cycle the same way; the picked models show as tags beside it. Tags included in one group mean "any of these"; across groups every group must match. All the numbers, the chart and the tables follow the filters.
+
+![Filters: Chat replies and Question rewrites included, Google Gemini excluded](help:usage-filters)
 
 ## Ways to save tokens
 
@@ -360,6 +372,8 @@ Manage → **Usage**: every model call the app makes (chat, rewriting a question
 5. **Turn Tools off** when you don't need them: the MCP and skill lists also take context (the *MCP tools* and *Skills* rows).
 6. **Don't paste a whole large file** when a few paragraphs will do.
 7. For projects with many files: let the model search them with tools instead of sending everything, see [Projects](/help/projects).
+8. **Studio:** pick a cheap model before making something, see [Notebooks](/help/notebooks).
+9. See where tokens and money go on the **Usage** page (above), filtered by use or model to find what costs most.
 `,
   },
 
@@ -487,7 +501,7 @@ Mở một notebook thì thanh bên của app được thay bằng ba cột:
 - **Giữa:** chat của notebook.
 - **Phải, Studio:** hoặc trình soạn ghi chú khi bạn mở một ghi chú.
 
-Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định). Nút ở thanh trên ẩn hoặc hiện từng cột. Logo Trev AI ở góc trái đưa bạn về chat thường.
+Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định). Nút ở thanh trên ẩn hoặc hiện từng cột. Logo Trev AI ở góc trái đưa bạn về chat thường. Trên cửa sổ hẹp (1024 px trở xuống), Sources và Studio trượt đè lên chat, mỗi lúc một cột; Studio có thanh tiêu đề với nút đóng.
 
 ## Sources (nguồn)
 
@@ -541,6 +555,15 @@ Không cần bấm Studio cũng được: cứ nhờ trong chat của notebook, 
 - Menu **⋮** của mỗi kết quả: **Rename**, **Prompt and sources** (xem lời nhắc và nguồn đã dùng), **Delete**.
 - Xuất file không tốn token: báo cáo ra Word hoặc PDF, bảng ra Excel, Word, PDF hoặc CSV, thẻ ghi nhớ ra Excel hoặc CSV.
 - Token Studio dùng được tính vào chat đang mở; trang notebook liệt kê token Studio theo từng chat.
+
+**Studio tốn bao nhiêu và cách bớt:** mỗi kết quả gửi tối đa khoảng **12.000 token** nguồn cộng phần model viết ra; model trả sai định dạng thì app thử lại (tối đa 3 lần), mỗi lần gửi lại từng ấy.
+
+- Chọn **model rẻ** (flash-lite, haiku…) trước khi bấm: việc này là sắp xếp lại nội dung có sẵn, model nhỏ làm tốt.
+- Tránh model hay trả sai JSON: mỗi lần thử lại là thêm một lần tiền input. Trang **Usage**, lọc *What for = Studio*, cho thấy model nào tốn bất thường.
+- **Chỉ tick nguồn cần dùng** và điền **Focus**: Studio chỉ gửi các đoạn khớp, thường ít hơn 12.000 token.
+- **Fewer** thay vì More khi không cần nhiều; để **Thinking** ở mức thấp (mặc định).
+- Bấm thẳng nút Studio thay vì nhờ trong chat: nhờ qua chat tốn thêm một lượt chat (cả lịch sử và các đoạn gửi kèm).
+- Nguồn được gửi **trước** yêu cầu, nên làm liên tiếp nhiều loại từ cùng các nguồn (và các lần thử lại) được tính giá **cache** ở OpenAI, Gemini, DeepSeek, thường rẻ hơn nhiều. Focus khác nhau thì đoạn gửi khác nhau, không dùng chung cache.
 - Ý đã nhớ ở Key points và phần đã học ở Study guide được nhớ trong trình duyệt này, mở lại vẫn còn.
 - Khi bật **Interactive answers**, Summary, Study guide và FAQ có thể kèm biểu đồ, thẻ số liệu… ngay trong từng phần, xem [Giao diện thông minh](/help/interactive).
 
@@ -562,7 +585,7 @@ Opening a notebook replaces the app sidebar with three columns:
 - **Middle:** the notebook's chat.
 - **Right, Studio:** or the note editor when you open a note.
 
-Drag a column edge to resize it (double-click to reset). Buttons in the top bar show or hide each column. The Trev AI logo at the top left takes you back to ordinary chats.
+Drag a column edge to resize it (double-click to reset). Buttons in the top bar show or hide each column. The Trev AI logo at the top left takes you back to ordinary chats. On a narrow window (1024 px or less), Sources and Studio slide over the chat, one at a time; Studio gets a title bar with a close button.
 
 ## Sources
 
@@ -616,6 +639,15 @@ You don't have to click Studio: just ask in the notebook's chat, e.g. "make 20 h
 - The **⋮** menu of each result: **Rename**, **Prompt and sources** (the prompt and sources used), **Delete**.
 - Exports cost no tokens: reports to Word or PDF, tables to Excel, Word, PDF or CSV, flashcards to Excel or CSV.
 - Studio's tokens count towards the open chat; the notebook page lists Studio tokens by chat.
+
+**What Studio costs and how to spend less:** each result sends at most about **12,000 tokens** of sources plus what the model writes; when the model's answer has the wrong shape the app tries again (3 times at most), sending that much each time.
+
+- Pick a **cheap model** (flash-lite, haiku…) before you click: this is rearranging what the sources say, which small models do well.
+- Avoid models that often get the JSON wrong: each retry pays for the input again. The **Usage** page, filtered to *What for = Studio*, shows which model costs more than it should.
+- **Tick only the sources you need** and fill **Focus**: Studio then sends only the passages that match, usually under 12,000 tokens.
+- **Fewer** rather than More when you don't need many; keep **Thinking** low (the default).
+- Click the Studio button rather than asking in the chat: asking costs a chat round too (its history and the passages sent with it).
+- The sources go **before** the request, so several kinds made in a row from the same sources (and every retry) are billed at the **cache** price by OpenAI, Gemini and DeepSeek, usually far less. A different Focus sends different passages, which share no cache.
 - What you tick as remembered in Key points and learned in a Study guide is kept in this browser, so it is still there next time.
 - With **Interactive answers** on, Summary, Study guide and FAQ can hold charts, stat cards… inside their parts, see [Interactive answers](/help/interactive).
 
@@ -1020,13 +1052,23 @@ Hai tab ở đầu trang: **Text** là các model chat và viết (phần lớn 
 - **⭐ (sao):** đánh dấu model bạn tin dùng. Model có sao nằm đầu danh sách và **Auto** ưu tiên chúng.
 - **Max context:** giới hạn context của model (xem [Token và context](/help/context)).
 - **Mắt:** ẩn model khỏi ô chọn model và khỏi **Auto** (không xóa); bấm lại để hiện. Nút **Hide all** và **Show all hidden** phía trên bảng ẩn hoặc hiện cả loạt (chỉ các model khớp ô tìm, nếu bạn đang tìm). Model ẩn nằm cuối bảng dưới dòng *Hidden*, có nhãn **hidden** màu cam.
-- **Ô lọc:** gõ nhiều từ theo thứ tự bất kỳ (\`gemini flash\`), thêm \`-từ\` để loại (\`openrouter -free\`). Hàng nút bên dưới chỉ hiện model **Starred**, **Hidden**, **Vision**, **Free**, **Customized** hoặc **Failed** (đã lỗi hoặc test hỏng).
-- **Thùng rác:** gỡ model khỏi mọi danh sách của app, kể cả Auto, để trang gọn và nhẹ khi provider liệt kê hàng trăm model. Provider vẫn giữ model đó. **Remove shown** gỡ cả loạt đang lọc (có hỏi lại). Mở **Removed models** ở cuối trang để đem từng model hoặc tất cả trở lại.
-- Bảng hiện **20 model mỗi trang** (nút mũi tên ở cuối bảng). Ẩn, gắn sao hay gỡ model thì dòng đó đứng yên tại chỗ và trang không nhảy; thứ tự (sao lên đầu, ẩn xuống cuối) được xếp lại khi mở lại trang.
 - **Test:** gửi thử một tin ngắn, kết quả hiện ở cột Test (chạy được, lỗi key, hết quota, lỗi mạng…). **Test all** thử cả danh sách; với llama.cpp chỉ thử các model đang nạp, vì thử model chưa nạp sẽ nạp nó (vài GB).
 - **Settings:** system prompt và tham số **riêng cho model đó** (temperature, top_p, độ dài tối đa…). **Defaults for all models** áp dụng cho mọi model chưa chỉnh riêng.
 - **Chat:** mở chat mới với model này.
 - **Reload:** tải lại danh sách model từ provider.
+- **Thùng rác** (cuối dòng): gỡ model, xem phần dưới.
+
+## Tìm, lọc và gỡ model
+
+Router như 9Router hay OpenRouter liệt kê hàng trăm model. Mấy cách để bảng chỉ còn những model bạn dùng:
+
+- **Ô lọc:** gõ nhiều từ theo thứ tự bất kỳ (\`gemini flash\` ra \`gemini/gemini-3.6-flash\`), thêm \`-từ\` để loại (\`openrouter -free\`).
+- **Hàng nút lọc nhanh** dưới ô lọc, mỗi nút kèm số model: **Starred**, **Not hidden**, **Hidden**, **Vision**, **Free**, **Customized** (có Settings riêng), **Failed** (đã lỗi hoặc test hỏng). Nút nào không có model thì ẩn đi.
+- Các nút **Hide**, **Show hidden**, **Remove shown** và **Test all** làm cho **mọi model đang lọc**, kể cả ở các trang khác.
+- **Ẩn** (mắt) và **gỡ** (thùng rác) khác nhau: model ẩn vẫn nằm trên trang này, chỉ không hiện ở ô chọn model và Auto bỏ qua; model gỡ biến khỏi mọi nơi trong app, trang Models nhẹ hẳn. Provider vẫn giữ model, **Reload** cũng không đem nó lại.
+- **Removed models** ở cuối trang (bấm để mở) liệt kê model đã gỡ: bấm một model để đem nó trở lại, hoặc **Bring all back**.
+- Bảng hiện **20 model mỗi trang**, nút mũi tên ở cuối bảng. Đổi ô lọc hay nút lọc thì về trang 1.
+- Ẩn, gắn sao hay gỡ model thì dòng đó đứng yên tại chỗ và trang không cuộn đi đâu, nên bấm lần lượt cả loạt rất nhanh. Thứ tự (sao lên đầu, ẩn xuống cuối dưới dòng *Hidden*, nhãn **hidden** màu cam) được xếp lại khi mở lại trang.
 
 ## Icon cho model và provider
 
@@ -1075,13 +1117,23 @@ On the Text tab, the top right picks the **provider**. Each row is a model.
 - **⭐ (star):** marks models you trust. Starred models come first and **Auto** prefers them.
 - **Max context:** the model's context limit (see [Tokens and context](/help/context)).
 - **Eye:** hides the model from the model picker and from **Auto** (it is not deleted); click again to show it. **Hide all** and **Show all hidden** above the table do it for many at once (only the models matching the search, when you are searching). Hidden models sit at the end of the table under a *Hidden* line, with an amber **hidden** badge.
-- **Filter box:** several words in any order (\`gemini flash\`), \`-word\` to leave some out (\`openrouter -free\`). The row of buttons under it shows only **Starred**, **Hidden**, **Vision**, **Free**, **Customized** or **Failed** (an error or a failed test) models.
-- **Bin:** removes a model from every list in the app, Auto included, so the page stays short and light when a provider lists hundreds. The provider keeps it. **Remove shown** removes all those the filter shows (after asking). Open **Removed models** at the end of the page to bring one or all back.
-- The table shows **20 models a page** (arrow buttons under it). Hiding, starring or removing a model leaves the rows where they are and the page where it was scrolled; the order (starred first, hidden last) is set again when the page is opened again.
 - **Test:** sends a short message; the result shows in the Test column (works, bad key, out of quota, network error…). **Test all** tries the whole list; for llama.cpp it only tests loaded models, since testing an unloaded one would load it (several GB).
 - **Settings:** system prompt and parameters **for that model only** (temperature, top_p, max length…). **Defaults for all models** applies to every model you haven't tuned.
 - **Chat:** starts a new chat with this model.
 - **Reload:** reloads the model list from the provider.
+- **Bin** (end of the row): removes the model, see below.
+
+## Finding, filtering and removing models
+
+Routers like 9Router or OpenRouter list hundreds of models. Ways to keep the table to the ones you use:
+
+- **Filter box:** several words in any order (\`gemini flash\` finds \`gemini/gemini-3.6-flash\`), \`-word\` to leave some out (\`openrouter -free\`).
+- **Quick filters** under the box, each with its count: **Starred**, **Not hidden**, **Hidden**, **Vision**, **Free**, **Customized** (has its own Settings), **Failed** (an error or a failed test). A button with no models is left out.
+- **Hide**, **Show hidden**, **Remove shown** and **Test all** act on **every model the filter shows**, on other pages too.
+- **Hiding** (eye) and **removing** (bin) differ: a hidden model stays on this page, it is only left out of the model picker and Auto skips it; a removed one leaves every list in the app, so this page gets lighter. The provider keeps it, and **Reload** does not bring it back.
+- **Removed models** at the end of the page (click to open) lists the removed ones: click one to bring it back, or **Bring all back**.
+- The table shows **20 models a page**, with arrow buttons under it. Changing the filter goes back to page 1.
+- Hiding, starring or removing a model leaves its row where it is and the page where it was scrolled, so you can go down a list clicking. The order (starred first, hidden last under a *Hidden* line with an amber **hidden** badge) is set again when the page is opened again.
 
 ## Icons for models and providers
 
