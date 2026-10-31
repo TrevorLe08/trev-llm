@@ -38,11 +38,47 @@ export type Range = keyof typeof RANGES;
 
 export const PAGE = 10; // latest calls per page
 
+// What the page narrows to: `q` found in the model, the provider's name or the chat's title, and per kind, provider and
+// model the tags to keep (any of them) or, written '!tag', to leave out.
+export interface UsageFilter {
+  q?: string;
+  kind?: string[];
+  provider?: string[];
+  model?: string[];
+}
+
+function filterSql(from: number, f: UsageFilter) {
+  const sql = ['u.at >= ?'];
+  const args: (string | number)[] = [from];
+  const marks = (v: string[]) => v.map(() => '?').join(', ');
+  for (const [col, tags = []] of [['u.kind', f.kind], ['u.provider_id', f.provider], ['u.model', f.model]] as const) {
+    const keep = tags.filter((t) => !t.startsWith('!'));
+    const drop = tags.filter((t) => t.startsWith('!')).map((t) => t.slice(1));
+    if (keep.length) {
+      sql.push(`${col} IN (${marks(keep)})`);
+      args.push(...keep);
+    }
+    if (drop.length) {
+      sql.push(`${col} NOT IN (${marks(drop)})`);
+      args.push(...drop);
+    }
+  }
+  // shortcut: SQLite's lower() folds ASCII only, so "Ả" in a title does not match "ả"; use a JS-side match if that matters
+  const q = f.q?.trim().toLowerCase();
+  if (q) {
+    sql.push(`(instr(lower(u.model), ?) OR u.provider_id IN (SELECT id FROM providers WHERE instr(lower(name), ?)) OR u.conversation_id IN (SELECT id FROM conversations WHERE instr(lower(title), ?)))`);
+    args.push(q, q, q);
+  }
+  return { where: sql.join(' AND '), args };
+}
+
 // Totals, by model and by kind, over time and the latest calls (page `page`, newest first), since the start of `range`
-// (today: since local midnight).
-export function usageReport(range: Range, now = new Date(), page = 0) {
+// (today: since local midnight), of the calls `filter` keeps; `tags`: every kind, provider and model of the range, to
+// filter by.
+export function usageReport(range: Range, now = new Date(), page = 0, filter: UsageFilter = {}) {
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const from = range === 'today' ? midnight : range === 'all' ? 0 : now.getTime() - RANGES[range];
+  const { where, args } = filterSql(from, filter);
   const sum = 'count(*) AS requests, sum(input) AS input, sum(cached) AS cached, sum(output) AS output';
   const hourly = range === 'today' || range === '24h';
   // local time buckets: an hour for a day, a day otherwise
@@ -50,17 +86,18 @@ export function usageReport(range: Range, now = new Date(), page = 0) {
   return {
     from,
     hourly,
-    totals: get<{ requests: number; input: number | null; cached: number | null; output: number | null }>(`SELECT ${sum} FROM usage_log WHERE at >= ?`, from)!,
-    byModel: all(`SELECT provider_id AS providerId, model, ${sum}, max(at) AS last FROM usage_log WHERE at >= ? GROUP BY provider_id, model ORDER BY sum(input) + sum(output) DESC`, from),
-    byKind: all(`SELECT kind, ${sum} FROM usage_log WHERE at >= ? GROUP BY kind ORDER BY sum(input) + sum(output) DESC`, from),
-    series: all(`SELECT ${bucket} AS t, ${sum} FROM usage_log WHERE at >= ? GROUP BY t ORDER BY t`, from),
+    totals: get<{ requests: number; input: number | null; cached: number | null; output: number | null }>(`SELECT ${sum} FROM usage_log u WHERE ${where}`, ...args)!,
+    byModel: all(`SELECT provider_id AS providerId, model, ${sum}, max(at) AS last FROM usage_log u WHERE ${where} GROUP BY provider_id, model ORDER BY sum(input) + sum(output) DESC`, ...args),
+    byKind: all(`SELECT kind, ${sum} FROM usage_log u WHERE ${where} GROUP BY kind ORDER BY sum(input) + sum(output) DESC`, ...args),
+    series: all(`SELECT ${bucket} AS t, ${sum} FROM usage_log u WHERE ${where} GROUP BY t ORDER BY t`, ...args),
     recent: all(
       `SELECT u.id, u.at, u.provider_id AS providerId, u.model, u.kind, u.input, u.cached, u.output, u.conversation_id AS conversationId, u.notebook_id AS notebookId,
         c.project_id AS projectId, c.title AS chat
-      FROM usage_log u LEFT JOIN conversations c ON c.id = u.conversation_id WHERE u.at >= ? ORDER BY u.at DESC, u.id DESC LIMIT ? OFFSET ?`,
-      from, PAGE, page * PAGE,
+      FROM usage_log u LEFT JOIN conversations c ON c.id = u.conversation_id WHERE ${where} ORDER BY u.at DESC, u.id DESC LIMIT ? OFFSET ?`,
+      ...args, PAGE, page * PAGE,
     ),
     page,
     pageSize: PAGE,
+    tags: all(`SELECT provider_id AS providerId, model, kind, count(*) AS requests FROM usage_log WHERE at >= ? GROUP BY provider_id, model, kind`, from),
   };
 }

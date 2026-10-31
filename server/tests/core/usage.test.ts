@@ -47,3 +47,17 @@ test('the report adds up by model, kind and time, from the start of the range', 
   assert.equal(usageReport('all').totals.requests, 17);
   assert.equal(usageReport('today').hourly, true);
 });
+
+test('filters keep any of the tags of a group, leave out the "!" ones, and search model, provider and chat title', () => {
+  run("INSERT INTO providers (id, name, kind, base_url) VALUES ('e', 'Embedder Co', 'openai', '')");
+  const now = new Date();
+  const count = (f: Parameters<typeof usageReport>[3]) => usageReport('all', now, 0, f).totals.requests;
+  assert.equal(count({ kind: ['chat'] }), 15);
+  assert.equal(count({ kind: ['chat', 'search'] }), 16);
+  assert.equal(count({ kind: ['!chat'] }), 2);
+  assert.equal(count({ kind: ['chat'], provider: ['!p'] }), 0);
+  assert.equal(count({ model: ['bge'] }), 1);
+  assert.equal(count({ q: 'EMBEDDER' }), 1); // provider name, any case
+  assert.equal(count({ q: 'cha' }), 3); // chat title "Chat": the backfilled reply and the two calls of conversation c
+  assert.equal(usageReport('all', now, 0, { kind: ['embed'] }).tags.length, 3); // the tags to pick from are never filtered
+});

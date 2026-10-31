@@ -330,6 +330,14 @@ export interface UsageReport {
   page: number;
   pageSize: number; // latest calls on a page; the range holds totals.requests of them
   recent: { id: number; at: number; providerId: string; model: string; kind: UsageKind; input: number; cached: number; output: number; conversationId: string | null; notebookId: string | null; projectId: string | null; chat: string | null }[];
+  tags: { providerId: string; model: string; kind: UsageKind; requests: number }[]; // every one of the range, unfiltered
+}
+// q: text in the model, provider name or chat title; per group the tags kept (any of them) or, as '!tag', left out
+export interface UsageFilter {
+  q: string;
+  kind: string[];
+  provider: string[];
+  model: string[];
 }
 
 // USD per million tokens, typed in on the Models page; cached: input read from the provider's cache

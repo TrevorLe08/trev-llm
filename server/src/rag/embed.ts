@@ -4,6 +4,7 @@ import { all, db, get, run, type ProviderRow } from '../core/db.ts';
 import { friendlyError } from '../core/http.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage } from '../core/usage.ts';
+import { estTokens } from '../chat/context.ts';
 import { assertMayUse } from '../chat/privacy.ts';
 import { isEmbeddingModel } from '../models/gguf.ts';
 import { embedRouterKey, scanModels } from '../models/llama.ts';
@@ -50,7 +51,9 @@ export async function embed(c: EmbedChoice, input: string[], signal?: AbortSigna
   assertMayUse(p);
   const client = p.kind === 'llamacpp' ? new OpenAI({ ...(await embedRouterKey()), maxRetries: 0 }) : await openaiClient(p);
   const res = await client.embeddings.create({ model: c.model, input, encoding_format: 'float' }, { signal });
-  logUsage({ kind: 'embed' }, c.providerId, c.model, { input: res.usage?.prompt_tokens ?? 0, output: 0 });
+  // Gemini (directly or through 9Router) reports no usage for embeddings: estimate it rather than log 0
+  const tokens = res.usage?.prompt_tokens || Math.round(input.reduce((a, s) => a + estTokens(s), 0));
+  logUsage({ kind: 'embed' }, c.providerId, c.model, { input: tokens, output: 0 });
   return res.data.sort((a, b) => a.index - b.index).map((d) => unit(d.embedding));
 }
 

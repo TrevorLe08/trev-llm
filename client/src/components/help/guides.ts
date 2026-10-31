@@ -297,6 +297,11 @@ Khi thanh Context đầy dần, gõ **/compact** (có thể thêm yêu cầu, v�
 
 Manage → **Usage**: mọi lần app gọi model (chat, viết lại câu hỏi khi tìm trong notebook, /compact, Studio, tóm tắt nguồn, embedding) cùng số token nhà cung cấp đếm được, theo **Today / 24h / 7 days / 30 days / All**: tổng, biểu đồ theo giờ hoặc ngày, theo provider, theo việc, theo model và các lần gọi gần nhất. Cột tiền chỉ có khi model có giá (nhập ở Settings của model, hoặc provider tự báo như OpenRouter); đây là ước tính, không phải hóa đơn. Xóa chat thì số liệu vẫn còn.
 
+- Số token ghi đầy đủ (1,412,345 chứ không làm tròn thành 1.4M), để so được với trang của nhà cung cấp.
+- Embedding qua Gemini (Google hay 9Router) không báo số token, nên app ước lượng theo độ dài văn bản. Các lần gọi trước khi có ước lượng này vẫn ghi 0.
+- **Latest calls** hiện 10 lần gọi mỗi trang, mới nhất trước; dùng hai nút mũi tên ở cuối bảng để xem các trang cũ hơn.
+- **Ô tìm kiếm** lọc theo tên model, tên provider hoặc tên chat. **Show filters** mở các tag *What for*, *Provider*, *Model*: bấm một lần để chỉ lấy tag đó (xanh), bấm lần hai để loại tag đó ra (đỏ, gạch ngang), bấm lần ba để bỏ. *Model* là một menu giống ô chọn model (có icon và số lần gọi), bấm từng dòng cũng xoay vòng như vậy; model đã chọn hiện thành tag bên cạnh. Trong cùng một nhóm, các tag được chọn tính là "một trong số đó"; giữa các nhóm thì phải khớp tất cả. Mọi số liệu, biểu đồ và bảng đều theo bộ lọc.
+
 ## Cách tiết kiệm token
 
 1. **Mỗi chủ đề một chat.** Đây là cách hiệu quả nhất.
@@ -340,6 +345,11 @@ When the Context bar fills up, type **/compact** (optionally with a request, e.g
 ## The Usage page
 
 Manage → **Usage**: every model call the app makes (chat, rewriting a question for notebook search, /compact, Studio, source summaries, embedding) with the tokens the provider counted, over **Today / 24h / 7 days / 30 days / All**: totals, a chart by hour or day, by provider, by use, by model and the latest calls. Costs show only for models with a price (typed in a model's Settings, or listed by the provider, like OpenRouter); they are estimates, not the bill. Deleting a chat keeps its usage.
+
+- Token counts are written in full (1,412,345 rather than 1.4M), so they can be checked against the provider's own page.
+- Embedding through Gemini (Google or 9Router) reports no token count, so the app estimates it from the length of the text. Calls from before this estimate still show 0.
+- **Latest calls** shows 10 calls a page, newest first; the two arrow buttons under the table go to older pages.
+- **The search box** narrows to a model, provider or chat title. **Show filters** opens tags for *What for*, *Provider* and *Model*: click once to include only that tag (blue), again to exclude it (red, struck through), once more to clear it. *Model* is a menu like the model picker (with icons and call counts) whose rows cycle the same way; the picked models show as tags beside it. Tags included in one group mean "any of these"; across groups every group must match. All the numbers, the chart and the tables follow the filters.
 
 ## Ways to save tokens
 
@@ -654,6 +664,12 @@ Có vector thì mới tìm theo nghĩa được. Có ba cách:
 - **n sources not read yet:** nguồn chưa câu hỏi nào đụng tới nên chưa được cắt thành đoạn; chúng chưa nằm trong số y. **Embed all sources now** cắt và tạo vector cho cả những nguồn này.
 - Đoạn chưa có vector **vẫn tìm được theo từ khóa**, nên dùng được ngay trong lúc chờ.
 
+Trong cột Sources, mỗi nguồn có một dấu nhỏ (rê chuột vào để xem chi tiết):
+
+- **Dấu tick xanh lá:** đã embed xong bằng model đang dùng, tìm được theo nghĩa lẫn từ khóa.
+- **Vàng kèm %:** mới embed được một phần; phần còn lại chỉ tìm theo từ khóa.
+- **Vòng nét đứt mờ:** chưa embed, chỉ tìm theo từ khóa.
+
 Thời gian và chi phí cho khoảng 24 cuốn sách (khoảng 15 triệu token):
 
 - **Cloud:** vài phút đến vài chục phút. Gemini bản miễn phí giới hạn số lần gọi mỗi phút: gặp giới hạn thì app tự chờ rồi chạy tiếp. Trả phí thì với gemini-embedding-001 khoảng 0,15 USD cho 1 triệu token, tức vài USD, trả một lần.
@@ -668,6 +684,8 @@ Không có công tắc nào trong notebook: cứ hỏi như bình thường. Khi
 - Trích dẫn \`[1]\`, \`[2]\` vẫn như cũ.
 
 Dấu hiệu đang chạy tốt: hỏi tiếng Việt về sách tiếng Anh mà AI trả lời ngay, ít dòng "source_search" hơn trước, và ô Context của chat tốn ít token hơn.
+
+AI tự gọi \`source_read\` (mở thẳng chữ của nguồn) **không có nghĩa** là nguồn chưa embed. Công cụ đó không dùng vector. Mỗi kết quả của \`source_search\` có ghi kèm \`(source_read offset N)\` để AI đọc tiếp đúng từ chỗ đó khi đoạn tìm được bị cắt ngang. Câu hỏi về cả tài liệu ("tài liệu này dạy gì") thì AI hay đọc phần đầu hoặc mục lục, dù đã embed hay chưa. Muốn biết đã embed chưa, xem dấu ở từng nguồn.
 
 ## Chọn model nào
 
@@ -692,7 +710,7 @@ Model **chỉ biết tiếng Anh** (ví dụ granite-embedding-english) gần nh
 
 ## Đổi model hoặc tắt
 
-- **Đổi model:** vector của hai model không so được với nhau, nên app tạo lại toàn bộ bằng model mới (thanh tiến độ về 0%). Chọn một model rồi dùng lâu dài.
+- **Đổi model:** vector của hai model không so được với nhau, nên app tạo lại toàn bộ bằng model mới (thanh tiến độ về 0%). Vector của model cũ không được dùng khi tìm. Cùng một model nhưng gọi qua provider khác (gemini-embedding-001 qua Google và qua 9Router) cũng tính là model khác, phải tạo lại. Chọn một model rồi dùng lâu dài.
 - **Turn off:** notebook quay về chỉ tìm theo từ khóa. Vector đã tạo vẫn giữ, bật lại đúng model đó thì không phải tạo lại.
 - **Xóa vector:** dòng **Stored** trong khung trạng thái cho biết vector của từng model đang chiếm bao nhiêu. **Delete unused vectors** xóa vector của các model không còn dùng; **Delete all vectors** xóa hết. Database được thu gọn ngay sau đó. Mỗi đoạn chỉ giữ một vector (model mới ghi đè model cũ), nên dù không xóa thì dung lượng cũng không phình mãi: khoảng 4 KB mỗi đoạn, khoảng 150 MB cho 24 cuốn sách.
 
@@ -747,6 +765,12 @@ Reading the progress bar:
 - **n sources not read yet:** sources no question has touched, so they are not cut into passages yet and are not part of y. **Embed all sources now** cuts and embeds those too.
 - A passage without a vector **is still found by its words**, so it works right away while you wait.
 
+In the Sources column every source has a small mark (hover it for details):
+
+- **Green tick:** embedded with the model in use, found by meaning and by words.
+- **Amber with a %:** only partly embedded; the rest is found by its words only.
+- **Faint dashed circle:** not embedded yet, found by its words only.
+
 Time and cost for about 24 books (about 15 million tokens):
 
 - **Cloud:** a few minutes to a few tens of minutes. Gemini's free tier limits calls per minute: when it hits the limit the app waits and goes on. Paid, gemini-embedding-001 is about 0.15 USD per million tokens, so a few USD, once.
@@ -761,6 +785,8 @@ There is no switch in the notebook: just ask as usual. With an embedding model s
 - Citations \`[1]\`, \`[2]\` work as before.
 
 Signs it works: Vietnamese questions about English books get answered at once, fewer "source_search" lines than before, and the chat's Context panel shows fewer tokens.
+
+The AI calling \`source_read\` (opening a source's text directly) **does not mean** the source is not embedded. That tool uses no vectors. Every \`source_search\` result comes with \`(source_read offset N)\` so the AI can read on from exactly there when a passage it found is cut off. For questions about a whole document ("what does this teach"), the AI often reads its beginning or table of contents, embedded or not. To know whether a source is embedded, look at its mark.
 
 ## Which model
 
@@ -785,7 +811,7 @@ A model that **only knows English** (granite-embedding-english, for example) is 
 
 ## Changing the model or turning it off
 
-- **Changing the model:** two models' vectors do not compare, so the app makes them all again with the new one (the bar goes back to 0%). Pick one model and keep it.
+- **Changing the model:** two models' vectors do not compare, so the app makes them all again with the new one (the bar goes back to 0%). The old model's vectors are not used for search. The same model through another provider (gemini-embedding-001 via Google and via 9Router) also counts as another model and needs them made again. Pick one model and keep it.
 - **Turn off:** notebooks go back to searching by words only. The vectors already made are kept: turning the same model on again needs no new ones.
 - **Deleting vectors:** the **Stored** lines in the status box show how much each model's vectors take. **Delete unused vectors** removes those of the models no longer in use; **Delete all vectors** removes them all. The database is compacted right after. Each passage keeps one vector (a new model's replaces the old one), so even without deleting the space does not keep growing: about 4 KB per passage, about 150 MB for 24 books.
 
