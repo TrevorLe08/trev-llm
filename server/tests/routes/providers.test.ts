@@ -77,3 +77,16 @@ test("a model list's per-token prices (OpenRouter) become prices per million; va
   assert.equal(priceOf({ prompt: '-1', completion: '-1' }), undefined); // openrouter/auto: depends on the model it picks
   assert.equal(priceOf(undefined), undefined);
 });
+
+test('a removed model is left out of the list until it is brought back; a deleted provider takes the list along', async () => {
+  run("INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES ('r', 'R', 'openai', ?, '', 'cloud')", `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`);
+  const ids = async () => (await call('GET', '/providers/r/models')).data.map((m: { id: string }) => m.id);
+  await call('PUT', '/providers/r/removed', { models: ['other'], removed: true });
+  assert.deepEqual(await ids(), ['gemini-x']);
+  assert.deepEqual((await call('GET', '/providers/r/removed')).data, ['other']);
+  await call('PUT', '/providers/r/removed', { models: ['other'], removed: false });
+  assert.deepEqual(await ids(), ['gemini-x', 'other']);
+  await call('PUT', '/providers/r/removed', { models: ['other', 'gemini-x'], removed: true });
+  await call('DELETE', '/providers/r');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM model_removed').get()!.n, 0);
+});

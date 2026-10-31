@@ -72,4 +72,6 @@ export const llamaConfigQuery = queryOptions({ queryKey: ['llama-config'], query
 
 export const setConversation = (v: ConvView) => queryClient.setQueryData(conversationQuery(v.conversation.id).queryKey, v);
 export const refreshConversations = () => queryClient.invalidateQueries({ queryKey: ['conversations'] });
+// Models removed from this app's lists (the provider still has them), to bring back.
+export const removedModelsQuery = (providerId: string) => queryOptions({ queryKey: ['models-removed', providerId], queryFn: () => api<string[]>(`/providers/${providerId}/removed`) });
 export const refreshModels = (providerId: string) => queryClient.invalidateQueries({ queryKey: ['models', providerId] });

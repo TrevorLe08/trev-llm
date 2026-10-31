@@ -118,10 +118,12 @@ export function effortParams(info: ModelInfo | undefined, effort: Effort | undef
   return value ? { reasoning_effort: value } : {};
 }
 
-// The model list plus what the app knows about each model: starred by the user, its icon, last error.
+// The model list plus what the app knows about each model: starred by the user, its icon, last error. Models the user
+// removed are left out (a router lists hundreds), so the pickers, Auto and the Models page never see them.
 export async function listModelsWithState(p: ProviderRow): Promise<ModelInfo[]> {
+  const removed = new Set(all<{ model: string }>('SELECT model FROM model_removed WHERE provider_id = ?', p.id).map((r) => r.model));
   const stars = new Set(all<{ model: string }>('SELECT model FROM model_stars WHERE provider_id = ?', p.id).map((r) => r.model));
   const hidden = new Set(all<{ model: string }>('SELECT model FROM model_hidden WHERE provider_id = ?', p.id).map((r) => r.model));
   const icons = new Map(all<{ model: string; icon: string }>('SELECT model, icon FROM model_icons WHERE provider_id = ?', p.id).map((r) => [r.model, r.icon]));
-  return (await listModels(p)).map((m) => ({ ...m, starred: stars.has(m.id), hidden: hidden.has(m.id), icon: icons.get(m.id), error: modelError(p.id, m.id) }));
+  return (await listModels(p)).filter((m) => !removed.has(m.id)).map((m) => ({ ...m, starred: stars.has(m.id), hidden: hidden.has(m.id), icon: icons.get(m.id), error: modelError(p.id, m.id) }));
 }

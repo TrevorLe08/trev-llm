@@ -1019,7 +1019,10 @@ Hai tab ở đầu trang: **Text** là các model chat và viết (phần lớn 
 
 - **⭐ (sao):** đánh dấu model bạn tin dùng. Model có sao nằm đầu danh sách và **Auto** ưu tiên chúng.
 - **Max context:** giới hạn context của model (xem [Token và context](/help/context)).
-- **Mắt:** ẩn model khỏi ô chọn model và khỏi **Auto** (không xóa); bấm lại để hiện. Nút **Hide all** và **Show all hidden** phía trên bảng ẩn hoặc hiện cả loạt (chỉ các model khớp ô tìm, nếu bạn đang tìm).
+- **Mắt:** ẩn model khỏi ô chọn model và khỏi **Auto** (không xóa); bấm lại để hiện. Nút **Hide all** và **Show all hidden** phía trên bảng ẩn hoặc hiện cả loạt (chỉ các model khớp ô tìm, nếu bạn đang tìm). Model ẩn nằm cuối bảng dưới dòng *Hidden*, có nhãn **hidden** màu cam.
+- **Ô lọc:** gõ nhiều từ theo thứ tự bất kỳ (\`gemini flash\`), thêm \`-từ\` để loại (\`openrouter -free\`). Hàng nút bên dưới chỉ hiện model **Starred**, **Hidden**, **Vision**, **Free**, **Customized** hoặc **Failed** (đã lỗi hoặc test hỏng).
+- **Thùng rác:** gỡ model khỏi mọi danh sách của app, kể cả Auto, để trang gọn và nhẹ khi provider liệt kê hàng trăm model. Provider vẫn giữ model đó. **Remove shown** gỡ cả loạt đang lọc (có hỏi lại). Mở **Removed models** ở cuối trang để đem từng model hoặc tất cả trở lại.
+- Bảng hiện **20 model mỗi trang** (nút mũi tên ở cuối bảng). Ẩn, gắn sao hay gỡ model thì dòng đó đứng yên tại chỗ và trang không nhảy; thứ tự (sao lên đầu, ẩn xuống cuối) được xếp lại khi mở lại trang.
 - **Test:** gửi thử một tin ngắn, kết quả hiện ở cột Test (chạy được, lỗi key, hết quota, lỗi mạng…). **Test all** thử cả danh sách; với llama.cpp chỉ thử các model đang nạp, vì thử model chưa nạp sẽ nạp nó (vài GB).
 - **Settings:** system prompt và tham số **riêng cho model đó** (temperature, top_p, độ dài tối đa…). **Defaults for all models** áp dụng cho mọi model chưa chỉnh riêng.
 - **Chat:** mở chat mới với model này.
@@ -1071,7 +1074,10 @@ On the Text tab, the top right picks the **provider**. Each row is a model.
 
 - **⭐ (star):** marks models you trust. Starred models come first and **Auto** prefers them.
 - **Max context:** the model's context limit (see [Tokens and context](/help/context)).
-- **Eye:** hides the model from the model picker and from **Auto** (it is not deleted); click again to show it. **Hide all** and **Show all hidden** above the table do it for many at once (only the models matching the search, when you are searching).
+- **Eye:** hides the model from the model picker and from **Auto** (it is not deleted); click again to show it. **Hide all** and **Show all hidden** above the table do it for many at once (only the models matching the search, when you are searching). Hidden models sit at the end of the table under a *Hidden* line, with an amber **hidden** badge.
+- **Filter box:** several words in any order (\`gemini flash\`), \`-word\` to leave some out (\`openrouter -free\`). The row of buttons under it shows only **Starred**, **Hidden**, **Vision**, **Free**, **Customized** or **Failed** (an error or a failed test) models.
+- **Bin:** removes a model from every list in the app, Auto included, so the page stays short and light when a provider lists hundreds. The provider keeps it. **Remove shown** removes all those the filter shows (after asking). Open **Removed models** at the end of the page to bring one or all back.
+- The table shows **20 models a page** (arrow buttons under it). Hiding, starring or removing a model leaves the rows where they are and the page where it was scrolled; the order (starred first, hidden last) is set again when the page is opened again.
 - **Test:** sends a short message; the result shows in the Test column (works, bad key, out of quota, network error…). **Test all** tries the whole list; for llama.cpp it only tests loaded models, since testing an unloaded one would load it (several GB).
 - **Settings:** system prompt and parameters **for that model only** (temperature, top_p, max length…). **Defaults for all models** applies to every model you haven't tuned.
 - **Chat:** starts a new chat with this model.

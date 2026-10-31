@@ -72,6 +72,7 @@ providers.delete('/:id', (req, res) => {
   run('DELETE FROM providers WHERE id = ?', req.params.id);
   run('DELETE FROM model_icons WHERE provider_id = ?', req.params.id);
   run('DELETE FROM model_hidden WHERE provider_id = ?', req.params.id);
+  run('DELETE FROM model_removed WHERE provider_id = ?', req.params.id);
   res.json({ ok: true });
 });
 
@@ -94,6 +95,21 @@ providers.put('/:id/hidden', (req, res) => {
   for (const model of models) {
     if (hidden) run('INSERT OR IGNORE INTO model_hidden (provider_id, model) VALUES (?, ?)', p.id, model);
     else run('DELETE FROM model_hidden WHERE provider_id = ? AND model = ?', p.id, model);
+  }
+  res.json({ ok: true });
+});
+
+// Removes several models from this app's lists, or brings them back: the provider still has them, they are just not
+// listed anywhere here. GET lists the removed ones, to bring back.
+providers.get('/:id/removed', (req, res) => {
+  res.json(all<{ model: string }>('SELECT model FROM model_removed WHERE provider_id = ? ORDER BY model', getProvider(req.params.id).id).map((r) => r.model));
+});
+providers.put('/:id/removed', (req, res) => {
+  const { models, removed } = z.object({ models: z.array(z.string().min(1)).max(5000), removed: z.boolean() }).parse(req.body);
+  const p = getProvider(req.params.id);
+  for (const model of models) {
+    if (removed) run('INSERT OR IGNORE INTO model_removed (provider_id, model) VALUES (?, ?)', p.id, model);
+    else run('DELETE FROM model_removed WHERE provider_id = ? AND model = ?', p.id, model);
   }
   res.json({ ok: true });
 });

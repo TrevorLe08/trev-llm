@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client.ts';
-import { modelPricesQuery, modelSettingsQuery, modelsQuery, presetsQuery, providersQuery, queryClient, refreshModels } from '@/api/queries.ts';
+import { modelPricesQuery, modelSettingsQuery, modelsQuery, presetsQuery, providersQuery, queryClient, refreshModels, removedModelsQuery } from '@/api/queries.ts';
 import type { ModelInfo, ModelPrice, ModelSettings, Params, Preset } from '@/types.ts';
 import { get, guard, set, useStore, type TestResult } from '@/state/store.ts';
 
@@ -109,8 +109,8 @@ export async function deletePreset(id: string) {
 export async function toggleStar(model: string, starred: boolean) {
   const { providerId } = get();
   queryClient.setQueryData(modelsQuery(providerId).queryKey, (list) => list?.map((m) => (m.id === model ? { ...m, starred } : m)));
-  await guard(() => api(`/providers/${providerId}/stars`, 'PUT', { model, starred }));
-  void refreshModels(providerId);
+  // the list already shows it: asking the provider for the whole list again only on failure
+  if ((await guard(() => api(`/providers/${providerId}/stars`, 'PUT', { model, starred }))) === undefined) void refreshModels(providerId);
 }
 
 // The icon shown for a model (logo or emoji); null goes back to the one guessed from its name.
@@ -126,8 +126,17 @@ export async function setHidden(models: string[], hidden: boolean) {
   const { providerId } = get();
   const ids = new Set(models);
   queryClient.setQueryData(modelsQuery(providerId).queryKey, (list) => list?.map((m) => (ids.has(m.id) ? { ...m, hidden } : m)));
-  await guard(() => api(`/providers/${providerId}/hidden`, 'PUT', { models, hidden }));
+  if ((await guard(() => api(`/providers/${providerId}/hidden`, 'PUT', { models, hidden }))) === undefined) void refreshModels(providerId);
+}
+
+// Removes models from every list of this app, Auto included (the provider keeps them), or brings them back.
+export async function setRemoved(models: string[], removed: boolean) {
+  const { providerId } = get();
+  const ids = new Set(models);
+  if (removed) queryClient.setQueryData(modelsQuery(providerId).queryKey, (list) => list?.filter((m) => !ids.has(m.id)));
+  await guard(() => api(`/providers/${providerId}/removed`, 'PUT', { models, removed }));
   void refreshModels(providerId);
+  void queryClient.invalidateQueries({ queryKey: removedModelsQuery(providerId).queryKey });
 }
 
 export const starredFirst = <T extends { starred?: boolean }>(list: T[]) => [...list].sort((a, b) => +!!b.starred - +!!a.starred);

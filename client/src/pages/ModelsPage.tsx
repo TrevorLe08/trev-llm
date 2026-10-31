@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useShallow } from 'zustand/react/shallow';
-import { Cpu, Eye, EyeOff, SlidersHorizontal, Star, FlaskConical, Loader2, MessageSquare, RefreshCw, Search } from 'lucide-react';
-import { useStore } from '@/state/store.ts';
-import { loadModel, loadModels, setModel, setModelIcon, setHidden, setProvider, starredFirst, toggleStar, testKey, testModel, testModels, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
+import { ChevronLeft, ChevronRight, Cpu, Eye, EyeOff, SlidersHorizontal, Star, FlaskConical, Loader2, MessageSquare, RefreshCw, Search, Trash2, Undo2 } from 'lucide-react';
+import { useStore, type TestResult } from '@/state/store.ts';
+import { loadModel, loadModels, setModel, setModelIcon, setHidden, setRemoved, setProvider, starredFirst, toggleStar, testKey, testModel, testModels, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
 import ModelErrorBadge from '@/components/models/ModelErrorBadge.tsx';
-import { embeddingQuery, modelSettingsQuery, providersQuery } from '@/api/queries.ts';
+import { embeddingQuery, modelSettingsQuery, providersQuery, removedModelsQuery } from '@/api/queries.ts';
+import { ask } from '@/components/layout/AskDialog.tsx';
 import type { ModelInfo } from '@/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -26,12 +27,27 @@ import { iconFor } from '@/lib/model-icons.ts';
 import EmbeddingPanel from '@/components/models/EmbeddingPanel.tsx';
 import { cn as join } from '@/lib/utils';
 
+const PAGE = 20; // models per page of the table
+type Facts = { tests: Record<string, TestResult>; providerId: string; customized: Set<string> };
+// The quick filters above the table, each with what it keeps.
+const FILTERS = {
+  all: ['All', () => true],
+  starred: ['Starred', (m) => !!m.starred],
+  shown: ['Not hidden', (m) => !m.hidden],
+  hidden: ['Hidden', (m) => !!m.hidden],
+  vision: ['Vision', (m) => !!m.vision],
+  free: ['Free', (m) => /(^|[:/_-])free\b/i.test(m.id) || (m.price?.input === 0 && m.price.output === 0)],
+  customized: ['Customized', (m, f) => f.customized.has(m.id)],
+  failed: ['Failed', (m, f) => !!m.error || f.tests[testKey(f.providerId, m.id)]?.status === 'error'],
+} satisfies Record<string, [string, (m: ModelInfo, f: Facts) => boolean]>;
+
 export default function ModelsPage() {
   const s = useStore(useShallow((st) => ({ providerId: st.providerId, tests: st.tests })));
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const embedding = params.get('tab') === 'embedding'; // text models chat; an embedding model only helps notebook search
   const [q, setQ] = useState('');
+  const [only, setOnly] = useState<keyof typeof FILTERS>('all');
   const [testingAll, setTestingAll] = useState(false);
   const [config, setConfig] = useState<ConfigTarget | null>(null);
   const { data: settings = [] } = useQuery(modelSettingsQuery);
@@ -42,12 +58,40 @@ export default function ModelsPage() {
   const isLlama = provider?.kind === 'llamacpp';
   const [loadCfg, setLoadCfg] = useState<LoadTarget | null>(null);
   const progress = useLlamaProgress(isLlama);
+  const { data: removed = [] } = useQuery(removedModelsQuery(s.providerId));
 
-  // hidden models sink to the bottom, so the ones you chat with stay together at the top; embedding models (llama.cpp
-  // files in the same folders) after them
-  const shown = starredFirst(models)
-    .sort((a, b) => +!!a.hidden - +!!b.hidden || +(a.type === 'embedding') - +(b.type === 'embedding'))
-    .filter((m) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()));
+  // Starred first, hidden models sunk to the bottom (the ones you chat with stay together at the top), embedding models
+  // (llama.cpp files in the same folders) after them. Sorted when the list arrives or changes, not each time a model is
+  // starred, hidden or removed: the rows stay where they are while you go down the list clicking. Another provider, or a
+  // model the order has not seen (a new one listed, one brought back), sorts again.
+  const [order, setOrder] = useState({ providerId: '', rank: new Map<string, number>(), sunk: new Set<string>() });
+  if (models.length && (order.providerId !== s.providerId || models.some((m) => !order.rank.has(m.id)))) {
+    const sorted = starredFirst(models).sort((a, b) => +!!a.hidden - +!!b.hidden || +(a.type === 'embedding') - +(b.type === 'embedding'));
+    setOrder({ providerId: s.providerId, rank: new Map(sorted.map((m, i) => [m.id, i])), sunk: new Set(models.filter((m) => m.hidden).map((m) => m.id)) });
+  }
+  // The filter: every word somewhere in the id or name, in any order ("gemini flash"); "-word" leaves those out
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const matched = [...models]
+    .sort((a, b) => (order.rank.get(a.id) ?? 0) - (order.rank.get(b.id) ?? 0))
+    .filter((m) => {
+      const hay = `${m.id} ${m.name ?? ''}`.toLowerCase();
+      return words.every((w) => (w.startsWith('-') && w.length > 1 ? !hay.includes(w.slice(1)) : hay.includes(w)));
+    });
+  const facts = { tests: s.tests, providerId: s.providerId, customized: new Set(settings.filter((x) => x.providerId === s.providerId).map((x) => x.model)) };
+  const shown = matched.filter((m) => FILTERS[only][1](m, facts));
+  const narrowed = words.length > 0 || only !== 'all'; // the bulk buttons act on what is shown (every page)
+  // PAGE rows at a time, so a router listing hundreds stays quick; another filter starts again at the first page, hiding or
+  // removing a model keeps the page (the last one if it ran out)
+  const filterKey = `${s.providerId}\n${q}\n${only}`;
+  const [pg, setPg] = useState({ key: '', n: 0 });
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE));
+  const page = pg.key === filterKey ? Math.min(pg.n, pages - 1) : 0;
+  const rows = shown.slice(page * PAGE, (page + 1) * PAGE);
+  const table = useRef<HTMLDivElement>(null);
+  const goTo = (n: number) => {
+    setPg({ key: filterKey, n });
+    if (table.current && table.current.getBoundingClientRect().top < 0) table.current.scrollIntoView({ block: 'start' }); // the new page from its top
+  };
   const toHide = shown.filter((m) => !m.hidden).map((m) => m.id);
   const toShow = shown.filter((m) => m.hidden).map((m) => m.id);
   // Testing an unloaded llama.cpp model would load it (gigabytes), so "test all" sticks to loaded ones there.
@@ -120,9 +164,9 @@ export default function ModelsPage() {
             {isLlama && <LlamaPanel onDefaults={() => setLoadCfg({ model: '*', title: 'Default load settings for all llama.cpp models' })} />}
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-64">
+              <div className="relative w-72">
                 <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input className="pl-8" placeholder="Filter models…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter models" />
+                <Input className="pl-8" placeholder="Filter: gemini flash, -free…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter models" title="Every word must appear in the model's name, in any order; -word leaves those out" />
               </div>
               <Button
                 disabled={testingAll || !testable.length}
@@ -138,12 +182,25 @@ export default function ModelsPage() {
               {/* acts on what the filter shows: filter "gemini", hide those, then show the few you want */}
               {toHide.length > 0 && (
                 <Button variant="outline" onClick={() => void setHidden(toHide, true)} title="Hidden models are not offered when you chat, and Auto skips them. They are not deleted.">
-                  <EyeOff /> Hide {q.trim() ? 'shown' : 'all'} ({toHide.length})
+                  <EyeOff /> Hide {narrowed ? 'shown' : 'all'} ({toHide.length})
                 </Button>
               )}
               {toShow.length > 0 && (
                 <Button variant="outline" onClick={() => void setHidden(toShow, false)}>
-                  <Eye /> Show {q.trim() ? 'shown' : 'all'} hidden ({toShow.length})
+                  <Eye /> Show {narrowed ? 'shown' : 'all'} hidden ({toShow.length})
+                </Button>
+              )}
+              {narrowed && shown.length > 0 && (
+                <Button
+                  variant="outline"
+                  className="text-destructive hover:text-destructive"
+                  title="Take them off every list in this app, Auto included. The provider keeps them: bring them back under Removed models"
+                  onClick={async () => {
+                    const ok = await ask({ title: `Remove ${shown.length} model${shown.length === 1 ? '' : 's'}?`, description: 'They leave every list in this app, Auto included. The provider keeps them, and you can bring them back under Removed models at the bottom of this page.', confirm: 'Remove', destructive: true });
+                    if (ok !== null) void setRemoved(shown.map((m) => m.id), true);
+                  }}
+                >
+                  <Trash2 /> Remove shown ({shown.length})
                 </Button>
               )}
               {(okCount > 0 || errCount > 0) && (
@@ -153,9 +210,27 @@ export default function ModelsPage() {
               )}
             </div>
 
+            <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Show only">
+              {(Object.keys(FILTERS) as (keyof typeof FILTERS)[]).map((k) => {
+                const n = k === 'all' ? matched.length : matched.filter((m) => FILTERS[k][1](m, facts)).length;
+                if (!n && k !== 'all' && only !== k) return null;
+                return (
+                  <button
+                    key={k}
+                    role="radio"
+                    aria-checked={only === k}
+                    onClick={() => setOnly(k)}
+                    className={cn('cursor-pointer rounded-full border px-2.5 py-0.5 text-xs transition-colors', only === k ? 'border-primary bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground')}
+                  >
+                    {FILTERS[k][0]} <span className="tabular-nums opacity-70">{n}</span>
+                  </button>
+                );
+              })}
+            </div>
+
             {modelsError && <p className="text-sm text-destructive">{modelsError}</p>}
             {modelsLoading && !models.length && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
-            <div className="rounded-lg border">
+            <div ref={table} className="scroll-mt-4 rounded-lg border">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -173,10 +248,19 @@ export default function ModelsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {shown.map((m) => {
+              {rows.map((m, i) => {
                 const r = s.tests[testKey(s.providerId, m.id)];
                 return (
-                  <TableRow key={m.id} className={cn(m.hidden && 'opacity-60')}>
+                  <Fragment key={m.id}>
+                  {/* hidden ones come last, under their own heading */}
+                  {order.sunk.has(m.id) && !order.sunk.has(rows[i - 1]?.id) && (
+                    <TableRow className="hover:bg-transparent">
+                      <TableCell colSpan={10} className="bg-muted/60 py-1.5 pl-4 text-xs font-medium text-muted-foreground">
+                        <EyeOff className="mr-1.5 inline size-3.5" /> Hidden: not offered when you chat, Auto skips them
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  <TableRow className={cn(m.hidden && 'bg-muted/30 text-muted-foreground [&_img]:opacity-50')}>
                     <TableCell className="pl-4">
                       <div className="flex items-center gap-1.5 font-medium">
                         <button
@@ -207,8 +291,8 @@ export default function ModelsPage() {
                           </Badge>
                         )}
                         {m.hidden && (
-                          <Badge variant="secondary" title="Not offered when you chat, and Auto skips it">
-                            hidden
+                          <Badge variant="outline" className="border-amber-500/50 text-amber-600 dark:text-amber-400" title="Not offered when you chat, and Auto skips it">
+                            <EyeOff /> hidden
                           </Badge>
                         )}
                         {settings.some((x) => x.providerId === s.providerId && x.model === m.id) && (
@@ -289,9 +373,20 @@ export default function ModelsPage() {
                             <MessageSquare /> Chat
                           </Button>
                         )}
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          className="text-muted-foreground hover:text-destructive"
+                          onClick={() => void setRemoved([m.id], true)}
+                          aria-label={`Remove ${m.id}`}
+                          title="Remove from every list in this app, Auto included (the provider keeps it: bring it back under Removed models)"
+                        >
+                          <Trash2 />
+                        </Button>
                       </div>
                     </TableCell>
                   </TableRow>
+                  </Fragment>
                 );
               })}
               {!shown.length && (
@@ -303,7 +398,37 @@ export default function ModelsPage() {
               )}
             </TableBody>
           </Table>
+          {pages > 1 && (
+            <div className="flex items-center justify-end gap-2 border-t px-4 py-2 text-xs text-muted-foreground">
+              <span className="tabular-nums">
+                {page * PAGE + 1}–{Math.min((page + 1) * PAGE, shown.length)} of {shown.length}
+              </span>
+              <Button variant="outline" size="icon-sm" disabled={page === 0} onClick={() => goTo(page - 1)} aria-label="Previous models" title="Previous models">
+                <ChevronLeft />
+              </Button>
+              <Button variant="outline" size="icon-sm" disabled={page >= pages - 1} onClick={() => goTo(page + 1)} aria-label="Next models" title="Next models">
+                <ChevronRight />
+              </Button>
+            </div>
+          )}
         </div>
+            {removed.length > 0 && (
+              <details className="rounded-lg border px-4 py-2 text-sm">
+                <summary className="cursor-pointer text-muted-foreground">
+                  Removed models ({removed.length}): not listed anywhere in this app
+                </summary>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <Button variant="outline" size="sm" onClick={() => void setRemoved(removed, false)}>
+                    <Undo2 /> Bring all back
+                  </Button>
+                  {removed.map((id) => (
+                    <button key={id} onClick={() => void setRemoved([id], false)} title="Bring it back" className="flex cursor-pointer items-center gap-1 rounded-md bg-muted px-2 py-1 font-mono text-xs hover:bg-muted/60">
+                      <Undo2 className="size-3" /> {id}
+                    </button>
+                  ))}
+                </div>
+              </details>
+            )}
           </>
         )}
       </div>
