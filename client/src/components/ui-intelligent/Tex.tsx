@@ -4,15 +4,23 @@ import { cn } from '@/lib/utils';
 import Markdown from '@/components/chat/Markdown.tsx';
 import { splitMath } from './parse.ts';
 
-// A block's string with its $…$ maths drawn by KaTeX, as in chat answers. KaTeX escapes the text it is given and, not
-// trusted, refuses \href and the like, so its HTML is safe to inject.
+// A block's string with its `code` in monospace and its $…$ maths drawn by KaTeX, as in chat answers (a $ inside `code`
+// stays code). KaTeX escapes the text it is given and, not trusted, refuses \href and the like, so its HTML is safe to inject.
 export const Tex = memo(function Tex({ text }: { text: string }) {
-  if (!/\$|\\\(/.test(text)) return text;
-  return splitMath(text).map((p, i) =>
-    'text' in p ? (
-      <span key={i}>{p.text}</span>
+  if (!/[$`]|\\\(/.test(text)) return text;
+  return text.split(/(`[^`\n]+`)/).map((s, j) =>
+    j % 2 ? (
+      <code key={j} className="rounded bg-foreground/10 px-1 py-0.5 font-mono text-[0.9em]">
+        {s.slice(1, -1)}
+      </code>
     ) : (
-      <span key={i} className={cn(p.display && 'block overflow-x-auto py-1 text-center')} dangerouslySetInnerHTML={{ __html: katex.renderToString(p.tex, { throwOnError: false, displayMode: p.display }) }} />
+      splitMath(s).map((p, i) =>
+        'text' in p ? (
+          <span key={`${j}.${i}`}>{p.text}</span>
+        ) : (
+          <span key={`${j}.${i}`} className={cn(p.display && 'block overflow-x-auto py-1 text-center')} dangerouslySetInnerHTML={{ __html: katex.renderToString(p.tex, { throwOnError: false, displayMode: p.display }) }} />
+        ),
+      )
     ),
   );
 });

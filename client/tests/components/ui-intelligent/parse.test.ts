@@ -23,6 +23,12 @@ test('formulas: precedence, brackets, functions, names; no code runs', () => {
   assert.equal(f('round(income - spend, 1) / 1e3', { income: 9000.26, spend: 6000 }), 3.0003);
   assert.equal(f('max(1, 5, 3) + min(4, 2)'), 7);
   assert.throws(() => f('alert(1)'), /unknown function/);
+  assert.throws(() => f('constructor(1)'), /unknown function/);
+  // a tank lying on its side: R²·acos((R-h)/R) - (R-h)·√(2Rh-h²), half full = half the circle
+  assert.ok(Math.abs(f('R^2*acos(clamp((R-h)/R, -1, 1)) - (R-h)*sqrt(2*R*h - h^2)', { R: 1, h: 1 }) - Math.PI / 2) < 1e-12);
+  assert.equal(f('pi * r^2', { r: 2 }), 4 * Math.PI);
+  assert.equal(f('e', { e: 5 }), 5); // an input named like a constant wins
+  assert.equal(f('round(atan2(1, 1) * 180 / pi)'), 45);
   assert.throws(() => f('constructor'), /not an input/);
   assert.throws(() => f('10%'), /unexpected "%"/);
   assert.throws(() => f('(1 + 2'), /ends too early/);

@@ -454,7 +454,7 @@ export function Timeline({ items }: Of<'timeline'>) {
             <div className="min-w-0 pb-4">
               {t.time && <p className="text-xs font-medium text-muted-foreground">{t.time}</p>}
               <p className="text-sm font-medium"><Tex text={t.title} /></p>
-              {t.text && <p className="mt-0.5 text-sm text-muted-foreground"><Tex text={t.text} /></p>}
+              {t.text && <Rich text={t.text} className="mt-0.5 text-sm text-muted-foreground" />}
             </div>
           </li>
         );
@@ -506,7 +506,7 @@ export function Compare({ options }: Of<'compare'>) {
                 <p className="font-medium"><Tex text={o.name} /></p>
                 {o.badge && <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{o.badge}</span>}
               </div>
-              {o.text && <p className="text-sm text-muted-foreground"><Tex text={o.text} /></p>}
+              {o.text && <Rich text={o.text} className="text-sm text-muted-foreground" />}
             </div>
             {shown.map((a) =>
               o[a.key].length ? (
@@ -550,7 +550,7 @@ export function Places({ places }: Of<'places'>) {
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium">{p.name}</p>
             {p.address && <p className="text-xs text-muted-foreground">{p.address}</p>}
-            {p.note && <p className="mt-0.5 text-sm"><Tex text={p.note} /></p>}
+            {p.note && <Rich text={p.note} className="mt-0.5 text-sm" />}
           </div>
           <a href={href(p)} target="_blank" rel="noopener noreferrer" className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground" title="Open in OpenStreetMap">
             <MapPin className="size-3.5" /> Map <ExternalLink className="size-3" />
