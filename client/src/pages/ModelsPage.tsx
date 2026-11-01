@@ -25,6 +25,7 @@ import IconPicker from '@/components/models/IconPicker.tsx';
 import { ProviderIcon } from '@/components/models/ModelIcon.tsx';
 import { iconFor } from '@/lib/model-icons.ts';
 import EmbeddingPanel from '@/components/models/EmbeddingPanel.tsx';
+import PriceList from '@/components/models/PriceList.tsx';
 import { cn as join } from '@/lib/utils';
 
 const PAGE = 20; // models per page of the table
@@ -412,6 +413,7 @@ export default function ModelsPage() {
             </div>
           )}
         </div>
+            {!isLlama && <PriceList providerId={s.providerId} models={shown} filterKey={filterKey} />}
             {removed.length > 0 && (
               <details className="rounded-lg border px-4 py-2 text-sm">
                 <summary className="cursor-pointer text-muted-foreground">

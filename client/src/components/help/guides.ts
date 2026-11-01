@@ -35,7 +35,7 @@ Chọn một hãng thì app tự điền tên, loại và địa chỉ, bạn ch
 
 ![Danh sách model ở thanh trên](help:model-picker)
 
-- **Auto** tự chọn model hợp với từng tin nhắn (ưu tiên model bạn gắn sao ⭐).
+- **Auto** tự chọn model hợp với từng tin nhắn: model gắn sao ⭐ trước, rồi model rẻ hơn; việc khó (code, suy luận) thì model mạnh trước.
 - Chữ **Online** cho biết máy đang có internet. Khi mất mạng, provider cloud bị khóa và chỉ còn model local.
 - Nút **bình thí nghiệm** gửi thử một tin ngắn để biết model có trả lời được không, nên bấm trước khi chat dài.
 - Nút **thanh trượt** mở cài đặt riêng của model (system prompt, tham số).
@@ -97,7 +97,7 @@ In the top bar, the left box is the **provider** and the right box is the **mode
 
 ![The model list in the top bar](help:model-picker)
 
-- **Auto** picks a model that suits each message (models you starred ⭐ come first).
+- **Auto** picks a model that suits each message: starred ⭐ models first, then cheaper ones; for hard work (code, reasoning) the stronger models first.
 - **Online** shows the computer has internet. When offline, cloud providers are locked and only local models remain.
 - The **flask** button sends a short test message to see whether the model answers; press it before a long chat.
 - The **sliders** button opens that model's own settings (system prompt, parameters).
@@ -297,7 +297,7 @@ Khi thanh Context đầy dần, gõ **/compact** (có thể thêm yêu cầu, v�
 
 ## Trang Usage
 
-Manage → **Usage**: mọi lần app gọi model (chat, viết lại câu hỏi khi tìm trong notebook, /compact, Studio, tóm tắt nguồn, embedding) cùng số token nhà cung cấp đếm được, theo **Today / 24h / 7 days / 30 days / All**: tổng, biểu đồ theo giờ hoặc ngày, theo provider, theo việc, theo model và các lần gọi gần nhất. Cột tiền chỉ có khi model có giá (nhập ở Settings của model, hoặc provider tự báo như OpenRouter); đây là ước tính, không phải hóa đơn. Xóa chat thì số liệu vẫn còn.
+Manage → **Usage**: mọi lần app gọi model (chat, viết lại câu hỏi khi tìm trong notebook, /compact, Studio, tóm tắt nguồn, embedding) cùng số token nhà cung cấp đếm được, theo **Today / 24h / 7 days / 30 days / All**: tổng, biểu đồ theo giờ hoặc ngày, theo provider, theo việc, theo model và các lần gọi gần nhất. Cột tiền chỉ có khi model có giá (nhập ở danh sách **Prices** trên trang Models hoặc Settings của model, hoặc provider tự báo như OpenRouter); đây là ước tính, không phải hóa đơn. Xóa chat thì số liệu vẫn còn.
 
 - Số token ghi đầy đủ (1,412,345 chứ không làm tròn thành 1.4M), để so được với trang của nhà cung cấp.
 - Embedding qua Gemini (Google hay 9Router) không báo số token, nên app ước lượng theo độ dài văn bản. Các lần gọi trước khi có ước lượng này vẫn ghi 0.
@@ -352,7 +352,7 @@ When the Context bar fills up, type **/compact** (optionally with a request, e.g
 
 ## The Usage page
 
-Manage → **Usage**: every model call the app makes (chat, rewriting a question for notebook search, /compact, Studio, source summaries, embedding) with the tokens the provider counted, over **Today / 24h / 7 days / 30 days / All**: totals, a chart by hour or day, by provider, by use, by model and the latest calls. Costs show only for models with a price (typed in a model's Settings, or listed by the provider, like OpenRouter); they are estimates, not the bill. Deleting a chat keeps its usage.
+Manage → **Usage**: every model call the app makes (chat, rewriting a question for notebook search, /compact, Studio, source summaries, embedding) with the tokens the provider counted, over **Today / 24h / 7 days / 30 days / All**: totals, a chart by hour or day, by provider, by use, by model and the latest calls. Costs show only for models with a price (typed in the **Prices** list on the Models page or in a model's Settings, or listed by the provider, like OpenRouter); they are estimates, not the bill. Deleting a chat keeps its usage.
 
 - Token counts are written in full (1,412,345 rather than 1.4M), so they can be checked against the provider's own page.
 - Embedding through Gemini (Google or 9Router) reports no token count, so the app estimates it from the length of the text. Calls from before this estimate still show 0.
@@ -1049,7 +1049,7 @@ Hai tab ở đầu trang: **Text** là các model chat và viết (phần lớn 
 
 ## Các nút trên mỗi dòng
 
-- **⭐ (sao):** đánh dấu model bạn tin dùng. Model có sao nằm đầu danh sách và **Auto** ưu tiên chúng.
+- **⭐ (sao):** đánh dấu model bạn tin dùng. Model có sao nằm đầu danh sách và **Auto** chọn chúng trước (xem phần *Giá và cách Auto chọn model* bên dưới).
 - **Max context:** giới hạn context của model (xem [Token và context](/help/context)).
 - **Mắt:** ẩn model khỏi ô chọn model và khỏi **Auto** (không xóa); bấm lại để hiện. Nút **Hide all** và **Show all hidden** phía trên bảng ẩn hoặc hiện cả loạt (chỉ các model khớp ô tìm, nếu bạn đang tìm). Model ẩn nằm cuối bảng dưới dòng *Hidden*, có nhãn **hidden** màu cam.
 - **Test:** gửi thử một tin ngắn, kết quả hiện ở cột Test (chạy được, lỗi key, hết quota, lỗi mạng…). **Test all** thử cả danh sách; với llama.cpp chỉ thử các model đang nạp, vì thử model chưa nạp sẽ nạp nó (vài GB).
@@ -1069,6 +1069,21 @@ Router như 9Router hay OpenRouter liệt kê hàng trăm model. Mấy cách đ�
 - **Removed models** ở cuối trang (bấm để mở) liệt kê model đã gỡ: bấm một model để đem nó trở lại, hoặc **Bring all back**.
 - Bảng hiện **20 model mỗi trang**, nút mũi tên ở cuối bảng. Đổi ô lọc hay nút lọc thì về trang 1.
 - Ẩn, gắn sao hay gỡ model thì dòng đó đứng yên tại chỗ và trang không cuộn đi đâu, nên bấm lần lượt cả loạt rất nhanh. Thứ tự (sao lên đầu, ẩn xuống cuối dưới dòng *Hidden*, nhãn **hidden** màu cam) được xếp lại khi mở lại trang.
+
+## Giá và cách Auto chọn model
+
+Dưới bảng là danh sách **Prices (USD per 1M tokens)**: mỗi model một dòng với ba ô **Input**, **Cached**, **Output**, 20 model mỗi trang, theo đúng ô lọc và nút lọc phía trên.
+
+- Gõ giá cho bao nhiêu model tùy ý, qua nhiều trang, rồi bấm **Save** một lần. Dòng đã sửa có nền xanh nhạt; nút ghi số model sẽ lưu, **Discard** bỏ hết chỗ chưa lưu.
+- Để trống cả Input lẫn Output là xóa giá. Số mờ trong ô là giá provider tự báo (OpenRouter), dùng khi bạn không gõ giá khác.
+- Giá dùng để tính tiền dưới mỗi câu trả lời, trong trang Usage, và để **Auto** chọn model. Model local (llama.cpp) miễn phí nên không có danh sách này.
+
+**Auto** chọn model cho từng tin nhắn theo thứ tự:
+
+1. Model gắn sao ⭐.
+2. Việc khó (code, *chứng minh*, *suy luận*, hoặc reasoning **high**): model mạnh hơn trước. Mạnh là model chuyên việc đó (code thì Codestral…), có chỉnh được mức suy nghĩ, hoặc tên kiểu *pro*, *opus*, *sonnet*, *max*; tên kiểu *flash*, *mini*, *lite* bị trừ điểm. Mạnh ngang nhau thì model rẻ hơn.
+3. Việc thường: model **rẻ hơn** trước (giá Input + Output); câu hỏi ngắn thì ưu tiên model nhỏ nhanh.
+4. Model chưa có giá được coi như giá ở giữa các model đã có giá, nên nhập giá cho vài model không đẩy các model còn lại lên đầu hay xuống cuối. Muốn Auto dùng model miễn phí trước thì gõ giá 0 cho nó.
 
 ## Icon cho model và provider
 
@@ -1114,7 +1129,7 @@ On the Text tab, the top right picks the **provider**. Each row is a model.
 
 ## Buttons on each row
 
-- **⭐ (star):** marks models you trust. Starred models come first and **Auto** prefers them.
+- **⭐ (star):** marks models you trust. Starred models come first and **Auto** picks them first (see *Prices and how Auto picks a model* below).
 - **Max context:** the model's context limit (see [Tokens and context](/help/context)).
 - **Eye:** hides the model from the model picker and from **Auto** (it is not deleted); click again to show it. **Hide all** and **Show all hidden** above the table do it for many at once (only the models matching the search, when you are searching). Hidden models sit at the end of the table under a *Hidden* line, with an amber **hidden** badge.
 - **Test:** sends a short message; the result shows in the Test column (works, bad key, out of quota, network error…). **Test all** tries the whole list; for llama.cpp it only tests loaded models, since testing an unloaded one would load it (several GB).
@@ -1134,6 +1149,21 @@ Routers like 9Router or OpenRouter list hundreds of models. Ways to keep the tab
 - **Removed models** at the end of the page (click to open) lists the removed ones: click one to bring it back, or **Bring all back**.
 - The table shows **20 models a page**, with arrow buttons under it. Changing the filter goes back to page 1.
 - Hiding, starring or removing a model leaves its row where it is and the page where it was scrolled, so you can go down a list clicking. The order (starred first, hidden last under a *Hidden* line with an amber **hidden** badge) is set again when the page is opened again.
+
+## Prices and how Auto picks a model
+
+Under the table is the **Prices (USD per 1M tokens)** list: a row per model with three boxes, **Input**, **Cached** and **Output**, 20 models a page, following the filter box and quick filters above.
+
+- Type prices for as many models as you like, across pages, then click **Save** once. Changed rows get a light blue background; the button shows how many models it will save, and **Discard** drops whatever is not saved.
+- Leaving both Input and Output empty deletes the price. Dimmed numbers in the boxes are the provider's own prices (OpenRouter), used unless you type others.
+- Prices give the cost under each reply and on the Usage page, and let **Auto** pick. Local models (llama.cpp) are free, so they have no such list.
+
+**Auto** picks a model for each message in this order:
+
+1. Starred ⭐ models.
+2. Hard work (code, *prove*, *step by step*, or reasoning set to **high**): stronger models first. Stronger means made for that kind of work (Codestral for code…), takes a thinking setting, or named like *pro*, *opus*, *sonnet*, *max*; names like *flash*, *mini*, *lite* count against. Between equals, the cheaper one.
+3. Anything else: the **cheaper** model first (Input + Output price); a short question prefers a small fast model.
+4. A model without a price counts as the middle of the priced ones, so pricing a few models does not push the rest to the top or the bottom. To have Auto use a free model first, give it a price of 0.
 
 ## Icons for models and providers
 

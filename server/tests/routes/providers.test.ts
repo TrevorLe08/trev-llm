@@ -13,13 +13,14 @@ process.env.DATA_DIR = dataDir;
 const { db, run } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { providers } = await import('../../src/routes/providers.ts');
+const { modelSettings } = await import('../../src/routes/model-settings.ts');
 
 // An OpenAI-compatible server with two models.
 const mock = http.createServer((_req, res) =>
   res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'gemini-x', object: 'model' }, { id: 'other', object: 'model' }] })),
 );
 mock.listen(0);
-const app = express().use(express.json()).use('/providers', providers);
+const app = express().use(express.json()).use('/providers', providers).use(modelSettings);
 app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
 const server = app.listen(0);
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -89,4 +90,17 @@ test('a removed model is left out of the list until it is brought back; a delete
   await call('PUT', '/providers/r/removed', { models: ['other', 'gemini-x'], removed: true });
   await call('DELETE', '/providers/r');
   assert.equal(db.prepare('SELECT count(*) AS n FROM model_removed').get()!.n, 0);
+});
+
+test('prices of several models save at once; null forgets one; a bad one saves none', async () => {
+  const { data: prov } = await call('POST', '/providers', { name: 'Priced', kind: 'openai', base_url: 'http://127.0.0.1:1/v1' });
+  const put = (prices: unknown) => call('PUT', '/model-prices', { providerId: prov.id, prices });
+  const mine = (rows: { providerId: string; model: string }[]) => rows.filter((r) => r.providerId === prov.id);
+  let r = await put([{ model: 'a', price: { input: 1, cached: null, output: 2 } }, { model: 'b', price: { input: 0.5, cached: 0.1, output: 1 } }]);
+  assert.deepEqual(mine(r.data).map((x) => x.model).sort(), ['a', 'b']);
+  r = await put([{ model: 'a', price: null }, { model: 'b', price: { input: 3, cached: null, output: 4 } }]);
+  assert.deepEqual(mine(r.data), [{ providerId: prov.id, model: 'b', input: 3, cached: null, output: 4 }]);
+  r = await put([{ model: 'c', price: { input: 1, cached: null, output: 1 } }, { model: 'd', price: { input: -1, cached: null, output: 1 } }]);
+  assert.equal(r.status, 400);
+  assert.equal(mine((await call('GET', '/model-prices')).data).length, 1);
 });

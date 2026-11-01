@@ -126,7 +126,7 @@ function Form({ target, all, onClose }: { target: ConfigTarget; all: ModelSettin
       const next = input === null && output === null ? null : { input: input ?? 0, cached, output: output ?? 0 };
       if (next || had)
         try {
-          queryClient.setQueryData(modelPricesQuery.queryKey, await api('/model-prices', 'PUT', { providerId: target.providerId, model: target.model, price: next }));
+          queryClient.setQueryData(modelPricesQuery.queryKey, await api('/model-prices', 'PUT', { providerId: target.providerId, prices: [{ model: target.model, price: next }] }));
         } catch (err) {
           toast.error((err as Error).message);
           return;

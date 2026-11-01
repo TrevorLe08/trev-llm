@@ -1,7 +1,7 @@
 import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import type { ChatCompletionContentPart, ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
-import { get, run, type ConversationRow } from '../core/db.ts';
+import { all, get, run, type ConversationRow } from '../core/db.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { emit, endJob, startJob, watch } from '../core/jobs.ts';
 import { AUTO, MAX_AUTO_TRIES, coolDown, needOf, rankModels } from '../models/auto.ts';
@@ -206,7 +206,9 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           const need = needOf(lastUser, { images: parts.images > 0, promptTokens, maxTokens: cfg.params.max_tokens, reasoningEffort: cfg.params.reasoning_effort });
           const sticky = history.findLast((m) => m.role === 'assistant' && m.auto && m.content)?.model;
           infos = await listModelsWithState(provider);
-          candidates = rankModels(infos, need, provider, sticky);
+          // prices typed on the Models page win over the ones the provider lists
+          const typed = new Map(all<{ model: string } & NonNullable<ModelInfo['price']>>('SELECT model, input, cached, output FROM model_prices WHERE provider_id = ?', provider.id).map((p) => [p.model, p]));
+          candidates = rankModels(infos.map((m) => (typed.has(m.id) ? { ...m, price: typed.get(m.id) } : m)), need, provider, sticky);
           if (!candidates.length)
             throw new HttpError(
               400,

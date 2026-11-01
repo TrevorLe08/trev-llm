@@ -36,6 +36,17 @@ const PREFER = {
   quick: /\b(flash|lite|mini|small|fast|instant|haiku|nano|[138]b)\b/i, // word-bounded: "gemini" is not "mini"
 };
 
+const STRONG = /\b(pro|opus|sonnet|ultra|large|max|plus)\b/i; // a provider's bigger models
+
+// How well a model suits a hard task (code or reasoning): made for that kind of task, takes a thinking setting, has a
+// big model's name; a small model's name counts against it.
+const power = (m: ModelInfo, need: Need) =>
+  (need.code && PREFER.code.test(m.id) ? 2 : 0) +
+  (need.reasoning && PREFER.reasoning.test(m.id) ? 2 : 0) +
+  (m.reasoning?.some((e) => e !== 'none') ? 1 : 0) +
+  (STRONG.test(m.id) ? 1 : 0) -
+  (PREFER.quick.test(m.id) ? 1 : 0);
+
 // Models that just failed are skipped for a minute so the next reply does not hit them again.
 const cooling = new Map<string, number>();
 export const coolDown = (providerId: string, model: string, ms = 60_000) => cooling.set(`${providerId}:${model}`, Date.now() + ms);
@@ -43,9 +54,12 @@ const isCooling = (providerId: string, model: string, now: number) => (cooling.g
 
 /**
  * Candidate models for one reply, best first. Hard requirements filter (and models whose last answer was an error
- * are left out until they work again, and so are hidden ones); starred models come before the rest; the task type reorders within those;
- * otherwise the provider's own list order wins. `sticky` (the model auto used last in this chat) stays first
- * while it still qualifies, so a conversation keeps one voice and format.
+ * are left out until they work again, and so are hidden ones); starred models come before the rest. Within those a hard
+ * task (code, reasoning) takes the most capable model first, then the cheapest; anything else the cheapest first, and
+ * for a short question a small fast one; otherwise the provider's own list order wins. Price is input + output per
+ * million tokens (`price`: typed on the Models page or listed by the provider); a model without one counts as the middle
+ * of the known prices, so pricing a few models does not push the rest to either end. `sticky` (the model auto used last
+ * in this chat) stays first while it still qualifies, so a conversation keeps one voice and format.
  */
 export function rankModels(models: ModelInfo[], need: Need, provider: Pick<ProviderRow, 'id' | 'kind'>, sticky?: string | null, now = Date.now()) {
   const eligible = models.filter((m) => {
@@ -56,15 +70,19 @@ export function rankModels(models: ModelInfo[], need: Need, provider: Pick<Provi
     if (ctx && need.promptTokens + need.maxTokens > ctx) return false;
     return !isCooling(provider.id, m.id, now);
   });
-  const score = (m: ModelInfo, i: number) =>
-    i +
-    (m.id === sticky ? -1e6 : 0) +
-    (m.starred ? -1e5 : 0) +
-    (need.code && PREFER.code.test(m.id) ? -1e4 : 0) +
-    (need.reasoning && PREFER.reasoning.test(m.id) ? -1e4 : 0) +
-    (need.quick && PREFER.quick.test(m.id) ? -5e3 : 0);
+  const known = eligible.flatMap((m) => (m.price ? [m.price.input + m.price.output] : [])).sort((a, b) => a - b);
+  const middle = known[Math.floor(known.length / 2)] ?? 0;
+  const hard = need.code || need.reasoning;
+  const key = (m: ModelInfo, i: number) => [
+    m.id === sticky ? 0 : 1,
+    m.starred ? 0 : 1,
+    hard ? -power(m, need) : 0,
+    m.price ? m.price.input + m.price.output : middle,
+    need.quick && PREFER.quick.test(m.id) ? 0 : 1,
+    i,
+  ];
   return eligible
-    .map((m, i) => ({ id: m.id, s: score(m, i) }))
-    .sort((a, b) => a.s - b.s)
+    .map((m, i) => ({ id: m.id, k: key(m, i) }))
+    .sort((a, b) => a.k.reduce((d, v, j) => d || v - b.k[j], 0))
     .map((x) => x.id);
 }

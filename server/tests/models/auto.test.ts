@@ -37,6 +37,21 @@ test('auto: hidden models are never picked', () => {
   assert.deepEqual(rankModels([m('a', { hidden: true }), m('b')], need('x'), p), ['b']);
 });
 
+test('auto: cheapest first for an easy task, an unpriced model counts as the middle price, stars still come first', () => {
+  const price = (input: number, output: number) => ({ price: { input, cached: null, output } });
+  const list = [m('dear', price(3, 15)), m('cheap', price(0.1, 0.4)), m('mid', price(1, 4)), m('unknown')]; // unknown = the middle price (mid's), after it in list order
+  assert.deepEqual(rankModels(list, need('hi'), p), ['cheap', 'mid', 'unknown', 'dear']);
+  assert.deepEqual(rankModels([...list, m('fav', { starred: true, ...price(5, 25) })], need('hi'), p)[0], 'fav');
+});
+
+test('auto: a hard task takes the most capable model first, then the cheaper of equals', () => {
+  const price = (input: number, output: number) => ({ price: { input, cached: null, output } });
+  const list = [m('x/flash-lite', price(0.1, 0.4)), m('x/pro', { reasoning: ['low', 'high'], ...price(2, 12) }), m('x/max', { reasoning: ['low', 'high'], ...price(5, 25) })];
+  const hard = need('chứng minh định lý này');
+  assert.deepEqual(rankModels(list, hard, p), ['x/pro', 'x/max', 'x/flash-lite']);
+  assert.deepEqual(rankModels(list, need('hi'), p)[0], 'x/flash-lite'); // easy: the cheap small one
+});
+
 test('model errors: known ones get words, others their HTTP code; not-the-model errors are ignored', async () => {
   const { classify, noteModelError, modelError, clearModelError } = await import('../../src/models/model-errors.ts');
   assert.equal(classify({ status: 429, message: 'Too Many Requests' })?.label, 'out of quota');

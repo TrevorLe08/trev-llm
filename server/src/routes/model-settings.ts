@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { all, run } from '../core/db.ts';
+import { all, db, run } from '../core/db.ts';
 import { ALL, listSettings, saveSettings } from '../models/model-settings.ts';
 import { getProvider } from '../models/providers.ts';
 import { Params } from '../chat/schema.ts';
@@ -23,16 +23,25 @@ modelSettings.put('/model-settings', (req, res) => {
 const listPrices = () => all('SELECT provider_id AS providerId, model, input, cached, output FROM model_prices');
 modelSettings.get('/model-prices', (_req, res) => void res.json(listPrices()));
 
-// price null: forget it.
+// Several models of one provider at once (the Models page's price list saves every one it changed); price null: forget it.
 modelSettings.put('/model-prices', (req, res) => {
   const usd = z.number().min(0).max(10_000);
-  const b = z.object({ providerId: z.string().min(1), model: z.string().min(1), price: z.object({ input: usd, cached: usd.nullable(), output: usd }).nullable() }).parse(req.body);
+  const price = z.object({ input: usd, cached: usd.nullable(), output: usd }).nullable();
+  const b = z.object({ providerId: z.string().min(1), prices: z.array(z.object({ model: z.string().min(1), price })).max(1000) }).parse(req.body);
   getProvider(b.providerId);
-  if (!b.price) run('DELETE FROM model_prices WHERE provider_id = ? AND model = ?', b.providerId, b.model);
-  else
-    run(
-      'INSERT INTO model_prices (provider_id, model, input, cached, output) VALUES (?, ?, ?, ?, ?) ON CONFLICT (provider_id, model) DO UPDATE SET input = excluded.input, cached = excluded.cached, output = excluded.output',
-      b.providerId, b.model, b.price.input, b.price.cached, b.price.output,
-    );
+  db.exec('BEGIN');
+  try {
+    for (const p of b.prices)
+      if (!p.price) run('DELETE FROM model_prices WHERE provider_id = ? AND model = ?', b.providerId, p.model);
+      else
+        run(
+          'INSERT INTO model_prices (provider_id, model, input, cached, output) VALUES (?, ?, ?, ?, ?) ON CONFLICT (provider_id, model) DO UPDATE SET input = excluded.input, cached = excluded.cached, output = excluded.output',
+          b.providerId, p.model, p.price.input, p.price.cached, p.price.output,
+        );
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
   res.json(listPrices());
 });
