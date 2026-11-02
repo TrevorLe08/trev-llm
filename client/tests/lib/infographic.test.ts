@@ -89,3 +89,20 @@ test('layout: an item that was not found in its source is marked; the sources ar
   const two = layoutInfographic({ ...full, points: [{ ...point(1), page: 5 }, { ...point(2), page: 3 }, { ...point(3), page: null }, { ...point(4), source: 'b.md', page: null }] }, measure);
   assert.deepEqual((two.items.find((i) => i.kind === 'text' && i.size === 14) as { lines: string[] }).lines, ['a.pdf, pages 2, 3, 5 · b.md']);
 });
+
+test('layout: the ideas as a list (one wide card each) or in three columns; short steps in a row', () => {
+  const cards = (layout: 'grid' | 'list' | 'trio') => rects(layoutInfographic({ ...minimal, layout }, measure).items).filter((r) => r.fill === 'card' && r.r === 16);
+  const list = cards('list');
+  assert.deepEqual([list.length, list.every((c) => c.w === WIDTH - 96), list[1].y > list[0].y + list[0].h], [3, true, true]);
+  const trio = cards('trio');
+  assert.deepEqual([trio.length, new Set(trio.map((c) => c.y)).size, trio[0].w < (WIDTH - 96) / 2], [3, 1, true]); // one row of three
+  assert.equal(cards('grid')[0].w, (WIDTH - 96 - 24) / 2);
+
+  const across = layoutInfographic({ ...minimal, steps: { ...full.steps, flow: 'across' } }, measure).items;
+  const circles = rects(across).filter((r) => r.fill === 'accent' && r.r === 24);
+  const links = across.filter((i): i is Extract<Item, { kind: 'line' }> => i.kind === 'line' && i.color === 'accentSoft');
+  assert.deepEqual([circles.length, new Set(circles.map((c) => c.y)).size, links.length, links.every((l) => l.y1 === l.y2)], [3, 1, 2, true]);
+  // too many steps for a row: top to bottom anyway
+  const six = { ...full.steps, flow: 'across' as const, items: [...full.steps.items, ...full.steps.items] };
+  assert.equal(new Set(rects(layoutInfographic({ ...minimal, steps: six }, measure).items).filter((r) => r.fill === 'accent' && r.r === 24).map((c) => c.y)).size, 6);
+});

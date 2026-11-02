@@ -231,7 +231,8 @@ export interface InfographicContent {
   subtitle?: string;
   stats: (Cited & { value: string; label: string })[];
   points: (Cited & { icon: string; heading: string; text: string })[];
-  steps?: { heading: string; items: { label: string; text: string }[] };
+  layout?: 'grid' | 'list' | 'trio'; // of the points: two columns, one wide card each, three columns
+  steps?: { heading: string; items: { label: string; text: string }[]; flow?: 'down' | 'across' | null };
   compare?: { heading: string; columns: [string, string]; rows: { label: string; cells: [string, string] }[] };
   takeaway: string;
 }

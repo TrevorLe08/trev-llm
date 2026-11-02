@@ -23,13 +23,19 @@ const measure = (text: string, size: number, bold: boolean) => {
 };
 
 const THEME_LABELS: Record<ThemeName, string> = { blue: 'Blue', green: 'Green', orange: 'Orange' };
+const STYLES = [
+  ['grid', '2 columns'],
+  ['list', 'List'],
+  ['trio', '3 columns'],
+] as const;
 
 // An infographic made by Studio, drawn from its content as one SVG. A passage the app could not find in its source has an
 // amber mark, in the files too: the picture carries nothing else to say that it was not checked.
 export function Infographic({ title, data }: { title: string; data: InfographicContent }) {
   const [theme, setTheme] = useState<ThemeName>('blue');
+  const [style, setStyle] = useState(data.layout ?? 'grid'); // the AI picks one; the user may try the others
   const svg = useRef<SVGSVGElement>(null);
-  const layout = useMemo(() => layoutInfographic(data, measure), [data]);
+  const layout = useMemo(() => layoutInfographic({ ...data, layout: style }, measure), [data, style]);
   const c = THEMES[theme];
 
   // the poster at its own size, as a file
@@ -72,6 +78,20 @@ export function Infographic({ title, data }: { title: string; data: InfographicC
               className={cn('size-6 rounded-full border-2 border-transparent outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50', theme === t && 'border-foreground')}
               style={{ background: THEMES[t].accent }}
             />
+          ))}
+        </div>
+        <div role="radiogroup" aria-label="Layout of the main ideas" className="inline-flex rounded-lg bg-muted p-0.5">
+          {STYLES.map(([s, label]) => (
+            <button
+              key={s}
+              type="button"
+              role="radio"
+              aria-checked={style === s}
+              onClick={() => setStyle(s)}
+              className={cn('rounded-md px-2.5 py-1 text-xs text-muted-foreground', style === s && 'bg-background text-foreground shadow-sm')}
+            >
+              {label}
+            </button>
           ))}
         </div>
         <span className="flex-1" />

@@ -8,7 +8,7 @@ interface MdNode {
   children?: MdNode[];
 }
 
-const CITE = /\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\](?!\()/g;
+export const CITE = /\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\](?!\()/g;
 
 function split(s: string): MdNode[] {
   const out: MdNode[] = [];

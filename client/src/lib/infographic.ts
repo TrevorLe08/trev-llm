@@ -119,14 +119,34 @@ export function layoutInfographic(d: InfographicContent, measure: Measure) {
     y += GAP;
   }
 
-  // the main ideas
+  // the main ideas: cards in two columns (grid), one wide card each (list) or three columns (trio)
   {
-    const cw = (CW - 24) / 2;
+    const style = d.layout ?? 'grid';
+    const columns = { grid: 2, list: 1, trio: 3 }[style];
+    const gap = style === 'list' ? 16 : 24;
+    const cw = (CW - (columns - 1) * gap) / columns;
     const cards = d.points.map((p): Block => {
+      if (style === 'trio') {
+        // the icon big and centred on top, the words centred under it
+        const heading = text(24, 24 + 64 + 14, cw - 48, p.heading, 22, true, 'ink', 'middle');
+        const body = text(24, 24 + 64 + 14 + heading.h + 8, cw - 48, p.text, 18, false, 'ink', 'middle');
+        return {
+          h: 24 + 64 + 14 + heading.h + 8 + body.h + 24,
+          items: [
+            { kind: 'rect', x: (cw - 64) / 2, y: 24, w: 64, h: 64, r: 32, fill: 'accentSoft' },
+            { kind: 'icon', name: p.icon, x: (cw - 36) / 2, y: 24 + 14, size: 36, color: 'accent' },
+            ...heading.items,
+            ...body.items,
+            ...unverified(p, cw - 22, 22),
+          ],
+        };
+      }
+      // grid: the text under the icon; list: the text beside it, under the heading
       const heading = text(24 + 52 + 16, 24, cw - 48 - 68 - 20, p.heading, 22, true, 'ink');
-      const body = text(24, 24 + Math.max(52, heading.h) + 10, cw - 48, p.text, 18, false, 'ink');
+      const [left, top] = style === 'list' ? [24 + 52 + 16, 24 + heading.h + 6] : [24, 24 + Math.max(52, heading.h) + 10];
+      const body = text(left, top, cw - left - 24, p.text, 18, false, 'ink');
       return {
-        h: 24 + Math.max(52, heading.h) + 10 + body.h + 24,
+        h: Math.max(top + body.h, 24 + 52) + 24,
         items: [
           { kind: 'rect', x: 24, y: 24, w: 52, h: 52, r: 14, fill: 'accentSoft' },
           { kind: 'icon', name: p.icon, x: 24 + 12, y: 24 + 12, size: 28, color: 'accent' },
@@ -136,28 +156,50 @@ export function layoutInfographic(d: InfographicContent, measure: Measure) {
         ],
       };
     });
-    add(grid(cards, 2, CW, 24));
+    add(grid(cards, columns, CW, gap));
     y += GAP;
   }
 
-  // a process, top to bottom
+  // a process: in a row when short ("across"), else top to bottom
   if (d.steps) {
     const h = text(0, 0, CW, d.steps.heading, 28, true, 'accent');
     add(h);
     y += 18;
-    d.steps.items.forEach((s, i, all) => {
-      const label = text(72, 0, CW - 72, s.label, 20, true, 'ink');
-      const body = text(72, label.h + 2, CW - 72, s.text, 18, false, 'ink');
-      const rowH = Math.max(48, label.h + 2 + body.h);
-      const num: Item[] = [
-        { kind: 'rect', x: 0, y: 0, w: 48, h: 48, r: 24, fill: 'accent' },
-        { kind: 'text', x: 24, y: (48 - 22 * LH) / 2, lines: [String(i + 1)], size: 22, bold: true, color: 'onAccent', anchor: 'middle', lh: 22 * LH },
-      ];
-      if (i < all.length - 1) num.push({ kind: 'line', x1: 24, y1: 48, x2: 24, y2: rowH + 20, color: 'accentSoft', width: 4 });
-      // the line goes under the circles: draw it first
-      add({ h: rowH + 20, items: [...num.slice(2), ...num.slice(0, 2), ...label.items, ...body.items] });
-    });
-    y += GAP - 20;
+    const n = d.steps.items.length;
+    if (d.steps.flow === 'across' && n <= 5) {
+      const cw = (CW - (n - 1) * 24) / n;
+      const at = (i: number) => i * (cw + 24);
+      const cols = d.steps.items.map((s, i) => {
+        const label = text(at(i), 48 + 14, cw, s.label, 20, true, 'ink', 'middle');
+        return { label, body: text(at(i), 48 + 14 + label.h + 4, cw, s.text, 17, false, 'ink', 'middle') };
+      });
+      // the lines go under the circles: drawn first
+      const row: Item[] = cols.slice(1).map((_, i) => ({ kind: 'line', x1: at(i) + cw / 2 + 24, y1: 24, x2: at(i + 1) + cw / 2 - 24, y2: 24, color: 'accentSoft', width: 4 }));
+      cols.forEach((c, i) =>
+        row.push(
+          { kind: 'rect', x: at(i) + cw / 2 - 24, y: 0, w: 48, h: 48, r: 24, fill: 'accent' },
+          { kind: 'text', x: at(i) + cw / 2, y: (48 - 22 * LH) / 2, lines: [String(i + 1)], size: 22, bold: true, color: 'onAccent', anchor: 'middle', lh: 22 * LH },
+          ...c.label.items,
+          ...c.body.items,
+        ),
+      );
+      add({ h: 48 + 14 + Math.max(...cols.map((c) => c.label.h + 4 + c.body.h)), items: row });
+      y += GAP;
+    } else {
+      d.steps.items.forEach((s, i, all) => {
+        const label = text(72, 0, CW - 72, s.label, 20, true, 'ink');
+        const body = text(72, label.h + 2, CW - 72, s.text, 18, false, 'ink');
+        const rowH = Math.max(48, label.h + 2 + body.h);
+        const num: Item[] = [
+          { kind: 'rect', x: 0, y: 0, w: 48, h: 48, r: 24, fill: 'accent' },
+          { kind: 'text', x: 24, y: (48 - 22 * LH) / 2, lines: [String(i + 1)], size: 22, bold: true, color: 'onAccent', anchor: 'middle', lh: 22 * LH },
+        ];
+        if (i < all.length - 1) num.push({ kind: 'line', x1: 24, y1: 48, x2: 24, y2: rowH + 20, color: 'accentSoft', width: 4 });
+        // the line goes under the circles: draw it first
+        add({ h: rowH + 20, items: [...num.slice(2), ...num.slice(0, 2), ...label.items, ...body.items] });
+      });
+      y += GAP - 20;
+    }
   }
 
   // two things side by side

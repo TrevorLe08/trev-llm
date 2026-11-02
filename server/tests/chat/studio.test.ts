@@ -233,7 +233,7 @@ test('flashcards and quiz: shape checked, quotes marked, quiz options shuffled w
   let o = await make(id, [{ content: JSON.stringify({ title: 'Thẻ', cards: [card('RAM?', 'RAM là bộ nhớ truy cập ngẫu nhiên'), card('Ổ cứng?', 'Ổ cứng lưu dữ liệu mãi mãi'), card('Cả hai?', 'mất dữ liệu khi tắt máy')] }) }], 'flashcards');
   assert.deepEqual([o.status, o.title, o.content?.cards.map((c) => c.verified)], ['done', 'Thẻ', [true, false, true]]);
   assert.match(seen[0].messages[1].content, /--- Source: kt\.md ---[\s\S]*flashcards[\s\S]*"quote"/);
-  assert.match(seen[0].messages[1].content, /Every text field is Markdown[\s\S]*never numbered[\s\S]*```cpp\\n#include <iostream>\\n[\s\S]*Math is LaTeX/); // code in a block, math in LaTeX
+  assert.match(seen[0].messages[1].content, /Every text field is Markdown[\s\S]*never numbered[\s\S]*```cpp\\n#include <iostream>\\n[\s\S]*Maths is always LaTeX[\s\S]*on a line of their own as \$\$/); // code in a block, math in LaTeX, big formulas on their own line
 
   const q = (n: number) => ({ question: `Câu ${n}?`, options: ['đúng', 'sai 1', 'sai 2', 'sai 3'], answer: 0, explanation: 'vì thế', source: 'kt.md', quote: 'Ổ cứng lưu dữ liệu lâu dài' });
   o = await make(id, [{ content: JSON.stringify({ title: 'Đố', questions: [q(1), q(2), q(3), q(4), q(5), q(6)] }) }], 'quiz');
@@ -378,6 +378,11 @@ test('slides: written as the same Markdown as a .pptx made in a chat; a mind map
   assert.deepEqual(deck.slides.slice(1).map((s) => s.title), ['Dài (1/2)', 'Dài (2/2)']); // a long list is split, as in a chat
   assert.match((parsed('- x\n- y') as { error: string }).error, /markdown: pptx: start every slide with a "## /);
   assert.match((parsed(`## A\n- ${'y'.repeat(121)}`) as { error: string }).error, /markdown: a bullet is longer than 120 characters/);
+  // 5 slides or more: at least 3 layouts, or the model is asked again
+  const plain = (n: number) => Array.from({ length: n }, (_, i) => `## S${i}\n- a\n- b`).join('\n\n');
+  assert.match((parsed(plain(5)) as { error: string }).error, /markdown: every slide has the same layout \(bullets\): use at least 3 kinds/);
+  assert.ok(parsed(`${plain(3)}\n\n## Steps\n1. a\n2. b\n\n## Part two`).ok); // bullets, steps and a divider
+  assert.ok(parsed(plain(4)).ok); // a short deck may be plain
   assert.equal(parsed(`## A\n| a | b |\n|---|---|\n| ${'y'.repeat(130)} | z |`).ok, true); // a table row is not a bullet
 
   const id = (await call('POST', '/notebooks', { name: 'Maps' })).data.notebook.id as string;

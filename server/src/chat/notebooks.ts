@@ -274,11 +274,13 @@ export function notebookTools(id: string, cites: Cite[] = []): [string, Entry][]
 
 // The [n] the answer cites, checked against the passages this reply was given: the ones that match go with the
 // message so the user can open them; any other number is reported, not dropped. Code is skipped (a[0] is no citation).
+// A ```ui block's strings cite too, but not the rest of its JSON ("values":[3,5] is data).
 const CITE = /\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\](?!\()/g;
 export function checkCites(text: string, cites: Cite[]) {
   const used: Record<number, Cite> = {};
   const bad = new Set<number>();
-  for (const m of text.replace(/```[\s\S]*?```|`[^`\n]*`/g, '').matchAll(CITE))
+  const prose = text.replace(/```ui[^\n]*\n([\s\S]*?)(?:```|$)/g, (_, json: string) => ` ${(json.match(/"(?:[^"\\]|\\.)*"/g) ?? []).join(' ')} `);
+  for (const m of prose.replace(/```[\s\S]*?```|`[^`\n]*`/g, '').matchAll(CITE))
     for (const n of m[1].split(',').map(Number)) {
       if (cites[n - 1]) used[n] = cites[n - 1];
       else bad.add(n);

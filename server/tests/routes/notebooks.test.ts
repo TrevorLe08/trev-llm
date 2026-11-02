@@ -208,6 +208,9 @@ test('citations: [n] checked against the passages the reply was given, tools num
   const cites = [c('a'), c('b'), c('c')];
   assert.deepEqual(checkCites('Có hai loại [1][3], và [2, 3]. Thêm [7] nữa.', cites), { cites: { 1: cites[0], 2: cites[1], 3: cites[2] }, bad: [7] });
   assert.deepEqual(checkCites('Không trích dẫn gì.', cites), { cites: {}, bad: [] });
+  // inside a ```ui block only its strings cite: its data arrays and code are no citations
+  const ui = '```ui\n{"type":"chart","labels":["a [2]"],"series":[{"name":"x","values":[3, 5]}],"note":"`a[0]` theo [1]"}\n```';
+  assert.deepEqual(checkCites(ui, cites), { cites: { 1: cites[0], 2: cites[1] }, bad: [] });
   assert.deepEqual(checkCites('`a[0]` and\n```\nb[9]\n```\n[link](http://x) [2](http://y)', cites), { cites: {}, bad: [] }); // code and links are no citations
   assert.deepEqual(checkCites('[1]', []), { cites: {}, bad: [1] });
 

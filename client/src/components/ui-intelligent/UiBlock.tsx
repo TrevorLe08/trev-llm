@@ -42,6 +42,14 @@ function Body({ b }: { b: Block }) {
       return <MindMap {...b} />;
     case 'tabs':
       return <Tabs {...b} />;
+    case 'section':
+      return (
+        <div className="space-y-5">
+          {b.blocks.map((x, i) => (
+            <Section key={i} b={x} />
+          ))}
+        </div>
+      );
     case 'text':
       return <Rich text={b.text} className="text-sm" />;
     case 'exercises':

@@ -72,6 +72,7 @@ export type Block = Base &
     | { type: 'study'; levels: { name: string; cards: Card[]; questions: Question[] }[] }
     | { type: 'mindmap'; root: MindNode }
     | { type: 'tabs'; tabs: { label: string; blocks: Block[] }[] }
+    | { type: 'section'; blocks: Block[] } // several blocks one under another, e.g. a plan and its checklist
   );
 export type BlockType = Block['type'];
 
@@ -343,6 +344,15 @@ function body(b: Raw, type: string, nested: boolean): Block {
         tabs: list(b.tabs, 'tabs', 6, (v, at) => {
           const t = obj(v, at);
           return { label: str(t.label, `${at}.label`, 40), blocks: list(t.blocks, `${at}.blocks`, 6, (x, a) => block(x, a, true)) };
+        }),
+      };
+    case 'section':
+      return {
+        type,
+        blocks: list(b.blocks, 'blocks', 6, (x, a) => {
+          const kind = obj(x, a).type;
+          if (kind === 'section' || kind === 'tabs') throw new Bad(`a section cannot hold ${kind}`);
+          return block(x, a, true);
         }),
       };
     default:

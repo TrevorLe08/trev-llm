@@ -121,6 +121,15 @@ test('cards: grid by default, list when asked; each needs a title', () => {
   assert.match(bad({ type: 'cards', items: [{ text: 'no title' }] }), /title/);
 });
 
+test('a section stacks blocks, also inside a tab, but holds no tabs or sections', () => {
+  const plan = { type: 'section', title: 'Plan', blocks: [{ type: 'timeline', items: [{ title: 'Day 1' }] }, { type: 'checklist', items: ['x'] }] };
+  const b = ok(plan) as Extract<Block, { type: 'section' }>;
+  assert.deepEqual(b.blocks.map((x) => x.type), ['timeline', 'checklist']);
+  assert.equal(ok({ type: 'tabs', tabs: [{ label: 'A', blocks: [plan] }] }).type, 'tabs');
+  assert.match(bad({ type: 'section', blocks: [plan] }), /cannot hold section/);
+  assert.match(bad({ type: 'section', blocks: [{ type: 'tabs', tabs: [] }] }), /cannot hold tabs/);
+});
+
 test('tabs hold other blocks but not more tabs; title, note and actions are kept', () => {
   const b = ok({ type: 'tabs', title: 'T', note: 'n', actions: [{ label: 'Go', prompt: 'p' }], tabs: [{ label: 'A', blocks: [{ type: 'checklist', items: ['x'] }] }] });
   assert.deepEqual([b.title, b.note, b.actions], ['T', 'n', [{ label: 'Go', prompt: 'p' }]]);

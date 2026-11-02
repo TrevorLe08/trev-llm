@@ -541,8 +541,8 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 | **Study guide** | Học từng phần, hai bên cuộn riêng: bên trái là các phần kèm tiến độ, **Got it** đánh dấu đã học và sang phần tiếp, **Quiz me in the chat** nhờ AI ra câu hỏi kiểm tra |
 | **FAQ** | Câu hỏi bấm để mở, ô tìm trong câu hỏi và câu trả lời, **Expand all**, **Ask more** để hỏi tiếp |
 | **Mind map** | Sơ đồ mở hoặc gập từng nhánh; kéo để di chuyển, **Ctrl + cuộn chuột** hoặc nút − / + để zoom, nút vừa khung; tải SVG/PNG; bấm dấu **?** cạnh một ý để hỏi về nó |
-| **Slides** | Bộ slide xem trước từng trang, tải .pptx (xem [AI tạo file](/help/files)) |
-| **Infographic** | Poster số liệu và ý chính, tải SVG/PNG |
+| **Slides** | Bộ slide xem trước từng trang, tải .pptx (xem [AI tạo file](/help/files)). Mỗi slide một bố cục hợp nội dung: các bước, hai cột, bảng, số lớn, trích dẫn, thẻ, trang chuyển phần; bộ từ 5 slide dùng ít nhất 3 kiểu |
+| **Infographic** | Poster số liệu và ý chính, tải SVG/PNG. AI chọn bố cục cho các ý (**2 columns**, **List**, **3 columns**) và cho các bước (dọc hoặc ngang); đổi bố cục các ý bằng nút trên poster |
 | **Data table** | Bảng theo các cột bạn mô tả: tìm, bấm tiêu đề để sắp xếp, xem dạng **Table / Cards / Chart** (Chart khi có cột số), bấm một dòng để xem đoạn trích |
 
 Xem và bấm thử giao diện thật của Key points, Summary, FAQ, Study guide và Data table ở [Thư viện giao diện thông minh](/help/ui-gallery).
@@ -625,8 +625,8 @@ Studio makes study material from the ticked sources, with the model chosen in th
 | **Study guide** | Learn it part by part, each side scrolling on its own: the parts on the left with your progress, **Got it** marks one learned and moves on, **Quiz me in the chat** has the AI ask you questions |
 | **FAQ** | Questions that open on a click, a search over questions and answers, **Expand all**, **Ask more** to follow up |
 | **Mind map** | Branches that open and close; drag to move, **Ctrl + wheel** or the − / + buttons to zoom, Fit; SVG/PNG download; click **?** by a point to ask about it |
-| **Slides** | A deck previewed slide by slide, .pptx download (see [AI-made files](/help/files)) |
-| **Infographic** | A poster of numbers and key ideas, SVG/PNG download |
+| **Slides** | A deck previewed slide by slide, .pptx download (see [AI-made files](/help/files)). Each slide gets the layout its content fits: steps, two columns, a table, big numbers, a quote, cards, a divider; a deck of 5 or more uses at least 3 kinds |
+| **Infographic** | A poster of numbers and key ideas, SVG/PNG download. The AI picks a layout for the ideas (**2 columns**, **List**, **3 columns**) and for the steps (down or across); switch the ideas' layout with the buttons over the poster |
 | **Data table** | A table with the columns you describe: search, click a header to sort, view as **Table / Cards / Chart** (Chart when a column holds numbers), click a row to see its quote |
 
 See and try the real Key points, Summary, FAQ, Study guide and Data table views in the [Interactive UI gallery](/help/ui-gallery).
@@ -969,6 +969,7 @@ AI tự chọn khi thấy giao diện giúp ích hơn; câu hỏi đơn giản v
 | **Bộ học** | Flashcard và quiz theo cấp độ, đánh dấu thẻ đã thuộc, chấm điểm quiz cuối bài |
 | **Sơ đồ tư duy** | Các ý và nhánh con; kéo để di chuyển, Ctrl + cuộn chuột để zoom |
 | **Tab** | Gộp nhiều khối trên vào một khung |
+| **Khối ghép** | Vài khối khác loại xếp chồng trong một khung (lộ trình ở trên, việc cần làm ở dưới); đặt được trong tab |
 
 ## Nút trong giao diện
 
@@ -1014,6 +1015,7 @@ The AI picks this when an interface helps more; simple questions still get text.
 | **Study deck** | Flashcards and a quiz in levels, mark cards known, the quiz is graded at the end |
 | **Mind map** | Ideas and their branches; drag to move, Ctrl + wheel to zoom |
 | **Tabs** | Several of the above in one frame |
+| **Section** | Several kinds of block stacked in one frame (a plan on top, things to do under it); fits inside a tab |
 
 ## Buttons in an interface
 

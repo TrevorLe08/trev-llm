@@ -253,14 +253,35 @@ export function gallery(lang: HelpLang) {
       ],
     }),
 
+    part(17, t('Khối ghép', 'Section'), t('Vài khối khác loại xếp chồng trong cùng một khung, ví dụ lộ trình ở trên và việc cần làm ở dưới. Đặt được trong một tab, nên mỗi tab cũng có thể là một khối ghép.', 'Several kinds of block stacked in one frame, such as a plan on top and the things to do under it. It fits inside a tab, so each tab can be a section too.'), t('Lập kế hoạch ôn Reading 5 ngày, có lộ trình và việc cần làm hôm nay', 'Plan 5 days of Reading practice, with the route and what to do today'), {
+      type: 'section',
+      title: t('Ôn Reading trong 5 ngày', '5 days of Reading practice'),
+      blocks: [
+        {
+          type: 'timeline',
+          items: [
+            { time: t('Ngày 1', 'Day 1'), title: t('Tìm lỗi sai hay gặp', 'Find the usual mistakes'), done: true },
+            { time: t('Ngày 2', 'Day 2'), title: t('Luyện định vị và paraphrase', 'Locating and paraphrase') },
+            { time: t('Ngày 3', 'Day 3'), title: t('Sửa lỗi lặp lại nhiều nhất', 'Fix the most repeated mistake') },
+            { time: t('Ngày 4–5', 'Days 4–5'), title: t('Giữ nhịp và củng cố', 'Keep the pace and consolidate') },
+          ],
+        },
+        {
+          type: 'checklist',
+          title: t('Hôm nay (ngày 2)', 'Today (day 2)'),
+          items: [t('Đọc lướt 2 bài, gạch từ khóa — 15 phút', 'Skim 2 passages, underline key words — 15 min'), t('Tìm câu paraphrase cho 10 câu hỏi — 20 phút', 'Find the paraphrase of 10 questions — 20 min'), t('Ghi lại câu sai và lý do — 10 phút', 'Note the wrong ones and why — 10 min')],
+        },
+      ],
+    }),
+
     t(
       '---\n\nCác mục dưới đây là giao diện **Studio trong notebook**: Studio làm chúng từ các nguồn đã tick, mỗi ý kèm đoạn trích được kiểm lại trong nguồn (đoạn không tìm thấy hiện màu vàng). Dữ liệu dưới đây là mẫu, nhưng giao diện là thật: tick, chuyển phần, tìm, đổi kiểu xem đều được. Xem thêm ở [Notebooks](/help/notebooks).',
       '---\n\nThe parts below are the **Studio views in a notebook**: Studio makes them from the ticked sources, each point with a quote checked against the source (one not found shows in yellow). The data is a sample but the views are real: tick, move between parts, search and switch views. More in [Notebooks](/help/notebooks).',
     ),
-    studio(17, 'keypoints', 'Key points', t('Các ý chính, quan trọng nhất trước: 3 ý đầu được làm nổi. Tick ý đã nhớ, **Review one by one** để ôn từng ý, nút 💬 hỏi kỹ hơn trong chat.', 'The main points, most important first: the first three stand out. Tick what you remember, **Review one by one** to go through them, 💬 to ask more in the chat.')),
-    studio(18, 'summary', 'Summary', t('Đọc từng phần: bên trái là số phút đọc và các phần, bên phải là phần đang mở với **Previous / Next**. Hai bên cuộn riêng.', 'Read part by part: minutes to read and the parts on the left, the open part on the right with **Previous / Next**. Each side scrolls on its own.')),
-    studio(19, 'faq', 'FAQ', t('Câu hỏi bấm để mở; ô tìm lọc cả câu hỏi lẫn câu trả lời và tự mở các câu khớp. **Ask more** hỏi tiếp trong chat.', 'Questions open on a click; the search covers questions and answers and opens every match. **Ask more** follows up in the chat.')),
-    studio(20, 'studyguide', 'Study guide', t('Học từng phần: bên trái là tiến độ và các phần, **Got it** đánh dấu đã học rồi sang phần tiếp, **Quiz me in the chat** nhờ AI ra câu hỏi kiểm tra. Phần đã học được nhớ trong trình duyệt.', 'Learn part by part: progress and the parts on the left, **Got it** marks one learned and moves on, **Quiz me in the chat** has the AI quiz you. What you learned is kept in this browser.')),
-    studio(21, 'table', 'Data table', t('Tìm, bấm tiêu đề để sắp xếp, xem dạng **Table / Cards / Chart** (Chart khi có cột số, chọn từng cột). Bấm một dòng để xem đoạn trích.', 'Search, click a header to sort, view as **Table / Cards / Chart** (Chart when a column holds numbers, one column at a time). Click a row to see its quote.')),
+    studio(18, 'keypoints', 'Key points', t('Các ý chính, quan trọng nhất trước: 3 ý đầu được làm nổi. Tick ý đã nhớ, **Review one by one** để ôn từng ý, nút 💬 hỏi kỹ hơn trong chat.', 'The main points, most important first: the first three stand out. Tick what you remember, **Review one by one** to go through them, 💬 to ask more in the chat.')),
+    studio(19, 'summary', 'Summary', t('Đọc từng phần: bên trái là số phút đọc và các phần, bên phải là phần đang mở với **Previous / Next**. Hai bên cuộn riêng.', 'Read part by part: minutes to read and the parts on the left, the open part on the right with **Previous / Next**. Each side scrolls on its own.')),
+    studio(20, 'faq', 'FAQ', t('Câu hỏi bấm để mở; ô tìm lọc cả câu hỏi lẫn câu trả lời và tự mở các câu khớp. **Ask more** hỏi tiếp trong chat.', 'Questions open on a click; the search covers questions and answers and opens every match. **Ask more** follows up in the chat.')),
+    studio(21, 'studyguide', 'Study guide', t('Học từng phần: bên trái là tiến độ và các phần, **Got it** đánh dấu đã học rồi sang phần tiếp, **Quiz me in the chat** nhờ AI ra câu hỏi kiểm tra. Phần đã học được nhớ trong trình duyệt.', 'Learn part by part: progress and the parts on the left, **Got it** marks one learned and moves on, **Quiz me in the chat** has the AI quiz you. What you learned is kept in this browser.')),
+    studio(22, 'table', 'Data table', t('Tìm, bấm tiêu đề để sắp xếp, xem dạng **Table / Cards / Chart** (Chart khi có cột số, chọn từng cột). Bấm một dòng để xem đoạn trích.', 'Search, click a header to sort, view as **Table / Cards / Chart** (Chart when a column holds numbers, one column at a time). Click a row to see its quote.')),
   ].join('\n\n');
 }

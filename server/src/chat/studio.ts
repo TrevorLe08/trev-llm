@@ -18,7 +18,7 @@ import { fileBudget, fn } from './projects.ts';
 import { Params, apiParams } from './schema.ts';
 import { freshSummaries, pagesLabel, type SummaryRow } from './summaries.ts';
 import { cutOff, streamRound } from './stream.ts';
-import { UI_FORMAT } from './ui-blocks.ts';
+import { MATH_STYLE, UI_FORMAT } from './ui-blocks.ts';
 // shortcut: read from the client's folder (the app has no shared package); move it to one if a third user appears
 import { parseUi } from '../../../client/src/components/ui-intelligent/parse.ts';
 
@@ -27,6 +27,7 @@ import { parseUi } from '../../../client/src/components/ui-intelligent/parse.ts'
 // sources (cut to the model's budget) → one call → check the shape → up to two more tries, told what was wrong → save.
 const MAX_TRIES = 3;
 const MAX_BULLET = 120; // characters in a slide's bullet: about 7 words, with room for long Vietnamese words
+const [VARIED_FROM, VARIED_LAYOUTS] = [5, 3]; // a deck this long needs that many kinds of slide, or it reads as one template
 const RETRY_MS = Number(process.env.STUDIO_RETRY_MS ?? 1500); // wait before trying again after an error, times the try
 const MIN_ROOM = 200; // tokens: less room left than this and a source is left out rather than sent as a scrap
 const STUDIO_ROOM = 12_000; // tokens of sources per call, whatever the model's window: more is paid on every try and does not make better cards
@@ -74,7 +75,9 @@ const CITE_ASK =
 const MARKDOWN_ASK =
   ' Every text field is Markdown. Code of more than one line goes in a fenced block with its language, one line of code per line as it would be written, ' +
   'never numbered (inside the JSON string a line break is \\n): "```cpp\\n#include <iostream>\\nint main() {\\n    std::cout << \\"Hi\\";\\n}\\n```". ' +
-  'A name, a keyword or one short expression goes in `backticks`. Math is LaTeX: $x^2$ inline, $$\\sum_{i=1}^{n} i$$ on its own line. "quote" stays plain words copied from the source.';
+  'A name, a keyword or one short expression goes in `backticks`. ' +
+  MATH_STYLE +
+  ' Inside the JSON every backslash is doubled: "$$\\\\dfrac{a}{b}$$". "quote" stays plain words copied from the source.';
 
 // Letters and digits only, lower case, accents removed: a quote still matches when the model changed a space, a line
 // break, a hyphen or an accent. `at[i]` is where character i of `out` is in the original text.
@@ -183,7 +186,8 @@ const infographic = z.object({
   subtitle: z.string().trim().max(160, 'longer than 160 characters: shorten it').nullish(),
   stats: z.array(z.object({ value: short(12), label: short(60), ...Cited })).max(4, 'at most 4 stats').default([]),
   points: z.array(z.object({ icon: z.string().trim().min(1), heading: short(50), text: short(220), ...Cited })).min(3, 'at least 3 points').max(6, 'at most 6 points'),
-  steps: z.object({ heading: short(50), items: z.array(z.object({ label: short(40), text: short(140) })).min(3, 'at least 3 steps').max(6, 'at most 6 steps') }).nullish(),
+  layout: z.enum(['grid', 'list', 'trio']).nullish().catch(null), // an unknown one is the default, not an error
+  steps: z.object({ heading: short(50), items: z.array(z.object({ label: short(40), text: short(140) })).min(3, 'at least 3 steps').max(6, 'at most 6 steps'), flow: z.enum(['down', 'across']).nullish().catch(null) }).nullish(),
   compare: z
     .object({
       heading: short(50),
@@ -263,15 +267,16 @@ export const KINDS: Record<string, Kind> = {
       'Make an infographic of the most important content of these sources, as structured content (the app draws it). ' +
       '"title" and a one-line "subtitle". "stats": the headline numbers, at most 4, each a short "value" (like "32 bit", "4×", "1971", at most 12 characters) and what it measures as "label": only numbers the sources state, never invented or worked out by you; leave "stats" empty when they give none. ' +
       `"points": {n} main ideas, each with an "icon" (one of: ${INFOGRAPHIC_ICONS.join(', ')}), a short "heading" (at most 50 characters) and a "text" of one or two sentences (at most 220). ` +
-      '"steps": only if the sources describe a process or a sequence: a "heading" and 3 to 6 "items", each a "label" (at most 40 characters) and a "text" (at most 140). ' +
+      '"layout": how the points are laid out, picked from them: "grid" (two columns, for 4 or 6 points of the same weight), "list" (one under another, for 3 to 5 points with longer texts or in an order), "trio" (three columns with a big icon each, for 3 or 6 short points). ' +
+      '"steps": only if the sources describe a process or a sequence: a "heading", 3 to 6 "items", each a "label" (at most 40 characters) and a "text" (at most 140), and "flow": "across" (in a row, for 3 to 5 short steps) or "down" (one under another, for longer ones). ' +
       '"compare": only if they contrast two things: a "heading", two "columns" names, and 2 to 5 "rows", each a "label" and two "cells" (at most 80 characters each). Leave "steps" and "compare" out when the sources have no such thing. ' +
       '"takeaway": the one thing to remember, a sentence (at most 200). The stats and the points are what you cite.' +
       CITE_ASK,
     counts: { fewer: '3', standard: '4 to 5', more: '6' },
     shape: infographic,
     example:
-      '{"title": "short title", "subtitle": "one line", "stats": [{"value": "32 bit", "label": "what it measures", "source": "file name", "quote": "words copied exactly from the source"}], "points": [{"icon": "cpu", "heading": "short heading", "text": "one or two sentences", "source": "file name", "quote": "words copied exactly from the source"}], "steps": {"heading": "how it works", "items": [{"label": "step", "text": "what happens"}]}, "compare": {"heading": "A or B", "columns": ["A", "B"], "rows": [{"label": "speed", "cells": ["fast", "slow"]}]}, "takeaway": "the one thing to remember"}',
-    check: async (v, docs) => ({ ...v, steps: v.steps ?? undefined, compare: v.compare ?? undefined, subtitle: v.subtitle ?? undefined, stats: await verifyCites(docs, v.stats), points: await verifyCites(docs, v.points) }),
+      '{"title": "short title", "subtitle": "one line", "stats": [{"value": "32 bit", "label": "what it measures", "source": "file name", "quote": "words copied exactly from the source"}], "points": [{"icon": "cpu", "heading": "short heading", "text": "one or two sentences", "source": "file name", "quote": "words copied exactly from the source"}], "layout": "trio", "steps": {"heading": "how it works", "items": [{"label": "step", "text": "what happens"}], "flow": "across"}, "compare": {"heading": "A or B", "columns": ["A", "B"], "rows": [{"label": "speed", "cells": ["fast", "slow"]}]}, "takeaway": "the one thing to remember"}',
+    check: async (v, docs) => ({ ...v, layout: v.layout ?? undefined, steps: v.steps ?? undefined, compare: v.compare ?? undefined, subtitle: v.subtitle ?? undefined, stats: await verifyCites(docs, v.stats), points: await verifyCites(docs, v.points) }),
   },
   mindmap: {
     label: 'Mind map',
@@ -287,7 +292,9 @@ export const KINDS: Record<string, Kind> = {
     // Written like a .pptx the AI makes in a chat (SLIDES_FORMAT) and read by the same markdownDeck: one set of rules and layouts.
     ask:
       'Make a slide deck from these sources, with {n} slides in a logical order for a talk. Put a short title in "title" and the slides in "markdown", written like this: ' +
-      `${SLIDES_FORMAT} Leave out the \`# Deck title\` line: the app makes the cover from "title". Every slide has a short title (at most 8 words) and a Note: line, what the speaker should explain on it in 2 to 4 sentences.`,
+      `${SLIDES_FORMAT} Leave out the \`# Deck title\` line: the app makes the cover from "title". Every slide has a short title (at most 8 words) and a Note: line, what the speaker should explain on it in 2 to 4 sentences. ` +
+      'Pick each slide\'s layout from its content, so the deck does not look the same slide after slide: a process or an order as a numbered list, two things set against each other as two ### columns, items with the same attributes as a table, figures from the sources as big numbers, a definition or a key sentence as a > quote, 2 to 4 short ideas as cards, a new part of the talk as a divider; plain bullets only when none of these fits. ' +
+      `A deck of ${VARIED_FROM} slides or more uses at least ${VARIED_LAYOUTS} of these layouts, and never 3 slides of plain bullets in a row.`,
     counts: { fewer: '5 to 7', standard: '8 to 12', more: '13 to 18' },
     shape: z
       .object({ title: z.string().trim().min(1).max(200), markdown: z.string().trim().min(1) })
@@ -296,6 +303,9 @@ export const KINDS: Record<string, Kind> = {
           const deck = { ...markdownDeck(v.markdown), title: v.title };
           const long = deck.slides.flatMap((s) => (s.body ? [] : s.bullets)).find((b) => b.length > MAX_BULLET);
           if (long) throw new Error(`a bullet is longer than ${MAX_BULLET} characters ("${long.slice(0, 40)}…"): keep to about 7 words and put the rest in Note:`);
+          const layouts = new Set(deck.slides.map((s) => s.body?.k ?? (s.bullets.length ? 'bullets' : 'divider')));
+          if (deck.slides.length >= VARIED_FROM && layouts.size < VARIED_LAYOUTS)
+            throw new Error(`every slide has the same layout (${[...layouts].join(', ')}): use at least ${VARIED_LAYOUTS} kinds, each slide the one its content fits (steps, two columns, table, big numbers, quote, divider)`);
           return deck;
         } catch (err) {
           ctx.addIssue({ code: 'custom', path: ['markdown'], message: (err as Error).message });
