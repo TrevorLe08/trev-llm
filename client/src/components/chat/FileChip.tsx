@@ -11,14 +11,16 @@ const DOC_EXTS = ['txt', 'md', 'markdown', 'csv', 'tsv']; // plain documents a c
 const TEXT_EXT = new RegExp(`\\.(${TEXT_EXTS.join('|')})$`, 'i');
 const OFFICE_EXT = new RegExp(`\\.(${OFFICE_EXTS.join('|')})$`, 'i');
 const DOC_EXT = new RegExp(`\\.(${DOC_EXTS.join('|')})$`, 'i');
-const MAX_SIZE = 20 * 1024 * 1024;
+const MB = 1024 * 1024;
+// A chat takes files up to 20 MB (their text goes into the chat); a project or a notebook takes PDFs up to 500 MB, the rest up to 50.
+const maxSize = (f: File, chat: boolean) => (chat ? 20 : f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? 500 : 50) * MB;
 
 // A project takes all of these; a chat only pictures and documents.
 export const ACCEPT = [...IMAGE_TYPES, 'application/pdf', 'text/*', ...OFFICE_EXTS.map((e) => `.${e}`), ...TEXT_EXTS.map((e) => `.${e}`)].join(',');
 export const CHAT_ACCEPT = [...IMAGE_TYPES, 'application/pdf', ...[...OFFICE_EXTS, ...DOC_EXTS].map((e) => `.${e}`)].join(',');
 
 export function rejectReason(f: File, chat = false): string | null {
-  if (f.size > MAX_SIZE) return `${f.name} is larger than 20 MB`;
+  if (f.size > maxSize(f, chat)) return `${f.name} is larger than ${maxSize(f, chat) / MB} MB`;
   if (IMAGE_TYPES.includes(f.type) || f.type === 'application/pdf' || OFFICE_EXT.test(f.name) || DOC_EXT.test(f.name)) return null;
   if (f.type.startsWith('text/') || TEXT_EXT.test(f.name)) return chat ? `${f.name}: code and other text files go in a project` : null;
   return /\.(doc|xls|ppt)$/i.test(f.name) ? `${f.name}: old Office format, save it as .docx, .xlsx or .pptx first` : `Unsupported file type: ${f.name}`;

@@ -18,6 +18,28 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   return data as T;
 }
 
+// A form upload that says how many bytes of it have been sent (fetch cannot), for big files.
+export function upload<T>(path: string, form: FormData, onSent: (bytes: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api${path}`);
+    xhr.upload.onprogress = (e) => onSent(e.loaded);
+    xhr.onload = () => {
+      let data: { error?: string; locked?: boolean } = {};
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        // not JSON: the status says it
+      }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(data as T);
+      noteLocked(xhr.status, data);
+      reject(new Error(data.error ?? `Error ${xhr.status}`));
+    };
+    xhr.onerror = () => reject(new Error('The upload was cut off'));
+    xhr.send(form);
+  });
+}
+
 // Request answered with Server-Sent Events: POST with a body, GET without (EventSource can't POST).
 // `at`: when the server sent the event (its `id`), so replayed events keep their real times.
 export async function sse(path: string, body: unknown, signal: AbortSignal, on: (event: string, data: any, at: number) => void | Promise<void>) {

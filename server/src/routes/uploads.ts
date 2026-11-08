@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
+import { getDocumentProxy } from 'unpdf';
 import path from 'node:path';
 import { get, run, UPLOAD_DIR, type AttachmentRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
@@ -14,9 +15,41 @@ export const uploads = Router();
 
 const IMAGE = /^image\/(png|jpeg|webp|gif)$/;
 const LEGACY_OFFICE = /\.(doc|xls|ppt)$/i;
-const MAX_PDF = 300 * 1024 * 1024; // scanned books are big
-const MAX_FILE = 20 * 1024 * 1024; // every other kind
+// Sizes a PC reads safely: pdf.js holds a few times the file in memory while it reads it, so files are read one at a
+// time; past MAX_PAGES a book is better split (its OCR alone would take hours). The client checks the same sizes.
+const MB = 1024 * 1024;
+const MAX_PDF = 500 * MB; // scanned books are big
+const MAX_FILE = 50 * MB; // every other kind
+const MAX_PAGES = 3000;
 const SCAN_PAGE = 20; // a PDF page with fewer characters than this has no text layer worth keeping
+
+let reading: Promise<unknown> = Promise.resolve();
+function oneAtATime<T>(job: () => Promise<T>) {
+  const next = reading.then(job);
+  reading = next.catch(() => {});
+  return next;
+}
+
+// A file's bytes as the Uint8Array pdf.js and the Office readers take, without a copy (pdf.js refuses a Buffer).
+function bytes(file: string) {
+  const b = readFileSync(file);
+  return new Uint8Array(b.buffer, b.byteOffset, b.length);
+}
+
+// What can be read from an upload: its text, and for a PDF where each page starts and which pages are scans.
+async function readUpload(file: string, name: string, mime: string, office: boolean): Promise<{ text: string | null; starts?: number[]; scanned: number[] }> {
+  if (office) return { text: officeText(bytes(file), name), scanned: [] };
+  if (mime === 'text/plain') return { text: readFileSync(file, 'utf8'), scanned: [] };
+  if (mime !== 'application/pdf') return { text: null, scanned: [] };
+  const doc = await getDocumentProxy(bytes(file));
+  try {
+    if (doc.numPages > MAX_PAGES) throw new HttpError(400, `${name} has ${doc.numPages} pages; a file may have up to ${MAX_PAGES}: split it into parts`);
+    const pages = await pdfPages(doc);
+    return { ...joinPages(pages), scanned: pages.flatMap((p, i) => (p.replace(/\s/g, '').length < SCAN_PAGE ? [i + 1] : [])) };
+  } finally {
+    await doc.loadingTask.destroy(); // frees what pdf.js holds of a big file now, not whenever the garbage collector runs
+  }
+}
 
 const upload = multer({
   storage: multer.diskStorage({ destination: UPLOAD_DIR, filename: (_req, _file, cb) => cb(null, randomUUID()) }),
@@ -39,19 +72,13 @@ uploads.post('/', upload.array('files', 10), async (req, res) => {
     const mime = office ?? (IMAGE.test(f.mimetype) || f.mimetype === 'application/pdf' ? f.mimetype : 'text/plain');
     if (mime !== 'application/pdf' && f.size > MAX_FILE) {
       unlinkSync(f.path);
-      throw new HttpError(400, `${name} is larger than ${MAX_FILE / 1024 / 1024} MB`);
+      throw new HttpError(400, `${name} is larger than ${MAX_FILE / MB} MB (a PDF may be up to ${MAX_PDF / MB} MB)`);
     }
-    let text: string | null = null;
+    let text: string | null;
     let starts: number[] | undefined; // a PDF's page starts
-    let scanned: number[] = []; // the pages of a PDF with no text layer
+    let scanned: number[]; // the pages of a PDF with no text layer
     try {
-      if (office) text = officeText(new Uint8Array(readFileSync(f.path)), name);
-      else if (mime === 'application/pdf') {
-        const pages = await pdfPages(new Uint8Array(readFileSync(f.path)));
-        ({ text, starts } = joinPages(pages));
-        scanned = pages.flatMap((p, i) => (p.replace(/\s/g, '').length < SCAN_PAGE ? [i + 1] : []));
-      }
-      else if (mime === 'text/plain') text = readFileSync(f.path, 'utf8');
+      ({ text, starts, scanned } = await oneAtATime(() => readUpload(f.path, name, mime, !!office)));
     } catch (err) {
       unlinkSync(f.path);
       throw err instanceof HttpError ? err : new HttpError(400, `Could not read the contents of ${name}`);

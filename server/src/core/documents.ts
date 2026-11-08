@@ -2,8 +2,8 @@ import { strFromU8, unzipSync } from 'fflate';
 import { extractText, type getDocumentProxy } from 'unpdf';
 import { HttpError } from './http.ts';
 
-// The text stored for one upload is cut here.
-export const MAX_TEXT = 4_000_000;
+// The text stored for one upload is cut here: about 3,000 dense pages, the most a PDF may have (routes/uploads.ts).
+export const MAX_TEXT = 12_000_000;
 
 // The text layer of each page of a PDF, as extracted (empty for a page that is only a picture).
 export async function pdfPages(data: Uint8Array | Awaited<ReturnType<typeof getDocumentProxy>>) {

@@ -1,4 +1,4 @@
-import { api } from '@/api/client.ts';
+import { api, upload } from '@/api/client.ts';
 import { projectQuery, queryClient, refreshConversations, setConversation } from '@/api/queries.ts';
 import type { Attachment, ConvView, ProjectView } from '@/types.ts';
 import { guard, showError } from '@/state/store.ts';
@@ -26,24 +26,30 @@ export async function updateProject(id: string, patch: { name?: string; icon?: s
 
 // Uploads one file per request, a few at a time, so a file the server can't read is skipped instead of sinking the
 // rest (each skipped one is reported). Returns the uploaded ones with their folder paths. ocr: a scanned PDF is
-// accepted and read in the background (notebook sources).
-export async function uploadFiles(files: File[], onProgress?: (done: number) => void, ocr = false) {
+// accepted and read in the background (notebook sources). onProgress: how many files are done, and how much of all the
+// bytes has been sent (0 to 1; at 1 the server is still reading the last ones).
+export async function uploadFiles(files: File[], onProgress?: (done: number, sent: number) => void, ocr = false) {
   const added: { id: string; path: string }[] = [];
   const failed: string[] = [];
+  const total = files.reduce((n, f) => n + f.size, 0) || 1;
+  const sent = new Map<File, number>();
   let next = 0;
   let done = 0;
+  const report = () => onProgress?.(done, Math.min(1, [...sent.values()].reduce((n, b) => n + b, 0) / total));
   const worker = async () => {
     while (next < files.length) {
       const f = files[next++];
       const form = new FormData();
       form.append('files', f);
       try {
-        const [a] = await api<Attachment[]>(ocr ? '/uploads?ocr=1' : '/uploads', 'POST', form);
+        const [a] = await upload<Attachment[]>(ocr ? '/uploads?ocr=1' : '/uploads', form, (b) => (sent.set(f, Math.min(b, f.size)), report()));
         added.push({ id: a.id, path: relPath(f) });
       } catch (e) {
         failed.push((e as Error).message);
       }
-      onProgress?.(++done);
+      sent.set(f, f.size);
+      done++;
+      report();
     }
   };
   await Promise.all(Array.from({ length: 4 }, worker));

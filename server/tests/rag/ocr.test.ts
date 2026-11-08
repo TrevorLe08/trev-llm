@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -136,12 +136,19 @@ test('a PDF with text on most pages needs no OCR; a scan without ocr=1 is refuse
   assert.match(refused.body.error, /notebook can read scans/);
 });
 
-test('a file other than a PDF is refused over 20 MB', async () => {
-  const before = db.prepare('SELECT COUNT(*) AS n FROM attachments').get() as { n: number };
-  const { status, body } = await upload('a'.repeat(21 * 1024 * 1024), 'big.txt', 'text/plain');
+test('a file other than a PDF is refused over 50 MB, a PDF over 3000 pages', async () => {
+  const count = () => (db.prepare('SELECT COUNT(*) AS n FROM attachments').get() as { n: number }).n;
+  const before = count();
+  const { status, body } = await upload('a'.repeat(51 * 1024 * 1024), 'big.txt', 'text/plain');
   assert.equal(status, 400);
-  assert.match(body.error, /larger than 20 MB/);
-  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM attachments').get() as { n: number }).n, before.n);
+  assert.match(body.error, /larger than 50 MB \(a PDF may be up to 500 MB\)/);
+  const long = await upload(pdf(Array.from({ length: 3001 }, (_, i) => `Trang ${i + 1}`)), 'long.pdf', 'application/pdf');
+  assert.equal(long.status, 400);
+  assert.match(long.body.error, /long\.pdf has 3001 pages; a file may have up to 3000: split it into parts/);
+  assert.equal(count(), before);
+  const files = readdirSync(UPLOAD_DIR).length;
+  assert.equal((await upload(pdf(['Trang một', 'Trang hai']), 'ok.pdf', 'application/pdf')).status, 200); // still reading after a refusal
+  assert.equal(readdirSync(UPLOAD_DIR).length, files + 1); // the refused files are gone
 });
 
 test('a stopped job goes on from where it was: pages already read are not read again', async () => {

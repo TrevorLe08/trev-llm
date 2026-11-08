@@ -28,7 +28,7 @@ const busy = (job?: { status: string }) => job?.status === 'queued' || job?.stat
 export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, onHide }: { v: NotebookView; conversationId?: string; openNote: string | null; onOpenNote: (id: string) => void; onHide: () => void }) {
   const { notebook, sources } = v;
   const input = useRef<HTMLInputElement>(null);
-  const [progress, setProgress] = useState(''); // "3/8" while uploading
+  const [progress, setProgress] = useState(''); // "45%" while sending, "Reading 3/8" while the server reads them
   const picked = sources.filter((s) => s.selected);
   const all = sources.length > 0 && picked.length === sources.length;
   const [reading, setReading] = useState<{ id: string; name: string } | null>(null); // the source whose summaries are open
@@ -45,8 +45,8 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
   const add = async (list: File[]) => {
     const ok = sourceFilesOnly(list);
     if (!ok.length) return;
-    setProgress(`0/${ok.length}`);
-    await addSources(notebook.id, ok, (done) => setProgress(`${done}/${ok.length}`));
+    setProgress('0%');
+    await addSources(notebook.id, ok, (done, sent) => setProgress(sent < 1 ? `${Math.floor(sent * 100)}%` : `Reading ${done}/${ok.length}`));
     setProgress('');
   };
   const { dragging, dropProps } = useFileDrop((list) => void add(list));

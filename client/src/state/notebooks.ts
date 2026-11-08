@@ -53,7 +53,7 @@ export const selectAllSources = (id: string, selected: boolean) => tick(id, sele
 export const removeSource = (id: string, sourceId: string) => save(() => api<NotebookView>(`/notebooks/${id}/sources/${sourceId}`, 'DELETE'));
 
 // Uploads the files and adds them as sources (selected). Returns how many were added.
-export async function addSources(id: string, files: File[], onProgress?: (done: number) => void) {
+export async function addSources(id: string, files: File[], onProgress?: (done: number, sent: number) => void) {
   const added = await uploadFiles(files, onProgress, true);
   if (!added.length) return 0;
   return (await save(() => api<NotebookView>(`/notebooks/${id}/sources`, 'POST', { files: added.map((a) => ({ id: a.id })) }))) ? added.length : 0;
