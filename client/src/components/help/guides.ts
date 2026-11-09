@@ -507,7 +507,9 @@ Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định)
 
 - **Add sources** thêm PDF, Word, PowerPoint, Excel, text, Markdown…; kéo thả vào cột hoặc vào ô chat cũng được. Tối đa 300 nguồn. Chat notebook không nhận file đính kèm: thả file vào ô chat là thêm nguồn.
 - **Tick** nguồn nào thì chat và Studio đọc nguồn đó. **Select all sources** chọn hoặc bỏ tất cả. Con số bên phải là số token của nguồn; rê chuột vào thì hiện nút xóa.
-- **PDF scan** (không bôi đen được chữ) được đọc bằng OCR ngay trên máy, không tốn token. Dòng nguồn hiện *Reading scan 12/300* trong lúc đọc, khoảng 5 giây một trang dày. Tắt app giữa chừng thì lần sau đọc tiếp từ trang dở. Tam giác vàng nghĩa là có trang đọc kém: kiểm lại trước khi trích.
+- **Ảnh** (.png, .jpg…) thêm được làm nguồn: chữ trong ảnh được đọc bằng OCR để đỡ tốn token, còn ảnh không đọc ra chữ (ảnh chụp, hình vẽ) thì giữ nguyên làm ảnh. Trong chat, model nhìn được hình có thể tự mở một trang PDF, slide, ảnh trong file Word hay ảnh nguồn để xem hình vẽ và công thức.
+- **Ảnh trong tài liệu** (PDF, Word, PowerPoint) được tách sẵn ở nền: bấm số trích dẫn sẽ thấy ảnh của đúng trang hoặc slide đó, và AI có thể chèn ảnh vào câu trả lời. Logo lặp lại, ảnh nền và biểu tượng nhỏ được bỏ qua; hình vẽ bằng nét trong PDF (không phải ảnh) chỉ xem được bằng nút mở PDF.
+- **PDF scan** (không bôi đen được chữ) và **PDF lỗi font** (chữ chép ra thành ô vuông) được đọc bằng OCR ngay trên máy, không tốn token; chỉ các trang lỗi được đọc lại, ký hiệu toán có thể chưa chuẩn. Dòng nguồn hiện *Reading scan 12/300* trong lúc đọc, khoảng 5 giây một trang dày. Tắt app giữa chừng thì lần sau đọc tiếp từ trang dở. Tam giác vàng nghĩa là có trang đọc kém: kiểm lại trước khi trích.
 - **Tài liệu lớn:** PDF tối đa **500 MB và 3.000 trang**, file khác tối đa **50 MB**; sách dài hơn thì tách thành nhiều phần. Nút **Add sources** hiện phần trăm đã gửi, rồi *Reading* trong lúc app đọc chữ trong file (từ vài giây đến vài phút, tùy file nhiều chữ hay nhiều hình). File được đọc lần lượt từng cái, nên thêm nhiều file lớn một lúc cũng không làm máy hết RAM. Sách scan dày thì OCR lâu: 1.000 trang mất khoảng 1–2 giờ, chạy nền.
 - **Create note** viết ghi chú bằng Markdown, tự lưu khi bạn gõ. Ghi chú cũng là một nguồn: tick thì chat đọc được.
 - Nhờ AI trong chat "lưu thành ghi chú" hay "làm file tóm tắt" thì nó tạo **ghi chú** trong notebook (công cụ \`notebook_create_note\`), không tạo file tải về. Ghi chú AI viết **chưa được tick**, để chat không đọc lại lời AI như tài liệu; đọc thấy ổn thì tick. Cuối ghi chú có mục **Sources** liệt kê các trích dẫn [n]. Muốn có file thì dùng nút tải của Studio.
@@ -537,7 +539,7 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 |---|---|
 | **Key points** | Thẻ ý chính, 3 ý quan trọng nhất được làm nổi; tick ý đã nhớ, **Review one by one** để ôn từng ý, nút hỏi thêm trong chat |
 | **Flashcards** | Thẻ lật, đánh dấu biết hoặc chưa, tính điểm; sửa, thêm, xóa, xáo thẻ |
-| **Quiz** | Từng câu một, có gợi ý, giải thích vì sao đúng hay sai, nút **Explain** để hỏi tiếp trong chat |
+| **Quiz** | Từng câu một, có gợi ý, giải thích vì sao đúng hay sai, nút **Explain** để hỏi tiếp trong chat. Thoát ra rồi mở lại vẫn làm tiếp được (nhớ trong trình duyệt này) |
 | **Summary** | Đọc từng phần: bên trái là số phút đọc và danh sách các phần, bên phải là phần đang mở với **Previous / Next**; hai bên cuộn riêng |
 | **Study guide** | Học từng phần, hai bên cuộn riêng: bên trái là các phần kèm tiến độ, **Got it** đánh dấu đã học và sang phần tiếp, **Quiz me in the chat** nhờ AI ra câu hỏi kiểm tra |
 | **FAQ** | Câu hỏi bấm để mở, ô tìm trong câu hỏi và câu trả lời, **Expand all**, **Ask more** để hỏi tiếp |
@@ -548,7 +550,7 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 
 Xem và bấm thử giao diện thật của Key points, Summary, FAQ, Study guide và Data table ở [Thư viện giao diện thông minh](/help/ui-gallery).
 
-Bấm một loại để mở hộp tùy chọn: số lượng (**Fewer / Standard / More**), độ khó (cho thẻ và quiz), ngôn ngữ, nguồn dùng, và ô **Focus** để nói rõ bạn muốn gì (ví dụ "chỉ chương về bộ nhớ"). Kết quả chạy nền, rời trang vẫn chạy tiếp.
+Bấm một loại để mở hộp tùy chọn: số lượng (**Fewer / Standard / More**), độ khó (cho thẻ và quiz; một quiz có tối đa 50 câu), **Extend mode** (chỉ quiz: câu hỏi mới phát triển từ nguồn và nối các nguồn với nhau, tốn token hơn), ngôn ngữ, nguồn dùng, và ô **Focus** để nói rõ bạn muốn gì (ví dụ "chỉ chương về bộ nhớ"). Kết quả chạy nền, rời trang vẫn chạy tiếp.
 
 Không cần bấm Studio cũng được: cứ nhờ trong chat của notebook, ví dụ "tạo 20 flashcard khó về chương 2" hay "làm slide tóm tắt bằng tiếng Việt". AI gửi yêu cầu sang Studio (công cụ \`studio_create\`) với loại, chủ đề, số lượng, độ khó và ngôn ngữ bạn nói, rồi kết quả hiện ở cột Studio như khi bấm nút. Studio dùng chính model đang trả lời, và token được tính vào chat đó.
 
@@ -592,7 +594,9 @@ Drag a column edge to resize it (double-click to reset). Buttons in the top bar 
 
 - **Add sources** adds PDF, Word, PowerPoint, Excel, text, Markdown…; dropping files on the column or the chat box works too. Up to 300 sources. Notebook chats take no attachments: a file dropped on the chat box becomes a source.
 - **Tick** the sources the chat and Studio should read. **Select all sources** ticks or clears them all. The number on the right is the source's tokens; hover to show the delete button.
-- **Scanned PDFs** (text you cannot select) are read with OCR on this computer, at no token cost. The row shows *Reading scan 12/300* meanwhile, about 5 seconds per dense page. Close the app halfway and it carries on from that page next time. A yellow triangle means some pages read poorly: check them before quoting.
+- **Images** (.png, .jpg…) can be sources: the text in them is read with OCR to save tokens, and one with no readable text (a photo, a drawing) stays a picture. In a chat, a model that can see may open a PDF page, a slide, a picture in a Word file or an image source to look at figures and formulas.
+- **Pictures in documents** (PDF, Word, PowerPoint) are taken out in the background: click a citation number to see those of that page or slide, and the AI can put them in its answer. Repeated logos, backgrounds and small icons are left out; figures drawn as lines in a PDF (not pictures) only show when you open the PDF.
+- **Scanned PDFs** (text you cannot select) and **PDFs with broken fonts** (text copies as boxes) are read with OCR on this computer, at no token cost; only the bad pages are read again, and maths symbols may not come out exact. The row shows *Reading scan 12/300* meanwhile, about 5 seconds per dense page. Close the app halfway and it carries on from that page next time. A yellow triangle means some pages read poorly: check them before quoting.
 - **Large documents:** PDFs up to **500 MB and 3,000 pages**, other files up to **50 MB**; split a longer book into parts. **Add sources** shows how much has been sent, then *Reading* while the app reads the text in the file (from a few seconds to a few minutes, depending on how much text and how many pictures it holds). Files are read one after another, so adding several big ones at once does not run the computer out of memory. A thick scanned book takes a while to OCR: about 1–2 hours per 1,000 pages, in the background.
 - **Create note** writes a Markdown note, saved as you type. A note is a source too: tick it and the chat reads it.
 - Ask the AI in the chat to "save this as a note" or "make a summary file" and it makes a **note** in the notebook (the \`notebook_create_note\` tool), never a file to download. A note the AI wrote starts **unticked**, so chats don't read the AI's words back as a document; tick it once it reads right. Its end has a **Sources** section listing the [n] citations. For a file, use Studio's download buttons.
@@ -622,7 +626,7 @@ Studio makes study material from the ticked sources, with the model chosen in th
 |---|---|
 | **Key points** | Cards of the main points, the three most important stand out; tick what you remember, **Review one by one** to go through them, a button to ask more in the chat |
 | **Flashcards** | Cards to flip, mark known or not, a score; edit, add, delete, shuffle |
-| **Quiz** | One question at a time, hints, why each option is right or wrong, an **Explain** button to ask more in the chat |
+| **Quiz** | One question at a time, hints, why each option is right or wrong, an **Explain** button to ask more in the chat. Close it and carry on later where you left off (kept in this browser) |
 | **Summary** | Read it part by part: minutes to read and the parts on the left, the open part on the right with **Previous / Next**; each side scrolls on its own |
 | **Study guide** | Learn it part by part, each side scrolling on its own: the parts on the left with your progress, **Got it** marks one learned and moves on, **Quiz me in the chat** has the AI ask you questions |
 | **FAQ** | Questions that open on a click, a search over questions and answers, **Expand all**, **Ask more** to follow up |
@@ -633,7 +637,7 @@ Studio makes study material from the ticked sources, with the model chosen in th
 
 See and try the real Key points, Summary, FAQ, Study guide and Data table views in the [Interactive UI gallery](/help/ui-gallery).
 
-Clicking a kind opens its options: how many (**Fewer / Standard / More**), difficulty (cards and quizzes), language, which sources, and a **Focus** box to say what you want (e.g. "only the chapter on memory"). It runs in the background, so you can leave the page.
+Clicking a kind opens its options: how many (**Fewer / Standard / More**), difficulty (cards and quizzes; a quiz has at most 50 questions), **Extend mode** (quizzes only: new problems developed from the sources and linking them, costing more tokens), language, which sources, and a **Focus** box to say what you want (e.g. "only the chapter on memory"). It runs in the background, so you can leave the page.
 
 You don't have to click Studio: just ask in the notebook's chat, e.g. "make 20 hard flashcards on chapter 2" or "make summary slides in Vietnamese". The AI sends the request to Studio (the \`studio_create\` tool) with the kind, topic, number, difficulty and language you said, and the result appears in the Studio column as if you had clicked. Studio uses the model that is answering, and the tokens count towards that chat.
 

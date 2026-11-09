@@ -35,7 +35,7 @@ import {
 } from 'lucide-react';
 import type { Cited, StudioCard, StudioQuestion, StudioRow, StudioSection } from '@/types.ts';
 import { toast } from 'sonner';
-import { csv, downloadOffice, explainPrompt, mdTable, pointPrompt, pointsMarkdown, quizPrompt, reportMarkdown, sectionPrompt, sourceLine } from '@/lib/study-export.ts';
+import { csv, downloadOffice, explainPrompt, mdTable, pointPrompt, pointsMarkdown, quizPrompt, reportMarkdown, savedQuiz, sectionPrompt, sourceLine } from '@/lib/study-export.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -355,11 +355,20 @@ export function Flashcards({ title, cards, onSave }: { title: string; cards: Stu
 
 // A quiz one question at a time in a box of fixed height (long ones scroll): pick an answer to see why each option is
 // right or wrong; Explain asks the notebook's chat about it. After the last one, the score.
-export function Quiz({ questions, onExplain }: { questions: StudioQuestion[]; onExplain?: (text: string) => void }) {
-  const [at, setAt] = useState(0);
-  const [picked, setPicked] = useState<(number | undefined)[]>([]);
+export function Quiz({ id, questions, onExplain }: { id: string; questions: StudioQuestion[]; onExplain?: (text: string) => void }) {
+  const key = `studio-quiz:${id}`;
+  const [saved] = useState(() => savedQuiz(key, questions.length));
+  const [at, setAt] = useState(saved.at);
+  const [picked, setPicked] = useState(saved.picked);
   const [hint, setHint] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState(saved.done);
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify({ at, picked, done }));
+    } catch {
+      // private mode: not remembered
+    }
+  }, [key, at, picked, done]);
   const q = questions[at];
   const chose = picked[at];
   const right = questions.filter((x, i) => picked[i] === x.answer).length;
@@ -423,7 +432,8 @@ export function Quiz({ questions, onExplain }: { questions: StudioQuestion[]; on
               >
                 <span className="flex items-baseline gap-2">
                   <span className="font-medium">{String.fromCharCode(65 + k)}.</span>
-                  <span className="min-w-0 flex-1">
+                  {/* a $$…$$ option starts where the letter's text would, not in the middle of the box (!: katex.css is outside Tailwind's layers, so it wins otherwise) */}
+                  <span className="min-w-0 flex-1 [&_.katex-display]:my-0! [&_.katex-display]:text-left! [&_.katex-display>.katex]:text-left!">
                     <Markdown text={o} />
                   </span>
                 </span>

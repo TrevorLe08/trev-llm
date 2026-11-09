@@ -45,7 +45,9 @@ const KINDS: StudioKind[] = [
     bg: 'bg-sky-500/15',
     text: 'text-sky-500',
     count: 'questions',
+    most: 50,
     difficulty: true,
+    extend: true,
     topic: { label: FOCUS, hints: ['A quiz to get me ready for the exam on chapter 2', 'Only about one source, e.g. "the lecture notes"', 'Only the key concepts, not the details'] },
   },
   { kind: 'summary', label: 'Summary', icon: FileText, bg: 'bg-emerald-500/15', text: 'text-emerald-500', topic: { label: FOCUS, hints: ['A one-page summary of chapter 3', 'Only the parts about memory', 'Short, in bullet points'] } },
@@ -200,7 +202,7 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
                 </DropdownMenu>
               </div>
               <p className="ml-6 text-xs text-muted-foreground">
-                {[o.model, o.tokens && `${fmtTokens(o.tokens)} tokens`, o.status === 'running' ? `try ${Math.max(1, o.tries)} of 3…` : o.tries > 1 && `${o.tries} tries`].filter(Boolean).join(' · ')}
+                {[o.model, o.tokens && `${fmtTokens(o.tokens)} tokens`, o.status === 'running' ? (o.tries > 1 ? `trying again (${o.tries})…` : 'making…') : o.tries > 1 && `${o.tries} tries`].filter(Boolean).join(' · ')}
               </p>
               {o.error && <p className="ml-6 text-xs text-destructive">{o.error}</p>}
             </li>
@@ -271,7 +273,7 @@ function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { note
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       {/* one height for every output, so moving between parts, cards or questions does not resize the dialog */}
-      <DialogContent className={cn('flex h-[85vh] flex-col gap-3', o.content?.rows || o.content?.root ? 'sm:max-w-5xl' : o.content?.slides || o.kind === 'infographic' || SPLIT.has(o.kind) ? 'sm:max-w-4xl' : 'sm:max-w-2xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
+      <DialogContent className={cn('flex h-[85vh] flex-col gap-3', o.content?.cards || o.content?.questions ? 'sm:max-w-2xl' : 'sm:max-w-7xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader className="pr-8">
           <DialogTitle className="text-base">{o.title}</DialogTitle>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -290,7 +292,7 @@ function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { note
           ) : o.content?.cards ? (
             <Flashcards title={o.title} cards={o.content.cards} onSave={onSaveCards} />
           ) : o.content?.questions ? (
-            <Quiz questions={o.content.questions} onExplain={onExplain} />
+            <Quiz id={o.id} questions={o.content.questions} onExplain={onExplain} />
           ) : o.content?.sections && o.kind === 'faq' ? (
             <Faq title={o.title} sections={o.content.sections} onAsk={onExplain} />
           ) : o.content?.sections && o.kind === 'studyguide' ? (

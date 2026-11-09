@@ -29,6 +29,14 @@ export function joinPages(pages: string[]): { text: string; starts: number[] } {
   return { text, starts };
 }
 
+// A page whose text layer is unusable though it has one: fonts with no map to Unicode give private-use characters for
+// letters and symbols. A few of them are only bullets (Wingdings), hence the share.
+const UNMAPPED = /[-�]/g;
+export function garbled(page: string) {
+  const bad = page.match(UNMAPPED)?.length ?? 0;
+  return bad >= 5 && bad / page.replace(/\s/g, '').length >= 0.05;
+}
+
 // The page (from 1) that the character at `offset` is on.
 export function pageAt(starts: number[], offset: number) {
   let lo = 0;
@@ -103,6 +111,33 @@ function sheets(parts: Record<string, Uint8Array>) {
       return `## Sheet: ${name}\n${rows.filter((r) => r.trim()).join('\n')}`;
     })
     .join('\n\n');
+}
+
+// The pictures of a .docx or .pptx, in the order they appear. slide: where one is in a .pptx; at: where its paragraph
+// starts in officeText, for a .docx.
+export function officeImages(data: Uint8Array, name: string) {
+  const pptx = /\.pptx$/i.test(name);
+  const dir = pptx ? 'ppt' : 'word';
+  const main = pptx ? /^ppt\/slides\/slide\d+\.xml$/ : /^word\/document\.xml$/;
+  const relsOf = (doc: string) => doc.replace(/([^/]+)$/, '_rels/$1.rels');
+  const parts = unzipSync(data, { filter: (f) => f.originalSize <= MAX_PART && (main.test(f.name) || f.name.startsWith(`${dir}/`) && f.name.endsWith('.rels') || f.name.startsWith(`${dir}/media/`)) });
+  const out: { slide: number; at: number; mime: string; bytes: Uint8Array }[] = [];
+  for (const doc of Object.keys(parts).filter((n) => main.test(n)).sort((a, b) => numberOf(a) - numberOf(b))) {
+    if (!parts[relsOf(doc)]) continue;
+    const targets = new Map([...strFromU8(parts[relsOf(doc)]).matchAll(/<Relationship\b[^>]*>/g)].map((m) => [attr(m[0], 'Id'), attr(m[0], 'Target') ?? '']));
+    const seen = new Set<string>();
+    let at = 0;
+    for (const paragraph of pptx ? [strFromU8(parts[doc])] : strFromU8(parts[doc]).split('</w:p>')) {
+      for (const m of paragraph.matchAll(/<a:blip\b[^>]*r:embed="([^"]+)"/g)) {
+        const p = `${dir}/media/${targets.get(m[1])?.split('/').pop()}`;
+        if (!parts[p] || seen.has(p) || !/\.(png|jpe?g|gif|webp)$/i.test(p)) continue;
+        seen.add(p);
+        out.push({ slide: pptx ? numberOf(doc) : 0, at, mime: `image/${p.split('.').pop()!.toLowerCase().replace('jpg', 'jpeg')}`, bytes: parts[p] });
+      }
+      if (!pptx) at += paragraphs(paragraph, 'w').reduce((n, t) => n + t.length + 1, 0); // as officeText joins them
+    }
+  }
+  return out;
 }
 
 // The text of an Office file; `maxPart` is only lowered by tests.

@@ -54,11 +54,15 @@ export function dropUnusedAttachments(ids: string[]) {
     if (
       get('SELECT 1 FROM messages WHERE attachments_json LIKE ?', `%"${id}"%`) ||
       get('SELECT 1 FROM project_files WHERE attachment_id = ?', id) ||
-      get('SELECT 1 FROM notebook_sources WHERE attachment_id = ?', id)
+      get('SELECT 1 FROM notebook_sources WHERE attachment_id = ?', id) ||
+      get('SELECT 1 FROM source_images WHERE image_id = ?', id)
     )
       continue;
-    run('DELETE FROM attachments WHERE id = ?', id);
-    rmSync(path.join(UPLOAD_DIR, id), { force: true });
+    const pictures = all<{ image_id: string }>('SELECT image_id FROM source_images WHERE attachment_id = ?', id).map((p) => p.image_id); // go with their document
+    for (const gone of [id, ...pictures]) {
+      run('DELETE FROM attachments WHERE id = ?', gone);
+      rmSync(path.join(UPLOAD_DIR, gone), { force: true });
+    }
   }
 }
 

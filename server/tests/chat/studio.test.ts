@@ -159,14 +159,13 @@ test('studio: retries with the error, starts over after a cut-off or an outage, 
   writeFileSync(path.join(UPLOAD_DIR, 'src'), 'RAM lưu dữ liệu tạm.');
   await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'src' }] });
 
-  // not JSON, then the wrong shape, then right: the retries are told what was wrong
-  let o = await make(id, [{ content: 'Sure! Here are the points.' }, { content: '{"title":"RAM","points":[]}' }, { content: '{"title":"RAM","points":["RAM lưu dữ liệu tạm."]}' }]);
-  assert.deepEqual([o.status, o.title, o.content?.points, o.tries, o.tokens], ['done', 'RAM', ['RAM lưu dữ liệu tạm.'], 3, 330]);
+  // not JSON, then right: the retry is told what was wrong
+  let o = await make(id, [{ content: 'Sure! Here are the points.' }, { content: '{"title":"RAM","points":["RAM lưu dữ liệu tạm."]}' }]);
+  assert.deepEqual([o.status, o.title, o.content?.points, o.tries, o.tokens], ['done', 'RAM', ['RAM lưu dữ liệu tạm.'], 2, 220]);
   assert.deepEqual(o.sources, [{ id: 'src', name: 'notes.md', part: 'all' }]);
   assert.equal(seen[0].reasoning_effort, 'low'); // a thinking model is kept from spending far more on thinking than on the sources
   assert.match(seen[0].messages[1].content, /^--- Source: notes\.md ---\nRAM lưu[\s\S]*key points/); // the sources first, so a prompt cache reuses them
   assert.match(seen[1].messages.at(-1)!.content, /cannot be used: there is no JSON object in it/);
-  assert.match(seen[2].messages.at(-1)!.content, /does not have the right shape: points/);
   await make(id, [{ content: '{"title":"RAM","points":["RAM lưu dữ liệu tạm."]}' }], 'keypoints', { thinking: 'high' });
   assert.equal(seen[0].reasoning_effort, 'high'); // unless more was asked for
 
@@ -176,10 +175,11 @@ test('studio: retries with the error, starts over after a cut-off or an outage, 
   assert.equal(seen[1].messages.length, 2);
   assert.equal(seen[2].messages.length, 2);
 
-  // three bad answers: an error that says why, and no content saved
-  o = await make(id, [{ content: 'x' }, { content: 'y' }, { content: '{"title":"T"}' }]);
+  // two bad answers: an error that says why, no content saved, and no third answer paid for
+  o = await make(id, [{ content: 'x' }, { content: '{"title":"T"}' }, { content: '{"title":"never asked","points":["a"]}' }]);
   assert.equal(o.status, 'error');
-  assert.match(o.error!, /^Failed after 3 tries: the answer could not be used: it does not have the right shape: points/);
+  assert.equal(seen.length, 2);
+  assert.match(o.error!, /^Failed after 2 tries: the answer could not be used: it does not have the right shape: points/);
   assert.equal(o.content, null);
 
   // nothing ticked
@@ -516,4 +516,28 @@ test('reports: a ```ui block in a body is checked by the same parser as a chat o
   assert.doesNotMatch(request(KINDS.summary, {}), /- timeline: /); // Interactive answers off: no format, no tokens
   assert.match(request(KINDS.summary, { ui: true }), /- timeline: /); // on: the format the chat is taught
   assert.equal(KINDS.interactive, undefined);
+});
+
+test('quiz: the plain request by default, the one that develops and links the sources only in Extend mode', () => {
+  const plain = request(KINDS.quiz, { count: 'fewer' });
+  assert.match(plain, /^Write 5 to 6 multiple-choice questions to test understanding/);
+  assert.doesNotMatch(plain, /No question may already be in the sources/);
+  const extended = request(KINDS.quiz, { count: 'fewer', extend: true });
+  assert.match(extended, /^Write 5 to 6 multiple-choice questions that make the student use/);
+  assert.match(extended, /join two sources/);
+  assert.doesNotMatch(extended, /each source from start to end/); // this line is what sent questions to the appendix
+  assert.equal(request(KINDS.flashcards, { extend: true }), request(KINDS.flashcards, {})); // only the quiz has it
+});
+
+test('quiz: one question too many or a bad one is dropped, not paid for again; the model is told the limit', () => {
+  const q = { question: 'q', options: ['a', 'b'], answer: 1, explanation: 'e', source: 's', quote: 'q' };
+  const parsed = (questions: unknown[]) => KINDS.quiz.shape.safeParse({ title: 'T', questions });
+  const many = parsed(Array(60).fill(q));
+  assert.equal((many.data as unknown as { questions: unknown[] }).questions.length, 50);
+  const some = parsed([q, { ...q, answer: 9 }, q, { nothing: 1 }, q]);
+  assert.equal((some.data as unknown as { questions: unknown[] }).questions.length, 3);
+  assert.equal(parsed([q, { ...q, answer: 9 }]).success, false); // too few left to be a quiz
+  assert.match(request(KINDS.quiz, { topic: '60 câu chương 1' }), /write exactly that many instead of the number above; 50 at most/);
+  assert.doesNotMatch(request(KINDS.quiz, {}), /50 at most/);
+  assert.doesNotMatch(request(KINDS.flashcards, { topic: 'x' }), /at most, even/);
 });

@@ -7,12 +7,13 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
 
 // One thing Studio makes, as its tile shows it, and what its dialog asks (components/notebooks/Studio.tsx).
 // count: the noun for "Number of …" when it can be fewer or more; difficulty: asks how hard; topic: the label of the
-// text box and the ideas shown in it before anything is typed.
+// text box and the ideas shown in it before anything is typed; extend: offers Extend mode.
 export interface StudioKind {
   kind: string;
   label: string;
@@ -20,7 +21,9 @@ export interface StudioKind {
   bg: string;
   text: string;
   count?: string;
+  most?: number; // the most it can make (server chat/studio.ts: Kind.most)
   difficulty?: boolean;
+  extend?: boolean;
   topic: { label: string; hints: string[] };
 }
 
@@ -101,6 +104,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
   const [difficulty, setDifficulty] = useState<keyof typeof LEVELS>('medium');
   const [language, setLanguage] = useState('auto');
   const [thinking, setThinking] = useState<keyof typeof THINKING>('low');
+  const [extend, setExtend] = useState(false);
   const [topic, setTopic] = useState('');
   const [picked, setPicked] = useState(() => sources.filter((s) => s.selected).map((s) => s.id));
   const [busy, setBusy] = useState(false);
@@ -113,6 +117,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
     if (k.difficulty) o.difficulty = difficulty;
     if (language !== 'auto') o.language = language;
     if (thinking !== 'low') o.thinking = thinking;
+    if (extend) o.extend = true;
     if (topic.trim()) o.topic = topic.trim();
     if (await onCreate(o)) onClose();
     else setBusy(false);
@@ -132,7 +137,10 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
         <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
           {k.count && (
             <div className="space-y-2">
-              <p className="text-sm font-medium">Number of {k.count}</p>
+              <p className="text-sm font-medium">
+                Number of {k.count}
+                {k.most && <span className="font-normal text-muted-foreground"> (at most {k.most}, also when you ask for a number below)</span>}
+              </p>
               <Choice label={`Number of ${k.count}`} value={count} options={COUNTS} onChange={setCount} def="standard" />
             </div>
           )}
@@ -157,6 +165,16 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
               </SelectContent>
             </Select>
           </div>
+          {k.extend && (
+            <div className="space-y-2 sm:col-span-2">
+              <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+                {/* new problems take working out: Thinking follows, and can still be changed below */}
+                <Switch checked={extend} onCheckedChange={(v) => (setExtend(v), setThinking(v ? 'medium' : 'low'))} />
+                Extend mode
+              </label>
+              <p className="text-xs text-muted-foreground">New problems developed from the sources and linking them, answered from the sources, leaving out side parts like an appendix. Costs more tokens than a plain quiz.</p>
+            </div>
+          )}
           <div className="space-y-2 sm:col-span-2">
             <p className="text-sm font-medium">Thinking</p>
             <Choice label="Thinking" value={thinking} options={THINKING} onChange={setThinking} def="low" />
@@ -205,7 +223,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
 export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind; onClose: () => void }) {
   const { options } = o;
   const [copied, setCopied] = useState(false);
-  const choices = [k.count && options.count && `${COUNTS[options.count]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`].filter(
+  const choices = [k.count && options.count && `${COUNTS[options.count]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode'].filter(
     (c): c is string => !!c,
   );
   return (

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { branchPrompt, csv, explainPrompt, mdTable, reportMarkdown, sourceLine } from '../../src/lib/study-export.ts';
+import { branchPrompt, csv, explainPrompt, mdTable, reportMarkdown, savedQuiz, sourceLine } from '../../src/lib/study-export.ts';
 
 test('csv quotes every cell, doubles quotes, keeps commas and line breaks inside cells', () => {
   assert.equal(csv([['a', 'b,c'], ['say "hi"', 'x\ny']]), '﻿"a","b,c"\r\n"say ""hi""","x\ny"');
@@ -26,4 +26,15 @@ test('branchPrompt: the branch with its path from the root, and how it relates t
 
 test('mdTable: a header line, and a cell keeps a | and loses its line breaks', () => {
   assert.equal(mdTable([['A', 'B'], ['x|y', 'one\ntwo']]), '| A | B |\n|---|---|\n| x\\|y | one two |');
+});
+
+test('savedQuiz: a skipped question stays unanswered after JSON; a place out of range or broken data starts over', () => {
+  let stored: string | null = JSON.stringify({ at: 2, picked: [1, undefined, 3], done: true });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => stored } });
+  assert.deepEqual(savedQuiz('k', 3), { at: 2, picked: [1, undefined, 3], done: true });
+  assert.equal(savedQuiz('k', 2).at, 0); // fewer questions than the saved place
+  stored = null;
+  assert.deepEqual(savedQuiz('k', 3), { at: 0, picked: [], done: false });
+  stored = '[1';
+  assert.deepEqual(savedQuiz('k', 3), { at: 0, picked: [], done: false });
 });

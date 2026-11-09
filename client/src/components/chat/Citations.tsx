@@ -7,6 +7,7 @@ import type { Cite, Stats } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import ZoomImage from '@/components/chat/ZoomImage.tsx';
 
 // What a notebook answer was given from its sources, for its [n] buttons (lib/remark-cite.ts makes them).
 export const CiteContext = createContext<NonNullable<Stats['sources']> | undefined>(undefined);
@@ -44,6 +45,10 @@ function CiteDialog({ n, cite, onClose }: { n: number; cite: Cite; onClose: () =
     queryKey: ['notebook-source-text', notebookId, cite.attachment_id],
     queryFn: () => api<{ text: string | null }>(`/notebooks/${notebookId}/sources/${cite.attachment_id}/text`),
   });
+  const { data: pictures = [] } = useQuery({
+    queryKey: ['notebook-source-pictures', notebookId, cite.attachment_id, cite.start, cite.length],
+    queryFn: () => api<{ id: string }[]>(`/notebooks/${notebookId}/sources/${cite.attachment_id}/pictures?start=${cite.start}&length=${cite.length}`),
+  });
   const excerpt = data?.text?.slice(cite.start, cite.start + Math.min(cite.length, EXCERPT));
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -61,8 +66,12 @@ function CiteDialog({ n, cite, onClose }: { n: number; cite: Cite; onClose: () =
             </a>
           </Button>
         )}
-        <div className={cn('min-h-0 flex-1 overflow-y-auto rounded-lg border bg-muted/40 p-3 text-sm whitespace-pre-wrap', !excerpt && 'text-muted-foreground')}>
-          {error ? 'This source is no longer in the notebook.' : data ? (excerpt ?? 'No text.') + (cite.length > EXCERPT ? '…' : '') : <Loader2 className="size-4 animate-spin" />}
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto rounded-lg border bg-muted/40 p-3 text-sm">
+          <div className={cn('whitespace-pre-wrap', !excerpt && 'text-muted-foreground')}>{error ? 'This source is no longer in the notebook.' : data ? (excerpt ?? 'No text.') + (cite.length > EXCERPT ? '…' : '') : <Loader2 className="size-4 animate-spin" />}</div>
+          {/* white behind them: a diagram with a transparent background is drawn for paper */}
+          {pictures.map((p) => (
+            <ZoomImage key={p.id} src={`/api/uploads/${p.id}`} alt={`Picture from ${cite.name}`} className="max-h-96 max-w-full rounded-md bg-white" />
+          ))}
         </div>
       </DialogContent>
     </Dialog>

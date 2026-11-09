@@ -1,15 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { all, get, run, UPLOAD_DIR, type AttachmentRow, type NotebookRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
-import { pageAt } from '../core/documents.ts';
+import { OFFICE_EXT, officeImages, pageAt } from '../core/documents.ts';
 import { dropIndex, ensureIndexed, listPassages, type Passage } from '../rag/chunks.ts';
 import { fuse, hybridSearch } from '../rag/embed.ts';
+import { hasPictures, pictureNote } from '../rag/images.ts';
+import { pagePng } from '../rag/ocr.ts';
 import { rerankHits } from '../rag/rerank.ts';
 import { pageStarts } from '../routes/uploads.ts';
 import type { Entry } from '../tools/index.ts';
 import { estTokens } from './context.ts';
+import { imagePart } from './history.ts';
 import { fn, type ProjectPlan } from './projects.ts';
 import { freshSummaries, pagesLabel, type SummaryRow } from './summaries.ts';
 
@@ -29,7 +32,7 @@ export const getNotebook = (id: string) => {
 export type Source = AttachmentRow & { selected: number; note: number }; // selected 0: left out of the chats; note 1: written in the app
 export const notebookSources = (id: string) =>
   all<Source>('SELECT a.*, s.selected, s.note FROM notebook_sources s JOIN attachments a ON a.id = s.attachment_id WHERE s.notebook_id = ? ORDER BY a.name COLLATE NOCASE', id);
-// The sources a chat reads: selected, and with text (an image has none).
+// The sources a chat reads: selected, and with text (an image has it once OCR has read it).
 export const readable = (id: string) => notebookSources(id).filter((s) => s.selected && s.text !== null);
 
 // A note's name is its title, made unique among the notebook's sources because the AI cites sources by name.
@@ -150,11 +153,12 @@ export async function notebookContext(id: string, budget: number, questions: str
     `This conversation is about the user's notebook "${n.name}". Answer from its sources, the documents the user selected, before anything you know yourself, and never guess what a source says.`,
     "The passages given are search results: some may not be about the question at all. Use only what actually answers it.",
     "When the sources do not cover the question, or cover only part of it, begin your answer with one short line that says so, in the user's language (for example: \"⚠️ Tài liệu trong notebook không đề cập đến …\"). After that line you may answer from general knowledge, saying that it does not come from the sources and without citation numbers.",
+    'When the user asks for new exercises or practice problems, you may write ones that are not in the sources, on the same content and level, in other forms and situations, not an exercise of theirs with other numbers. Say in one line that they are new and not from the sources (no ⚠️ line for this) and put no citation number on the problem itself. Solve them only with the definitions, rules and notation the sources teach, citing [n] where you use one, and work out each answer before giving it.',
   ].join(' ');
   const docs = readable(id);
   if (!docs.length) return { text: `${head}\nNo source is selected yet: answer from what you know, and say that sources can be added or selected on the notebook page.`, images: [] };
   const sizes = docs.map((s) => estTokens(s.text ?? ''));
-  const listed = [`Sources (${docs.length}):`, ...docs.slice(0, MAX_LISTED).map((s, i) => `- ${s.name} (~${Math.round(sizes[i])} tokens)`), docs.length > MAX_LISTED ? `…and ${docs.length - MAX_LISTED} more (source_search finds them).` : ''];
+  const listed = [`Sources (${docs.length}):`, ...docs.slice(0, MAX_LISTED).map((s, i) => `- ${s.name} (${s.mime.startsWith('image/') && !s.text ? 'a picture with no text: source_view_page shows it' : `~${Math.round(sizes[i])} tokens`})`), docs.length > MAX_LISTED ? `…and ${docs.length - MAX_LISTED} more (source_search finds them).` : ''];
   const room = passageBudget(budget);
   const sums = overview ? docs.flatMap((s) => { const rows = freshSummaries(s.id, s.text!.length); return rows ? [{ s, rows }] : []; }) : [];
   const summarised = new Set(sums.map((x) => x.s.id));
@@ -192,16 +196,52 @@ export async function notebookContext(id: string, budget: number, questions: str
       ? `Below are the ${picked.length} passages of these sources that best match the user's message (source, page, section). They are excerpts, not the whole sources: when they do not answer the question, call source_search with other words or source_read to open a source before saying the sources do not cover it.`
       : 'No passage of the sources matched the user\'s message. If it is about the sources, call source_search with other words or source_read before answering.',
     'Cite what you take from a passage with its number in square brackets right after it, like [2] or [1][3]. Use only the numbers given here and by source_search and source_read: a number that is not one of them is an error the user will see.',
+    docs.some((s) => hasPictures(s.id)) ? 'A passage may end with "Pictures here:" and links to the pictures on that part of the source. When one shows what the user asks about (a figure, a diagram, a table) put it in your answer as ![short description](link) on a line of its own, the link copied exactly; call source_view_page first if the passage does not tell you what it shows.' : '',
   ].filter(Boolean).join(' ');
-  const passages = picked.map((p, i) => `[${overviewed.cites.length + i + 1}] ${name.get(p.attachment_id)}${p.page ? `, page ${p.page}` : ''}${p.heading ? ` · ${p.heading}` : ''}\n${p.text}`);
+  const passages = picked.map((p, i) => `[${overviewed.cites.length + i + 1}] ${name.get(p.attachment_id)}${p.page ? `, page ${p.page}` : ''}${p.heading ? ` · ${p.heading}` : ''}\n${p.text}${pictureNote(p.attachment_id, p.start, p.text.length)}`);
   const text = [head, [...listed, note].filter(Boolean).join('\n'), ...overviewed.blocks, ...passages].join('\n\n');
   return { text, images: [], sources: { tokens: Math.round(used + overviewed.used), passages: overviewed.cites.length + picked.length, ...(rewrites.length && { queries: rewrites }) } };
 }
 
 // Search and read the selected sources, for what the passages sent with the question do not cover. What they return
 // is numbered on from `cites`, so the answer can cite it too.
-export function notebookTools(id: string, cites: Cite[] = []): [string, Entry][] {
+export function notebookTools(id: string, cites: Cite[] = [], vision: () => boolean = () => true): [string, Entry][] {
   return [
+    [
+      'source_view_page',
+      {
+        def: fn(
+          'source_view_page',
+          'Look at a selected source as a picture, for what its text cannot carry: a figure, diagram, chart or photo, or a formula or table that reads wrong in the passages (PDFs read by OCR often lose their maths). A PDF: the whole page. A PowerPoint: a picture on that slide. A Word file: one of its pictures. An image source: the image.',
+          {
+            name: { type: 'string', description: 'The source as listed' },
+            page: { type: 'number', description: 'PDF page or PowerPoint slide, from 1' },
+            picture: { type: 'number', description: 'PowerPoint and Word: which picture, from 1 (default 1)' },
+          },
+          ['name'],
+        ),
+        approvalKey: () => null,
+        run: async (a) => {
+          const docs = readable(id);
+          const s = docs.find((x) => x.name === String(a.name));
+          if (!s) return { ok: false, text: `No selected source "${String(a.name)}". Sources: ${docs.map((x) => x.name).join(', ') || 'none'}` };
+          if (!vision()) return { ok: false, text: 'This model cannot see images.' };
+          const page = Math.max(1, Math.floor(Number(a.page) || 1));
+          const part = (mime: string, bytes: Uint8Array) => ({ type: 'image_url' as const, image_url: { url: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}` } });
+          if (s.mime.startsWith('image/')) return { ok: true, text: `${s.name} is shown in the next message.`, image: imagePart(s) };
+          if (s.mime === 'application/pdf') {
+            const pages = (await pageStarts(s.id))?.length ?? 0;
+            if (page > pages) return { ok: false, text: `${s.name} has ${pages} pages.` };
+            return { ok: true, text: `Page ${page} of ${s.name} is shown in the next message.`, image: part('image/png', await pagePng(s.id, page)) };
+          }
+          if (!OFFICE_EXT.test(s.name)) return { ok: false, text: `${s.name} has no pictures: call source_read.` };
+          const pics = officeImages(new Uint8Array(readFileSync(path.join(UPLOAD_DIR, s.id))), s.name).filter((p) => !p.slide || p.slide === page);
+          if (!pics.length) return { ok: false, text: `No picture found in ${s.name}${/\.pptx$/i.test(s.name) ? ` on slide ${page}` : ''}.` };
+          const n = Math.min(pics.length, Math.max(1, Math.floor(Number(a.picture) || 1)));
+          return { ok: true, text: `Picture ${n} of ${pics.length} is shown in the next message.`, image: part(pics[n - 1].mime, pics[n - 1].bytes) };
+        },
+      },
+    ],
     [
       'source_search',
       {
@@ -221,7 +261,7 @@ export function notebookTools(id: string, cites: Cite[] = []): [string, Entry][]
           const names = new Map(docs.map((s) => [s.id, s.name]));
           const first = cites.length + 1;
           cites.push(...hits.map((h) => citeOf(h, names.get(h.attachment_id)!)));
-          return { ok: true, text: hits.length ? listPassages(hits, names, 'source_read', first).join('\n\n') : 'No matches.' };
+          return { ok: true, text: hits.length ? listPassages(hits, names, 'source_read', first).map((t, i) => t + pictureNote(hits[i].attachment_id, hits[i].start, hits[i].text.length)).join('\n\n') : 'No matches.' };
         },
       },
     ],

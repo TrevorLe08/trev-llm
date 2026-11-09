@@ -54,3 +54,14 @@ export function explainPrompt(q: Pick<StudioQuestion, 'question' | 'options' | '
     ? `${asked}Câu trả lời đó đúng. Hãy giải thích vì sao nó đúng và vì sao các câu trả lời còn lại không đúng.`
     : `${asked}Câu trả lời đó không đúng. Câu trả lời đúng là "${q.options[q.answer]}"\n\nHãy giúp tôi hiểu vì sao câu trả lời của tôi không đúng.`;
 }
+
+// Where the person is in a quiz, kept in this browser: closing the dialog or asking Explain unmounts it. The options were
+// shuffled once on the server, so a saved pick stays the same option.
+export function savedQuiz(key: string, total: number): { at: number; picked: (number | undefined)[]; done: boolean } {
+  try {
+    const s = JSON.parse(localStorage.getItem(key) ?? '{}') as { at?: number; picked?: (number | null)[]; done?: boolean };
+    return { at: s.at !== undefined && s.at >= 0 && s.at < total ? s.at : 0, picked: (s.picked ?? []).map((p) => p ?? undefined), done: !!s.done }; // JSON makes a skipped question null
+  } catch {
+    return { at: 0, picked: [], done: false };
+  }
+}

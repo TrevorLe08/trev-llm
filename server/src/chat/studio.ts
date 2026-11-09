@@ -25,7 +25,9 @@ import { parseUi } from '../../../client/src/components/ui-intelligent/parse.ts'
 // Studio: things made from a notebook's ticked sources in one model call (key points, flashcards, quizzes, reports,
 // a data table). Every kind is a request plus the JSON shape the answer must have; the pipeline is shared: the
 // sources (cut to the model's budget) → one call → check the shape → up to two more tries, told what was wrong → save.
-const MAX_TRIES = 3;
+const MAX_TRIES = 3; // an outage costs nothing, so it may be tried this often
+const MAX_PAID = 2; // answers the model wrote that could not be used: each is paid for in full, 30k tokens for a long quiz
+const [MIN_QUESTIONS, MAX_QUESTIONS] = [3, 50];
 const MAX_BULLET = 120; // characters in a slide's bullet: about 7 words, with room for long Vietnamese words
 const [VARIED_FROM, VARIED_LAYOUTS] = [5, 3]; // a deck this long needs that many kinds of slide, or it reads as one template
 const RETRY_MS = Number(process.env.STUDIO_RETRY_MS ?? 1500); // wait before trying again after an error, times the try
@@ -45,6 +47,7 @@ export const StudioOptions = z.object({
   sources: z.array(z.string().min(1)).max(500).optional(),
   ui: z.boolean().optional(),
   thinking: z.enum(['none', 'low', 'medium', 'high']).optional(), // how much a reasoning model may think; absent = low
+  extend: z.boolean().optional(), // quiz: new problems developed from the sources and linking them (Kind.extendAsk)
 });
 export type StudioOptions = z.infer<typeof StudioOptions>;
 const DIFFICULTY = {
@@ -55,6 +58,8 @@ const DIFFICULTY = {
 interface Kind {
   label: string;
   ask: string; // "{n}" is the number of items for the count chosen (counts)
+  extendAsk?: string; // used instead of ask in Extend mode
+  most?: number; // the most items it may have, whatever the user's request says
   uiAsk?: string; // added to ask while Interactive answers is on
   counts?: Record<'fewer' | 'standard' | 'more', string>;
   shape: z.ZodType<{ title: string }>;
@@ -67,9 +72,8 @@ interface Kind {
 // What every flashcard and question cites: the source file and a passage copied from it. The app looks the passage up in
 // that source (verified, and its page); one that is not there is kept but marked, never trusted.
 const Cited = { source: z.string().trim().min(1), quote: z.string().trim().min(1) };
-const CITE_ASK =
-  ' For each one give "source": the source file name exactly as after "--- Source:", and "quote": 10 to 40 words copied exactly from that source that back the answer. ' +
-  'Spread them over the sources and over each source from start to end, not only its beginning.';
+const CITE_QUOTE = ' For each one give "source": the source file name exactly as after "--- Source:", and "quote": 10 to 40 words copied exactly from that source that back the answer.';
+const CITE_ASK = CITE_QUOTE + ' Spread them over the sources and over each source from start to end, not only its beginning.';
 // The views draw these fields as Markdown with code highlighting and KaTeX: without this, code came as one line with
 // "1: #include … 2: …" numbers in it.
 const MARKDOWN_ASK =
@@ -198,6 +202,20 @@ const infographic = z.object({
   takeaway: short(200),
 });
 
+const Question = z
+  .object({
+    question: z.string().trim().min(1),
+    options: z.array(z.string().trim().min(1)).min(2).max(6),
+    answer: z.number().int().min(0),
+    explanation: z.string().trim().min(1),
+    // optional: a model that leaves them out still makes a usable quiz
+    reasons: z.array(z.string().trim()).optional(),
+    hint: z.string().trim().optional(),
+    ...Cited,
+  })
+  .refine((q) => q.answer < q.options.length, { message: 'answer is not the number of one of the options', path: ['answer'] })
+  .refine((q) => !q.reasons || q.reasons.length === q.options.length, { message: 'reasons must have one sentence per option', path: ['reasons'] });
+
 export const KINDS: Record<string, Kind> = {
   keypoints: {
     label: 'Key points',
@@ -222,27 +240,29 @@ export const KINDS: Record<string, Kind> = {
       'Write {n} multiple-choice questions to test understanding of these sources. Each has 4 options with exactly one correct, the wrong ones plausible; "answer" is the number of the correct option, counting from 0; "explanation" is one sentence on why; "reasons" has one short sentence per option, in the same order, on why that option is right or wrong; "hint" is a short clue that does not give the answer away.' +
       MARKDOWN_ASK +
       CITE_ASK,
+    // The plain request is cheap but lets a model lift the exercises of the slides and, told to go from start to end
+    // (CITE_ASK), ask about the appendix too.
+    extendAsk:
+      'Write {n} multiple-choice questions that make the student use the knowledge in these sources, not remember their wording. ' +
+      'No question may already be in the sources, and an exercise or example of theirs with only its numbers or names changed still counts as being in them: take a definition, rule or method they teach and build a problem of another form, one that asks something they do not ask (a real situation, the reverse question, an added condition). Only the problem is new: the answer must follow from the ideas and methods of the sources alone, nothing from outside. Work out the answer with their method before writing the options. ' +
+      'Mix the kinds of question: apply a rule to a new situation, work out a result, find the mistake in a piece of reasoning, tell apart two ideas that are easy to confuse, say what changes when a condition changes. ' +
+      'Develop the material by connecting it: how an idea in one source is used by, depends on or explains an idea in another (for example an operating-system mechanism and how programs manipulate data on it). With two or more related sources about a third of the questions each join two sources, and their "explanation" says what each one contributes, naming them; with a single source, join distant chapters instead. Never force a link the ideas do not have. ' +
+      'Together they cover every main topic of the sources, from start to end and more where the sources dwell longer, each question on a different idea. ' +
+      'Ask about the subject only, never about side parts (cover, author or teacher, table of contents, course organisation, references, appendix) or about the document itself (what a slide shows, in what order, on which page), unless the user asks for that below; a question must make sense to someone who does not have the document open. ' +
+      'Each has 4 options with exactly one correct, the wrong ones being what a real mistake would give; "answer" is the number of the correct option, counting from 0; "explanation" is how to reach the answer with the idea or method of the sources, in 1 to 3 sentences; "reasons" has one short sentence per option, in the same order, on why that option is right or wrong; "hint" is a short clue that does not give the answer away.' +
+      MARKDOWN_ASK +
+      CITE_QUOTE +
+      ' For a new problem, "quote" is the definition, rule or method in the source that solves it; for one joining two sources, the passage with the main rule.',
     counts: { fewer: '5 to 6', standard: '8 to 12', more: '15 to 25' },
+    most: MAX_QUESTIONS,
     shape: z.object({
       title: z.string().trim().min(1).max(200),
-      questions: z
-        .array(
-          z
-            .object({
-              question: z.string().trim().min(1),
-              options: z.array(z.string().trim().min(1)).min(2).max(6),
-              answer: z.number().int().min(0),
-              explanation: z.string().trim().min(1),
-              // optional: a model that leaves them out still makes a usable quiz
-              reasons: z.array(z.string().trim()).optional(),
-              hint: z.string().trim().optional(),
-              ...Cited,
-            })
-            .refine((q) => q.answer < q.options.length, { message: 'answer is not the number of one of the options', path: ['answer'] })
-            .refine((q) => !q.reasons || q.reasons.length === q.options.length, { message: 'reasons must have one sentence per option', path: ['reasons'] }),
-        )
-        .min(3)
-        .max(30),
+      // A bad question or one too many is dropped: asking again for the whole quiz costs as much as the first time. With too
+      // few good ones left the list stays as it was, so the retry is told what is wrong with them.
+      questions: z.preprocess((v) => {
+        const good = Array.isArray(v) ? v.filter((q) => Question.safeParse(q).success) : [];
+        return good.length >= MIN_QUESTIONS ? good.slice(0, MAX_QUESTIONS) : v;
+      }, z.array(Question).min(MIN_QUESTIONS)),
     }),
     example:
       '{"title": "a short title", "questions": [{"question": "...", "options": ["a", "b", "c", "d"], "answer": 0, "explanation": "why", "reasons": ["why a is right", "why b is wrong", "why c is wrong", "why d is wrong"], "hint": "a clue", "source": "file name", "quote": "words copied exactly from the source"}]}',
@@ -344,10 +364,11 @@ export const EditedCard = z.object({
 
 // The request for one kind with what the person chose: how many, how hard, and what to focus on.
 export function request(kind: Kind, o: StudioOptions) {
-  const parts = [kind.ask.replace('{n}', kind.counts?.[o.count ?? 'standard'] ?? '')];
+  const parts = [((o.extend && kind.extendAsk) || kind.ask).replace('{n}', kind.counts?.[o.count ?? 'standard'] ?? '')];
   if (o.ui && kind.uiAsk) parts.push(kind.uiAsk);
   if (o.difficulty && o.difficulty !== 'medium') parts.push(DIFFICULTY[o.difficulty]);
   if (o.topic) parts.push(`The user asked for this (follow it, using only the sources): ${o.topic}`);
+  if (o.topic && kind.most) parts.push(`If that names a number of them, write exactly that many instead of the number above; ${kind.most} at most, even if it asks for more.`);
   return parts.join('\n');
 }
 
@@ -544,7 +565,10 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
   let tokens = 0;
   const use = { kind: 'studio' as const, notebookId, conversationId: get<{ c: string | null }>('SELECT conversation_id AS c FROM studio_outputs WHERE id = ?', id)?.c };
   let error = '';
+  let paid = 0;
+  let used = 0;
   for (let tries = 1; tries <= MAX_TRIES; tries++) {
+    used = tries;
     run('UPDATE studio_outputs SET tries = ?, updated_at = ? WHERE id = ?', tries, Date.now(), id);
     const splitter = new ThinkSplitter();
     let text = '';
@@ -559,6 +583,7 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
         // half a JSON object is no use: ask again from the start rather than to carry on
         error = cut === 'length' ? 'the answer was cut off at the output limit' : cut === 'dropped' ? `${provider.name} closed the connection mid-answer` : 'the answer was blocked by a content filter';
         messages = base;
+        if (++paid >= MAX_PAID) break;
         continue;
       }
       const p = parseShape(text, kind.shape);
@@ -569,6 +594,7 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
       }
       error = `the answer could not be used: ${p.error}`;
       messages = [...base, { role: 'assistant', content: text.slice(0, 4000) }, { role: 'user', content: `That answer cannot be used: ${p.error}. Reply again with only the JSON object, in this shape:\n${kind.example}` }];
+      if (++paid >= MAX_PAID) break;
     } catch (err) {
       if (signal.aborted) return; // deleted while being made
       error = friendlyError(err, provider.name);
@@ -576,5 +602,5 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
       if (tries < MAX_TRIES) await new Promise((r) => setTimeout(r, RETRY_MS * tries)); // a busy model (503) may answer a little later
     }
   }
-  fail(`Failed after ${MAX_TRIES} tries: ${error}.`);
+  fail(`Failed after ${used} tries: ${error}.`);
 }

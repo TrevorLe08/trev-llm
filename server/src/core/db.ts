@@ -43,6 +43,14 @@ CREATE TABLE IF NOT EXISTS attachments (
 CREATE TABLE IF NOT EXISTS attachment_pages (
   attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, starts TEXT NOT NULL
 );
+-- a picture taken out of a document source (rag/images.ts), itself an attachment; page: of a PDF; start_at, end_at: the part of the text it belongs to, for Word and PowerPoint
+CREATE TABLE IF NOT EXISTS source_images (
+  image_id TEXT PRIMARY KEY, attachment_id TEXT NOT NULL REFERENCES attachments(id) ON DELETE CASCADE,
+  page INTEGER, start_at INTEGER, end_at INTEGER, width INTEGER NOT NULL, height INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS source_images_of ON source_images(attachment_id);
+-- sources whose pictures have been looked for
+CREATE TABLE IF NOT EXISTS source_image_scans (attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE);
 -- a scanned PDF being read by OCR (rag/ocr.ts); status: queued | running | done | error; pages: JSON array of the page numbers to read
 CREATE TABLE IF NOT EXISTS ocr_jobs (
   attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, status TEXT NOT NULL, pages TEXT NOT NULL,

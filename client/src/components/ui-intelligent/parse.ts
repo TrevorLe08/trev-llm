@@ -428,7 +428,7 @@ export function parseUi(src: string): { block: Block } | { error: string } {
     raw = JSON.parse(fixed);
   } catch {
     try {
-      raw = JSON.parse(balance(fixed));
+      raw = JSON.parse(balance(fixed).replace(/,\s*""\s*}/g, '}')); // models also leave a stray empty key at the end of an object
     } catch {
       return { error: 'not valid JSON' };
     }

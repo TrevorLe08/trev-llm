@@ -216,4 +216,5 @@ test('brackets a model miscounted are put right; brackets inside strings are lef
   assert.ok('block' in parseUi(json.slice(0, -2))); // the last two missing
   assert.ok('block' in parseUi(json.replace('}]}]}', '}]}}'))); // a "]" skipped before a "}"
   assert.ok('error' in parseUi('{"type": "text", "text": }'));
+  assert.ok('block' in parseUi('{"type":"exercises","items":[{"question":"q","answer":"a",""},{"question":"r","answer":"b"}]}')); // a stray "" ending an object
 });

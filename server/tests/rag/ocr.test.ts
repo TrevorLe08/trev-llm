@@ -13,7 +13,7 @@ process.env.DATA_DIR = dataDir;
 const { db, get, run, UPLOAD_DIR } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { uploads } = await import('../../src/routes/uploads.ts');
-const { startOcr } = await import('../../src/rag/ocr.ts');
+const { pagePng, resumeOcr, startOcr } = await import('../../src/rag/ocr.ts');
 
 const app = express().use('/uploads', uploads);
 app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
@@ -38,7 +38,7 @@ function scan(...lines: string[]) {
 }
 
 // A real PDF with a page for each entry: a string is a line of text on it, a Buffer is a JPEG filling it (no text layer).
-function pdf(pages: (string | Buffer)[]) {
+function pdf(pages: (string | Buffer)[], box = '0 0 300 200') {
   const parts: Buffer[] = [];
   let len = 0;
   const add = (b: string | Buffer) => {
@@ -60,7 +60,7 @@ function pdf(pages: (string | Buffer)[]) {
   pages.forEach((p, i) => {
     const n = 4 + i * 3;
     const draw = typeof p === 'string' ? `BT /F1 12 Tf 20 100 Td (${p}) Tj ET` : 'q 300 0 0 200 0 0 cm /Im0 Do Q';
-    obj(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 3 0 R >> /XObject << /Im0 ${n + 2} 0 R >> >> /Contents ${n + 1} 0 R >>`);
+    obj(n, `<< /Type /Page /Parent 2 0 R /MediaBox [${box}] /Resources << /Font << /F1 3 0 R >> /XObject << /Im0 ${n + 2} 0 R >> >> /Contents ${n + 1} 0 R >>`);
     obj(n + 1, `<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`);
     if (typeof p === 'string') obj(n + 2, 'null');
     else obj(n + 2, `<< /Type /XObject /Subtype /Image /Width 1200 /Height 800 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.length} >>\nstream\n`, p, '\nendstream');
@@ -134,6 +134,95 @@ test('a PDF with text on most pages needs no OCR; a scan without ocr=1 is refuse
   const refused = await upload(pdf([scan('Bộ nhớ đệm')]), 'scan.pdf', 'application/pdf');
   assert.equal(refused.status, 400);
   assert.match(refused.body.error, /notebook can read scans/);
+});
+
+test('an image added as a source is read by OCR; without ocr=1 it stays an image', async () => {
+  const { body } = await upload(scan('Bộ nhớ đệm'), 'bang.jpg', 'image/jpeg', true);
+  assert.equal(job(body[0].id).pages, '[1]');
+  await done(body[0].id);
+  assert.ok(plain(text(body[0].id)).includes('bo nho dem'), text(body[0].id));
+  const chat = await upload(scan('Bộ nhớ'), 'chat.jpg', 'image/jpeg');
+  assert.equal(job(chat.body[0].id), undefined);
+  assert.equal(text(chat.body[0].id), null);
+});
+
+test('garbled pages are read by OCR, at upload and once for a source added earlier; a page OCR cannot read keeps its text', async () => {
+  const junk = ''.repeat(10);
+  const uploaded = await upload(pdf([`Good text on this page ${'word '.repeat(9)}`, junk.replace(/./g, 'x')]), 'fine.pdf', 'application/pdf', true);
+  assert.equal(job(uploaded.body[0].id), undefined); // no unmapped characters: no job
+
+  writeFileSync(path.join(UPLOAD_DIR, 'old'), pdf(['A good page of text', scan('Thanh ghi và bộ nhớ')]));
+  const stored = `A good page of text\n\n${junk}`;
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'old', 'old.pdf', 'application/pdf', 1, stored, Date.now());
+  run('INSERT INTO attachment_pages VALUES (?, ?)', 'old', JSON.stringify([0, 'A good page of text\n\n'.length]));
+  run("INSERT INTO notebooks (id, name, created_at, updated_at) VALUES ('nb', 'n', 1, 1)");
+  run("INSERT INTO notebook_sources (notebook_id, attachment_id, added_at) VALUES ('nb', 'old', 1)");
+  resumeOcr();
+  assert.equal(job('old').pages, '[2]');
+  await done('old');
+  assert.ok(plain(text('old')).startsWith('a good page of text'), text('old'));
+  assert.ok(plain(text('old')).includes('thanh ghi'), text('old'));
+  assert.doesNotMatch(text('old'), /[-]/);
+  resumeOcr(); // already has a job: not queued again
+  assert.equal(job('old').status, 'done');
+
+  const png = await pagePng('old', 1);
+  assert.deepEqual([...png.slice(1, 4)], [80, 78, 71]); // "PNG"
+
+  const { notebookTools } = await import('../../src/chat/notebooks.ts');
+  const view = (vision: boolean) => new Map(notebookTools('nb', [], () => vision)).get('source_view_page')!;
+  const signal = new AbortController().signal;
+  assert.match((await view(true).run({ name: 'old.pdf', page: 2 }, signal)).image!.image_url.url, /^data:image\/png;base64,/);
+  assert.match((await view(true).run({ name: 'old.pdf', page: 3 }, signal)).text, /has 2 pages/);
+  assert.match((await view(true).run({ name: 'nope.pdf' }, signal)).text, /No selected source/);
+  assert.match((await view(false).run({ name: 'old.pdf', page: 1 }, signal)).text, /cannot see images/);
+});
+
+test('an image with no text stays a picture the chat is told to look at; the chat may write new exercises', async () => {
+  const { body } = await upload(scan(), 'photo.jpg', 'image/jpeg', true);
+  await done(body[0].id);
+  assert.equal(text(body[0].id), '');
+  run("INSERT OR IGNORE INTO notebooks (id, name, created_at, updated_at) VALUES ('pics', 'p', 1, 1)");
+  run("INSERT INTO notebook_sources (notebook_id, attachment_id, added_at) VALUES ('pics', ?, 1)", body[0].id);
+  const { notebookContext, notebookTools } = await import('../../src/chat/notebooks.ts');
+  const plan = await notebookContext('pics', 4000, ['bộ nhớ']);
+  assert.match(plan.text, /photo\.jpg \(a picture with no text: source_view_page shows it\)/);
+  assert.match(plan.text, /new exercises or practice problems/);
+  const seen = await new Map(notebookTools('pics')).get('source_view_page')!.run({ name: 'photo.jpg' }, new AbortController().signal);
+  assert.match(seen.image!.image_url.url, /^data:image\/jpeg;base64,/);
+});
+
+test('the pictures of a PDF source are taken out, shown for their page, and go with it; a full-page or repeated one is not kept', async () => {
+  const { startImages, picturesIn } = await import('../../src/rag/images.ts');
+  const { dropUnusedAttachments } = await import('../../src/chat/store.ts');
+  run("INSERT OR IGNORE INTO notebooks (id, name, created_at, updated_at) VALUES ('imgs', 'i', 1, 1)");
+  const add = async (bytes: Buffer, name: string) => {
+    const { body } = await upload(bytes, name, 'application/pdf', true);
+    run("INSERT INTO notebook_sources (notebook_id, attachment_id, added_at) VALUES ('imgs', ?, 1)", body[0].id);
+    startImages();
+    for (const end = Date.now() + 30_000; !get('SELECT 1 FROM source_image_scans WHERE attachment_id = ?', body[0].id); await new Promise((r) => setTimeout(r, 100))) if (Date.now() > end) assert.fail('no scan');
+    return body[0].id as string;
+  };
+  const figure = scan('Hình 1');
+  const tall = '0 0 300 400'; // the picture does not fill it
+  const id = await add(pdf([`Text before ${'word '.repeat(9)}`, figure, 'After'], tall), 'fig.pdf');
+  const [pic, ...more] = picturesIn(id, 0, text(id).length);
+  assert.equal(more.length, 0);
+  assert.deepEqual([pic.width, pic.height], [1200, 800]);
+  const served = await fetch(`${base}/uploads/${pic.id}`);
+  assert.ok(['image/png', 'image/jpeg'].includes(served.headers.get('content-type') ?? ''));
+  assert.equal(picturesIn(id, 0, 3).length, 0); // page 1 has none
+
+  assert.equal(picturesIn(await add(pdf([figure]), 'full.pdf'), 0, 1).length, 0); // fills its page, like a scan
+  const logos = await add(pdf([figure, figure, figure, 'Text'], tall), 'logo.pdf');
+  assert.equal(get<{ n: number }>('SELECT count(*) AS n FROM source_images WHERE attachment_id = ?', logos)!.n, 0); // on every page
+
+  dropUnusedAttachments([pic.id]);
+  assert.ok(existsSync(path.join(UPLOAD_DIR, pic.id))); // kept while its document is
+  run("DELETE FROM notebook_sources WHERE attachment_id = ?", id);
+  dropUnusedAttachments([id]);
+  assert.ok(!existsSync(path.join(UPLOAD_DIR, pic.id)));
+  assert.equal(get('SELECT 1 FROM attachments WHERE id = ?', pic.id), undefined);
 });
 
 test('a file other than a PDF is refused over 50 MB, a PDF over 3000 pages', async () => {

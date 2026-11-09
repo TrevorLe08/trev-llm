@@ -6,7 +6,7 @@ import { getDocumentProxy } from 'unpdf';
 import path from 'node:path';
 import { get, run, UPLOAD_DIR, type AttachmentRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
-import { MAX_TEXT, OFFICE_EXT, OFFICE_MIME, TEXT_EXT, joinPages, officeText, pdfPages, pdfText } from '../core/documents.ts';
+import { MAX_TEXT, OFFICE_EXT, OFFICE_MIME, TEXT_EXT, garbled, joinPages, officeText, pdfPages, pdfText } from '../core/documents.ts';
 import { buildFile } from '../chat/office.ts';
 import { attachment } from '../chat/slides.ts';
 import { startOcr } from '../rag/ocr.ts';
@@ -37,15 +37,15 @@ function bytes(file: string) {
 }
 
 // What can be read from an upload: its text, and for a PDF where each page starts and which pages are scans.
-async function readUpload(file: string, name: string, mime: string, office: boolean): Promise<{ text: string | null; starts?: number[]; scanned: number[] }> {
+async function readUpload(file: string, name: string, mime: string, office: boolean): Promise<{ text: string | null; starts?: number[]; scanned: number[]; garbled?: number[] }> {
   if (office) return { text: officeText(bytes(file), name), scanned: [] };
   if (mime === 'text/plain') return { text: readFileSync(file, 'utf8'), scanned: [] };
-  if (mime !== 'application/pdf') return { text: null, scanned: [] };
+  if (mime !== 'application/pdf') return { text: null, scanned: [1] }; // an image: one page to read, as a notebook source
   const doc = await getDocumentProxy(bytes(file));
   try {
     if (doc.numPages > MAX_PAGES) throw new HttpError(400, `${name} has ${doc.numPages} pages; a file may have up to ${MAX_PAGES}: split it into parts`);
     const pages = await pdfPages(doc);
-    return { ...joinPages(pages), scanned: pages.flatMap((p, i) => (p.replace(/\s/g, '').length < SCAN_PAGE ? [i + 1] : [])) };
+    return { ...joinPages(pages), scanned: pages.flatMap((p, i) => (p.replace(/\s/g, '').length < SCAN_PAGE ? [i + 1] : [])), garbled: pages.flatMap((p, i) => (garbled(p) ? [i + 1] : [])) };
   } finally {
     await doc.loadingTask.destroy(); // frees what pdf.js holds of a big file now, not whenever the garbage collector runs
   }
@@ -76,15 +76,15 @@ uploads.post('/', upload.array('files', 10), async (req, res) => {
     }
     let text: string | null;
     let starts: number[] | undefined; // a PDF's page starts
-    let scanned: number[]; // the pages of a PDF with no text layer
+    let scanned: number[], broken: number[] | undefined; // the pages of a PDF with no text layer, and with one that is garbage
     try {
-      ({ text, starts, scanned } = await oneAtATime(() => readUpload(f.path, name, mime, !!office)));
+      ({ text, starts, scanned, garbled: broken } = await oneAtATime(() => readUpload(f.path, name, mime, !!office)));
     } catch (err) {
       unlinkSync(f.path);
       throw err instanceof HttpError ? err : new HttpError(400, `Could not read the contents of ${name}`);
     }
-    // For a notebook source, a PDF that is mostly scanned pages is read by OCR in the background (rag/ocr.ts).
-    const ocr = req.query.ocr === '1' && scanned.length * 2 > (starts?.length ?? 0);
+    // For a notebook source, an image, a PDF that is mostly scanned pages or one with garbled pages is read by OCR in the background (rag/ocr.ts).
+    const ocr = req.query.ocr === '1' && (scanned.length * 2 > (starts?.length ?? 0) || !!broken?.length);
     // A document with nothing to read (a scan, or only pictures) would reach the AI as an empty file; say so instead.
     if (text !== null && !text.trim() && mime !== 'text/plain' && !ocr) {
       unlinkSync(f.path);
@@ -93,7 +93,7 @@ uploads.post('/', upload.array('files', 10), async (req, res) => {
     run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', f.filename, name, mime, f.size, text?.slice(0, MAX_TEXT) ?? null, Date.now());
     if (starts) savePages(f.filename, starts);
     if (ocr) {
-      run("INSERT INTO ocr_jobs VALUES (?, 'queued', ?, NULL, ?, ?)", f.filename, JSON.stringify(scanned), Date.now(), Date.now());
+      run("INSERT INTO ocr_jobs VALUES (?, 'queued', ?, NULL, ?, ?)", f.filename, JSON.stringify([...scanned, ...(broken ?? [])]), Date.now(), Date.now());
       startOcr();
     }
     out.push({ id: f.filename, name, mime, ...(ocr && { ocr }) });

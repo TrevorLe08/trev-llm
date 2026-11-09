@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "app": "node scripts/start.mjs",
-    "dev": "pnpm -r --parallel dev",
+    "dev": "node scripts/dev.mjs",
     "build": "pnpm -r build",
     "test": "pnpm -r test"
   }

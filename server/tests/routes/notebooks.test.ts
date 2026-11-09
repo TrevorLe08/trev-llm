@@ -145,7 +145,7 @@ test("a notebook chat reads only the selected sources: the passages matching the
   assert.doesNotMatch(String(seen[0].messages[0].content), /left out/);
   assert.match(String(seen[0].messages[0].content), /```ui code block/);
   assert.match(String(seen[0].messages[0].content), /In this notebook, draw a ```ui block/);
-  assert.deepEqual(seen[0].tools?.map((t) => t.function.name).sort(), ['notebook_create_note', 'source_read', 'source_search', 'studio_create']);
+  assert.deepEqual(seen[0].tools?.map((t) => t.function.name).sort(), ['notebook_create_note', 'source_read', 'source_search', 'source_view_page', 'studio_create']);
 
   // "Make me flashcards on chapter 2" in the chat: the AI starts them in Studio, counted in this chat
   const signal = new AbortController().signal;

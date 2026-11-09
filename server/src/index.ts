@@ -22,7 +22,8 @@ import { uploads } from './routes/uploads.ts';
 import { usage } from './routes/usage.ts';
 import { backfillUsage } from './core/usage.ts';
 import { internetUp } from './core/network.ts';
-import { startOcr } from './rag/ocr.ts';
+import { startImages } from './rag/images.ts';
+import { resumeOcr } from './rag/ocr.ts';
 import { startSummaries } from './chat/summaries.ts';
 
 const PORT = Number(process.env.API_PORT ?? 7332); // not PORT: dev tools set that for the Vite side
@@ -76,6 +77,7 @@ app.use(onError);
 
 sweepUnsentUploads();
 backfillUsage(); // a database from before the usage log: what its chats, Studio and summaries still hold
-startOcr(); // scans left unread when the app stopped
+resumeOcr(); // scans left unread when the app stopped, and sources with garbled pages
+startImages(); // pictures of the sources not looked through yet
 startSummaries(); // summaries left unfinished
 app.listen(PORT, '127.0.0.1', () => console.log(`API: http://127.0.0.1:${PORT}`));

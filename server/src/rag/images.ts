@@ -1,0 +1,99 @@
+import { existsSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { Worker } from 'node:worker_threads';
+import { UPLOAD_DIR, all, get, run } from '../core/db.ts';
+import { OFFICE_MIME, pageAt } from '../core/documents.ts';
+import type { Found } from './images-lane.ts';
+
+// The pictures in a notebook's PDF, Word and PowerPoint sources, taken out once in the background, one document at a
+// time. Each is saved as an attachment, so it is served and shown like any uploaded image. What a citation or a passage
+// shows are the ones on its page (PDF), slide (PowerPoint) or at that place in the text (Word).
+const MAX_SHOWN = 12; // pictures of one citation
+const MAX_NOTED = 3; // links given to the model with one passage: each costs tokens on every message
+let running = false;
+
+interface Doc {
+  id: string;
+  name: string;
+  mime: string;
+  text: string | null;
+}
+
+// Starts looking through the sources not looked through yet (after adding some, and at startup).
+export function startImages() {
+  if (running) return;
+  running = true;
+  void drain();
+}
+
+async function drain() {
+  try {
+    for (;;) {
+      const s = get<Doc>('SELECT id, name, mime, text FROM attachments WHERE mime IN (?, ?, ?) AND id IN (SELECT attachment_id FROM notebook_sources) AND id NOT IN (SELECT attachment_id FROM source_image_scans) LIMIT 1', 'application/pdf', OFFICE_MIME.docx, OFFICE_MIME.pptx);
+      if (!s) break;
+      const found = existsSync(path.join(UPLOAD_DIR, s.id)) ? await take(s).catch(() => []) : [];
+      if (!get('SELECT 1 FROM attachments WHERE id = ?', s.id)) {
+        for (const f of found) rmSync(path.join(UPLOAD_DIR, f.id), { force: true }); // deleted meanwhile
+        continue;
+      }
+      save(s, found);
+      run('INSERT INTO source_image_scans VALUES (?)', s.id);
+    }
+  } finally {
+    running = false;
+  }
+}
+
+function take(s: Doc) {
+  return new Promise<Found[]>((resolve, reject) => {
+    const lane = new Worker(new URL('./images-lane.ts', import.meta.url), { workerData: { file: path.join(UPLOAD_DIR, s.id), name: s.name, dir: UPLOAD_DIR, pdf: s.mime === 'application/pdf' } });
+    lane.once('message', (found: Found[]) => {
+      resolve(found);
+      void lane.terminate();
+    });
+    lane.once('error', reject);
+    lane.once('exit', () => reject(new Error('The image thread stopped')));
+  });
+}
+
+function save(s: Doc, found: Found[]) {
+  const text = s.text ?? '';
+  const now = Date.now();
+  found.forEach((f, i) => {
+    const from = f.slide ? text.indexOf(`## Slide ${f.slide}\n`) : f.at;
+    const next = f.slide ? text.indexOf('\n\n## Slide ', from + 1) : from + 1;
+    const where = f.page ? `page ${f.page}` : f.slide ? `slide ${f.slide}` : `picture ${i + 1}`;
+    run('INSERT INTO attachments VALUES (?, ?, ?, ?, NULL, ?)', f.id, `${s.name}, ${where}.${f.mime === 'image/jpeg' ? 'jpg' : f.mime.slice(6)}`, f.mime, f.size, now);
+    run('INSERT INTO source_images VALUES (?, ?, ?, ?, ?, ?, ?)', f.id, s.id, f.page, f.page ? null : from, f.page ? null : next < 0 ? text.length : next, f.width, f.height);
+  });
+}
+
+interface Row {
+  id: string;
+  page: number | null;
+  start_at: number | null;
+  end_at: number | null;
+  width: number;
+  height: number;
+}
+
+// The pictures of the part of a source's text from `start`, `length` characters long.
+export function picturesIn(id: string, start: number, length: number) {
+  const rows = all<Row>('SELECT image_id AS id, page, start_at, end_at, width, height FROM source_images WHERE attachment_id = ? ORDER BY rowid', id);
+  if (!rows.length) return [];
+  const saved = get<{ starts: string }>('SELECT starts FROM attachment_pages WHERE attachment_id = ?', id);
+  const starts = saved ? (JSON.parse(saved.starts) as number[]) : null;
+  const [first, last] = starts ? [pageAt(starts, start), pageAt(starts, start + Math.max(0, length - 1))] : [0, 0];
+  return rows
+    .filter((r) => (r.page !== null ? r.page >= first && r.page <= last : r.start_at! <= start + length && r.end_at! >= start))
+    .slice(0, MAX_SHOWN)
+    .map(({ id: image, width, height }) => ({ id: image, width, height }));
+}
+
+export const hasPictures = (id: string) => !!get('SELECT 1 FROM source_images WHERE attachment_id = ?', id);
+
+// Model-facing, after a passage: the links of its pictures.
+export function pictureNote(id: string, start: number, length: number) {
+  const links = picturesIn(id, start, length).slice(0, MAX_NOTED).map((p) => `/api/uploads/${p.id}`);
+  return links.length ? `\nPictures here: ${links.join(' ')}` : '';
+}

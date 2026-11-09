@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { strToU8, zipSync } from 'fflate';
-import { officeText } from '../../src/core/documents.ts';
+import { strFromU8, strToU8, zipSync } from 'fflate';
+import { garbled, officeImages, officeText } from '../../src/core/documents.ts';
 
 const zip = (files: Record<string, string>) => zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])));
 
@@ -48,4 +48,25 @@ test('office files that are broken or unpack too large are refused', () => {
   const big = zip({ 'word/document.xml': `<w:p><w:t>${'x'.repeat(1000)}</w:t></w:p>` });
   assert.throws(() => officeText(big, 'x.docx', 500), /too large once unpacked/);
   assert.equal(officeText(big, 'x.docx', 5000).length, 1000);
+});
+
+test('garbled: a page of unmapped characters, not one with a few bullets', () => {
+  assert.equal(garbled(''.repeat(20) + ' ánh xạ'), true);
+  assert.equal(garbled(' một  hai  ba ' + 'chữ bình thường '.repeat(30) + ''), false);
+  assert.equal(garbled('�'), false); // too few to mean anything
+  assert.equal(garbled(''), false);
+});
+
+test('officeImages: the pictures in the order they are used, per slide; other kinds of picture left out', () => {
+  const rel = (id: string, t: string) => `<Relationship Id="${id}" Target="${t}"/>`;
+  const blip = (id: string) => `<a:blip r:embed="${id}"/>`;
+  const deck = zip({ 'ppt/slides/slide2.xml': blip('r2') + blip('r1') + blip('r3'), 'ppt/slides/_rels/slide2.xml.rels': rel('r1', '../media/a.png') + rel('r2', '../media/b.JPG') + rel('r3', '../media/c.emf'), 'ppt/media/a.png': 'A', 'ppt/media/b.JPG': 'B', 'ppt/media/c.emf': 'C' });
+  const pics = officeImages(deck, 'd.pptx');
+  assert.ok(pics.every((p) => p.slide === 2));
+  assert.deepEqual(pics.map((p) => [p.mime, strFromU8(p.bytes)]), [['image/jpeg', 'B'], ['image/png', 'A']]);
+  const xml = '<w:p><w:t>One</w:t></w:p><w:p>' + blip('x') + '</w:p><w:p><w:t>Two</w:t></w:p>';
+  const doc = zip({ 'word/document.xml': xml, 'word/_rels/document.xml.rels': rel('x', 'media/p.png'), 'word/media/p.png': 'P' });
+  const [pic] = officeImages(doc, 'a.docx');
+  assert.equal(strFromU8(pic.bytes), 'P');
+  assert.equal(officeText(doc, 'a.docx').slice(pic.at), 'Two'); // where it is in the text
 });

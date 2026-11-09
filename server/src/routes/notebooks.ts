@@ -14,6 +14,7 @@ import { EditedCard, KINDS, startStudio, stopStudio, StudioOptions, studioOutput
 import { AUTO } from '../models/auto.ts';
 import { getProvider } from '../models/providers.ts';
 import { embedAllSources, embedChoice, notebookEmbedStatus } from '../rag/embed.ts';
+import { picturesIn, startImages } from '../rag/images.ts';
 import { attachmentIdsOf, dropUnusedAttachments, flushDeleted } from '../chat/store.ts';
 
 export const notebooks = Router();
@@ -100,6 +101,7 @@ notebooks.post('/:id/sources', (req, res) => {
   if (new Set([...have, ...files.map((f) => f.id)]).size > MAX_SOURCES) throw new HttpError(400, `A notebook holds up to ${MAX_SOURCES} sources`);
   const now = Date.now();
   for (const { id } of files) run('INSERT OR IGNORE INTO notebook_sources (notebook_id, attachment_id, added_at) VALUES (?, ?, ?)', n.id, id, now);
+  startImages();
   touch(n.id);
   res.json(view(n.id));
 });
@@ -158,6 +160,13 @@ notebooks.get('/:id/sources/:attachmentId/text', (req, res) => {
   const s = notebookSources(getNotebook(req.params.id).id).find((x) => x.id === req.params.attachmentId);
   if (!s) throw new HttpError(404, 'Source not found');
   res.json({ name: s.name, text: s.text });
+});
+
+// The pictures of a part of a source, shown with a citation.
+notebooks.get('/:id/sources/:attachmentId/pictures', (req, res) => {
+  const s = notebookSources(getNotebook(req.params.id).id).find((x) => x.id === req.params.attachmentId);
+  if (!s) throw new HttpError(404, 'Source not found');
+  res.json(picturesIn(s.id, Number(req.query.start) || 0, Number(req.query.length) || 0));
 });
 
 // A PDF source itself, shown by the browser (a citation opens it at its page with #page=N). Other files are not served:
