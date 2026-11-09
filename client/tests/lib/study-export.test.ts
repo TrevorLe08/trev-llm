@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { branchPrompt, csv, explainPrompt, mdTable, reportMarkdown, savedQuiz, sourceLine } from '../../src/lib/study-export.ts';
+import { branchPrompt, csv, explainPrompt, mdTable, pointsMarkdown, reportMarkdown, savedQuiz, sourceLine } from '../../src/lib/study-export.ts';
 
 test('csv quotes every cell, doubles quotes, keeps commas and line breaks inside cells', () => {
   assert.equal(csv([['a', 'b,c'], ['say "hi"', 'x\ny']]), '﻿"a","b,c"\r\n"say ""hi""","x\ny"');
+});
+
+test('key points and a study guide: a cited point keeps its source, an old plain one still exports, questions go with their section', () => {
+  const c = { source: 'a.pdf', quote: 'q', page: 2, verified: true };
+  assert.equal(pointsMarkdown('T', ['cũ', { text: 'mới', ...c }]), '# T\n\n1. cũ\n2. mới *(a.pdf, page 2)*\n');
+  const md = reportMarkdown('T', [{ heading: 'H', body: 'B', ...c, checks: [{ question: 'Hỏi?', answer: 'Đáp.' }] }]);
+  assert.ok(md.indexOf('B') < md.indexOf('**Q:** Hỏi?\n\n**A:** Đáp.') && md.indexOf('**A:** Đáp.') < md.indexOf('> Source:'));
 });
 
 test('reportMarkdown: sections with their source; an unverified quote is said so', () => {

@@ -317,4 +317,11 @@ test('studio without a topic: a big source with summaries gives half its share t
   assert.deepEqual(r.used.map((u) => u.part), ['part']);
   // with a topic: no summaries
   assert.doesNotMatch((await studioSample([doc], 3000, 'Gamma lorem')).text, /Summary of/);
+  // overview, too little room for its sections: the level above covers all of it, and real passages still fit
+  run("UPDATE source_summaries SET text = text || ? WHERE attachment_id = 'gam' AND level = 0", ' long'.repeat(1000));
+  const level = (t: string) => (t.match(/\[Summary of pages/g) ?? []).length;
+  const top = await studioSample([doc], 3000, undefined, true);
+  assert.equal(level(top.text), 1);
+  assert.match(top.text, /\[Summary of pages 1–30, written by AI/);
+  assert.match(top.text, /\[page \d+\] \S/);
 });

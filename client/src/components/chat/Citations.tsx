@@ -39,15 +39,22 @@ export function CiteRef({ n }: { n: number }) {
   );
 }
 
+// The pictures of a source at a place in its text: on its page, slide or nearby.
+export function SourcePictures({ id, start, length, name }: { id: string; start: number; length: number; name: string }) {
+  const { notebookId = '' } = useParams();
+  const { data: pictures = [] } = useQuery({
+    queryKey: ['notebook-source-pictures', notebookId, id, start, length],
+    queryFn: () => api<{ id: string }[]>(`/notebooks/${notebookId}/sources/${id}/pictures?start=${start}&length=${length}`),
+  });
+  // white behind them: a diagram with a transparent background is drawn for paper
+  return pictures.map((p) => <ZoomImage key={p.id} src={`/api/uploads/${p.id}`} alt={`Picture from ${name}`} className="max-h-96 max-w-full rounded-md bg-white" />);
+}
+
 function CiteDialog({ n, cite, onClose }: { n: number; cite: Cite; onClose: () => void }) {
   const { notebookId = '' } = useParams();
   const { data, error } = useQuery({
     queryKey: ['notebook-source-text', notebookId, cite.attachment_id],
     queryFn: () => api<{ text: string | null }>(`/notebooks/${notebookId}/sources/${cite.attachment_id}/text`),
-  });
-  const { data: pictures = [] } = useQuery({
-    queryKey: ['notebook-source-pictures', notebookId, cite.attachment_id, cite.start, cite.length],
-    queryFn: () => api<{ id: string }[]>(`/notebooks/${notebookId}/sources/${cite.attachment_id}/pictures?start=${cite.start}&length=${cite.length}`),
   });
   const excerpt = data?.text?.slice(cite.start, cite.start + Math.min(cite.length, EXCERPT));
   return (
@@ -68,10 +75,7 @@ function CiteDialog({ n, cite, onClose }: { n: number; cite: Cite; onClose: () =
         )}
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto rounded-lg border bg-muted/40 p-3 text-sm">
           <div className={cn('whitespace-pre-wrap', !excerpt && 'text-muted-foreground')}>{error ? 'This source is no longer in the notebook.' : data ? (excerpt ?? 'No text.') + (cite.length > EXCERPT ? '…' : '') : <Loader2 className="size-4 animate-spin" />}</div>
-          {/* white behind them: a diagram with a transparent background is drawn for paper */}
-          {pictures.map((p) => (
-            <ZoomImage key={p.id} src={`/api/uploads/${p.id}`} alt={`Picture from ${cite.name}`} className="max-h-96 max-w-full rounded-md bg-white" />
-          ))}
+          <SourcePictures id={cite.attachment_id} start={cite.start} length={cite.length} name={cite.name} />
         </div>
       </DialogContent>
     </Dialog>

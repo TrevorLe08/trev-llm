@@ -24,6 +24,7 @@ export interface StudioKind {
   most?: number; // the most it can make (server chat/studio.ts: Kind.most)
   difficulty?: boolean;
   extend?: boolean;
+  reads?: number; // tokens of sources it reads while a big one has no summaries (server chat/studio.ts: Kind.room)
   topic: { label: string; hints: string[] };
 }
 
@@ -44,6 +45,7 @@ const COUNTS = { fewer: 'Fewer', standard: 'Standard', more: 'More' } as const;
 const LEVELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard' } as const;
 const THINKING = { none: 'Off', low: 'Low', medium: 'Medium', high: 'High' } as const;
 const READS = 12_000; // tokens of sources Studio sends at most (server chat/studio.ts: STUDIO_ROOM)
+const BIG = 8000; // tokens: a source above this gets summaries (the server's MIN_SOURCE)
 
 // A row of choices joined into one pill; the chosen one has a tick.
 function Choice<T extends string>({ value, options, onChange, label, def }: { value: T; options: Record<T, string>; onChange: (v: T) => void; label: string; def: T }) {
@@ -108,7 +110,9 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
   const [topic, setTopic] = useState('');
   const [picked, setPicked] = useState(() => sources.filter((s) => s.selected).map((s) => s.id));
   const [busy, setBusy] = useState(false);
-  const tokens = sources.filter((s) => picked.includes(s.id)).reduce((n, s) => n + s.tokens, 0);
+  const chosen = sources.filter((s) => picked.includes(s.id));
+  const tokens = chosen.reduce((n, s) => n + s.tokens, 0);
+  const reads = k.reads && chosen.some((s) => s.tokens > BIG && (s.summary?.status !== 'done' || s.summary.stale)) ? k.reads : READS;
 
   const create = async () => {
     setBusy(true);
@@ -206,9 +210,9 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
           <p className="text-xs text-muted-foreground">
             {!picked.length
               ? 'Pick at least one source.'
-              : tokens <= READS
+              : tokens <= reads
                 ? `Reads all of them, ~${fmtTokens(tokens)} tokens`
-                : `~${fmtTokens(tokens)} tokens of sources: reads about ${fmtTokens(READS)} of them, ${topic.trim() ? 'the passages most about what you typed' : 'passages spread over each'}`}
+                : `~${fmtTokens(tokens)} tokens of sources: reads about ${fmtTokens(reads)} of them, ${topic.trim() ? 'the passages most about what you typed' : 'passages spread over each'}`}
           </p>
           <Button onClick={() => void create()} disabled={busy || !picked.length}>
             Create

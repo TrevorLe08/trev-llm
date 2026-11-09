@@ -33,17 +33,19 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import type { Cited, StudioCard, StudioQuestion, StudioRow, StudioSection } from '@/types.ts';
+import type { Cited, StudioCard, StudioCheck, StudioPoint, StudioQuestion, StudioRow, StudioSection } from '@/types.ts';
 import { toast } from 'sonner';
-import { csv, downloadOffice, explainPrompt, mdTable, pointPrompt, pointsMarkdown, quizPrompt, reportMarkdown, savedQuiz, sectionPrompt, sourceLine } from '@/lib/study-export.ts';
+import { csv, downloadOffice, explainPrompt, mdTable, pointPrompt, pointText, pointsMarkdown, quizPrompt, reportMarkdown, savedQuiz, sectionPrompt, sourceLine } from '@/lib/study-export.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { ask } from '@/components/layout/AskDialog.tsx';
+import { SourcePictures } from '@/components/chat/Citations.tsx';
 import Markdown from '@/components/chat/Markdown.tsx';
 import Chart from '@/components/ui-intelligent/Chart.tsx';
+import { Rich } from '@/components/ui-intelligent/Tex.tsx';
 import { numOf } from '@/components/ui-intelligent/parse.ts';
 
 // Flashcards and quizzes made by Studio. Every card and question carries the passage it came from; the server looked
@@ -570,12 +572,13 @@ const AskButton = ({ label, onClick }: { label: string; onClick: () => void }) =
 
 // Key points, most important first: the first three stand out; each can be ticked as remembered (kept in this browser),
 // gone through one at a time, or asked about in the chat.
-export function KeyPoints({ id, title, points, onAsk }: { id: string; title: string; points: string[]; onAsk: (text: string) => void }) {
+export function KeyPoints({ id, title, points, onAsk }: { id: string; title: string; points: (string | StudioPoint)[]; onAsk: (text: string) => void }) {
   const { ticked, toggle, reset } = useTicked(id);
   const [review, setReview] = useState<number | null>(null);
 
   if (review !== null) {
     const next = () => setReview(review < points.length - 1 ? review + 1 : null);
+    const point = points[review];
     return (
       <div className="space-y-4">
         <Progress done={ticked.size} total={points.length} label="Remembered" />
@@ -585,8 +588,9 @@ export function KeyPoints({ id, title, points, onAsk }: { id: string; title: str
             {review < 3 && ' · one of the most important'}
           </p>
           <div className="text-base leading-relaxed">
-            <Markdown text={points[review]} />
+            <Markdown text={pointText(point)} />
           </div>
+          {typeof point !== 'string' && <Cite c={point} />}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" size="sm" onClick={() => setReview(null)}>
@@ -627,8 +631,9 @@ export function KeyPoints({ id, title, points, onAsk }: { id: string; title: str
         {points.map((p, i) => (
           <li key={i} className={cn('flex items-start gap-3 rounded-xl border p-3 transition-opacity', i < 3 && 'border-primary/30 bg-primary/5', ticked.has(i) && 'opacity-60')}>
             <Num n={i + 1} strong={i < 3} done={ticked.has(i)} />
-            <div className="min-w-0 flex-1 pt-0.5 text-sm">
-              <Markdown text={p} />
+            <div className="min-w-0 flex-1 space-y-1.5 pt-0.5 text-sm">
+              <Markdown text={pointText(p)} />
+              {typeof p !== 'string' && <Cite c={p} />}
             </div>
             <Button
               variant="ghost"
@@ -641,7 +646,7 @@ export function KeyPoints({ id, title, points, onAsk }: { id: string; title: str
             >
               {ticked.has(i) ? <CircleCheck /> : <Circle />}
             </Button>
-            <AskButton label="Explain this in the chat" onClick={() => onAsk(pointPrompt(p))} />
+            <AskButton label="Explain this in the chat" onClick={() => onAsk(pointPrompt(pointText(p)))} />
           </li>
         ))}
       </ol>
@@ -686,6 +691,28 @@ function PartList({ sections, at, onPick, done }: { sections: StudioSection[]; a
   );
 }
 
+// A study guide's questions on a part: the answer stays folded until asked for.
+function SelfCheck({ checks }: { checks: StudioCheck[] }) {
+  return (
+    <section className="space-y-2 border-t pt-3">
+      <h4 className="text-sm font-medium">Test yourself</h4>
+      {checks.map((c, i) => (
+        <div key={i} className="space-y-1.5 rounded-lg border bg-muted/30 p-3 text-sm">
+          <Markdown text={c.question} />
+          <details className="group">
+            <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+              Show answer <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="mt-1.5 border-l-2 pl-2">
+              <Markdown text={c.answer} />
+            </div>
+          </details>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 // The open part of a Split, scrolled on its own; `key` it by the part so a new one starts at the top.
 function PartPane({ s, n, total, actions }: { s: StudioSection; n: number; total: number; actions: ReactNode }) {
   return (
@@ -698,6 +725,8 @@ function PartPane({ s, n, total, actions }: { s: StudioSection; n: number; total
         <div className="text-sm">
           <Markdown text={s.body} />
         </div>
+        {s.attachment_id && <SourcePictures id={s.attachment_id} start={s.start ?? 0} length={s.length ?? 0} name={s.source} />}
+        {!!s.checks?.length && <SelfCheck checks={s.checks} />}
         <Cite c={s} />
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">{actions}</div>
@@ -971,12 +1000,14 @@ export function DataTable({ title, columns, rows }: { title: string; columns: st
         <div className="grid gap-3 sm:grid-cols-2">
           {shown.map((r, i) => (
             <div key={i} className="flex flex-col gap-2 rounded-xl border p-4">
-              <p className="font-medium">{r.cells[0]}</p>
+              <p className="font-medium">
+                <Rich text={r.cells[0]} />
+              </p>
               <dl className="space-y-1.5 text-sm">
                 {columns.slice(1).map((c, k) => (
                   <div key={k}>
                     <dt className="text-xs text-muted-foreground">{c}</dt>
-                    <dd>{r.cells[k + 1] || '—'}</dd>
+                    <dd>{r.cells[k + 1] ? <Rich text={r.cells[k + 1]} /> : '—'}</dd>
                   </div>
                 ))}
               </dl>
@@ -1011,7 +1042,7 @@ export function DataTable({ title, columns, rows }: { title: string; columns: st
                   <tr className={cn('cursor-pointer border-t align-top transition-colors hover:bg-accent/40', openRow === r && 'bg-muted/40')} onClick={() => setOpenRow(openRow === r ? null : r)}>
                     {r.cells.map((c, k) => (
                       <td key={k} className={cn('px-3 py-2', numeric[k] && 'text-right tabular-nums')}>
-                        {c}
+                        {c ? <Rich text={c} /> : '—'}
                       </td>
                     ))}
                     <td className="px-3 py-2">

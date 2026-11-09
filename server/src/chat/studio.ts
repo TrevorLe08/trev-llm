@@ -16,7 +16,7 @@ import { markdownDeck, SLIDES_FORMAT } from './office.ts';
 import { notebookSources, readable, type Source } from './notebooks.ts';
 import { fileBudget, fn } from './projects.ts';
 import { Params, apiParams } from './schema.ts';
-import { freshSummaries, pagesLabel, type SummaryRow } from './summaries.ts';
+import { MIN_SOURCE, freshSummaries, pagesLabel, type SummaryRow } from './summaries.ts';
 import { cutOff, streamRound } from './stream.ts';
 import { MATH_STYLE, UI_FORMAT } from './ui-blocks.ts';
 // shortcut: read from the client's folder (the app has no shared package); move it to one if a third user appears
@@ -33,6 +33,7 @@ const [VARIED_FROM, VARIED_LAYOUTS] = [5, 3]; // a deck this long needs that man
 const RETRY_MS = Number(process.env.STUDIO_RETRY_MS ?? 1500); // wait before trying again after an error, times the try
 const MIN_ROOM = 200; // tokens: less room left than this and a source is left out rather than sent as a scrap
 const STUDIO_ROOM = 12_000; // tokens of sources per call, whatever the model's window: more is paid on every try and does not make better cards
+const OVERVIEW_ROOM = 30_000; // for what has to cover whole books (Kind.room), while a big source has no summaries to read instead
 const STUDIO_SYSTEM = "You make study material from the user's documents. Use only what the sources say. Reply with one JSON object and nothing else.";
 const TOPIC_MIN_SCORE = 0.3; // of the best passage's score, for the passages that match the chosen topic
 
@@ -61,6 +62,7 @@ interface Kind {
   extendAsk?: string; // used instead of ask in Extend mode
   most?: number; // the most items it may have, whatever the user's request says
   uiAsk?: string; // added to ask while Interactive answers is on
+  room?: number; // tokens of sources instead of STUDIO_ROOM while a big source has no summaries; with them, it reads those first
   counts?: Record<'fewer' | 'standard' | 'more', string>;
   shape: z.ZodType<{ title: string }>;
   example: string;
@@ -74,6 +76,8 @@ interface Kind {
 const Cited = { source: z.string().trim().min(1), quote: z.string().trim().min(1) };
 const CITE_QUOTE = ' For each one give "source": the source file name exactly as after "--- Source:", and "quote": 10 to 40 words copied exactly from that source that back the answer.';
 const CITE_ASK = CITE_QUOTE + ' Spread them over the sources and over each source from start to end, not only its beginning.';
+// After CITE_ASK, whose "from start to end" otherwise sends a model into the appendix.
+const MAIN_ONLY = ' Leave out side parts (cover, author or teacher, table of contents, course organisation, references, appendix) unless the user asks for them below.';
 // The views draw these fields as Markdown with code highlighting and KaTeX: without this, code came as one line with
 // "1: #include … 2: …" numbers in it.
 const MARKDOWN_ASK =
@@ -97,10 +101,12 @@ function fold(s: string) {
 }
 const MIN_QUOTE = 12; // letters: a shorter quote proves nothing
 
-// Marks each item's quote: verified (found in its source) and the page it is on (PDFs). Mutates nothing.
-export async function verifyCites<T extends { source: string; quote: string }>(docs: Source[], items: T[]): Promise<(T & { verified: boolean; page: number | null })[]> {
+// Marks each item's quote: verified (found in its source), the page it is on (PDFs) and where it is in the source's text,
+// for the pictures there. Mutates nothing.
+type Verified = { verified: boolean; page: number | null; attachment_id?: string; start?: number; length?: number };
+export async function verifyCites<T extends { source: string; quote: string }>(docs: Source[], items: T[]): Promise<(T & Verified)[]> {
   const folded = new Map<string, ReturnType<typeof fold>>();
-  const out: (T & { verified: boolean; page: number | null })[] = [];
+  const out: (T & Verified)[] = [];
   for (const item of items) {
     const name = item.source.trim().toLowerCase();
     const doc = docs.find((d) => d.name.toLowerCase() === name) ?? (docs.length === 1 ? docs[0] : undefined);
@@ -112,7 +118,7 @@ export async function verifyCites<T extends { source: string; quote: string }>(d
       at = f.out.indexOf(q);
     }
     const starts = doc && at >= 0 ? await pageStarts(doc.id) : null;
-    out.push({ ...item, source: doc?.name ?? item.source, verified: at >= 0, page: starts && f ? pageAt(starts, f.at[at]) : null });
+    out.push({ ...item, source: doc?.name ?? item.source, verified: at >= 0, page: starts && f ? pageAt(starts, f.at[at]) : null, ...(at >= 0 && { attachment_id: doc!.id, start: f!.at[at], length: f!.at[at + q.length - 1] - f!.at[at] + 1 }) });
   }
   return out;
 }
@@ -121,9 +127,10 @@ export async function verifyCites<T extends { source: string; quote: string }>(d
 // While Interactive answers is on a body may hold ```ui blocks like a chat answer, checked by the client's own parser so
 // what is saved can be drawn.
 const UI_FENCE = /```ui\s*\n([\s\S]*?)```/g;
-const report = (label: string, ask: string): Kind => ({
+const report = (label: string, ask: string, more: Pick<Kind, 'counts' | 'room'> = {}, exampleFields = ''): Kind => ({
+  ...more,
   label,
-  ask: ask + ' Each section has a short "heading" and a "body" in Markdown (paragraphs or bullet points).' + CITE_ASK,
+  ask: ask + MARKDOWN_ASK + ' Each section has a short "heading" in plain words, with no Markdown or maths in it, and a "body" in Markdown (paragraphs or bullet points).' + CITE_ASK + MAIN_ONLY,
   uiAsk:
     'Where a view helps more than text (key numbers, figures to compare, a trend, steps, alternatives), a body may also hold one ```ui code block with one JSON object, which the app draws; only numbers and facts the sources state; no "form" blocks. Inside the body string its quotes are escaped like any other. The format:\n' +
     UI_FORMAT,
@@ -131,7 +138,13 @@ const report = (label: string, ask: string): Kind => ({
     title: z.string().trim().min(1).max(200),
     sections: z
       .array(
-        z.object({ heading: z.string().trim().min(1), body: z.string().trim().min(1), ...Cited }).superRefine((s, ctx) => {
+        z.object({
+          heading: z.string().trim().min(1),
+          body: z.string().trim().min(1),
+          // a study guide's questions: a bad list is dropped rather than paying for the whole answer again
+          checks: z.array(z.object({ question: z.string().trim().min(1), answer: z.string().trim().min(1) })).max(5).optional().catch(undefined),
+          ...Cited,
+        }).superRefine((s, ctx) => {
           for (const [, json] of s.body.matchAll(UI_FENCE)) {
             const r = parseUi(json);
             if ('error' in r) ctx.addIssue({ code: 'custom', path: ['body'], message: `ui block: ${r.error}` });
@@ -141,7 +154,7 @@ const report = (label: string, ask: string): Kind => ({
       .min(2)
       .max(20),
   }),
-  example: '{"title": "a short title", "sections": [{"heading": "section heading", "body": "Markdown text", "source": "file name", "quote": "words copied exactly from the source"}]}',
+  example: `{"title": "a short title", "sections": [{"heading": "section heading", "body": "Markdown text", ${exampleFields}"source": "file name", "quote": "words copied exactly from the source"}]}`,
   check: async (v, docs) => ({ ...v, sections: await verifyCites(docs, v.sections) }),
 });
 
@@ -219,9 +232,14 @@ const Question = z
 export const KINDS: Record<string, Kind> = {
   keypoints: {
     label: 'Key points',
-    ask: 'List the key points of these sources: what a student must remember, most important first, 5 to 12 points of one or two sentences each.',
-    shape: z.object({ title: z.string().trim().min(1).max(200), points: z.array(z.string().trim().min(1)).min(1).max(30) }),
-    example: '{"title": "a short title for these sources", "points": ["first point", "second point"]}',
+    ask:
+      'List the key points of these sources: what a student must remember, most important first, 5 to 12 points of one or two sentences each, in "text". Each is a claim that can be learned on its own (a rule, a definition, a formula, a condition, a cause and its effect, a figure), never a description like "the document explains X".' +
+      MARKDOWN_ASK +
+      CITE_ASK +
+      MAIN_ONLY,
+    shape: z.object({ title: z.string().trim().min(1).max(200), points: z.array(z.object({ text: z.string().trim().min(1), ...Cited })).min(1).max(30) }),
+    example: '{"title": "a short title for these sources", "points": [{"text": "first point", "source": "file name", "quote": "words copied exactly from the source"}]}',
+    check: async (v, docs) => ({ ...v, points: await verifyCites(docs, v.points) }),
   },
   flashcards: {
     label: 'Flashcards',
@@ -275,10 +293,17 @@ export const KINDS: Record<string, Kind> = {
       }),
     }),
   },
-  summary: report('Summary', 'Write a summary of these sources in 3 to 8 sections, each covering one part of them. Cover all of the sources, in the order they come.'),
+  summary: report(
+    'Summary',
+    'Write a summary of these sources in {n} sections. The first is an overview that can be read alone: what the sources are about and their 3 to 5 main conclusions. Each of the others covers one topic: what it is, why it matters and its key facts, rules or formulas, stating them rather than saying what the document does ("this chapter presents..."). Group by topic across the sources: what they share is said once, and how they connect is said. Give each topic room in proportion to how much the sources dwell on it.',
+    { counts: { fewer: '3 to 4', standard: '5 to 8', more: '9 to 14' }, room: OVERVIEW_ROOM },
+  ),
   studyguide: report(
     'Study guide',
-    'Write a study guide for these sources in 5 to 10 sections: the key concepts with their definitions, how they relate, common mistakes, and what to remember before an exam.',
+    'Write a study guide for these sources in 5 to 10 sections, one per main concept or group of concepts, those that others build on first. The body of each has, under short bold labels in the language of the answer: what to know (the definition or rule, exact and brief); an example that applies it (the sources\' own, or a small one that follows from their rules alone); what it is easily confused with or the usual mistake, and how it relates to the other concepts. When the sources do not state a mistake you may work one out from what they say, marked as your own inference. ' +
+      '"checks" has 2 or 3 questions to test oneself on that section, each a "question" and its short "answer": they make the student use the idea, not repeat a sentence, and the section alone is enough to answer them. The last section is what to remember before an exam, as a short list, without "checks".',
+    { room: OVERVIEW_ROOM },
+    '"checks": [{"question": "a question to test oneself", "answer": "its short answer"}], ',
   ),
   faq: report('FAQ', 'Write a FAQ for these sources: 8 to 12 questions a student would ask, each answered from the sources. The "heading" is the question and the "body" the answer.'),
   infographic: {
@@ -338,8 +363,10 @@ export const KINDS: Record<string, Kind> = {
   table: {
     label: 'Data table',
     ask:
-      'Extract the key items of these sources into one table: choose 2 to 6 "columns" that suit the content (for example term, definition, example; or step, what to do, tool), then one row per item, 8 to 30 rows. A row is "cells" (one text per column, in order) plus its source and quote.' +
-      CITE_ASK,
+      'Put the key content of these sources into one table, of the kind that suits them best: a comparison (one row per thing compared, one column per attribute), formulas (formula, what it is for, conditions), steps of a process (step, what to do, result), figures (item, then one column per measure), or terms (term, definition, example) only when none of the others fits. Choose 2 to 6 "columns", named in plain words, then one row per item, 8 to 30 rows, all about the same kind of thing. A row is "cells" (one text per column, in order) plus its source and quote. A cell is one short line, about 15 words at most, with no list or code block. A cell is empty ("") when the sources do not say it: never fill it from elsewhere. A column of figures holds only numbers, its unit in the column\'s name.' +
+      MARKDOWN_ASK +
+      CITE_ASK +
+      MAIN_ONLY,
     shape: z
       .object({
         title: z.string().trim().min(1).max(200),
@@ -405,12 +432,15 @@ function spread<T>(items: T[], room: number, text: (x: T) => string) {
   return order.filter((x) => taken + estTokens(text(x)) <= room && (taken += estTokens(text(x))) > 0);
 }
 
+const tokensOf = (rows: SummaryRow[]) => rows.reduce((n, r) => n + estTokens(r.text), 0);
+
 // For sources too big to send whole, passages of them in reading order. With a topic, the passages that match it best
 // in all the sources together (one that does not match gets none); otherwise each source gets a fair share of `budget`
 // (a small one is sent whole), evenly spread over it from start to end, so the material covers all of it and not only
-// its first pages. Without a topic, a source that has summaries (chat/summaries.ts) gives half of its share to those
-// of its sections, marked as written by the AI, and half to passages: quotes still come from the real text.
-export async function studioSample(docs: Source[], budget: number, topic?: string) {
+// its first pages. Without a topic, a source that has summaries (chat/summaries.ts) gives up to half of its share to
+// those of its sections, marked as written by the AI, and the rest to passages: quotes still come from the real text.
+// overview: for what has to cover all of it. They get up to two thirds, from the most detailed level that fits whole.
+export async function studioSample(docs: Source[], budget: number, topic?: string, overview = false) {
   const ids = docs.map((s) => s.id);
   await ensureIndexed(ids);
   const chosen = new Map<string, Passage[]>(ids.map((id) => [id, []]));
@@ -431,8 +461,12 @@ export async function studioSample(docs: Source[], budget: number, topic?: strin
       const room = Math.min(size.get(s.id)!, left / (all.length - i));
       left -= room;
       const fresh = room < size.get(s.id)! && s.text ? freshSummaries(s.id, s.text.length) : null;
-      if (fresh) summaries.set(s.id, spread(fresh.filter((r) => r.level === 0), room / 2, (r) => r.text));
-      chosen.get(s.id)!.push(...spread(sourceChunks(s.id), fresh ? room / 2 : room, (p) => p.text));
+      let rows = fresh?.filter((r) => r.level === 0) ?? [];
+      const share = overview ? (room * 2) / 3 : room / 2;
+      for (let l = 1; overview && tokensOf(rows) > share && fresh?.some((r) => r.level === l); l++) rows = fresh!.filter((r) => r.level === l);
+      const sums = spread(rows, share, (r) => r.text);
+      if (fresh) summaries.set(s.id, sums);
+      chosen.get(s.id)!.push(...spread(sourceChunks(s.id), room - tokensOf(sums), (p) => p.text));
     });
   }
   const parts: string[] = [];
@@ -541,11 +575,12 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
   const docs = o.sources?.length ? notebookSources(notebookId).filter((s) => o.sources!.includes(s.id) && s.text !== null) : readable(notebookId);
   if (!docs.length) return fail(o.sources?.length ? 'None of the chosen sources has text to read.' : 'No source is ticked: tick the sources to use, then try again.');
   const info = (await listModels(provider).catch(() => [])).find((i) => i.id === model);
-  const budget = Math.min(fileBudget(info), STUDIO_ROOM);
+  const unsummarised = docs.some((s) => estTokens(s.text ?? '') > MIN_SOURCE && !freshSummaries(s.id, s.text!.length));
+  const budget = Math.min(fileBudget(info), kind.room && unsummarised ? kind.room : STUDIO_ROOM);
   let input = studioInput(docs, budget);
   if (input.used.some((u) => u.part !== 'all')) {
     // too big: passages spread over each source instead of the first pages of the first ones
-    const sample = await studioSample(docs, budget, o.topic);
+    const sample = await studioSample(docs, budget, o.topic, !!kind.room);
     if (sample.text) input = sample;
   }
   run('UPDATE studio_outputs SET sources = ? WHERE id = ?', JSON.stringify(input.used), id);

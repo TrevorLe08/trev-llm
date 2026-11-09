@@ -537,20 +537,20 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 
 | Loại | Kết quả |
 |---|---|
-| **Key points** | Thẻ ý chính, 3 ý quan trọng nhất được làm nổi; tick ý đã nhớ, **Review one by one** để ôn từng ý, nút hỏi thêm trong chat |
+| **Key points** | Thẻ ý chính, 3 ý quan trọng nhất được làm nổi, mỗi ý kèm đoạn trích từ nguồn; tick ý đã nhớ, **Review one by one** để ôn từng ý, nút hỏi thêm trong chat |
 | **Flashcards** | Thẻ lật, đánh dấu biết hoặc chưa, tính điểm; sửa, thêm, xóa, xáo thẻ |
 | **Quiz** | Từng câu một, có gợi ý, giải thích vì sao đúng hay sai, nút **Explain** để hỏi tiếp trong chat. Thoát ra rồi mở lại vẫn làm tiếp được (nhớ trong trình duyệt này) |
-| **Summary** | Đọc từng phần: bên trái là số phút đọc và danh sách các phần, bên phải là phần đang mở với **Previous / Next**; hai bên cuộn riêng |
-| **Study guide** | Học từng phần, hai bên cuộn riêng: bên trái là các phần kèm tiến độ, **Got it** đánh dấu đã học và sang phần tiếp, **Quiz me in the chat** nhờ AI ra câu hỏi kiểm tra |
+| **Summary** | Đọc từng phần, phần đầu là ý chính của cả tài liệu: bên trái là số phút đọc và danh sách các phần, bên phải là phần đang mở với **Previous / Next**, kèm ảnh trong nguồn ở chỗ đó; hai bên cuộn riêng |
+| **Study guide** | Học từng phần theo khung: cần nắm gì, ví dụ, dễ nhầm với gì, kèm ảnh trong nguồn và câu **Test yourself** bấm mới hiện đáp án. Hai bên cuộn riêng: bên trái là các phần kèm tiến độ, **Got it** đánh dấu đã học và sang phần tiếp, **Quiz me in the chat** nhờ AI ra thêm câu hỏi |
 | **FAQ** | Câu hỏi bấm để mở, ô tìm trong câu hỏi và câu trả lời, **Expand all**, **Ask more** để hỏi tiếp |
 | **Mind map** | Sơ đồ mở hoặc gập từng nhánh; kéo để di chuyển, **Ctrl + cuộn chuột** hoặc nút − / + để zoom, nút vừa khung; tải SVG/PNG; bấm dấu **?** cạnh một ý để hỏi về nó |
 | **Slides** | Bộ slide xem trước từng trang, tải .pptx (xem [AI tạo file](/help/files)). Mỗi slide một bố cục hợp nội dung: các bước, hai cột, bảng, số lớn, trích dẫn, thẻ, trang chuyển phần; bộ từ 5 slide dùng ít nhất 3 kiểu |
 | **Infographic** | Poster số liệu và ý chính, tải SVG/PNG. AI chọn bố cục cho các ý (**2 columns**, **List**, **3 columns**) và cho các bước (dọc hoặc ngang); đổi bố cục các ý bằng nút trên poster |
-| **Data table** | Bảng theo các cột bạn mô tả: tìm, bấm tiêu đề để sắp xếp, xem dạng **Table / Cards / Chart** (Chart khi có cột số), bấm một dòng để xem đoạn trích |
+| **Data table** | Bảng theo các cột bạn mô tả, không mô tả thì AI chọn dạng hợp nội dung (so sánh, công thức, các bước, số liệu); ô nguồn không nói thì để trống. Tìm, bấm tiêu đề để sắp xếp, xem dạng **Table / Cards / Chart** (Chart khi có cột số), bấm một dòng để xem đoạn trích |
 
 Xem và bấm thử giao diện thật của Key points, Summary, FAQ, Study guide và Data table ở [Thư viện giao diện thông minh](/help/ui-gallery).
 
-Bấm một loại để mở hộp tùy chọn: số lượng (**Fewer / Standard / More**), độ khó (cho thẻ và quiz; một quiz có tối đa 50 câu), **Extend mode** (chỉ quiz: câu hỏi mới phát triển từ nguồn và nối các nguồn với nhau, tốn token hơn), ngôn ngữ, nguồn dùng, và ô **Focus** để nói rõ bạn muốn gì (ví dụ "chỉ chương về bộ nhớ"). Kết quả chạy nền, rời trang vẫn chạy tiếp.
+Bấm một loại để mở hộp tùy chọn: số lượng (**Fewer / Standard / More**, với Summary là số phần), độ khó (cho thẻ và quiz; một quiz có tối đa 50 câu), **Extend mode** (chỉ quiz: câu hỏi mới phát triển từ nguồn và nối các nguồn với nhau, tốn token hơn), ngôn ngữ, nguồn dùng, và ô **Focus** để nói rõ bạn muốn gì (ví dụ "chỉ chương về bộ nhớ"). Kết quả chạy nền, rời trang vẫn chạy tiếp.
 
 Không cần bấm Studio cũng được: cứ nhờ trong chat của notebook, ví dụ "tạo 20 flashcard khó về chương 2" hay "làm slide tóm tắt bằng tiếng Việt". AI gửi yêu cầu sang Studio (công cụ \`studio_create\`) với loại, chủ đề, số lượng, độ khó và ngôn ngữ bạn nói, rồi kết quả hiện ở cột Studio như khi bấm nút. Studio dùng chính model đang trả lời, và token được tính vào chat đó.
 
@@ -559,7 +559,7 @@ Không cần bấm Studio cũng được: cứ nhờ trong chat của notebook, 
 - Xuất file không tốn token: báo cáo ra Word hoặc PDF, bảng ra Excel, Word, PDF hoặc CSV, thẻ ghi nhớ ra Excel hoặc CSV.
 - Token Studio dùng được tính vào chat đang mở; trang notebook liệt kê token Studio theo từng chat.
 
-**Studio tốn bao nhiêu và cách bớt:** mỗi kết quả gửi tối đa khoảng **12.000 token** nguồn cộng phần model viết ra; model trả sai định dạng thì app thử lại (tối đa 3 lần), mỗi lần gửi lại từng ấy.
+**Studio tốn bao nhiêu và cách bớt:** mỗi kết quả gửi tối đa khoảng **12.000 token** nguồn cộng phần model viết ra; model trả sai định dạng thì app thử lại (tối đa 3 lần), mỗi lần gửi lại từng ấy. Summary và Study guide phải bao quát cả tài liệu nên gửi tới **30.000 token** khi có nguồn lớn chưa tóm tắt; tạo **Summaries** cho nguồn trước thì chúng đọc bản tóm tắt theo phần và trở lại 12.000.
 
 - Chọn **model rẻ** (flash-lite, haiku…) trước khi bấm: việc này là sắp xếp lại nội dung có sẵn, model nhỏ làm tốt.
 - Tránh model hay trả sai JSON: mỗi lần thử lại là thêm một lần tiền input. Trang **Usage**, lọc *What for = Studio*, cho thấy model nào tốn bất thường.
@@ -624,20 +624,20 @@ Studio makes study material from the ticked sources, with the model chosen in th
 
 | Kind | What you get |
 |---|---|
-| **Key points** | Cards of the main points, the three most important stand out; tick what you remember, **Review one by one** to go through them, a button to ask more in the chat |
+| **Key points** | Cards of the main points, the three most important stand out, each with its quote from the source; tick what you remember, **Review one by one** to go through them, a button to ask more in the chat |
 | **Flashcards** | Cards to flip, mark known or not, a score; edit, add, delete, shuffle |
 | **Quiz** | One question at a time, hints, why each option is right or wrong, an **Explain** button to ask more in the chat. Close it and carry on later where you left off (kept in this browser) |
-| **Summary** | Read it part by part: minutes to read and the parts on the left, the open part on the right with **Previous / Next**; each side scrolls on its own |
-| **Study guide** | Learn it part by part, each side scrolling on its own: the parts on the left with your progress, **Got it** marks one learned and moves on, **Quiz me in the chat** has the AI ask you questions |
+| **Summary** | Read it part by part, the first being the main ideas of the whole: minutes to read and the parts on the left, the open part on the right with **Previous / Next** and the source's pictures from that place; each side scrolls on its own |
+| **Study guide** | Learn it part by part, each laid out the same way: what to know, an example, what it is confused with, with the source's pictures and **Test yourself** questions whose answers open on a click. Each side scrolls on its own: the parts on the left with your progress, **Got it** marks one learned and moves on, **Quiz me in the chat** has the AI ask you more |
 | **FAQ** | Questions that open on a click, a search over questions and answers, **Expand all**, **Ask more** to follow up |
 | **Mind map** | Branches that open and close; drag to move, **Ctrl + wheel** or the − / + buttons to zoom, Fit; SVG/PNG download; click **?** by a point to ask about it |
 | **Slides** | A deck previewed slide by slide, .pptx download (see [AI-made files](/help/files)). Each slide gets the layout its content fits: steps, two columns, a table, big numbers, a quote, cards, a divider; a deck of 5 or more uses at least 3 kinds |
 | **Infographic** | A poster of numbers and key ideas, SVG/PNG download. The AI picks a layout for the ideas (**2 columns**, **List**, **3 columns**) and for the steps (down or across); switch the ideas' layout with the buttons over the poster |
-| **Data table** | A table with the columns you describe: search, click a header to sort, view as **Table / Cards / Chart** (Chart when a column holds numbers), click a row to see its quote |
+| **Data table** | A table with the columns you describe, or if you don't, the kind that suits the content (a comparison, formulas, steps, figures); a cell the sources don't cover stays empty. Search, click a header to sort, view as **Table / Cards / Chart** (Chart when a column holds numbers), click a row to see its quote |
 
 See and try the real Key points, Summary, FAQ, Study guide and Data table views in the [Interactive UI gallery](/help/ui-gallery).
 
-Clicking a kind opens its options: how many (**Fewer / Standard / More**), difficulty (cards and quizzes; a quiz has at most 50 questions), **Extend mode** (quizzes only: new problems developed from the sources and linking them, costing more tokens), language, which sources, and a **Focus** box to say what you want (e.g. "only the chapter on memory"). It runs in the background, so you can leave the page.
+Clicking a kind opens its options: how many (**Fewer / Standard / More**, parts for a Summary), difficulty (cards and quizzes; a quiz has at most 50 questions), **Extend mode** (quizzes only: new problems developed from the sources and linking them, costing more tokens), language, which sources, and a **Focus** box to say what you want (e.g. "only the chapter on memory"). It runs in the background, so you can leave the page.
 
 You don't have to click Studio: just ask in the notebook's chat, e.g. "make 20 hard flashcards on chapter 2" or "make summary slides in Vietnamese". The AI sends the request to Studio (the \`studio_create\` tool) with the kind, topic, number, difficulty and language you said, and the result appears in the Studio column as if you had clicked. Studio uses the model that is answering, and the tokens count towards that chat.
 
@@ -646,7 +646,7 @@ You don't have to click Studio: just ask in the notebook's chat, e.g. "make 20 h
 - Exports cost no tokens: reports to Word or PDF, tables to Excel, Word, PDF or CSV, flashcards to Excel or CSV.
 - Studio's tokens count towards the open chat; the notebook page lists Studio tokens by chat.
 
-**What Studio costs and how to spend less:** each result sends at most about **12,000 tokens** of sources plus what the model writes; when the model's answer has the wrong shape the app tries again (3 times at most), sending that much each time.
+**What Studio costs and how to spend less:** each result sends at most about **12,000 tokens** of sources plus what the model writes; when the model's answer has the wrong shape the app tries again (3 times at most), sending that much each time. A Summary or Study guide has to cover the whole document, so it sends up to **30,000 tokens** while a large source has no summaries; make **Summaries** for the source first and it reads those, back at 12,000.
 
 - Pick a **cheap model** (flash-lite, haiku…) before you click: this is rearranging what the sources say, which small models do well.
 - Avoid models that often get the JSON wrong: each retry pays for the input again. The **Usage** page, filtered to *What for = Studio*, shows which model costs more than it should.

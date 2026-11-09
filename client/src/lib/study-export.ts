@@ -1,4 +1,4 @@
-import type { Cited, StudioQuestion, StudioSection } from '@/types.ts';
+import type { Cited, StudioPoint, StudioQuestion, StudioSection } from '@/types.ts';
 
 // What a Studio output becomes as a file. Plain text builders; the download itself is in components/notebooks/StudyViews.tsx.
 
@@ -8,9 +8,12 @@ export const csv = (rows: string[][]) => '﻿' + rows.map((r) => r.map((c) => `"
 // Where a passage came from, as text: "Source: file, page 3", marked when the quote was not found in the source.
 export const sourceLine = (c: Cited) => `${c.source}${c.page ? `, page ${c.page}` : ''}${c.verified ? '' : ' (quote not found in the source)'}`;
 
+// A study guide's questions, as Markdown.
+const checksMarkdown = (s: StudioSection) => (s.checks?.length ? `\n\n**Test yourself**\n\n${s.checks.map((c) => `**Q:** ${c.question}\n\n**A:** ${c.answer}`).join('\n\n')}` : '');
+
 // A report as Markdown: each section followed by its source and quote as a block quote.
 export const reportMarkdown = (title: string, sections: StudioSection[]) =>
-  [`# ${title}`, ...sections.map((s) => `## ${s.heading}\n\n${s.body}\n\n> Source: ${sourceLine(s)}\n> “${s.quote.replace(/\s+/g, ' ')}”`)].join('\n\n') + '\n';
+  [`# ${title}`, ...sections.map((s) => `## ${s.heading}\n\n${s.body}${checksMarkdown(s)}\n\n> Source: ${sourceLine(s)}\n> “${s.quote.replace(/\s+/g, ' ')}”`)].join('\n\n') + '\n';
 
 // What "Ask about this" sends to the notebook's chat about a branch of a mind map: the labels from the root down to it.
 export function branchPrompt(path: string[]) {
@@ -24,7 +27,9 @@ export function branchPrompt(path: string[]) {
 export const pointPrompt = (point: string) => `Dựa trên các tài liệu này, hãy giải thích kỹ hơn ý chính sau và cho một ví dụ: "${point}"`;
 export const sectionPrompt = (heading: string) => `Dựa trên các tài liệu này, hãy giải thích kỹ hơn phần «${heading}» và cho ví dụ.`;
 export const quizPrompt = (heading: string) => `Dựa trên các tài liệu này, cho tôi 3 câu hỏi ngắn để tự kiểm tra phần «${heading}», đáp án để ở cuối.`;
-export const pointsMarkdown = (title: string, points: string[]) => `# ${title}\n\n${points.map((p, i) => `${i + 1}. ${p}`).join('\n')}\n`;
+// A key point: a plain string in the ones made before they were cited.
+export const pointText = (p: string | StudioPoint) => (typeof p === 'string' ? p : p.text);
+export const pointsMarkdown = (title: string, points: (string | StudioPoint)[]) => `# ${title}\n\n${points.map((p, i) => `${i + 1}. ${pointText(p)}${typeof p === 'string' ? '' : ` *(${sourceLine(p)})*`}`).join('\n')}\n`;
 
 // Rows as a Markdown table (the first is the header), for the Word/Excel/PDF exports.
 export const mdTable = (rows: string[][]) =>

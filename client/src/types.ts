@@ -202,6 +202,10 @@ export interface Cited {
   quote: string;
   page: number | null;
   verified: boolean;
+  // where the quote is in the source, when found: for the pictures there (not on outputs made before this)
+  attachment_id?: string;
+  start?: number;
+  length?: number;
 }
 export interface StudioCard extends Cited {
   front: string;
@@ -216,9 +220,17 @@ export interface StudioQuestion extends Cited {
   hint?: string;
 }
 
+export interface StudioPoint extends Cited {
+  text: string;
+}
+export interface StudioCheck {
+  question: string;
+  answer: string;
+}
 export interface StudioSection extends Cited {
   heading: string;
   body: string; // Markdown
+  checks?: StudioCheck[]; // a study guide's questions to test oneself
 }
 export interface StudioRow extends Cited {
   cells: string[];
@@ -253,7 +265,7 @@ export interface StudioOutput {
   kind: string;
   title: string;
   status: 'running' | 'done' | 'error';
-  content: { title: string; points?: string[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[] } | null; // by kind
+  content: { title: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[] } | null; // by kind
   error: string | null;
   model: string;
   tokens: number | null;

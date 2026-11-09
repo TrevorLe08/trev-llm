@@ -59,7 +59,8 @@ const call = async (method: string, url: string, body?: unknown) => {
   const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: r.status, data: await r.json() };
 };
-type Out = { id: string; status: string; title: string; content: { points: string[]; sections: { verified: boolean }[]; rows: { verified: boolean }[]; cards: { front: string; verified: boolean; page: number | null; source: string }[]; questions: { options: string[]; answer: number; verified: boolean; page: number | null }[] } | null; error: string | null; tries: number; tokens: number | null; sources: { name: string; part: string }[] };
+type Out = { id: string; status: string; title: string; content: { points: { text: string; verified: boolean }[]; sections: { verified: boolean; checks?: unknown[] }[]; rows: { verified: boolean }[]; cards: { front: string; verified: boolean; page: number | null; source: string }[]; questions: { options: string[]; answer: number; verified: boolean; page: number | null }[] } | null; error: string | null; tries: number; tokens: number | null; sources: { name: string; part: string }[] };
+const point = (title: string) => JSON.stringify({ title, points: [{ text: 'RAM lưu dữ liệu tạm.', source: 'notes.md', quote: 'RAM lưu dữ liệu tạm' }] });
 // Starts one and waits until it is no longer running.
 async function make(id: string, replies: Reply[], kind = 'keypoints', options?: object, conversationId?: string) {
   script = replies;
@@ -159,18 +160,23 @@ test('studio: retries with the error, starts over after a cut-off or an outage, 
   writeFileSync(path.join(UPLOAD_DIR, 'src'), 'RAM lưu dữ liệu tạm.');
   await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'src' }] });
 
+  // a key point has to say where it comes from: a bare string is told so, and an invented quote is marked
+  let cited = await make(id, [{ content: '{"title":"T","points":["RAM"]}' }, { content: JSON.stringify({ title: 'T', points: [{ text: 'a', source: 'notes.md', quote: 'Một câu không có trong nguồn' }] }) }]);
+  assert.match(seen[1].messages.at(-1)!.content, /points\.0/);
+  assert.deepEqual(cited.content?.points.map((p) => p.verified), [false]);
+
   // not JSON, then right: the retry is told what was wrong
-  let o = await make(id, [{ content: 'Sure! Here are the points.' }, { content: '{"title":"RAM","points":["RAM lưu dữ liệu tạm."]}' }]);
-  assert.deepEqual([o.status, o.title, o.content?.points, o.tries, o.tokens], ['done', 'RAM', ['RAM lưu dữ liệu tạm.'], 2, 220]);
+  let o = await make(id, [{ content: 'Sure! Here are the points.' }, { content: point('RAM') }]);
+  assert.deepEqual([o.status, o.title, o.content?.points.map((p) => [p.text, p.verified]), o.tries, o.tokens], ['done', 'RAM', [['RAM lưu dữ liệu tạm.', true]], 2, 220]);
   assert.deepEqual(o.sources, [{ id: 'src', name: 'notes.md', part: 'all' }]);
   assert.equal(seen[0].reasoning_effort, 'low'); // a thinking model is kept from spending far more on thinking than on the sources
   assert.match(seen[0].messages[1].content, /^--- Source: notes\.md ---\nRAM lưu[\s\S]*key points/); // the sources first, so a prompt cache reuses them
   assert.match(seen[1].messages.at(-1)!.content, /cannot be used: there is no JSON object in it/);
-  await make(id, [{ content: '{"title":"RAM","points":["RAM lưu dữ liệu tạm."]}' }], 'keypoints', { thinking: 'high' });
+  await make(id, [{ content: point('RAM') }], 'keypoints', { thinking: 'high' });
   assert.equal(seen[0].reasoning_effort, 'high'); // unless more was asked for
 
   // cut off at the limit, then an outage: both start over (no "carry on" from half an object)
-  o = await make(id, [{ content: '{"title":"RAM","poi', finish: 'length' }, { status: 503 }, { content: '{"title":"Bộ nhớ","points":["a"]}' }]);
+  o = await make(id, [{ content: '{"title":"RAM","poi', finish: 'length' }, { status: 503 }, { content: point('Bộ nhớ') }]);
   assert.deepEqual([o.status, o.title], ['done', 'Bộ nhớ']);
   assert.equal(seen[1].messages.length, 2);
   assert.equal(seen[2].messages.length, 2);
@@ -197,8 +203,8 @@ test('studio: retries with the error, starts over after a cut-off or an outage, 
 
   // delete one, then the notebook takes the rest with it
   const all = (await call('GET', `/notebooks/${id}/studio`)).data as Out[];
-  assert.equal(all.length, 5);
-  assert.equal(((await call('DELETE', `/notebooks/${id}/studio/${all[0].id}`)).data as Out[]).length, 4);
+  assert.equal(all.length, 6);
+  assert.equal(((await call('DELETE', `/notebooks/${id}/studio/${all[0].id}`)).data as Out[]).length, 5);
   await call('DELETE', `/notebooks/${id}`);
   assert.equal(get<{ n: number }>('SELECT COUNT(*) AS n FROM studio_outputs')!.n, 0);
 });
@@ -220,6 +226,7 @@ test('verifyCites: a quote counts when it is in the source, whatever the spacing
   ]);
   assert.deepEqual(r.map((x) => [x.verified, x.page]), [[true, 1], [true, 2], [false, null], [false, null], [true, null], [false, null]]);
   assert.equal(r[1].source, 'Giao-trinh.pdf'); // the real name
+  assert.deepEqual([text.slice(r[1].start!, r[1].start! + r[1].length!), r[1].attachment_id, r[2].start], ['Ổ cứng lưu dữ liệu lâu dài', 'pdf', undefined]); // where it is, for the pictures there
   assert.equal((await verifyCites([docs[1]], [{ source: 'anything', quote: 'Ghi chú ngắn về cache' }]))[0].verified, true); // one source: no doubt which
 });
 
@@ -260,6 +267,17 @@ test('reports and the data table: sections and rows carry checked quotes; a ragg
     assert.deepEqual([o.status, o.content?.sections.map((x) => x.verified)], ['done', [true, false]], kind);
     assert.match(seen[0].messages[1].content, new RegExp(`--- Source: ht\\.md ---[\\s\\S]*${label}[\\s\\S]*"heading"`), kind);
   }
+  // what a report is asked for: the number of parts, side parts left out, maths and code written so they can be drawn
+  await make(id, [{ content: JSON.stringify(rep) }], 'summary', { count: 'more' });
+  assert.match(seen[0].messages[1].content, /summary of these sources in 9 to 14 sections[\s\S]*Every text field is Markdown[\s\S]*Leave out side parts/);
+  // a study guide's questions are kept, and a bad list costs the list, not a second answer
+  const checks = [{ question: 'Cache ở đâu?', answer: 'Giữa CPU và RAM.' }];
+  let guide = await make(id, [{ content: JSON.stringify({ ...rep, sections: [{ ...rep.sections[0], checks }, rep.sections[1]] }) }], 'studyguide');
+  assert.deepEqual(guide.content?.sections.map((x) => x.checks), [checks, undefined]);
+  assert.match(seen[0].messages.at(-1)!.content, /"checks": \[\{"question"/);
+  guide = await make(id, [{ content: JSON.stringify({ ...rep, sections: [{ ...rep.sections[0], checks: 'none' }, rep.sections[1]] }) }], 'studyguide');
+  assert.deepEqual([guide.tries, guide.content?.sections[0].checks], [1, undefined]);
+
   // fewer than two sections is not a report
   assert.match((await make(id, [{ content: JSON.stringify({ title: 'T', sections: [rep.sections[0]] }) }, { content: JSON.stringify(rep) }], 'summary')).tries.toString(), /2/);
 
@@ -293,7 +311,7 @@ test('the dialog options: how many, how hard, the language, the topic and which 
   assert.match(seen[0].messages[1].content, /cpu\.md[\s\S]*ram\.md[\s\S]*Make 10 to 15 flashcards(?![\s\S]*Make it)[\s\S]*Write in the language of the sources/);
   // another kind from the same sources starts with the same text, which a provider's prompt cache reuses
   const flashcards = seen[0].messages.map((m) => m.content);
-  await make(id, [{ content: '{"title":"T","points":["p"]}' }], 'keypoints');
+  await make(id, [{ content: point('T') }], 'keypoints');
   const keypoints = seen[0].messages.map((m) => m.content);
   assert.equal(keypoints[0], flashcards[0]);
   const shared = flashcards[1].slice(0, flashcards[1].indexOf('\n\n---\n\n'));
@@ -335,7 +353,7 @@ test("an output is tied to the chat it was made in (for its tokens); a deleted c
   await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'pc1' }] });
   const now = Date.now();
   for (const [cid, nid] of [['chat-a', id], ['chat-b', id], ['chat-x', other]]) run('INSERT INTO conversations (id, title, notebook_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', cid, cid, nid, now, now);
-  const ok = JSON.stringify({ title: 'T', points: ['RAM lưu dữ liệu tạm.'] });
+  const ok = point('T');
   type Tied = Out & { conversation_id: string | null };
   const a = (await make(id, [{ content: ok }], 'keypoints', undefined, 'chat-a')) as Tied;
   const page = (await make(id, [{ content: ok }])) as Tied; // made on the notebook's page: no chat

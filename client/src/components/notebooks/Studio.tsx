@@ -4,7 +4,7 @@ import { useMatch, useNavigate } from 'react-router';
 import { AlertTriangle, ChartNoAxesCombined, ChevronDown, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, Loader2, MessageSquare, MoreVertical, Network, Pencil, Presentation, Table2, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { conversationsQuery, queryClient, studioQuery } from '@/api/queries.ts';
-import type { InfographicContent, NotebookView, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
+import type { Cited, InfographicContent, NotebookView, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
 import { send } from '@/state/chat.ts';
 import { chatPath } from '@/lib/paths.ts';
 import { AUTO } from '@/state/models.ts';
@@ -50,8 +50,8 @@ const KINDS: StudioKind[] = [
     extend: true,
     topic: { label: FOCUS, hints: ['A quiz to get me ready for the exam on chapter 2', 'Only about one source, e.g. "the lecture notes"', 'Only the key concepts, not the details'] },
   },
-  { kind: 'summary', label: 'Summary', icon: FileText, bg: 'bg-emerald-500/15', text: 'text-emerald-500', topic: { label: FOCUS, hints: ['A one-page summary of chapter 3', 'Only the parts about memory', 'Short, in bullet points'] } },
-  { kind: 'studyguide', label: 'Study guide', icon: GraduationCap, bg: 'bg-rose-500/15', text: 'text-rose-500', topic: { label: FOCUS, hints: ['A guide for the midterm', 'The terms I keep mixing up', 'With examples for each concept'] } },
+  { kind: 'summary', label: 'Summary', icon: FileText, bg: 'bg-emerald-500/15', text: 'text-emerald-500', count: 'parts', reads: 30_000, topic: { label: FOCUS, hints: ['A one-page summary of chapter 3', 'Only the parts about memory', 'Short, in bullet points'] } },
+  { kind: 'studyguide', label: 'Study guide', icon: GraduationCap, bg: 'bg-rose-500/15', text: 'text-rose-500', reads: 30_000, topic: { label: FOCUS, hints: ['A guide for the midterm', 'The terms I keep mixing up', 'With examples for each concept'] } },
   { kind: 'faq', label: 'FAQ', icon: MessageSquare, bg: 'bg-teal-500/15', text: 'text-teal-500', topic: { label: FOCUS, hints: ['Questions a beginner would ask', 'Only about one source', 'The questions likely in the exam'] } },
   {
     kind: 'infographic',
@@ -237,7 +237,7 @@ function Warnings({ o }: { o: StudioOutput }) {
     }
   };
   const left = o.sources.filter((s) => s.part !== 'all');
-  const items = o.content?.cards ?? o.content?.questions ?? o.content?.sections ?? o.content?.rows ?? [];
+  const items: Cited[] = o.content?.cards ?? o.content?.questions ?? o.content?.sections ?? o.content?.rows ?? o.content?.points?.filter((p) => typeof p !== 'string') ?? [];
   const off = unverified(items);
   const short = [left.length > 0 && `${left.length}/${o.sources.length} sources partly read`, off > 0 && `${off} unchecked`].filter(Boolean);
   if (!short.length) return null;
@@ -253,8 +253,8 @@ function Warnings({ o }: { o: StudioOutput }) {
           {left.length > 0 && (
             <p>
               {o.options.topic
-                ? `Only the passages most about the focus were read (Studio reads about 12k tokens of sources): ${left.map((s) => `${s.name} (${s.part === 'part' ? 'some passages' : 'none on this focus'})`).join(', ')}.`
-                : `Too long to read whole (Studio reads about 12k tokens of sources), so passages spread over each were read: ${left.map((s) => `${s.name} (${s.part === 'part' ? 'excerpts' : 'not read'})`).join(', ')}.`}
+                ? `Only the passages most about the focus were read: ${left.map((s) => `${s.name} (${s.part === 'part' ? 'some passages' : 'none on this focus'})`).join(', ')}.`
+                : `Too long to read whole, so passages spread over each were read: ${left.map((s) => `${s.name} (${s.part === 'part' ? 'excerpts' : 'not read'})`).join(', ')}.`}
             </p>
           )}
           {off > 0 && (
