@@ -1,0 +1,112 @@
+import type { ToolCall } from '../types.ts';
+
+// How a tool call reads in the steps of a reply: "Edited src/a.cpp +3 −1", "Searched "foo"", "Ran g++ main.cpp".
+// `file`: the target is a file, shown with its icon. `kind` groups calls for the summary line of a reply's steps.
+export type ToolKind = 'read' | 'list' | 'search' | 'edit' | 'run' | 'plan' | 'other';
+export interface ToolAction {
+  kind: ToolKind;
+  verb: string;
+  target: string;
+  file?: boolean;
+  add?: number;
+  del?: number;
+}
+
+const argsOf = (c: ToolCall): Record<string, unknown> => {
+  try {
+    return JSON.parse(c.args) ?? {};
+  } catch {
+    return {};
+  }
+};
+const str = (v: unknown) => (v === undefined || v === null ? '' : String(v));
+const lineCount = (s: string) => (s ? s.replace(/\r?\n$/, '').split(/\r?\n/).length : 0);
+
+// Lines added and removed by replacing `a` with `b`, not counting the lines both keep at the start and the end.
+export function lineDiff(a: string, b: string) {
+  const x = a ? a.split(/\r?\n/) : [];
+  const y = b ? b.split(/\r?\n/) : [];
+  let start = 0;
+  while (start < x.length && start < y.length && x[start] === y[start]) start++;
+  let end = 0;
+  while (end < x.length - start && end < y.length - start && x[x.length - 1 - end] === y[y.length - 1 - end]) end++;
+  return { add: y.length - start - end, del: x.length - start - end };
+}
+
+export function toolAction(c: ToolCall): ToolAction {
+  const a = argsOf(c);
+  switch (c.name) {
+    case 'ws_read':
+      return { kind: 'read', verb: 'Read', target: str(a.path), file: true };
+    case 'project_read':
+    case 'source_read':
+    case 'project_view_image':
+      return { kind: 'read', verb: c.name === 'project_view_image' ? 'Viewed' : 'Read', target: str(a.path ?? a.name), file: true };
+    case 'source_view_page':
+      return { kind: 'read', verb: 'Viewed', target: `${str(a.name)}${a.page ? ` p.${str(a.page)}` : ''}`, file: true };
+    case 'ws_list':
+    case 'project_list':
+      return { kind: 'list', verb: 'Listed', target: str(a.path ?? a.folder) || 'the files' };
+    case 'ws_search':
+    case 'project_search':
+    case 'source_search':
+      return { kind: 'search', verb: 'Searched', target: `"${str(a.query)}"` };
+    case 'ws_edit':
+      return { kind: 'edit', verb: 'Edited', target: str(a.path), file: true, ...lineDiff(str(a.old_str), str(a.new_str)) };
+    case 'ws_write':
+    case 'project_create_file':
+    case 'create_file':
+      // a replaced file's old lines are not known here: only what it wrote counts
+      return { kind: 'edit', verb: c.result?.startsWith('Replaced') ? 'Wrote' : 'Created', target: str(a.path ?? a.name), file: true, add: lineCount(str(a.content)) };
+    case 'notebook_create_note':
+      return { kind: 'edit', verb: 'Created note', target: str(a.title), add: lineCount(str(a.content)) };
+    case 'run_command':
+      return { kind: 'run', verb: 'Ran', target: str(a.command) };
+    case 'skill_run':
+      return { kind: 'run', verb: `Ran script of skill ${str(a.skill)}`, target: [a.script, ...(Array.isArray(a.args) ? a.args : [])].map(str).join(' ') };
+    case 'skill_read':
+      return { kind: 'read', verb: `Read skill ${str(a.skill)}`, target: str(a.path) || 'SKILL.md', file: true };
+    case 'todo_write': {
+      const items = Array.isArray(a.items) ? (a.items as { done?: unknown }[]) : [];
+      return { kind: 'plan', verb: 'Updated the plan', target: `${items.filter((i) => i?.done).length}/${items.length} done` };
+    }
+    case 'studio_create':
+      return { kind: 'other', verb: 'Made', target: str(a.kind) };
+    case 'ask_user':
+      return { kind: 'other', verb: 'Asked', target: str(a.question) };
+    case 'finish':
+      return { kind: 'other', verb: 'Finished', target: '' };
+  }
+  const m = /^mcp__(.+?)__(.+)$/.exec(c.name);
+  return { kind: 'other', verb: m ? `${m[1]} › ${m[2]}` : c.name, target: '' };
+}
+
+const some = (n: number, one: string, many = `${one}s`) => (n === 1 ? `a ${one}` : `${n} ${many}`);
+
+// One line for all the calls of a reply: "Read 2 files, searched code, ran a command, 1 failed", and the lines
+// its finished edits added and removed.
+export function stepsSummary(calls: ToolCall[]) {
+  const acts = calls.map((c) => ({ c, a: toolAction(c) }));
+  const of = (k: ToolKind) => acts.filter((x) => x.a.kind === k);
+  const files = (k: ToolKind) => new Set(of(k).map((x) => x.a.target)).size;
+  const searches = of('search').length;
+  const others = of('other').filter((x) => x.c.name !== 'finish').length;
+  const parts = [
+    files('read') && `read ${some(files('read'), 'file')}`,
+    searches && (searches === 1 ? 'searched once' : `searched ${searches} times`),
+    of('list').length && 'listed files',
+    files('edit') && `changed ${some(files('edit'), 'file')}`,
+    of('run').length && `ran ${some(of('run').length, 'command')}`,
+    of('plan').length && 'planned',
+    others && `used ${some(others, 'tool')}`,
+  ].filter((p): p is string => !!p);
+  const failed = calls.filter((c) => c.status === 'error').length;
+  if (failed) parts.push(`${failed} failed`);
+  const text = parts.join(', ');
+  const done = acts.filter((x) => x.c.status === 'done');
+  return {
+    text: text ? text[0].toUpperCase() + text.slice(1) : 'Worked',
+    add: done.reduce((n, x) => n + (x.a.add ?? 0), 0),
+    del: done.reduce((n, x) => n + (x.a.del ?? 0), 0),
+  };
+}
