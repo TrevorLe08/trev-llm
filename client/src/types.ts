@@ -167,6 +167,7 @@ export interface Conversation {
   project_id: string | null;
   notebook_id: string | null;
   agent_dir: string | null; // an agent run: the folder it works in
+  agent_json?: string | null; // its AgentOptions as JSON; null = the defaults
 }
 
 export interface ConvView {
@@ -184,6 +185,14 @@ export interface ConvSummary {
   agent_dir: string | null;
   updated_at: number;
   active?: boolean; // the server is still writing a reply in it
+  waiting?: 'approval' | 'reply'; // an agent run that needs the user: a call to allow, or a question it asked
+}
+
+// What the user picks for an agent run (server/src/agent/tools.ts AgentOptions).
+export interface AgentOptions {
+  approval: 'ask' | 'edits' | 'all';
+  maxSteps: number;
+  maxTokens: number;
 }
 
 // A set of sources to study from; its chats answer from the sources that are selected.

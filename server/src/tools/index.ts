@@ -2,6 +2,7 @@ import type { ChatCompletionContentPartImage, ChatCompletionTool } from 'openai/
 import { get, run } from '../core/db.ts';
 import { connect, listServers, resultText } from './mcp.ts';
 import { readSkillFile, runSkillScript, scanSkills } from './skills.ts';
+import { argsProblem } from '../agent/repair.ts';
 
 export interface ToolCall {
   id: string;
@@ -175,6 +176,8 @@ export async function runTool(ts: Toolset, c: ToolCall, signal: AbortSignal): Pr
   if (!e) return { ok: false, text: `Không có tool tên ${c.name}` };
   const args = parseArgs(c.args);
   if (!args) return { ok: false, text: `Tham số không phải JSON object hợp lệ: ${c.args}` };
+  const problem = argsProblem(e.def, args);
+  if (problem) return { ok: false, text: problem };
   try {
     const r = await e.run(args, signal);
     return { ...r, text: r.text.length > MAX_RESULT ? `${r.text.slice(0, MAX_RESULT)}\n…[đã cắt]` : r.text };
@@ -198,6 +201,9 @@ export function waitDecision(key: string, signal: AbortSignal): Promise<Decision
     signal.addEventListener('abort', () => done('deny'), { once: true });
   });
 }
+
+// Whether a reply (its assistant message id) has a tool call waiting for Allow / Deny.
+export const awaitsDecision = (replyId: string) => [...waiting.keys()].some((k) => k.startsWith(`${replyId}/`));
 
 export function decide(key: string, d: Decision): boolean {
   const r = waiting.get(key);

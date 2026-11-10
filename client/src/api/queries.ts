@@ -35,7 +35,9 @@ export const providersQuery = queryOptions({ queryKey: ['providers'], queryFn: (
 
 export const modelsQuery = (providerId: string) => queryOptions({ queryKey: ['models', providerId], queryFn: () => api<ModelInfo[]>(`/providers/${providerId}/models`), enabled: !!providerId, staleTime: 10_000 });
 
-export const conversationsQuery = (q: string) => queryOptions({ queryKey: ['conversations', q], queryFn: () => api<ConvSummary[]>(`/conversations${q ? `?q=${encodeURIComponent(q)}` : ''}`) });
+// polled while a reply runs, so an agent run that stops to wait for the user shows it (Sidebar's dot)
+export const conversationsQuery = (q: string) =>
+  queryOptions({ queryKey: ['conversations', q], queryFn: () => api<ConvSummary[]>(`/conversations${q ? `?q=${encodeURIComponent(q)}` : ''}`), refetchInterval: (s) => (s.state.data?.some((c) => c.active) ? 3000 : false) });
 
 export const conversationQuery = (id: string) => queryOptions({ queryKey: ['conversation', id], queryFn: () => api<ConvView>(`/conversations/${id}`), staleTime: Infinity }); // only changes through this app
 

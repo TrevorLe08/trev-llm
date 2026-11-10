@@ -58,7 +58,11 @@ export function ChatList({ chats, href }: { chats: ConvSummary[]; href: (c: Conv
               <Checkbox className={reveal} checked={on} onCheckedChange={(v) => toggle(c.id, v === true)} aria-label={`Select ${c.title}`} />
               <Link to={href(c)} className="flex min-w-0 flex-1 flex-col gap-0.5 px-3 py-3">
                 <span className="truncate text-sm font-medium">{c.title}</span>
-                <span className="text-xs text-muted-foreground">Last message {new Date(c.updated_at).toLocaleString()}</span>
+                <span className="text-xs text-muted-foreground">
+                  {c.waiting && <span className="mr-1.5 font-medium text-amber-600 dark:text-amber-400">{c.waiting === 'approval' ? 'Waiting for your approval ·' : 'Asked you a question ·'}</span>}
+                  {c.active && !c.waiting && <span className="mr-1.5 font-medium text-foreground">Running ·</span>}
+                  Last message {new Date(c.updated_at).toLocaleString()}
+                </span>
               </Link>
               <Button variant="ghost" size="icon-sm" className={cn('text-muted-foreground', reveal)} onClick={() => void rename(c)} aria-label={`Rename ${c.title}`} title="Rename chat">
                 <Pencil />

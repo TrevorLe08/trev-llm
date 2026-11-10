@@ -132,17 +132,21 @@ test('todo_write echoes the plan as a checklist and says what comes next', async
 
 test('a long run drops all but the last 3 tool results at once; calls and short runs are untouched', () => {
   const call = (i: number) => ({ role: 'assistant' as const, content: null, tool_calls: [{ id: `c${i}`, type: 'function' as const, function: { name: 'ws_read', arguments: '{}' } }] });
-  const long = Array.from({ length: 5 }, (_, i) => [call(i), { role: 'tool' as const, tool_call_id: `c${i}`, content: 'x'.repeat(40_000) }]).flat();
+  const long = Array.from({ length: 5 }, (_, i) => [call(i), { role: 'tool' as const, tool_call_id: `c${i}`, content: 'x'.repeat(80_000) }]).flat();
   assert.equal(dropOldResults(long, 131_072), true);
   const contents = long.filter((m) => m.role === 'tool').map((m) => (m.content as string).length);
   assert.deepEqual(
-    contents.map((n) => n === 40_000),
+    contents.map((n) => n === 80_000),
     [false, false, true, true, true],
   );
   assert.equal(long.filter((m) => m.role === 'assistant').length, 5); // the calls stay
   const short = [call(0), { role: 'tool' as const, tool_call_id: 'c0', content: 'small' }];
   assert.equal(dropOldResults(short, 131_072), false);
   assert.equal(short[1].content, 'small');
+  // the provider's own count wins over the estimate: short-looking results, but the last request was 90k tokens
+  const counted = Array.from({ length: 5 }, (_, i) => [call(i), { role: 'tool' as const, tool_call_id: `c${i}`, content: 'x'.repeat(500) }]).flat();
+  assert.equal(dropOldResults(counted, 131_072, 3, 90_000), true); // past 60% of 131k
+  assert.equal(dropOldResults(counted, 131_072, 3, 10_000), false);
 });
 
 test('run_command runs in the working folder, asks per program, and gives the exit code and output', async () => {
@@ -208,5 +212,108 @@ test('Undo undoes what the run did (CRLF byte for byte, new files gone) and keep
   assert.equal((await post(`/conversations/${conv.id}/undo`, { messageId: 'nope' })).status, 404);
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
   assert.ok(!existsSync(path.join(dataDir, 'agent-git', conv.id))); // the undo history goes with the run
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const newRun = async (body: object = {}) => JSON.parse((await post('/conversations', { agentDir: work, ...body })).text).conversation as { id: string; notebook_id: string | null };
+const ask = (id: string, content = 'go') => post(`/conversations/${id}/messages`, { providerId: 'lm', model: 'small', content });
+const lastReply = async (id: string) => (await (await fetch(`${base}/conversations/${id}`)).json()).messages.at(-1);
+
+test('a call written as text runs, a round without a call gets a reminder, and the run stops after two in a row', async () => {
+  const conv = await newRun();
+  reply = () => ({ content: '```json\n{"name": "finish", "arguments": {"summary": "Xong."}}\n```' });
+  await ask(conv.id);
+  const answer = await lastReply(conv.id);
+  assert.equal(answer.content, 'Xong.'); // the JSON text is gone, the call ran
+  assert.deepEqual(
+    answer.steps.flatMap((r: { calls: { name: string }[] }) => r.calls.map((c) => c.name)),
+    ['finish'],
+  );
+
+  seen.length = 0;
+  reply = (b) => (String(b.messages.at(-1)?.content).startsWith('You called no tool') ? { call: { name: 'finish', args: { summary: 'Done.' } } } : { content: 'I will do it.' });
+  await ask(conv.id);
+  assert.equal(seen.length, 2); // answered, reminded, then it called finish
+  assert.equal((await lastReply(conv.id)).stats.finishReason, 'stop');
+
+  seen.length = 0;
+  reply = () => ({ content: 'Still only talking.' });
+  const r = await ask(conv.id);
+  assert.equal(seen.length, 3); // the answer and two reminders
+  assert.match(r.text, /kept answering without calling a tool/);
+});
+
+test('callFromText takes only a call it is sure of; argsProblem says what is wrong', async () => {
+  const { callFromText, argsProblem } = await import('../../src/agent/repair.ts');
+  const defs = agentTools(work).map(([, e]) => e.def);
+  const def = (name: string) => defs.find((d) => d.type === 'function' && d.function.name === name);
+  assert.deepEqual(callFromText('{"path": "a.txt", "content": "x"}', defs), { name: 'ws_write', args: '{"path":"a.txt","content":"x"}' });
+  assert.deepEqual(callFromText(JSON.stringify({ name: 'ws_read', arguments: JSON.stringify({ path: 'a' }) }), defs), { name: 'ws_read', args: '{"path":"a"}' });
+  assert.equal(callFromText('{"path": "a.txt"}', defs), null); // ws_read? ws_list? not sure
+  assert.equal(callFromText('{"name": "rm_rf", "arguments": {}}', defs), null);
+  assert.equal(callFromText('Done, the file is fixed.', defs), null);
+  assert.equal(argsProblem(def('ws_read'), { path: 'a', from: '3' }), null); // a number as text is fine
+  assert.match(argsProblem(def('ws_read'), { from: 1 })!, /^Missing path\. ws_read takes: path, from \(optional\)/);
+  assert.match(argsProblem(def('todo_write'), { items: 'read it' })!, /items must be an array/);
+});
+
+test('approval modes, the step limit, ask_user, a notebook to read, and a run cut short by a restart', async () => {
+  const keys = (mode: 'ask' | 'edits' | 'all') => Object.fromEntries(agentTools(work, mode).map(([n, e]) => [n, e.approvalKey({ command: 'g++ a.cpp', path: 'a' })]));
+  assert.deepEqual([keys('ask').ws_write, keys('edits').ws_write, keys('all').ws_write], [`agent:${work}:write`, null, null]);
+  assert.deepEqual([keys('edits').run_command, keys('all').run_command], [`agent:${work}:run:g++`, null]);
+
+  // step limit: after 1 round the model must answer, without tools
+  const limited = await newRun({ agent: { maxSteps: 1 } });
+  seen.length = 0;
+  reply = (b) => (b.tool_choice === 'none' ? { content: 'Out of steps: listed the folder.' } : { call: { name: 'ws_list', args: {} } });
+  await ask(limited.id);
+  assert.equal(seen.length, 3);
+  assert.match(String(seen[2].messages.at(-1)!.content), /^Tool limit \(1 rounds\) reached/);
+  assert.equal((await lastReply(limited.id)).content, 'Out of steps: listed the folder.');
+
+  // ask_user ends the run with a question, and the run shows as waiting for the user
+  const asking = await newRun();
+  reply = () => ({ call: { name: 'ask_user', args: { question: 'Which file?' } } });
+  await ask(asking.id);
+  const q = await lastReply(asking.id);
+  assert.deepEqual([q.content, q.stats.finishReason], ['Which file?', 'ask']);
+  const list = await (await fetch(`${base}/conversations`)).json();
+  assert.equal(list.find((c: { id: string }) => c.id === asking.id).waiting, 'reply');
+
+  // a notebook to read: its tools come along, and the run is told about it
+  run("INSERT INTO notebooks (id, name, created_at, updated_at) VALUES ('nb-agent', 'C++ book', 1, 1)");
+  assert.equal((await post('/conversations', { agentDir: work, notebookId: 'nb-agent', projectId: 'x' })).status, 400);
+  const reading = await newRun({ notebookId: 'nb-agent' });
+  assert.equal(reading.notebook_id, 'nb-agent');
+  seen.length = 0;
+  reply = () => ({ call: { name: 'finish', args: { summary: 'ok' } } });
+  await ask(reading.id);
+  assert.ok(seen[0].tools!.some((t) => t.function.name === 'source_search'));
+  assert.match(String(seen[0].messages[0].content), /notebook "C\+\+ book" is attached/);
+
+  // a reply whose steps were saved but which never ended (the server stopped): marked interrupted at start
+  const { markInterruptedRuns } = await import('../../src/chat/generate.ts');
+  run("INSERT INTO messages (id, conversation_id, parent_id, role, content, steps_json, created_at) VALUES ('cut', ?, NULL, 'assistant', '', '[]', 1)", reading.id);
+  markInterruptedRuns();
+  assert.equal(JSON.parse((db.prepare("SELECT stats_json FROM messages WHERE id = 'cut'").get() as { stats_json: string }).stats_json).finishReason, 'interrupted');
+});
+
+test('Undo of one file leaves the others, and a later full Undo does only what is left', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-undo1-'));
+  writeFileSync(path.join(dir, 'a.txt'), 'a');
+  writeFileSync(path.join(dir, 'b.txt'), 'b');
+  const conv = JSON.parse((await post('/conversations', { agentDir: dir })).text).conversation;
+  reply = () => {
+    writeFileSync(path.join(dir, 'a.txt'), 'A');
+    writeFileSync(path.join(dir, 'b.txt'), 'B');
+    return { call: { name: 'finish', args: { summary: 'Done.' } } };
+  };
+  await ask(conv.id);
+  const id = (await lastReply(conv.id)).id;
+  assert.deepEqual(JSON.parse((await post(`/conversations/${conv.id}/undo`, { messageId: id, paths: ['a.txt'] })).text), { restored: ['a.txt'], removed: [], kept: [] });
+  assert.deepEqual([readFileSync(path.join(dir, 'a.txt'), 'utf8'), readFileSync(path.join(dir, 'b.txt'), 'utf8')], ['a', 'B']);
+  assert.deepEqual(JSON.parse((await post(`/conversations/${conv.id}/undo`, { messageId: id })).text), { restored: ['b.txt'], removed: [], kept: [] });
+  assert.equal(readFileSync(path.join(dir, 'b.txt'), 'utf8'), 'b');
+  await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
   rmSync(dir, { recursive: true, force: true });
 });

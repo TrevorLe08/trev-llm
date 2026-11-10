@@ -63,8 +63,8 @@ async function changes(conversationId: string, dir: string, from: string, to: st
 
 // Undoes what the runs since `tag` did: files they changed or deleted come back, files they added are deleted.
 // A file the user changed after the last run is kept as it is (`kept`), so Undo never throws away the user's work.
-// Files the folder's .gitignore leaves out, and the skipped folders, are not touched.
-export async function undo(conversationId: string, dir: string, tag: string) {
+// Files the folder's .gitignore leaves out, and the skipped folders, are not touched. `only`: just these files.
+export async function undo(conversationId: string, dir: string, tag: string, only?: string[]) {
   if (!existsSync(gitDir(conversationId))) throw new Error('This run has no snapshot to go back to');
   await git(conversationId, dir, ['rev-parse', '-q', '--verify', `refs/tags/${tag}`]).catch(() => {
     throw new Error('This reply has no snapshot to go back to');
@@ -81,7 +81,8 @@ export async function undo(conversationId: string, dir: string, tag: string) {
   const restored: string[] = [];
   const removed: string[] = [];
   const kept: string[] = [];
-  for (const [f, status] of byRuns) (byUser.has(f) ? kept : status === 'A' ? removed : restored).push(f);
+  const sinceTag = ended ? await changes(conversationId, dir, tag, 'HEAD') : byRuns; // a file already as it was at `tag` needs nothing (undone one by one before)
+  for (const [f, status] of byRuns) if (sinceTag.has(f) && (!only || only.includes(f))) (byUser.has(f) ? kept : status === 'A' ? removed : restored).push(f);
   for (const f of removed) rmSync(path.join(dir, f), { force: true });
   if (restored.length) {
     // a list file, not arguments: Windows caps a command line at 32k characters
@@ -90,7 +91,8 @@ export async function undo(conversationId: string, dir: string, tag: string) {
     await git(conversationId, dir, ['--literal-pathspecs', 'checkout', tag, `--pathspec-from-file=${list}`, '--pathspec-file-nul']);
   }
   // The runs since `tag` are undone, so as far as runs go the folder is as it was at `tag`; what differs from it now is the user's.
-  await git(conversationId, dir, ['tag', '-f', END, tag]);
+  // After undoing some files only, the mark stays: the other files still hold the runs' work.
+  if (!only) await git(conversationId, dir, ['tag', '-f', END, tag]);
   return { restored, removed, kept };
 }
 

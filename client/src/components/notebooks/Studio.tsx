@@ -107,7 +107,7 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
 
   // A question about a quiz goes to the chat open beside it, else this notebook's latest chat (newest first), else a new one.
   const explain = async (text: string) => {
-    const target = chatId ?? chats.find((c) => c.notebook_id === notebookId)?.id;
+    const target = chatId ?? chats.find((c) => c.notebook_id === notebookId && !c.agent_dir)?.id;
     if (useStore.getState().streaming) return showError('Wait for the reply being written to finish.');
     if (!useStore.getState().model) return showError('No model selected');
     if (blocked) return showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`);

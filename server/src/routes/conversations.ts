@@ -8,7 +8,8 @@ import { allMessages, attachmentIdsOf, dropUnusedAttachments, flushDeleted, getC
 import { getNotebook } from '../chat/notebooks.ts';
 import { getProject } from '../chat/projects.ts';
 import { children, descend } from '../chat/tree.ts';
-import { agentFolder } from '../agent/tools.ts';
+import { AgentOptions, agentFolder } from '../agent/tools.ts';
+import { awaitsDecision } from '../tools/index.ts';
 import { dropSnapshots, undo } from '../agent/snapshot.ts';
 
 export const conversations = Router();
@@ -24,21 +25,32 @@ conversations.get('/', (req, res) => {
         `%${q}%`,
       )
     : all<ConversationRow>('SELECT * FROM conversations ORDER BY updated_at DESC');
-  res.json(rows.map(({ id, title, model, project_id, notebook_id, agent_dir, updated_at }) => ({ id, title, model, project_id, notebook_id, agent_dir, updated_at, active: !!activeJob(id) })));
+  res.json(rows.map(({ id, title, model, project_id, notebook_id, agent_dir, leaf_id, updated_at }) => ({ id, title, model, project_id, notebook_id, agent_dir, updated_at, active: !!activeJob(id), waiting: agent_dir ? waiting(id, leaf_id) : undefined })));
 });
 
+// An agent run that needs the user: a call waiting for Allow / Deny, or a question it asked with ask_user.
+function waiting(id: string, leafId: string | null): 'approval' | 'reply' | undefined {
+  const job = activeJob(id);
+  if (job) return awaitsDecision(job.id) ? 'approval' : undefined;
+  const stats = leafId ? get<{ stats_json: string | null }>('SELECT stats_json FROM messages WHERE id = ?', leafId)?.stats_json : null;
+  return stats && JSON.parse(stats).finishReason === 'ask' ? 'reply' : undefined;
+}
+
 conversations.post('/', (req, res) => {
-  const b = z.object({ projectId: z.string().min(1).optional(), notebookId: z.string().min(1).optional(), agentDir: z.string().trim().min(1).max(1000).optional() }).parse(req.body ?? {});
+  const b = z
+    .object({ projectId: z.string().min(1).optional(), notebookId: z.string().min(1).optional(), agentDir: z.string().trim().min(1).max(1000).optional(), agent: AgentOptions.optional() })
+    .parse(req.body ?? {});
   const { projectId, notebookId } = b;
-  if ([projectId, notebookId, b.agentDir].filter(Boolean).length > 1) throw new HttpError(400, 'A chat is in a Trev, a notebook or an agent folder, only one');
+  // an agent run may read one notebook or one Trev besides its folder
+  if ((projectId && notebookId) || (b.agent && !b.agentDir)) throw new HttpError(400, 'A chat is in a Trev or a notebook, not both');
   if (projectId) getProject(projectId);
   if (notebookId) getNotebook(notebookId);
   const agentDir = b.agentDir ? agentFolder(b.agentDir) : null;
   const id = randomUUID();
   const now = Date.now();
   run(
-    'INSERT INTO conversations (id, title, project_id, notebook_id, agent_dir, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    id, agentDir ? 'New task' : 'New chat', projectId ?? null, notebookId ?? null, agentDir, now, now,
+    'INSERT INTO conversations (id, title, project_id, notebook_id, agent_dir, agent_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    id, agentDir ? 'New task' : 'New chat', projectId ?? null, notebookId ?? null, agentDir, agentDir && b.agent ? JSON.stringify(b.agent) : null, now, now,
   );
   res.json(view(id));
 });
@@ -54,6 +66,7 @@ conversations.patch('/:id', (req, res) => {
   // A project chat belongs to its project for good; only a plain chat can join one.
   if (b.projectId !== undefined && c.project_id && b.projectId !== c.project_id) throw new HttpError(400, 'A chat in a Trev stays in that Trev');
   if (b.projectId && c.notebook_id) throw new HttpError(400, 'A chat in a notebook stays in that notebook');
+  if (b.projectId !== undefined && c.agent_dir) throw new HttpError(400, 'An agent run stays on the Agent tab');
   if (b.title !== undefined) run('UPDATE conversations SET title = ? WHERE id = ?', b.title, c.id);
   if (b.projectId) {
     // a chat already answered by a cloud model can't join a local-only project: its history has left the computer
@@ -76,14 +89,14 @@ conversations.delete('/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-// An agent run: puts its folder back as it was before reply `messageId` (and so before every later one).
+// An agent run: undoes what reply `messageId` and every later one did to the folder (`paths`: just those files).
 conversations.post('/:id/undo', async (req, res) => {
-  const { messageId } = z.object({ messageId: z.string() }).parse(req.body);
+  const { messageId, paths } = z.object({ messageId: z.string(), paths: z.array(z.string().min(1)).min(1).max(1000).optional() }).parse(req.body);
   const c = getConversation(req.params.id);
   if (!c.agent_dir) throw new HttpError(400, 'Only an agent run can be undone');
   if (activeJob(c.id)) throw new HttpError(409, 'Stop the run first');
   if (!allMessages(c.id).some((m) => m.id === messageId && m.role === 'assistant')) throw new HttpError(404, 'Reply not found');
-  res.json(await undo(c.id, c.agent_dir, messageId));
+  res.json(await undo(c.id, c.agent_dir, messageId, paths));
 });
 
 // Switch branch: show `messageId` and follow its newest descendants.

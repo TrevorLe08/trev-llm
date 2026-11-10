@@ -142,6 +142,8 @@ if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conver
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'notebook_id')) db.exec('ALTER TABLE conversations ADD COLUMN notebook_id TEXT');
 // An agent run (agent/tools.ts): the folder on this computer it works in; NULL = an ordinary chat.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'agent_dir')) db.exec('ALTER TABLE conversations ADD COLUMN agent_dir TEXT');
+// Its options (agent/tools.ts AgentOptions as JSON): approval mode and limits; NULL = the defaults.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'agent_json')) db.exec('ALTER TABLE conversations ADD COLUMN agent_json TEXT');
 // A note the user writes in a notebook is a text source with note = 1 (routes/notebooks.ts).
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('notebook_sources', 'note')) db.exec('ALTER TABLE notebook_sources ADD COLUMN note INTEGER NOT NULL DEFAULT 0');
 // An emoji the user picked to show for a project or notebook; '' = the default icon.
@@ -219,6 +221,7 @@ export interface ConversationRow {
   project_id: string | null;
   notebook_id: string | null;
   agent_dir: string | null;
+  agent_json: string | null;
   created_at: number;
   updated_at: number;
 }

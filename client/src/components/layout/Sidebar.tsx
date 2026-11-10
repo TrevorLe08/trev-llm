@@ -266,6 +266,9 @@ export default function Sidebar() {
   const { data: notebooks = [] } = useQuery(notebooksQuery);
   // Chats in a project or notebook are listed on its page; the search finds them too.
   const list = all.filter((c) => !c.project_id && !c.notebook_id && !c.agent_dir); // agent runs are on the Agent tab
+  // an agent run waiting for the user (a call to allow, a question): a dot on the Agent link
+  const agentWaits = all.some((c) => c.waiting);
+  const waitDot = agentWaits && <span className="absolute top-1 right-1 size-2 rounded-full bg-amber-500" aria-hidden />;
   const [creating, setCreating] = useState(false);
   const searchDialog = <SearchDialog open={searching} onOpenChange={setSearching} onNewProject={() => setCreating(true)} />;
   const folded = useStore((s) => s.folded);
@@ -308,8 +311,9 @@ export default function Sidebar() {
           <NavLink to="/notebooks" className={navClass} aria-label="Notebooks" title="Notebooks">
             <BookOpen />
           </NavLink>
-          <NavLink to="/agent" className={navClass} aria-label="Agent" title="Agent">
+          <NavLink to="/agent" className={(s) => cn(navClass(s), 'relative')} aria-label={agentWaits ? 'Agent: a run is waiting for you' : 'Agent'} title={agentWaits ? 'Agent: a run is waiting for you' : 'Agent'}>
             <Bot />
+            {waitDot}
           </NavLink>
           <NavLink to="/help" className={navClass} aria-label="Help" title="Help">
             <CircleHelp />
@@ -372,7 +376,7 @@ export default function Sidebar() {
                 emoji={p.icon}
                 to={`/trevs/${p.id}`}
                 current={p.id === currentProject}
-                chats={all.filter((c) => c.project_id === p.id)}
+                chats={all.filter((c) => c.project_id === p.id && !c.agent_dir)}
                 projects={projects}
                 icons={[Folder, FolderOpen]}
               />
@@ -408,7 +412,7 @@ export default function Sidebar() {
               emoji={n.icon}
               to={`/notebooks/${n.id}`}
               current={n.id === currentNotebook}
-              chats={all.filter((c) => c.notebook_id === n.id)}
+              chats={all.filter((c) => c.notebook_id === n.id && !c.agent_dir)}
               projects={projects}
               icons={[BookOpen, BookOpenText]}
             />
@@ -439,8 +443,9 @@ export default function Sidebar() {
         <NavLink to="/" className={() => navClass({ isActive: onChat }, 'w-full justify-start')}>
           <MessageSquare /> Chat
         </NavLink>
-        <NavLink to="/agent" className={(s) => navClass(s, 'w-full justify-start')}>
+        <NavLink to="/agent" className={(s) => navClass(s, 'relative w-full justify-start')}>
           <Bot /> Agent
+          {waitDot}
         </NavLink>
         <NavLink to="/help" className={(s) => navClass(s, 'w-full justify-start')}>
           <CircleHelp /> Help

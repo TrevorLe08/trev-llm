@@ -13,8 +13,8 @@ import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitD
 import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
 import { toApiMessages, toolCallParams } from './history.ts';
-import { checkCites, notebookContext, notebookTools, withFound, type Cite, type NotebookPlan } from './notebooks.ts';
-import { fileBudget, projectContext, projectTools, withProjectImages } from './projects.ts';
+import { checkCites, getNotebook, notebookContext, notebookTools, withFound, type Cite, type NotebookPlan } from './notebooks.ts';
+import { fileBudget, getProject, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
 import { allMessages, attachmentsOf, keepOnlySummary, loadAttachments, setLeaf, view } from './store.ts';
@@ -23,7 +23,8 @@ import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
 import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
-import { agentPrompt, agentTools, dropOldResults } from '../agent/tools.ts';
+import { AFTER_DROP, ENDS_RUN, agentOptions, agentPrompt, agentTools, dropOldResults } from '../agent/tools.ts';
+import { callFromText } from '../agent/repair.ts';
 import { markEnd, snapshot } from '../agent/snapshot.ts';
 
 const earlierText = (summary: string) => summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;
@@ -31,7 +32,9 @@ const earlierText = (summary: string) => summary && `Earlier conversation (summa
 const MAX_TOOL_ROUNDS = 50; // back-to-back tool rounds before the model must answer with what it has
 // A notebook chat: each round sends all the passages found so far again, so a model that keeps reading costs fast.
 const NOTEBOOK_TOOL_ROUNDS = 8;
-const AGENT_STEPS = 50; // an agent run's tool rounds before it must stop and say what it did (old results are dropped on the way)
+const MAX_NUDGES = 2; // agent rounds in a row with no tool call that get a reminder, before the run stops
+// Model-facing: an agent round that called no tool (layer 3).
+const NUDGE = 'You called no tool. Call the tool you need next, or finish if the task is done, or ask_user if you need the user.';
 const MAX_RESUMES = 2; // times a reply whose stream the upstream closed early is asked to carry on, before it is left cut off
 // Model-facing, first in the system message. Behind the ```ui format (JSON in a code block) and a persona with a fixed
 // answer layout, Gemma 4 E4B wrote create_file's arguments as a ```json block 10 times in 10; with this first, 10 real calls.
@@ -113,12 +116,17 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // their sources, Studio and notes (no files: what they write stays in the notebook), ordinary chats create_file.
     let info: ModelInfo | undefined; // the answering model, once known: its context size and vision shape the project part
     const cites: Cite[] = []; // a notebook chat: the passages this reply may cite as [n]
+    const agent = conv.agent_dir && !compact ? agentOptions(conv.agent_json) : null; // an agent run's approval mode and limits
+    // a notebook's or Trev's tools; an agent run may have one of them to read from, besides its folder
+    const attachedTools = () =>
+      conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false)]
+      : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites, () => info?.vision !== false), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui)]
+      : [];
     const toolset = withEntries(
       withTools ? await buildToolset() : null,
       compact ? []
-      : conv.agent_dir ? agentTools(conv.agent_dir)
-      : conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false)]
-      : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites, () => info?.vision !== false), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui)]
+      : agent ? [...agentTools(conv.agent_dir!, agent.approval), ...attachedTools()]
+      : conv.project_id || conv.notebook_id ? attachedTools()
       : [createFileTool()],
     );
     const useTools = !!toolset?.defs.length;
@@ -130,15 +138,24 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
     // An agent's results are files, not drawn answers: the ```ui format would only teach a small model to write JSON as text.
     const ui = s.ui && !compact && !conv.agent_dir;
-    const agentText = conv.agent_dir && !compact ? agentPrompt(conv.agent_dir) : '';
+    // Model-facing: what an agent run may read besides its folder.
+    const attached = () => {
+      if (conv.notebook_id) return `The user's notebook "${getNotebook(conv.notebook_id).name}" is attached: find what the task needs in its sources with source_search and source_read, and say which source and page you used.`;
+      if (!conv.project_id) return '';
+      const p = getProject(conv.project_id);
+      return `The user's Trev (project) "${p.name}" is attached: read its files with project_list, project_search and project_read.${p.instructions.trim() ? `\nIts instructions:\n${p.instructions.trim()}` : ''}`;
+    };
+    const agentText = agent ? agentPrompt(conv.agent_dir!, attached()) : '';
     const about = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : '', aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
     // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
     // may send only the passages matching the latest two questions instead).
     const questions = history.filter((m) => m.role === 'user').slice(-2).reverse().map((m) => m.content);
     // A notebook question is also searched as the answering model rewrites it (rag/queries.ts), asked once that model is known.
     let rewrites: Promise<string[]> | undefined;
+    // An agent run reads its notebook or Trev with tools, when its task needs it, instead of getting it all up front.
     const contextFor = async (budget: number, vision: boolean, model?: string): Promise<NotebookPlan> =>
-      conv.notebook_id
+      agent ? projectContext(null, budget, vision)
+      : conv.notebook_id
         ? notebookContext(conv.notebook_id, budget, questions, cites, s.overview, model && !compact ? await (rewrites ??= searchQueries(provider, model, info, history, ac.signal, { kind: 'search', conversationId: conv.id, notebookId: conv.notebook_id })) : [])
         : projectContext(conv.project_id, budget, vision);
     let project = await contextFor(fileBudget(), true); // until the model is known
@@ -202,6 +219,12 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       send('delta', { content: c, reasoning: r });
     };
     const apiMessages = [...messages];
+    const contentOf = () =>
+      rounds
+        .map((r) => r.content)
+        .filter(Boolean)
+        .join('\n\n');
+    const stepsOf = () => (rounds.some((r) => r.calls.length) ? JSON.stringify(rounds.filter((r) => r.content || r.calls.length || r.reasoning)) : null);
 
     // Auto: the model is picked here (after `start`, so a failure lands in the normal error path) and announced
     // with a `model` event before any text. A model that fails before writing anything is swapped for the next one.
@@ -242,29 +265,34 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         }
         if ((s.effort || conv.project_id || conv.notebook_id || conv.agent_dir) && !infos) infos = await listModels(provider).catch(() => []);
         info = infos?.find((i) => i.id === model);
-        if (conv.project_id || conv.notebook_id) {
+        if ((conv.project_id || conv.notebook_id) && !agent) {
           project = await contextFor(fileBudget(info), info?.vision !== false, model);
           parts.project = estTokens(project.text);
           parts.images = chatImages + project.images.length;
         }
         let wrapUp = false; // tool limit reached: one last round, tools off, to write the answer
-        const maxRounds = conv.agent_dir ? AGENT_STEPS : conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
+        let limit = ''; // which limit, for the label and the model
+        let nudges = 0; // agent rounds in a row without a tool call
+        const maxRounds = agent ? agent.maxSteps : conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
         for (let step = 1; ; step++) {
-          if (agentText) dropOldResults(apiMessages, info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined);
+          if (agentText && dropOldResults(apiMessages, info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined, 3, usage?.prompt_tokens)) apiMessages.push({ role: 'user', content: AFTER_DROP });
+          // Layer 5: an agent run without thinking still thinks on its planning rounds (the first, and after a tool failed);
+          // Gemma 4 E4B thinking on every round is several times slower.
+          const planning = !!agent && s.effort === 'none' && !wrapUp && (step === 1 || !!rounds.at(-2)?.calls.some((c) => c.status === 'error'));
           const body = {
             model,
             messages: [...systemMessages(), ...withFound(withProjectImages(apiMessages, project.images), asked, project.found)],
             stream: true,
             stream_options: { include_usage: true },
             ...apiParams(cfg.params, provider),
-            ...effortParams(infos?.find((i) => i.id === model), s.effort, provider.kind),
+            ...(planning && provider.kind === 'llamacpp' ? { chat_template_kwargs: { enable_thinking: true } } : effortParams(info, planning ? 'low' : s.effort, provider.kind)),
             // an agent must answer with a tool call (its answer is finish's summary): llama.cpp then cannot write the call as text
             ...(useTools && { tools: toolset!.defs, ...(wrapUp ? { tool_choice: 'none' } : agentText ? { tool_choice: 'required' } : {}) }),
           } as ChatCompletionCreateParamsStreaming;
           const started = Date.now();
           usage = undefined;
           stopPhase = resumeAt !== undefined ? () => {} : await waitPhase(provider, model, send); // a carry-on request has its own label
-          if (wrapUp) send('phase', { label: `Tool limit reached (${maxRounds} rounds): writing the answer from what was found…` });
+          if (wrapUp) send('phase', { label: `${limit} reached: writing the answer from what was found…` });
           const streamed = await streamRound(
             provider,
             body,
@@ -302,16 +330,38 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           }
           resumeAt = undefined;
 
-          const calls = streamed.calls;
+          let calls = streamed.calls;
+          if (agent && useTools && !calls.length && !wrapUp && !ac.signal.aborted) {
+            // Layer 2: a call written out as JSON text becomes the real call. Layer 3: anything else gets a reminder.
+            const said = rounds.at(-1)!.content;
+            const fixed = callFromText(said, toolset!.defs);
+            if (fixed) {
+              calls = [{ id: '', ...fixed }];
+              rounds.at(-1)!.content = '';
+            } else if (nudges < MAX_NUDGES) {
+              nudges++;
+              apiMessages.push(...(said ? [{ role: 'assistant' as const, content: said }] : []), { role: 'user', content: NUDGE });
+              rounds.push({ content: '', calls: [] });
+              send('round', {});
+              continue;
+            } else {
+              error = 'Stopped: the model kept answering without calling a tool (finish, ask_user or another one).';
+              break;
+            }
+          }
+          if (calls.length) nudges = 0;
           if (!calls.length || !useTools) break;
           if (wrapUp) {
-            error = `Stopped: the AI kept calling tools after the ${maxRounds}-round limit.`;
+            error = `Stopped: the AI kept calling tools after the ${limit.toLowerCase()}.`;
             break;
           }
-          if (step > maxRounds) {
+          // an agent run's own token limit: what it sent and wrote, minus what the provider read from its cache
+          const overBudget = !!agent && billed.prompt - billed.cached + completionTokens > agent.maxTokens;
+          if (step > maxRounds || overBudget) {
             // These last calls are not run; the model answers from the results it already has.
             wrapUp = true;
-            apiMessages.push({ role: 'user', content: 'Tool call limit reached. Do not call any more tools: answer now from the results so far, in the language of my earlier messages.' });
+            limit = overBudget ? `Token limit (${agent!.maxTokens.toLocaleString('en')})` : `Tool limit (${maxRounds} rounds)`;
+            apiMessages.push({ role: 'user', content: `${limit} reached. Do not call any more tools: answer now from the results so far (what is done, what is left), in the language of my earlier messages.` });
             rounds.push({ content: '', calls: [] });
             send('round', {});
             continue;
@@ -346,13 +396,15 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           if (ac.signal.aborted) break;
           rounds.push({ content: '', calls: [] });
           send('round', {});
-          // An agent's finish: its summary is the answer, and the run ends here.
-          const done = agentText ? round.calls.find((c) => c.name === 'finish' && c.status === 'done') : undefined;
+          // An agent's finish or ask_user: its text is the answer, and the run ends here ('ask': it waits for the user).
+          const done = agent ? round.calls.find((c) => ENDS_RUN.includes(c.name) && c.status === 'done') : undefined;
           if (done) {
             add(done.result ?? '', '');
-            finish = 'stop';
+            finish = done.name === 'ask_user' ? 'ask' : 'stop';
             break;
           }
+          // a run's steps are kept as it goes, so a server restart loses none of them (markInterruptedRuns)
+          if (agent) run('UPDATE messages SET content = ?, steps_json = ? WHERE id = ?', contentOf(), stepsOf(), assistantId);
         }
         break;
       } catch (err) {
@@ -376,11 +428,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     if (!error && model !== AUTO) clearModelError(provider.id, model);
 
     // Always persist what was generated, including after Stop.
-    const content = rounds
-      .map((r) => r.content)
-      .filter(Boolean)
-      .join('\n\n');
-    const steps = rounds.some((r) => r.calls.length) ? JSON.stringify(rounds.filter((r) => r.content || r.calls.length || r.reasoning)) : null;
+    const content = contentOf();
+    const steps = stepsOf();
     const totalMs = Date.now() - t0;
     if (!error && !ac.signal.aborted && cut === 'dropped' && !content && !reasoning && !steps) error = `${provider.name} closed the connection before sending an answer.`;
     const genSec = (genMs - (ttft ?? 0)) / 1000;
@@ -417,4 +466,13 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     }
     if (error) send('error', { message: error });
   }
+}
+
+// A server restart ends every reply that was running. An agent run keeps its steps as it goes: it is marked
+// 'interrupted', so its page offers to continue it.
+export function markInterruptedRuns() {
+  run(
+    `UPDATE messages SET stats_json = '{"finishReason":"interrupted"}' WHERE role = 'assistant' AND stats_json IS NULL AND steps_json IS NOT NULL
+     AND conversation_id IN (SELECT id FROM conversations WHERE agent_dir IS NOT NULL)`,
+  );
 }

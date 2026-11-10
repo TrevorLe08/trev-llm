@@ -1,7 +1,7 @@
 import { api, sse } from '@/api/client.ts';
 import { conversationQuery, queryClient, refreshConversations, setConversation } from '@/api/queries.ts';
 import { isLocal, isOnline } from '@/api/network.ts';
-import type { ConvView, Round, ToolCall } from '@/types.ts';
+import type { AgentOptions, ConvView, Round, ToolCall } from '@/types.ts';
 import { get, guard, set, showError } from '@/state/store.ts';
 import { AUTO, currentProvider, loadModels, selectedModel } from '@/state/models.ts';
 
@@ -206,10 +206,10 @@ export async function decideTool(messageId: string, callId: string, decision: 'a
 }
 
 // Without a conversation, creates one first (inside `projectId` if given) and reports its id (the caller moves the URL there).
-export async function send(conversationId: string | undefined, content: string, attachmentIds: string[], onCreated?: (id: string) => void, projectId?: string, notebookId?: string, agentDir?: string) {
+export async function send(conversationId: string | undefined, content: string, attachmentIds: string[], onCreated?: (id: string) => void, projectId?: string, notebookId?: string, agentDir?: string, agent?: AgentOptions) {
   let id = conversationId;
   if (!id) {
-    const v = await guard(() => api<ConvView>('/conversations', 'POST', { projectId, notebookId, agentDir }));
+    const v = await guard(() => api<ConvView>('/conversations', 'POST', { projectId, notebookId, agentDir, agent }));
     if (!v) return;
     setConversation(v);
     if (projectId) void queryClient.invalidateQueries({ queryKey: ['projects'] }); // chat counts

@@ -1,7 +1,7 @@
 # Agent mode: tab riêng, AI tự làm nhiều bước
 
 - **Ngày viết:** 29/10/2026. **Viết lại:** 10/11/2026 (thứ Ba): có tab riêng, thiết kế chi tiết, thêm phần cho Gemma 4 gọi tool.
-- **Trạng thái:** **đang dùng được** (10/11/2026): tab Agent, đọc/tìm/sửa file, chạy lệnh, kế hoạch, Undo lượt cuối. Bảng ở phần 0 ghi cái gì đã làm, làm dở, chưa làm. Code ở commit `542de2a`, `cef58b3`, `73f3b2c` (nhánh `studio-study-outputs`).
+- **Trạng thái:** **xong phần thiết kế** (10/11/2026), trừ việc thử với Claude và Gemini. Bảng ở phần 0 ghi từng mục, chỗ nào làm khác thiết kế và vì sao. Nhật ký các đợt ở phần 11 (đợt cuối: 11.5). Nhánh `studio-study-outputs`.
 - **Cách đọc:** phần 0 là trạng thái. Phần 1–2 là quyết định. Phần 3 là chuyện model nhỏ gọi tool (có số đo). Phần 4–10 là **thiết kế ban đầu** (có chỗ đã làm khác, phần 0 ghi rõ). Phần 11 là nhật ký từng đợt đã làm. Phần 14 là tính năng đề xuất thêm.
 
 ---
@@ -15,42 +15,42 @@
 | Hạng mục | Trạng thái | Ghi chú, nằm ở đâu |
 |---|---|---|
 | Tab `/agent`, icon Bot trên thanh trái | ✅ | `client/src/pages/AgentPage.tsx`, `Sidebar.tsx` |
-| Chấm màu khi chờ duyệt / chờ trả lời | ❌ | |
-| Trang một lượt | 🟡 | Dùng lại trang chat (`/agent/:id`): các bước, thẻ duyệt, Dừng, dòng folder, nút **Undo last run**. Chưa có panel Kế hoạch / File / Lệnh / Chi phí |
-| Ô giao việc | 🟡 | Có folder (nhớ lần trước) và model. Chưa chọn chế độ duyệt hay giới hạn |
-| Dữ liệu | ✅ | **Làm khác:** chỉ cột `conversations.agent_dir`, không có `agent_json`. Lượt agent bị lọc khỏi danh sách chat |
+| Chấm màu khi chờ duyệt / chờ trả lời | ✅ | Chấm vàng trên icon Agent (cả thanh trái lẫn menu dưới) khi một lượt chờ **Allow** hoặc đã hỏi bằng `ask_user`. Danh sách lượt ghi "Running", "Waiting for your approval", "Asked you a question". Server trả `waiting` trong `GET /conversations`; danh sách tự tải lại mỗi 3 s khi có lượt đang chạy |
+| Trang một lượt | ✅ | Trang chat (`/agent/:id`) + panel phải `client/src/components/agent/RunPanel.tsx` với tab **Plan** (checklist của `todo_write`, cập nhật trong lúc chạy), **Files** (file đã đổi theo từng lượt, Undo cả lượt hoặc từng file), **Commands** (lệnh, mã thoát, thời gian, output mở ra xem), **Cost** (giới hạn, token và tiền từng lượt), **Info** (panel cũ). **Làm gọn hơn thiết kế:** danh sách file thay cho cây folder, không có ô xem diff riêng (diff nằm trong thẻ `ws_edit` ở dòng thời gian) |
+| Ô giao việc | ✅ | Folder, "It may also read" (notebook hoặc Trev), chế độ duyệt, số bước (1–100, mặc định 50), số token (mặc định 300.000, không tính phần đọc từ cache). Nhớ lần chọn trước trong trình duyệt. Chưa nhập folder thì không hiện ô giao việc (trước đây gửi được và tạo nhầm một chat thường) |
+| Dữ liệu | ✅ | `conversations.agent_dir` + `conversations.agent_json` (chế độ duyệt, giới hạn). Lượt agent bị lọc khỏi danh sách chat, khỏi danh sách và số đếm chat của notebook / Trev |
 | Phạm vi: folder thật | ✅ | `agentFolder` chặn folder không có thật và `server/data` |
-| Gắn notebook / Trev | ❌ | Nên chưa có tool `source_*`, `project_*` trong agent. Gắn cả hai cùng lúc: chưa quyết |
+| Gắn notebook / Trev | ✅ | **Một trong hai** (như 4.3; gửi cả hai bị từ chối). Agent có thêm `source_*`, `notebook_create_note`, `studio_create` hoặc `project_*`, và luật agent ghi tên notebook / Trev (kèm Instructions của Trev). **Không** tự tìm sẵn đoạn sách như chat notebook: agent tự gọi tool khi cần. Xoá notebook / Trev thì lượt agent ở lại, chỉ bị gỡ ra |
 | Tool `ws_list/read/search/write/edit` | ✅ | `server/src/agent/tools.ts`. `ws_edit` khớp lại bỏ qua thụt dòng và trả diff `-`/`+` |
-| Tool `run_command` | ✅ | PowerShell / sh, 120 s, không input, mã thoát thật, duyệt theo chương trình |
+| Tool `run_command` | ✅ | PowerShell / sh, 120 s, không input, mã thoát thật, duyệt theo chương trình, `&&` chạy được trên PowerShell 5.1 |
 | Tool `todo_write`, `finish` | ✅ | |
-| Tool `ask_user` | ❌ | Agent hỏi lại bằng `finish`, người dùng trả lời như nhắn tiếp |
+| Tool `ask_user` | ✅ | **Làm khác:** kết thúc lượt như `finish` (lý do kết thúc `ask`) thay vì giữ job chờ. Câu trả lời của người dùng là tin nhắn tiếp theo. Lượt không treo nửa chừng, và server khởi động lại cũng không mất câu hỏi |
 | MCP, skill trong agent | ✅ | Khi bật "Tools" ở ô chat |
-| Luật gọi tool đầu system | ✅ | Đo: chat 0/5 → 5/5, notebook 3/5 → 5/5 |
+| Luật gọi tool đầu system | ✅ | Đo: chat 0/5 → 5/5, notebook 3/5 → 5/5. Luna không cần nhưng vẫn giữ (50 token) |
 | Lớp 1: `tool_choice: "required"` | ✅ | Claude: `any` khi không thinking |
-| Lớp 2: đổi JSON-trong-chữ thành lời gọi | ❌ | Chưa cần: `required` chặn được |
-| Lớp 3: không gọi tool thì nhắc lại | ❌ | |
-| Lớp 4: lỗi tham số cụ thể | 🟡 | Có ở `ws_edit`, `todo_write`, `run_command`. Chưa kiểm bằng zod |
-| Lớp 5: thinking theo bước | ❌ | |
+| Lớp 2: đổi JSON-trong-chữ thành lời gọi | ✅ | `server/src/agent/repair.ts` `callFromText`: `{"name","arguments"}` hoặc object mà **chỉ một** tool nhận được (`{"path"}` hợp cả `ws_read` lẫn `ws_list` thì không đoán) |
+| Lớp 3: không gọi tool thì nhắc lại | ✅ | Tối đa 2 lần liền, lần thứ 3 thì dừng lượt và báo lỗi |
+| Lớp 4: lỗi tham số cụ thể | ✅ | `argsProblem` cho **mọi** tool (cả chat, MCP): thiếu tham số bắt buộc, sai kiểu thô (chuỗi/mảng/object/số). Dễ tính có chủ ý: số viết thành `"3"` vẫn qua. **Làm khác:** kiểm theo JSON schema của tool, không dùng zod; không đếm "tối đa 3 lần" |
+| Lớp 5: thinking theo bước | ✅ | Khi effort là `none`: bật thinking ở vòng đầu và vòng ngay sau một tool lỗi. Gemma vẫn đạt T6–T8 7/7, chậm hơn 10–30% |
 | Không gửi prompt ```` ```ui ```` | ✅ | |
-| Cắt kết quả tool | 🟡 | **Làm khác:** 12.000 ký tự (thiết kế 4.000) |
-| Dọn context lượt dài | 🟡 | Thay kết quả tool cũ khi vượt nửa context (tối đa 32k token). Có unit test, **chưa kích hoạt trong lượt thật nào** |
-| Giới hạn bước | ✅ | Cố định 50 (thiết kế: chọn được, mặc định 30) |
-| Giới hạn token / tiền | ❌ | |
+| Cắt kết quả tool | ✅ | **Làm khác:** 12.000 ký tự (thiết kế 4.000) |
+| Dọn context lượt dài | ✅ | Khi request vượt **60% context** của model (tối đa 128k token), đo bằng số token provider báo ở vòng trước (ước lượng theo ký tự từng để lọt tới 53k). Sau khi dọn có một tin nhắc đọc lại. Đã kích hoạt trong lượt thật (T9). **Model 4B quên phần bị dọn và bịa** nên chỉ dọn khi bắt buộc |
+| Giới hạn bước | ✅ | Chọn được 1–100, mặc định 50 |
+| Giới hạn token / tiền | ✅ token / ❌ tiền | Token: phần gửi và viết, trừ phần đọc từ cache; vượt thì một vòng cuối không tool để tóm tắt. Giới hạn bằng tiền thuộc phần 14 |
 | Giữ đường dẫn trong folder, chặn symlink, chặn ghi `.git` | ✅ | `inDir` |
-| Env của lệnh | 🟡 | **Làm khác:** nhận đủ env của server (trình biên dịch cần). Key provider nằm trong database, không trong env |
+| Env của lệnh | ✅ | **Làm khác:** nhận đủ env của server (trình biên dịch cần). Key provider nằm trong database, không trong env |
 | Dừng giết cả cây tiến trình | ✅ | `runProcess`, dùng chung với script của skill |
-| Ảnh chụp git riêng + Undo | 🟡 | ✅ Undo lượt cuối, chỉ hoàn lại file agent đổi (file người dùng đổi sau lượt chạy được giữ, báo trong `kept`). ❌ Undo lượt cũ hơn, Undo từng file |
+| Ảnh chụp git riêng + Undo | ✅ | Undo lượt cuối (dòng folder), Undo một lượt cũ "và các lượt sau", Undo **từng file** (tab Files). Chỉ hoàn lại file agent đổi; file người dùng đổi sau lượt chạy được giữ, báo trong `kept` |
 | Nội dung file / output là dữ liệu, không phải lệnh | ✅ | Có trong luật agent |
-| Chạy tiếp sau khi server khởi động lại | ❌ | |
-| Chi phí hiện trong lúc chạy | 🟡 | Có số token / tiền dưới câu trả lời như chat; chưa có panel Chi phí |
-| Thử với model cloud | 🟡 | GPT 6 Luna (effort medium, qua 9Router) đạt hết T2–T8 (10/11/2026). Model free (DeepSeek V4.1 Flash, GLM 5.3 Flash) làm được việc nhỏ nhưng hết lượt sau vài request. Xem `beta/ai-tests.md`. Chưa thử Claude, Gemini |
+| Chạy tiếp sau khi server khởi động lại | ✅ | Lượt agent lưu các bước sau mỗi vòng. Lúc server khởi động, lượt chưa xong thành `interrupted`; nút **Continue** (cũng hiện sau khi bấm Dừng) gửi "Continue the task from where you stopped." Đo: Gemma bị cắt sau 4 bước, Continue đọc tiếp từ file thứ 4, kết quả đúng |
+| Chi phí hiện trong lúc chạy | ✅ | Tab Cost: token vào (cache) / ra / tiền và số bước của từng lượt, cộng giới hạn. **Làm khác:** số của lượt đang chạy hiện khi nó xong, không cập nhật từng bước |
+| Thử với model cloud | 🟡 | GPT 6 Luna đạt hết T2–T8. Model free làm được việc nhỏ nhưng hết lượt sau vài request. Xem `beta/ai-tests.md`. **Chưa thử Claude, Gemini** (tốn tiền, chờ bạn đồng ý) |
 
 ### 0.2 Tính năng đề xuất thêm (phần 14)
 
 | Tính năng | Trạng thái |
 |---|---|
-| Duyệt kế hoạch trước khi chạy | 🟡 Có `todo_write`, chưa dừng chờ duyệt (cần `ask_user`) |
+| Duyệt kế hoạch trước khi chạy | 🟡 Đã có `todo_write` và `ask_user`; chưa có luật bắt agent dừng chờ duyệt kế hoạch |
 | Tự kiểm tra trước khi `finish` | 🟡 Luật agent bảo biên dịch / chạy để kiểm, Gemma có làm (T8 3/3), app chưa bắt buộc |
 | Tất cả các tính năng còn lại ở phần 14 | ❌ |
 
@@ -269,7 +269,17 @@ Làm nhỏ hơn bản 1 ở dưới, chọn cách ít code nhất:
 - **Ảnh chụp và Undo** (`server/src/agent/snapshot.ts`): trước mỗi lượt, folder được commit vào một git **riêng của app** (`data/agent-git/<conversation>`, không đụng `.git` của người dùng), gắn tag là id của câu trả lời. Folder trên 20.000 file hoặc 500 MB (không tính `node_modules`, `.venv`, `dist`…) thì không chụp, lượt đó báo là không hoàn tác được. Nút **Undo last run** trên trang lượt (có hỏi xác nhận): file đã sửa/xoá trở lại, file mới bị xoá, file trong `.gitignore` của folder không bị đụng. Xoá lượt agent thì xoá luôn lịch sử Undo, folder giữ nguyên. Lệnh đã chạy (cài gói, file ngoài folder) thì không hoàn tác được, hộp thoại có ghi rõ.
 - **Đo:** `beta/ai-tests.md` T8: sửa lỗi + biên dịch + chạy, 3/3 đạt, 21–31 s; Undo đạt.
 
-**Chưa có:** `ask_user` (hiện agent hỏi lại bằng `finish`, bạn trả lời như nhắn tiếp), gắn notebook/project, Undo từng lượt cũ (nút chỉ có cho lượt cuối), panel Kế hoạch/File/Lệnh, giới hạn token, lớp sửa JSON-trong-chữ (chưa cần vì `required`).
+**Chưa có (lúc đó):** `ask_user`, gắn notebook/project, Undo lượt cũ, panel Kế hoạch/File/Lệnh, giới hạn token, lớp sửa JSON-trong-chữ. Tất cả đã làm ở 11.5.
+
+### 11.5 Hết phần thiết kế (đã xong, 10/11/2026)
+
+- **Ô giao việc:** đọc thêm một notebook hoặc một Trev, chế độ duyệt (hỏi hết / tự sửa file, hỏi lệnh / không hỏi gì trong folder), số bước, số token. Lưu ở `conversations.agent_json`.
+- **Vòng lặp** (`server/src/chat/generate.ts`): giới hạn bước và token theo lượt; lớp 2 (`agent/repair.ts`), lớp 3 (nhắc 2 lần), lớp 4 (`argsProblem` trong `runTool`, cho mọi tool), lớp 5 (thinking ở vòng lập kế hoạch khi effort `none`); `ask_user` kết thúc lượt; lưu bước sau mỗi vòng; `markInterruptedRuns` lúc server khởi động.
+- **Dọn context:** mốc từ 32k lên 60% context (tối đa 128k), đo bằng token thật, có tin nhắc sau khi dọn. Lý do trong `beta/ai-tests.md` T9.
+- **Undo:** lượt cũ và từng file (`paths`), bỏ qua file đã về như cũ; Undo từng file không dời mốc cuối lượt.
+- **Client:** `RunPanel` (Plan / Files / Commands / Cost / Info), nút Continue, chấm báo và nhãn trạng thái.
+- **Test:** `server/tests/agent/agent.test.ts` thêm: lớp 2–3, `callFromText` / `argsProblem`, chế độ duyệt, giới hạn bước, `ask_user` + `waiting`, gắn notebook, `interrupted`, Undo từng file, dọn theo token thật.
+- **Đo thật:** `beta/ai-tests.md` T6–T10.
 
 ### 11.4 Kế hoạch ban đầu (để đối chiếu; cái gì đã làm xem phần 0)
 
@@ -310,7 +320,7 @@ Chat thật qua API của app, Gemma 4 E4B, thinking tắt, khối giao diện b
 
 - **Lệnh chạy thật trên máy, không cách ly.** Duyệt lệnh và ảnh chụp là bắt buộc.
 - **Model 4B vẫn có thể làm sai việc dù gọi đúng tool** (sửa nhầm chỗ, kết luận sớm). `tool_choice: "required"` chỉ đảm bảo đúng *dạng*, không đảm bảo đúng *ý*. Việc khó nên dùng model lớn hơn.
-- **Tốn token:** một lần Studio tạo quiz đã tốn 142k token; agent nhiều bước tốn hơn. Hiện chỉ giới hạn 50 bước; giới hạn token (thiết kế 300k mỗi lượt) chưa làm.
+- **Tốn token:** một lần Studio tạo quiz đã tốn 142k token; agent nhiều bước tốn hơn. Mỗi lượt có giới hạn bước và token (mặc định 50 bước, 300k token không tính cache); giới hạn bằng tiền chưa làm.
 - **`tool_choice: "required"` không phải provider nào cũng nhận**: cần lùi về lớp 2–3.
 - **Ví dụ C++ cần sẵn `g++` hoặc `clang`** trên máy.
 

@@ -27,7 +27,7 @@ function view(id: string) {
 projects.get('/', (_req, res) => {
   res.json(
     all<ProjectRow & { chats: number; active_at: number }>(
-      `SELECT p.*, (SELECT count(*) FROM conversations c WHERE c.project_id = p.id) AS chats,
+      `SELECT p.*, (SELECT count(*) FROM conversations c WHERE c.project_id = p.id AND c.agent_dir IS NULL) AS chats,
          max(p.updated_at, coalesce((SELECT max(c.updated_at) FROM conversations c WHERE c.project_id = p.id), 0)) AS active_at
        FROM projects p ORDER BY active_at DESC`,
     ),
@@ -213,7 +213,8 @@ projects.delete('/:id', (req, res) => {
     ...attachmentIdsOf(all('SELECT m.attachments_json FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.project_id = ?', p.id)),
   ];
   tx(() => {
-    run('DELETE FROM conversations WHERE project_id = ?', p.id);
+    run('DELETE FROM conversations WHERE project_id = ? AND agent_dir IS NULL', p.id);
+    run('UPDATE conversations SET project_id = NULL WHERE project_id = ?', p.id); // an agent run that read it stays, without it
     run('DELETE FROM projects WHERE id = ?', p.id);
   });
   dropUnusedAttachments(files);

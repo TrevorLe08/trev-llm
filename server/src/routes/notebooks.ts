@@ -53,7 +53,7 @@ notebooks.get('/', (_req, res) => {
   res.json(
     all<NotebookRow & { sources: number; chats: number; active_at: number }>(
       `SELECT n.*, (SELECT count(*) FROM notebook_sources s WHERE s.notebook_id = n.id) AS sources,
-         (SELECT count(*) FROM conversations c WHERE c.notebook_id = n.id) AS chats,
+         (SELECT count(*) FROM conversations c WHERE c.notebook_id = n.id AND c.agent_dir IS NULL) AS chats,
          max(n.updated_at, coalesce((SELECT max(c.updated_at) FROM conversations c WHERE c.notebook_id = n.id), 0)) AS active_at
        FROM notebooks n ORDER BY active_at DESC`,
     ),
@@ -286,7 +286,8 @@ notebooks.delete('/:id', (req, res) => {
     ...attachmentIdsOf(all('SELECT m.attachments_json FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.notebook_id = ?', n.id)),
   ];
   tx(() => {
-    run('DELETE FROM conversations WHERE notebook_id = ?', n.id);
+    run('DELETE FROM conversations WHERE notebook_id = ? AND agent_dir IS NULL', n.id);
+    run('UPDATE conversations SET notebook_id = NULL WHERE notebook_id = ?', n.id); // an agent run that read it stays, without it
     run('DELETE FROM notebooks WHERE id = ?', n.id);
   });
   dropUnusedAttachments(files);

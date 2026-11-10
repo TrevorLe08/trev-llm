@@ -25,6 +25,7 @@ import { internetUp } from './core/network.ts';
 import { startImages } from './rag/images.ts';
 import { resumeOcr } from './rag/ocr.ts';
 import { startSummaries } from './chat/summaries.ts';
+import { markInterruptedRuns } from './chat/generate.ts';
 
 const PORT = Number(process.env.API_PORT ?? 7332); // not PORT: dev tools set that for the Vite side
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
@@ -76,6 +77,7 @@ const onError: ErrorRequestHandler = (err, _req, res, _next) => {
 app.use(onError);
 
 sweepUnsentUploads();
+markInterruptedRuns(); // agent runs the last stop cut short
 backfillUsage(); // a database from before the usage log: what its chats, Studio and summaries still hold
 resumeOcr(); // scans left unread when the app stopped, and sources with garbled pages
 startImages(); // pictures of the sources not looked through yet

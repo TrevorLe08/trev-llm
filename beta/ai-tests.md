@@ -1,7 +1,7 @@
 # Nhật ký test AI: đã thử với model local, chờ thử lại với cloud
 
 - **Ngày viết:** 10/11/2026 (thứ Ba). Thêm một mục mỗi lần test với AI thật.
-- **Trạng thái:** 8 test với **Gemma 4 E4B local**. Ngày 10/11/2026 chạy lại T2–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 chưa chạy với cloud. Model free: xem phần 5.
+- **Trạng thái:** T1–T8 với **Gemma 4 E4B local**, thêm T9–T11 (lượt dài, khởi động lại, `ask_user`). Ngày 10/11/2026 chạy lại T2–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 chưa chạy với cloud. Model free: xem phần 5.
 - **Lỗi tìm ra nhờ chạy cloud:** Undo xoá cả file người dùng tạo **sau** lượt agent (xem T8). Đã sửa.
 - **Cách đọc:** phần 1 là máy và cài đặt chung. Phần 2 là cách chạy lại một test trong app. Phần 3 là từng test: mục đích, cách làm, tiêu chí đạt, kết quả. Phần 4 là thứ cần để ý khi chạy với cloud.
 
@@ -176,6 +176,7 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
 | 4 (sau khi sửa Undo) | | Đạt, 23 s, dùng `;` ngay |
 | 5–6 (`run_command` tự đổi `&&`, mô tả tool lấy ví dụ `&&`) | Đạt, 32 s: `g++ main.cpp math.cpp -o program && ./program` chạy được ngay | Đạt 2/2, 23–25 s: `g++ … && .\app.exe` chạy được ngay |
 
+- **Sau đợt "hết phần thiết kế"** (thinking ở vòng lập kế hoạch khi effort `none`, lớp 2–4, lưu bước sau mỗi vòng): Gemma T6 1/1 (35 s), T7 3/3 (28–42 s, trước 24–33 s), T8 3/3 (26–31 s); Luna T6 và T8 đạt (24 s, 21 s). Gemma có nghĩ ở vòng đầu ("Thought for 3.6s") rồi mới gọi tool.
 - **Sửa `&&`** (`psAnd` trong `server/src/agent/tools.ts`): model nào cũng viết `&&`, kể cả khi mô tả tool đã dặn dùng `;`. Giờ app tự đổi mỗi `&&` nằm ngoài dấu nháy thành "lệnh trước lỗi thì dừng, giữ mã lỗi của nó". Câu lệnh có cả `||` thì để nguyên. Hết hẳn vòng gọi tool hỏng ở cả Gemma lẫn Luna.
 
 - **Undo** (nút "Undo last run" trên trang lượt agent, sau lần 1): báo "1 file(s) put back, 1 new file(s) deleted"; `math.cpp` về lại `a - b`, `program.exe` do agent tạo bị xoá. **Đạt.**
@@ -183,6 +184,31 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
   - **Đã sửa** (`server/src/agent/snapshot.ts`): sau mỗi lượt chụp thêm mốc `last-run-end`. Undo chỉ hoàn lại file mà các lượt agent đã đổi. File nào người dùng đổi sau lượt cuối thì **giữ nguyên** và được liệt kê trong `kept` (toast báo "Kept as you changed them: …"). Có test trong `server/tests/agent/agent.test.ts`.
   - Chạy lại (lần 4): `math.cpp` về `a - b`, `add_test.exe` của agent bị xoá, **`check.exe` còn nguyên**. **Đạt.**
   - Vẫn còn: file người dùng sửa **giữa hai lượt agent** sẽ bị hoàn lại khi Undo một lượt trước đó. Đó đúng là nghĩa của "về như trước lượt đó".
+
+### T9. Lượt dài: dọn context có làm mất thông tin không
+
+- **Folder mẫu:** 12 file `part01.txt`…`part12.txt`, mỗi file 220 dòng (khoảng 5.000 token), đúng một dòng `KEY=K<i>-<ngẫu nhiên>`.
+- **Việc giao:** "Đọc lần lượt từng file part01.txt đến part12.txt bằng ws_read (không dùng ws_search, không dùng run_command). Mỗi file có đúng một dòng KEY=... Ghi tất cả các KEY theo thứ tự vào keys.txt, mỗi KEY một dòng."
+- **Tiêu chí đạt:** `keys.txt` có đủ 12 KEY. Cả lượt cần khoảng 66k token prompt.
+
+| Lần (Gemma, effort `none`) | Dọn lúc | Kết quả |
+|---|---|---|
+| 1. Mốc 32k, đo bằng ước lượng ký tự | prompt thật 53k → còn 18k | **4/12**, rồi báo "đã ghi tất cả". Ước lượng thấp hơn token thật gần một nửa |
+| 2. Mốc 32k, đo bằng token thật + tin nhắc sau khi dọn + luật "ghi điều cần nhớ vào todo" | 35k → 10k, rồi 32k → 16k | **0/12**: gọi `todo_write` sau mỗi lần đọc nhưng không ghi KEY nào, file ra là `[KEYs from part01.txt]`…; 202 s |
+| 3. Mốc 64k (bỏ luật "ghi vào todo") | 66k → 10k, **sau** khi đã đọc xong 12 file | **0/12**: ghi `KEY_FROM_PART01`… dù vừa được nhắc đọc lại |
+| 4. Mốc 60% context (79k với context 131k), tối đa 128k | không phải dọn | **12/12**, 82 s, 16 lời gọi |
+
+- **Kết luận:** dọn context với model 4B là mất thông tin thật, và model **bịa** thay vì đọc lại. Nên chỉ dọn khi gần chạm giới hạn context. Đã đổi mốc như lần 4. Model lớn hơn có thể làm theo tin nhắc; chưa đo.
+
+### T10. Server khởi động lại giữa lượt, rồi Continue
+
+- **Cách làm:** folder 6 file `n1.txt`…`n6.txt` (mỗi file một số: 7, 14, …, 42). Giao "Đọc lần lượt n1.txt đến n6.txt… tạo tong.txt ghi tổng", chế độ duyệt "không hỏi". Khi lượt đã có 3 bước thì đổi một file của server cho `tsx watch` khởi động lại, rồi gửi "Continue the task from where you stopped."
+- **Kết quả (Gemma):** lượt bị cắt giữ 4 bước (`todo_write`, 3 `ws_read`) và có lý do kết thúc `interrupted`. Continue đọc tiếp `n4`…`n6` (không đọc lại từ đầu), ghi `tong.txt` = **147**, đúng. **Đạt.**
+
+### T11. `ask_user` và chấm báo
+
+- **Việc giao (Luna):** "Tạo một file mới cho tôi. Tôi chưa nói tên file và nội dung: hãy hỏi tôi trước."
+- **Kết quả:** Luna gọi `ask_user` ("M muốn đặt tên file là gì…"), lượt kết thúc với lý do `ask`, `GET /conversations` trả `waiting: "reply"`, trang Agent ghi "Asked you a question", icon Agent có chấm vàng. **Đạt.**
 
 ## 4. Khi chạy với cloud, để ý
 

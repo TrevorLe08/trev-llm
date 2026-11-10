@@ -12,7 +12,7 @@ import { confirmCloudSend, useDestination } from '@/state/privacy.ts';
 import { onCompose, onReply, takeReply } from '@/components/ui-intelligent/compose.ts';
 import { addProjectFiles } from '@/state/projects.ts';
 import { addSources } from '@/state/notebooks.ts';
-import type { Attachment } from '@/types.ts';
+import type { AgentOptions, Attachment } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { chatPath } from '@/lib/paths.ts';
@@ -26,8 +26,8 @@ import EffortPicker from '@/components/chat/EffortPicker.tsx';
 
 
 // `projectId` / `notebookId`: a new chat started here is created in that project or notebook; `agentDir`: as an agent
-// run working in that folder.
-export default function Composer({ conversationId, projectId, notebookId, agentDir, placeholder }: { conversationId?: string; projectId?: string; notebookId?: string; agentDir?: string; placeholder?: string }) {
+// run working in that folder (with `agent`: its approval mode and limits; a project or notebook then is what it may read).
+export default function Composer({ conversationId, projectId, notebookId, agentDir, agent, placeholder }: { conversationId?: string; projectId?: string; notebookId?: string; agentDir?: string; agent?: AgentOptions; placeholder?: string }) {
   const toolsEnabled = useStore((s) => s.toolsEnabled);
   const overview = useStore((s) => s.overview);
   const shareProfile = useStore((s) => s.shareProfile);
@@ -185,7 +185,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
     // a project's files go along once its first chat starts; attached files every time they are new
     if (!(await confirmCloudSend(provider, files.length, conversationId ? undefined : projectId, conversationId ? undefined : notebookId))) return;
     const said = quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text}` : text;
-    void send(conversationId, said, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId, notebookId, agentDir)), projectId, notebookId, agentDir);
+    void send(conversationId, said, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId, notebookId, agentDir)), projectId, notebookId, agentDir, agent);
     setText('');
     setQuote('');
     setFiles([]);
