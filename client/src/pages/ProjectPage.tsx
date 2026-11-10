@@ -46,7 +46,7 @@ export default function ProjectPage() {
 }
 
 // One row of the right-hand panel: title, an action, and what is set below it.
-const Panel = ({ icon, title, action, children }: { icon: ReactNode; title: string; action: ReactNode; children?: ReactNode }) => (
+export const Panel = ({ icon, title, action, children }: { icon: ReactNode; title: string; action: ReactNode; children?: ReactNode }) => (
   <section className="border-b py-4 first:pt-0">
     <div className="flex items-center gap-3">
       <span className="text-muted-foreground [&_svg]:size-5">{icon}</span>

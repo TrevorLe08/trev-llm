@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { CheckSquare, Square, Undo2 } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Circle, CircleCheck, FileDiff, ListChecks, Loader2, SquareTerminal, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { guard, useStore } from '@/state/store.ts';
@@ -43,6 +43,13 @@ const argsOf = (c: ToolCall): Record<string, unknown> => {
 };
 const fmt = (n: number) => n.toLocaleString('en');
 
+const Empty = ({ icon, children }: { icon: ReactNode; children: string }) => (
+  <div className="flex flex-col items-center gap-3 px-4 py-12 text-center text-muted-foreground [&_svg]:size-6">
+    {icon}
+    {children}
+  </div>
+);
+
 // An agent run's side panel: its plan, the files it changed (each run and file can be undone), the commands it ran
 // with their output, and what it cost. Built from the replies' steps, and from the reply being written while it runs.
 export default function RunPanel({ conversationId, data }: { conversationId: string; data: ConvView }) {
@@ -58,8 +65,11 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
 
   const plan = calls.findLast((c) => c.name === 'todo_write');
   const items = ((plan && argsOf(plan).items) ?? []) as { text?: string; done?: boolean }[];
+  const next = items.findIndex((i) => !i.done);
   const changed = replies.map((r) => ({ id: r.id, files: [...new Set(r.calls.filter((c) => (c.name === 'ws_write' || c.name === 'ws_edit') && c.status === 'done').map((c) => String(argsOf(c).path ?? '').replace(/\\/g, '/')))] }));
   const commands = calls.filter((c) => c.name === 'run_command');
+  const costs = replies.map((r) => replyCost(r.stats, r.model, prices));
+  const total = costs.some((c) => c !== undefined) ? costs.reduce<number>((s, c) => s + (c ?? 0), 0) : undefined;
   const limits = (() => {
     try {
       return { approval: 'ask', maxSteps: 50, maxTokens: 300_000, ...JSON.parse(data.conversation.agent_json ?? '{}') };
@@ -86,16 +96,24 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm">
         {tab === 'plan' &&
           (items.length ? (
-            <ul className="space-y-1.5">
-              {items.map((i, n) => (
-                <li key={n} className={cn('flex gap-2', i.done && 'text-muted-foreground line-through')}>
-                  {i.done ? <CheckSquare className="mt-0.5 size-4 shrink-0" /> : <Square className="mt-0.5 size-4 shrink-0" />}
-                  {String(i.text ?? '')}
-                </li>
-              ))}
-            </ul>
+            <>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {items.filter((i) => i.done).length} of {items.length} done
+              </p>
+              <ul className="space-y-2">
+                {items.map((i, n) => {
+                  const now = busy && n === next; // the item it is working on
+                  return (
+                    <li key={n} className={cn('flex gap-2', i.done && 'text-muted-foreground', now && 'font-medium')}>
+                      {i.done ? <CircleCheck className="mt-0.5 size-4 shrink-0" /> : now ? <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+                      {String(i.text ?? '')}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           ) : (
-            <p className="text-muted-foreground">No plan yet: the agent writes one (todo_write) for tasks of several steps.</p>
+            <Empty icon={<ListChecks />}>No plan yet: the agent writes one for tasks of several steps.</Empty>
           ))}
 
         {tab === 'files' &&
@@ -105,7 +123,9 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
                 r.files.length > 0 && (
                   <section key={r.id} className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <h3 className="flex-1 text-xs font-medium text-muted-foreground">Run {n + 1}</h3>
+                      <h3 className="flex-1 text-xs font-medium text-muted-foreground">
+                        Run {n + 1} · {r.files.length} file{r.files.length === 1 ? '' : 's'}
+                      </h3>
                       <Button variant="ghost" size="sm" className="h-7 text-xs" disabled={busy} onClick={() => void undoRun(conversationId, r.id)} title="Put back every file this run and the later ones changed">
                         <Undo2 /> Undo run{n < changed.length - 1 ? ' and later' : ''}
                       </Button>
@@ -119,7 +139,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
                           <Button
                             variant="ghost"
                             size="icon-sm"
-                            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                            className="pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 focus-visible:opacity-100"
                             disabled={busy}
                             onClick={() => void undoRun(conversationId, r.id, [f])}
                             aria-label={`Undo the changes to ${f}`}
@@ -134,7 +154,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
                 ),
             )
           ) : (
-            <p className="text-muted-foreground">No file changed yet.</p>
+            <Empty icon={<FileDiff />}>No file changed yet. Files it writes show here, each with its own Undo.</Empty>
           ))}
 
         {tab === 'commands' &&
@@ -145,7 +165,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
                 <details key={c.id} className="rounded-lg border bg-background">
                   <summary className="flex cursor-pointer items-center gap-2 px-3 py-2">
                     <code className="min-w-0 flex-1 truncate text-xs">{String(argsOf(c).command ?? '')}</code>
-                    <span className={cn('shrink-0 text-xs', code === '0' ? 'text-muted-foreground' : 'text-destructive')}>
+                    <span className={cn('shrink-0 text-xs tabular-nums', code === '0' || !(c.status === 'done' || c.status === 'error') ? 'text-muted-foreground' : 'text-destructive')}>
                       {c.status === 'done' || c.status === 'error' ? `exit ${code ?? '?'}` : c.status}
                       {c.ms !== undefined && ` · ${(c.ms / 1000).toFixed(1)} s`}
                     </span>
@@ -155,16 +175,27 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
               );
             })
           ) : (
-            <p className="text-muted-foreground">No command run yet.</p>
+            <Empty icon={<SquareTerminal />}>No command run yet. Each one shows here with its exit code and output.</Empty>
           ))}
 
         {tab === 'cost' && (
           <>
-            <p className="text-muted-foreground">
-              Limits: {limits.maxSteps} steps, {fmt(limits.maxTokens)} tokens (not counting cache){limits.maxUsd ? `, $${limits.maxUsd}` : ''}. {limits.planFirst ? 'Shows its plan first. ' : ''}Approval:{' '}
-              {limits.approval === 'ask' ? 'ask every change and command' : limits.approval === 'edits' ? 'files without asking, commands ask' : 'nothing asks'}.
-            </p>
-            <table className="w-full text-xs">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+              <dt className="text-muted-foreground">Spent</dt>
+              <dd className="font-medium tabular-nums">
+                {total === undefined ? '–' : fmtUsd(total)} · {calls.length} step{calls.length === 1 ? '' : 's'}
+              </dd>
+              <dt className="text-muted-foreground">Limits</dt>
+              <dd className="tabular-nums">
+                {limits.maxSteps} steps · {fmt(limits.maxTokens)} tokens{limits.maxUsd ? ` · $${limits.maxUsd}` : ''}
+              </dd>
+              <dt className="text-muted-foreground">Approval</dt>
+              <dd>
+                {limits.approval === 'ask' ? 'Ask before each change' : limits.approval === 'edits' ? 'Ask only for commands' : 'Never ask'}
+                {limits.planFirst ? ' · plan first' : ''}
+              </dd>
+            </dl>
+            <table className="w-full text-xs tabular-nums">
               <thead className="text-muted-foreground">
                 <tr>
                   <th className="py-1 text-left font-normal">Run</th>
@@ -176,7 +207,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
               </thead>
               <tbody>
                 {replies.map((r, n) => {
-                  const cost = replyCost(r.stats, r.model, prices);
+                  const cost = costs[n];
                   return (
                     <tr key={r.id} className="border-t">
                       <td className="py-1">{n + 1}</td>

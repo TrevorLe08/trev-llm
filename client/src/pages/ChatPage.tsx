@@ -61,7 +61,9 @@ export function ChatPage() {
       {conversationId && data?.conversation.agent_dir && (
         <div className="flex items-center gap-2 border-b px-4 py-1 text-xs text-muted-foreground">
           <Link to="/agent" className="flex min-w-0 flex-1 items-center gap-1.5 hover:text-foreground" title="Agent run: the folder it works in">
-            <Bot className="size-3.5 shrink-0" /> <span className="truncate">{data.conversation.agent_dir}</span>
+            <Bot className="size-3.5 shrink-0" />
+            <span className="shrink-0 font-medium text-foreground">{data.conversation.agent_dir.split(/[\\/]/).filter(Boolean).at(-1)}</span>
+            <span className="truncate">{data.conversation.agent_dir}</span>
           </Link>
           {!busy && ['interrupted', 'stopped'].includes(last?.stats?.finishReason ?? '') && (
             <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => void send(conversationId, CONTINUE, [])} title={last?.stats?.finishReason === 'interrupted' ? 'The app restarted during this run: carry on from its last step' : 'Carry on from where you stopped it'}>

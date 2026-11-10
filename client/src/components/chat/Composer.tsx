@@ -300,7 +300,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
             }
           }}
         />
-        <div className="flex items-center gap-1 px-2 pb-2">
+        <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
           {!inProject && !inNotebook && (
             <>
               <Button
