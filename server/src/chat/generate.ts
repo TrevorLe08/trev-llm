@@ -24,7 +24,7 @@ import { studioTool } from './studio.ts';
 import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 import { agentPrompt, agentTools, dropOldResults } from '../agent/tools.ts';
-import { snapshot } from '../agent/snapshot.ts';
+import { markEnd, snapshot } from '../agent/snapshot.ts';
 
 const earlierText = (summary: string) => summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;
 
@@ -85,6 +85,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
   const send = (event: string, data: unknown) => emit(job, event, data);
   send('start', view(conv.id));
   const { ac } = job;
+  let snapped = false; // an agent run whose folder was saved before it: saved again after, for Undo
   try {
     await reply();
   } catch (err) {
@@ -93,13 +94,17 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     setLeaf(conv.id, parentId);
     send('error', { message: friendlyError(err, provider.name) });
   }
+  if (snapped) await markEnd(conv.id, conv.agent_dir!).catch(() => {}); // without it Undo treats later changes as the run's (snapshot.ts)
   endJob(job, () => (get('SELECT 1 FROM conversations WHERE id = ?', conv.id) ? view(conv.id) : null)); // null: chat was deleted meanwhile
 
   async function reply() {
     // An agent run: the folder as it is now, so Undo can put back what this reply changes.
     if (conv.agent_dir && !compact) {
       send('phase', { label: 'Saving a snapshot of the folder (for Undo)…' });
-      await snapshot(conv.id, conv.agent_dir, assistantId).catch((err: Error) => send('error', { message: `No snapshot, so this run cannot be undone: ${err.message}` }));
+      snapped = await snapshot(conv.id, conv.agent_dir, assistantId).then(
+        () => true,
+        (err: Error) => (send('error', { message: `No snapshot, so this run cannot be undone: ${err.message}` }), false),
+      );
     }
     // After `start`, so the UI shows the reply box while slow MCP servers start up.
     const withTools = s.tools && !compact;

@@ -40,11 +40,11 @@
 | Giữ đường dẫn trong folder, chặn symlink, chặn ghi `.git` | ✅ | `inDir` |
 | Env của lệnh | 🟡 | **Làm khác:** nhận đủ env của server (trình biên dịch cần). Key provider nằm trong database, không trong env |
 | Dừng giết cả cây tiến trình | ✅ | `runProcess`, dùng chung với script của skill |
-| Ảnh chụp git riêng + Undo | 🟡 | ✅ Undo lượt cuối. ❌ Undo lượt cũ hơn, Undo từng file |
+| Ảnh chụp git riêng + Undo | 🟡 | ✅ Undo lượt cuối, chỉ hoàn lại file agent đổi (file người dùng đổi sau lượt chạy được giữ, báo trong `kept`). ❌ Undo lượt cũ hơn, Undo từng file |
 | Nội dung file / output là dữ liệu, không phải lệnh | ✅ | Có trong luật agent |
 | Chạy tiếp sau khi server khởi động lại | ❌ | |
 | Chi phí hiện trong lúc chạy | 🟡 | Có số token / tiền dưới câu trả lời như chat; chưa có panel Chi phí |
-| Thử với model cloud | ❌ | Cột Cloud trong `beta/ai-tests.md` còn trống |
+| Thử với model cloud | 🟡 | GPT 6 Luna (effort medium, qua 9Router) đạt hết T2, T4–T8 (10/11/2026), xem `beta/ai-tests.md`. Chưa thử Claude, Gemini, model free |
 
 ### 0.2 Tính năng đề xuất thêm (phần 14)
 

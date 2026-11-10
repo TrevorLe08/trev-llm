@@ -5,8 +5,8 @@ import { promisify } from 'node:util';
 import { DATA_DIR } from '../core/db.ts';
 
 // Undo for agent runs: before each reply the folder is committed to a git repository of the app's own
-// (data/agent-git/<conversation>), never the user's .git, and tagged with the reply's id. Undo puts back every file
-// changed since that tag and deletes the files added since.
+// (data/agent-git/<conversation>), never the user's .git, and tagged with the reply's id; after it, again as `last-run-end`.
+// Undo puts back the files the runs changed since that tag and deletes the ones they added.
 const run = promisify(execFile);
 const SKIP = ['.git/', 'node_modules/', '.venv/', '__pycache__/', 'dist/', 'build/', '.next/'];
 const MAX_FILES = 20_000;
@@ -48,24 +48,47 @@ export async function snapshot(conversationId: string, dir: string, tag: string)
   await git(conversationId, dir, ['tag', '-f', tag]);
 }
 
-// Puts the folder back as it was at `tag`: files changed or deleted since come back, files added since are deleted.
+// The folder as the last run left it, so Undo can tell the runs' changes from the user's own later ones.
+const END = 'last-run-end';
+export const markEnd = (conversationId: string, dir: string) => snapshot(conversationId, dir, END);
+
+// Path -> git status letter (A, M, D…) of the files that differ between two commits.
+async function changes(conversationId: string, dir: string, from: string, to: string) {
+  const { stdout } = await git(conversationId, dir, ['diff', '--name-status', '-z', '--no-renames', from, to]);
+  const parts = stdout.split('\0').filter(Boolean);
+  const out = new Map<string, string>();
+  for (let i = 0; i + 1 < parts.length; i += 2) out.set(parts[i + 1], parts[i]);
+  return out;
+}
+
+// Undoes what the runs since `tag` did: files they changed or deleted come back, files they added are deleted.
+// A file the user changed after the last run is kept as it is (`kept`), so Undo never throws away the user's work.
 // Files the folder's .gitignore leaves out, and the skipped folders, are not touched.
 export async function undo(conversationId: string, dir: string, tag: string) {
   if (!existsSync(gitDir(conversationId))) throw new Error('This run has no snapshot to go back to');
   await git(conversationId, dir, ['rev-parse', '-q', '--verify', `refs/tags/${tag}`]).catch(() => {
     throw new Error('This reply has no snapshot to go back to');
   });
+  // no end mark after `tag` (a run from before marks existed, or its mark failed): everything since counts as the runs'
+  const ended = await git(conversationId, dir, ['merge-base', '--is-ancestor', tag, END]).then(() => true, () => false);
   await git(conversationId, dir, ['add', '-A']);
   await git(conversationId, dir, ['commit', '-q', '--allow-empty', '--no-verify', '-m', `before undo of ${tag}`]);
-  const { stdout } = await git(conversationId, dir, ['diff', '--name-status', '-z', '--no-renames', tag, 'HEAD']);
-  const parts = stdout.split('\0').filter(Boolean);
+  const byRuns = await changes(conversationId, dir, tag, ended ? END : 'HEAD');
+  const byUser = ended ? await changes(conversationId, dir, END, 'HEAD') : new Map<string, string>();
   const restored: string[] = [];
   const removed: string[] = [];
-  for (let i = 0; i + 1 < parts.length; i += 2) (parts[i] === 'A' ? removed : restored).push(parts[i + 1]);
+  const kept: string[] = [];
+  for (const [f, status] of byRuns) (byUser.has(f) ? kept : status === 'A' ? removed : restored).push(f);
   for (const f of removed) rmSync(path.join(dir, f), { force: true });
-  if (restored.length) await git(conversationId, dir, ['checkout', tag, '--', '.']); // "." not the list: Windows caps a command line at 32k characters
-  await git(conversationId, dir, ['add', '-A']); // the index follows the folder again, for the next snapshot
-  return { restored, removed };
+  if (restored.length) {
+    // a list file, not arguments: Windows caps a command line at 32k characters
+    const list = path.join(gitDir(conversationId), 'undo-paths');
+    writeFileSync(list, restored.join('\0'));
+    await git(conversationId, dir, ['--literal-pathspecs', 'checkout', tag, `--pathspec-from-file=${list}`, '--pathspec-file-nul']);
+  }
+  // The runs since `tag` are undone, so as far as runs go the folder is as it was at `tag`; what differs from it now is the user's.
+  await git(conversationId, dir, ['tag', '-f', END, tag]);
+  return { restored, removed, kept };
 }
 
 export const dropSnapshots = (conversationId: string) => rmSync(gitDir(conversationId), { recursive: true, force: true });

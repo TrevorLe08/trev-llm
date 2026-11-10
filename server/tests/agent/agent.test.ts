@@ -134,28 +134,43 @@ test('run_command runs in the working folder, asks per program, and gives the ex
   assert.match((await runCmd.run({ command: 'node -e "process.exit(3)"' }, new AbortController().signal)).text, /^exit code: 3/);
 });
 
-test('Undo puts the folder back as it was before a reply: changes undone, new files gone, skipped folders untouched', async () => {
+test('Undo undoes what the run did (CRLF byte for byte, new files gone) and keeps what the user did after it', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-undo-'));
   writeFileSync(path.join(dir, 'a.txt'), 'one\r\n');
   writeFileSync(path.join(dir, 'b.txt'), 'two');
+  writeFileSync(path.join(dir, 'c [1].txt'), 'three');
+  writeFileSync(path.join(dir, 'd.txt'), 'four');
   const conv = JSON.parse((await post('/conversations', { agentDir: dir })).text).conversation;
-  reply = () => ({ call: { name: 'finish', args: { summary: 'Done.' } } });
+  reply = () => {
+    // what a run does after its snapshot
+    writeFileSync(path.join(dir, 'a.txt'), 'changed');
+    rmSync(path.join(dir, 'b.txt'));
+    writeFileSync(path.join(dir, 'c [1].txt'), 'changed'); // [ ] would be a pattern to git without literal pathspecs
+    writeFileSync(path.join(dir, 'd.txt'), 'changed');
+    writeFileSync(path.join(dir, 'new.txt'), 'new');
+    return { call: { name: 'finish', args: { summary: 'Done.' } } };
+  };
   await post(`/conversations/${conv.id}/messages`, { providerId: 'lm', model: 'small', content: 'go' });
   const reply1 = (await (await fetch(`${base}/conversations/${conv.id}`)).json()).messages.at(-1).id;
-  // what a run could do after its snapshot
-  writeFileSync(path.join(dir, 'a.txt'), 'changed');
-  rmSync(path.join(dir, 'b.txt'));
-  writeFileSync(path.join(dir, 'new.txt'), 'new');
+  // what the user does after the run
+  writeFileSync(path.join(dir, 'd.txt'), 'mine');
+  writeFileSync(path.join(dir, 'mine.txt'), 'mine');
   mkdirSync(path.join(dir, 'node_modules'));
   writeFileSync(path.join(dir, 'node_modules', 'dep.js'), 'kept');
 
   const r = await post(`/conversations/${conv.id}/undo`, { messageId: reply1 });
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(JSON.parse(r.text), { restored: ['a.txt', 'b.txt'], removed: ['new.txt'] });
+  assert.deepEqual(JSON.parse(r.text), { restored: ['a.txt', 'b.txt', 'c [1].txt'], removed: ['new.txt'], kept: ['d.txt'] });
   assert.equal(readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'one\r\n'); // byte for byte, CRLF too
   assert.equal(readFileSync(path.join(dir, 'b.txt'), 'utf8'), 'two');
+  assert.equal(readFileSync(path.join(dir, 'c [1].txt'), 'utf8'), 'three');
+  assert.equal(readFileSync(path.join(dir, 'd.txt'), 'utf8'), 'mine');
+  assert.equal(readFileSync(path.join(dir, 'mine.txt'), 'utf8'), 'mine');
   assert.ok(!existsSync(path.join(dir, 'new.txt')));
   assert.equal(readFileSync(path.join(dir, 'node_modules', 'dep.js'), 'utf8'), 'kept');
+  // Undo again: nothing the run did is left to undo, and the user's files still stay
+  assert.deepEqual(JSON.parse((await post(`/conversations/${conv.id}/undo`, { messageId: reply1 })).text), { restored: [], removed: [], kept: [] });
+  assert.equal(readFileSync(path.join(dir, 'mine.txt'), 'utf8'), 'mine');
 
   assert.equal((await post(`/conversations/${conv.id}/undo`, { messageId: 'nope' })).status, 404);
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });

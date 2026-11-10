@@ -25,8 +25,9 @@ async function undoLast(conversationId: string, messageId: string) {
     destructive: true,
   });
   if (ok === null) return;
-  const r = await guard(() => api<{ restored: string[]; removed: string[] }>(`/conversations/${conversationId}/undo`, 'POST', { messageId }));
-  if (r) toast.success(r.restored.length + r.removed.length ? `Undone: ${r.restored.length} file(s) put back, ${r.removed.length} new file(s) deleted` : 'Nothing had changed since then');
+  const r = await guard(() => api<{ restored: string[]; removed: string[]; kept: string[] }>(`/conversations/${conversationId}/undo`, 'POST', { messageId }));
+  const kept = r?.kept.length ? `. Kept as you changed them: ${r.kept.join(', ')}` : '';
+  if (r) toast.success((r.restored.length + r.removed.length ? `Undone: ${r.restored.length} file(s) put back, ${r.removed.length} new file(s) deleted` : 'Nothing to undo') + kept);
 }
 
 // / (new chat), /chat/:conversationId, /trevs/:projectId/chat/:conversationId and /notebooks/:notebookId/chat/:conversationId

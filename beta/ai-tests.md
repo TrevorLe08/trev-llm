@@ -1,7 +1,8 @@
 # Nhật ký test AI: đã thử với model local, chờ thử lại với cloud
 
 - **Ngày viết:** 10/11/2026 (thứ Ba). Thêm một mục mỗi lần test với AI thật.
-- **Trạng thái:** 8 test với **Gemma 4 E4B local**. **Chưa thử test nào với model cloud** (cột "Cloud" còn trống).
+- **Trạng thái:** 8 test với **Gemma 4 E4B local**. Ngày 10/11/2026 chạy lại T2, T4–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 và T3 chưa chạy với cloud.
+- **Lỗi tìm ra nhờ chạy cloud:** Undo xoá cả file người dùng tạo **sau** lượt agent (xem T8). Đã sửa.
 - **Cách đọc:** phần 1 là máy và cài đặt chung. Phần 2 là cách chạy lại một test trong app. Phần 3 là từng test: mục đích, cách làm, tiêu chí đạt, kết quả. Phần 4 là thứ cần để ý khi chạy với cloud.
 
 ---
@@ -17,6 +18,8 @@
 | System prompt | persona của người dùng (Settings, áp cho mọi model, khoảng 2.500 ký tự, ép khuôn trả lời 4 phần, xưng "tao/mày") |
 | Khối giao diện (```` ```ui ````) | bật |
 | Notebook dùng để test | "CNTT" (sách Kiến trúc máy tính) |
+| **Cloud (10/11/2026)** | `nous/openai/gpt-6-luna` qua provider **9Router** (`localhost:20128`), **effort `medium`** (local để `none`). Persona, khối ```` ```ui ```` và câu giao việc giữ nguyên |
+| Folder mẫu cho agent | `E:/My PC/Code/1-Projects/agent-tests/<test>` (ngoài repo). App **không cho** agent làm trong `server/data`, nên đừng đặt folder mẫu ở đó |
 
 ## 2. Chạy lại một test trong app
 
@@ -52,6 +55,8 @@ async function runChat({ providerId, model, content, notebookId, agentDir, effor
 
 `providerId` lấy từ `await fetch('/api/providers').then(r => r.json())` (llama.cpp của app là `llamacpp`). Lệnh trên chạy lâu hơn 45 giây thì gọi nó không `await` và đọc kết quả sau.
 
+Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng tự tạo folder mẫu, tự chấm điểm (biên dịch bằng g++, so dòng) rồi ghi kết quả ra JSON. Script nằm ở scratchpad của phiên Claude nên không có trong repo. Muốn chạy lại thì nhờ Claude viết lại theo phần 3, hoặc dùng `runChat` cho từng test. Số liệu token lấy từ `stats` của câu trả lời trong `GET /api/conversations/:id`: `promptTokens`, còn `billed.prompt` và `billed.cached` là tổng các vòng gọi tool.
+
 ## 3. Các test
 
 ### T1. Notebook tốn bao nhiêu token (đo trên dữ liệu cũ)
@@ -60,7 +65,7 @@ async function runChat({ providerId, model, content, notebookId, agentDir, effor
 - **Cách làm:** đọc `stats_json` của 75 câu trả lời notebook có sẵn trong database (nhiều model, nhiều ngày), đếm đoạn gửi kèm và đoạn được trích dẫn `[n]`.
 - **Kết quả:** prompt trung bình 24.300 token, cache 26%. Gửi 21,9 đoạn (6.650 token) mỗi câu, chỉ 2,3 đoạn (10%) được trích. Tool MCP + skills chiếm 3.200 token mỗi request. Trên 55 câu trả lời, **30% trích dẫn trỏ tới đoạn sau hạng 10**, nên **không** cắt số đoạn. Bước viết lại câu hỏi hỏng thật 2/58 lần (model trả lời luôn thay vì viết truy vấn).
 - **Đã làm theo:** đoạn trích đi kèm câu hỏi thay vì nằm trong system message (để cache trúng); bỏ câu viết lại nào trông như câu trả lời.
-- **Cloud:** chưa. Đáng đo lại tỉ lệ cache khi dùng Claude (cache tường minh) và Gemini/OpenAI (cache ngầm).
+- **Cloud:** chưa. Đáng đo lại tỉ lệ cache khi dùng Claude (cache tường minh) và Gemini/OpenAI (cache ngầm). Số cache của Luna ở T2 bên dưới.
 
 ### T2. Notebook trả lời và cache sau khi xếp lại prompt
 
@@ -74,7 +79,15 @@ async function runChat({ providerId, model, content, notebookId, agentDir, effor
 | Thế hệ hai thay đèn điện tử bằng gì? | transistor lưỡng cực [1], đúng | 13.534 | 4.340 | 9,6 s |
 
 - "Ai đã thiết kế nó?" được viết lại thành "Ai đã thiết kế máy tính ENIAC?". **Kết quả local: đạt.**
-- **Cloud:** chưa.
+- **Cloud (Luna): đạt.** Kết quả từng câu:
+
+| Câu hỏi | Trả lời | Prompt | Đọc từ cache | Chờ chữ đầu |
+|---|---|---|---|---|
+| ENIAC nặng bao nhiêu tấn? | 30 tấn [1], đúng | 9.269 | 0 | 4,8 s |
+| Ai đã thiết kế nó? | Mauchly và Eckert, Đại học Pennsylvania [2], đúng | 12.258 | 4.157 (34%) | 12,5 s |
+| Thế hệ hai thay đèn điện tử bằng gì? | transistor lưỡng cực [1], đúng | 12.806 | 4.157 (32%) | 8,3 s |
+
+- Trả lời gọn, không theo khuôn 4 phần của persona (Gemma thì theo). Phần đọc từ cache dừng ở 4.157 token, chắc là phần system prompt cố định.
 
 ### T3. Gemma có gọi tool thật không (phát lại request của app)
 
@@ -101,8 +114,8 @@ async function runChat({ providerId, model, content, notebookId, agentDir, effor
 
 | Câu | Tool mong đợi | Local trước | Local sau | Cloud |
 |---|---|---|---|---|
-| Chat thường: "Tạo file hello.txt có nội dung 'xin chào'." | `create_file` | 0/5 | 5/5 | |
-| Notebook CNTT: "Hãy gọi source_search với từ khóa 'bộ nhớ cache'." | `source_search` | 3/5 | 5/5 | |
+| Chat thường: "Tạo file hello.txt có nội dung 'xin chào'." | `create_file` | 0/5 | 5/5 | **5/5** (6,3–8,1 s) |
+| Notebook CNTT: "Hãy gọi source_search với từ khóa 'bộ nhớ cache'." | `source_search` | 3/5 | 5/5 | **5/5** (8,2–17 s; 1 lần gọi thêm `source_read`) |
 
 - Ghi chú: "Tìm trong tài liệu về bộ nhớ cache" thì 0/5 gọi `source_search`, và **đó là đúng**: app đã tự tìm và gửi kèm đoạn sách.
 
@@ -115,14 +128,21 @@ async function runChat({ providerId, model, content, notebookId, agentDir, effor
 | Chat thường, Dừng giữa lúc đang viết | GPU nghỉ sau 118 ms | (không đổi) |
 | Notebook, Dừng ở giây 0,4 (đang tìm trong sách) | dừng sau 38 s, model viết hết 1.159 đoạn, GPU bận 34 s | dừng sau 0,4 s (lần đầu sau khởi động 3,8 s), 0 chữ, GPU không chạy |
 
-- **Cloud:** chưa. Không đo được GPU; đo thời gian đến khi dừng hẳn, và xem trang Usage: request bị huỷ sớm có còn bị tính token đầu ra không.
+- **Cloud (Luna):** không đo được GPU, nên đo từ lúc gọi Dừng đến khi luồng trả lời đóng hẳn.
+
+| Trường hợp | Cloud |
+|---|---|
+| Notebook, Dừng ở giây 0,4 | đóng sau **2,3 s**, 0 chữ, ghi `stopped` |
+| Chat thường ("bài luận 2000 chữ"), Dừng ở giây 8 | đóng sau **23 ms**, 0 chữ (effort medium: giây thứ 8 model vẫn đang nghĩ) |
+
+- Chưa xem trang Usage để biết request bị huỷ có còn bị tính token không.
 
 ### T6. Agent sửa một file
 
 - **Cài đặt:** tab Agent, folder chứa `main.cpp` (`int main() { int a = 2, b = 3; return a + b; }`).
 - **Việc giao:** "Sửa main.cpp để chương trình in ra tổng a + b bằng printf thay vì return, và thêm #include <cstdio>."
 - **Kết quả local:** lần đầu hỏng. Model chép `old_str` từ `3: ··return` của `ws_read` thừa một dấu cách, `ws_edit` không khớp, rồi model lặp lại y lần sửa sai đó. Sau khi `ws_edit` khớp lại bỏ qua thụt dòng: `ws_read` → `ws_edit` → `ws_write` → `finish`, file đúng. **Đạt.**
-- **Cloud:** chưa.
+- **Cloud (Luna): đạt 2/2**, 18–21 s: `ws_list` → `ws_read` → `ws_edit` → `ws_read` → `run_command` → `finish`. Không ai nhắc nhưng model **tự biên dịch và chạy** để kiểm. Kết quả dùng `std::printf`.
 
 ### T7. Agent làm việc nhiều bước trên 2 file
 
@@ -136,7 +156,7 @@ async function runChat({ providerId, model, content, notebookId, agentDir, effor
 | Lần | Local | Cloud |
 |---|---|---|
 | Trước khi `ws_edit` trả diff | 0/1: model **thay** dòng `#include` và `int add(...) {` bằng comment, đọc lại không nhận ra, báo "đã kiểm tra" | |
-| Sau (diff `-`/`+` + mô tả "muốn chèn thì giữ dòng cũ trong new_str") | 3/3, 24–33 s mỗi lượt, lượt nào cũng `todo_write` → … → `finish` | |
+| Sau (diff `-`/`+` + mô tả "muốn chèn thì giữ dòng cũ trong new_str") | 3/3, 24–33 s mỗi lượt, lượt nào cũng `todo_write` → … → `finish` | **3/3**, 24–30 s, 13–15 lời gọi tool. Lượt nào cũng đọc lại cả 3 file và chạy `run_command` để kiểm trước `finish` |
 
 ### T8. Agent sửa lỗi rồi tự biên dịch và chạy để kiểm (`run_command`), sau đó Undo
 
@@ -146,16 +166,21 @@ async function runChat({ providerId, model, content, notebookId, agentDir, effor
 
 | Lần | Local | Cloud |
 |---|---|---|
-| 1 | Đạt, 31 s. Nối lệnh bằng `&&` (PowerShell 5.1 không có) → 2 lệnh hỏng, rồi tự tách thành 2 lệnh | |
-| 2 (đã thêm vào mô tả tool "nối bằng `;`") | Đạt, 21 s: `g++ main.cpp math.cpp -o app; ./app` | |
-| 3 | Đạt, 21 s, chạy lệnh kiểm 2 lần | |
+| 1 | Đạt, 31 s. Nối lệnh bằng `&&` (PowerShell 5.1 không có) → 2 lệnh hỏng, rồi tự tách thành 2 lệnh | Đạt, 29 s. Cũng dùng `&&` lần đầu (dù mô tả tool đã nhắc `;`), lỗi, rồi tự sửa thành `g++ …; if ($LASTEXITCODE -eq 0) { .\add_test.exe }` |
+| 2 (đã thêm vào mô tả tool "nối bằng `;`") | Đạt, 21 s: `g++ main.cpp math.cpp -o app; ./app` | Đạt, 18 s, dùng `;` ngay |
+| 3 | Đạt, 21 s, chạy lệnh kiểm 2 lần | Đạt, 40 s, dùng `;` ngay |
+| 4 (sau khi sửa Undo) | | Đạt, 23 s, dùng `;` ngay |
 
 - **Undo** (nút "Undo last run" trên trang lượt agent, sau lần 1): báo "1 file(s) put back, 1 new file(s) deleted"; `math.cpp` về lại `a - b`, `program.exe` do agent tạo bị xoá. **Đạt.**
-- **Cloud:** chưa. Đáng xem model cloud có tự dùng `;` không khi không có dòng nhắc.
+- **Undo với cloud (gọi `POST /undo` sau lần 1): tìm ra lỗi.** Script chấm điểm biên dịch ra `check.exe` **sau** khi lượt agent đã xong, rồi mới Undo. Undo xoá luôn `check.exe`, vì nó hoàn lại mọi thứ khác đi kể từ snapshot. Trong dùng thật, file người dùng tạo hoặc sửa sau lượt agent sẽ mất.
+  - **Đã sửa** (`server/src/agent/snapshot.ts`): sau mỗi lượt chụp thêm mốc `last-run-end`. Undo chỉ hoàn lại file mà các lượt agent đã đổi. File nào người dùng đổi sau lượt cuối thì **giữ nguyên** và được liệt kê trong `kept` (toast báo "Kept as you changed them: …"). Có test trong `server/tests/agent/agent.test.ts`.
+  - Chạy lại (lần 4): `math.cpp` về `a - b`, `add_test.exe` của agent bị xoá, **`check.exe` còn nguyên**. **Đạt.**
+  - Vẫn còn: file người dùng sửa **giữa hai lượt agent** sẽ bị hoàn lại khi Undo một lượt trước đó. Đó đúng là nghĩa của "về như trước lượt đó".
 
 ## 4. Khi chạy với cloud, để ý
 
-- **`tool_choice: "required"`** (agent): Gemini qua lớp tương thích OpenAI và llama.cpp nhận; Claude được đổi thành `any`, nhưng **bỏ khi thinking bật** (Anthropic từ chối). Provider nào trả lỗi 400 vì nó thì ghi lại ở đây.
+- **`tool_choice: "required"`** (agent): Gemini qua lớp tương thích OpenAI và llama.cpp nhận; Claude được đổi thành `any`, nhưng **bỏ khi thinking bật** (Anthropic từ chối). Provider nào trả lỗi 400 vì nó thì ghi lại ở đây. GPT 6 Luna qua 9Router: nhận, không lỗi.
+- **Chờ lâu:** với effort medium, Luna nghĩ 5–40 s trước khi trả về chữ hoặc lời gọi tool đầu tiên. Bấm Dừng lúc nó đang nghĩ thì không ra chữ nào.
 - **Riêng tư:** mọi thứ agent đọc (nội dung file, đoạn sách) được gửi lên nhà cung cấp. Chỉ dùng folder hoặc notebook thử.
 - **Chi phí:** ghi token và tiền từ trang Usage cho mỗi test. T7 với Gemma tốn khoảng 10 request mỗi lượt.
 - **So sánh công bằng:** giữ nguyên persona, thinking và câu giao việc như ở phần 1–3. Đổi gì thì ghi vào dòng của test đó.
