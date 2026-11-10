@@ -20,7 +20,7 @@ mkdirSync(path.join(work, 'src'));
 writeFileSync(path.join(work, 'src', 'main.cpp'), 'int main() {\r\n  return 1;\r\n}\r\n');
 
 // OpenAI-compatible mock answering with a tool call or text, chosen from the request; every request is kept in `seen`.
-type Body = { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[]; tool_choice?: string };
+type Body = { model: string; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[]; tool_choice?: string };
 let reply: (b: Body) => { content?: string; call?: { name: string; args: unknown }; usage?: { prompt_tokens: number; completion_tokens: number } } = () => ({ content: 'ok' });
 const seen: Body[] = [];
 const mock = http.createServer((req, res) => {
@@ -353,7 +353,7 @@ test('the money limit stops a run at the model price, and says when no price is 
   // 20,000 tokens at $1 per million: $0.02 after the first round
   reply = (b) => (b.tool_choice === 'none' ? { content: 'Stopped for money.' } : { call: { name: 'ws_list', args: {} }, usage: { prompt_tokens: 20_000, completion_tokens: 0 } });
   const noPrice = await ask(conv.id);
-  assert.match(noPrice.text, /No price is known for small, so the \$0\.01 limit cannot apply/);
+  assert.match(noPrice.text, /No price is known for small, so the \$0\.01 limit does not count it/);
   assert.equal(seen.length, 17); // no price: the token limit stopped it instead (300k at 20k a round), plus the last round
   run("INSERT INTO model_prices (provider_id, model, input, cached, output) VALUES ('lm', 'small', 1, NULL, 1)");
   seen.length = 0;
@@ -362,4 +362,73 @@ test('the money limit stops a run at the model price, and says when no price is 
   assert.match(String(seen[1].messages.at(-1)!.content), /^Money limit \(\$0\.01\) reached/);
   assert.equal((await lastReply(conv.id)).content, 'Stopped for money.');
   run("DELETE FROM model_prices WHERE provider_id = 'lm'");
+});
+
+test('a message sent while a run works goes in before its next step, and stays in the history', async () => {
+  const { decide } = await import('../../src/tools/index.ts');
+  const conv = await newRun(); // asks before writing: the run waits there, and the message is sent meanwhile
+  seen.length = 0;
+  reply = (b) => (b.messages.some((m) => m.role === 'tool') ? { call: { name: 'finish', args: { summary: 'Wrote y.txt.' } } } : { call: { name: 'ws_write', args: { path: 'x.txt', content: 'x' } } });
+  const running = ask(conv.id, 'Write x.txt');
+  let replyId = '';
+  for (let i = 0; i < 50 && !replyId; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    replyId = (await (await fetch(`${base}/conversations/${conv.id}`)).json()).active ?? '';
+  }
+  while (seen.length < 1) await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await post(`/messages/${replyId}/say`, { content: 'Call it y.txt instead' })).status, 200);
+  await new Promise((r) => setTimeout(r, 50));
+  decide(`${replyId}/c1`, 'deny');
+  await running;
+  assert.equal(seen.length, 2);
+  assert.deepEqual(seen[1].messages.slice(-1), [{ role: 'user', content: 'The user says, while you work (take it into account from now on):\nCall it y.txt instead' }]);
+  const steps = (await lastReply(conv.id)).steps;
+  assert.deepEqual(steps[1].said, ['Call it y.txt instead']);
+  assert.equal((await post(`/messages/${replyId}/say`, { content: 'late' })).status, 409); // the run has ended
+  // the next message sends it again, in its place
+  seen.length = 0;
+  reply = () => ({ call: { name: 'finish', args: { summary: 'ok' } } });
+  await ask(conv.id, 'Thanks');
+  assert.ok(seen[0].messages.some((m) => m.role === 'user' && String(m.content).endsWith('Call it y.txt instead')));
+});
+
+test('planning rounds use the planning model; a run still too long is summarized once; big files stay out of Undo', async () => {
+  const conv = await newRun({ agent: { approval: 'all', planModel: 'big' } });
+  seen.length = 0;
+  // every round reports 200k prompt tokens: nothing to drop, so the run is summarized, then goes on from the summary
+  reply = (b) => {
+    const last = String(b.messages.at(-1)?.content);
+    if (last.startsWith('This conversation is too long')) return { content: 'SUMMARY: listed the folder once.' };
+    if (b.messages.some((m) => String(m.content).includes('SUMMARY: listed'))) return { call: { name: 'finish', args: { summary: 'Done.' } } };
+    return { call: { name: 'ws_list', args: {} }, usage: { prompt_tokens: 200_000, completion_tokens: 10 } };
+  };
+  await ask(conv.id, 'List the folder');
+  assert.deepEqual(
+    seen.map((b) => b.model),
+    ['big', 'small', 'small'],
+  ); // plan, summary, then the step after it
+  assert.match(String(seen[1].messages.at(-1)!.content), /^This conversation is too long/);
+  const after = seen[2].messages.filter((m) => m.role !== 'system');
+  assert.equal(after.length, 1); // the run so far is replaced by the task and its summary
+  assert.match(String(after[0].content), /^List the folder\n\nThe work so far, summarized.*\nSUMMARY: listed the folder once\.$/s);
+  assert.equal((await lastReply(conv.id)).content, 'Done.');
+
+  const setup = await (await fetch(`${base}/conversations/agent-setup`)).json();
+  assert.equal(setup.git, true);
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-big-'));
+  writeFileSync(path.join(dir, 'a.txt'), 'a');
+  writeFileSync(path.join(dir, 'big [1].bin'), Buffer.alloc(21 * 1024 * 1024, 1));
+  const run2 = JSON.parse((await post('/conversations', { agentDir: dir })).text).conversation;
+  reply = () => {
+    writeFileSync(path.join(dir, 'a.txt'), 'A');
+    writeFileSync(path.join(dir, 'big [1].bin'), Buffer.alloc(21 * 1024 * 1024, 2));
+    return { call: { name: 'finish', args: { summary: 'Done.' } } };
+  };
+  await ask(run2.id);
+  const undone = JSON.parse((await post(`/conversations/${run2.id}/undo`, { messageId: (await lastReply(run2.id)).id })).text);
+  assert.deepEqual(undone, { restored: ['a.txt'], removed: [], kept: [] }); // the big file is not in the snapshot
+  assert.equal(readFileSync(path.join(dir, 'big [1].bin'))[0], 2);
+  await fetch(`${base}/conversations/${run2.id}`, { method: 'DELETE' });
+  rmSync(dir, { recursive: true, force: true });
 });

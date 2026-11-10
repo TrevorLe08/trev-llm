@@ -8,12 +8,13 @@ export interface Job {
   ac: AbortController;
   events: string[];
   viewers: Set<Response>;
+  inbox: string[]; // an agent run: what the user said while it works, taken in at its next step
 }
 
 const jobs = new Map<string, Job>();
 
 export function startJob(id: string, conversationId: string): Job {
-  const job: Job = { id, conversationId, ac: new AbortController(), events: [], viewers: new Set() };
+  const job: Job = { id, conversationId, ac: new AbortController(), events: [], viewers: new Set(), inbox: [] };
   jobs.set(id, job);
   return job;
 }

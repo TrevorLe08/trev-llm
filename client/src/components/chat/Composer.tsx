@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { ArrowUp, BookOpenText, Cloud, Loader2, Minimize2, Paperclip, Puzzle, ShieldCheck, Square, UserRound, Wrench, X } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { showError, toggleOverview, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
-import { compact, send, stop } from '@/state/chat.ts';
+import { compact, say, send, stop } from '@/state/chat.ts';
 import { selectedModel } from '@/state/models.ts';
 import { conversationQuery, notebookQuery, skillsQuery } from '@/api/queries.ts';
 import { confirmCloudSend, useDestination } from '@/state/privacy.ts';
@@ -39,6 +39,8 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const prepared = useQuery({ ...notebookQuery(inNotebook ?? ''), enabled: !!inNotebook }).data?.sources.some((s) => s.selected && s.summary?.status === 'done' && !s.summary.stale);
   const navigate = useNavigate();
   const streaming = useStore((s) => !!s.streaming);
+  // an agent run working here takes messages without being stopped: they go in before its next step
+  const runBusy = useStore((s) => !!chat?.agent_dir && !!conversationId && s.streaming?.conversationId === conversationId);
   const [text, setText] = useState('');
   const [quote, setQuote] = useState(''); // Reply in the chat's right-click menu: sent as a Markdown quote before the text
   const [files, setFiles] = useState<Attachment[]>([]);
@@ -173,6 +175,11 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const { dragging, dropProps } = useFileDrop((list) => void upload(list), !!inProject);
 
   const submit = async () => {
+    if (runBusy && text.trim() && !files.length) {
+      void say(text.trim());
+      setText('');
+      return;
+    }
     if (streaming || uploading || (!text.trim() && !files.length)) return;
     if (!useStore.getState().model) return showError('No model selected');
     if (blocked) return showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`);
@@ -256,7 +263,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           aria-controls={menuOpen ? 'skill-menu' : undefined}
           aria-activedescendant={menuOpen && options.length ? `slash-opt-${active}` : undefined}
           value={text}
-          placeholder={quote ? 'Reply…' : placeholder ?? 'Message… (Enter to send, Shift+Enter for a new line, / for commands and skills, drop files here)'}
+          placeholder={runBusy ? 'Tell the agent something while it works (it reads it before its next step)…' : quote ? 'Reply…' : (placeholder ?? 'Message… (Enter to send, Shift+Enter for a new line, / for commands and skills, drop files here)')}
           aria-label="Message"
           className="field-sizing-content block max-h-60 min-h-12 w-full resize-none bg-transparent px-4 py-3 text-sm outline-none placeholder:text-muted-foreground"
           onChange={(e) => {
@@ -358,9 +365,16 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           <EffortPicker />
           <span className="flex-1" />
           {streaming ? (
-            <Button variant="destructive" size="icon-sm" className="rounded-full" onClick={stop} aria-label="Stop" title="Stop">
-              <Square className="fill-current" />
-            </Button>
+            <>
+              {runBusy && text.trim() && (
+                <Button size="icon-sm" className="rounded-full" onClick={() => void submit()} aria-label="Send to the agent while it works" title="The agent reads it before its next step">
+                  <ArrowUp />
+                </Button>
+              )}
+              <Button variant="destructive" size="icon-sm" className="rounded-full" onClick={stop} aria-label="Stop" title="Stop">
+                <Square className="fill-current" />
+              </Button>
+            </>
           ) : (
             <Button size="icon-sm" className="rounded-full" onClick={() => void submit()} disabled={uploading || (!text.trim() && !files.length)} aria-label="Send">
               <ArrowUp />

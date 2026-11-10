@@ -22,6 +22,7 @@ export interface Round {
   calls: ToolCall[];
   reasoning?: string; // this turn's thinking, so the UI can show it between tool calls
   thinkMs?: number; // how long that thinking took
+  said?: string[]; // an agent run: what the user said while it worked, given to the model before this turn
 }
 
 type Args = Record<string, unknown>;

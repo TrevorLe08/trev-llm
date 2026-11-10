@@ -10,7 +10,7 @@ import { getProject } from '../chat/projects.ts';
 import { children, descend } from '../chat/tree.ts';
 import { AgentOptions, agentFolder } from '../agent/tools.ts';
 import { awaitsDecision } from '../tools/index.ts';
-import { dropSnapshots, undo } from '../agent/snapshot.ts';
+import { dropSnapshots, hasGit, undo } from '../agent/snapshot.ts';
 
 export const conversations = Router();
 export const messages = Router();
@@ -54,6 +54,9 @@ conversations.post('/', (req, res) => {
   );
   res.json(view(id));
 });
+
+// What the Agent page needs to know before a task: whether runs can be undone (git is there).
+conversations.get('/agent-setup', async (_req, res) => void res.json({ git: await hasGit() }));
 
 conversations.get('/:id', (req, res) => {
   res.json(view(req.params.id));

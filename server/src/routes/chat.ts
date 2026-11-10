@@ -81,3 +81,13 @@ chat.post('/messages/:id/stop', (req, res) => {
   getJob(req.params.id)?.ac.abort();
   res.json({ ok: true });
 });
+
+// A message to an agent run while it works (reply `id`): it reads it before its next step, without being stopped.
+chat.post('/messages/:id/say', (req, res) => {
+  const { content } = z.object({ content: z.string().trim().min(1).max(20_000) }).parse(req.body);
+  const job = getJob(req.params.id);
+  if (!job) throw new HttpError(409, 'The run has ended: send it as a new message');
+  if (!getConversation(job.conversationId).agent_dir) throw new HttpError(400, 'Only an agent run takes messages while it works');
+  job.inbox.push(content);
+  res.json({ ok: true });
+});

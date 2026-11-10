@@ -11,8 +11,17 @@ const run = promisify(execFile);
 const SKIP = ['.git/', 'node_modules/', '.venv/', '__pycache__/', 'dist/', 'build/', '.next/'];
 const MAX_FILES = 20_000;
 const MAX_BYTES = 500 * 1024 * 1024; // a bigger folder gets no snapshot: copying it would be slow and fill the disk
+const MAX_FILE = 20 * 1024 * 1024; // a bigger file (a video, a dataset) is left out of the snapshot, so Undo does not touch it
 
 export const gitDir = (conversationId: string) => path.join(DATA_DIR, 'agent-git', conversationId);
+
+// Whether git can be run at all: without it no run can be undone, which the Agent page says before a task is given.
+let gitFound: Promise<boolean> | undefined;
+export const hasGit = () =>
+  (gitFound ??= run('git', ['--version'], { windowsHide: true }).then(
+    () => true,
+    () => false,
+  ));
 
 const git = (conversationId: string, dir: string, args: string[]) =>
   run('git', ['--git-dir', gitDir(conversationId), '--work-tree', dir, '-c', 'core.autocrlf=false', '-c', 'user.name=Trev AI agent', '-c', 'user.email=agent@trev.local', ...args], {
@@ -21,28 +30,37 @@ const git = (conversationId: string, dir: string, args: string[]) =>
     windowsHide: true,
   });
 
-// Whether the folder is small enough to copy: files and bytes outside the skipped folders.
-function small(dir: string) {
+// The files over MAX_FILE (paths from `dir`, with /), or null when the rest is too much to copy: files and bytes outside
+// the skipped folders.
+function bigFiles(dir: string) {
   let files = 0;
   let bytes = 0;
+  const big: string[] = [];
   const go = (d: string): boolean => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
+      const full = path.join(d, e.name);
       if (e.isDirectory()) {
-        if (!SKIP.includes(`${e.name}/`) && !go(path.join(d, e.name))) return false;
-      } else if (++files > MAX_FILES || (bytes += statSync(path.join(d, e.name)).size) > MAX_BYTES) return false;
+        if (!SKIP.includes(`${e.name}/`) && !go(full)) return false;
+        continue;
+      }
+      const size = statSync(full).size;
+      if (size > MAX_FILE) big.push(path.relative(dir, full).split(path.sep).join('/'));
+      else if (++files > MAX_FILES || (bytes += size) > MAX_BYTES) return false;
     }
     return true;
   };
-  return go(dir);
+  return go(dir) ? big : null;
 }
+
+// git exclude lines for exactly these files: anchored at the folder, with git's pattern characters escaped
+const literal = (files: string[]) => files.map((f) => `/${f.replace(/([\\*?[\]!#])/g, '\\$1')}`);
 
 // Commits the folder as it is now under `tag`. Throws when it cannot (no git, folder too big): the run goes on without undo.
 export async function snapshot(conversationId: string, dir: string, tag: string) {
-  if (!small(dir)) throw new Error(`the folder has more than ${MAX_FILES} files or ${MAX_BYTES / 1024 / 1024} MB`);
-  if (!existsSync(gitDir(conversationId))) {
-    await run('git', ['init', '-q', '--bare', gitDir(conversationId)], { windowsHide: true });
-    writeFileSync(path.join(gitDir(conversationId), 'info', 'exclude'), SKIP.join('\n') + '\n');
-  }
+  const big = bigFiles(dir);
+  if (!big) throw new Error(`the folder has more than ${MAX_FILES} files or ${MAX_BYTES / 1024 / 1024} MB`);
+  if (!existsSync(gitDir(conversationId))) await run('git', ['init', '-q', '--bare', gitDir(conversationId)], { windowsHide: true });
+  writeFileSync(path.join(gitDir(conversationId), 'info', 'exclude'), [...SKIP, ...literal(big)].join('\n') + '\n'); // big files change between runs
   await git(conversationId, dir, ['add', '-A']);
   await git(conversationId, dir, ['commit', '-q', '--allow-empty', '--no-verify', '-m', tag]);
   await git(conversationId, dir, ['tag', '-f', tag]);

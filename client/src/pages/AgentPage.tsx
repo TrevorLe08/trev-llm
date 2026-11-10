@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Bot, FolderOpen } from 'lucide-react';
+import { api } from '@/api/client.ts';
 import { conversationsQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
 import TopBar from '@/components/layout/TopBar.tsx';
 import Composer from '@/components/chat/Composer.tsx';
@@ -10,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { chatPath } from '@/lib/paths.ts';
+import { pickable, useModels } from '@/state/models.ts';
 import type { AgentOptions } from '@/types.ts';
 
 // What the next task starts with: the last folder and choices, so a run is set up once.
@@ -39,6 +41,9 @@ export default function AgentPage() {
   const runs = (useQuery(conversationsQuery('')).data ?? []).filter((c) => c.agent_dir);
   const notebooks = useQuery(notebooksQuery).data ?? [];
   const trevs = useQuery(projectsQuery).data ?? [];
+  const { models } = useModels(); // the planning model is one of the provider chosen in the top bar
+  const planModel = models.some((m) => m.id === setup.planModel) ? setup.planModel : undefined;
+  const gitMissing = useQuery({ queryKey: ['agent-setup'], queryFn: () => api<{ git: boolean }>('/conversations/agent-setup'), staleTime: Infinity }).data?.git === false;
   const pick = (v: Partial<Setup>) => {
     const next = { ...setup, ...v };
     setSetup(next);
@@ -133,12 +138,29 @@ export default function AgentPage() {
               <Checkbox checked={setup.planFirst} onCheckedChange={(v) => pick({ planFirst: v === true })} />
               Show me the plan before it changes anything
             </label>
+            <div className="grid gap-1.5 sm:col-span-2">
+              <Label htmlFor="agent-plan-model">Plan with (the first step and after a failed tool)</Label>
+              <Select value={planModel ?? 'same'} onValueChange={(v) => pick({ planModel: v === 'same' ? undefined : v })}>
+                <SelectTrigger id="agent-plan-model" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="same">The model chosen above, for every step</SelectItem>
+                  {pickable(models).map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.id}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
+          {gitMissing && <p className="text-sm text-destructive">Git is not installed, so runs cannot be undone. Install Git for Windows (git-scm.com) and restart the app to get Undo.</p>}
           {setup.approval === 'all' && <p className="text-sm text-destructive">The agent will change files and run commands in this folder without asking. Undo puts files back; what commands did outside the folder cannot be undone.</p>}
           {dir ? (
             <Composer
               agentDir={dir}
-              agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst }}
+              agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, planModel }}
               notebookId={kind === 'notebook' ? id : undefined}
               projectId={kind === 'trev' ? id : undefined}
               placeholder="What should the agent do?"

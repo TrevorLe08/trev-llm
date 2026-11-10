@@ -80,9 +80,10 @@ export default function TopBar({ lockedProviderId, projectId, bare }: { lockedPr
           <WifiOff className="size-3.5" /> Offline
         </span>
       )}
-      <Select value={s.model} onValueChange={setModel} disabled={busy || !chatModels.length}>
+      {/* until the list arrives (a router lists hundreds, slowly) the picked model is not among the items, which shows a blank: the placeholder says it instead */}
+      <Select value={chatModels.length ? s.model : ''} onValueChange={setModel} disabled={busy || !chatModels.length}>
         <SelectTrigger className={bare ? 'w-56' : 'max-w-md min-w-48 flex-1'} aria-label="Model">
-          <SelectValue placeholder={modelsLoading ? 'Loading models…' : modelsError ? 'Could not load models' : 'No models'} />
+          <SelectValue placeholder={modelsLoading ? (s.model && s.model !== AUTO ? `${s.model} (loading the list…)` : 'Loading models…') : modelsError ? 'Could not load models' : 'No models'} />
         </SelectTrigger>
         <SelectContent className="max-h-[min(20rem,var(--radix-select-content-available-height))]">
           <SelectItem value={AUTO} className="py-1 text-[0.8125rem]">

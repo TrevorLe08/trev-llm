@@ -16,17 +16,11 @@ export default function StepsGroup({ rounds, messageId, live, perRound }: { roun
   const servers = [...new Set(calls.map((c) => /^mcp__(.+?)__/.exec(c.name)?.[1] ?? (c.name.startsWith('skill_') ? 'skill' : c.name)))];
   const thoughts = rounds.filter((r) => r.reasoning).length;
   const ms = rounds.reduce((n, r) => n + (r.thinkMs ?? 0) + r.calls.reduce((m, c) => m + (c.ms ?? 0), 0), 0);
-  const summary = [`${live ? 'Using' : 'Used'} ${calls.length} tool${calls.length === 1 ? '' : 's'}${servers.length ? ` (${servers.join(', ')})` : ''}`, thoughts && `thought ${thoughts} time${thoughts === 1 ? '' : 's'}`]
-    .filter(Boolean)
-    .join(' · ');
+  const summary = [`${live ? 'Using' : 'Used'} ${calls.length} tool${calls.length === 1 ? '' : 's'}${servers.length ? ` (${servers.join(', ')})` : ''}`, thoughts && `thought ${thoughts} time${thoughts === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
 
   return (
     <div className="w-full rounded-lg border bg-muted/20 text-sm">
-      <button
-        className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-foreground"
-        onClick={() => setUserOpen(!open)}
-        aria-expanded={open}
-      >
+      <button className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-foreground" onClick={() => setUserOpen(!open)} aria-expanded={open}>
         {live ? <Loader2 className="size-4 shrink-0 animate-spin" /> : <ListChecks className="size-4 shrink-0" />}
         <span className="min-w-0 flex-1 truncate">{summary}</span>
         {!live && ms > 0 && <span className="shrink-0 text-xs tabular-nums">{fmtDuration(ms)}</span>}
@@ -36,9 +30,13 @@ export default function StepsGroup({ rounds, messageId, live, perRound }: { roun
         <div className="flex flex-col gap-2 border-t p-2">
           {rounds.map((r, i) => (
             <div key={i} className="flex flex-col gap-2">
-              {perRound && r.reasoning && (
-                <Thinking text={r.reasoning} ms={r.thinkMs} start={r.thinkStart} active={live && i === rounds.length - 1 && r.thinkMs === undefined} />
-              )}
+              {r.said?.map((t, n) => (
+                <div key={n} className="self-end rounded-xl bg-primary/10 px-3 py-1.5 text-sm" title="You said this while the agent worked; it read it before this step">
+                  <span className="text-xs text-muted-foreground">You, while it worked: </span>
+                  {t}
+                </div>
+              ))}
+              {perRound && r.reasoning && <Thinking text={r.reasoning} ms={r.thinkMs} start={r.thinkStart} active={live && i === rounds.length - 1 && r.thinkMs === undefined} />}
               {r.content && (
                 <div className="px-1 text-muted-foreground">
                   <Markdown text={r.content} />

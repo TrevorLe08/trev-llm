@@ -12,7 +12,7 @@ import { ThinkSplitter } from '../models/reasoning.ts';
 import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round } from '../tools/index.ts';
 import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
-import { toApiMessages, toolCallParams } from './history.ts';
+import { midRun, toApiMessages, toolCallParams } from './history.ts';
 import { checkCites, getNotebook, notebookContext, notebookTools, withFound, type Cite, type NotebookPlan } from './notebooks.ts';
 import { fileBudget, getProject, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
@@ -23,7 +23,7 @@ import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
 import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
-import { AFTER_DROP, ENDS_RUN, agentOptions, agentPrompt, agentTools, dropOldResults } from '../agent/tools.ts';
+import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults } from '../agent/tools.ts';
 import { callFromText } from '../agent/repair.ts';
 import { markEnd, snapshot } from '../agent/snapshot.ts';
 
@@ -98,6 +98,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     send('error', { message: friendlyError(err, provider.name) });
   }
   if (snapped) await markEnd(conv.id, conv.agent_dir!).catch(() => {}); // without it Undo treats later changes as the run's (snapshot.ts)
+  // said too late for any step (no await from here to endJob, after which /say answers 409)
+  for (const text of job.inbox.splice(0)) send('error', { message: `The run ended before it read your message "${text.slice(0, 80)}": send it again as a new message.` });
   endJob(job, () => (get('SELECT 1 FROM conversations WHERE id = ?', conv.id) ? view(conv.id) : null)); // null: chat was deleted meanwhile
 
   async function reply() {
@@ -226,7 +228,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         .map((r) => r.content)
         .filter(Boolean)
         .join('\n\n');
-    const stepsOf = () => (rounds.some((r) => r.calls.length) ? JSON.stringify(rounds.filter((r) => r.content || r.calls.length || r.reasoning)) : null);
+    const stepsOf = () => (rounds.some((r) => r.calls.length) ? JSON.stringify(rounds.filter((r) => r.content || r.calls.length || r.reasoning || r.said?.length)) : null);
 
     // Auto: the model is picked here (after `start`, so a failure lands in the normal error path) and announced
     // with a `model` event before any text. A model that fails before writing anything is swapped for the next one.
@@ -275,28 +277,69 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         let wrapUp = false; // tool limit reached: one last round, tools off, to write the answer
         let limit = ''; // which limit, for the label and the model
         let nudges = 0; // agent rounds in a row without a tool call
+        let summarized = false; // a long agent run was replaced by its summary (it happens once)
         const maxRounds = agent ? agent.maxSteps : conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
-        // an agent run's money limit, at the price typed on the Models page, else the one the provider lists
-        const price = agent?.maxUsd ? (get<NonNullable<ModelInfo['price']>>('SELECT input, cached, output FROM model_prices WHERE provider_id = ? AND model = ?', provider.id, model) ?? info?.price) : undefined;
-        if (agent?.maxUsd && !price) send('error', { message: `No price is known for ${model}, so the $${agent.maxUsd} limit cannot apply: set its price on the Models page.` });
+        // an agent run's money limit, at each model's price typed on the Models page, else the one the provider lists
+        const priceOf = (m: string) => get<NonNullable<ModelInfo['price']>>('SELECT input, cached, output FROM model_prices WHERE provider_id = ? AND model = ?', provider.id, m) ?? infos?.find((i) => i.id === m)?.price;
+        const costOf = (u: typeof usage, m: string) => {
+          const p = priceOf(m);
+          return p && u ? ((u.prompt_tokens - (u.cached ?? 0)) * p.input + (u.cached ?? 0) * (p.cached ?? p.input) + u.completion_tokens * p.output) / 1e6 : 0;
+        };
+        let usd = 0;
+        for (const m of agent?.maxUsd ? new Set([model, agent.planModel ?? model]) : [])
+          if (!priceOf(m)) send('error', { message: `No price is known for ${m}, so the $${agent!.maxUsd} limit does not count it: set its price on the Models page.` });
         for (let step = 1; ; step++) {
-          if (agentText && dropOldResults(apiMessages, info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined, 3, usage?.prompt_tokens)) apiMessages.push({ role: 'user', content: AFTER_DROP });
-          // Layer 5: an agent run without thinking still thinks on its planning rounds (the first, and after a tool failed);
-          // Gemma 4 E4B thinking on every round is several times slower.
-          const planning = !!agent && s.effort === 'none' && !wrapUp && (step === 1 || !!rounds.at(-2)?.calls.some((c) => c.status === 'error'));
+          // what the user said while the run works: given before this step, and kept with it for the page and the history
+          if (agent && job.inbox.length) {
+            const said = job.inbox.splice(0);
+            apiMessages.push(...midRun(said));
+            rounds.at(-1)!.said = said;
+            for (const text of said) send('said', { text });
+          }
+          if (agentText) {
+            // a long run: old tool results go first; when that is not enough (nothing left to drop), the run so far is summarized, once
+            const context = info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined;
+            if (dropOldResults(apiMessages, context, 3, usage?.prompt_tokens)) apiMessages.push({ role: 'user', content: AFTER_DROP });
+            else if (!summarized && (usage?.prompt_tokens ?? 0) > agentBudget(context)) {
+              summarized = true;
+              send('phase', { label: 'The run got too long: summarizing the work so far…' });
+              let text = '';
+              const summary = await streamRound(
+                provider,
+                { model, messages: [...systemMessages(), ...apiMessages, { role: 'user', content: AGENT_SUMMARY }], stream: true, stream_options: { include_usage: true }, ...apiParams(cfg.params, provider), tools: toolset!.defs, tool_choice: 'none' } as ChatCompletionCreateParamsStreaming,
+                ac.signal,
+                () => {},
+                (c) => (text += c),
+                { kind: 'compact', conversationId: conv.id, notebookId: conv.notebook_id },
+              );
+              usd += costOf(summary.usage, model);
+              billed.prompt += summary.usage?.prompt_tokens ?? 0; // it counts towards the run's cost and limits
+              billed.cached += summary.usage?.cached ?? 0;
+              completionTokens += summary.usage?.completion_tokens ?? 0;
+              const task = history.findLast((m) => m.role === 'user')?.content ?? '';
+              apiMessages.splice(0, apiMessages.length, { role: 'user', content: `${task}\n\n${SUMMARY_LEAD}\n${text.trim()}` });
+            }
+          }
+          // An agent's planning rounds (the first, and after a tool failed) may use another model (planModel: a stronger one
+          // plans, a cheaper or local one does the steps). Layer 5: a run without thinking still thinks on them; Gemma 4 E4B
+          // thinking on every round is several times slower.
+          const planRound = !!agent && !wrapUp && (step === 1 || !!rounds.at(-2)?.calls.some((c) => c.status === 'error'));
+          const planning = planRound && s.effort === 'none';
+          const stepModel = planRound && agent!.planModel ? agent!.planModel : model;
+          const stepInfo = stepModel === model ? info : infos?.find((i) => i.id === stepModel);
           const body = {
-            model,
+            model: stepModel,
             messages: [...systemMessages(), ...withFound(withProjectImages(apiMessages, project.images), asked, project.found)],
             stream: true,
             stream_options: { include_usage: true },
             ...apiParams(cfg.params, provider),
-            ...(planning && provider.kind === 'llamacpp' ? { chat_template_kwargs: { enable_thinking: true } } : effortParams(info, planning ? 'low' : s.effort, provider.kind)),
+            ...(planning && provider.kind === 'llamacpp' ? { chat_template_kwargs: { enable_thinking: true } } : effortParams(stepInfo, planning ? 'low' : s.effort, provider.kind)),
             // an agent must answer with a tool call (its answer is finish's summary): llama.cpp then cannot write the call as text
             ...(useTools && { tools: toolset!.defs, ...(wrapUp ? { tool_choice: 'none' } : agentText ? { tool_choice: 'required' } : {}) }),
           } as ChatCompletionCreateParamsStreaming;
           const started = Date.now();
           usage = undefined;
-          stopPhase = resumeAt !== undefined ? () => {} : await waitPhase(provider, model, send); // a carry-on request has its own label
+          stopPhase = resumeAt !== undefined ? () => {} : await waitPhase(provider, stepModel, send); // a carry-on request has its own label
           if (wrapUp) send('phase', { label: `${limit} reached: writing the answer from what was found…` });
           const streamed = await streamRound(
             provider,
@@ -321,6 +364,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           completionTokens += usage?.completion_tokens ?? 0;
           billed.prompt += usage?.prompt_tokens ?? 0;
           billed.cached += usage?.cached ?? 0;
+          usd += costOf(usage, stepModel);
 
           // The upstream (a gateway, or the model's own server) sometimes closes a stream early without an error. Ask the
           // model to carry on from what it wrote; its words go on in the same round, so the answer reads as one.
@@ -362,8 +406,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           }
           // an agent run's own token limit: what it sent and wrote, minus what the provider read from its cache
           const overBudget = !!agent && billed.prompt - billed.cached + completionTokens > agent.maxTokens;
-          const usd = price ? ((billed.prompt - billed.cached) * price.input + billed.cached * (price.cached ?? price.input) + completionTokens * price.output) / 1e6 : 0;
-          const overMoney = !!price && usd > agent!.maxUsd!;
+          const overMoney = !!agent?.maxUsd && usd > agent.maxUsd;
           if (step > maxRounds || overBudget || overMoney) {
             // These last calls are not run; the model answers from the results it already has.
             wrapUp = true;

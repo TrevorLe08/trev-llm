@@ -164,6 +164,7 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         }));
       } else if (event === 'round') set((s) => (s.streaming ? { streaming: { ...s.streaming, rounds: [...s.streaming.rounds, { content: '', calls: [] }] } } : {}));
       else if (event === 'model') set((s) => (s.streaming ? { streaming: { ...s.streaming, model: data.model } } : {}));
+      else if (event === 'said') lastRound((r) => ({ ...r, said: [...(r.said ?? []), data.text] }));
       else if (event === 'error') showError(data.message);
       else if (event === 'done' && data) {
         setConversation(data); // null: the chat was deleted meanwhile
@@ -203,6 +204,12 @@ async function follow(path: string, body: object | null, onFail: (message: strin
 export async function stop() {
   const st = get().streaming;
   if (st) await api(`/messages/${st.id}/stop`, 'POST').catch(() => abort?.abort());
+}
+
+// A message to the agent run being written, without stopping it: it shows in the steps once the run takes it in.
+export async function say(content: string) {
+  const st = get().streaming;
+  if (st) await guard(() => api(`/messages/${st.id}/say`, 'POST', { content }));
 }
 
 // Answers a pending tool call; the server is waiting on it inside the open stream.

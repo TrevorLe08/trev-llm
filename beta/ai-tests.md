@@ -1,7 +1,7 @@
 # Nhật ký test AI: đã thử với model local, chờ thử lại với cloud
 
 - **Ngày viết:** 10/11/2026 (thứ Ba). Thêm một mục mỗi lần test với AI thật.
-- **Trạng thái:** T1–T8 với **Gemma 4 E4B local**, thêm T9–T12 (lượt dài, khởi động lại, `ask_user`, `AGENTS.md` + duyệt kế hoạch). Ngày 10/11/2026 chạy lại T2–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 chưa chạy với cloud. Model free: xem phần 5.
+- **Trạng thái:** T1–T8 với **Gemma 4 E4B local**, thêm T9–T13 (lượt dài, khởi động lại, `ask_user`, `AGENTS.md` + duyệt kế hoạch, nhắn giữa chừng). Ngày 10/11/2026 chạy lại T2–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 chưa chạy với cloud. Model free: xem phần 5.
 - **Lỗi tìm ra nhờ chạy cloud:** Undo xoá cả file người dùng tạo **sau** lượt agent (xem T8). Đã sửa.
 - **Cách đọc:** phần 1 là máy và cài đặt chung. Phần 2 là cách chạy lại một test trong app. Phần 3 là từng test: mục đích, cách làm, tiêu chí đạt, kết quả. Phần 4 là thứ cần để ý khi chạy với cloud.
 
@@ -223,6 +223,11 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
 | App chặn sửa / chạy lệnh đến khi đã hỏi | `todo_write` → `ws_write` bị chặn → `ask_user` với kế hoạch 3 bước; folder chưa có file nào (25 s) | Làm xong (68 s, vài lệnh lỗi vì biên dịch trước khi tạo file rồi tự sửa) |
 
 - Cả hai lần `hello.cpp` đều mở đầu đúng `// made by agent`: **luật trong `AGENTS.md` có tác dụng**.
+
+### T13. Nhắn thêm trong lúc agent đang chạy
+
+- **Cách làm:** folder 6 file `n1.txt`…`n6.txt` như T10, chế độ "không hỏi". Giao "Đọc lần lượt n1.txt đến n6.txt… tạo tong.txt ghi tổng". Khi lượt đã có 2 bước thì gửi `POST /messages/:id/say`: "Đổi ý: ghi kết quả vào ketqua.txt, không tạo tong.txt."
+- **Kết quả (Gemma):** tin gửi ở giây 15, được đưa vào trước bước 4 (bước đó hiện `[said]`). Gemma viết lại kế hoạch, đọc tiếp, tạo **`ketqua.txt`** = "Tổng các số là: 147" và **không** tạo `tong.txt`. 31 s. **Đạt.**
 
 ### T7 lần nữa: tự kiểm tra trước `finish`
 

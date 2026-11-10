@@ -118,6 +118,7 @@ export interface Round {
   reasoning?: string; // this turn's thinking
   thinkMs?: number; // how long it thought
   thinkStart?: number; // live only: when this turn started thinking
+  said?: string[]; // an agent run: what the user said while it worked, given to the model before this turn
 }
 
 export interface McpServer {
@@ -195,6 +196,7 @@ export interface AgentOptions {
   maxTokens: number;
   maxUsd?: number; // at the model's price; none = no money limit
   planFirst: boolean; // it shows its plan and waits for an OK before changing anything
+  planModel?: string; // the same provider's model for the planning rounds; none = the run's model
 }
 
 // A set of sources to study from; its chats answer from the sources that are selected.

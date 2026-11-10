@@ -1,7 +1,7 @@
 # Agent mode: tab riêng, AI tự làm nhiều bước
 
 - **Ngày viết:** 29/10/2026. **Viết lại:** 10/11/2026 (thứ Ba): có tab riêng, thiết kế chi tiết, thêm phần cho Gemma 4 gọi tool.
-- **Trạng thái:** **xong phần thiết kế** (10/11/2026), trừ việc thử với Claude và Gemini. Bảng ở phần 0 ghi từng mục, chỗ nào làm khác thiết kế và vì sao. Nhật ký các đợt ở phần 11 (đợt cuối: 11.5). Nhánh `studio-study-outputs`.
+- **Trạng thái:** **xong phần thiết kế** (10/11/2026), trừ việc thử với Claude và Gemini. 5 mục bị sót khỏi bảng phần 0 lúc đầu (nhắn giữa chừng, tóm tắt khi quá dài, model theo bước, báo thiếu git, bỏ file > 20 MB) đã thêm vào bảng và đã làm. Bảng ở phần 0 ghi từng mục, chỗ nào làm khác thiết kế và vì sao. Nhật ký các đợt ở phần 11 (đợt cuối: 11.5). Nhánh `studio-study-outputs`.
 - **Cách đọc:** phần 0 là trạng thái. Phần 1–2 là quyết định. Phần 3 là chuyện model nhỏ gọi tool (có số đo). Phần 4–10 là **thiết kế ban đầu** (có chỗ đã làm khác, phần 0 ghi rõ). Phần 11 là nhật ký từng đợt đã làm. Phần 14 là tính năng đề xuất thêm.
 
 ---
@@ -44,6 +44,11 @@
 | Nội dung file / output là dữ liệu, không phải lệnh | ✅ | Có trong luật agent |
 | Chạy tiếp sau khi server khởi động lại | ✅ | Lượt agent lưu các bước sau mỗi vòng. Lúc server khởi động, lượt chưa xong thành `interrupted`; nút **Continue** (cũng hiện sau khi bấm Dừng) gửi "Continue the task from where you stopped." Đo: Gemma bị cắt sau 4 bước, Continue đọc tiếp từ file thứ 4, kết quả đúng |
 | Chi phí hiện trong lúc chạy | ✅ | Tab Cost: token vào (cache) / ra / tiền và số bước của từng lượt, cộng giới hạn. **Làm khác:** số của lượt đang chạy hiện khi nó xong, không cập nhật từng bước |
+| Nhắn thêm giữa chừng (4.2, 7.5) | ✅ | *(sót khỏi bảng này lúc đầu)* Đang chạy vẫn gõ được: tin vào hàng đợi của lượt (`POST /messages/:id/say`) và được đưa cho model trước bước kế tiếp, kèm câu "The user says, while you work…". Hiện trong dòng thời gian ("You, while it worked: …"), lưu trong bước (`Round.said`) và gửi lại trong lịch sử. Tin tới sau bước cuối thì báo lỗi "gửi lại như tin mới". T13: Gemma đổi tên file theo tin nhắn giữa chừng |
+| Tóm tắt khi vẫn quá dài (7.4) | ✅ | *(sót)* Đã dọn kết quả cũ mà request vẫn vượt mốc thì model viết bản tóm tắt (task, việc đã làm, giá trị còn cần, việc còn lại) thay cho cả lượt, **một lần mỗi lượt**. Token của vòng tóm tắt tính vào giới hạn. Chỉ có unit test (cần lượt > 79k token mới chạy thật) |
+| Model theo bước (9, bản 3) | ✅ | *(sót)* "Plan with": một model khác **cùng provider** cho vòng lập kế hoạch (vòng đầu và sau khi tool lỗi). Giới hạn tiền tính theo giá của từng model. **Chưa thử thật** (cần 2 model cloud có giá, hoặc 2 model local) |
+| Máy không có git (8) | ✅ | *(sót)* Trang Agent hỏi `GET /conversations/agent-setup` và báo đỏ "Git is not installed…" trước khi giao việc. Không thử được trên máy này (có git) |
+| Bỏ qua file > 20 MB khi chụp (8) | ✅ | *(sót)* File lớn hơn 20 MB không vào ảnh chụp, không tính vào giới hạn 500 MB, và Undo không đụng tới nó (ghi trong `info/exclude` mỗi lần chụp, tên được thoát ký tự đặc biệt) |
 | Thử với model cloud | 🟡 | GPT 6 Luna đạt hết T2–T8. Model free làm được việc nhỏ nhưng hết lượt sau vài request. Xem `beta/ai-tests.md`. **Chưa thử Claude, Gemini** (tốn tiền, chờ bạn đồng ý) |
 
 ### 0.2 Tính năng đề xuất thêm (phần 14)

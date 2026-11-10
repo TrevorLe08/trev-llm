@@ -15,6 +15,10 @@ export const OLD_RESULT = 2000; // characters
 export const oldResult = (s = '') =>
   s.length > OLD_RESULT ? `${s.slice(0, OLD_RESULT)}\n…[${s.length - OLD_RESULT} more characters left out of this earlier result: call the tool again if you need them]` : s;
 
+// Model-facing: what the user said to an agent run while it worked (generate.ts), before the turn that came next.
+export const MIDRUN = 'The user says, while you work (take it into account from now on):';
+export const midRun = (said: string[] = []) => said.map((t): ChatCompletionMessageParam => ({ role: 'user', content: `${MIDRUN}\n${t}` }));
+
 // A past tool-using reply is replayed as real tool messages when tools are on; otherwise (other model, tools off)
 // it is flattened to text, since many providers reject tool messages in a request without tools.
 function assistantHistory(m: MessageRow, nativeTools: boolean): ChatCompletionMessageParam[] {
@@ -22,21 +26,22 @@ function assistantHistory(m: MessageRow, nativeTools: boolean): ChatCompletionMe
   if (!rounds) return [{ role: 'assistant', content: m.content }];
   if (!nativeTools) {
     const text = rounds
-      .flatMap((r) => [r.content, ...r.calls.map((c) => `[Đã gọi tool ${c.name}(${c.args}) → ${oldResult(c.result)}]`)])
+      .flatMap((r) => [...(r.said ?? []).map((t) => `[Người dùng nhắn giữa chừng: ${t}]`), r.content, ...r.calls.map((c) => `[Đã gọi tool ${c.name}(${c.args}) → ${oldResult(c.result)}]`)])
       .filter(Boolean)
       .join('\n\n');
     return [{ role: 'assistant', content: text }];
   }
-  return rounds.flatMap((r): ChatCompletionMessageParam[] =>
-    r.calls.length
+  return rounds.flatMap((r): ChatCompletionMessageParam[] => [
+    ...midRun(r.said),
+    ...((r.calls.length
       ? [
           { role: 'assistant', content: r.content || null, tool_calls: toolCallParams(r.calls) },
           ...r.calls.map((c) => ({ role: 'tool' as const, tool_call_id: c.id, content: oldResult(c.result) })),
         ]
       : r.content
         ? [{ role: 'assistant', content: r.content }]
-        : [],
-  );
+        : []) as ChatCompletionMessageParam[]),
+  ]);
 }
 
 export const imagePart = (f: AttachmentRow): ChatCompletionContentPartImage => ({

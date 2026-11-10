@@ -17,6 +17,7 @@ export const AgentOptions = z.object({
   maxTokens: z.number().int().min(10_000).max(10_000_000).default(300_000),
   maxUsd: z.number().positive().max(1000).optional(), // at the model's price (Models page, or the one the provider lists)
   planFirst: z.boolean().default(false), // show the plan (ask_user) before changing anything
+  planModel: z.string().trim().min(1).max(300).optional(), // the same provider's model for the planning rounds
 });
 export type AgentOptions = z.infer<typeof AgentOptions>;
 export const agentOptions = (json: string | null) => AgentOptions.parse(json ? JSON.parse(json) : {});
@@ -359,14 +360,20 @@ const DROPPED = '(An older tool result, removed to keep the conversation short. 
 // Model-facing, after results were dropped: Gemma 4 E4B read 12 files, lost 8 to the drop and wrote the 4 it still saw
 // as "all of them". (Gemma still does not always read again; a bigger model should.)
 export const AFTER_DROP = 'Older tool results were just removed to keep this conversation short (they now say "removed"). Before you use anything from them, read it again.';
+export const agentBudget = (context: number | undefined) => Math.min(AGENT_CONTEXT, context ? context * CONTEXT_SHARE : AGENT_CONTEXT);
+
+// Model-facing: when a run is still too long with old results dropped (big files written, long history), it is replaced
+// by a summary the model writes, as /compact does for a chat.
+export const AGENT_SUMMARY =
+  'This conversation is too long to go on. Summarize the work so far so it can replace it: the task, what is done (files changed, commands run and what they gave), every value or fact found that is still needed, and what is left. Output only the summary.';
+export const SUMMARY_LEAD = 'The work so far, summarized because the conversation got too long (the earlier steps are gone; read files again when you need them):';
 
 // A long run: once the request passes 60% of the model's context (at most AGENT_CONTEXT), every tool result but the last
 // `keep` is replaced by a short note, all at once, so a provider's prompt cache breaks once and not on every step.
 // `measured`: the prompt tokens the provider reported for the last request, truer than the estimate (which let a run
 // reach 53k before dropping). The calls themselves stay, todo_write's plan with them. Returns whether anything was dropped.
 export function dropOldResults(messages: ChatCompletionMessageParam[], context: number | undefined, keep = 3, measured?: number) {
-  const budget = Math.min(AGENT_CONTEXT, context ? context * CONTEXT_SHARE : AGENT_CONTEXT);
-  if ((measured ?? estTokens(JSON.stringify(messages))) <= budget) return false;
+  if ((measured ?? estTokens(JSON.stringify(messages))) <= agentBudget(context)) return false;
   const results = messages.flatMap((m, i) => (m.role === 'tool' && typeof m.content === 'string' && m.content.length > DROPPED.length ? [i] : []));
   for (const i of results.slice(0, -keep)) messages[i] = { ...(messages[i] as ChatCompletionToolMessageParam), content: DROPPED };
   return results.length > keep;
