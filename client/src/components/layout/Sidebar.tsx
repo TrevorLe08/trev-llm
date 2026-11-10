@@ -99,10 +99,10 @@ function ManageMenu({ rail }: { rail?: boolean }) {
   );
 }
 
-// The open chat, plain (/chat/:id), in a project (/projects/:projectId/chat/:id) or in a notebook.
+// The open chat, plain (/chat/:id), in a project (/trevs/:projectId/chat/:id) or in a notebook.
 function useOpenChatId() {
   const plain = useMatch('/chat/:conversationId');
-  const inProject = useMatch('/projects/:projectId/chat/:conversationId');
+  const inProject = useMatch('/trevs/:projectId/chat/:conversationId');
   const inNotebook = useMatch('/notebooks/:notebookId/chat/:conversationId');
   return (plain ?? inProject ?? inNotebook)?.params.conversationId;
 }
@@ -144,7 +144,7 @@ function ChatRow({ c, projects }: { c: ConvSummary; projects: Project[] }) {
           {!c.project_id && !c.notebook_id && projects.length > 0 && (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
-                <FolderInput /> Move to project
+                <FolderInput /> Move to Trev
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
                 {projects.map((p) => (
@@ -153,7 +153,7 @@ function ChatRow({ c, projects }: { c: ConvSummary; projects: Project[] }) {
                     onSelect={async () => {
                       const ok = await ask({
                         title: `Move to ${p.name}?`,
-                        description: `"${c.title}" becomes a chat of this project for good: it cannot be taken out again.`,
+                        description: `"${c.title}" becomes a chat of this Trev for good: it cannot be taken out again.`,
                         confirm: 'Move',
                       });
                       if (ok === null || !(await moveConversation(c.id, p.id))) return;
@@ -171,7 +171,7 @@ function ChatRow({ c, projects }: { c: ConvSummary; projects: Project[] }) {
             onSelect={async () => {
               const ok = await ask({ title: 'Delete chat?', description: `"${c.title}" will be deleted permanently.`, confirm: 'Delete', destructive: true });
               if (ok === null) return;
-              if (c.id === currentId) navigate(c.project_id ? `/projects/${c.project_id}` : c.notebook_id ? `/notebooks/${c.notebook_id}` : '/');
+              if (c.id === currentId) navigate(c.project_id ? `/trevs/${c.project_id}` : c.notebook_id ? `/notebooks/${c.notebook_id}` : '/');
               void deleteConversation(c.id);
             }}
           >
@@ -245,7 +245,7 @@ export default function Sidebar() {
   const showSidebar = useStore((s) => (s.narrow ? s.drawer === 'sidebar' : s.showSidebar));
   const width = useStore((s) => s.sidebarWidth);
   const currentId = useOpenChatId();
-  const currentProject = useMatch('/projects/:projectId')?.params.projectId;
+  const currentProject = useMatch('/trevs/:projectId')?.params.projectId;
   const currentNotebook = useMatch('/notebooks/:notebookId')?.params.notebookId;
   const inNotebooks = !!useMatch('/notebooks/*'); // a notebook's chats light up "Notebooks", not "Chat"
   const onChat = !!useMatch('/') || (!!currentId && !inNotebooks); // new chat (/) or an open one
@@ -353,12 +353,12 @@ export default function Sidebar() {
         <>
           <div className="flex items-center justify-between pr-2 pl-2 pb-1 text-xs font-medium text-muted-foreground">
             <span className="flex min-w-0 items-center gap-0.5">
-              <FoldToggle id="projects" label="projects" open={projectsOpen} />
-              <Link to="/projects" className="hover:text-foreground" title="All projects">
-                Projects
+              <FoldToggle id="projects" label="Trevs" open={projectsOpen} />
+              <Link to="/trevs" className="hover:text-foreground" title="All Trevs">
+                Trevs
               </Link>
             </span>
-            <Button variant="ghost" size="icon-xs" onClick={() => setCreating(true)} aria-label="New project" title="New project">
+            <Button variant="ghost" size="icon-xs" onClick={() => setCreating(true)} aria-label="New Trev" title="New Trev">
               <FolderPlus />
             </Button>
           </div>
@@ -370,7 +370,7 @@ export default function Sidebar() {
                 fold={`project:${p.id}`}
                 name={p.name}
                 emoji={p.icon}
-                to={`/projects/${p.id}`}
+                to={`/trevs/${p.id}`}
                 current={p.id === currentProject}
                 chats={all.filter((c) => c.project_id === p.id)}
                 projects={projects}
@@ -380,7 +380,7 @@ export default function Sidebar() {
             {!projects.length && (
               <li>
                 <button className="w-full rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-sidebar-accent" onClick={() => setCreating(true)}>
-                  New project
+                  New Trev
                 </button>
               </li>
             )}

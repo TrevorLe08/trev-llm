@@ -91,7 +91,7 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
           </div>
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Project options">
+              <Button variant="ghost" size="icon" aria-label="Trev options">
                 <MoreHorizontal />
               </Button>
             </DropdownMenuTrigger>
@@ -104,7 +104,7 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
                 onSelect={async () => {
                   const n = chats.length;
                   const ok = await ask({
-                    title: 'Delete project?',
+                    title: 'Delete Trev?',
                     description: `"${project.name}"${n ? ` and its ${n} chat${n > 1 ? 's' : ''}` : ''} will be deleted permanently.`,
                     confirm: 'Delete',
                     destructive: true,
@@ -114,7 +114,7 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
                   void deleteProject(project.id);
                 }}
               >
-                <Trash2 /> Delete project
+                <Trash2 /> Delete Trev
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -127,7 +127,7 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
         ) : (
           <div className="flex flex-col items-center gap-3 py-16 text-center text-sm text-muted-foreground">
             <MessagesSquare className="size-6" />
-            The AI uses the same instructions and files every time you chat in this project.
+            The AI uses the same instructions and files every time you chat in this Trev.
           </div>
         )}
       </div>
@@ -216,7 +216,7 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
               <FileTree projectId={project.id} files={created} onOpen={(f) => setOpened(f.id)} />
             </div>
           ) : (
-            <p className="text-xs text-muted-foreground">Files the AI writes in this project's chats (code, reports, data) show up here. It never changes your files.</p>
+            <p className="text-xs text-muted-foreground">Files the AI writes in this Trev's chats (code, reports, data) show up here. It never changes your files.</p>
           )}
         </Panel>
         <input
@@ -250,7 +250,7 @@ function InstructionsDialog({ v, onClose }: { v: ProjectView; onClose: () => voi
           <DialogTitle>Instructions</DialogTitle>
           <DialogDescription>How the AI should work in every chat of {v.project.name}: role, tone, what to focus on or avoid.</DialogDescription>
         </DialogHeader>
-        <Textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} maxLength={20_000} className="max-h-[60vh] min-h-56" aria-label="Project instructions" />
+        <Textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} maxLength={20_000} className="max-h-[60vh] min-h-56" aria-label="Trev instructions" />
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Cancel
@@ -279,7 +279,7 @@ function DetailsDialog({ v, onClose }: { v: ProjectView; onClose: () => void }) 
         >
           <DialogHeader>
             <DialogTitle>Edit details</DialogTitle>
-            <DialogDescription className="sr-only">Change the project name and what it is for.</DialogDescription>
+            <DialogDescription className="sr-only">Change the Trev name and what it is for.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
             <Label htmlFor="project-name">Name</Label>

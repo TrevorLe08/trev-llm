@@ -34,7 +34,7 @@ export default function CreatedFiles({ conversationId, rounds }: { conversationI
             disabled={!file}
             onClick={() => file && setOpened(file.id)}
             className="rounded-lg text-left transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-50 [&>div]:bg-transparent"
-            title={file ? `Open ${f.path}` : project ? `${f.path} was removed from the project` : f.path}
+            title={file ? `Open ${f.path}` : project ? `${f.path} was removed from the Trev` : f.path}
           >
             <FileChip name={f.path} />
           </button>

@@ -54,10 +54,10 @@ Gõ tin nhắn ở ô dưới cùng. **Enter** để gửi, **Shift + Enter** đ
 ![Thanh bên](help:sidebar)
 
 - **New chat** mở cuộc chat mới, nút bên cạnh thu gọn thanh bên.
-- **Search** (hoặc **Ctrl + K**) tìm chat, project, notebook và trang. Xem [Chat hiệu quả](/help/chat).
-- **Projects:** mỗi project là một thư mục chat có chung hướng dẫn và file nguồn, xem [Projects](/help/projects). Nút thư mục có dấu + tạo project mới.
+- **Search** (hoặc **Ctrl + K**) tìm chat, Trev, notebook và trang. Xem [Chat hiệu quả](/help/chat).
+- **Trevs:** mỗi Trev là một thư mục chat có chung hướng dẫn và file nguồn, xem [Trevs](/help/projects). Nút thư mục có dấu + tạo Trev mới.
 - **Notebooks:** học và nghiên cứu từ tài liệu, có trích dẫn và Studio, xem [Notebooks](/help/notebooks).
-- **Chats:** mỗi dòng có menu **…** để **Rename**, **Move to project** hoặc **Delete**.
+- **Chats:** mỗi dòng có menu **…** để **Rename**, **Move to Trev** hoặc **Delete**.
 - **Manage** mở Models, Usage, MCP, Skills và Settings. **Profile** ở dưới cùng mở hồ sơ của bạn.
 - **Cửa sổ hẹp** (từ 1024 px trở xuống: nửa màn hình PC, iPad): thanh bên thu thành dải icon. Mở ra thì nó trượt đè lên trang, phía sau tối lại; bấm vào chỗ tối, nhấn **Esc** hoặc mở một chat để đóng. Panel bên phải của chat và hai cột của notebook cũng vậy, mỗi lúc một cái.
 
@@ -65,7 +65,7 @@ Gõ tin nhắn ở ô dưới cùng. **Enter** để gửi, **Shift + Enter** đ
 
 - Muốn chat tốt hơn: [Chat hiệu quả](/help/chat).
 - Muốn đỡ tốn tiền và token: [Token và context](/help/context).
-- Làm việc dài với tài liệu: [Projects](/help/projects).
+- Làm việc dài với tài liệu: [Trevs](/help/projects).
 `,
     en: `Trev AI does not come with models. You connect it to a **provider** (where a model runs) and pick a model to chat with. There are three ways:
 
@@ -116,10 +116,10 @@ Type in the box at the bottom. **Enter** sends, **Shift + Enter** starts a new l
 ![The sidebar](help:sidebar)
 
 - **New chat** opens a fresh chat; the button next to it collapses the sidebar.
-- **Search** (or **Ctrl + K**) finds chats, projects, notebooks and pages. See [Chatting well](/help/chat).
-- **Projects:** a project is a folder of chats that share instructions and source files, see [Projects](/help/projects). The folder button with a + makes a new one.
+- **Search** (or **Ctrl + K**) finds chats, Trevs, notebooks and pages. See [Chatting well](/help/chat).
+- **Trevs:** a Trev is a folder of chats that share instructions and source files, see [Trevs](/help/projects). The folder button with a + makes a new one.
 - **Notebooks:** study and research from your documents, with citations and Studio, see [Notebooks](/help/notebooks).
-- **Chats:** every row has a **…** menu with **Rename**, **Move to project** and **Delete**.
+- **Chats:** every row has a **…** menu with **Rename**, **Move to Trev** and **Delete**.
 - **Manage** opens Models, Usage, MCP, Skills and Settings. **Profile** at the bottom opens your profile.
 - **Narrow windows** (1024 px or less: half a PC screen, an iPad): the sidebar shrinks to a strip of icons. Opened, it slides over the page, which is dimmed behind it; click the dimmed part, press **Esc** or open a chat to close it. The chat's right panel and a notebook's two columns work the same way, one at a time.
 
@@ -127,7 +127,7 @@ Type in the box at the bottom. **Enter** sends, **Shift + Enter** starts a new l
 
 - Better chats: [Chatting well](/help/chat).
 - Spend fewer tokens and less money: [Tokens and context](/help/context).
-- Long work with documents: [Projects](/help/projects).
+- Long work with documents: [Trevs](/help/projects).
 `,
   },
 
@@ -141,7 +141,7 @@ Type in the box at the bottom. **Enter** sends, **Shift + Enter** starts a new l
 - **Enter** gửi, **Shift + Enter** xuống dòng.
 - Nút **kẹp giấy** (hoặc kéo thả file vào ô chat) để đính kèm. Nhận ảnh và tài liệu (PDF, Word, Excel, PowerPoint, txt, md, csv), tối đa 20 MB mỗi file.
 - Ảnh chỉ model có khả năng nhìn (vision) mới đọc được. Model không có vision thì app báo khi bạn gửi.
-- Code hoặc cả thư mục thì đưa vào **project** thay vì đính kèm, xem [Projects](/help/projects).
+- Code hoặc cả thư mục thì đưa vào **Trev** thay vì đính kèm, xem [Trevs](/help/projects).
 - Gửi file bằng model **cloud** sẽ hỏi lại trước vì file rời khỏi máy.
 
 ## Thinking (mức suy nghĩ)
@@ -178,9 +178,9 @@ Bấm ô **Search** ở thanh bên hoặc nhấn **Ctrl + K** ở bất kỳ đ�
 
 ![Hộp tìm kiếm](help:search)
 
-- Chưa gõ gì: hiện **Recents** (chat gần đây) và **Actions** (New chat, New project, New notebook).
-- Khi gõ: tìm trong tiêu đề **và nội dung** các chat, tên project, tên notebook và các trang (Projects, Notebooks, Models, MCP, Skills, Settings, Help). Chat thuộc project hay notebook hiện kèm tên của nó.
-- Các tab **All / Chats / Projects / Notebooks / Pages** lọc theo loại. Phím **Tab** đổi tab, **↑ ↓** di chuyển, **Enter** mở, **Esc** đóng.
+- Chưa gõ gì: hiện **Recents** (chat gần đây) và **Actions** (New chat, New Trev, New notebook).
+- Khi gõ: tìm trong tiêu đề **và nội dung** các chat, tên Trev, tên notebook và các trang (Trevs, Notebooks, Models, MCP, Skills, Settings, Help). Chat thuộc Trev hay notebook hiện kèm tên của nó.
+- Các tab **All / Chats / Trevs / Notebooks / Pages** lọc theo loại. Phím **Tab** đổi tab, **↑ ↓** di chuyển, **Enter** mở, **Esc** đóng.
 
 ## Panel bên phải
 
@@ -194,7 +194,7 @@ Nút ở góc trên phải bật tắt panel. Nó cho biết chat đã dùng bao
 ## Mẹo
 
 - Mỗi chủ đề một chat. Chat dài và lẫn nhiều thứ làm model chậm, tốn token và dễ nhầm.
-- Nói rõ vai trò, định dạng và độ dài mong muốn ở ngay tin đầu. Muốn luôn như vậy thì dùng [Cá nhân hóa](/help/personalization) hoặc Instructions của project.
+- Nói rõ vai trò, định dạng và độ dài mong muốn ở ngay tin đầu. Muốn luôn như vậy thì dùng [Cá nhân hóa](/help/personalization) hoặc Instructions của Trev.
 - Không hài lòng với câu trả lời? Sửa câu hỏi cho cụ thể hơn thay vì nhắn thêm nhiều lượt sửa.
 `,
     en: `This part covers what you use every day around the message box.
@@ -206,7 +206,7 @@ Nút ở góc trên phải bật tắt panel. Nó cho biết chat đã dùng bao
 - **Enter** sends, **Shift + Enter** starts a new line.
 - The **paperclip** button (or dropping files on the chat box) attaches. Images and documents are accepted (PDF, Word, Excel, PowerPoint, txt, md, csv), up to 20 MB each.
 - Only models that can see (vision) read images. For a model without vision the app tells you when you send.
-- Code or whole folders belong in a **project**, not attachments, see [Projects](/help/projects).
+- Code or whole folders belong in a **Trev**, not attachments, see [Trevs](/help/projects).
 - Sending files to a **cloud** model asks first, since the files leave your computer.
 
 ## Thinking
@@ -243,9 +243,9 @@ Click **Search** in the sidebar or press **Ctrl + K** anywhere:
 
 ![The search box](help:search)
 
-- Nothing typed yet: **Recents** (latest chats) and **Actions** (New chat, New project, New notebook).
-- While typing: searches chat titles **and message text**, project names, notebook names and pages (Projects, Notebooks, Models, MCP, Skills, Settings, Help). A chat in a project or notebook shows its name.
-- The **All / Chats / Projects / Notebooks / Pages** tabs filter by kind. **Tab** changes tab, **↑ ↓** moves, **Enter** opens, **Esc** closes.
+- Nothing typed yet: **Recents** (latest chats) and **Actions** (New chat, New Trev, New notebook).
+- While typing: searches chat titles **and message text**, Trev names, notebook names and pages (Trevs, Notebooks, Models, MCP, Skills, Settings, Help). A chat in a Trev or notebook shows its name.
+- The **All / Chats / Trevs / Notebooks / Pages** tabs filter by kind. **Tab** changes tab, **↑ ↓** moves, **Enter** opens, **Esc** closes.
 
 ## The right panel
 
@@ -259,7 +259,7 @@ The button at the top right shows or hides it. It tells you how many tokens the 
 ## Tips
 
 - One topic per chat. Long chats about many things are slower, cost more and confuse the model.
-- State the role, format and length you want in the first message. To make that permanent use [Personalization](/help/personalization) or a project's Instructions.
+- State the role, format and length you want in the first message. To make that permanent use [Personalization](/help/personalization) or a Trev's Instructions.
 - Not happy with an answer? Edit the question to be more specific instead of sending many correction turns.
 `,
   },
@@ -272,10 +272,10 @@ The button at the top right shows or hides it. It tells you how many tokens the 
 ## Đọc ô Context
 
 - Dòng đầu: phần trăm đã dùng và **đã dùng / giới hạn** (ví dụ \`2k / 1M\`).
-- Thanh màu và danh sách bên dưới chia ra từng phần: **Messages**, **Summary (/compact)**, **System prompt**, **Project files**, **MCP tools**, **Skills**, **Attachments**, **Images**, rồi **Last reply** (câu trả lời gần nhất) và **Free** (còn trống).
+- Thanh màu và danh sách bên dưới chia ra từng phần: **Messages**, **Summary (/compact)**, **System prompt**, **Trev files**, **MCP tools**, **Skills**, **Attachments**, **Images**, rồi **Last reply** (câu trả lời gần nhất) và **Free** (còn trống).
 - Dòng chú thích nhỏ: *Total from the provider; the breakdown is estimated.* Tổng số do provider báo, còn cách chia ra là ước lượng.
 
-Panel còn có **Skills used**, **Tools used** và một mục cuối: **Files sent** ở chat thường (chat project không đính kèm file; nó có mục **Sources** liệt kê file của project).
+Panel còn có **Skills used**, **Tools used** và một mục cuối: **Files sent** ở chat thường (chat Trev không đính kèm file; nó có mục **Sources** liệt kê file của Trev).
 
 ## Giới hạn của model lấy từ đâu
 
@@ -313,10 +313,10 @@ Manage → **Usage**: mọi lần app gọi model (chat, viết lại câu hỏi
 1. **Mỗi chủ đề một chat.** Đây là cách hiệu quả nhất.
 2. **Việc dễ dùng model nhỏ hoặc local** (dịch, tóm tắt ngắn); để model mạnh cho việc khó. Gắn sao ⭐ các model bạn tin dùng, Auto sẽ ưu tiên chúng.
 3. **Thinking thấp** cho câu hỏi đơn giản, xem [Chat hiệu quả](/help/chat).
-4. **Tài liệu dùng nhiều lần** đưa vào [project](/help/projects) thay vì đính kèm lại mỗi chat.
+4. **Tài liệu dùng nhiều lần** đưa vào [Trev](/help/projects) thay vì đính kèm lại mỗi chat.
 5. **Tắt Tools** khi không cần: danh sách công cụ MCP và skill cũng chiếm context (dòng *MCP tools* và *Skills*).
 6. **Đừng dán cả file lớn** khi chỉ cần vài đoạn.
-7. Với project nhiều file: để model tự tìm file bằng công cụ thay vì gửi nguyên văn, xem [Projects](/help/projects).
+7. Với Trev nhiều file: để model tự tìm file bằng công cụ thay vì gửi nguyên văn, xem [Trevs](/help/projects).
 8. **Studio:** chọn model rẻ trước khi bấm tạo, xem [Notebooks](/help/notebooks).
 9. Xem tiền và token đi đâu ở trang **Usage** (phần trên), lọc theo việc hoặc model để tìm chỗ tốn nhất.
 `,
@@ -327,10 +327,10 @@ Manage → **Usage**: mọi lần app gọi model (chat, viết lại câu hỏi
 ## Reading the Context panel
 
 - Top line: the percentage used and **used / limit** (for example \`2k / 1M\`).
-- The coloured bar and the list below split it into parts: **Messages**, **Summary (/compact)**, **System prompt**, **Project files**, **MCP tools**, **Skills**, **Attachments**, **Images**, then **Last reply** and **Free**.
+- The coloured bar and the list below split it into parts: **Messages**, **Summary (/compact)**, **System prompt**, **Trev files**, **MCP tools**, **Skills**, **Attachments**, **Images**, then **Last reply** and **Free**.
 - The small note: *Total from the provider; the breakdown is estimated.* The total comes from the provider, the split is an estimate.
 
-The panel also lists **Skills used**, **Tools used** and a last section: **Files sent** in a normal chat (project chats take no attachments; they get a **Sources** section listing the project's files instead).
+The panel also lists **Skills used**, **Tools used** and a last section: **Files sent** in a normal chat (Trev chats take no attachments; they get a **Sources** section listing the Trev's files instead).
 
 ## Where a model's limit comes from
 
@@ -368,128 +368,128 @@ Manage → **Usage**: every model call the app makes (chat, rewriting a question
 1. **One topic per chat.** The most effective habit.
 2. **Easy jobs on small or local models** (translation, short summaries); keep strong models for hard work. Star ⭐ the models you trust and Auto prefers them.
 3. **Low Thinking** for simple questions, see [Chatting well](/help/chat).
-4. **Documents you reuse** go in a [project](/help/projects) instead of being attached to every chat.
+4. **Documents you reuse** go in a [Trev](/help/projects) instead of being attached to every chat.
 5. **Turn Tools off** when you don't need them: the MCP and skill lists also take context (the *MCP tools* and *Skills* rows).
 6. **Don't paste a whole large file** when a few paragraphs will do.
-7. For projects with many files: let the model search them with tools instead of sending everything, see [Projects](/help/projects).
+7. For Trevs with many files: let the model search them with tools instead of sending everything, see [Trevs](/help/projects).
 8. **Studio:** pick a cheap model before making something, see [Notebooks](/help/notebooks).
 9. See where tokens and money go on the **Usage** page (above), filtered by use or model to find what costs most.
 `,
   },
 
   projects: {
-    vi: `Dùng **project** khi bạn làm một việc dài với cùng tài liệu và cùng cách làm (luận văn, một codebase, một môn học). Project gom ba thứ: hướng dẫn chung, file nguồn, và các chat liên quan.
+    vi: `Dùng **Trev** khi bạn làm một việc dài với cùng tài liệu và cùng cách làm (luận văn, một codebase, một môn học). Trev gom ba thứ: hướng dẫn chung, file nguồn, và các chat liên quan.
 
-![Trang project](help:project)
+![Trang Trev](help:project)
 
-Tạo project bằng nút thư mục có dấu + ở mục **Projects** trên thanh bên. Danh sách tất cả project ở **Projects** (bấm chữ để mở).
+Tạo Trev bằng nút thư mục có dấu + ở mục **Trevs** trên thanh bên. Danh sách tất cả Trev ở **Trevs** (bấm chữ để mở).
 
 ## Instructions
 
-Bấm **Edit** ở khung **Instructions** để dặn AI cách làm việc trong **mọi chat của project**: vai trò, giọng văn, ngôn ngữ trả lời, điều cần tránh, cách trích nguồn.
+Bấm **Edit** ở khung **Instructions** để dặn AI cách làm việc trong **mọi chat của Trev**: vai trò, giọng văn, ngôn ngữ trả lời, điều cần tránh, cách trích nguồn.
 
 > Ví dụ: "Bạn là cố vấn luận văn của tôi. Trả lời bằng tiếng Việt học thuật, nêu tên file nguồn khi dùng, và nói rõ nếu nguồn không có thông tin."
 
 ## Sources (file nguồn)
 
-![Cột bên phải của trang project](help:project-side)
+![Cột bên phải của trang Trev](help:project-side)
 
 Bấm **Add** ở **Sources** để thêm file hoặc cả **folder**, hoặc kéo thả vào trang.
 
 - Nhận PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), text, Markdown, CSV, code, LaTeX và ảnh. Không đọc chữ trong bản scan (PDF scan đọc được trong [Notebooks](/help/notebooks)); không hỗ trợ .doc/.xls/.ppt đời cũ.
-- Tối đa 1000 file, 200 MB mỗi project. Folder giữ nguyên cấu trúc và hiện dạng cây. Tự bỏ qua \`node_modules\`, \`.git\`, \`dist\`, \`build\`, \`.venv\`…
+- Tối đa 1000 file, 200 MB mỗi Trev. Folder giữ nguyên cấu trúc và hiện dạng cây. Tự bỏ qua \`node_modules\`, \`.git\`, \`dist\`, \`build\`, \`.venv\`…
 - Rê chuột vào file hoặc folder để đổi tên (gõ đường dẫn có folder để chuyển file vào folder). **New folder** tạo folder, kể cả folder rỗng.
 - Dòng chú thích dưới danh sách cho biết tổng số file và số token (ví dụ *3 files · ~85 tokens of text*).
 
 ### Model đọc file nguồn như thế nào
 
 - Nếu toàn bộ nguồn vừa trong **một nửa context** của model (tối đa khoảng 100k token), chúng được **gửi nguyên văn** kèm mỗi tin.
-- Nếu nhiều hơn, model chỉ thấy danh sách file và **tự tìm, tự mở** bằng công cụ (\`project_search\`, \`project_read\`, \`project_list\`). Cần model hỗ trợ tool calling; công cụ này luôn bật trong chat của project, không cần nút Tools.
+- Nếu nhiều hơn, model chỉ thấy danh sách file và **tự tìm, tự mở** bằng công cụ (\`project_search\`, \`project_read\`, \`project_list\`). Cần model hỗ trợ tool calling; công cụ này luôn bật trong chat của Trev, không cần nút Tools.
 - Ảnh: tối đa 10 ảnh và model có vision thì gửi kèm; nhiều hơn thì model tự mở từng ảnh khi cần.
 
 ## Created by AI (file do AI tạo)
 
-Trong chat của project, AI có thể **lưu file mới**: script, báo cáo Markdown, CSV, và cả Word, Excel, PowerPoint, PDF (xem [AI tạo file](/help/files)). Word, Excel, PDF xem trước được nội dung; PowerPoint xem được ảnh từng slide.
+Trong chat của Trev, AI có thể **lưu file mới**: script, báo cáo Markdown, CSV, và cả Word, Excel, PowerPoint, PDF (xem [AI tạo file](/help/files)). Word, Excel, PDF xem trước được nội dung; PowerPoint xem được ảnh từng slide.
 
 - AI **chỉ tạo mới**, không bao giờ sửa hay xóa file của bạn. Trùng tên thì file mới thành \`a (2).py\`.
 - Nhờ sửa một file thì AI tạo **bản sao đã sửa** cạnh bản gốc và nói đã đổi gì. Thấy ổn thì bạn tự xóa bản cũ.
 - Bấm vào file để **xem** (code có tô màu), **tải về**, hoặc **Use as a source** để biến nó thành file nguồn.
 - Tải một script do AI viết (.bat, .ps1, .sh, .py, .js, .html…) sẽ hỏi lại. **Hãy đọc code trước khi chạy**: tài liệu nguồn có thể chứa chỉ dẫn độc hại nhắm vào AI.
 
-## Chat trong project
+## Chat trong Trev
 
-- Ô nhập ở đầu trang project mở chat mới ngay trong project. Chat có địa chỉ riêng dạng \`/projects/…/chat/…\`.
-- Chat trong project **không đính kèm file**: kéo file vào ô chat thì file được thêm vào Sources.
-- Chat thường có thể chuyển vào project (menu **…** → **Move to project**), nhưng **không chuyển ngược ra** hay sang project khác.
-- **Xóa project thì xóa luôn các chat bên trong.**
+- Ô nhập ở đầu trang Trev mở chat mới ngay trong Trev. Chat có địa chỉ riêng dạng \`/trevs/…/chat/…\`.
+- Chat trong Trev **không đính kèm file**: kéo file vào ô chat thì file được thêm vào Sources.
+- Chat thường có thể chuyển vào Trev (menu **…** → **Move to Trev**), nhưng **không chuyển ngược ra** hay sang Trev khác.
+- **Xóa Trev thì xóa luôn các chat bên trong.**
 
-## Local only cho project
+## Local only cho Trev
 
-Công tắc **Local only** ở đầu cột phải: khi bật, chat của project chỉ dùng được model local. Dùng khi nguồn là tài liệu riêng tư. Xem [Riêng tư](/help/privacy).
+Công tắc **Local only** ở đầu cột phải: khi bật, chat của Trev chỉ dùng được model local. Dùng khi nguồn là tài liệu riêng tư. Xem [Riêng tư](/help/privacy).
 
 ## Mẹo
 
-- Một project cho một đề tài; chat mới cho mỗi câu hỏi lớn.
+- Một Trev cho một đề tài; chat mới cho mỗi câu hỏi lớn.
 - Đặt tên file nguồn rõ ràng (\`chuong-2-solar.md\` tốt hơn \`final2.md\`) vì AI chọn file theo tên.
 `,
-    en: `Use a **project** for long work on the same documents and the same way of working (a thesis, a codebase, a course). A project gathers three things: shared instructions, source files and the related chats.
+    en: `Use a **Trev** for long work on the same documents and the same way of working (a thesis, a codebase, a course). A Trev gathers three things: shared instructions, source files and the related chats.
 
-![A project page](help:project)
+![A Trev page](help:project)
 
-Make one with the folder button with a + in the **Projects** section of the sidebar. All projects are listed under **Projects** (click the word).
+Make one with the folder button with a + in the **Trevs** section of the sidebar. All Trevs are listed under **Trevs** (click the word).
 
 ## Instructions
 
-Click **Edit** on the **Instructions** card to tell the AI how to work in **every chat of the project**: role, tone, answer language, what to avoid, how to cite.
+Click **Edit** on the **Instructions** card to tell the AI how to work in **every chat of the Trev**: role, tone, answer language, what to avoid, how to cite.
 
 > Example: "You are my thesis advisor. Answer in clear academic English, name the source file when you use one, and say so when the sources do not cover a question."
 
 ## Sources
 
-![The right column of a project page](help:project-side)
+![The right column of a Trev page](help:project-side)
 
 Click **Add** under **Sources** to add files or whole **folders**, or drag and drop onto the page.
 
 - Accepted: PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), text, Markdown, CSV, code, LaTeX and images. Text inside scans is not read (scanned PDFs can be read in [Notebooks](/help/notebooks)); old .doc/.xls/.ppt are not supported.
-- Up to 1000 files and 200 MB per project. Folders keep their structure and show as a tree. \`node_modules\`, \`.git\`, \`dist\`, \`build\`, \`.venv\`… are skipped.
+- Up to 1000 files and 200 MB per Trev. Folders keep their structure and show as a tree. \`node_modules\`, \`.git\`, \`dist\`, \`build\`, \`.venv\`… are skipped.
 - Hover a file or folder to rename it (type a path with a folder to move a file into it). **New folder** makes a folder, even an empty one.
 - The note under the list shows the file count and tokens (e.g. *3 files · ~85 tokens of text*).
 
 ### How the model reads the sources
 
 - If all sources fit in **half of the model's context** (up to about 100k tokens), they are **sent whole** with each message.
-- If there is more, the model only sees the file list and **searches and opens files itself** with tools (\`project_search\`, \`project_read\`, \`project_list\`). This needs a model with tool calling; these tools are always on in project chats, no Tools button needed.
+- If there is more, the model only sees the file list and **searches and opens files itself** with tools (\`project_search\`, \`project_read\`, \`project_list\`). This needs a model with tool calling; these tools are always on in Trev chats, no Tools button needed.
 - Images: up to 10 are sent along when the model has vision; with more, the model opens them one by one when needed.
 
 ## Created by AI
 
-In a project chat the AI can **save new files**: scripts, Markdown reports, CSV, and Word, Excel, PowerPoint and PDF too (see [AI-made files](/help/files)). Word, Excel and PDF preview their content; PowerPoint previews each slide.
+In a Trev chat the AI can **save new files**: scripts, Markdown reports, CSV, and Word, Excel, PowerPoint and PDF too (see [AI-made files](/help/files)). Word, Excel and PDF preview their content; PowerPoint previews each slide.
 
 - The AI **only creates new files** and never changes or deletes yours. On a name clash the new one becomes \`a (2).py\`.
 - Asked to change a file, it writes an **edited copy** next to the original and says what changed. If you like it, delete the old one yourself.
 - Click a file to **view** it (code is highlighted), **download** it, or **Use as a source** to turn it into a source file.
 - Downloading a script the AI wrote (.bat, .ps1, .sh, .py, .js, .html…) asks first. **Read the code before running it**: source documents can hide instructions aimed at the AI.
 
-## Chats in a project
+## Chats in a Trev
 
-- The box at the top of the project page starts a new chat inside it. These chats have their own address like \`/projects/…/chat/…\`.
-- Chats in a project **take no attachments**: files dropped on the chat box are added to Sources.
-- A normal chat can be moved in (menu **…** → **Move to project**), but it **cannot be moved out** or to another project.
-- **Deleting a project deletes its chats too.**
+- The box at the top of the Trev page starts a new chat inside it. These chats have their own address like \`/trevs/…/chat/…\`.
+- Chats in a Trev **take no attachments**: files dropped on the chat box are added to Sources.
+- A normal chat can be moved in (menu **…** → **Move to Trev**), but it **cannot be moved out** or to another Trev.
+- **Deleting a Trev deletes its chats too.**
 
-## Local only for a project
+## Local only for a Trev
 
-The **Local only** switch at the top of the right column: when on, the project's chats can only use local models. Use it when the sources are private. See [Privacy](/help/privacy).
+The **Local only** switch at the top of the right column: when on, the Trev's chats can only use local models. Use it when the sources are private. See [Privacy](/help/privacy).
 
 ## Tips
 
-- One project per topic; a new chat for each big question.
+- One Trev per topic; a new chat for each big question.
 - Name source files clearly (\`chapter-2-solar.md\` beats \`final2.md\`), since the AI picks files by name.
 `,
   },
 
   notebooks: {
-    vi: `**Notebook** là nơi học và nghiên cứu từ tài liệu của bạn, giống NotebookLM. Bạn thêm nguồn, hỏi đáp có trích dẫn, và để **Studio** làm thẻ ghi nhớ, quiz, báo cáo, slide… từ chính các nguồn đó. Notebook tách riêng khỏi project.
+    vi: `**Notebook** là nơi học và nghiên cứu từ tài liệu của bạn, giống NotebookLM. Bạn thêm nguồn, hỏi đáp có trích dẫn, và để **Studio** làm thẻ ghi nhớ, quiz, báo cáo, slide… từ chính các nguồn đó. Notebook tách riêng khỏi Trev.
 
 Tạo notebook ở mục **Notebooks** trên thanh bên (nút có dấu +). Trang **Notebooks** liệt kê mọi notebook dạng thẻ: menu **⋮** trên thẻ để đổi tên hoặc xóa, bấm icon để chọn emoji.
 
@@ -513,7 +513,7 @@ Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định)
 - **Tài liệu lớn:** PDF tối đa **500 MB và 3.000 trang**, file khác tối đa **50 MB**; sách dài hơn thì tách thành nhiều phần. Nút **Add sources** hiện phần trăm đã gửi, rồi *Reading* trong lúc app đọc chữ trong file (từ vài giây đến vài phút, tùy file nhiều chữ hay nhiều hình). File được đọc lần lượt từng cái, nên thêm nhiều file lớn một lúc cũng không làm máy hết RAM. Sách scan dày thì OCR lâu: 1.000 trang mất khoảng 1–2 giờ, chạy nền.
 - **Create note** viết ghi chú bằng Markdown, tự lưu khi bạn gõ. Ghi chú cũng là một nguồn: tick thì chat đọc được.
 - Nhờ AI trong chat "lưu thành ghi chú" hay "làm file tóm tắt" thì nó tạo **ghi chú** trong notebook (công cụ \`notebook_create_note\`), không tạo file tải về. Ghi chú AI viết **chưa được tick**, để chat không đọc lại lời AI như tài liệu; đọc thấy ổn thì tick. Cuối ghi chú có mục **Sources** liệt kê các trích dẫn [n]. Muốn có file thì dùng nút tải của Studio.
-- Xóa nguồn không xóa tệp mà project, chat hay notebook khác còn dùng.
+- Xóa nguồn không xóa tệp mà Trev, chat hay notebook khác còn dùng.
 
 ## Hỏi đáp có trích dẫn
 
@@ -577,7 +577,7 @@ Không cần bấm Studio cũng được: cứ nhờ trong chat của notebook, 
 - Hỏi chi tiết thì để Overview tắt; hỏi tổng quan cả cuốn thì chuẩn bị tóm tắt rồi bật Overview.
 - Luôn bấm **[n]** để kiểm câu quan trọng trước khi dùng.
 `,
-    en: `A **notebook** is where you study and research from your own documents, like NotebookLM. You add sources, ask questions with citations, and let **Studio** make flashcards, quizzes, reports, slides… from those same sources. Notebooks are separate from projects.
+    en: `A **notebook** is where you study and research from your own documents, like NotebookLM. You add sources, ask questions with citations, and let **Studio** make flashcards, quizzes, reports, slides… from those same sources. Notebooks are separate from Trevs.
 
 Make one in the **Notebooks** section of the sidebar (the button with a +). The **Notebooks** page shows them all as cards: the **⋮** menu on a card renames or deletes it, and clicking the icon picks an emoji.
 
@@ -601,7 +601,7 @@ Drag a column edge to resize it (double-click to reset). Buttons in the top bar 
 - **Large documents:** PDFs up to **500 MB and 3,000 pages**, other files up to **50 MB**; split a longer book into parts. **Add sources** shows how much has been sent, then *Reading* while the app reads the text in the file (from a few seconds to a few minutes, depending on how much text and how many pictures it holds). Files are read one after another, so adding several big ones at once does not run the computer out of memory. A thick scanned book takes a while to OCR: about 1–2 hours per 1,000 pages, in the background.
 - **Create note** writes a Markdown note, saved as you type. A note is a source too: tick it and the chat reads it.
 - Ask the AI in the chat to "save this as a note" or "make a summary file" and it makes a **note** in the notebook (the \`notebook_create_note\` tool), never a file to download. A note the AI wrote starts **unticked**, so chats don't read the AI's words back as a document; tick it once it reads right. Its end has a **Sources** section listing the [n] citations. For a file, use Studio's download buttons.
-- Removing a source never deletes a file that a project, chat or other notebook still uses.
+- Removing a source never deletes a file that a Trev, chat or other notebook still uses.
 
 ## Questions with citations
 
@@ -766,7 +766,7 @@ Model **chỉ biết tiếng Anh** (ví dụ granite-embedding-english) gần nh
 
 ## Giới hạn
 
-- Hiện chỉ chat trong **notebook** dùng embedding; project và Studio vẫn tìm theo từ khóa.
+- Hiện chỉ chat trong **notebook** dùng embedding; Trev và Studio vẫn tìm theo từ khóa.
 - Câu hỏi về cả cuốn sách ("cuốn này dạy gì") vẫn nên dùng **Prepare summaries** và **Overview** (xem [Notebooks](/help/notebooks)).
 `,
     en: `**Embedding** lets a notebook find passages of its sources **by meaning**, not only by their words. A question in Vietnamese still finds the English passage that says the same ("con trỏ hàm" ↔ "function pointers"), so the AI answers right away and searches again less often, which saves tokens.
@@ -867,20 +867,20 @@ A model that **only knows English** (granite-embedding-english, for example) is 
 
 ## Limits
 
-- Only **notebook** chats use embeddings for now; projects and Studio still search by words.
+- Only **notebook** chats use embeddings for now; Trevs and Studio still search by words.
 - Questions about a whole book ("what does this book teach") are still best with **Prepare summaries** and **Overview** (see [Notebooks](/help/notebooks)).
 `,
   },
 
   files: {
-    vi: `AI tạo được file **Word (.docx)**, **Excel (.xlsx)**, **PowerPoint (.pptx)**, **PDF** và file chữ hay code, trong chat thường và chat project. Chat notebook không tạo file: nhờ ở đó thì AI lưu thành **ghi chú** trong notebook. Cứ nhờ như bình thường: "làm file Word báo cáo về…", "xuất bảng này ra Excel", "soạn 8 slide giới thiệu…".
+    vi: `AI tạo được file **Word (.docx)**, **Excel (.xlsx)**, **PowerPoint (.pptx)**, **PDF** và file chữ hay code, trong chat thường và chat Trev. Chat notebook không tạo file: nhờ ở đó thì AI lưu thành **ghi chú** trong notebook. Cứ nhờ như bình thường: "làm file Word báo cáo về…", "xuất bảng này ra Excel", "soạn 8 slide giới thiệu…".
 
 AI không chạy code để tạo file. Nó chỉ viết nội dung bằng Markdown, app tự dựng file, nên chữ Việt luôn đúng dấu và máy không cần cài Office.
 
 ## File nằm ở đâu
 
 - **Chat thường:** file hiện ngay dưới câu trả lời, bấm để tải về. File bị xóa cùng chat.
-- **Chat project:** file được lưu vào mục **Created by AI** của project. Bấm vào để xem trước (Word, Excel, PDF hiện nội dung; PowerPoint hiện ảnh từng slide), tải về, hoặc **Use as a source**. Xem [Projects](/help/projects).
+- **Chat Trev:** file được lưu vào mục **Created by AI** của Trev. Bấm vào để xem trước (Word, Excel, PDF hiện nội dung; PowerPoint hiện ảnh từng slide), tải về, hoặc **Use as a source**. Xem [Trevs](/help/projects).
 
 ## Mỗi loại trông thế nào
 
@@ -906,20 +906,20 @@ Trong notebook, kết quả Studio có nút tải: báo cáo ra Word hoặc PDF,
 
 ## Giới hạn
 
-- AI chỉ tạo file mới. Nhờ sửa thì AI viết một bản mới (trong project là bản sao nằm cạnh bản gốc).
+- AI chỉ tạo file mới. Nhờ sửa thì AI viết một bản mới (trong Trev là bản sao nằm cạnh bản gốc).
 - Chưa chèn được ảnh, biểu đồ hay công thức toán; công thức được ghi thành chữ.
 - Trong PDF, một dòng bảng dài hơn cả trang thì không được chia sang trang sau.
 - Tối đa 500.000 ký tự mỗi file, 50.000 ô Excel, 60 slide.
 - File AI tạo không bao giờ tự chạy. Với script (.bat, .ps1, .py…), hãy đọc code trước khi chạy.
 `,
-    en: `The AI can make **Word (.docx)**, **Excel (.xlsx)**, **PowerPoint (.pptx)**, **PDF** and text or code files, in ordinary and project chats. Notebook chats make no files: asked there, the AI saves a **note** in the notebook. Just ask: "make a Word report on…", "export this table to Excel", "write 8 slides introducing…".
+    en: `The AI can make **Word (.docx)**, **Excel (.xlsx)**, **PowerPoint (.pptx)**, **PDF** and text or code files, in ordinary and Trev chats. Notebook chats make no files: asked there, the AI saves a **note** in the notebook. Just ask: "make a Word report on…", "export this table to Excel", "write 8 slides introducing…".
 
 The AI runs no code to make files. It only writes the content in Markdown and the app builds the file, so accents always come out right and you don't need Office installed.
 
 ## Where files go
 
 - **Ordinary chats:** the file appears right under the answer; click it to download. It is deleted with the chat.
-- **Project chats:** the file is saved under the project's **Created by AI**. Click it to preview (Word, Excel and PDF show their content; PowerPoint shows each slide), download, or **Use as a source**. See [Projects](/help/projects).
+- **Trev chats:** the file is saved under the Trev's **Created by AI**. Click it to preview (Word, Excel and PDF show their content; PowerPoint shows each slide), download, or **Use as a source**. See [Trevs](/help/projects).
 
 ## What each kind looks like
 
@@ -945,7 +945,7 @@ In a notebook, Studio results have download buttons: reports to Word or PDF, tab
 
 ## Limits
 
-- The AI only creates new files. Asked for changes, it writes a new version (in a project, a copy next to the original).
+- The AI only creates new files. Asked for changes, it writes a new version (in a Trev, a copy next to the original).
 - No pictures, charts or maths formulas yet; formulas are written as text.
 - In a PDF, a table row taller than a page is not split across pages.
 - Up to 500,000 characters per file, 50,000 Excel cells, 60 slides.
@@ -954,7 +954,7 @@ In a notebook, Studio results have download buttons: reports to Word or PDF, tab
   },
 
   interactive: {
-    vi: `Với **giao diện thông minh** (Interactive answers), AI có thể trả lời bằng giao diện bấm được ngay trong chat thay vì chỉ có chữ: biểu đồ, máy tính, checklist, quiz… Có trong cả chat thường, chat project và chat notebook. Trong chat notebook và project, AI được nhắc vẽ giao diện khi tài liệu có số liệu, các bước, mốc thời gian hay thứ cần so sánh.
+    vi: `Với **giao diện thông minh** (Interactive answers), AI có thể trả lời bằng giao diện bấm được ngay trong chat thay vì chỉ có chữ: biểu đồ, máy tính, checklist, quiz… Có trong cả chat thường, chat Trev và chat notebook. Trong chat notebook và Trev, AI được nhắc vẽ giao diện khi tài liệu có số liệu, các bước, mốc thời gian hay thứ cần so sánh.
 
 Xem minh họa sống của từng loại ở [Thư viện giao diện thông minh](/help/ui-gallery).
 
@@ -1000,7 +1000,7 @@ Khi bật, các mục **Summary**, **Study guide** và **FAQ** của Studio có 
 - Model nhỏ đôi khi viết sai dạng; model mạnh hơn làm ổn định hơn.
 - Con số trong giao diện do AI đưa ra và có thể chỉ là ví dụ (thường có ghi chú bên dưới). Kiểm tra trước khi dùng.
 `,
-    en: `With **Interactive answers**, the AI can answer with an interface you can click right in the chat instead of only text: charts, calculators, checklists, quizzes… It works in ordinary, project and notebook chats. In notebook and project chats the AI is nudged to draw one when the documents hold numbers, steps, dates or things to compare.
+    en: `With **Interactive answers**, the AI can answer with an interface you can click right in the chat instead of only text: charts, calculators, checklists, quizzes… It works in ordinary, Trev and notebook chats. In notebook and Trev chats the AI is nudged to draw one when the documents hold numbers, steps, dates or things to compare.
 
 See a live example of every kind in the [Interactive UI gallery](/help/ui-gallery).
 
@@ -1225,12 +1225,12 @@ Mỗi provider mang nhãn:
 
 Nhãn lấy từ **Where it runs** khi thêm provider (Settings → Providers). Hãng online (OpenAI, Gemini, Claude, OpenRouter) luôn là cloud. **9router tính là cloud** vì nó chuyển tiếp lên các model online, kể cả khi chạy trên máy bạn. Danh sách "Where your providers run" ở tab Privacy cho cái nhìn tổng; sai thì sửa ở tab Providers.
 
-Dưới ô nhập chat luôn có một dòng cho biết tin nhắn đi đâu. Gửi **file đính kèm** hoặc mở chat của project có file nguồn bằng model cloud sẽ **hỏi lại trước**.
+Dưới ô nhập chat luôn có một dòng cho biết tin nhắn đi đâu. Gửi **file đính kèm** hoặc mở chat của Trev có file nguồn bằng model cloud sẽ **hỏi lại trước**.
 
 ## Local only
 
 - **Cho cả app:** Settings → Privacy → **Local only mode**. Khi bật, server từ chối mọi yêu cầu tới provider cloud: chỉ model trên máy này trả lời.
-- **Cho một project:** công tắc **Local only** ở cột phải của trang project. Chat của project chỉ dùng được model local. Chat đã dùng model cloud thì không chuyển vào project Local only được.
+- **Cho một Trev:** công tắc **Local only** ở cột phải của trang Trev. Chat của Trev chỉ dùng được model local. Chat đã dùng model cloud thì không chuyển vào Trev Local only được.
 
 ## Hồ sơ và hướng dẫn cá nhân
 
@@ -1249,14 +1249,14 @@ pnpm --dir server reset-lock
 
 ## Dữ liệu được xóa như thế nào
 
-- Xóa chat, tin nhắn hoặc project thì xóa luôn file đính kèm không còn dùng, và SQLite ghi đè vùng dữ liệu đã xóa.
+- Xóa chat, tin nhắn hoặc Trev thì xóa luôn file đính kèm không còn dùng, và SQLite ghi đè vùng dữ liệu đã xóa.
 - File tải lên mà chưa gửi sẽ tự xóa sau 1 ngày.
 - API key lưu trên máy (không mã hóa) và không bao giờ gửi về trình duyệt.
 - Ảnh từ trang web khác trong câu trả lời của AI chỉ tải khi bạn bấm **Load**, để địa chỉ ảnh không mang dữ liệu của bạn ra ngoài.
 
 ## Gợi ý dùng
 
-- Tài liệu riêng tư (hợp đồng, hồ sơ cá nhân): project **Local only** + model llama.cpp hoặc Ollama.
+- Tài liệu riêng tư (hợp đồng, hồ sơ cá nhân): Trev **Local only** + model llama.cpp hoặc Ollama.
 - Việc bình thường: cloud cho chất lượng cao, nhưng nhớ dòng "đi đâu" dưới ô chat.
 `,
     en: `Trev AI shows you **where your messages go** and lets you block it.
@@ -1272,12 +1272,12 @@ Every provider carries a label:
 
 The label comes from **Where it runs** when you add a provider (Settings → Providers). Online companies (OpenAI, Gemini, Claude, OpenRouter) are always cloud. **9router counts as cloud** because it forwards to online models, even when it runs on your computer. The "Where your providers run" list on the Privacy tab gives the overview; if one is wrong, fix it on the Providers tab.
 
-Under the chat box a line always says where the message goes. Sending **attachments**, or opening a project chat that has source files, with a cloud model **asks first**.
+Under the chat box a line always says where the message goes. Sending **attachments**, or opening a Trev chat that has source files, with a cloud model **asks first**.
 
 ## Local only
 
 - **For the whole app:** Settings → Privacy → **Local only mode**. When on, the server refuses every request to a cloud provider: only models on this computer answer.
-- **For one project:** the **Local only** switch in the project page's right column. The project's chats can only use local models. A chat that already used a cloud model can't join a Local only project.
+- **For one Trev:** the **Local only** switch in the Trev page's right column. The Trev's chats can only use local models. A chat that already used a cloud model can't join a Local only Trev.
 
 ## Your profile and personal instructions
 
@@ -1296,14 +1296,14 @@ pnpm --dir server reset-lock
 
 ## How data is deleted
 
-- Deleting a chat, message or project also deletes attachments nothing else uses, and SQLite overwrites the freed data.
+- Deleting a chat, message or Trev also deletes attachments nothing else uses, and SQLite overwrites the freed data.
 - Uploaded files that were never sent are deleted after 1 day.
 - API keys are stored on this computer (not encrypted) and never sent back to the browser.
 - Images from other websites in an AI answer only load when you press **Load**, so the image address can't carry your data out.
 
 ## Suggested use
 
-- Private documents (contracts, personal records): a **Local only** project + a llama.cpp or Ollama model.
+- Private documents (contracts, personal records): a **Local only** Trev + a llama.cpp or Ollama model.
 - Everyday work: cloud for top quality, but keep an eye on the "where it goes" line under the chat box.
 `,
   },
@@ -1340,9 +1340,9 @@ Settings → **Personalization** chỉnh cách AI viết, áp dụng cho **mọi
 
 Nút ở góc trên bên phải trang Settings (**Dark mode** / **Light mode**) đổi giao diện.
 
-## Khác với Instructions của project
+## Khác với Instructions của Trev
 
-Personalization áp dụng cho **mọi chat**. **Instructions** của [project](/help/projects) chỉ áp dụng cho chat trong project đó và nên nói về công việc cụ thể (vai trò, nguồn, cách trích dẫn). Dùng cả hai cùng lúc được.
+Personalization áp dụng cho **mọi chat**. **Instructions** của [Trev](/help/projects) chỉ áp dụng cho chat trong Trev đó và nên nói về công việc cụ thể (vai trò, nguồn, cách trích dẫn). Dùng cả hai cùng lúc được.
 `,
     en: `Personalisation lives in two places in **Settings**: **Profile** (who you are) and **Personalization** (how the AI should write).
 
@@ -1375,9 +1375,9 @@ Settings → **Personalization** tunes how the AI writes, for **every chat and e
 
 The button at the top right of Settings (**Dark mode** / **Light mode**) switches the theme.
 
-## Not the same as a project's Instructions
+## Not the same as a Trev's Instructions
 
-Personalization applies to **every chat**. A [project's](/help/projects) **Instructions** only apply to chats in that project and should describe the specific job (role, sources, how to cite). You can use both at once.
+Personalization applies to **every chat**. A [Trev's](/help/projects) **Instructions** only apply to chats in that Trev and should describe the specific job (role, sources, how to cite). You can use both at once.
 `,
   },
 
@@ -1597,7 +1597,7 @@ Khung vàng dưới câu trả lời cho biết lý do:
 
 ## Provider cloud bị từ chối
 
-Có thể **Local only** đang bật (cho cả app ở Settings → Privacy, hoặc cho project). Tắt nó hoặc chọn model local, xem [Riêng tư](/help/privacy).
+Có thể **Local only** đang bật (cho cả app ở Settings → Privacy, hoặc cho Trev). Tắt nó hoặc chọn model local, xem [Riêng tư](/help/privacy).
 
 ## Quên mật khẩu khóa app
 
@@ -1662,7 +1662,7 @@ The yellow box under the answer says why:
 
 ## A cloud provider is refused
 
-**Local only** may be on (for the whole app in Settings → Privacy, or for the project). Turn it off or pick a local model, see [Privacy](/help/privacy).
+**Local only** may be on (for the whole app in Settings → Privacy, or for the Trev). Turn it off or pick a local model, see [Privacy](/help/privacy).
 
 ## Forgot the app lock password
 

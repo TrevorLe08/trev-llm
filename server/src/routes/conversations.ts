@@ -30,7 +30,7 @@ conversations.get('/', (req, res) => {
 conversations.post('/', (req, res) => {
   const b = z.object({ projectId: z.string().min(1).optional(), notebookId: z.string().min(1).optional(), agentDir: z.string().trim().min(1).max(1000).optional() }).parse(req.body ?? {});
   const { projectId, notebookId } = b;
-  if ([projectId, notebookId, b.agentDir].filter(Boolean).length > 1) throw new HttpError(400, 'A chat is in a project, a notebook or an agent folder, only one');
+  if ([projectId, notebookId, b.agentDir].filter(Boolean).length > 1) throw new HttpError(400, 'A chat is in a Trev, a notebook or an agent folder, only one');
   if (projectId) getProject(projectId);
   if (notebookId) getNotebook(notebookId);
   const agentDir = b.agentDir ? agentFolder(b.agentDir) : null;
@@ -52,7 +52,7 @@ conversations.patch('/:id', (req, res) => {
   const b = z.object({ title: z.string().trim().min(1).max(200), projectId: z.string().min(1) }).partial().parse(req.body);
   const c = getConversation(req.params.id);
   // A project chat belongs to its project for good; only a plain chat can join one.
-  if (b.projectId !== undefined && c.project_id && b.projectId !== c.project_id) throw new HttpError(400, 'A chat in a project stays in that project');
+  if (b.projectId !== undefined && c.project_id && b.projectId !== c.project_id) throw new HttpError(400, 'A chat in a Trev stays in that Trev');
   if (b.projectId && c.notebook_id) throw new HttpError(400, 'A chat in a notebook stays in that notebook');
   if (b.title !== undefined) run('UPDATE conversations SET title = ? WHERE id = ?', b.title, c.id);
   if (b.projectId) {

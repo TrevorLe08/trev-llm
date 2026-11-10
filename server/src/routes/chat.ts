@@ -24,7 +24,7 @@ function checkProvider(conv: ConversationRow, providerId: string) {
 // Chats in a project or notebook take no attachments: files belong to it. An edit may keep those its original had.
 function checkAttachments(conv: ConversationRow, ids: string[], kept: string[] = []) {
   if (!ids.some((id) => !kept.includes(id))) return;
-  if (conv.project_id) throw new HttpError(400, 'Chats in a project take no attachments: add the file to the project instead');
+  if (conv.project_id) throw new HttpError(400, 'Chats in a Trev take no attachments: add the file to the Trev instead');
   if (conv.notebook_id) throw new HttpError(400, 'Chats in a notebook take no attachments: add the file as a source instead');
 }
 

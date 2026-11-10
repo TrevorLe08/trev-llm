@@ -57,7 +57,7 @@ export default function FileViewer({ projectId, file, onClose }: { projectId: st
             {file.path}
           </DialogTitle>
           <DialogDescription>
-            {!file.ai ? 'A source of this project.' : /\.(docx|xlsx|pptx|pdf)$/i.test(file.path) ? 'Created by the AI. Below is a preview of what it wrote; download the real file.' : 'Created by the AI in a chat of this project.'}
+            {!file.ai ? 'A source of this Trev.' : /\.(docx|xlsx|pptx|pdf)$/i.test(file.path) ? 'Created by the AI. Below is a preview of what it wrote; download the real file.' : 'Created by the AI in a chat of this Trev.'}
           </DialogDescription>
         </DialogHeader>
         <div className="flex gap-2">

@@ -331,7 +331,7 @@ export default function UsagePage() {
         }
       >
         {r.recent.map((c) => {
-          const href = c.conversationId && c.chat ? (c.notebookId ? `/notebooks/${c.notebookId}/chat/${c.conversationId}` : c.projectId ? `/projects/${c.projectId}/chat/${c.conversationId}` : `/chat/${c.conversationId}`) : null;
+          const href = c.conversationId && c.chat ? (c.notebookId ? `/notebooks/${c.notebookId}/chat/${c.conversationId}` : c.projectId ? `/trevs/${c.projectId}/chat/${c.conversationId}` : `/chat/${c.conversationId}`) : null;
           return (
             <tr key={c.id} className="border-t">
               <td className="py-1.5 whitespace-nowrap text-muted-foreground" title={new Date(c.at).toLocaleString()}>

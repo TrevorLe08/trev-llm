@@ -63,7 +63,7 @@ test('cloud providers are refused in local-only mode and in local-only projects'
   const p = (await call('POST', '/projects', { name: 'Secret' })).data.project.id;
   await call('PATCH', `/projects/${p}`, { localOnly: true });
   const inside = (await call('POST', '/conversations', { projectId: p })).data.conversation;
-  assert.throws(() => assertMayUse(cloud, inside), /Project "Secret" is local only/);
+  assert.throws(() => assertMayUse(cloud, inside), /Trev "Secret" is local only/);
   assert.doesNotThrow(() => assertMayUse(local, inside));
 
   // a chat that already went to a cloud model can't be moved in

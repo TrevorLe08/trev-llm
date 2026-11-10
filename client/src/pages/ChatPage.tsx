@@ -29,7 +29,7 @@ async function undoLast(conversationId: string, messageId: string) {
   if (r) toast.success(r.restored.length + r.removed.length ? `Undone: ${r.restored.length} file(s) put back, ${r.removed.length} new file(s) deleted` : 'Nothing had changed since then');
 }
 
-// / (new chat), /chat/:conversationId, /projects/:projectId/chat/:conversationId and /notebooks/:notebookId/chat/:conversationId
+// / (new chat), /chat/:conversationId, /trevs/:projectId/chat/:conversationId and /notebooks/:notebookId/chat/:conversationId
 export function ChatPage() {
   const { conversationId, notebookId } = useParams();
   const inNotebook = !!notebookId; // its panels are the notebook's (components/notebooks/Workspace.tsx)
@@ -59,7 +59,7 @@ export function ChatPage() {
     <>
       {!inNotebook && <TopBar lockedProviderId={conversationId ? data?.conversation.provider_id : null} projectId={conversationId ? data?.conversation.project_id : null} />}
       {conversationId && project && (
-        <Link to={`/projects/${project.id}`} className="flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground" title="Open this chat's project">
+        <Link to={`/trevs/${project.id}`} className="flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground" title="Open this chat's Trev">
           <FolderOpen className="size-3.5" /> {project.name}
         </Link>
       )}

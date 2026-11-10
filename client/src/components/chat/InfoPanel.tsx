@@ -50,12 +50,12 @@ function Sources({ projectId }: { projectId: string }) {
           <FileTree projectId={projectId} files={data.files} folders={data.folders} onOpen={(f) => setOpened(f.id)} readOnly />
         </div>
       ) : (
-        <p className="text-xs text-muted-foreground">This project has no files yet.</p>
+        <p className="text-xs text-muted-foreground">This Trev has no files yet.</p>
       )}
       <p className="text-xs text-muted-foreground">
         {data.files.some((f) => f.ai) && 'Bold: created by the AI. '}
-        <Link to={`/projects/${projectId}`} className="underline hover:text-foreground">
-          Manage on the project page
+        <Link to={`/trevs/${projectId}`} className="underline hover:text-foreground">
+          Manage on the Trev page
         </Link>
       </p>
       {openedFile && <FileViewer projectId={projectId} file={openedFile} onClose={() => setOpened(null)} />}
@@ -84,7 +84,7 @@ function usage(messages: Message[], skillNames: Set<string>) {
     }
     for (const c of (m.steps ?? []).flatMap((r) => r.calls)) {
       if (c.name.startsWith('skill_')) skills.push(String(parse(c.args).skill ?? '?'));
-      else tools.push(c.name.replace(/^mcp__(.+?)__/, '$1 › ').replace(/^project_/, 'project › ')); // MCP or the built-in project tools
+      else tools.push(c.name.replace(/^mcp__(.+?)__/, '$1 › ').replace(/^project_/, 'Trev › ')); // MCP or the built-in project tools
     }
   }
   return { skills: count(skills), tools: count(tools) };
@@ -126,7 +126,7 @@ export default function InfoPanel({ conversationId, notebook: inPanel }: { conve
   return (
     <Root style={inPanel ? undefined : { width }} className={inPanel ? 'space-y-6' : 'h-full max-w-full space-y-6 overflow-y-auto bg-sidebar/50 p-4'}>
       <Section id="context" title="Context">
-        <ContextUsage stats={compacted ? { context: lastReply.stats!.after } : (lastReply?.stats ?? undefined)} compacted={compacted} ctx={ctx} filesLabel={notebookId ? 'Sources' : 'Project files'} studio={notebookId ? studio : undefined} />
+        <ContextUsage stats={compacted ? { context: lastReply.stats!.after } : (lastReply?.stats ?? undefined)} compacted={compacted} ctx={ctx} filesLabel={notebookId ? 'Sources' : 'Trev files'} studio={notebookId ? studio : undefined} />
         {inPanel && sent && (
           <p className="text-xs text-muted-foreground">
             Last reply got {sent.passages} matching passage{sent.passages === 1 ? '' : 's'} (~{fmtTokens(sent.tokens)} tokens)

@@ -43,7 +43,7 @@ export default function NotebooksPage() {
                 onDelete={async () => {
                   const ok = await ask({
                     title: 'Delete notebook?',
-                    description: `"${n.name}"${n.chats ? ` and its ${n.chats} chat${n.chats > 1 ? 's' : ''}` : ''} will be deleted permanently. Files a project or another notebook also uses are kept.`,
+                    description: `"${n.name}"${n.chats ? ` and its ${n.chats} chat${n.chats > 1 ? 's' : ''}` : ''} will be deleted permanently. Files a Trev or another notebook also uses are kept.`,
                     confirm: 'Delete',
                     destructive: true,
                   });

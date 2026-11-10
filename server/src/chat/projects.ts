@@ -23,7 +23,7 @@ const RANKED = 8; // best matching passages project_search returns
 
 export const getProject = (id: string) => {
   const p = get<ProjectRow>('SELECT * FROM projects WHERE id = ?', id);
-  if (!p) throw new HttpError(404, 'Project not found');
+  if (!p) throw new HttpError(404, 'Trev not found');
   return p;
 };
 

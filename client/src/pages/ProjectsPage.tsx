@@ -36,11 +36,11 @@ export default function ProjectsPage() {
     <div className="flex-1 overflow-y-auto p-6 sm:p-10">
       <div className="mx-auto max-w-7xl space-y-8">
         <div className="flex items-center gap-2">
-          <h1 className="mr-auto text-3xl font-semibold tracking-tight">Projects</h1>
+          <h1 className="mr-auto text-3xl font-semibold tracking-tight">Trevs</h1>
           {searching ? (
             <div className="relative w-56">
               <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input autoFocus className="pr-8 pl-8" placeholder="Search projects…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search projects" />
+              <Input autoFocus className="pr-8 pl-8" placeholder="Search Trevs…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search Trevs" />
               <Button
                 variant="ghost"
                 size="icon-xs"
@@ -55,13 +55,13 @@ export default function ProjectsPage() {
               </Button>
             </div>
           ) : (
-            <Button variant="ghost" size="icon" aria-label="Search projects" title="Search" onClick={() => setSearching(true)}>
+            <Button variant="ghost" size="icon" aria-label="Search Trevs" title="Search" onClick={() => setSearching(true)}>
               <Search />
             </Button>
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Sort projects" title="Sort">
+              <Button variant="ghost" size="icon" aria-label="Sort Trevs" title="Sort">
                 <ArrowUpDown />
               </Button>
             </DropdownMenuTrigger>
@@ -74,7 +74,7 @@ export default function ProjectsPage() {
             </DropdownMenuContent>
           </DropdownMenu>
           <Button className="rounded-full" onClick={() => setCreating(true)}>
-            <Plus /> New project
+            <Plus /> New Trev
           </Button>
         </div>
 
@@ -84,7 +84,7 @@ export default function ProjectsPage() {
               <OverviewCard
                 key={p.id}
                 id={p.id}
-                to={`/projects/${p.id}`}
+                to={`/trevs/${p.id}`}
                 icon={FolderOpen}
                 emoji={p.icon}
                 onEmoji={(e) => void updateProject(p.id, { icon: e })}
@@ -92,12 +92,12 @@ export default function ProjectsPage() {
                 note={p.description}
                 meta={`${fmtDate(p.active_at ?? p.updated_at)}${p.chats ? ` · ${p.chats} chat${p.chats > 1 ? 's' : ''}` : ''}`}
                 onRename={async () => {
-                  const name = await ask({ title: 'Rename project', input: p.name, confirm: 'Rename' });
+                  const name = await ask({ title: 'Rename Trev', input: p.name, confirm: 'Rename' });
                   if (name?.trim()) void updateProject(p.id, { name: name.trim() });
                 }}
                 onDelete={async () => {
                   const ok = await ask({
-                    title: 'Delete project?',
+                    title: 'Delete Trev?',
                     description: `"${p.name}"${p.chats ? ` and its ${p.chats} chat${p.chats > 1 ? 's' : ''}` : ''} will be deleted permanently.`,
                     confirm: 'Delete',
                     destructive: true,
@@ -111,8 +111,8 @@ export default function ProjectsPage() {
           !isPending && (
             <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed p-12 text-center">
               <FolderOpen className="size-8 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">{query ? 'No projects match your search.' : 'Group chats that share instructions and files into a project.'}</p>
-              {!query && <Button onClick={() => setCreating(true)}>Create your first project</Button>}
+              <p className="text-sm text-muted-foreground">{query ? 'No Trevs match your search.' : 'Group chats that share instructions and files into a Trev.'}</p>
+              {!query && <Button onClick={() => setCreating(true)}>Create your first Trev</Button>}
             </div>
           )
         )}

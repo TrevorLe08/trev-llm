@@ -12,5 +12,5 @@ export function assertMayUse(provider: ProviderRow, conv?: Pick<ConversationRow,
   if (provider.location !== 'cloud') return;
   if (localOnlyMode()) throw new HttpError(400, `Local only mode is on: ${provider.name} is a cloud provider. Use a local model, or turn the mode off in Settings → Privacy.`);
   const project = conv?.project_id ? get<ProjectRow>('SELECT * FROM projects WHERE id = ?', conv.project_id) : undefined;
-  if (project?.local_only) throw new HttpError(400, `Project "${project.name}" is local only: ${provider.name} is a cloud provider. Pick a local model.`);
+  if (project?.local_only) throw new HttpError(400, `Trev "${project.name}" is local only: ${provider.name} is a cloud provider. Pick a local model.`);
 }

@@ -72,7 +72,7 @@ export function useFileDrop(onFiles: (files: File[]) => void, folders = false) {
       const files = [...e.dataTransfer.files];
       if (!entries.some((en) => en?.isDirectory)) return onFiles(files);
       if (!folders) {
-        showError('Folders can only be added to a project');
+        showError('Folders can only be added to a Trev');
         return onFiles(files.filter((_, i) => !entries[i]?.isDirectory));
       }
       void (async () => {

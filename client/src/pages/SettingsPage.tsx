@@ -167,7 +167,7 @@ function ProviderForm({ p, onDone }: { p?: Provider; onDone?: () => void }) {
             </SelectContent>
           </Select>
           <p className="text-xs text-muted-foreground">
-            Gateways like 9router run on this computer but forward to online models, so they count as cloud. Local-only projects and mode refuse cloud providers.
+            Gateways like 9router run on this computer but forward to online models, so they count as cloud. Local-only Trevs and mode refuse cloud providers.
           </p>
         </div>
         <div className="grid gap-2 sm:col-span-2">

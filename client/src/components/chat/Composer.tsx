@@ -154,10 +154,10 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const addToProject = async (id: string, list: File[]) => {
     const ok = projectFilesOnly(list);
     if (!ok.length) return;
-    setAdding(`Adding 0/${ok.length} to the project…`);
-    const n = await addProjectFiles(id, ok, (done) => setAdding(`Adding ${done}/${ok.length} to the project…`));
+    setAdding(`Adding 0/${ok.length} to the Trev…`);
+    const n = await addProjectFiles(id, ok, (done) => setAdding(`Adding ${done}/${ok.length} to the Trev…`));
     setAdding('');
-    if (n) toast.success(`Added ${n} file${n > 1 ? 's' : ''} to the project`);
+    if (n) toast.success(`Added ${n} file${n > 1 ? 's' : ''} to the Trev`);
   };
 
   // A notebook's chats read its sources, so a document given to one of them becomes a source.
@@ -202,7 +202,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
         {...dropProps}
       >
         {menuOpen && <SlashMenu options={options} active={active} skills={skills} below={below} onHover={setActive} onPick={pick} />}
-        {dragging && <DropOverlay label={inProject ? 'Drop files or folders to add them to the project' : inNotebook ? 'Drop documents to add them as sources' : 'Drop files here to attach'} className="rounded-2xl" />}
+        {dragging && <DropOverlay label={inProject ? 'Drop files or folders to add them to the Trev' : inNotebook ? 'Drop documents to add them as sources' : 'Drop files here to attach'} className="rounded-2xl" />}
         {adding && (
           <div className="flex items-center gap-1.5 px-3 pt-3 text-xs text-muted-foreground">
             <Loader2 className="size-3.5 animate-spin" /> {adding}
@@ -302,7 +302,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
                 onClick={() => fileInput.current?.click()}
                 disabled={uploading}
                 aria-label="Attach files"
-                title="Attach images or documents: PDF, Word, Excel, PowerPoint, text, Markdown, CSV (up to 20 MB). Code and folders go in a project."
+                title="Attach images or documents: PDF, Word, Excel, PowerPoint, text, Markdown, CSV (up to 20 MB). Code and folders go in a Trev."
               >
                 {uploading ? <Loader2 className="animate-spin" /> : <Paperclip />}
               </Button>

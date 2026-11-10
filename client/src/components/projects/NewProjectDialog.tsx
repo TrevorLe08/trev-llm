@@ -25,7 +25,7 @@ export function projectFilesOnly(list: File[]) {
   if (why.length) showError(why.length === 1 ? why[0] : `${why.length} files skipped: ${why.slice(0, 3).join('; ')}${why.length > 3 ? '…' : ''}`);
   const ok = wanted.filter((f) => !rejectReason(f));
   if (ok.length <= MAX_FILES) return ok;
-  showError(`Too many files (${ok.length}): a project holds up to ${MAX_FILES}`);
+  showError(`Too many files (${ok.length}): a Trev holds up to ${MAX_FILES}`);
   return [];
 }
 
@@ -74,7 +74,7 @@ export default function NewProjectDialog({ open, onOpenChange }: { open: boolean
     setBusy(false);
     if (!id) return;
     close();
-    navigate(`/projects/${id}`);
+    navigate(`/trevs/${id}`);
   };
 
   return (
@@ -88,12 +88,12 @@ export default function NewProjectDialog({ open, onOpenChange }: { open: boolean
           }}
         >
           <DialogHeader>
-            <DialogTitle className="text-xl">Create a project</DialogTitle>
-            <DialogDescription className="sr-only">Name the project, say what it is for and add files the AI should know about.</DialogDescription>
+            <DialogTitle className="text-xl">Create a Trev</DialogTitle>
+            <DialogDescription className="sr-only">Name the Trev, say what it is for and add files the AI should know about.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
             <Label htmlFor="new-project-name">What are you working on?</Label>
-            <Input id="new-project-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={100} placeholder="Name your project" />
+            <Input id="new-project-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={100} placeholder="Name your Trev" />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="new-project-goal">What are you trying to achieve?</Label>
@@ -103,7 +103,7 @@ export default function NewProjectDialog({ open, onOpenChange }: { open: boolean
               onChange={(e) => setDescription(e.target.value)}
               maxLength={2000}
               className="min-h-24"
-              placeholder="Describe your project, goals, subject, etc…"
+              placeholder="Describe your Trev, goals, subject, etc…"
             />
           </div>
           <div className={cn('relative -m-2 grid gap-2 rounded-lg border border-transparent p-2 transition-[box-shadow,border-color]', dragging && DROP_RING)} {...dropProps}>
@@ -154,7 +154,7 @@ export default function NewProjectDialog({ open, onOpenChange }: { open: boolean
               Cancel
             </Button>
             <Button type="submit" disabled={!name.trim() || busy}>
-              {busy && <Loader2 className="animate-spin" />} {busy && files.length ? `Uploading ${done}/${files.length}…` : 'Create project'}
+              {busy && <Loader2 className="animate-spin" />} {busy && files.length ? `Uploading ${done}/${files.length}…` : 'Create Trev'}
             </Button>
           </DialogFooter>
         </form>

@@ -216,7 +216,7 @@ test('chats in a project take no attachments', async () => {
   file('att', 'x.md', 'text/plain', 'x');
   const r = await call('POST', `/conversations/${conv}/messages`, { providerId: 'llamacpp', model: 'm', content: 'hi', attachmentIds: ['att'] });
   assert.equal(r.status, 400);
-  assert.match(r.data.error, /add the file to the project/);
+  assert.match(r.data.error, /add the file to the Trev/);
 });
 
 test('a plain chat can join a project, a project chat never leaves it; chats go with their project', async () => {
@@ -231,7 +231,7 @@ test('a plain chat can join a project, a project chat never leaves it; chats go 
   const list = (await call('GET', '/conversations')).data as { id: string; project_id: string | null }[];
   assert.deepEqual(list.filter((c) => c.project_id === id).map((c) => c.id).sort(), [inside, joined].sort());
   assert.equal((await call('PATCH', `/conversations/${joined}`, { projectId: null })).status, 400); // no taking it out
-  assert.match((await call('PATCH', `/conversations/${inside}`, { projectId: other })).data.error, /stays in that project/);
+  assert.match((await call('PATCH', `/conversations/${inside}`, { projectId: other })).data.error, /stays in that Trev/);
   assert.equal((await call('PATCH', `/conversations/${inside}`, { title: 'Renamed' })).status, 200); // renaming is fine
   assert.equal((await call('GET', '/projects')).data.find((p: { id: string }) => p.id === id).chats, 2);
 

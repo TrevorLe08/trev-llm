@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate, redirect, type LoaderFunctionArgs } from 'react-router';
+import { createBrowserRouter, Navigate, redirect, useLocation, type LoaderFunctionArgs } from 'react-router';
 import { Layout } from '@/pages/Layout.tsx';
 import { ChatPage } from '@/pages/ChatPage.tsx';
 import { RouteError } from '@/pages/RouteError.tsx';
@@ -35,6 +35,9 @@ const loadChat = async ({ params, request }: LoaderFunctionArgs) => {
   return new URL(request.url).pathname === want ? null : redirect(want);
 };
 
+// Projects are called Trevs now: their old addresses (bookmarks, history) lead to the new ones.
+const MovedToTrevs = () => <Navigate to={useLocation().pathname.replace(/^\/projects/, '/trevs') + useLocation().search} replace />;
+
 const Page = ({ children }: { children: React.ReactNode }) => (
   <div className="flex-1 overflow-y-auto p-6">
     <div className="mx-auto max-w-3xl">{children}</div>
@@ -49,9 +52,10 @@ export const router = createBrowserRouter([
       { index: true, element: <ChatPage /> }, // new chat; sending moves to /chat/:id
       { path: 'chat', element: <Navigate to="/" replace /> }, // old address of the new-chat page
       { path: 'chat/:conversationId', element: <ChatPage />, errorElement: <RouteError />, loader: loadChat },
-      { path: 'projects/:projectId/chat/:conversationId', element: <ChatPage />, errorElement: <RouteError />, loader: loadChat },
-      { path: 'projects', element: <ProjectsPage />, loader: () => (void queryClient.prefetchQuery(projectsQuery), null) },
-      { path: 'projects/:projectId', element: <ProjectPage />, loader: prefetchModels },
+      { path: 'trevs/:projectId/chat/:conversationId', element: <ChatPage />, errorElement: <RouteError />, loader: loadChat },
+      { path: 'projects/*', element: <MovedToTrevs /> },
+      { path: 'trevs', element: <ProjectsPage />, loader: () => (void queryClient.prefetchQuery(projectsQuery), null) },
+      { path: 'trevs/:projectId', element: <ProjectPage />, loader: prefetchModels },
       { path: 'notebooks', element: <NotebooksPage />, loader: () => (void queryClient.prefetchQuery(notebooksQuery), null) },
       // a notebook has its own screen (no app sidebar): the workspace around the page or the chat
       {

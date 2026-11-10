@@ -92,7 +92,7 @@ export function NotebookWorkspace() {
                 const n = chats.filter((c) => c.notebook_id === notebook.id).length;
                 const ok = await ask({
                   title: 'Delete notebook?',
-                  description: `"${notebook.name}"${n ? ` and its ${n} chat${n > 1 ? 's' : ''}` : ''} will be deleted permanently. Files a project or another notebook also uses are kept.`,
+                  description: `"${notebook.name}"${n ? ` and its ${n} chat${n > 1 ? 's' : ''}` : ''} will be deleted permanently. Files a Trev or another notebook also uses are kept.`,
                   confirm: 'Delete',
                   destructive: true,
                 });

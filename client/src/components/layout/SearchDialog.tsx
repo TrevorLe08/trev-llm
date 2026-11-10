@@ -27,14 +27,14 @@ interface Section {
 const TABS = [
   ['all', 'All'],
   ['chat', 'Chats'],
-  ['project', 'Projects'],
+  ['project', 'Trevs'],
   ['notebook', 'Notebooks'],
   ['page', 'Pages'],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
 const PAGES = [
-  ['/projects', Folder, 'Projects'],
+  ['/trevs', Folder, 'Trevs'],
   ['/notebooks', BookOpen, 'Notebooks'],
   ['/models', Boxes, 'Models'],
   ['/mcp', Plug, 'MCP'],
@@ -45,7 +45,7 @@ const PAGES = [
 
 const RECENTS = 6; // chats shown before anything is typed
 const PER_SECTION = 6; // per kind on the "All" tab once a query is typed
-const SECTION_TITLE: Record<Kind, string> = { chat: 'Chats', project: 'Projects', notebook: 'Notebooks', page: 'Pages', action: 'Actions' };
+const SECTION_TITLE: Record<Kind, string> = { chat: 'Chats', project: 'Trevs', notebook: 'Notebooks', page: 'Pages', action: 'Actions' };
 
 // Search palette: chats (their titles and messages, searched by the server), projects, notebooks, pages, and quick actions.
 export default function SearchDialog({ open, onOpenChange, onNewProject }: { open: boolean; onOpenChange: (open: boolean) => void; onNewProject: () => void }) {
@@ -87,7 +87,7 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
       {
         key: 'a:project',
         kind: 'action',
-        label: 'New project',
+        label: 'New Trev',
         icon: <FolderPlus />,
         run: () => {
           onOpenChange(false);
@@ -116,7 +116,7 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
         icon: <MessageSquare />,
         run: go(chatPath(c.id, c.project_id, c.notebook_id, c.agent_dir)),
       })),
-      project: projects.filter((p) => match(p.name)).map((p) => ({ key: `p:${p.id}`, kind: 'project', label: p.name, icon: <Folder />, run: go(`/projects/${p.id}`) })),
+      project: projects.filter((p) => match(p.name)).map((p) => ({ key: `p:${p.id}`, kind: 'project', label: p.name, icon: <Folder />, run: go(`/trevs/${p.id}`) })),
       notebook: notebooks
         .filter((n) => match(n.name))
         .map((n) => ({ key: `n:${n.id}`, kind: 'notebook', label: n.name, icon: n.icon ? <EmojiImg emoji={n.icon} className="size-4" /> : <BookOpen />, run: go(`/notebooks/${n.id}`) })),
@@ -163,7 +163,7 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
             autoFocus
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search chats, projects, notebooks and pages…"
+            placeholder="Search chats, Trevs, notebooks and pages…"
             aria-label="Search"
             className="min-w-0 flex-1 bg-transparent py-1 pr-6 text-base outline-hidden placeholder:text-muted-foreground"
           />

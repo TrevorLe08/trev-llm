@@ -28,7 +28,7 @@ export async function unlockApp(password: string) {
 export function useCloudBlock(projectId?: string | null) {
   const localOnly = useQuery(privacyQuery).data?.localOnly ?? false;
   const project = useQuery(projectsQuery).data?.find((p) => p.id === projectId);
-  return localOnly ? 'Local only mode is on (Settings → Privacy)' : project?.local_only ? `Project "${project.name}" is local only` : null;
+  return localOnly ? 'Local only mode is on (Settings → Privacy)' : project?.local_only ? `Trev "${project.name}" is local only` : null;
 }
 
 // Where the next message goes: the current provider, whether it is a cloud one, and what blocks it.
@@ -48,7 +48,7 @@ export async function confirmCloudSend(provider: Provider | undefined, files: nu
   if (!files && !projectFiles && !sources) return true;
   const what = [
     files && `${files} attached file${files > 1 ? 's' : ''}`,
-    projectFiles && `this project's ${projectFiles} file${projectFiles > 1 ? 's' : ''} (the AI may read any of them)`,
+    projectFiles && `this Trev's ${projectFiles} file${projectFiles > 1 ? 's' : ''} (the AI may read any of them)`,
     sources && `this notebook's ${sources} selected source${sources > 1 ? 's' : ''}`,
   ]
     .filter(Boolean)

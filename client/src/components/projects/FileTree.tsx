@@ -140,7 +140,7 @@ function FolderRow({ projectId, onOpen, readOnly, name, dir, depth }: Props & { 
           }}
           onRemove={async () => {
             const what = dir.count ? ` and its ${dir.count} file${dir.count > 1 ? 's' : ''}` : '';
-            const ok = await ask({ title: 'Remove folder?', description: `${dir.path}${what} will be removed from the project.`, confirm: 'Remove', destructive: true });
+            const ok = await ask({ title: 'Remove folder?', description: `${dir.path}${what} will be removed from the Trev.`, confirm: 'Remove', destructive: true });
             if (ok !== null) void removeProjectFolder(projectId, dir.path);
           }}
         >

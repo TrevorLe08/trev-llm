@@ -84,8 +84,8 @@ projects.post('/:id/files', (req, res) => {
   const kept = have.filter((f) => !replaced.includes(f));
   const count = kept.length + rows.filter((r) => !kept.some((f) => f.id === r.a.id)).length;
   const bytes = kept.reduce((n, f) => n + f.size, 0) + rows.reduce((n, r) => n + (kept.some((f) => f.id === r.a.id) ? 0 : r.a.size), 0);
-  if (count > MAX_FILES) throw new HttpError(400, `A project holds up to ${MAX_FILES} files`);
-  if (bytes > MAX_BYTES) throw new HttpError(400, `A project holds up to ${MAX_BYTES / 1024 / 1024} MB of files`);
+  if (count > MAX_FILES) throw new HttpError(400, `A Trev holds up to ${MAX_FILES} files`);
+  if (bytes > MAX_BYTES) throw new HttpError(400, `A Trev holds up to ${MAX_BYTES / 1024 / 1024} MB of files`);
   const now = Date.now();
   tx(() => {
     for (const f of replaced) run('DELETE FROM project_files WHERE project_id = ? AND attachment_id = ?', p.id, f.id);

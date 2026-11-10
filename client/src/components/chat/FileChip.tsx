@@ -22,7 +22,7 @@ export const CHAT_ACCEPT = [...IMAGE_TYPES, 'application/pdf', ...[...OFFICE_EXT
 export function rejectReason(f: File, chat = false): string | null {
   if (f.size > maxSize(f, chat)) return `${f.name} is larger than ${maxSize(f, chat) / MB} MB`;
   if (IMAGE_TYPES.includes(f.type) || f.type === 'application/pdf' || OFFICE_EXT.test(f.name) || DOC_EXT.test(f.name)) return null;
-  if (f.type.startsWith('text/') || TEXT_EXT.test(f.name)) return chat ? `${f.name}: code and other text files go in a project` : null;
+  if (f.type.startsWith('text/') || TEXT_EXT.test(f.name)) return chat ? `${f.name}: code and other text files go in a Trev` : null;
   return /\.(doc|xls|ppt)$/i.test(f.name) ? `${f.name}: old Office format, save it as .docx, .xlsx or .pptx first` : `Unsupported file type: ${f.name}`;
 }
 

@@ -57,7 +57,7 @@ export function StudioRow({ spend }: { spend: StudioSpend }) {
 // Context of the last reply: what its prompt was made of + the reply itself, against the model's context window.
 // filesLabel: what the project part is called (a notebook's sources). studio: in a notebook's chat, what Studio spent in it.
 // compacted: stats are the estimate a /compact summary left, not a reply's.
-export default function ContextUsage({ stats, ctx, filesLabel = 'Project files', studio, compacted }: { stats?: Stats; ctx?: number; filesLabel?: string; studio?: StudioSpend; compacted?: boolean }) {
+export default function ContextUsage({ stats, ctx, filesLabel = 'Trev files', studio, compacted }: { stats?: Stats; ctx?: number; filesLabel?: string; studio?: StudioSpend; compacted?: boolean }) {
   if (!stats)
     return (
       <div className="space-y-3">
