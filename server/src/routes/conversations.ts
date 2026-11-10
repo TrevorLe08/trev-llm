@@ -9,6 +9,7 @@ import { getNotebook } from '../chat/notebooks.ts';
 import { getProject } from '../chat/projects.ts';
 import { children, descend } from '../chat/tree.ts';
 import { agentFolder } from '../agent/tools.ts';
+import { dropSnapshots, undo } from '../agent/snapshot.ts';
 
 export const conversations = Router();
 export const messages = Router();
@@ -69,9 +70,20 @@ conversations.delete('/:id', (req, res) => {
   activeJob(req.params.id)?.ac.abort();
   const files = attachmentIdsOf(allMessages(req.params.id));
   run('DELETE FROM conversations WHERE id = ?', req.params.id);
+  dropSnapshots(req.params.id); // an agent run's undo history; its folder stays as it is
   dropUnusedAttachments(files);
   flushDeleted();
   res.json({ ok: true });
+});
+
+// An agent run: puts its folder back as it was before reply `messageId` (and so before every later one).
+conversations.post('/:id/undo', async (req, res) => {
+  const { messageId } = z.object({ messageId: z.string() }).parse(req.body);
+  const c = getConversation(req.params.id);
+  if (!c.agent_dir) throw new HttpError(400, 'Only an agent run can be undone');
+  if (activeJob(c.id)) throw new HttpError(409, 'Stop the run first');
+  if (!allMessages(c.id).some((m) => m.id === messageId && m.role === 'assistant')) throw new HttpError(404, 'Reply not found');
+  res.json(await undo(c.id, c.agent_dir, messageId));
 });
 
 // Switch branch: show `messageId` and follow its newest descendants.

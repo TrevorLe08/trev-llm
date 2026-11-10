@@ -173,32 +173,36 @@ const INTERPRETERS: Record<string, (file: string) => [string, string[]]> = {
 };
 
 // Runs a script from the skill folder (cwd = the skill folder). Only called after the user approved it.
-// Stop (`signal`) ends it with every process it started: cmd and powershell scripts run theirs as grandchildren.
 export function runSkillScript(skill: Skill, script: string, args: string[] = [], signal?: AbortSignal): Promise<{ ok: boolean; text: string }> {
   const file = inside(skill.dir, script);
   const interp = INTERPRETERS[path.extname(file).toLowerCase()];
   if (!interp) return Promise.resolve({ ok: false, text: `Không biết cách chạy file ${script}. Hỗ trợ: ${Object.keys(INTERPRETERS).join(' ')}` });
-  if (signal?.aborted) return Promise.resolve({ ok: false, text: 'Stopped by the user before it ran' });
   const [cmd, base] = interp(file);
+  return runProcess(cmd, [...base, ...args], { cwd: skill.dir, env: { ...process.env, SKILL_DIR: skill.dir, PYTHONIOENCODING: 'utf-8' }, timeout: RUN_TIMEOUT, max: MAX_OUTPUT, signal });
+}
+
+// Runs a program and gives back its exit code and output (the start and the end when longer than `max`). Stop
+// (`signal`) or the time limit ends it with every process it started: cmd and powershell run theirs as grandchildren,
+// which killing the child alone leaves running.
+export function runProcess(cmd: string, args: string[], o: { cwd: string; env?: NodeJS.ProcessEnv; timeout: number; max: number; signal?: AbortSignal }): Promise<{ ok: boolean; text: string }> {
+  if (o.signal?.aborted) return Promise.resolve({ ok: false, text: 'Stopped by the user before it ran' });
   return new Promise((resolve) => {
-    const child = execFile(
-      cmd,
-      [...base, ...args],
-      { cwd: skill.dir, timeout: RUN_TIMEOUT, maxBuffer: 10 * 1024 * 1024, windowsHide: true, env: { ...process.env, SKILL_DIR: skill.dir, PYTHONIOENCODING: 'utf-8' } },
-      (err, stdout, stderr) => {
-        const code = err ? ((err as { code?: number | string }).code ?? 1) : 0;
-        const killed = (err as { killed?: boolean } | null)?.killed;
-        const why = signal?.aborted ? 'stopped by the user' : killed ? `timeout sau ${RUN_TIMEOUT / 1000}s` : code;
-        const text = [`exit code: ${why}`, stdout && `stdout:\n${stdout}`, stderr && `stderr:\n${stderr}`]
-          .filter(Boolean)
-          .join('\n')
-          .slice(0, MAX_OUTPUT);
-        signal?.removeEventListener('abort', stop);
-        resolve({ ok: !err, text });
-      },
-    );
+    let timedOut = false;
+    const child = execFile(cmd, args, { cwd: o.cwd, env: o.env, maxBuffer: 10 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+      clearTimeout(timer);
+      o.signal?.removeEventListener('abort', stop);
+      const code = err ? ((err as { code?: number | string }).code ?? 1) : 0;
+      const why = o.signal?.aborted ? 'stopped by the user' : timedOut ? `timeout sau ${o.timeout / 1000}s` : code;
+      const text = [`exit code: ${why}`, stdout && `stdout:\n${stdout}`, stderr && `stderr:\n${stderr}`].filter(Boolean).join('\n');
+      resolve({ ok: !err, text: text.length > o.max ? `${text.slice(0, o.max / 2)}\n…[cut]…\n${text.slice(-o.max / 2)}` : text });
+    });
+    child.stdin?.end(); // a program that reads input gets end-of-file instead of waiting until the time limit
     const stop = () => (process.platform === 'win32' && child.pid ? execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }) : child.kill());
-    signal?.addEventListener('abort', stop, { once: true });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      stop();
+    }, o.timeout);
+    o.signal?.addEventListener('abort', stop, { once: true });
   });
 }
 

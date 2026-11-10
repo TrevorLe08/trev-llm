@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -123,4 +123,42 @@ test('a long run drops all but the last 3 tool results at once; calls and short 
   const short = [call(0), { role: 'tool' as const, tool_call_id: 'c0', content: 'small' }];
   assert.equal(dropOldResults(short, 131_072), false);
   assert.equal(short[1].content, 'small');
+});
+
+test('run_command runs in the working folder, asks per program, and gives the exit code and output', async () => {
+  const runCmd = agentTools(work).find(([n]) => n === 'run_command')![1];
+  assert.equal(runCmd.approvalKey({ command: 'G++ main.cpp -o m.exe' }), `agent:${work}:run:g++`);
+  const r = await runCmd.run({ command: 'node -e "console.log(process.cwd())"' }, new AbortController().signal);
+  assert.match(r.text, /^exit code: 0\nstdout:\n/);
+  assert.ok(r.text.includes(work), r.text);
+  assert.match((await runCmd.run({ command: 'node -e "process.exit(3)"' }, new AbortController().signal)).text, /^exit code: 3/);
+});
+
+test('Undo puts the folder back as it was before a reply: changes undone, new files gone, skipped folders untouched', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-undo-'));
+  writeFileSync(path.join(dir, 'a.txt'), 'one\r\n');
+  writeFileSync(path.join(dir, 'b.txt'), 'two');
+  const conv = JSON.parse((await post('/conversations', { agentDir: dir })).text).conversation;
+  reply = () => ({ call: { name: 'finish', args: { summary: 'Done.' } } });
+  await post(`/conversations/${conv.id}/messages`, { providerId: 'lm', model: 'small', content: 'go' });
+  const reply1 = (await (await fetch(`${base}/conversations/${conv.id}`)).json()).messages.at(-1).id;
+  // what a run could do after its snapshot
+  writeFileSync(path.join(dir, 'a.txt'), 'changed');
+  rmSync(path.join(dir, 'b.txt'));
+  writeFileSync(path.join(dir, 'new.txt'), 'new');
+  mkdirSync(path.join(dir, 'node_modules'));
+  writeFileSync(path.join(dir, 'node_modules', 'dep.js'), 'kept');
+
+  const r = await post(`/conversations/${conv.id}/undo`, { messageId: reply1 });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(JSON.parse(r.text), { restored: ['a.txt', 'b.txt'], removed: ['new.txt'] });
+  assert.equal(readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'one\r\n'); // byte for byte, CRLF too
+  assert.equal(readFileSync(path.join(dir, 'b.txt'), 'utf8'), 'two');
+  assert.ok(!existsSync(path.join(dir, 'new.txt')));
+  assert.equal(readFileSync(path.join(dir, 'node_modules', 'dep.js'), 'utf8'), 'kept');
+
+  assert.equal((await post(`/conversations/${conv.id}/undo`, { messageId: 'nope' })).status, 404);
+  await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
+  assert.ok(!existsSync(path.join(dataDir, 'agent-git', conv.id))); // the undo history goes with the run
+  rmSync(dir, { recursive: true, force: true });
 });

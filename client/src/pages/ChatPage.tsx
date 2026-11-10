@@ -1,7 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
-import { BookOpen, Bot, FolderOpen } from 'lucide-react';
+import { BookOpen, Bot, FolderOpen, Undo2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { api } from '@/api/client.ts';
+import { guard } from '@/state/store.ts';
+import { Button } from '@/components/ui/button';
+import { ask } from '@/components/layout/AskDialog.tsx';
 import { closeDrawer, setParamsWidth, useStore } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { applyConversationSettings, resume } from '@/state/chat.ts';
@@ -10,6 +15,19 @@ import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
 import TopBar from '@/components/layout/TopBar.tsx';
 import ChatView from '@/components/chat/ChatView.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
+
+// An agent run: puts its folder back as it was before reply `messageId`, after asking.
+async function undoLast(conversationId: string, messageId: string) {
+  const ok = await ask({
+    title: 'Undo the last run?',
+    description: 'Files it changed or deleted come back as they were before it, and files it created are deleted. Changes you made in the folder since then are undone too. Commands it ran (installs, files outside the folder) cannot be undone.',
+    confirm: 'Undo',
+    destructive: true,
+  });
+  if (ok === null) return;
+  const r = await guard(() => api<{ restored: string[]; removed: string[] }>(`/conversations/${conversationId}/undo`, 'POST', { messageId }));
+  if (r) toast.success(r.restored.length + r.removed.length ? `Undone: ${r.restored.length} file(s) put back, ${r.removed.length} new file(s) deleted` : 'Nothing had changed since then');
+}
 
 // / (new chat), /chat/:conversationId, /projects/:projectId/chat/:conversationId and /notebooks/:notebookId/chat/:conversationId
 export function ChatPage() {
@@ -34,6 +52,9 @@ export function ChatPage() {
     if (conversationId && active) void resume(conversationId, active);
   }, [conversationId, active]);
 
+  const lastReply = data?.messages.findLast((m) => m.role === 'assistant')?.id;
+  const busy = useStore((s) => s.streaming?.conversationId === conversationId);
+
   return (
     <>
       {!inNotebook && <TopBar lockedProviderId={conversationId ? data?.conversation.provider_id : null} projectId={conversationId ? data?.conversation.project_id : null} />}
@@ -48,9 +69,16 @@ export function ChatPage() {
         </Link>
       )}
       {conversationId && data?.conversation.agent_dir && (
-        <Link to="/agent" className="flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground" title="Agent run: the folder it works in">
-          <Bot className="size-3.5" /> <span className="truncate">{data.conversation.agent_dir}</span>
-        </Link>
+        <div className="flex items-center gap-2 border-b px-4 py-1 text-xs text-muted-foreground">
+          <Link to="/agent" className="flex min-w-0 flex-1 items-center gap-1.5 hover:text-foreground" title="Agent run: the folder it works in">
+            <Bot className="size-3.5 shrink-0" /> <span className="truncate">{data.conversation.agent_dir}</span>
+          </Link>
+          {lastReply && (
+            <Button variant="ghost" size="sm" className="h-7 text-xs" disabled={busy} onClick={() => void undoLast(conversationId, lastReply)} title="Put the folder back as it was before the last reply">
+              <Undo2 /> Undo last run
+            </Button>
+          )}
+        </div>
       )}
       <div className="flex min-h-0 flex-1">
         <ChatView conversationId={conversationId} />

@@ -213,7 +213,15 @@ Làm nhỏ hơn bản 1 ở dưới, chọn cách ít code nhất:
 - **Đo** (việc: thêm comment đầu 2 file `.cpp` + tạo README có lệnh g++; chấm tự động: giữ đủ dòng gốc, có comment, có README): trước khi sửa 0/1 (hỏng cả hai file), sau 3/3, mỗi lượt 24–33 s, lượt nào cũng `todo_write` → … → `finish`.
 - **Skill:** bấm Dừng giết script của skill cùng mọi tiến trình nó mở (trước đây chờ đến hết giờ).
 
-**Chưa có:** `run_command`, `ask_user` (hiện agent hỏi lại bằng `finish`, bạn trả lời như nhắn tiếp), gắn notebook/project, ảnh chụp git và hoàn tác, panel Kế hoạch/File/Lệnh, giới hạn token, lớp sửa JSON-trong-chữ (chưa cần vì `required`).
+### 11.3 Chạy lệnh và hoàn tác (đã xong, 10/11/2026)
+
+- **`run_command`** (`server/src/agent/tools.ts`): chạy trong folder bằng Windows PowerShell (`sh` ở nơi khác), hết giờ sau 120 s, không có bàn phím (chương trình đọc input nhận end-of-file), trả mã thoát + đầu và cuối output (12k ký tự). Luôn hỏi duyệt; "Always" nhớ theo **chương trình** (từ đầu của lệnh, ví dụ `g++`) trong đúng folder đó. Dừng hoặc hết giờ thì giết cả cây tiến trình. PowerShell 5.1 trả mã thoát 1 cho mọi lỗi nên app chuyển mã thật của chương trình ra ngoài. Mô tả tool nói "nối lệnh bằng `;`": Gemma dùng `&&` và hỏng 2 lần.
+- **Env:** lệnh nhận đủ biến môi trường của server (cần PATH và các biến của trình biên dịch). Key của provider nằm trong database, không nằm trong env. Khác với thiết kế ở 6.2 (env tối giản).
+- **Phần chạy tiến trình dùng chung** với script của skill (`runProcess` trong `server/src/tools/skills.ts`).
+- **Ảnh chụp và Undo** (`server/src/agent/snapshot.ts`): trước mỗi lượt, folder được commit vào một git **riêng của app** (`data/agent-git/<conversation>`, không đụng `.git` của người dùng), gắn tag là id của câu trả lời. Folder trên 20.000 file hoặc 500 MB (không tính `node_modules`, `.venv`, `dist`…) thì không chụp, lượt đó báo là không hoàn tác được. Nút **Undo last run** trên trang lượt (có hỏi xác nhận): file đã sửa/xoá trở lại, file mới bị xoá, file trong `.gitignore` của folder không bị đụng. Xoá lượt agent thì xoá luôn lịch sử Undo, folder giữ nguyên. Lệnh đã chạy (cài gói, file ngoài folder) thì không hoàn tác được, hộp thoại có ghi rõ.
+- **Đo:** `beta/ai-tests.md` T8: sửa lỗi + biên dịch + chạy, 3/3 đạt, 21–31 s; Undo đạt.
+
+**Chưa có:** `ask_user` (hiện agent hỏi lại bằng `finish`, bạn trả lời như nhắn tiếp), gắn notebook/project, Undo từng lượt cũ (nút chỉ có cho lượt cuối), panel Kế hoạch/File/Lệnh, giới hạn token, lớp sửa JSON-trong-chữ (chưa cần vì `required`).
 
 **Bản 1: tab và vòng lặp, chưa chạy lệnh.**
 - Route `/agent`, icon ở sidebar, trang giao việc, trang một lượt (dòng thời gian + panel Kế hoạch, File).
