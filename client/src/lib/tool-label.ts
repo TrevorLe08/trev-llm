@@ -8,6 +8,7 @@ export interface ToolAction {
   verb: string;
   target: string;
   file?: boolean;
+  noun?: 'chat' | 'note'; // what the summary counts it as, instead of a file
   add?: number;
   del?: number;
 }
@@ -72,6 +73,27 @@ export function toolAction(c: ToolCall): ToolAction {
     }
     case 'studio_create':
       return { kind: 'other', verb: 'Made', target: str(a.kind) };
+    // an agent's notebook tools (server agent/notebooks.ts)
+    case 'nb_overview':
+      return { kind: 'list', verb: 'Looked over', target: a.notebook ? str(a.notebook) : 'the notebooks' };
+    case 'nb_chat':
+      return { kind: 'read', verb: 'Read chat', target: str(a.chat), noun: 'chat' };
+    case 'nb_read':
+      return { kind: 'read', verb: 'Read', target: str(a.source), file: true };
+    case 'nb_search':
+      return { kind: 'search', verb: 'Searched', target: `"${str(a.query)}" in ${str(a.notebook)}` };
+    case 'nb_note':
+      return { kind: 'edit', verb: 'Wrote note', target: str(a.title), noun: 'note', add: lineCount(str(a.content)) };
+    case 'nb_note_edit':
+      return { kind: 'edit', verb: 'Edited note', target: str(a.note), noun: 'note', ...lineDiff(str(a.old_str), str(a.new_str)) };
+    case 'nb_add_source':
+      return { kind: 'edit', verb: `Added to ${str(a.notebook)}`, target: str(a.path), file: true };
+    case 'nb_tick':
+      return { kind: 'other', verb: a.ticked ? 'Ticked' : 'Unticked', target: (Array.isArray(a.sources) ? a.sources : [a.sources]).map(str).join(', ') };
+    case 'nb_create':
+      return { kind: 'other', verb: 'Created notebook', target: str(a.name) };
+    case 'nb_studio':
+      return { kind: 'other', verb: `Made ${str(a.kind)} in`, target: str(a.notebook) };
     case 'ask_user':
       return { kind: 'other', verb: 'Asked', target: str(a.question) };
     case 'finish':
@@ -88,14 +110,23 @@ const some = (n: number, one: string, many = `${one}s`) => (n === 1 ? `a ${one}`
 export function stepsSummary(calls: ToolCall[]) {
   const acts = calls.map((c) => ({ c, a: toolAction(c) }));
   const of = (k: ToolKind) => acts.filter((x) => x.a.kind === k);
-  const files = (k: ToolKind) => new Set(of(k).map((x) => x.a.target)).size;
+  // distinct targets of a kind that are files (noun 'file') or chats or notes
+  const count = (k: ToolKind, noun?: ToolAction['noun']) =>
+    new Set(
+      of(k)
+        .filter((x) => x.a.noun === noun)
+        .map((x) => x.a.target),
+    ).size;
   const searches = of('search').length;
   const others = of('other').filter((x) => x.c.name !== 'finish').length;
   const parts = [
-    files('read') && `read ${some(files('read'), 'file')}`,
+    count('read') && `read ${some(count('read'), 'file')}`,
+    count('read', 'chat') && `read ${some(count('read', 'chat'), 'chat')}`,
     searches && (searches === 1 ? 'searched once' : `searched ${searches} times`),
-    of('list').length && 'listed files',
-    files('edit') && `changed ${some(files('edit'), 'file')}`,
+    of('list').some((x) => x.c.name === 'nb_overview') && 'looked over the notebooks',
+    of('list').some((x) => x.c.name !== 'nb_overview') && 'listed files',
+    count('edit') && `changed ${some(count('edit'), 'file')}`,
+    count('edit', 'note') && `wrote ${some(count('edit', 'note'), 'note')}`,
     of('run').length && `ran ${some(of('run').length, 'command')}`,
     of('plan').length && 'planned',
     others && `used ${some(others, 'tool')}`,

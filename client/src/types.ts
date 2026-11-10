@@ -167,7 +167,7 @@ export interface Conversation {
   leaf_id: string | null;
   project_id: string | null;
   notebook_id: string | null;
-  agent_dir: string | null; // an agent run: the folder it works in
+  agent_dir: string | null; // an agent run: the folder it works in, '' when it works on the notebooks only; null: a chat
   agent_json?: string | null; // its AgentOptions as JSON; null = the defaults
 }
 
@@ -197,6 +197,7 @@ export interface AgentOptions {
   maxUsd?: number; // at the model's price; none = no money limit
   planFirst: boolean; // it shows its plan and waits for an OK before changing anything
   planModel?: string; // the same provider's model for the planning rounds; none = the run's model
+  notebooks?: boolean; // it may read and change the user's notebooks
 }
 
 // A set of sources to study from; its chats answer from the sources that are selected.

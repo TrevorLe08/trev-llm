@@ -24,6 +24,7 @@ import { studioTool } from './studio.ts';
 import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults } from '../agent/tools.ts';
+import { NOTEBOOKS_PROMPT, notebookAgentTools } from '../agent/notebooks.ts';
 import { callFromText } from '../agent/repair.ts';
 import { markEnd, snapshot } from '../agent/snapshot.ts';
 
@@ -118,7 +119,9 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // their sources, Studio and notes (no files: what they write stays in the notebook), ordinary chats create_file.
     let info: ModelInfo | undefined; // the answering model, once known: its context size and vision shape the project part
     const cites: Cite[] = []; // a notebook chat: the passages this reply may cite as [n]
-    const agent = conv.agent_dir && !compact ? agentOptions(conv.agent_json) : null; // an agent run's approval mode and limits
+    // an agent run's approval mode and limits; agent_dir '' is a run on the notebooks only, with no folder
+    const agent = conv.agent_dir !== null && !compact ? agentOptions(conv.agent_json) : null;
+    const folder = conv.agent_dir || null;
     // plan-first: an earlier reply asked the user (ask_user) and they answered, so the plan has been shown
     const planShown = history.some((m) => m.role === 'assistant' && m.stats_json && JSON.parse(m.stats_json).finishReason === 'ask');
     // a notebook's or Trev's tools; an agent run may have one of them to read from, besides its folder
@@ -129,7 +132,12 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const toolset = withEntries(
       withTools ? await buildToolset() : null,
       compact ? []
-      : agent ? [...agentTools(conv.agent_dir!, agent.approval, agent.planFirst && !planShown), ...attachedTools()]
+      : agent
+        ? [
+            ...agentTools(folder, agent.approval, agent.planFirst && !planShown),
+            ...(agent.notebooks ? notebookAgentTools({ dir: folder, approval: agent.approval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false }) : []),
+            ...attachedTools(),
+          ]
       : conv.project_id || conv.notebook_id ? attachedTools()
       : [createFileTool()],
     );
@@ -141,7 +149,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const messages = toApiMessages(rest, '', useTools);
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
     // An agent's results are files, not drawn answers: the ```ui format would only teach a small model to write JSON as text.
-    const ui = s.ui && !compact && !conv.agent_dir;
+    const ui = s.ui && !compact && conv.agent_dir === null;
     // Model-facing: what an agent run may read besides its folder.
     const attached = () => {
       if (conv.notebook_id) return `The user's notebook "${getNotebook(conv.notebook_id).name}" is attached: find what the task needs in its sources with source_search and source_read, and say which source and page you used.`;
@@ -149,7 +157,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       const p = getProject(conv.project_id);
       return `The user's Trev (project) "${p.name}" is attached: read its files with project_list, project_search and project_read.${p.instructions.trim() ? `\nIts instructions:\n${p.instructions.trim()}` : ''}`;
     };
-    const agentText = agent ? agentPrompt(conv.agent_dir!, attached(), agent.planFirst) : '';
+    const agentText = agent ? agentPrompt(folder, [attached(), agent.notebooks ? NOTEBOOKS_PROMPT : ''].filter(Boolean).join('\n'), agent.planFirst) : '';
     const about = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : '', aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
     // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
     // may send only the passages matching the latest two questions instead).
@@ -267,7 +275,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             );
           useModel(candidates[0]);
         }
-        if ((s.effort || conv.project_id || conv.notebook_id || conv.agent_dir) && !infos) infos = await listModels(provider).catch(() => []);
+        if ((s.effort || conv.project_id || conv.notebook_id || conv.agent_dir !== null) && !infos) infos = await listModels(provider).catch(() => []);
         info = infos?.find((i) => i.id === model);
         if ((conv.project_id || conv.notebook_id) && !agent) {
           project = await contextFor(fileBudget(info), info?.vision !== false, model);

@@ -25,7 +25,7 @@ conversations.get('/', (req, res) => {
         `%${q}%`,
       )
     : all<ConversationRow>('SELECT * FROM conversations ORDER BY updated_at DESC');
-  res.json(rows.map(({ id, title, model, project_id, notebook_id, agent_dir, leaf_id, updated_at }) => ({ id, title, model, project_id, notebook_id, agent_dir, updated_at, active: !!activeJob(id), waiting: agent_dir ? waiting(id, leaf_id) : undefined })));
+  res.json(rows.map(({ id, title, model, project_id, notebook_id, agent_dir, leaf_id, updated_at }) => ({ id, title, model, project_id, notebook_id, agent_dir, updated_at, active: !!activeJob(id), waiting: agent_dir !== null ? waiting(id, leaf_id) : undefined })));
 });
 
 // An agent run that needs the user: a call waiting for Allow / Deny, or a question it asked with ask_user.
@@ -42,15 +42,17 @@ conversations.post('/', (req, res) => {
     .parse(req.body ?? {});
   const { projectId, notebookId } = b;
   // an agent run may read one notebook or one Trev besides its folder
-  if ((projectId && notebookId) || (b.agent && !b.agentDir)) throw new HttpError(400, 'A chat is in a Trev or a notebook, not both');
+  if (projectId && notebookId) throw new HttpError(400, 'A chat is in a Trev or a notebook, not both');
+  if (b.agent && !b.agentDir && !b.agent.notebooks) throw new HttpError(400, 'Give the agent a folder to work in, or let it work on your notebooks');
   if (projectId) getProject(projectId);
   if (notebookId) getNotebook(notebookId);
-  const agentDir = b.agentDir ? agentFolder(b.agentDir) : null;
+  // an agent run has a folder, or '' when it works on the notebooks only; null is an ordinary chat
+  const agentDir = b.agentDir ? agentFolder(b.agentDir) : b.agent ? '' : null;
   const id = randomUUID();
   const now = Date.now();
   run(
     'INSERT INTO conversations (id, title, project_id, notebook_id, agent_dir, agent_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    id, agentDir ? 'New task' : 'New chat', projectId ?? null, notebookId ?? null, agentDir, agentDir && b.agent ? JSON.stringify(b.agent) : null, now, now,
+    id, agentDir !== null ? 'New task' : 'New chat', projectId ?? null, notebookId ?? null, agentDir, agentDir !== null && b.agent ? JSON.stringify(b.agent) : null, now, now,
   );
   res.json(view(id));
 });
@@ -69,7 +71,7 @@ conversations.patch('/:id', (req, res) => {
   // A project chat belongs to its project for good; only a plain chat can join one.
   if (b.projectId !== undefined && c.project_id && b.projectId !== c.project_id) throw new HttpError(400, 'A chat in a Trev stays in that Trev');
   if (b.projectId && c.notebook_id) throw new HttpError(400, 'A chat in a notebook stays in that notebook');
-  if (b.projectId !== undefined && c.agent_dir) throw new HttpError(400, 'An agent run stays on the Agent tab');
+  if (b.projectId !== undefined && c.agent_dir !== null) throw new HttpError(400, 'An agent run stays on the Agent tab');
   if (b.title !== undefined) run('UPDATE conversations SET title = ? WHERE id = ?', b.title, c.id);
   if (b.projectId) {
     // a chat already answered by a cloud model can't join a local-only project: its history has left the computer
@@ -96,7 +98,7 @@ conversations.delete('/:id', (req, res) => {
 conversations.post('/:id/undo', async (req, res) => {
   const { messageId, paths } = z.object({ messageId: z.string(), paths: z.array(z.string().min(1)).min(1).max(1000).optional() }).parse(req.body);
   const c = getConversation(req.params.id);
-  if (!c.agent_dir) throw new HttpError(400, 'Only an agent run can be undone');
+  if (!c.agent_dir) throw new HttpError(400, 'Only an agent run with a folder can be undone');
   if (activeJob(c.id)) throw new HttpError(409, 'Stop the run first');
   if (!allMessages(c.id).some((m) => m.id === messageId && m.role === 'assistant')) throw new HttpError(404, 'Reply not found');
   res.json(await undo(c.id, c.agent_dir, messageId, paths));

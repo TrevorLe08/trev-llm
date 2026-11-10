@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, BookOpen, Bot, FolderOpen, Gauge, ListChecks, ShieldCheck, Undo2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { conversationsQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
+import { conversationsQuery, projectsQuery } from '@/api/queries.ts';
 import TopBar from '@/components/layout/TopBar.tsx';
 import Composer from '@/components/chat/Composer.tsx';
 import { ChatList } from '@/components/chat/ChatList.tsx';
@@ -18,10 +18,10 @@ import type { AgentOptions } from '@/types.ts';
 // What the next task starts with: the last folder and choices, so a run is set up once.
 interface Setup extends AgentOptions {
   dir: string;
-  read: string; // '' | 'notebook:<id>' | 'trev:<id>': what it may read besides the folder
+  read: string; // '' | 'trev:<id>': a Trev it may read besides the folder (the notebooks have their own switch)
 }
 const KEY = 'agent-setup';
-const DEFAULTS: Setup = { dir: '', read: '', approval: 'ask', maxSteps: 50, maxTokens: 300_000, planFirst: false };
+const DEFAULTS: Setup = { dir: '', read: '', approval: 'ask', maxSteps: 50, maxTokens: 300_000, planFirst: false, notebooks: false };
 const load = (): Setup => {
   try {
     return { ...DEFAULTS, dir: localStorage.getItem('agent-dir') ?? '', ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
@@ -32,8 +32,8 @@ const load = (): Setup => {
 
 // the choice's short name for the menu, and what it means under it
 const APPROVAL: Record<AgentOptions['approval'], [string, string]> = {
-  ask: ['Ask before each change', 'You approve every file change and every command.'],
-  edits: ['Ask only for commands', 'It changes files without asking; you approve each command.'],
+  ask: ['Ask before each change', 'You approve every change (files, notes, sources) and every command.'],
+  edits: ['Ask only for commands', 'It changes files and notes without asking; you approve each command and Studio item.'],
   all: ['Never ask', ''],
 };
 
@@ -47,8 +47,7 @@ const Warning = ({ children }: { children: string }) => (
 // a run then opens at /agent/:id (the chat view, with its steps and the run panel).
 export default function AgentPage() {
   const [setup, setSetup] = useState(load);
-  const runs = (useQuery(conversationsQuery('')).data ?? []).filter((c) => c.agent_dir);
-  const notebooks = useQuery(notebooksQuery).data ?? [];
+  const runs = (useQuery(conversationsQuery('')).data ?? []).filter((c) => c.agent_dir != null);
   const trevs = useQuery(projectsQuery).data ?? [];
   const { models } = useModels(); // the planning model is one of the provider chosen in the top bar
   const planModel = models.some((m) => m.id === setup.planModel) ? setup.planModel : undefined;
@@ -62,10 +61,10 @@ export default function AgentPage() {
       // private window: the choices are just not remembered
     }
   };
-  // a notebook or Trev deleted since it was picked: back to the folder only
-  const read = [...notebooks.map((n) => `notebook:${n.id}`), ...trevs.map((p) => `trev:${p.id}`)].includes(setup.read) ? setup.read : '';
-  const [kind, id] = read.split(':');
+  // a Trev deleted since it was picked (or a notebook picked before the switch): back to the folder only
+  const read = trevs.some((p) => `trev:${p.id}` === setup.read) ? setup.read : '';
   const dir = setup.dir.trim();
+  const ready = !!dir || !!setup.notebooks; // somewhere to work
   const num = (v: string, min: number, max: number, fallback: number) => Math.min(max, Math.max(min, Math.round(Number(v)) || fallback));
   const limit = 'h-8 px-2 text-sm tabular-nums';
 
@@ -82,28 +81,43 @@ export default function AgentPage() {
               </span>
               <div className="min-w-0 flex-1">
                 <h1 className="text-3xl font-semibold tracking-tight">Agent</h1>
-                <p className="mt-1 max-w-prose text-sm text-muted-foreground">Give it a task and a folder on this computer: it reads, searches and changes the files step by step, then says what it did.</p>
+                <p className="mt-1 max-w-prose text-sm text-muted-foreground">Give it a task in a folder on this computer, in your notebooks, or both: it reads, searches and changes them step by step, then says what it did.</p>
               </div>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="agent-dir">
-                <FolderOpen className="size-4 text-muted-foreground" /> Working folder
-              </Label>
-              <Input id="agent-dir" value={setup.dir} onChange={(e) => pick({ dir: e.target.value })} placeholder="Full path, e.g. D:\Study\cpp-lab" spellCheck={false} autoComplete="off" />
+            <div className="space-y-3">
+              <div className="space-y-2">
+                <Label htmlFor="agent-dir">
+                  <FolderOpen className="size-4 text-muted-foreground" /> Working folder
+                  {setup.notebooks && <span className="font-normal text-muted-foreground">(optional)</span>}
+                </Label>
+                <Input id="agent-dir" value={setup.dir} onChange={(e) => pick({ dir: e.target.value })} placeholder="Full path, e.g. D:\Study\cpp-lab" spellCheck={false} autoComplete="off" />
+              </div>
+              <div className="flex items-start gap-3">
+                <Switch id="agent-notebooks" className="mt-0.5" checked={!!setup.notebooks} onCheckedChange={(v) => pick({ notebooks: v })} />
+                <Label htmlFor="agent-notebooks" className="block cursor-pointer">
+                  <span className="flex items-center gap-1.5">
+                    <BookOpen className="size-4 text-muted-foreground" /> My notebooks
+                  </span>
+                  <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                    {setup.notebooks
+                      ? 'It sees all your notebooks (sources, notes, Studio, past chats) to follow what you study, and can write notes, add and tick sources, make Studio items and new notebooks. Undo does not cover notebooks.'
+                      : 'Off: it does not see your notebooks.'}
+                  </span>
+                </Label>
+              </div>
             </div>
 
-            {dir ? (
+            {ready ? (
               <Composer
                 agentDir={dir}
-                agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, planModel }}
-                notebookId={kind === 'notebook' ? id : undefined}
-                projectId={kind === 'trev' ? id : undefined}
-                placeholder="What should the agent do in this folder?"
+                agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, planModel, notebooks: !!setup.notebooks }}
+                projectId={read ? read.slice('trev:'.length) : undefined}
+                placeholder={dir ? (setup.notebooks ? 'What should the agent do in this folder and your notebooks?' : 'What should the agent do in this folder?') : 'What should the agent do in your notebooks?'}
               />
             ) : (
               <label htmlFor="agent-dir" className="flex min-h-24 cursor-text items-center justify-center rounded-2xl border border-dashed px-4 text-center text-sm text-muted-foreground">
-                Type the working folder above: the task box opens then.
+                Type a working folder above, or turn on My notebooks: the task box opens then.
               </label>
             )}
           </div>
@@ -126,18 +140,13 @@ export default function AgentPage() {
               {setup.approval === 'all' && <Warning>It changes files and runs commands without asking. Undo puts files back; what commands did outside the folder stays.</Warning>}
             </Panel>
 
-            <Panel icon={<BookOpen />} title="Also reads" action={null}>
+            <Panel icon={<FolderOpen />} title="Also reads a Trev" action={null}>
               <Select value={read || 'none'} onValueChange={(v) => pick({ read: v === 'none' ? '' : v })}>
-                <SelectTrigger aria-label="It may also read" className="w-full">
+                <SelectTrigger aria-label="It may also read a Trev" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">Only the folder</SelectItem>
-                  {notebooks.map((n) => (
-                    <SelectItem key={n.id} value={`notebook:${n.id}`}>
-                      Notebook: {n.name}
-                    </SelectItem>
-                  ))}
+                  <SelectItem value="none">No Trev</SelectItem>
                   {trevs.map((p) => (
                     <SelectItem key={p.id} value={`trev:${p.id}`}>
                       Trev: {p.name}

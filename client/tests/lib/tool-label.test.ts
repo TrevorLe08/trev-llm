@@ -18,6 +18,8 @@ test('toolAction: verbs, targets and line counts', () => {
   assert.equal(toolAction(call('ws_search', { query: 'KEY' })).target, '"KEY"');
   assert.equal(toolAction(call('mcp__github__get_issue', {})).verb, 'github › get_issue');
   assert.equal(toolAction({ ...call('ws_read', {}), args: '{broken' }).target, '');
+  assert.deepEqual(toolAction(call('nb_note_edit', { note: 'Plan', old_str: 'a', new_str: 'a\nb' })), { kind: 'edit', verb: 'Edited note', target: 'Plan', noun: 'note', add: 1, del: 0 });
+  assert.equal(toolAction(call('nb_tick', { sources: ['x.pdf', 'y.pdf'], ticked: false })).target, 'x.pdf, y.pdf');
 });
 
 test('stepsSummary: actions in words, failures, and the lines finished edits changed', () => {
@@ -33,4 +35,8 @@ test('stepsSummary: actions in words, failures, and the lines finished edits cha
   ]);
   assert.deepEqual(s, { text: 'Read 2 files, searched once, changed a file, ran a command, 1 failed', add: 1, del: 0 });
   assert.deepEqual(stepsSummary([]), { text: 'Worked', add: 0, del: 0 });
+  // an agent on the notebooks: chats and notes are named as such, not as files
+  const nb = stepsSummary([call('nb_overview', {}), call('nb_chat', { chat: 'a1' }), call('nb_chat', { chat: 'b2' }), call('nb_read', { source: 'x.pdf' }), call('nb_note', { title: 'Plan', content: 'a\nb' })]);
+  assert.equal(nb.text, 'Read a file, read 2 chats, looked over the notebooks, wrote a note');
+  assert.equal(nb.add, 2);
 });

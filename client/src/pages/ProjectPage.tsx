@@ -39,7 +39,7 @@ export default function ProjectPage() {
     <>
       <TopBar projectId={data.project.id} />
       <div className="flex-1 overflow-y-auto p-6 sm:p-10">
-        <Project key={data.project.id} v={data} chats={chats.filter((c) => c.project_id === data.project.id && !c.agent_dir)} />
+        <Project key={data.project.id} v={data} chats={chats.filter((c) => c.project_id === data.project.id && c.agent_dir == null)} />
       </div>
     </>
   );

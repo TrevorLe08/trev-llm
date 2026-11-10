@@ -12,7 +12,7 @@ export default function NotebookPage() {
   const { data } = useQuery(notebookQuery(notebookId));
   const { data: all = [] } = useQuery(conversationsQuery(''));
   if (!data) return null;
-  const chats = all.filter((c) => c.notebook_id === notebookId && !c.agent_dir);
+  const chats = all.filter((c) => c.notebook_id === notebookId && c.agent_dir == null);
   const picked = data.sources.filter((s) => s.selected);
 
   return (

@@ -40,7 +40,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const navigate = useNavigate();
   const streaming = useStore((s) => !!s.streaming);
   // an agent run working here takes messages without being stopped: they go in before its next step
-  const runBusy = useStore((s) => !!chat?.agent_dir && !!conversationId && s.streaming?.conversationId === conversationId);
+  const runBusy = useStore((s) => chat?.agent_dir != null && !!conversationId && s.streaming?.conversationId === conversationId);
   const [text, setText] = useState('');
   const [quote, setQuote] = useState(''); // Reply in the chat's right-click menu: sent as a Markdown quote before the text
   const [files, setFiles] = useState<Attachment[]>([]);

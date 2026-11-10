@@ -155,8 +155,10 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         if (call.name === 'studio_create' && call.status === 'done') void queryClient.invalidateQueries({ queryKey: ['studio'] });
         // …or saved a note: it shows in Sources at once
         if (call.name === 'notebook_create_note' && call.status === 'done') void queryClient.invalidateQueries({ queryKey: ['notebook'] });
+        // an agent changed a notebook (a note, a source, a new notebook, a Studio item): its pages show it at once
+        if (/^nb_(note|note_edit|add_source|tick|create|studio)$/.test(call.name) && call.status === 'done') for (const key of ['notebook', 'notebooks', 'studio']) void queryClient.invalidateQueries({ queryKey: [key] });
         const run = get().streaming?.conversationId;
-        if (call.status === 'pending' && run && queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation.agent_dir) notifyAgent('Agent: waiting for your approval', `${call.name} ${call.args}`);
+        if (call.status === 'pending' && run && queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation.agent_dir != null) notifyAgent('Agent: waiting for your approval', `${call.name} ${call.args}`);
         lastRound((r) => ({
           ...r,
           thinkMs: r.thinkMs ?? (r.thinkStart !== undefined ? at - r.thinkStart : undefined), // a tool call also ends thinking
@@ -171,7 +173,7 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         // the AI may have created files in the project
         if (data.conversation.project_id) void queryClient.invalidateQueries({ queryKey: ['project', data.conversation.project_id] });
         const end = (data as ConvView).messages.at(-1);
-        if (data.conversation.agent_dir && end?.role === 'assistant') notifyAgent(end.stats?.finishReason === 'ask' ? 'Agent: it asked you a question' : 'Agent: the run ended', end.content);
+        if (data.conversation.agent_dir != null && end?.role === 'assistant') notifyAgent(end.stats?.finishReason === 'ask' ? 'Agent: it asked you a question' : 'Agent: the run ended', end.content);
       }
     });
   } catch (e) {
@@ -220,9 +222,10 @@ export async function decideTool(messageId: string, callId: string, decision: 'a
 // Without a conversation, creates one first (inside `projectId` if given) and reports its id (the caller moves the URL there).
 export async function send(conversationId: string | undefined, content: string, attachmentIds: string[], onCreated?: (id: string) => void, projectId?: string, notebookId?: string, agentDir?: string, agent?: AgentOptions) {
   let id = conversationId;
-  if (agentDir) askToNotify(); // an agent run takes a while: say when it ends or waits, if the user lets us
+  if (agentDir !== undefined) askToNotify(); // an agent run takes a while: say when it ends or waits, if the user lets us
   if (!id) {
-    const v = await guard(() => api<ConvView>('/conversations', 'POST', { projectId, notebookId, agentDir, agent }));
+    // agentDir '': an agent run on the notebooks only
+    const v = await guard(() => api<ConvView>('/conversations', 'POST', { projectId, notebookId, agentDir: agentDir || undefined, agent }));
     if (!v) return;
     setConversation(v);
     if (projectId) void queryClient.invalidateQueries({ queryKey: ['projects'] }); // chat counts

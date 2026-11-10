@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, unlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { getDocumentProxy } from 'unpdf';
 import path from 'node:path';
 import { get, run, UPLOAD_DIR, type AttachmentRow } from '../core/db.ts';
@@ -65,41 +65,59 @@ const upload = multer({
 uploads.post('/', upload.array('files', 10), async (req, res) => {
   const files = (req.files as Express.Multer.File[]) ?? [];
   const out = [];
-  for (const f of files) {
-    // busboy decodes filenames as latin1; browsers send utf8.
-    const name = Buffer.from(f.originalname, 'latin1').toString('utf8');
-    const office = OFFICE_EXT.test(name) ? OFFICE_MIME[name.slice(name.lastIndexOf('.') + 1).toLowerCase()] : undefined;
-    const mime = office ?? (IMAGE.test(f.mimetype) || f.mimetype === 'application/pdf' ? f.mimetype : 'text/plain');
-    if (mime !== 'application/pdf' && f.size > MAX_FILE) {
-      unlinkSync(f.path);
-      throw new HttpError(400, `${name} is larger than ${MAX_FILE / MB} MB (a PDF may be up to ${MAX_PDF / MB} MB)`);
-    }
-    let text: string | null;
-    let starts: number[] | undefined; // a PDF's page starts
-    let scanned: number[], broken: number[] | undefined; // the pages of a PDF with no text layer, and with one that is garbage
-    try {
-      ({ text, starts, scanned, garbled: broken } = await oneAtATime(() => readUpload(f.path, name, mime, !!office)));
-    } catch (err) {
-      unlinkSync(f.path);
-      throw err instanceof HttpError ? err : new HttpError(400, `Could not read the contents of ${name}`);
-    }
-    // For a notebook source, an image, a PDF that is mostly scanned pages or one with garbled pages is read by OCR in the background (rag/ocr.ts).
-    const ocr = req.query.ocr === '1' && (scanned.length * 2 > (starts?.length ?? 0) || !!broken?.length);
-    // A document with nothing to read (a scan, or only pictures) would reach the AI as an empty file; say so instead.
-    if (text !== null && !text.trim() && mime !== 'text/plain' && !ocr) {
-      unlinkSync(f.path);
-      throw new HttpError(400, `${name}: no text found in it (a scan or only pictures?), so the AI could not read it. A notebook can read scans: add it there.`);
-    }
-    run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', f.filename, name, mime, f.size, text?.slice(0, MAX_TEXT) ?? null, Date.now());
-    if (starts) savePages(f.filename, starts);
-    if (ocr) {
-      run("INSERT INTO ocr_jobs VALUES (?, 'queued', ?, NULL, ?, ?)", f.filename, JSON.stringify([...scanned, ...(broken ?? [])]), Date.now(), Date.now());
-      startOcr();
-    }
-    out.push({ id: f.filename, name, mime, ...(ocr && { ocr }) });
-  }
+  // busboy decodes filenames as latin1; browsers send utf8.
+  for (const f of files) out.push(await ingest(f.filename, Buffer.from(f.originalname, 'latin1').toString('utf8'), f.mimetype, f.size, req.query.ocr === '1'));
   res.json(out);
 });
+
+// A file on this computer (an agent's folder) as an upload, read as a notebook source is: copied into the uploads.
+export async function uploadFile(file: string, ocr = true) {
+  const name = path.basename(file);
+  if (LEGACY_OFFICE.test(name)) throw new HttpError(400, `${name}: old Office format, save it as .docx, .xlsx or .pptx first`);
+  const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
+  const type = ext === 'pdf' ? 'application/pdf' : ext === 'jpg' ? 'image/jpeg' : /^(png|jpeg|webp|gif)$/.test(ext) ? `image/${ext}` : 'text/plain';
+  if (type === 'text/plain' && !TEXT_EXT.test(name) && !OFFICE_EXT.test(name)) throw new HttpError(400, `Unsupported file type: ${name}`);
+  const size = statSync(file).size;
+  if (size > MAX_PDF) throw new HttpError(400, `${name} is larger than ${MAX_PDF / MB} MB`);
+  const id = randomUUID();
+  copyFileSync(file, path.join(UPLOAD_DIR, id));
+  return ingest(id, name, type, size, ocr);
+}
+
+// Reads an upload saved as UPLOAD_DIR/<id> and records it; the file is deleted when it cannot be read.
+// ocr: for a notebook source, where scans are read by OCR rather than refused.
+async function ingest(id: string, name: string, type: string, size: number, ocr: boolean) {
+  const file = path.join(UPLOAD_DIR, id);
+  const office = OFFICE_EXT.test(name) ? OFFICE_MIME[name.slice(name.lastIndexOf('.') + 1).toLowerCase()] : undefined;
+  const mime = office ?? (IMAGE.test(type) || type === 'application/pdf' ? type : 'text/plain');
+  if (mime !== 'application/pdf' && size > MAX_FILE) {
+    unlinkSync(file);
+    throw new HttpError(400, `${name} is larger than ${MAX_FILE / MB} MB (a PDF may be up to ${MAX_PDF / MB} MB)`);
+  }
+  let text: string | null;
+  let starts: number[] | undefined; // a PDF's page starts
+  let scanned: number[], broken: number[] | undefined; // the pages of a PDF with no text layer, and with one that is garbage
+  try {
+    ({ text, starts, scanned, garbled: broken } = await oneAtATime(() => readUpload(file, name, mime, !!office)));
+  } catch (err) {
+    unlinkSync(file);
+    throw err instanceof HttpError ? err : new HttpError(400, `Could not read the contents of ${name}`);
+  }
+  // For a notebook source, an image, a PDF that is mostly scanned pages or one with garbled pages is read by OCR in the background (rag/ocr.ts).
+  const toOcr = ocr && (scanned.length * 2 > (starts?.length ?? 0) || !!broken?.length);
+  // A document with nothing to read (a scan, or only pictures) would reach the AI as an empty file; say so instead.
+  if (text !== null && !text.trim() && mime !== 'text/plain' && !toOcr) {
+    unlinkSync(file);
+    throw new HttpError(400, `${name}: no text found in it (a scan or only pictures?), so the AI could not read it. A notebook can read scans: add it there.`);
+  }
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', id, name, mime, size, text?.slice(0, MAX_TEXT) ?? null, Date.now());
+  if (starts) savePages(id, starts);
+  if (toOcr) {
+    run("INSERT INTO ocr_jobs VALUES (?, 'queued', ?, NULL, ?, ?)", id, JSON.stringify([...scanned, ...(broken ?? [])]), Date.now(), Date.now());
+    startOcr();
+  }
+  return { id, name, mime, ...(toOcr && { ocr: toOcr }) };
+}
 
 // Page starts past the stored text (cut at MAX_TEXT) are dropped.
 export function savePages(id: string, starts: number[]) {

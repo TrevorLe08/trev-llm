@@ -89,7 +89,7 @@ export function NotebookWorkspace() {
             <DropdownMenuItem
               variant="destructive"
               onSelect={async () => {
-                const n = chats.filter((c) => c.notebook_id === notebook.id && !c.agent_dir).length;
+                const n = chats.filter((c) => c.notebook_id === notebook.id && c.agent_dir == null).length;
                 const ok = await ask({
                   title: 'Delete notebook?',
                   description: `"${notebook.name}"${n ? ` and its ${n} chat${n > 1 ? 's' : ''}` : ''} will be deleted permanently. Files a Trev or another notebook also uses are kept.`,

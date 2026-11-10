@@ -1,7 +1,7 @@
 # Nhật ký test AI: đã thử với model local, chờ thử lại với cloud
 
 - **Ngày viết:** 10/11/2026 (thứ Ba). Thêm một mục mỗi lần test với AI thật.
-- **Trạng thái:** T1–T8 với **Gemma 4 E4B local**, thêm T9–T13 (lượt dài, khởi động lại, `ask_user`, `AGENTS.md` + duyệt kế hoạch, nhắn giữa chừng). Ngày 10/11/2026 chạy lại T2–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 chưa chạy với cloud. Model free: xem phần 5.
+- **Trạng thái:** T1–T8 với **Gemma 4 E4B local**, thêm T9–T13 (lượt dài, khởi động lại, `ask_user`, `AGENTS.md` + duyệt kế hoạch, nhắn giữa chừng) và T14 (agent làm việc với notebook, Luna). Ngày 10/11/2026 chạy lại T2–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 chưa chạy với cloud. Model free: xem phần 5.
 - **Lỗi tìm ra nhờ chạy cloud:** Undo xoá cả file người dùng tạo **sau** lượt agent (xem T8). Đã sửa.
 - **Cách đọc:** phần 1 là máy và cài đặt chung. Phần 2 là cách chạy lại một test trong app. Phần 3 là từng test: mục đích, cách làm, tiêu chí đạt, kết quả. Phần 4 là thứ cần để ý khi chạy với cloud.
 
@@ -228,6 +228,12 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
 
 - **Cách làm:** folder 6 file `n1.txt`…`n6.txt` như T10, chế độ "không hỏi". Giao "Đọc lần lượt n1.txt đến n6.txt… tạo tong.txt ghi tổng". Khi lượt đã có 2 bước thì gửi `POST /messages/:id/say`: "Đổi ý: ghi kết quả vào ketqua.txt, không tạo tong.txt."
 - **Kết quả (Gemma):** tin gửi ở giây 15, được đưa vào trước bước 4 (bước đó hiện `[said]`). Gemma viết lại kế hoạch, đọc tiếp, tạo **`ketqua.txt`** = "Tổng các số là: 147" và **không** tạo `tong.txt`. 31 s. **Đạt.**
+
+### T14. Agent không có folder, làm việc với notebook
+
+- **Cách làm:** lượt agent không folder, bật "My notebooks", chế độ "không hỏi", tối đa 25 bước. Script: `nb-test.mjs` (scratchpad), gửi thẳng API. Việc giao: "Xem tổng quan các notebook của tôi: tôi đang học những gì và đã tới đâu (dựa vào nguồn, ghi chú, Studio và các câu đã hỏi). Sau đó tạo một notebook tên "Agent test" và viết vào đó một ghi chú tên "Lộ trình học" gồm: tôi đang học gì, đã tới đâu, và 3 bước nên học tiếp."
+- **Kết quả (GPT 6 Luna, effort medium, 11/11/2026):** 58 s. Các bước: `todo_write` → `nb_overview` → 6 lần `nb_chat` (cùng một bước) → `nb_create` → `nb_note` → `finish`. Ghi chú nêu đúng 5 mảng đang học trong 5 notebook thật (C++/Competitive Programming, Toán rời rạc, Kiến trúc máy tính, Dược lý…), có chi tiết lấy từ các câu đã hỏi (vd "quy hoạch động 1D qua bài toán số xu"). Nó còn tự nhận ra hai notebook Toán rời rạc trùng nhau. Ghi chú được thêm ở trạng thái chưa tick. **Đạt.**
+- Lượt chạy và notebook "Agent test" vẫn để lại trong app để xem; xoá tay khi không cần.
 
 ### T7 lần nữa: tự kiểm tra trước `finish`
 

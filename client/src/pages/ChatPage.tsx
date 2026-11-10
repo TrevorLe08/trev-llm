@@ -43,7 +43,7 @@ export function ChatPage() {
   const lastReply = last?.id;
   const busy = useStore((s) => s.streaming?.conversationId === conversationId);
   // an agent run's right panel: its plan, files, commands and cost, with the chat's Info as one tab
-  const panel = conversationId && data?.conversation.agent_dir ? <RunPanel conversationId={conversationId} data={data} /> : <InfoPanel conversationId={conversationId} />;
+  const panel = conversationId && data && data.conversation.agent_dir !== null ? <RunPanel conversationId={conversationId} data={data} /> : <InfoPanel conversationId={conversationId} />;
 
   return (
     <>
@@ -58,19 +58,25 @@ export function ChatPage() {
           <BookOpen className="size-3.5" /> {notebook.name}
         </Link>
       )}
-      {conversationId && data?.conversation.agent_dir && (
+      {conversationId && data && data.conversation.agent_dir !== null && (
         <div className="flex items-center gap-2 border-b px-4 py-1 text-xs text-muted-foreground">
-          <Link to="/agent" className="flex min-w-0 flex-1 items-center gap-1.5 hover:text-foreground" title="Agent run: the folder it works in">
+          <Link to="/agent" className="flex min-w-0 flex-1 items-center gap-1.5 hover:text-foreground" title={data.conversation.agent_dir ? 'Agent run: the folder it works in' : 'Agent run on your notebooks, with no folder'}>
             <Bot className="size-3.5 shrink-0" />
-            <span className="shrink-0 font-medium text-foreground">{data.conversation.agent_dir.split(/[\\/]/).filter(Boolean).at(-1)}</span>
-            <span className="truncate">{data.conversation.agent_dir}</span>
+            {data.conversation.agent_dir ? (
+              <>
+                <span className="shrink-0 font-medium text-foreground">{data.conversation.agent_dir.split(/[\\/]/).filter(Boolean).at(-1)}</span>
+                <span className="truncate">{data.conversation.agent_dir}</span>
+              </>
+            ) : (
+              <span className="font-medium text-foreground">Notebooks</span>
+            )}
           </Link>
           {!busy && ['interrupted', 'stopped'].includes(last?.stats?.finishReason ?? '') && (
             <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => void send(conversationId, CONTINUE, [])} title={last?.stats?.finishReason === 'interrupted' ? 'The app restarted during this run: carry on from its last step' : 'Carry on from where you stopped it'}>
               <Play /> Continue
             </Button>
           )}
-          {lastReply && (
+          {lastReply && data.conversation.agent_dir && (
             <Button variant="ghost" size="sm" className="h-7 text-xs" disabled={busy} onClick={() => void undoRun(conversationId, lastReply)} title="Put back what the last run changed (the Files tab undoes older runs and single files)">
               <Undo2 /> Undo last run
             </Button>

@@ -265,7 +265,7 @@ export default function Sidebar() {
   const { data: projects = [] } = useQuery(projectsQuery);
   const { data: notebooks = [] } = useQuery(notebooksQuery);
   // Chats in a project or notebook are listed on its page; the search finds them too.
-  const list = all.filter((c) => !c.project_id && !c.notebook_id && !c.agent_dir); // agent runs are on the Agent tab
+  const list = all.filter((c) => !c.project_id && !c.notebook_id && c.agent_dir == null); // agent runs are on the Agent tab
   // an agent run waiting for the user (a call to allow, a question): a dot on the Agent link
   const agentWaits = all.some((c) => c.waiting);
   const waitDot = agentWaits && <span className="absolute top-1 right-1 size-2 rounded-full bg-amber-500" aria-hidden />;
@@ -376,7 +376,7 @@ export default function Sidebar() {
                 emoji={p.icon}
                 to={`/trevs/${p.id}`}
                 current={p.id === currentProject}
-                chats={all.filter((c) => c.project_id === p.id && !c.agent_dir)}
+                chats={all.filter((c) => c.project_id === p.id && c.agent_dir == null)}
                 projects={projects}
                 icons={[Folder, FolderOpen]}
               />
@@ -412,7 +412,7 @@ export default function Sidebar() {
               emoji={n.icon}
               to={`/notebooks/${n.id}`}
               current={n.id === currentNotebook}
-              chats={all.filter((c) => c.notebook_id === n.id && !c.agent_dir)}
+              chats={all.filter((c) => c.notebook_id === n.id && c.agent_dir == null)}
               projects={projects}
               icons={[BookOpen, BookOpenText]}
             />

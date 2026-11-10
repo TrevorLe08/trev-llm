@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import express, { type ErrorRequestHandler } from 'express';
+
+const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
+process.env.DATA_DIR = dataDir;
+const { db, run } = await import('../../src/core/db.ts');
+const { HttpError } = await import('../../src/core/http.ts');
+const { conversations } = await import('../../src/routes/conversations.ts');
+const { chat } = await import('../../src/routes/chat.ts');
+const { addNote, notebookSources } = await import('../../src/chat/notebooks.ts');
+const { notebookAgentTools, notebookOf } = await import('../../src/agent/notebooks.ts');
+
+const work = mkdtempSync(path.join(tmpdir(), 'webgenai-nbagent-'));
+writeFileSync(path.join(work, 'chapter1.md'), '# Pointers\nA pointer holds an address.\n');
+
+// OpenAI-compatible mock: answers each request with `reply`'s tool call; every request is kept in `seen`.
+type Body = { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] };
+let reply: (b: Body) => { name: string; args: unknown } = () => ({ name: 'finish', args: { summary: 'ok' } });
+const seen: Body[] = [];
+const mock = http.createServer((req, res) => {
+  if (req.url!.endsWith('/models')) return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'small', object: 'model' }] }));
+  let raw = '';
+  req.on('data', (d) => (raw += d));
+  req.on('end', () => {
+    const b = JSON.parse(raw) as Body;
+    seen.push(b);
+    const c = reply(b);
+    const chunk = (x: object) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: 'm', ...x })}\n\n`;
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: `c${seen.length}`, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } }] } }] }));
+    res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }));
+    res.end('data: [DONE]\n\n');
+  });
+});
+mock.listen(0);
+run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'lm', 'LM', 'openai', `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`, '', 'local');
+
+const app = express().use(express.json()).use('/conversations', conversations).use('/', chat);
+app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
+const server = app.listen(0);
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+after(() => {
+  server.close();
+  mock.closeAllConnections();
+  mock.close();
+  db.close();
+  rmSync(dataDir, { recursive: true, force: true });
+  rmSync(work, { recursive: true, force: true });
+});
+const post = async (url: string, body: unknown) => {
+  const r = await fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: r.status, text: await r.text() };
+};
+
+// A notebook the user studies: a note of theirs and a chat with two questions.
+run("INSERT INTO notebooks (id, name, created_at, updated_at) VALUES ('nb1aaaaa-0000', 'Learning Cpp', 1, 1)");
+addNote('nb1aaaaa-0000', 'Study plan', 'Week 1: pointers\nWeek 2: classes\n', true);
+run("INSERT INTO conversations (id, title, notebook_id, leaf_id, created_at, updated_at) VALUES ('chat1234-0000', 'Pointers', 'nb1aaaaa-0000', 'm3', 1, 2)");
+for (const [id, parent, role, content] of [
+  ['m1', null, 'user', 'What is a pointer?'],
+  ['m2', 'm1', 'assistant', 'A variable holding an address.'],
+  ['m3', 'm2', 'user', 'And a reference?'],
+])
+  run('INSERT INTO messages (id, conversation_id, parent_id, role, content, created_at) VALUES (?, ?, ?, ?, ?, 1)', id, 'chat1234-0000', parent, role, content);
+
+const tools = (o: Partial<Parameters<typeof notebookAgentTools>[0]> = {}) => new Map(notebookAgentTools({ dir: work, approval: 'ask', mustPlan: false, conversationId: 'c', who: () => ({ provider: {} as never, model: 'm' }), ui: false, ...o }));
+const call = (name: string, args: object, o?: Parameters<typeof tools>[0]) =>
+  tools(o)
+    .get(name)!
+    .run(args as never, new AbortController().signal);
+
+test('a run with no folder works on the notebooks: its tools, its prompt, and no snapshot', async () => {
+  assert.equal((await post('/conversations', { agent: { notebooks: false } })).status, 400); // nothing to work on
+  const conv = JSON.parse((await post('/conversations', { agent: { notebooks: true, approval: 'all' } })).text).conversation;
+  assert.equal(conv.agent_dir, '');
+  seen.length = 0;
+  reply = (b) => (b.messages.some((m) => m.role === 'tool') ? { name: 'finish', args: { summary: 'Bạn đang học con trỏ.' } } : { name: 'nb_overview', args: {} });
+  await post(`/conversations/${conv.id}/messages`, { providerId: 'lm', model: 'small', content: 'Tôi đang học tới đâu?' });
+  const names = seen[0].tools!.map((t) => t.function.name);
+  assert.ok(names.includes('nb_overview') && names.includes('finish'));
+  assert.ok(!names.includes('ws_read') && !names.includes('nb_add_source')); // no folder: no file tools
+  assert.match(String(seen[0].messages[0].content), /on the user's notebooks in this app/);
+  const overview = String(seen[1].messages.find((m) => m.role === 'tool')!.content);
+  assert.match(overview, /## Learning Cpp \(id nb1aaaaa\)/);
+  assert.match(overview, /chat chat1234 "Pointers" .* 2 questions, latest: "What is a pointer\?" \/ "And a reference\?"/);
+  assert.ok(!existsSync(path.join(dataDir, 'agent-git', conv.id)));
+  const list = await (await fetch(`${base}/conversations`)).json();
+  assert.equal(list.find((c: { id: string }) => c.id === conv.id).agent_dir, '');
+});
+
+test('notebook tools: read, write notes (the old text kept), tick, add a source, and what asks first', async () => {
+  assert.match((await call('nb_chat', { chat: 'chat1234' })).text, /\[1\] User: What is a pointer\?\n\n\[2\] AI: A variable/);
+  assert.match((await call('nb_read', { notebook: 'learning cpp', source: 'Study plan' })).text, /Week 2: classes/);
+  assert.throws(() => notebookOf('Physics'), /No notebook "Physics"\. Notebooks: Learning Cpp/);
+
+  assert.match((await call('nb_note', { notebook: 'Learning Cpp', title: 'Roadmap', content: 'Next: templates' })).text, /Added the note "Roadmap" .* unticked/);
+  assert.match((await call('nb_note', { notebook: 'Learning Cpp', title: 'Study plan', content: 'All new' })).text, /Replaced the text/);
+  assert.match((await call('nb_note_edit', { notebook: 'Learning Cpp', note: 'Roadmap', old_str: 'templates', new_str: 'STL' })).text, /Edited the note "Roadmap"/);
+  const notes = notebookSources('nb1aaaaa-0000');
+  assert.deepEqual(
+    notes.map((s) => [s.name, s.text, s.selected]),
+    [
+      ['Roadmap', 'Next: STL', 0],
+      ['Study plan', 'All new', 1],
+    ],
+  );
+  const plan = notes.find((s) => s.name === 'Study plan')!;
+  assert.equal(readdirSync(path.join(dataDir, 'note-history', plan.id)).length, 1); // its old text is kept
+
+  assert.match((await call('nb_tick', { notebook: 'Learning Cpp', sources: ['Roadmap'], ticked: true })).text, /Ticked in Learning Cpp: Roadmap/);
+  assert.match((await call('nb_add_source', { notebook: 'Learning Cpp', path: 'chapter1.md' })).text, /Added chapter1\.md to Learning Cpp/);
+  assert.equal(notebookSources('nb1aaaaa-0000').find((s) => s.name === 'chapter1.md')?.text, '# Pointers\nA pointer holds an address.\n');
+  await assert.rejects(call('nb_add_source', { notebook: 'Learning Cpp', path: '../x.md' }), /outside the working folder/);
+  assert.match((await call('nb_create', { name: 'learning cpp' })).text, /already exists/);
+
+  // ask mode asks before every change, edits mode only before a Studio item, all mode never; plan first holds changes
+  const key = (approval: 'ask' | 'edits' | 'all', name: string) => tools({ approval }).get(name)!.approvalKey({});
+  assert.deepEqual([key('ask', 'nb_note'), key('edits', 'nb_note'), key('all', 'nb_note')], ['agent:notebooks:write', null, null]);
+  assert.deepEqual([key('edits', 'nb_studio'), key('all', 'nb_studio'), key('ask', 'nb_overview')], ['agent:notebooks:studio', null, null]);
+  await assert.rejects(call('nb_note', { notebook: 'Learning Cpp', title: 'x', content: 'y' }, { mustPlan: true }), /see the plan first/);
+});
