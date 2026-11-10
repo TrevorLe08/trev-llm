@@ -166,6 +166,7 @@ export interface Conversation {
   leaf_id: string | null;
   project_id: string | null;
   notebook_id: string | null;
+  agent_dir: string | null; // an agent run: the folder it works in
 }
 
 export interface ConvView {
@@ -180,6 +181,7 @@ export interface ConvSummary {
   model: string | null;
   project_id: string | null;
   notebook_id: string | null;
+  agent_dir: string | null;
   updated_at: number;
   active?: boolean; // the server is still writing a reply in it
 }

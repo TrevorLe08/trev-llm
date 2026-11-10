@@ -26,7 +26,6 @@ import { ProviderIcon } from '@/components/models/ModelIcon.tsx';
 import { iconFor } from '@/lib/model-icons.ts';
 import EmbeddingPanel from '@/components/models/EmbeddingPanel.tsx';
 import PriceList from '@/components/models/PriceList.tsx';
-import { cn as join } from '@/lib/utils';
 
 const PAGE = 20; // models per page of the table
 type Facts = { tests: Record<string, TestResult>; providerId: string; customized: Set<string> };

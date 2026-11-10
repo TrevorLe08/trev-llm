@@ -1,4 +1,4 @@
-import { all, db, get, run } from '../core/db.ts';
+import { all, get, run, tx } from '../core/db.ts';
 import { pageAt } from '../core/documents.ts';
 import { pageStarts } from '../routes/uploads.ts';
 
@@ -110,15 +110,10 @@ export async function ensureIndexed(ids: string[]) {
     const text = get<{ text: string | null }>('SELECT text FROM attachments WHERE id = ?', id)?.text;
     if (!text || get('SELECT 1 FROM rag_indexed WHERE attachment_id = ?', id)) continue; // gone, an image, or indexed meanwhile
     const chunks = chunkText(text, starts);
-    db.exec('BEGIN');
-    try {
+    tx(() => {
       for (const c of chunks) run('INSERT INTO rag_fts (text, heading, attachment_id, start, page) VALUES (?, ?, ?, ?, ?)', c.text, c.heading, id, c.start, c.page);
       run('INSERT INTO rag_indexed VALUES (?)', id);
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
+    });
   }
 }
 

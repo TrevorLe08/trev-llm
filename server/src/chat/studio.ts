@@ -511,7 +511,6 @@ run("UPDATE studio_outputs SET status = 'error', error = 'Stopped: the app was r
 // the Interactive kind is gone (reports hold ```ui blocks instead); its items would show as empty lists
 run("DELETE FROM studio_outputs WHERE kind = 'interactive'");
 
-export type StudioView = ReturnType<typeof studioOutputs>[number];
 export const studioOutputs = (notebookId: string) =>
   all<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ? ORDER BY created_at DESC', notebookId).map(({ content, sources, options, ...o }) => ({
     ...o,
@@ -616,7 +615,7 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
       const cut = cutOff(r);
       if (cut) {
         // half a JSON object is no use: ask again from the start rather than to carry on
-        error = cut === 'length' ? 'the answer was cut off at the output limit' : cut === 'dropped' ? `${provider.name} closed the connection mid-answer` : 'the answer was blocked by a content filter';
+        error = cut === 'length' ? 'the answer was cut off at the output limit' : cut === 'dropped' ? `${provider.name} stopped sending the answer midway` : 'the answer was blocked by a content filter';
         messages = base;
         if (++paid >= MAX_PAID) break;
         continue;

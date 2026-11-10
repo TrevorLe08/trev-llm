@@ -146,13 +146,13 @@ export function Stats({ items }: Of<'stats'>) {
         const Icon = s.icon ? ICONS[s.icon.toLowerCase()] : undefined;
         const Trend = s.trend === 'up' ? TrendingUp : s.trend === 'down' ? TrendingDown : null;
         return (
-          <div key={i} className="row-span-4 grid grid-rows-subgrid gap-y-1 rounded-lg border px-4 py-3">
+          <div key={i} className="row-span-4 grid min-w-0 grid-rows-subgrid gap-y-1 rounded-lg border px-4 py-3">
             <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
               {Icon && <Icon className="size-4 shrink-0" />}
               <Tex text={s.label} />
             </p>
-            <p className="flex items-baseline gap-1.5 text-2xl font-semibold whitespace-nowrap tabular-nums">
-              {s.value}
+            <p className="flex flex-wrap items-baseline gap-x-1.5 text-2xl font-semibold tabular-nums">
+              <span><Tex text={s.value} /></span>
               {s.unit && <span className="text-sm font-normal text-muted-foreground">{s.unit}</span>}
               {Trend && <Trend className={cn('size-4 self-center', s.trend === 'up' ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive')} />}
             </p>
@@ -502,7 +502,8 @@ export function Compare({ options }: Of<'compare'>) {
         {options.map((o, i) => (
           <div key={i} className={cn('flex flex-col gap-3 rounded-lg border p-4', picked && o.badge && 'border-primary/60 ring-1 ring-primary/20')}>
             <div className="space-y-1">
-              <div className="flex items-start justify-between gap-2">
+              {/* wraps: a long badge goes under the name rather than squeezing it into a column of syllables */}
+              <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
                 <p className="font-medium"><Tex text={o.name} /></p>
                 {o.badge && <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{o.badge}</span>}
               </div>
@@ -599,7 +600,7 @@ export function Cards({ layout, items }: Of<'cards'>) {
             <>
               {Icon && <Icon className={cn('size-5 shrink-0', list ? 'mt-0.5' : 'mb-1')} />}
               <div className="min-w-0 flex-1">
-                <p className="flex items-center gap-2 font-medium">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
                   <Tex text={t.title} />
                   {t.badge && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-normal text-primary">{t.badge}</span>}
                 </p>

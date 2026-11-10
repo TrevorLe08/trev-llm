@@ -17,10 +17,31 @@ const OTHER = '\u0000other'; // the "type a name" entry of the model list
 
 const size = (n: number) => `${(n / 1024 ** 2).toFixed(n < 10 * 1024 ** 2 ? 1 : 0)} MB`;
 
+// Every provider; the cloud ones cannot be picked in local-only mode.
+function ProviderSelect({ value, label, onChange }: { value: string; label: string; onChange: (id: string) => void }) {
+  const { data: providers = [] } = useQuery(providersQuery);
+  const { data: privacy } = useQuery(privacyQuery);
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger className="w-48" aria-label={label}>
+        <SelectValue placeholder="Provider" />
+      </SelectTrigger>
+      <SelectContent>
+        {providers.map((p) => (
+          <SelectItem key={p.id} value={p.id} disabled={privacy?.localOnly && p.location === 'cloud'}>
+            <ProviderIcon provider={p} className="size-4" />
+            {p.name}
+            {p.location === 'cloud' && <Cloud className="size-3.5 text-muted-foreground" aria-label="Cloud" />}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 // The model notebook search uses to find passages by meaning (server rag/embed.ts), beside the keyword search.
 export default function EmbeddingPanel() {
   const { data: providers = [] } = useQuery(providersQuery);
-  const { data: privacy } = useQuery(privacyQuery);
   const { data: st } = useQuery(embeddingQuery);
   const [draft, setDraft] = useState<{ providerId: string; model: string } | null>(null);
   const [typing, setTyping] = useState(false); // a model the provider does not list
@@ -97,26 +118,7 @@ export default function EmbeddingPanel() {
       </p>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Select
-          value={pick.providerId}
-          onValueChange={(v) => {
-            setDraft({ providerId: v, model: '' });
-            setTyping(false);
-          }}
-        >
-          <SelectTrigger className="w-48" aria-label="Embedding provider">
-            <SelectValue placeholder="Provider" />
-          </SelectTrigger>
-          <SelectContent>
-            {providers.map((p) => (
-              <SelectItem key={p.id} value={p.id} disabled={privacy?.localOnly && p.location === 'cloud'}>
-                <ProviderIcon provider={p} className="size-4" />
-                {p.name}
-                {p.location === 'cloud' && <Cloud className="size-3.5 text-muted-foreground" aria-label="Cloud" />}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <ProviderSelect value={pick.providerId} label="Embedding provider" onChange={(v) => (setDraft({ providerId: v, model: '' }), setTyping(false))} />
         {free ? (
           <>
             <Input className="w-80" placeholder="Model name" value={pick.model} onChange={(e) => setDraft({ ...pick, model: e.target.value })} aria-label="Embedding model" autoFocus={typing} />
@@ -270,7 +272,6 @@ export default function EmbeddingPanel() {
 // and each passage together. A llama.cpp one runs in its own llama-server, like the embedding model.
 function RerankSection() {
   const { data: providers = [] } = useQuery(providersQuery);
-  const { data: privacy } = useQuery(privacyQuery);
   const { data: st } = useQuery({ queryKey: ['rerank'], queryFn: () => api<{ choice: { providerId: string; model: string } | null; error: string }>('/settings/rerank') });
   const [draft, setDraft] = useState<{ providerId: string; model: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -316,20 +317,7 @@ function RerankSection() {
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Select value={pick.providerId} onValueChange={(v) => setDraft({ providerId: v, model: '' })}>
-          <SelectTrigger className="w-48" aria-label="Reranker provider">
-            <SelectValue placeholder="Provider" />
-          </SelectTrigger>
-          <SelectContent>
-            {providers.map((p) => (
-              <SelectItem key={p.id} value={p.id} disabled={privacy?.localOnly && p.location === 'cloud'}>
-                <ProviderIcon provider={p} className="size-4" />
-                {p.name}
-                {p.location === 'cloud' && <Cloud className="size-3.5 text-muted-foreground" aria-label="Cloud" />}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <ProviderSelect value={pick.providerId} label="Reranker provider" onChange={(v) => setDraft({ providerId: v, model: '' })} />
         <Input className="w-80" list="rerank-models" placeholder="Model name" value={pick.model} onChange={(e) => setDraft({ ...pick, model: e.target.value })} aria-label="Reranker model" />
         <datalist id="rerank-models">
           {models.map((m) => (

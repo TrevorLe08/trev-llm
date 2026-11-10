@@ -96,7 +96,7 @@ function Section({ b }: { b: Block }) {
       {b.actions && (
         <div className="flex flex-wrap gap-2">
           {b.actions.map((a, i) => (
-            <Button key={i} variant="outline" size="sm" className="rounded-full" disabled={!send} onClick={() => send?.(a.prompt)} title={send ? a.prompt : OLD_TITLE}>
+            <Button key={i} variant="outline" size="sm" className="h-auto min-h-8 max-w-full shrink rounded-full py-1 text-left whitespace-normal" disabled={!send} onClick={() => send?.(a.prompt)} title={send ? a.prompt : OLD_TITLE}>
               <MessageSquarePlus /> {a.label}
             </Button>
           ))}
@@ -142,7 +142,8 @@ export default function UiBlock({ text, fallback }: { text: string; fallback: Re
     );
   return (
     <Guard key={text} fallback={<Failed reason="it failed to draw" fallback={fallback} />}>
-      <div className="@container not-prose my-4 rounded-xl border bg-card p-4 text-card-foreground shadow-xs">
+      {/* a long word or link breaks rather than leaving the card (a table keeps its words whole and scrolls); what still cannot shrink, like a long formula, scrolls inside the card */}
+      <div className="@container not-prose my-4 overflow-x-auto rounded-xl border bg-card p-4 wrap-anywhere text-card-foreground shadow-xs [&_table]:wrap-normal">
         <Section b={r.block} />
       </div>
     </Guard>

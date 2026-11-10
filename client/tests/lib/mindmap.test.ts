@@ -17,6 +17,10 @@ test('wrapLabel: lines of at most 26 characters, at most 3, the last ends with �
   const long = wrapLabel('từ '.repeat(60));
   assert.equal(long.length, 3);
   assert.ok(long.every((l) => l.length <= 26) && long[2].endsWith('…'));
+  // a word longer than a line goes on over the next lines; CJK characters are twice as wide, so 13 fill a line
+  assert.deepEqual(wrapLabel(`a ${'x'.repeat(30)}`), ['a', 'x'.repeat(26), 'xxxx']);
+  assert.deepEqual(wrapLabel('情'.repeat(30)), ['情'.repeat(13), '情'.repeat(13), '情情情情']);
+  assert.deepEqual(wrapLabel('情'.repeat(60)), ['情'.repeat(13), '情'.repeat(13), `${'情'.repeat(12)}…`]);
 });
 
 test('layoutTree: levels left to right, leaves one under the other, a parent halfway up its children; closed nodes hide theirs', () => {

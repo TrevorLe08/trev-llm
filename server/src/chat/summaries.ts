@@ -226,7 +226,7 @@ async function summarise(job: JobRow, provider: ProviderRow, system: string, use
       text += splitter.flush().content;
       run('UPDATE summary_jobs SET tokens = tokens + ? WHERE attachment_id = ?', (r.usage?.prompt_tokens ?? 0) + (r.usage?.completion_tokens ?? 0), job.attachment_id);
       const cut = cutOff(r);
-      if (cut) error = cut === 'length' ? 'the answer was cut off at the output limit' : cut === 'dropped' ? `${provider.name} closed the connection mid-answer` : 'the answer was blocked by a content filter';
+      if (cut) error = cut === 'length' ? 'the answer was cut off at the output limit' : cut === 'dropped' ? `${provider.name} stopped sending the answer midway` : 'the answer was blocked by a content filter';
       else if (!text.trim()) error = 'the model answered nothing';
       else return text.trim();
     } catch (err) {

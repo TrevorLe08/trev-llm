@@ -74,7 +74,6 @@ export type Block = Base &
     | { type: 'tabs'; tabs: { label: string; blocks: Block[] }[] }
     | { type: 'section'; blocks: Block[] } // several blocks one under another, e.g. a plan and its checklist
   );
-export type BlockType = Block['type'];
 
 class Bad extends Error {}
 type Raw = Record<string, unknown>;

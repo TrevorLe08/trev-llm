@@ -140,6 +140,8 @@ if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('messag
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'project_id')) db.exec('ALTER TABLE conversations ADD COLUMN project_id TEXT');
 // Chats about a notebook's sources (chat/notebooks.ts); NULL = not in a notebook.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'notebook_id')) db.exec('ALTER TABLE conversations ADD COLUMN notebook_id TEXT');
+// An agent run (agent/tools.ts): the folder on this computer it works in; NULL = an ordinary chat.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'agent_dir')) db.exec('ALTER TABLE conversations ADD COLUMN agent_dir TEXT');
 // A note the user writes in a notebook is a text source with note = 1 (routes/notebooks.ts).
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('notebook_sources', 'note')) db.exec('ALTER TABLE notebook_sources ADD COLUMN note INTEGER NOT NULL DEFAULT 0');
 // An emoji the user picked to show for a project or notebook; '' = the default icon.
@@ -169,6 +171,17 @@ db.exec('DROP TABLE IF EXISTS skill_sources');
 export const all = <T>(sql: string, ...params: SQLInputValue[]) => db.prepare(sql).all(...params) as T[];
 export const get = <T>(sql: string, ...params: SQLInputValue[]) => db.prepare(sql).get(...params) as T | undefined;
 export const run = (sql: string, ...params: SQLInputValue[]) => db.prepare(sql).run(...params);
+// All the writes of fn, or none of them when it throws.
+export function tx(fn: () => void) {
+  db.exec('BEGIN');
+  try {
+    fn();
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
 
 if (!get('SELECT 1 FROM providers LIMIT 1')) {
   run(`INSERT INTO providers (id, name, kind, base_url) VALUES ('9router', '9router', 'openai', 'http://localhost:20128/v1')`);
@@ -205,6 +218,7 @@ export interface ConversationRow {
   leaf_id: string | null;
   project_id: string | null;
   notebook_id: string | null;
+  agent_dir: string | null;
   created_at: number;
   updated_at: number;
 }

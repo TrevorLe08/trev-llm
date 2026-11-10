@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { all, get, run, UPLOAD_DIR, type AttachmentRow, type NotebookRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { OFFICE_EXT, officeImages, pageAt } from '../core/documents.ts';
@@ -109,7 +110,8 @@ export interface SourcesSent {
   bad?: number[];
   queries?: string[]; // what the latest question was also searched as (rag/queries.ts)
 }
-export type NotebookPlan = ProjectPlan & { sources?: SourcesSent };
+// text: all the reply is sent of the notebook; of it, `lead` goes in the system prompt and `found` with the message (withFound).
+export type NotebookPlan = ProjectPlan & { sources?: SourcesSent; lead?: string; found?: string };
 
 const OVERVIEW_CAP = 12_000; // tokens of summaries a reply gets, at most
 
@@ -186,6 +188,12 @@ export async function notebookContext(id: string, budget: number, questions: str
   const name = new Map(docs.map((s) => [s.id, s.name]));
   cites.length = 0;
   cites.push(...overviewed.cites, ...picked.map((p) => citeOf(p, name.get(p.attachment_id)!)));
+  // lead: the same from one message to the next while the sources are. found: what this message brought up.
+  const rules = [
+    "What was found in the sources for the user's latest message comes with that message, before it.",
+    'Cite what you take from a passage with its number in square brackets right after it, like [2] or [1][3]. Use only the numbers given with that message and by source_search and source_read: a number that is not one of them is an error the user will see.',
+    docs.some((s) => hasPictures(s.id)) ? 'A passage may end with "Pictures here:" and links to the pictures on that part of the source. When one shows what the user asks about (a figure, a diagram, a table) put it in your answer as ![short description](link) on a line of its own, the link copied exactly; call source_view_page first if the passage does not tell you what it shows.' : '',
+  ].filter(Boolean).join(' ');
   const note = [
     sums.length
       ? `Below are the AI-written summaries (not the sources' own words) of ${sums.map((x) => x.s.name).join(', ')}: for each source one summary of the whole of it, then summaries of its parts in order. Use them for questions about a whole source or about how sources compare. Before you quote or give an exact figure, check it with source_search or source_read, and say when the summaries do not cover what the user asks.`
@@ -193,14 +201,23 @@ export async function notebookContext(id: string, budget: number, questions: str
     !ids.length
       ? ''
       : picked.length
-      ? `Below are the ${picked.length} passages of these sources that best match the user's message (source, page, section). They are excerpts, not the whole sources: when they do not answer the question, call source_search with other words or source_read to open a source before saying the sources do not cover it.`
+      ? `Below are the ${picked.length} passages of the notebook's sources that best match the user's message (source, page, section). They are excerpts, not the whole sources: when they do not answer the question, call source_search with other words or source_read to open a source before saying the sources do not cover it.`
       : 'No passage of the sources matched the user\'s message. If it is about the sources, call source_search with other words or source_read before answering.',
-    'Cite what you take from a passage with its number in square brackets right after it, like [2] or [1][3]. Use only the numbers given here and by source_search and source_read: a number that is not one of them is an error the user will see.',
-    docs.some((s) => hasPictures(s.id)) ? 'A passage may end with "Pictures here:" and links to the pictures on that part of the source. When one shows what the user asks about (a figure, a diagram, a table) put it in your answer as ![short description](link) on a line of its own, the link copied exactly; call source_view_page first if the passage does not tell you what it shows.' : '',
   ].filter(Boolean).join(' ');
   const passages = picked.map((p, i) => `[${overviewed.cites.length + i + 1}] ${name.get(p.attachment_id)}${p.page ? `, page ${p.page}` : ''}${p.heading ? ` · ${p.heading}` : ''}\n${p.text}${pictureNote(p.attachment_id, p.start, p.text.length)}`);
-  const text = [head, [...listed, note].filter(Boolean).join('\n'), ...overviewed.blocks, ...passages].join('\n\n');
-  return { text, images: [], sources: { tokens: Math.round(used + overviewed.used), passages: overviewed.cites.length + picked.length, ...(rewrites.length && { queries: rewrites }) } };
+  const lead = [head, [...listed, rules].filter(Boolean).join('\n')].join('\n\n');
+  const found = [note, ...overviewed.blocks, ...passages].join('\n\n');
+  return { text: `${lead}\n\n${found}`, lead, found, images: [], sources: { tokens: Math.round(used + overviewed.used), passages: overviewed.cites.length + picked.length, ...(rewrites.length && { queries: rewrites }) } };
+}
+
+// Model-facing. What was found for the message being answered (messages[at]) goes with that message, not in the
+// system prompt: there it changed with every question, so the chat after it was never read from a provider's cache
+// (or from llama.cpp's own), and each message paid for the whole chat again.
+export function withFound(messages: ChatCompletionMessageParam[], at: number, found?: string): ChatCompletionMessageParam[] {
+  if (!found || messages[at]?.role !== 'user') return messages;
+  const { content } = messages[at];
+  const intro = { type: 'text' as const, text: `[Found in the notebook's sources for the message below]\n${found}\n\n[The user's message]` };
+  return messages.with(at, { role: 'user', content: typeof content === 'string' ? `${intro.text}\n${content}` : [intro, ...content] });
 }
 
 // Search and read the selected sources, for what the passages sent with the question do not cover. What they return

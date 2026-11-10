@@ -24,7 +24,8 @@ const MAX_H = 560; // px: a taller map is panned inside the frame rather than st
 export function MindMap({ title, root, onAsk }: { title: string; root: MindNode; onAsk: (text: string) => void }) {
   const [open, setOpen] = useState(() => initialOpen(root));
   const g = useMemo(() => layoutTree(root, (key) => open.has(key)), [root, open]);
-  const [view, setView] = useState({ x: 0, y: 0, k: 1 });
+  // a map taller than the frame starts with its root halfway up: at its top corner the root was out of sight
+  const [view, setView] = useState(() => ({ x: 0, y: Math.min(0, MAX_H / 2 - (g.nodes[0].y + g.nodes[0].h / 2)), k: 1 }));
   const frame = useRef<HTMLDivElement>(null);
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
   const dragged = useRef(false); // the press moved: its click must not open a box

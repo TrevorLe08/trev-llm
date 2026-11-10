@@ -82,7 +82,7 @@ export default function Form({ fields, submit }: Extract<Block, { type: 'form' }
         );
       })}
       <div className="pt-3">
-        <Button type="submit" className="w-full rounded-full" disabled={!send} title={send ? undefined : OLD_TITLE}>
+        <Button type="submit" className="h-auto min-h-9 w-full rounded-full py-1.5 whitespace-normal" disabled={!send} title={send ? undefined : OLD_TITLE}>
           <Send /> {submit.label}
         </Button>
       </div>

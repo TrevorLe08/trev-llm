@@ -104,7 +104,7 @@ export function RightClickMenu({ children }: { children: ReactElement }) {
     const latest = chats.find((c) => (kind === 'notebooks' ? c.notebook_id === id : kind === 'projects' ? c.project_id === id : true));
     if (!latest) return replyTo(text); // no chat yet: the page's own box starts one
     replyTo(text, true);
-    navigate(chatPath(latest.id, latest.project_id, latest.notebook_id));
+    navigate(chatPath(latest.id, latest.project_id, latest.notebook_id, latest.agent_dir));
   };
 
   return (

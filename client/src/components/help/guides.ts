@@ -519,6 +519,7 @@ Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định)
 
 - Mỗi câu hỏi chỉ gửi **các đoạn khớp với câu hỏi** từ nguồn đã tick, nên tốn ít token hơn nhiều so với gửi nguyên văn. Khi cần, AI tự tìm thêm bằng \`source_search\` và đọc bằng \`source_read\` (cần model có tool calling).
 - Đoạn được chọn theo **từ khóa**; bật thêm [Embedding](/help/embedding) thì chọn cả theo **nghĩa**, hỏi tiếng Việt vẫn ra sách tiếng Anh.
+- Các đoạn đi kèm **ngay trước câu hỏi**, sau phần chat đã có, nên phần chat trước đó được tính giá **cache** (ở nhà cung cấp có cache) và model local không phải đọc lại.
 - AI ghi **[n]** sau mỗi ý lấy từ nguồn. Bấm **[n]** để xem đoạn trích, tên nguồn và số trang; PDF mở đúng trang. Số không khớp đoạn nào bị đánh dấu là chưa kiểm chứng.
 
 ## Tóm tắt sẵn và Overview
@@ -606,6 +607,7 @@ Drag a column edge to resize it (double-click to reset). Buttons in the top bar 
 
 - Each question sends **only the passages that match it** from the ticked sources, which costs far fewer tokens than sending them whole. When needed the AI searches further with \`source_search\` and reads with \`source_read\` (this needs a model with tool calling).
 - Passages are chosen by **words**; turn on [Embedding](/help/embedding) and they are chosen by **meaning** too, so a Vietnamese question still finds an English book.
+- The passages go **right before your question**, after the chat so far, so the chat before it is billed at the **cache** price (where the provider has one) and a local model does not read it again.
 - The AI writes **[n]** after each point taken from a source. Click **[n]** to see the passage, the source and the page; a PDF opens at that page. A number that matches no passage is flagged as unverified.
 
 ## Prepared summaries and Overview

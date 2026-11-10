@@ -1,6 +1,6 @@
 import OpenAI from 'openai';
 import { z } from 'zod';
-import { all, db, get, run, type ProviderRow } from '../core/db.ts';
+import { all, db, get, run, tx, type ProviderRow } from '../core/db.ts';
 import { friendlyError } from '../core/http.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage } from '../core/usage.ts';
@@ -108,14 +108,7 @@ async function drain() {
       for (let i = 0; i < todo.length && embedChoice() && tag(embedChoice()!) === model; i += BATCH) {
         const part = todo.slice(i, i + BATCH);
         const vecs = await embedPatiently(c, part.map((p) => (p.heading ? `${p.heading}\n${p.text}` : p.text)));
-        db.exec('BEGIN');
-        try {
-          part.forEach((p, j) => run('INSERT OR REPLACE INTO rag_vec (chunk_id, attachment_id, model, vec) VALUES (?, ?, ?, ?)', p.id, id, model, new Uint8Array(vecs[j].buffer)));
-          db.exec('COMMIT');
-        } catch (err) {
-          db.exec('ROLLBACK');
-          throw err;
-        }
+        tx(() => part.forEach((p, j) => run('INSERT OR REPLACE INTO rag_vec (chunk_id, attachment_id, model, vec) VALUES (?, ?, ?, ?)', p.id, id, model, new Uint8Array(vecs[j].buffer))));
       }
       queue.delete(id);
     }

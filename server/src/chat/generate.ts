@@ -13,7 +13,7 @@ import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitD
 import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
 import { toApiMessages, toolCallParams } from './history.ts';
-import { checkCites, notebookContext, notebookTools, type Cite, type NotebookPlan } from './notebooks.ts';
+import { checkCites, notebookContext, notebookTools, withFound, type Cite, type NotebookPlan } from './notebooks.ts';
 import { fileBudget, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
@@ -23,13 +23,19 @@ import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
 import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
+import { agentPrompt, agentTools } from '../agent/tools.ts';
 
 const earlierText = (summary: string) => summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;
 
 const MAX_TOOL_ROUNDS = 50; // back-to-back tool rounds before the model must answer with what it has
 // A notebook chat: each round sends all the passages found so far again, so a model that keeps reading costs fast.
 const NOTEBOOK_TOOL_ROUNDS = 8;
+const AGENT_STEPS = 30; // an agent run's tool rounds before it must stop and say what it did
 const MAX_RESUMES = 2; // times a reply whose stream the upstream closed early is asked to carry on, before it is left cut off
+// Model-facing, first in the system message. Behind the ```ui format (JSON in a code block) and a persona with a fixed
+// answer layout, Gemma 4 E4B wrote create_file's arguments as a ```json block 10 times in 10; with this first, 10 real calls.
+const TOOL_RULE =
+  'When a tool can do what the user asks, call it with a real tool call before you answer. Never write a tool call or its arguments as text or JSON in your answer, and never say something was done unless a tool result says so.';
 
 // Model-facing: what /compact asks for. The reply becomes a 'summary' message that replaces everything before it.
 const COMPACT_PROMPT =
@@ -99,6 +105,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const toolset = withEntries(
       withTools ? await buildToolset() : null,
       compact ? []
+      : conv.agent_dir ? agentTools(conv.agent_dir)
       : conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false)]
       : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites, () => info?.vision !== false), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui)]
       : [createFileTool()],
@@ -110,7 +117,10 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // The system message is built per request: with Auto, the picked model's own prompt applies.
     const messages = toApiMessages(rest, '', useTools);
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
-    const about = [s.ui && !compact ? UI_PROMPT : '', s.ui && !compact ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : '', aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
+    // An agent's results are files, not drawn answers: the ```ui format would only teach a small model to write JSON as text.
+    const ui = s.ui && !compact && !conv.agent_dir;
+    const agentText = conv.agent_dir && !compact ? agentPrompt(conv.agent_dir) : '';
+    const about = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : '', aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
     // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
     // may send only the passages matching the latest two questions instead).
     const questions = history.filter((m) => m.role === 'user').slice(-2).reverse().map((m) => m.content);
@@ -121,14 +131,15 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         ? notebookContext(conv.notebook_id, budget, questions, cites, s.overview, model && !compact ? await (rewrites ??= searchQueries(provider, model, info, history, ac.signal, { kind: 'search', conversationId: conv.id, notebookId: conv.notebook_id })) : [])
         : projectContext(conv.project_id, budget, vision);
     let project = await contextFor(fileBudget(), true); // until the model is known
+    const asked = messages.findLastIndex((m) => m.role === 'user'); // the message being answered: what a notebook found for it goes with it
     const systemMessages = (): ChatCompletionMessageParam[] => {
-      // The app's guidance first, then the user's own (which wins where they disagree), then what changes from message to
-      // message (sources, summary), so the start stays the same and providers can cache it.
-      const text = [useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), project.text, earlier].filter(Boolean).join('\n\n');
+      // The app's guidance first, then the user's own (which wins where they disagree), then what changes with the files,
+      // sources or summary, so the start stays the same and providers can cache it.
+      const text = [useTools ? TOOL_RULE : '', agentText, useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), project.lead ?? project.text, earlier].filter(Boolean).join('\n\n');
       return text ? [{ role: 'system', content: text }] : [];
     };
     const parts: ContextParts = {
-      system: estTokens(userPrompt(cfg.systemPrompt)) + estTokens(about),
+      system: estTokens(userPrompt(cfg.systemPrompt)) + estTokens(about) + estTokens(agentText) + (useTools ? estTokens(TOOL_RULE) : 0),
       ...toolParts(useTools ? toolset : null),
       chat: 0,
       summary: estTokens(earlier),
@@ -189,7 +200,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const useModel = (m: string) => {
       model = m;
       cfg = cfgFor(m);
-      parts.system = estTokens(userPrompt(cfg.systemPrompt)) + estTokens(about);
+      parts.system = estTokens(userPrompt(cfg.systemPrompt)) + estTokens(about) + estTokens(agentText) + (useTools ? estTokens(TOOL_RULE) : 0);
       saveCfg(cfg);
       run('UPDATE messages SET model = ? WHERE id = ?', m, assistantId);
       send('model', { id: assistantId, model: m });
@@ -226,16 +237,17 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           parts.images = chatImages + project.images.length;
         }
         let wrapUp = false; // tool limit reached: one last round, tools off, to write the answer
-        const maxRounds = conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
+        const maxRounds = conv.agent_dir ? AGENT_STEPS : conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
         for (let step = 1; ; step++) {
           const body = {
             model,
-            messages: [...systemMessages(), ...withProjectImages(apiMessages, project.images)],
+            messages: [...systemMessages(), ...withFound(withProjectImages(apiMessages, project.images), asked, project.found)],
             stream: true,
             stream_options: { include_usage: true },
             ...apiParams(cfg.params, provider),
             ...effortParams(infos?.find((i) => i.id === model), s.effort, provider.kind),
-            ...(useTools && { tools: toolset!.defs, ...(wrapUp && { tool_choice: 'none' }) }),
+            // an agent must answer with a tool call (its answer is finish's summary): llama.cpp then cannot write the call as text
+            ...(useTools && { tools: toolset!.defs, ...(wrapUp ? { tool_choice: 'none' } : agentText ? { tool_choice: 'required' } : {}) }),
           } as ChatCompletionCreateParamsStreaming;
           const started = Date.now();
           usage = undefined;
@@ -322,6 +334,13 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           if (ac.signal.aborted) break;
           rounds.push({ content: '', calls: [] });
           send('round', {});
+          // An agent's finish: its summary is the answer, and the run ends here.
+          const done = agentText ? round.calls.find((c) => c.name === 'finish' && c.status === 'done') : undefined;
+          if (done) {
+            add(done.result ?? '', '');
+            finish = 'stop';
+            break;
+          }
         }
         break;
       } catch (err) {

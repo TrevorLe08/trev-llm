@@ -81,6 +81,8 @@ export function toClaude(body: ChatCompletionCreateParamsStreaming): Anthropic.M
         t.type === 'function' ? [{ name: t.function.name, description: t.function.description, input_schema: (t.function.parameters ?? { type: 'object', properties: {} }) as Anthropic.Tool.InputSchema }] : [],
       ),
       ...(body.tool_choice === 'none' && { tool_choice: { type: 'none' as const } }),
+      // "any" is refused while thinking: then the agent's prompt alone asks for a tool call
+      ...(body.tool_choice === 'required' && !adaptive && { tool_choice: { type: 'any' as const } }),
     }),
     ...(body.stop && { stop_sequences: typeof body.stop === 'string' ? [body.stop] : body.stop }),
     ...(adaptive && { thinking: { type: 'adaptive', display: 'summarized' } }), // summarized: shown as it thinks

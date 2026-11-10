@@ -89,10 +89,21 @@ test('every chat is taught the interactive format; a project chat is also nudged
   assert.equal((await say(inProject, 'hi')).status, 200);
   assert.match(String(seen[0].messages[0].content), /In this project, draw a ```ui block/);
 
-  // Settings → Personalization → Interactive answers off: the format is not sent (nor anything else here)
+  // Settings → Personalization → Interactive answers off: the format is not sent; only the rule that goes with the tools is
   seen.length = 0;
   assert.equal((await say(conv, 'hi', { ui: false })).status, 200);
-  assert.ok(seen[0].messages.every((m) => m.role !== 'system'));
+  assert.match(String(seen[0].messages[0].content), /^When a tool can do what the user asks, call it with a real tool call[^\n]*$/);
+});
+
+test('Stop pressed before the model is asked: nothing is sent and the call ends at once', async () => {
+  const { streamRound } = await import('../../src/chat/stream.ts');
+  const { getProvider } = await import('../../src/models/providers.ts');
+  seen.length = 0;
+  reply = () => ({ content: 'a long answer', delay: 2000 });
+  const t = Date.now();
+  await assert.rejects(streamRound(getProvider('lm'), { model: 'main', messages: [{ role: 'user', content: 'hi' }], stream: true }, AbortSignal.abort(), () => {}, () => {}, { kind: 'chat' }));
+  assert.ok(Date.now() - t < 1000, `took ${Date.now() - t} ms`); // was: the whole answer, written unseen
+  assert.equal(seen.length, 0);
 });
 
 test('a stream the upstream closes early is carried on, up to twice, as one answer', async () => {

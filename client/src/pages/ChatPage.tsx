@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
-import { BookOpen, FolderOpen } from 'lucide-react';
+import { BookOpen, Bot, FolderOpen } from 'lucide-react';
 import { closeDrawer, setParamsWidth, useStore } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { applyConversationSettings, resume } from '@/state/chat.ts';
@@ -45,6 +45,11 @@ export function ChatPage() {
       {conversationId && notebook && !inNotebook && (
         <Link to={`/notebooks/${notebook.id}`} className="flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground" title="Open this chat's notebook and its sources">
           <BookOpen className="size-3.5" /> {notebook.name}
+        </Link>
+      )}
+      {conversationId && data?.conversation.agent_dir && (
+        <Link to="/agent" className="flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground" title="Agent run: the folder it works in">
+          <Bot className="size-3.5" /> <span className="truncate">{data.conversation.agent_dir}</span>
         </Link>
       )}
       <div className="flex min-h-0 flex-1">

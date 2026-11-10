@@ -6,7 +6,7 @@ import { openaiClient } from '../models/providers.ts';
 import { vendorOf } from '../models/vendors.ts';
 import { logUsage, type Use } from '../core/usage.ts';
 
-const IDLE_MS = 90_000; // silence mid-answer treated as a dropped stream (before the first chunk the model may be thinking)
+const IDLE_MS = Number(process.env.STREAM_IDLE_MS ?? 90_000); // silence mid-answer treated as a dropped stream (before its first words the model may be thinking)
 
 export interface PendingCall {
   id: string;
@@ -44,12 +44,16 @@ export async function streamRound(
   const cut = new AbortController();
   const relay = () => cut.abort();
   signal.addEventListener('abort', relay, { once: true });
+  // Stop pressed before this call (while sources were searched or the model was being picked): the listener above never
+  // fires for it, and the model wrote its whole answer unseen, the GPU busy all along.
+  if (signal.aborted) cut.abort();
   let ended = false;
   let silent: string | undefined;
   let timer: NodeJS.Timeout | undefined;
-  const tick = (done: boolean) => {
+  const tick = (done: boolean, output = true) => {
     onChunk();
     if (done) ended = true;
+    if (!output && !timer) return; // a gateway's empty first chunk: the model may yet think for minutes
     clearTimeout(timer);
     timer = setTimeout(() => {
       silent = ended ? '' : `${provider.name} stopped sending data for over ${IDLE_MS / 1000} seconds mid-answer`;
@@ -77,17 +81,19 @@ export async function streamRound(
     else {
       const stream = await (await openaiClient(provider)).chat.completions.create(body, { signal: cut.signal });
       for await (const chunk of stream) {
-        tick(!!chunk.choices[0]?.finish_reason);
-        if (chunk.usage) usage = { prompt_tokens: chunk.usage.prompt_tokens, completion_tokens: chunk.usage.completion_tokens, cached: chunk.usage.prompt_tokens_details?.cached_tokens || undefined };
         const choice = chunk.choices[0];
-        if (!choice) continue;
-        finish = choice.finish_reason ?? finish;
-        const d = choice.delta as {
-          content?: string | null;
-          reasoning_content?: string;
-          reasoning?: string;
-          tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string }; extra_content?: unknown }[];
-        };
+        const d = choice?.delta as
+          | {
+              content?: string | null;
+              reasoning_content?: string;
+              reasoning?: string;
+              tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string }; extra_content?: unknown }[];
+            }
+          | undefined;
+        tick(!!choice?.finish_reason, !!(d?.content || d?.reasoning_content || d?.reasoning || d?.tool_calls?.length || choice?.finish_reason || chunk.usage));
+        if (chunk.usage) usage = { prompt_tokens: chunk.usage.prompt_tokens, completion_tokens: chunk.usage.completion_tokens, cached: chunk.usage.prompt_tokens_details?.cached_tokens || undefined };
+        finish = choice?.finish_reason ?? finish;
+        if (!d) continue;
         // Tool calls arrive in pieces keyed by index; some providers send each call whole.
         for (const tc of d.tool_calls ?? []) {
           const p = (pending[tc.index ?? pending.length] ??= { id: '', name: '', args: '' });

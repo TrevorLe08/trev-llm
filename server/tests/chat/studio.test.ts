@@ -13,6 +13,7 @@ import { z } from 'zod';
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 process.env.STUDIO_RETRY_MS = '10';
+process.env.STREAM_IDLE_MS = '100';
 const { db, get, run, UPLOAD_DIR } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { notebooks } = await import('../../src/routes/notebooks.ts');
@@ -20,7 +21,8 @@ const { KINDS, parseShape, request, studioInput, studioSample, verifyCites } = a
 const { setLocalOnlyMode } = await import('../../src/chat/privacy.ts');
 
 // OpenAI-compatible mock: each request takes the next scripted reply; an HTTP status instead fails it.
-type Reply = { content?: string; finish?: string | null; status?: number };
+// think: ms of silence after an empty first chunk, as a gateway sends while the model thinks; stall: goes silent after its words.
+type Reply = { content?: string; finish?: string | null; status?: number; think?: number; stall?: boolean };
 let script: Reply[] = [];
 const seen: { messages: { role: string; content: string }[]; reasoning_effort?: string }[] = [];
 const mock = http.createServer((req, res) => {
@@ -33,10 +35,16 @@ const mock = http.createServer((req, res) => {
     if (r.status) return void res.writeHead(r.status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: 'The model is overloaded' } }));
     const chunk = (c: unknown) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: 'main', ...(c as object) })}\n\n`;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: r.content ?? '' } }] }));
-    res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: r.finish === undefined ? 'stop' : r.finish }] }));
-    res.write(chunk({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 10 } }));
-    res.end('data: [DONE]\n\n');
+    const answer = () => {
+      res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: r.content ?? '' } }] }));
+      if (r.stall) return;
+      res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: r.finish === undefined ? 'stop' : r.finish }] }));
+      res.write(chunk({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 10 } }));
+      res.end('data: [DONE]\n\n');
+    };
+    if (!r.think) return answer();
+    res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: '' } }] }));
+    setTimeout(answer, r.think);
   });
 });
 mock.listen(0);
@@ -207,6 +215,16 @@ test('studio: retries with the error, starts over after a cut-off or an outage, 
   assert.equal(((await call('DELETE', `/notebooks/${id}/studio/${all[0].id}`)).data as Out[]).length, 5);
   await call('DELETE', `/notebooks/${id}`);
   assert.equal(get<{ n: number }>('SELECT COUNT(*) AS n FROM studio_outputs')!.n, 0);
+});
+
+test('a long silence is thinking until the first words arrive; after them it ends the read', async () => {
+  const id = (await call('POST', '/notebooks', { name: 'Silence' })).data.notebook.id as string;
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'q1', 'notes.md', 'text/plain', 20, 'RAM lưu dữ liệu tạm.', Date.now());
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'q1' }] });
+  const thought = await make(id, [{ content: point('T'), think: 300 }]);
+  assert.deepEqual([thought.status, thought.tries], ['done', 1]);
+  const stalled = await make(id, [{ content: '{"title":', stall: true }, { content: '{"title":', stall: true }]);
+  assert.match(stalled.error!, /^Failed after 2 tries: LM stopped sending the answer midway/);
 });
 
 test('verifyCites: a quote counts when it is in the source, whatever the spacing, line breaks or accents; page from the PDF', async () => {

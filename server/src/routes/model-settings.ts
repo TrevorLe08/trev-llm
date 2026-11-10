@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { all, db, run } from '../core/db.ts';
+import { all, run, tx } from '../core/db.ts';
 import { ALL, listSettings, saveSettings } from '../models/model-settings.ts';
 import { getProvider } from '../models/providers.ts';
 import { Params } from '../chat/schema.ts';
@@ -29,8 +29,7 @@ modelSettings.put('/model-prices', (req, res) => {
   const price = z.object({ input: usd, cached: usd.nullable(), output: usd }).nullable();
   const b = z.object({ providerId: z.string().min(1), prices: z.array(z.object({ model: z.string().min(1), price })).max(1000) }).parse(req.body);
   getProvider(b.providerId);
-  db.exec('BEGIN');
-  try {
+  tx(() => {
     for (const p of b.prices)
       if (!p.price) run('DELETE FROM model_prices WHERE provider_id = ? AND model = ?', b.providerId, p.model);
       else
@@ -38,10 +37,6 @@ modelSettings.put('/model-prices', (req, res) => {
           'INSERT INTO model_prices (provider_id, model, input, cached, output) VALUES (?, ?, ?, ?, ?) ON CONFLICT (provider_id, model) DO UPDATE SET input = excluded.input, cached = excluded.cached, output = excluded.output',
           b.providerId, p.model, p.price.input, p.price.cached, p.price.output,
         );
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  });
   res.json(listPrices());
 });

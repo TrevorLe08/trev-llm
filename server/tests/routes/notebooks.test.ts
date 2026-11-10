@@ -141,10 +141,14 @@ test("a notebook chat reads only the selected sources: the passages matching the
   const res = await fetch(`${base}/conversations/${conv.id}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: 'lm', model: 'main', content: 'Tích phân là gì?' }) });
   await res.text();
   assert.equal(res.status, 200);
-  assert.match(String(seen[0].messages[0].content), /notebook "Study"[\s\S]*Tích phân/);
+  // the notebook and its rules in the system prompt; the passages found go with the message, after the chat so far
+  assert.match(String(seen[0].messages[0].content), /notebook "Study"[\s\S]*Sources \(2\):/);
+  assert.doesNotMatch(String(seen[0].messages[0].content), /\[1\] integrals\.md/);
+  assert.match(String(seen[0].messages.at(-1)!.content), /^\[Found in the notebook's sources[\s\S]*\[1\] integrals\.md\nTích phân[\s\S]*\[The user's message\]\nTích phân là gì\?$/);
   assert.doesNotMatch(String(seen[0].messages[0].content), /left out/);
   assert.match(String(seen[0].messages[0].content), /```ui code block/);
   assert.match(String(seen[0].messages[0].content), /In this notebook, draw a ```ui block/);
+  assert.match(String(seen[0].messages[0].content), /call it with a real tool call/); // tools are offered: the rule that keeps small models from writing the call as text
   assert.deepEqual(seen[0].tools?.map((t) => t.function.name).sort(), ['notebook_create_note', 'source_read', 'source_search', 'source_view_page', 'studio_create']);
 
   // "Make me flashcards on chapter 2" in the chat: the AI starts them in Studio, counted in this chat
@@ -198,7 +202,7 @@ test('the passages matching the question, within the budget, each once', async (
   const conv = (await call('POST', '/conversations', { notebookId: id })).data.conversation.id;
   seen.length = 0;
   await (await fetch(`${base}/conversations/${conv}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: 'lm', model: 'main', content: 'Kể về sigma' }) })).text();
-  assert.match(String(seen[0].messages[0].content), /Chủ đề sigma/);
+  assert.match(String(seen[0].messages.at(-1)!.content), /Chủ đề sigma/);
   const stats = JSON.parse(get<{ stats_json: string }>("SELECT stats_json FROM messages WHERE conversation_id = ? AND role = 'assistant'", conv)!.stats_json);
   assert.ok(stats.sources.passages >= 1);
 });

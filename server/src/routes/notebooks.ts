@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
-import { all, db, get, run, UPLOAD_DIR, type AttachmentRow, type NotebookRow } from '../core/db.ts';
+import { all, get, run, tx, UPLOAD_DIR, type AttachmentRow, type NotebookRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
@@ -285,15 +285,10 @@ notebooks.delete('/:id', (req, res) => {
     ...notebookSources(n.id).map((s) => s.id),
     ...attachmentIdsOf(all('SELECT m.attachments_json FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.notebook_id = ?', n.id)),
   ];
-  db.exec('BEGIN');
-  try {
+  tx(() => {
     run('DELETE FROM conversations WHERE notebook_id = ?', n.id);
     run('DELETE FROM notebooks WHERE id = ?', n.id);
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  });
   dropUnusedAttachments(files);
   flushDeleted();
   res.json({ ok: true });

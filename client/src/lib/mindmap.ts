@@ -26,19 +26,37 @@ export interface Link {
   to: Placed;
 }
 
-// A label in lines of at most CHARS characters, MAX_LINES lines at most (the last ends with "…" when it was cut).
+// Chinese, Japanese and Korean characters are about twice as wide as Latin ones: each takes two places of a line.
+const WIDE = /[ᄀ-ᇿ⺀-꓏가-힯豈-﫿＀-｠]/g;
+const places = (s: string) => s.length + (s.match(WIDE)?.length ?? 0);
+// The start of s that takes at most n places.
+function fit(s: string, n: number) {
+  let out = '';
+  for (const ch of s) {
+    if (places(out + ch) > n) break;
+    out += ch;
+  }
+  return out;
+}
+
+// A label in lines of at most CHARS places, MAX_LINES lines at most (the last ends with "…" when it was cut).
 export function wrapLabel(label: string) {
   const lines: string[] = [];
   let line = '';
-  for (const word of label.split(/\s+/).filter(Boolean)) {
-    const w = word.length > CHARS ? word.slice(0, CHARS - 1) + '…' : word;
-    if (line && line.length + 1 + w.length > CHARS) lines.push(line), (line = w);
+  for (let w of label.split(/\s+/).filter(Boolean)) {
+    // a word longer than a line (a link, a sentence written without spaces) goes on over the next lines
+    while (places(w) > CHARS) {
+      if (line) lines.push(line), (line = '');
+      lines.push(fit(w, CHARS));
+      w = w.slice(lines.at(-1)!.length);
+    }
+    if (line && places(line) + 1 + places(w) > CHARS) lines.push(line), (line = w);
     else line = line ? `${line} ${w}` : w;
   }
   if (line) lines.push(line);
   if (lines.length > MAX_LINES) {
     lines.length = MAX_LINES;
-    lines[MAX_LINES - 1] = lines[MAX_LINES - 1].slice(0, CHARS - 1).replace(/\s+$/, '') + '…';
+    lines[MAX_LINES - 1] = fit(lines[MAX_LINES - 1], CHARS - 1).replace(/\s+$/, '') + '…';
   }
   return lines;
 }

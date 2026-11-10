@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
-import { Activity, BookOpen, BookOpenText, BookPlus, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Lock, Folder, FolderInput, FolderOpen, FolderPlus, Loader2, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
+import { Activity, BookOpen, BookOpenText, BookPlus, Bot, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Lock, Folder, FolderInput, FolderOpen, FolderPlus, Loader2, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
 import { closeDrawer, setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { deleteConversation, renameConversation } from '@/state/chat.ts';
@@ -115,7 +115,7 @@ function ChatRow({ c, projects }: { c: ConvSummary; projects: Project[] }) {
   const navigate = useNavigate();
   return (
     <li className={cn('group flex items-center rounded-md hover:bg-sidebar-accent', c.id === currentId && 'bg-sidebar-accent')}>
-      <Link to={chatPath(c.id, c.project_id, c.notebook_id)} className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-sm" title={c.title} aria-current={c.id === currentId ? 'page' : undefined}>
+      <Link to={chatPath(c.id, c.project_id, c.notebook_id, c.agent_dir)}className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-sm" title={c.title} aria-current={c.id === currentId ? 'page' : undefined}>
         {(c.active || c.id === streamingId) && <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" aria-label="AI is replying" />}
         <span className="truncate">{c.title}</span>
       </Link>
@@ -265,7 +265,7 @@ export default function Sidebar() {
   const { data: projects = [] } = useQuery(projectsQuery);
   const { data: notebooks = [] } = useQuery(notebooksQuery);
   // Chats in a project or notebook are listed on its page; the search finds them too.
-  const list = all.filter((c) => !c.project_id && !c.notebook_id);
+  const list = all.filter((c) => !c.project_id && !c.notebook_id && !c.agent_dir); // agent runs are on the Agent tab
   const [creating, setCreating] = useState(false);
   const searchDialog = <SearchDialog open={searching} onOpenChange={setSearching} onNewProject={() => setCreating(true)} />;
   const folded = useStore((s) => s.folded);
@@ -307,6 +307,9 @@ export default function Sidebar() {
           </NavLink>
           <NavLink to="/notebooks" className={navClass} aria-label="Notebooks" title="Notebooks">
             <BookOpen />
+          </NavLink>
+          <NavLink to="/agent" className={navClass} aria-label="Agent" title="Agent">
+            <Bot />
           </NavLink>
           <NavLink to="/help" className={navClass} aria-label="Help" title="Help">
             <CircleHelp />
@@ -435,6 +438,9 @@ export default function Sidebar() {
       <nav className="space-y-0.5 border-t border-sidebar-border p-2">
         <NavLink to="/" className={() => navClass({ isActive: onChat }, 'w-full justify-start')}>
           <MessageSquare /> Chat
+        </NavLink>
+        <NavLink to="/agent" className={(s) => navClass(s, 'w-full justify-start')}>
+          <Bot /> Agent
         </NavLink>
         <NavLink to="/help" className={(s) => navClass(s, 'w-full justify-start')}>
           <CircleHelp /> Help

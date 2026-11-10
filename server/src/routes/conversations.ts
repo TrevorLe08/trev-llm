@@ -8,6 +8,7 @@ import { allMessages, attachmentIdsOf, dropUnusedAttachments, flushDeleted, getC
 import { getNotebook } from '../chat/notebooks.ts';
 import { getProject } from '../chat/projects.ts';
 import { children, descend } from '../chat/tree.ts';
+import { agentFolder } from '../agent/tools.ts';
 
 export const conversations = Router();
 export const messages = Router();
@@ -22,17 +23,22 @@ conversations.get('/', (req, res) => {
         `%${q}%`,
       )
     : all<ConversationRow>('SELECT * FROM conversations ORDER BY updated_at DESC');
-  res.json(rows.map(({ id, title, model, project_id, notebook_id, updated_at }) => ({ id, title, model, project_id, notebook_id, updated_at, active: !!activeJob(id) })));
+  res.json(rows.map(({ id, title, model, project_id, notebook_id, agent_dir, updated_at }) => ({ id, title, model, project_id, notebook_id, agent_dir, updated_at, active: !!activeJob(id) })));
 });
 
 conversations.post('/', (req, res) => {
-  const { projectId, notebookId } = z.object({ projectId: z.string().min(1).optional(), notebookId: z.string().min(1).optional() }).parse(req.body ?? {});
-  if (projectId && notebookId) throw new HttpError(400, 'A chat is in a project or a notebook, not both');
+  const b = z.object({ projectId: z.string().min(1).optional(), notebookId: z.string().min(1).optional(), agentDir: z.string().trim().min(1).max(1000).optional() }).parse(req.body ?? {});
+  const { projectId, notebookId } = b;
+  if ([projectId, notebookId, b.agentDir].filter(Boolean).length > 1) throw new HttpError(400, 'A chat is in a project, a notebook or an agent folder, only one');
   if (projectId) getProject(projectId);
   if (notebookId) getNotebook(notebookId);
+  const agentDir = b.agentDir ? agentFolder(b.agentDir) : null;
   const id = randomUUID();
   const now = Date.now();
-  run('INSERT INTO conversations (id, title, project_id, notebook_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', id, 'New chat', projectId ?? null, notebookId ?? null, now, now);
+  run(
+    'INSERT INTO conversations (id, title, project_id, notebook_id, agent_dir, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    id, agentDir ? 'New task' : 'New chat', projectId ?? null, notebookId ?? null, agentDir, now, now,
+  );
   res.json(view(id));
 });
 

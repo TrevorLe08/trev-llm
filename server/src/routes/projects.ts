@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import path from 'node:path';
-import { all, db, get, run, UPLOAD_DIR, type AttachmentRow, type ProjectRow } from '../core/db.ts';
+import { all, get, run, tx, UPLOAD_DIR, type AttachmentRow, type ProjectRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
@@ -87,16 +87,11 @@ projects.post('/:id/files', (req, res) => {
   if (count > MAX_FILES) throw new HttpError(400, `A project holds up to ${MAX_FILES} files`);
   if (bytes > MAX_BYTES) throw new HttpError(400, `A project holds up to ${MAX_BYTES / 1024 / 1024} MB of files`);
   const now = Date.now();
-  db.exec('BEGIN');
-  try {
+  tx(() => {
     for (const f of replaced) run('DELETE FROM project_files WHERE project_id = ? AND attachment_id = ?', p.id, f.id);
     for (const r of rows) run('INSERT OR REPLACE INTO project_files (project_id, attachment_id, added_at, path) VALUES (?, ?, ?, ?)', p.id, r.a.id, now, r.path);
     run('UPDATE projects SET updated_at = ? WHERE id = ?', now, p.id);
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  });
   dropUnusedAttachments(replaced.map((f) => f.id));
   res.json(view(p.id));
 });
@@ -188,17 +183,12 @@ projects.post('/:id/folders/rename', (req, res) => {
   if (to.toLowerCase() !== from.toLowerCase() && taken(p.id, to)) throw new HttpError(400, `${to} already exists`);
   const under = inFolder(from);
   const swap = (s: string) => to + s.slice(from.length);
-  db.exec('BEGIN');
-  try {
+  tx(() => {
     for (const f of projectFiles(p.id).filter((f) => under(f.path)))
       run('UPDATE project_files SET path = ? WHERE project_id = ? AND attachment_id = ?', swap(f.path), p.id, f.id);
     for (const d of projectFolders(p.id).filter(under)) run('UPDATE project_folders SET path = ? WHERE project_id = ? AND path = ?', swap(d), p.id, d);
     touch(p.id);
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  });
   res.json(view(p.id));
 });
 
@@ -222,15 +212,10 @@ projects.delete('/:id', (req, res) => {
     ...projectFiles(p.id).map((f) => f.id),
     ...attachmentIdsOf(all('SELECT m.attachments_json FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.project_id = ?', p.id)),
   ];
-  db.exec('BEGIN');
-  try {
+  tx(() => {
     run('DELETE FROM conversations WHERE project_id = ?', p.id);
     run('DELETE FROM projects WHERE id = ?', p.id);
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  });
   dropUnusedAttachments(files);
   flushDeleted();
   res.json({ ok: true });

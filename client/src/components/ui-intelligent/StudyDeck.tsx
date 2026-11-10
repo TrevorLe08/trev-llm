@@ -94,7 +94,8 @@ export default function StudyDeck({ levels }: Study) {
             </p>
           )}
           {questions.map((q, i) => (
-            <fieldset key={i} className="space-y-2 rounded-xl border p-3">
+            // min-w-0: a fieldset is otherwise as wide as its widest line of code or formula, past the card
+            <fieldset key={i} className="min-w-0 space-y-2 rounded-xl border p-3">
               <legend className="sr-only">Question {i + 1}</legend>
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span className="flex size-5 items-center justify-center rounded-full bg-muted font-medium text-foreground tabular-nums">{i + 1}</span>

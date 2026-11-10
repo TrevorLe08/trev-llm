@@ -17,6 +17,7 @@ import NotebooksPage from '@/pages/NotebooksPage.tsx';
 import SettingsPage from '@/pages/SettingsPage.tsx';
 import HelpPage from '@/pages/HelpPage.tsx';
 import HelpSectionPage from '@/pages/HelpSectionPage.tsx';
+import AgentPage from '@/pages/AgentPage.tsx';
 import { chatPath } from '@/lib/paths.ts';
 
 // Loaders start fetching before the page renders; only a conversation is awaited (no empty flash, 404 -> error page).
@@ -30,7 +31,7 @@ const prefetchModels = () => {
 // Old links (/chat/:id of a project chat) and wrong project or notebook ids are sent to the right one.
 const loadChat = async ({ params, request }: LoaderFunctionArgs) => {
   const { conversation } = await queryClient.ensureQueryData(conversationQuery(params.conversationId!));
-  const want = chatPath(conversation.id, conversation.project_id, conversation.notebook_id);
+  const want = chatPath(conversation.id, conversation.project_id, conversation.notebook_id, conversation.agent_dir);
   return new URL(request.url).pathname === want ? null : redirect(want);
 };
 
@@ -62,6 +63,8 @@ export const router = createBrowserRouter([
           { path: 'chat/:conversationId', element: <ChatPage />, errorElement: <RouteError />, loader: loadChat },
         ],
       },
+      { path: 'agent', element: <AgentPage />, loader: prefetchModels },
+      { path: 'agent/:conversationId', element: <ChatPage />, errorElement: <RouteError />, loader: loadChat },
       { path: 'models', element: <ModelsPage />, loader: prefetchModels },
       {
         path: 'usage',

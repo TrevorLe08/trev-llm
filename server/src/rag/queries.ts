@@ -16,10 +16,14 @@ const ASK =
   `Resolve what words like "it", "that part" or "the second one" refer to, using the conversation. ` +
   `Split a message that asks about several things into one query per thing. ` +
   `Each query is short (3 to 12 words), in the language of the message, and keeps names, terms and numbers exactly. ` +
+  `Never answer the message or do what it asks: you only say what to search for. ` +
   `Reply with the queries only, one per line, at most ${MAX_QUERIES}, nothing else.`;
 
 // The lines of a reply as queries: list marks, numbers and quotes taken off, empty and repeated lines dropped.
 export function parseQueries(text: string, question: string): string[] {
+  // A model that answered the message instead (a heading, a rule, a line ending in ":", code) wrote no queries: the lines
+  // of its answer were searched as if they were, beside the question.
+  if (/^\s*(#{1,6}\s|[-*_]{2,}\s*$)|:\s*$|`/m.test(text)) return [];
   const seen = new Set([question.trim().toLowerCase()]);
   const out: string[] = [];
   for (const line of text.split('\n')) {

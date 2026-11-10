@@ -9,7 +9,7 @@ Quy ước:
 
 | File | Nội dung | Trạng thái |
 |---|---|---|
-| [agent-mode.md](agent-mode.md) | Agent mode: AI tự làm nhiều bước (tìm trong sách, viết và sửa file, chạy lệnh) trong một notebook hoặc project; vì sao không đua với Claude Code, vì sao để Tauri sau | Chưa làm (chỉ có những phần dùng chung: note tool, prompt caching Claude) |
+| [agent-mode.md](agent-mode.md) | Agent mode có tab riêng: AI tự làm nhiều bước (tìm trong sách, viết và sửa file, chạy lệnh) trong một folder, gắn notebook hoặc project; cách cho Gemma 4 E4B gọi tool chắc chắn (có số đo); vì sao không đua với Claude Code | Bản cơ bản chạy được: tab Agent, đọc/tìm/sửa file trong một folder, duyệt khi ghi, `finish`. Chưa có: chạy lệnh, hoàn tác, gắn notebook/project |
 | [intelligent-ui.md](intelligent-ui.md) | Nghiên cứu "Intelligent UI" của GPT-6 trong ChatGPT, và kế hoạch làm bản nhỏ cho Trev AI (khối tương tác `trev-ui`) | Đã làm (khối ```` ```ui ````, `client/src/components/ui-intelligent/`); khác kế hoạch: khối Địa điểm có link OpenStreetMap |
 | [notebooklm-rag.md](notebooklm-rag.md) | Cơ chế NotebookLM đọc tài liệu dài mà ít token, đối chiếu hai câu trả lời của Gemini, và thiết kế "Sources" kiểu NotebookLM cho Trev AI (truy xuất BM25 + embedding, trích dẫn, các chế độ trả lời) | Đã làm cả 8 bước (`server/src/rag/`, notebook); đo bằng `pnpm --filter server rag-eval` |
 | [notebooklm-studio.md](notebooklm-studio.md) | 9 đầu ra Studio của NotebookLM (âm thanh, video, báo cáo, quiz, bảng, slide, mind map, flashcards, infographic), đối chiếu câu trả lời của Gemini, và thiết kế "Studio" cho Trev AI | Đã làm trừ âm thanh và video (`server/src/chat/studio.ts`) |
