@@ -19,6 +19,28 @@ const RUN_MS = 120_000; // a command's time limit
 // comment at the end of the command cannot swallow it)
 const PS_EXIT = 'if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }';
 
+// Windows PowerShell 5.1 has no "&&", and models write it anyway (Gemma and GPT 6 Luna alike): each "&&" outside quotes
+// becomes "stop here with the failing program's exit code". Left as it is when "||" is there too: their mix needs a parser.
+// shortcut: after a failed "a && b", a later "; c" does not run either (sh would run it), fine for build-then-run commands.
+export function psAnd(command: string) {
+  const parts: string[] = [];
+  let quote = '';
+  let start = 0;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote) {
+      if (c === '`' && quote === '"') i++; // `" inside "…" is an escaped quote
+      else if (c === quote) quote = '';
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === '|' && command[i + 1] === '|') return command;
+    else if (c === '&' && command[i + 1] === '&') {
+      parts.push(command.slice(start, i));
+      start = ++i + 1;
+    }
+  }
+  return parts.length ? [...parts, command.slice(start)].map((p) => p.trim()).join(`\n${PS_EXIT}\n`) : command;
+}
+
 // The folder a new agent run may work in: an existing folder, outside the app's own data.
 export function agentFolder(raw: string) {
   const dir = path.resolve(raw);
@@ -194,7 +216,7 @@ export function agentTools(dir: string): [string, Entry][] {
       {
         def: fn(
           'run_command',
-          `Run a command in the working folder (${process.platform === 'win32' ? 'Windows PowerShell: join commands with ";", it has no "&&"' : 'sh'}), e.g. "g++ main.cpp -o main.exe; ./main.exe" or "python test.py". Returns the exit code and output. Use it to build, run and test what you changed. A command gets no keyboard input and is stopped after ${RUN_MS / 1000} s.`,
+          `Run a command in the working folder (${process.platform === 'win32' ? 'Windows PowerShell; "a && b" runs b only if a worked' : 'sh'}), e.g. "g++ main.cpp -o main.exe && ./main.exe" or "python test.py". Returns the exit code and output. Use it to build, run and test what you changed. A command gets no keyboard input and is stopped after ${RUN_MS / 1000} s.`,
           { command: { type: 'string' } },
           ['command'],
         ),
@@ -203,7 +225,7 @@ export function agentTools(dir: string): [string, Entry][] {
         run: async (a, signal) => {
           const command = String(a.command ?? '').trim();
           if (!command) return { ok: false, text: 'command is empty' };
-          const [cmd, args] = process.platform === 'win32' ? ['powershell', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${command}\n${PS_EXIT}`]] : ['sh', ['-c', command]];
+          const [cmd, args] = process.platform === 'win32' ? ['powershell', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${psAnd(command)}\n${PS_EXIT}`]] : ['sh', ['-c', command]];
           return runProcess(cmd, args, { cwd: dir, env: { ...process.env, PYTHONIOENCODING: 'utf-8' }, timeout: RUN_MS, max: MAX_OUT, signal });
         },
       },

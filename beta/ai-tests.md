@@ -170,6 +170,9 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
 | 2 (đã thêm vào mô tả tool "nối bằng `;`") | Đạt, 21 s: `g++ main.cpp math.cpp -o app; ./app` | Đạt, 18 s, dùng `;` ngay |
 | 3 | Đạt, 21 s, chạy lệnh kiểm 2 lần | Đạt, 40 s, dùng `;` ngay |
 | 4 (sau khi sửa Undo) | | Đạt, 23 s, dùng `;` ngay |
+| 5–6 (`run_command` tự đổi `&&`, mô tả tool lấy ví dụ `&&`) | Đạt, 32 s: `g++ main.cpp math.cpp -o program && ./program` chạy được ngay | Đạt 2/2, 23–25 s: `g++ … && .\app.exe` chạy được ngay |
+
+- **Sửa `&&`** (`psAnd` trong `server/src/agent/tools.ts`): model nào cũng viết `&&`, kể cả khi mô tả tool đã dặn dùng `;`. Giờ app tự đổi mỗi `&&` nằm ngoài dấu nháy thành "lệnh trước lỗi thì dừng, giữ mã lỗi của nó". Câu lệnh có cả `||` thì để nguyên. Hết hẳn vòng gọi tool hỏng ở cả Gemma lẫn Luna.
 
 - **Undo** (nút "Undo last run" trên trang lượt agent, sau lần 1): báo "1 file(s) put back, 1 new file(s) deleted"; `math.cpp` về lại `a - b`, `program.exe` do agent tạo bị xoá. **Đạt.**
 - **Undo với cloud (gọi `POST /undo` sau lần 1): tìm ra lỗi.** Script chấm điểm biên dịch ra `check.exe` **sau** khi lượt agent đã xong, rồi mới Undo. Undo xoá luôn `check.exe`, vì nó hoàn lại mọi thứ khác đi kể từ snapshot. Trong dùng thật, file người dùng tạo hoặc sửa sau lượt agent sẽ mất.

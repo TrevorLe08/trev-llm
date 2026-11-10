@@ -13,7 +13,7 @@ const { db, run } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { conversations } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { agentTools, dropOldResults, editText, inDir } = await import('../../src/agent/tools.ts');
+const { agentTools, dropOldResults, editText, inDir, psAnd } = await import('../../src/agent/tools.ts');
 
 const work = mkdtempSync(path.join(tmpdir(), 'webgenai-agent-'));
 mkdirSync(path.join(work, 'src'));
@@ -132,6 +132,19 @@ test('run_command runs in the working folder, asks per program, and gives the ex
   assert.match(r.text, /^exit code: 0\nstdout:\n/);
   assert.ok(r.text.includes(work), r.text);
   assert.match((await runCmd.run({ command: 'node -e "process.exit(3)"' }, new AbortController().signal)).text, /^exit code: 3/);
+  if (process.platform !== 'win32') return; // sh has && of its own
+  // Windows PowerShell 5.1 has no &&: the second command runs only when the first worked, with the failing exit code kept
+  const and = async (command: string) => (await runCmd.run({ command }, new AbortController().signal)).text;
+  assert.match(await and('node -e "console.log(1)" && node -e "console.log(2)"'), /^exit code: 0\nstdout:\n1\r?\n2/);
+  const failed = await and('node -e "process.exit(3)" && node -e "console.log(\'ran\')"');
+  assert.match(failed, /^exit code: 3/);
+  assert.ok(!failed.includes('ran'), failed);
+});
+
+test('psAnd turns && outside quotes into a stop on failure, and leaves the rest alone', () => {
+  const exit = 'if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }';
+  assert.equal(psAnd('g++ a.cpp && ./a.exe && echo ok'), `g++ a.cpp\n${exit}\n./a.exe\n${exit}\necho ok`);
+  for (const same of ['echo "a && b"', "echo 'a && b'", 'echo "say `"hi`" && go"', 'a && b || c', 'g++ a.cpp; ./a.exe']) assert.equal(psAnd(same), same);
 });
 
 test('Undo undoes what the run did (CRLF byte for byte, new files gone) and keeps what the user did after it', async () => {
