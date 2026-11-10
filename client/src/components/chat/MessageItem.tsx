@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Loader2, Sparkles, Check, ChevronLeft, ChevronRight, Copy, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { useStore } from '@/state/store.ts';
 import { deleteMessage, editAndSend, editInPlace, regenerate, send, switchBranch, roundsText } from '@/state/chat.ts';
@@ -36,6 +36,13 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
   const [draft, setDraft] = useState('');
   const [copied, setCopied] = useState(false);
   const content = live ? roundsText(live.rounds) : m.content;
+  const bubble = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
+  const [long, setLong] = useState(false); // the user's message is taller than its collapsed height
+  useLayoutEffect(() => {
+    const el = bubble.current;
+    if (el && !full) setLong(el.scrollHeight > el.clientHeight + 1);
+  }, [content, full, editing]);
   // a message sent with Reply (ChatMenu) opens with the quoted lines ("> …") and a blank line: drawn as a quote
   const quoted = m.role === 'user' ? /^((?:>.*(?:\n|$))+)\n?/.exec(content) : null;
   const rounds = live?.rounds ?? m.steps;
@@ -138,8 +145,23 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
         ) : isUser ? (
           content && (
             <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-primary px-4 py-2 whitespace-pre-wrap text-primary-foreground">
-              {quoted && <p className="mb-2 border-l-2 border-primary-foreground/50 pl-2.5 text-primary-foreground/75">{quoted[1].replace(/^> ?/gm, '').trimEnd()}</p>}
-              {quoted ? content.slice(quoted[0].length) : content}
+              {/* a long message shows its first lines, fading out, until Show more */}
+              <div ref={bubble} className={cn(!full && 'max-h-72 overflow-hidden', !full && long && '[mask-image:linear-gradient(to_bottom,#000_65%,transparent)]')}>
+                {quoted && <p className="mb-2 border-l-2 border-primary-foreground/50 pl-2.5 text-primary-foreground/75">{quoted[1].replace(/^> ?/gm, '').trimEnd()}</p>}
+                {quoted ? content.slice(quoted[0].length) : content}
+              </div>
+              {long && (
+                <button
+                  className="mt-1 cursor-pointer text-xs font-medium text-primary-foreground/80 underline-offset-2 hover:text-primary-foreground hover:underline"
+                  aria-expanded={full}
+                  onClick={() => {
+                    setFull(!full);
+                    if (full) requestAnimationFrame(() => bubble.current?.scrollIntoView({ block: 'nearest' })); // back to the message, not far below it
+                  }}
+                >
+                  {full ? 'Show less' : 'Show more'}
+                </button>
+              )}
             </div>
           )
         ) : (
