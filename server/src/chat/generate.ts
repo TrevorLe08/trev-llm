@@ -23,14 +23,14 @@ import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
 import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
-import { agentPrompt, agentTools } from '../agent/tools.ts';
+import { agentPrompt, agentTools, dropOldResults } from '../agent/tools.ts';
 
 const earlierText = (summary: string) => summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;
 
 const MAX_TOOL_ROUNDS = 50; // back-to-back tool rounds before the model must answer with what it has
 // A notebook chat: each round sends all the passages found so far again, so a model that keeps reading costs fast.
 const NOTEBOOK_TOOL_ROUNDS = 8;
-const AGENT_STEPS = 30; // an agent run's tool rounds before it must stop and say what it did
+const AGENT_STEPS = 50; // an agent run's tool rounds before it must stop and say what it did (old results are dropped on the way)
 const MAX_RESUMES = 2; // times a reply whose stream the upstream closed early is asked to carry on, before it is left cut off
 // Model-facing, first in the system message. Behind the ```ui format (JSON in a code block) and a persona with a fixed
 // answer layout, Gemma 4 E4B wrote create_file's arguments as a ```json block 10 times in 10; with this first, 10 real calls.
@@ -229,7 +229,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             );
           useModel(candidates[0]);
         }
-        if ((s.effort || conv.project_id || conv.notebook_id) && !infos) infos = await listModels(provider).catch(() => []);
+        if ((s.effort || conv.project_id || conv.notebook_id || conv.agent_dir) && !infos) infos = await listModels(provider).catch(() => []);
         info = infos?.find((i) => i.id === model);
         if (conv.project_id || conv.notebook_id) {
           project = await contextFor(fileBudget(info), info?.vision !== false, model);
@@ -239,6 +239,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         let wrapUp = false; // tool limit reached: one last round, tools off, to write the answer
         const maxRounds = conv.agent_dir ? AGENT_STEPS : conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
         for (let step = 1; ; step++) {
+          if (agentText) dropOldResults(apiMessages, info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined);
           const body = {
             model,
             messages: [...systemMessages(), ...withFound(withProjectImages(apiMessages, project.images), asked, project.found)],

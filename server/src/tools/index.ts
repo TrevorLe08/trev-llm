@@ -118,7 +118,7 @@ export async function buildToolset(): Promise<Toolset> {
         },
       },
       approvalKey: (a) => `skill_run:${String(a.skill)}/${String(a.script)}`,
-      run: (a) => runSkillScript(pick(a), String(a.script), Array.isArray(a.args) ? a.args.map(String) : []),
+      run: (a, signal) => runSkillScript(pick(a), String(a.script), Array.isArray(a.args) ? a.args.map(String) : [], signal),
     });
     // Model-facing. Small local models skip steps and guess arguments unless told plainly, so the rules are explicit.
     prompt = [

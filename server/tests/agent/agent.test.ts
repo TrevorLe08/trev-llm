@@ -13,7 +13,7 @@ const { db, run } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { conversations } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { editText, inDir } = await import('../../src/agent/tools.ts');
+const { agentTools, dropOldResults, editText, inDir } = await import('../../src/agent/tools.ts');
 
 const work = mkdtempSync(path.join(tmpdir(), 'webgenai-agent-'));
 mkdirSync(path.join(work, 'src'));
@@ -69,13 +69,13 @@ test('a path is kept inside the working folder', () => {
 test('an edit replaces the one place old_str is, keeps CRLF, and says why when it cannot', () => {
   let saved = '';
   const text = 'a\r\nb\r\nc\r\nb\r\n';
-  assert.equal(editText(text, 'a\nb', 'x\ny', (t) => (saved = t)), 'line 1');
+  assert.match(editText(text, 'a\nb', 'x\ny', (t) => (saved = t)), /^line 1\n- a\n- b\n\+ x\n\+ y\nCheck that no line/); // the model sees what it removed
   assert.equal(saved, 'x\r\ny\r\nc\r\nb\r\n');
   assert.throws(() => editText(text, 'b', 'z', () => {}), /appears 2 times \(lines 2, 4\)/);
   assert.throws(() => editText(text, 'zz', 'z', () => {}), /not found/);
   // Gemma 4 E4B copied "3: " + "  return" as three spaces: matched anyway, and the new line indented as the file is
   const code = 'int main() {\n  int a = 2;\n  return a;\n}\n';
-  assert.equal(editText(code, '   return a;', '   printf("%d", a);\n   return 0;', (t) => (saved = t)), 'line 3 (matched ignoring indentation)');
+  assert.match(editText(code, '   return a;', '   printf("%d", a);\n   return 0;', (t) => (saved = t)), /^line 3 \(matched ignoring indentation\)\n- {3}return a;\n\+ {3}printf/);
   assert.equal(saved, 'int main() {\n  int a = 2;\n  printf("%d", a);\n  return 0;\n}\n');
   assert.throws(() => editText('  x;\n  x;\n', '   x;', 'y;', () => {}), /not found/); // two loose matches: no guess
 });
@@ -104,4 +104,23 @@ test('an agent run must call tools, has no ui format, and ends with finish', asy
   assert.equal(answer.stats.finishReason, 'stop');
   assert.deepEqual(answer.steps.flatMap((r: { calls: { name: string }[] }) => r.calls.map((c) => c.name)), ['ws_read', 'finish']);
   assert.equal(readFileSync(path.join(work, 'src', 'main.cpp'), 'utf8'), 'int main() {\r\n  return 1;\r\n}\r\n');
+});
+
+test('todo_write echoes the plan as a checklist and says what comes next', async () => {
+  const todo = agentTools(work).find(([n]) => n === 'todo_write')![1];
+  const r = await todo.run({ items: [{ text: 'Read main.cpp', done: true }, { text: 'Add printf', done: false }] }, new AbortController().signal);
+  assert.equal(r.text, '[x] Read main.cpp\n[ ] Add printf\n1 left: do the next one.');
+  assert.equal((await todo.run({ items: [] }, new AbortController().signal)).ok, false);
+});
+
+test('a long run drops all but the last 3 tool results at once; calls and short runs are untouched', () => {
+  const call = (i: number) => ({ role: 'assistant' as const, content: null, tool_calls: [{ id: `c${i}`, type: 'function' as const, function: { name: 'ws_read', arguments: '{}' } }] });
+  const long = Array.from({ length: 5 }, (_, i) => [call(i), { role: 'tool' as const, tool_call_id: `c${i}`, content: 'x'.repeat(40_000) }]).flat();
+  assert.equal(dropOldResults(long, 131_072), true);
+  const contents = long.filter((m) => m.role === 'tool').map((m) => (m.content as string).length);
+  assert.deepEqual(contents.map((n) => n === 40_000), [false, false, true, true, true]);
+  assert.equal(long.filter((m) => m.role === 'assistant').length, 5); // the calls stay
+  const short = [call(0), { role: 'tool' as const, tool_call_id: 'c0', content: 'small' }];
+  assert.equal(dropOldResults(short, 131_072), false);
+  assert.equal(short[1].content, 'small');
 });

@@ -3,7 +3,9 @@ import path from 'node:path';
 import { DATA_DIR } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import type { Entry } from '../tools/index.ts';
+import type { ChatCompletionMessageParam, ChatCompletionToolMessageParam } from 'openai/resources/chat/completions';
 import { fn } from '../chat/projects.ts';
+import { estTokens } from '../chat/context.ts';
 
 const SKIP = new Set(['.git', 'node_modules', '.venv', '__pycache__', 'dist', 'build', '.next']);
 const MAX_LIST = 300; // entries ws_list returns
@@ -72,6 +74,7 @@ export function agentPrompt(dir: string) {
   const files = walk(dir, dir, 100);
   return [
     `# Agent\nYou work as an agent in the folder ${dir}. Do the user's task yourself with the tools, step by step:`,
+    '0. Plan: for a task of more than two steps, first call todo_write with the steps; call it again to tick each one as you finish it.',
     '1. Look first: ws_list, ws_search and ws_read the files that matter. Never guess what a file holds.',
     '2. Change: ws_edit for part of a file (read it first), ws_write for a new file or a whole new content.',
     '3. Check: read back what you changed.',
@@ -169,7 +172,7 @@ export function agentTools(dir: string): [string, Entry][] {
       {
         def: fn(
           'ws_edit',
-          'Replace one exact piece of a file with new text. old_str must appear exactly once in the file: copy it from ws_read, without the line numbers.',
+          'Replace one exact piece of a file with new text. old_str must appear exactly once in the file: copy it from ws_read, without the line numbers. new_str replaces old_str whole: to add a line before or after one, put that line in new_str too (e.g. old_str "int main() {", new_str "// entry point\\nint main() {").',
           { path: { type: 'string' }, old_str: { type: 'string', description: 'The exact text to replace' }, new_str: { type: 'string', description: 'What goes in its place' } },
           ['path', 'old_str', 'new_str'],
         ),
@@ -182,6 +185,24 @@ export function agentTools(dir: string): [string, Entry][] {
       },
     ],
     [
+      'todo_write',
+      {
+        def: fn(
+          'todo_write',
+          'Write your plan for the task as a checklist (the whole list each time). Call it first for a task of several steps, then again to tick what is done.',
+          { items: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, done: { type: 'boolean' } }, required: ['text', 'done'] } } },
+          ['items'],
+        ),
+        approvalKey: () => null,
+        run: async (a) => {
+          const items = Array.isArray(a.items) ? (a.items as { text?: unknown; done?: unknown }[]) : [];
+          if (!items.length) return { ok: false, text: 'items is empty: give the steps as [{"text": "…", "done": false}]' };
+          const left = items.filter((i) => !i.done).length;
+          return ok(`${items.map((i) => `${i.done ? '[x]' : '[ ]'} ${String(i.text ?? '')}`).join('\n')}\n${left ? `${left} left: do the next one.` : 'All done: check the result, then call finish.'}`);
+        },
+      },
+    ],
+    [
       'finish',
       {
         def: fn('finish', 'End the task: what you did and what the user should know, or the question you need answered.', { summary: { type: 'string' } }, ['summary']),
@@ -190,6 +211,20 @@ export function agentTools(dir: string): [string, Entry][] {
       },
     ],
   ];
+}
+
+const AGENT_CONTEXT = 32_000; // tokens a run may send before old tool results are dropped: a long prompt is slow on a local model
+const DROPPED = '(An older tool result, removed to keep the conversation short. Call the tool again if you need it.)';
+
+// A long run: once the request passes half the model's context (at most AGENT_CONTEXT), every tool result but the last
+// `keep` is replaced by a short note, all at once, so a provider's prompt cache breaks once and not on every step.
+// The calls themselves stay, todo_write's plan with them. Returns whether anything was dropped.
+export function dropOldResults(messages: ChatCompletionMessageParam[], context: number | undefined, keep = 3) {
+  const budget = Math.min(AGENT_CONTEXT, context ? context / 2 : AGENT_CONTEXT);
+  if (estTokens(JSON.stringify(messages)) <= budget) return false;
+  const results = messages.flatMap((m, i) => (m.role === 'tool' && typeof m.content === 'string' && m.content.length > DROPPED.length ? [i] : []));
+  for (const i of results.slice(0, -keep)) messages[i] = { ...(messages[i] as ChatCompletionToolMessageParam), content: DROPPED };
+  return results.length > keep;
 }
 
 // Replaces the one place `oldStr` appears in `text` and saves the result; a file written with CRLF keeps its CRLF.
@@ -212,7 +247,7 @@ export function editText(text: string, oldStr: string, newStr: string, save: (t:
       const real = /^[ \t]*/.exec(found[0][0])![0];
       const fixed = newStr.split(/\r?\n/).map((l) => (l.startsWith(said) ? real + l.slice(said.length) : l)).join('\n');
       save(text.slice(0, found[0].index) + conv(fixed) + text.slice(found[0].index + found[0][0].length));
-      return `line ${lineOf(found[0].index)} (matched ignoring indentation)`;
+      return `line ${lineOf(found[0].index)} (matched ignoring indentation)\n${diff(found[0][0], fixed)}`;
     }
     const first = oldStr.trim().split(/\r?\n/)[0].trim();
     const near = first ? text.split(/\r?\n/).flatMap((l, i) => (l.includes(first) ? [`${i + 1}: ${l.trim().slice(0, 160)}`] : [])).slice(0, 3) : [];
@@ -220,5 +255,10 @@ export function editText(text: string, oldStr: string, newStr: string, save: (t:
   }
   if (at.length > 1) throw new Error(`old_str appears ${at.length} times (lines ${at.map(lineOf).join(', ')}): add the lines around it so it appears once`);
   save(text.slice(0, at[0]) + conv(newStr) + text.slice(at[0] + from.length));
-  return `line ${lineOf(at[0])}`;
+  return `line ${lineOf(at[0])}\n${diff(oldStr, newStr)}`;
 }
+
+// What an edit removed (-) and put in (+), so the model sees it: Gemma 4 E4B "added" a comment by replacing the
+// #include line with it, read the file back and did not notice.
+const diff = (removed: string, added: string) =>
+  [...removed.split(/\r?\n/).map((l) => `- ${l}`), ...added.split(/\r?\n/).map((l) => `+ ${l}`)].slice(0, 40).join('\n') + '\nCheck that no line you needed was removed.';

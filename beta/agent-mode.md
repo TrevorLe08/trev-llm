@@ -205,7 +205,15 @@ Làm nhỏ hơn bản 1 ở dưới, chọn cách ít code nhất:
 - **Thử thật với Gemma 4 E4B:** "Sửa main.cpp để in tổng bằng printf, thêm `#include <cstdio>`" → `ws_read` → `ws_edit` → `ws_write` → `finish`, file đúng. Lần đầu `ws_edit` hỏng: model chép thừa một dấu cách từ `3: ` của `ws_read` rồi lặp lại y lần sửa sai. Đã sửa: không khớp chính xác thì khớp lại bỏ qua thụt dòng (chỉ khi khớp đúng một chỗ) và thụt `new_str` theo file.
 - **Test:** `server/tests/agent/agent.test.ts` (đường dẫn, `ws_edit` 0/1/nhiều chỗ, CRLF, khớp bỏ qua thụt dòng, một lượt có `required` và kết thúc bằng `finish`).
 
-**Chưa có trong bản cơ bản:** `run_command`, `todo_write`, `ask_user` (hiện agent hỏi lại bằng `finish`, bạn trả lời như nhắn tiếp), gắn notebook/project, ảnh chụp git và hoàn tác, panel Kế hoạch/File/Lệnh, giới hạn token, lớp sửa JSON-trong-chữ (chưa cần vì `required`).
+### 11.2 Vòng dài (đã xong, 10/11/2026)
+
+- **`todo_write`:** agent ghi kế hoạch dạng checklist (cả danh sách mỗi lần), kết quả nhắc "còn n việc: làm việc tiếp theo". Luật agent bảo lập kế hoạch cho việc trên hai bước.
+- **Dọn context:** khi request vượt nửa context của model (tối đa 32k token), mọi kết quả tool trừ 3 cái gần nhất được thay bằng một dòng ghi chú, **một lần**, để prompt cache chỉ vỡ một lần. Lời gọi tool (cả kế hoạch) giữ nguyên. Giới hạn bước tăng từ 30 lên 50.
+- **`ws_edit` trả về diff `-`/`+`** và mô tả nói rõ "muốn chèn thì lặp lại dòng giữ nguyên". Lý do: Gemma 4 E4B "thêm comment" bằng cách **thay** dòng `#include` và dòng `int add(...) {`, đọc lại file mà không nhận ra, rồi báo đã kiểm tra.
+- **Đo** (việc: thêm comment đầu 2 file `.cpp` + tạo README có lệnh g++; chấm tự động: giữ đủ dòng gốc, có comment, có README): trước khi sửa 0/1 (hỏng cả hai file), sau 3/3, mỗi lượt 24–33 s, lượt nào cũng `todo_write` → … → `finish`.
+- **Skill:** bấm Dừng giết script của skill cùng mọi tiến trình nó mở (trước đây chờ đến hết giờ).
+
+**Chưa có:** `run_command`, `ask_user` (hiện agent hỏi lại bằng `finish`, bạn trả lời như nhắn tiếp), gắn notebook/project, ảnh chụp git và hoàn tác, panel Kế hoạch/File/Lệnh, giới hạn token, lớp sửa JSON-trong-chữ (chưa cần vì `required`).
 
 **Bản 1: tab và vòng lặp, chưa chạy lệnh.**
 - Route `/agent`, icon ở sidebar, trang giao việc, trang một lượt (dòng thời gian + panel Kế hoạch, File).

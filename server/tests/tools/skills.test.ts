@@ -102,3 +102,18 @@ test('checkSkill flags what makes a skill hard for the AI to pick or follow', ()
   const empty = byName('empty').map((i) => i.level);
   assert.deepEqual(empty, ['error', 'error']); // no description, no instructions
 });
+
+test('Stop ends a running skill script with what it started, instead of waiting for it', async () => {
+  const { runSkillScript } = await import('../../src/tools/skills.ts');
+  const { writeFileSync } = await import('node:fs');
+  const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-skill-'));
+  const win = process.platform === 'win32';
+  writeFileSync(path.join(dir, win ? 'slow.cmd' : 'slow.sh'), win ? '@ping -n 30 127.0.0.1 >nul\r\n' : 'sleep 30\n'); // cmd runs ping as its own child
+  const ac = new AbortController();
+  setTimeout(() => ac.abort(), 300);
+  const t = Date.now();
+  const r = await runSkillScript({ name: 's', description: '', dir, enabled: true }, win ? 'slow.cmd' : 'slow.sh', [], ac.signal);
+  assert.ok(Date.now() - t < 5000, `took ${Date.now() - t} ms`);
+  assert.match(r.text, /stopped by the user/);
+  rmSync(dir, { recursive: true, force: true });
+});
