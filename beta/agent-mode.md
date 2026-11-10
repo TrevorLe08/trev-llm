@@ -44,7 +44,7 @@
 | Nội dung file / output là dữ liệu, không phải lệnh | ✅ | Có trong luật agent |
 | Chạy tiếp sau khi server khởi động lại | ❌ | |
 | Chi phí hiện trong lúc chạy | 🟡 | Có số token / tiền dưới câu trả lời như chat; chưa có panel Chi phí |
-| Thử với model cloud | 🟡 | GPT 6 Luna (effort medium, qua 9Router) đạt hết T2, T4–T8 (10/11/2026), xem `beta/ai-tests.md`. Chưa thử Claude, Gemini, model free |
+| Thử với model cloud | 🟡 | GPT 6 Luna (effort medium, qua 9Router) đạt hết T2–T8 (10/11/2026). Model free (DeepSeek V4.1 Flash, GLM 5.3 Flash) làm được việc nhỏ nhưng hết lượt sau vài request. Xem `beta/ai-tests.md`. Chưa thử Claude, Gemini |
 
 ### 0.2 Tính năng đề xuất thêm (phần 14)
 

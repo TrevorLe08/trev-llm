@@ -1,23 +1,43 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query';
 import { api } from '@/api/client.ts';
-import type { ConvSummary, ConvView, EmbedStatus, LlamaLoadConfig, LlamaStatus, McpServer, ModelInfo, ModelPrice, ModelSettings, UsageFilter, UsageReport, Notebook, NotebookView, Preset, Project, ProjectView, Provider, Skill, StudioOutput } from '@/types.ts';
+import type {
+  ConvSummary,
+  ConvView,
+  EmbedStatus,
+  LlamaLoadConfig,
+  LlamaStatus,
+  McpServer,
+  ModelInfo,
+  ModelPrice,
+  ModelSettings,
+  UsageFilter,
+  UsageReport,
+  Notebook,
+  NotebookView,
+  Preset,
+  Project,
+  ProjectView,
+  Provider,
+  Skill,
+  StudioOutput,
+} from '@/types.ts';
+
+// 502/503/504: the server is not up yet (restarting after a code change, or still starting), so keep asking for about a minute.
+export const retryQuery = (failures: number, err: unknown) => failures < ([502, 503, 504].includes((err as { status?: number })?.status ?? 0) ? 6 : 1);
 
 // Server data lives here (cached, shared, refetched on demand); zustand keeps only UI state and the live stream.
 export const queryClient = new QueryClient({
   // networkMode 'always': every request goes to our own local server, so the browser being offline must not pause them
-  defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: false, retry: 1, networkMode: 'always' }, mutations: { networkMode: 'always' } },
+  defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: false, retry: retryQuery, networkMode: 'always' }, mutations: { networkMode: 'always' } },
 });
 
 export const providersQuery = queryOptions({ queryKey: ['providers'], queryFn: () => api<Provider[]>('/providers') });
 
-export const modelsQuery = (providerId: string) =>
-  queryOptions({ queryKey: ['models', providerId], queryFn: () => api<ModelInfo[]>(`/providers/${providerId}/models`), enabled: !!providerId, staleTime: 10_000 });
+export const modelsQuery = (providerId: string) => queryOptions({ queryKey: ['models', providerId], queryFn: () => api<ModelInfo[]>(`/providers/${providerId}/models`), enabled: !!providerId, staleTime: 10_000 });
 
-export const conversationsQuery = (q: string) =>
-  queryOptions({ queryKey: ['conversations', q], queryFn: () => api<ConvSummary[]>(`/conversations${q ? `?q=${encodeURIComponent(q)}` : ''}`) });
+export const conversationsQuery = (q: string) => queryOptions({ queryKey: ['conversations', q], queryFn: () => api<ConvSummary[]>(`/conversations${q ? `?q=${encodeURIComponent(q)}` : ''}`) });
 
-export const conversationQuery = (id: string) =>
-  queryOptions({ queryKey: ['conversation', id], queryFn: () => api<ConvView>(`/conversations/${id}`), staleTime: Infinity }); // only changes through this app
+export const conversationQuery = (id: string) => queryOptions({ queryKey: ['conversation', id], queryFn: () => api<ConvView>(`/conversations/${id}`), staleTime: Infinity }); // only changes through this app
 
 export const projectsQuery = queryOptions({ queryKey: ['projects'], queryFn: () => api<Project[]>('/projects') });
 export const projectQuery = (id: string) => queryOptions({ queryKey: ['project', id], queryFn: () => api<ProjectView>(`/projects/${id}`) });

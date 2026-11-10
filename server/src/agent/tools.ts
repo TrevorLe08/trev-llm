@@ -29,7 +29,8 @@ export function psAnd(command: string) {
   for (let i = 0; i < command.length; i++) {
     const c = command[i];
     if (quote) {
-      if (c === '`' && quote === '"') i++; // `" inside "…" is an escaped quote
+      // `" inside "…" is an escaped quote
+      if (c === '`' && quote === '"') i++;
       else if (c === quote) quote = '';
     } else if (c === '"' || c === "'") quote = c;
     else if (c === '|' && command[i + 1] === '|') return command;
@@ -141,7 +142,10 @@ export function agentTools(dir: string): [string, Entry][] {
           const lines = readText(inDir(dir, a.path)).split(/\r?\n/);
           const from = Math.max(1, Math.floor(Number(a.from) || 1));
           const end = Math.min(lines.length, from + READ_LINES - 1);
-          const body = lines.slice(from - 1, end).map((l, i) => `${from + i}: ${l}`).join('\n');
+          const body = lines
+            .slice(from - 1, end)
+            .map((l, i) => `${from + i}: ${l}`)
+            .join('\n');
           return ok(`${body}\n[lines ${from}-${end} of ${lines.length}${end < lines.length ? `: call ws_read with from ${end + 1} for more` : ''}]`);
         },
       },
@@ -221,7 +225,11 @@ export function agentTools(dir: string): [string, Entry][] {
           ['command'],
         ),
         // asked every time; "Always" covers that program (its first word) in this folder only
-        approvalKey: (a) => `agent:${dir}:run:${String(a.command ?? '').trim().split(/\s+/)[0].toLowerCase()}`,
+        approvalKey: (a) =>
+          `agent:${dir}:run:${String(a.command ?? '')
+            .trim()
+            .split(/\s+/)[0]
+            .toLowerCase()}`,
         run: async (a, signal) => {
           const command = String(a.command ?? '').trim();
           if (!command) return { ok: false, text: 'command is empty' };
@@ -291,12 +299,20 @@ export function editText(text: string, oldStr: string, newStr: string, save: (t:
     if (found.length === 1 && oldStr.trim()) {
       const said = /^[ \t]*/.exec(oldStr)![0];
       const real = /^[ \t]*/.exec(found[0][0])![0];
-      const fixed = newStr.split(/\r?\n/).map((l) => (l.startsWith(said) ? real + l.slice(said.length) : l)).join('\n');
+      const fixed = newStr
+        .split(/\r?\n/)
+        .map((l) => (l.startsWith(said) ? real + l.slice(said.length) : l))
+        .join('\n');
       save(text.slice(0, found[0].index) + conv(fixed) + text.slice(found[0].index + found[0][0].length));
       return `line ${lineOf(found[0].index)} (matched ignoring indentation)\n${diff(found[0][0], fixed)}`;
     }
     const first = oldStr.trim().split(/\r?\n/)[0].trim();
-    const near = first ? text.split(/\r?\n/).flatMap((l, i) => (l.includes(first) ? [`${i + 1}: ${l.trim().slice(0, 160)}`] : [])).slice(0, 3) : [];
+    const near = first
+      ? text
+          .split(/\r?\n/)
+          .flatMap((l, i) => (l.includes(first) ? [`${i + 1}: ${l.trim().slice(0, 160)}`] : []))
+          .slice(0, 3)
+      : [];
     throw new Error(`old_str was not found in the file. Read the file again and copy the text exactly.${near.length ? ` Lines with its first line:\n${near.join('\n')}` : ''}`);
   }
   if (at.length > 1) throw new Error(`old_str appears ${at.length} times (lines ${at.map(lineOf).join(', ')}): add the lines around it so it appears once`);
@@ -306,5 +322,4 @@ export function editText(text: string, oldStr: string, newStr: string, save: (t:
 
 // What an edit removed (-) and put in (+), so the model sees it: Gemma 4 E4B "added" a comment by replacing the
 // #include line with it, read the file back and did not notice.
-const diff = (removed: string, added: string) =>
-  [...removed.split(/\r?\n/).map((l) => `- ${l}`), ...added.split(/\r?\n/).map((l) => `+ ${l}`)].slice(0, 40).join('\n') + '\nCheck that no line you needed was removed.';
+const diff = (removed: string, added: string) => [...removed.split(/\r?\n/).map((l) => `- ${l}`), ...added.split(/\r?\n/).map((l) => `+ ${l}`)].slice(0, 40).join('\n') + '\nCheck that no line you needed was removed.';

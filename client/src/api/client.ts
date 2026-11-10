@@ -13,7 +13,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     noteLocked(res.status, data);
-    throw new Error(data.error ?? `Error ${res.status}`);
+    throw Object.assign(new Error(data.error ?? `Error ${res.status}`), { status: res.status });
   }
   return data as T;
 }

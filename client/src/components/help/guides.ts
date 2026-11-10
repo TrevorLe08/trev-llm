@@ -378,7 +378,7 @@ Manage → **Usage**: every model call the app makes (chat, rewriting a question
   },
 
   projects: {
-    vi: `Dùng **Trev** khi bạn làm một việc dài với cùng tài liệu và cùng cách làm (luận văn, một codebase, một môn học). Trev gom ba thứ: hướng dẫn chung, file nguồn, và các chat liên quan.
+    vi: `Dùng **Trev** khi bạn làm một việc dài với cùng tài liệu và cùng cách làm (luận văn, một codebase, một môn học). Trev gom ba thứ: hướng dẫn chung, file nguồn, và các chat liên quan. (Trev là tên riêng của app cho thứ trước đây gọi là **Project**, giống GPTs của ChatGPT hay Gem của Gemini.)
 
 ![Trang Trev](help:project)
 
@@ -432,7 +432,7 @@ Công tắc **Local only** ở đầu cột phải: khi bật, chat của Trev c
 - Một Trev cho một đề tài; chat mới cho mỗi câu hỏi lớn.
 - Đặt tên file nguồn rõ ràng (\`chuong-2-solar.md\` tốt hơn \`final2.md\`) vì AI chọn file theo tên.
 `,
-    en: `Use a **Trev** for long work on the same documents and the same way of working (a thesis, a codebase, a course). A Trev gathers three things: shared instructions, source files and the related chats.
+    en: `Use a **Trev** for long work on the same documents and the same way of working (a thesis, a codebase, a course). A Trev gathers three things: shared instructions, source files and the related chats. (Trev is the app's own name for what used to be called a **Project**, like ChatGPT's GPTs or Gemini's Gems.)
 
 ![A Trev page](help:project)
 

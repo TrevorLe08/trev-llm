@@ -38,9 +38,7 @@ export default function AgentPage() {
             <h1 className="flex items-center gap-2 text-3xl font-semibold tracking-tight">
               <Bot className="size-7 text-muted-foreground" /> Agent
             </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Give a task: the AI reads, searches and changes the files of a folder on this computer step by step, then says what it did. It asks before each change unless you pick Always.
-            </p>
+            <p className="mt-1 text-sm text-muted-foreground">Give a task: the AI reads, searches and changes the files of a folder on this computer step by step, then says what it did. It asks before each change unless you pick Always.</p>
           </div>
           <label className="block space-y-1.5">
             <span className="flex items-center gap-1.5 text-sm font-medium">

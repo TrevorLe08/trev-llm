@@ -70,7 +70,10 @@ export async function undo(conversationId: string, dir: string, tag: string) {
     throw new Error('This reply has no snapshot to go back to');
   });
   // no end mark after `tag` (a run from before marks existed, or its mark failed): everything since counts as the runs'
-  const ended = await git(conversationId, dir, ['merge-base', '--is-ancestor', tag, END]).then(() => true, () => false);
+  const ended = await git(conversationId, dir, ['merge-base', '--is-ancestor', tag, END]).then(
+    () => true,
+    () => false,
+  );
   await git(conversationId, dir, ['add', '-A']);
   await git(conversationId, dir, ['commit', '-q', '--allow-empty', '--no-verify', '-m', `before undo of ${tag}`]);
   const byRuns = await changes(conversationId, dir, tag, ended ? END : 'HEAD');

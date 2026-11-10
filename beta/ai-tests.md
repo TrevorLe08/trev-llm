@@ -1,7 +1,7 @@
 # Nhật ký test AI: đã thử với model local, chờ thử lại với cloud
 
 - **Ngày viết:** 10/11/2026 (thứ Ba). Thêm một mục mỗi lần test với AI thật.
-- **Trạng thái:** 8 test với **Gemma 4 E4B local**. Ngày 10/11/2026 chạy lại T2, T4–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 và T3 chưa chạy với cloud.
+- **Trạng thái:** 8 test với **Gemma 4 E4B local**. Ngày 10/11/2026 chạy lại T2–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 chưa chạy với cloud. Model free: xem phần 5.
 - **Lỗi tìm ra nhờ chạy cloud:** Undo xoá cả file người dùng tạo **sau** lượt agent (xem T8). Đã sửa.
 - **Cách đọc:** phần 1 là máy và cài đặt chung. Phần 2 là cách chạy lại một test trong app. Phần 3 là từng test: mục đích, cách làm, tiêu chí đạt, kết quả. Phần 4 là thứ cần để ý khi chạy với cloud.
 
@@ -105,7 +105,10 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
 | D. Bật thinking | 10/10 (chậm) |
 | `tool_choice: "required"` (đo riêng, persona, không có ```` ```ui ````) | 10/10 |
 
-- **Cloud:** chưa. Đoán là model lớn đạt 10/10 cả kiểu A; nên thử kiểu A để biết luật có còn cần cho cloud không.
+- **Cloud (Luna, 10/11/2026):** đo trong app thay vì gửi lại request thô. Tạm **bỏ hẳn** luật gọi tool khỏi system prompt (prompt giảm đúng 50 token: 3.360 → 3.310, chứng tỏ luật đã thật sự bị bỏ), rồi chạy T4.
+  - Effort `none`: 10/10 gọi đúng tool.
+  - Effort `medium`: 10/10 gọi đúng tool.
+  - **Kết luận:** Luna không cần luật, nhưng Gemma cần. Luật chỉ tốn 50 token nên **giữ nguyên** cho mọi model.
 
 ### T4. Gọi tool trong app thật (sau khi đặt luật lên đầu)
 
@@ -135,7 +138,8 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
 | Notebook, Dừng ở giây 0,4 | đóng sau **2,3 s**, 0 chữ, ghi `stopped` |
 | Chat thường ("bài luận 2000 chữ"), Dừng ở giây 8 | đóng sau **23 ms**, 0 chữ (effort medium: giây thứ 8 model vẫn đang nghĩ) |
 
-- Chưa xem trang Usage để biết request bị huỷ có còn bị tính token không.
+- **Trang Usage:** hai request bị Dừng ở trên được ghi **0 token**. Luồng bị cắt trước khi provider gửi số token, mà app chỉ ghi số provider báo (`server/src/chat/stream.ts`, `logUsage` trong `finally`). Provider vẫn có thể tính tiền phần prompt đã đọc và phần model đã nghĩ, nên Usage **đếm thiếu** những request bị Dừng. Muốn biết chắc thì xem bảng tính tiền của Nous/9Router. Chưa sửa: app không có cách đo đúng, còn ghi một con số ước lượng vào Usage thì dễ gây hiểu nhầm.
+- **Chi phí cả bộ test Luna ngày 10/11:** 109 request; 396.160 token vào (300.982 đọc từ cache, 76%), 12.500 token ra. Theo giá đã lưu trong app ($0,1 vào / $0,01 cache / $0,5 ra cho mỗi 1M token) là khoảng **$0,019**.
 
 ### T6. Agent sửa một file
 
@@ -184,6 +188,21 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
 
 - **`tool_choice: "required"`** (agent): Gemini qua lớp tương thích OpenAI và llama.cpp nhận; Claude được đổi thành `any`, nhưng **bỏ khi thinking bật** (Anthropic từ chối). Provider nào trả lỗi 400 vì nó thì ghi lại ở đây. GPT 6 Luna qua 9Router: nhận, không lỗi.
 - **Chờ lâu:** với effort medium, Luna nghĩ 5–40 s trước khi trả về chữ hoặc lời gọi tool đầu tiên. Bấm Dừng lúc nó đang nghĩ thì không ra chữ nào.
+
+## 5. Model free (10/11/2026, 9Router, effort medium)
+
+Model free bị giới hạn lượt dùng rất nhanh, nên không chạy hết bộ test bằng một model free được. Mỗi lần chỉ được vài request.
+
+| Model | Kết quả |
+|---|---|
+| `oc/deepseek-v4.1-flash-free` | **T2 3/3 đúng** (trả lời dài hơn, thêm chi tiết; vẫn trích dẫn). **T4 10/10.** T5: Dừng notebook 1,7 s, chat 18 ms. T6 (lần dò): **đạt**, 20 s. Lần sau hết lượt giữa T6 (`FreeUsageLimitError`), sau đó mọi request đều 429 |
+| `oc/glm-5.3-flash-free` | T6 (lần dò): **đạt**, 9 s, `ws_read` → `ws_write` → `run_command` → `finish`. Sau đó hết lượt ngay (cùng quota `oc/` với DeepSeek) |
+| `nous/stepfun/step-3.7-flash:free` | T2 câu 1 đúng (30 tấn [1]), rồi 429 "fair-share rate limit" từ câu 2 |
+| `apinex/free/gpt-6-luna` | 402: hết hạn mức trong ngày |
+| `nous/poolside/laguna-s-2.1:free` | 404: model không còn |
+
+- **Kết luận:** model free nào chạy được cũng gọi tool đúng và làm được việc agent nhỏ. Vấn đề là hạn mức, không phải chất lượng. Một lượt agent tốn 5–15 request nên hết lượt rất nhanh.
+- Khi hết lượt giữa một lượt agent, app báo lỗi và dừng. Các file đã sửa vẫn giữ nguyên, và Undo vẫn dùng được nếu lượt đó còn câu trả lời.
 - **Riêng tư:** mọi thứ agent đọc (nội dung file, đoạn sách) được gửi lên nhà cung cấp. Chỉ dùng folder hoặc notebook thử.
 - **Chi phí:** ghi token và tiền từ trang Usage cho mỗi test. T7 với Gemma tốn khoảng 10 request mỗi lượt.
 - **So sánh công bằng:** giữ nguyên persona, thinking và câu giao việc như ở phần 1–3. Đổi gì thì ghi vào dòng của test đó.
