@@ -1,4 +1,4 @@
-import { Boxes, CircleHelp, FileOutput, FolderKanban, Gauge, LayoutDashboard, MessageSquare, NotebookText, Plug, Puzzle, Rocket, ScanSearch, Shapes, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
+import { Bot, Boxes, CircleHelp, FileOutput, FolderKanban, Gauge, LayoutDashboard, MessageSquare, NotebookText, Plug, Puzzle, Rocket, ScanSearch, Shapes, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
 
 export type HelpLang = 'vi' | 'en';
 
@@ -16,6 +16,7 @@ export const SECTIONS: HelpSection[] = [
   { id: 'context', icon: Gauge, title: { vi: 'Token và context', en: 'Tokens and context' }, summary: { vi: 'Đọc ô Context, dùng /compact và tiết kiệm token.', en: 'Read the Context panel, use /compact and save tokens.' } },
   { id: 'projects', icon: FolderKanban, title: { vi: 'Trevs', en: 'Trevs' }, summary: { vi: 'Instructions, Sources và file do AI tạo cho việc dài hơi.', en: 'Instructions, Sources and AI-made files for long work.' } },
   { id: 'notebooks', icon: NotebookText, title: { vi: 'Notebooks', en: 'Notebooks' }, summary: { vi: 'Hỏi đáp có trích dẫn từ tài liệu, OCR, tóm tắt và Studio.', en: 'Cited answers from your documents, OCR, summaries and Studio.' } },
+  { id: 'agent', icon: Bot, title: { vi: 'Agent', en: 'Agent' }, summary: { vi: 'Giao việc nhiều bước trên một folder hay các notebook, duyệt, Undo.', en: 'Multi-step tasks in a folder or your notebooks, approval, Undo.' } },
   { id: 'embedding', icon: ScanSearch, title: { vi: 'Embedding (tìm theo nghĩa)', en: 'Embedding (search by meaning)' }, summary: { vi: 'Notebook tìm đoạn văn theo nghĩa: bật, tạo vector, chọn model local hay cloud.', en: 'Notebooks find passages by meaning: turn it on, make the vectors, pick a local or cloud model.' } },
   { id: 'files', icon: FileOutput, title: { vi: 'AI tạo file', en: 'AI-made files' }, summary: { vi: 'Word, Excel, PowerPoint, PDF và quy ước slide.', en: 'Word, Excel, PowerPoint, PDF and slide conventions.' } },
   { id: 'interactive', icon: LayoutDashboard, title: { vi: 'Giao diện thông minh', en: 'Interactive answers' }, summary: { vi: 'Biểu đồ, máy tính, checklist, quiz ngay trong chat.', en: 'Charts, calculators, checklists and quizzes in the chat.' } },
