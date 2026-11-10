@@ -7,6 +7,7 @@ import Composer from '@/components/chat/Composer.tsx';
 import { ChatList } from '@/components/chat/ChatList.tsx';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { chatPath } from '@/lib/paths.ts';
 import type { AgentOptions } from '@/types.ts';
@@ -17,7 +18,7 @@ interface Setup extends AgentOptions {
   read: string; // '' | 'notebook:<id>' | 'trev:<id>': what it may read besides the folder
 }
 const KEY = 'agent-setup';
-const DEFAULTS: Setup = { dir: '', read: '', approval: 'ask', maxSteps: 50, maxTokens: 300_000 };
+const DEFAULTS: Setup = { dir: '', read: '', approval: 'ask', maxSteps: 50, maxTokens: 300_000, planFirst: false };
 const load = (): Setup => {
   try {
     return { ...DEFAULTS, dir: localStorage.getItem('agent-dir') ?? '', ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
@@ -114,12 +115,30 @@ export default function AgentPage() {
               <span className="text-sm font-medium">Tokens at most (not counting cache)</span>
               <Input type="number" min={10_000} step={10_000} defaultValue={setup.maxTokens} onBlur={(e) => pick({ maxTokens: num(e.target.value, 10_000, 10_000_000, 300_000) })} />
             </label>
+            <label className="grid gap-1.5">
+              <span className="text-sm font-medium">Money at most, $ (empty: no limit)</span>
+              <Input
+                type="number"
+                min={0.01}
+                step={0.1}
+                defaultValue={setup.maxUsd ?? ''}
+                placeholder="e.g. 0.50"
+                onBlur={(e) => {
+                  const v = Number(e.target.value);
+                  pick({ maxUsd: v > 0 ? Math.min(v, 1000) : undefined });
+                }}
+              />
+            </label>
+            <label className="flex items-center gap-2 self-end pb-2 text-sm">
+              <Checkbox checked={setup.planFirst} onCheckedChange={(v) => pick({ planFirst: v === true })} />
+              Show me the plan before it changes anything
+            </label>
           </div>
           {setup.approval === 'all' && <p className="text-sm text-destructive">The agent will change files and run commands in this folder without asking. Undo puts files back; what commands did outside the folder cannot be undone.</p>}
           {dir ? (
             <Composer
               agentDir={dir}
-              agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens }}
+              agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst }}
               notebookId={kind === 'notebook' ? id : undefined}
               projectId={kind === 'trev' ? id : undefined}
               placeholder="What should the agent do?"

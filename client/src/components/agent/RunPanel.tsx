@@ -161,7 +161,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
         {tab === 'cost' && (
           <>
             <p className="text-muted-foreground">
-              Limits: {limits.maxSteps} steps, {fmt(limits.maxTokens)} tokens (not counting cache). Approval:{' '}
+              Limits: {limits.maxSteps} steps, {fmt(limits.maxTokens)} tokens (not counting cache){limits.maxUsd ? `, $${limits.maxUsd}` : ''}. {limits.planFirst ? 'Shows its plan first. ' : ''}Approval:{' '}
               {limits.approval === 'ask' ? 'ask every change and command' : limits.approval === 'edits' ? 'files without asking, commands ask' : 'nothing asks'}.
             </p>
             <table className="w-full text-xs">

@@ -21,7 +21,7 @@ writeFileSync(path.join(work, 'src', 'main.cpp'), 'int main() {\r\n  return 1;\r
 
 // OpenAI-compatible mock answering with a tool call or text, chosen from the request; every request is kept in `seen`.
 type Body = { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[]; tool_choice?: string };
-let reply: (b: Body) => { content?: string; call?: { name: string; args: unknown } } = () => ({ content: 'ok' });
+let reply: (b: Body) => { content?: string; call?: { name: string; args: unknown }; usage?: { prompt_tokens: number; completion_tokens: number } } = () => ({ content: 'ok' });
 const seen: Body[] = [];
 const mock = http.createServer((req, res) => {
   if (req.url!.endsWith('/models')) return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'small', object: 'model' }] }));
@@ -36,6 +36,7 @@ const mock = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.write(chunk({ choices: [{ index: 0, delta }] }));
     res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: r.call ? 'tool_calls' : 'stop' }] }));
+    if (r.usage) res.write(chunk({ choices: [], usage: r.usage }));
     res.end('data: [DONE]\n\n');
   });
 });
@@ -316,4 +317,49 @@ test('Undo of one file leaves the others, and a later full Undo does only what i
   assert.equal(readFileSync(path.join(dir, 'b.txt'), 'utf8'), 'b');
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('AGENTS.md goes into the prompt; plan-first holds changes until the plan was asked; finish after unrun code is sent back once', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-rules-'));
+  writeFileSync(path.join(dir, 'AGENTS.md'), 'Build with: make test\nNever touch vendor/');
+  const conv = JSON.parse((await post('/conversations', { agentDir: dir, agent: { approval: 'all', planFirst: true } })).text).conversation;
+  const results = (b: Body) => b.messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
+  // turn 1: writes at once, is held, then asks
+  seen.length = 0;
+  reply = (b) => (results(b).length ? { call: { name: 'ask_user', args: { question: 'Plan: write main.cpp. OK?' } } } : { call: { name: 'ws_write', args: { path: 'main.cpp', content: 'int main() {}' } } });
+  await ask(conv.id);
+  const system = String(seen[0].messages[0].content);
+  assert.match(system, /The user's rules for this folder \(AGENTS\.md\): follow them\.\nBuild with: make test/);
+  assert.match(system, /Plan first: .*ask_user .*Change nothing before the user agrees/);
+  assert.match(results(seen[1])[0], /^Not yet: the user wants to see the plan first/);
+  assert.ok(!existsSync(path.join(dir, 'main.cpp')));
+  assert.equal((await lastReply(conv.id)).stats.finishReason, 'ask');
+  // turn 2, after the OK: writes, finish is sent back (main.cpp never run), finish again is taken
+  seen.length = 0;
+  const before = (b: Body) => results(b).length - results(seen[0]).length; // this turn's results
+  reply = (b) => (before(b) === 0 ? { call: { name: 'ws_write', args: { path: 'main.cpp', content: 'int main() {}' } } } : { call: { name: 'finish', args: { summary: `Done after ${before(b)}.` } } });
+  await ask(conv.id, 'OK');
+  assert.equal(readFileSync(path.join(dir, 'main.cpp'), 'utf8'), 'int main() {}');
+  assert.equal(seen.length, 3);
+  assert.match(String(seen[2].messages.at(-1)!.content), /^Not finished: you changed main\.cpp and have not built, run or tested it/);
+  assert.equal((await lastReply(conv.id)).content, 'Done after 2.');
+  await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('the money limit stops a run at the model price, and says when no price is known', async () => {
+  const conv = await newRun({ agent: { maxUsd: 0.01 } });
+  seen.length = 0;
+  // 20,000 tokens at $1 per million: $0.02 after the first round
+  reply = (b) => (b.tool_choice === 'none' ? { content: 'Stopped for money.' } : { call: { name: 'ws_list', args: {} }, usage: { prompt_tokens: 20_000, completion_tokens: 0 } });
+  const noPrice = await ask(conv.id);
+  assert.match(noPrice.text, /No price is known for small, so the \$0\.01 limit cannot apply/);
+  assert.equal(seen.length, 17); // no price: the token limit stopped it instead (300k at 20k a round), plus the last round
+  run("INSERT INTO model_prices (provider_id, model, input, cached, output) VALUES ('lm', 'small', 1, NULL, 1)");
+  seen.length = 0;
+  await ask(conv.id);
+  assert.equal(seen.length, 2); // the first round already cost $0.02: its calls are not run, and it answers
+  assert.match(String(seen[1].messages.at(-1)!.content), /^Money limit \(\$0\.01\) reached/);
+  assert.equal((await lastReply(conv.id)).content, 'Stopped for money.');
+  run("DELETE FROM model_prices WHERE provider_id = 'lm'");
 });

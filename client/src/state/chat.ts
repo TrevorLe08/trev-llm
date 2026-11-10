@@ -4,6 +4,7 @@ import { isLocal, isOnline } from '@/api/network.ts';
 import type { AgentOptions, ConvView, Round, ToolCall } from '@/types.ts';
 import { get, guard, set, showError } from '@/state/store.ts';
 import { AUTO, currentProvider, loadModels, selectedModel } from '@/state/models.ts';
+import { askToNotify, notifyAgent } from '@/lib/notify.ts';
 
 export const roundsText = (rounds: Round[]) =>
   rounds
@@ -154,6 +155,8 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         if (call.name === 'studio_create' && call.status === 'done') void queryClient.invalidateQueries({ queryKey: ['studio'] });
         // …or saved a note: it shows in Sources at once
         if (call.name === 'notebook_create_note' && call.status === 'done') void queryClient.invalidateQueries({ queryKey: ['notebook'] });
+        const run = get().streaming?.conversationId;
+        if (call.status === 'pending' && run && queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation.agent_dir) notifyAgent('Agent: waiting for your approval', `${call.name} ${call.args}`);
         lastRound((r) => ({
           ...r,
           thinkMs: r.thinkMs ?? (r.thinkStart !== undefined ? at - r.thinkStart : undefined), // a tool call also ends thinking
@@ -166,6 +169,8 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         setConversation(data); // null: the chat was deleted meanwhile
         // the AI may have created files in the project
         if (data.conversation.project_id) void queryClient.invalidateQueries({ queryKey: ['project', data.conversation.project_id] });
+        const end = (data as ConvView).messages.at(-1);
+        if (data.conversation.agent_dir && end?.role === 'assistant') notifyAgent(end.stats?.finishReason === 'ask' ? 'Agent: it asked you a question' : 'Agent: the run ended', end.content);
       }
     });
   } catch (e) {
@@ -208,6 +213,7 @@ export async function decideTool(messageId: string, callId: string, decision: 'a
 // Without a conversation, creates one first (inside `projectId` if given) and reports its id (the caller moves the URL there).
 export async function send(conversationId: string | undefined, content: string, attachmentIds: string[], onCreated?: (id: string) => void, projectId?: string, notebookId?: string, agentDir?: string, agent?: AgentOptions) {
   let id = conversationId;
+  if (agentDir) askToNotify(); // an agent run takes a while: say when it ends or waits, if the user lets us
   if (!id) {
     const v = await guard(() => api<ConvView>('/conversations', 'POST', { projectId, notebookId, agentDir, agent }));
     if (!v) return;

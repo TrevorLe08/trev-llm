@@ -50,9 +50,12 @@
 
 | Tính năng | Trạng thái |
 |---|---|
-| Duyệt kế hoạch trước khi chạy | 🟡 Đã có `todo_write` và `ask_user`; chưa có luật bắt agent dừng chờ duyệt kế hoạch |
-| Tự kiểm tra trước khi `finish` | 🟡 Luật agent bảo biên dịch / chạy để kiểm, Gemma có làm (T8 3/3), app chưa bắt buộc |
-| Tất cả các tính năng còn lại ở phần 14 | ❌ |
+| Duyệt kế hoạch trước khi chạy | ✅ Ô "Show me the plan before it changes anything". Luật agent bảo trình kế hoạch bằng `ask_user`, và **app buộc**: chưa có lượt nào hỏi thì `ws_write`, `ws_edit`, `run_command` bị từ chối (không hiện thẻ duyệt). Gemma chỉ đọc luật thì bỏ qua, có chặn thì làm đúng (T12) |
+| `AGENTS.md` / `AGENT.md` trong folder | ✅ Đọc đầu mỗi lượt, tối đa 8.000 ký tự, là luật phải theo (khác các file khác). Folder của người khác có thể chứa luật xấu: thẻ duyệt vẫn là chốt chặn |
+| Báo khi xong hoặc cần duyệt | ✅ `client/src/lib/notify.ts`: khi tab đang ẩn, lượt agent chờ duyệt, hỏi lại hoặc kết thúc thì có thông báo hệ thống (xin quyền lúc giao việc) và một tiếng "bíp" ngắn. Chỉ khi tab còn mở |
+| Giới hạn bằng tiền | ✅ Ô "Money at most, $". Tính theo giá ở trang Models (hoặc giá provider liệt kê), kiểm sau mỗi vòng như giới hạn token. Không biết giá thì báo một lần và chỉ còn giới hạn token |
+| Tự kiểm tra trước khi `finish` | ✅ cho code: đã đổi file code (`.cpp`, `.py`, `.ts`…) mà chưa `run_command` từ đó thì `finish` bị trả lại **một lần** (lần sau model có thể nói vì sao không chạy được). T7: Gemma bị trả lại 2/3 lượt, rồi tự biên dịch. ❌ phần đối chiếu đáp án quiz / ghi chú với nguồn |
+| Các tính năng còn lại ở phần 14 ("Sau đó", "Đắt") | ❌ |
 
 ## 1. Câu hỏi gốc
 
@@ -328,7 +331,7 @@ Chat thật qua API của app, Gemma 4 E4B, thinking tắt, khối giao diện b
 
 Công: Thấp / Vừa / Cao.
 
-**Đáng làm sớm (rẻ, lợi nhiều cho model nhỏ)**
+**Đáng làm sớm (rẻ, lợi nhiều cho model nhỏ)** — đã làm cả nhóm, trừ phần đối chiếu quiz / ghi chú (xem 0.2)
 
 | Tính năng | Làm gì | Công |
 |---|---|---|

@@ -117,6 +117,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     let info: ModelInfo | undefined; // the answering model, once known: its context size and vision shape the project part
     const cites: Cite[] = []; // a notebook chat: the passages this reply may cite as [n]
     const agent = conv.agent_dir && !compact ? agentOptions(conv.agent_json) : null; // an agent run's approval mode and limits
+    // plan-first: an earlier reply asked the user (ask_user) and they answered, so the plan has been shown
+    const planShown = history.some((m) => m.role === 'assistant' && m.stats_json && JSON.parse(m.stats_json).finishReason === 'ask');
     // a notebook's or Trev's tools; an agent run may have one of them to read from, besides its folder
     const attachedTools = () =>
       conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false)]
@@ -125,7 +127,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const toolset = withEntries(
       withTools ? await buildToolset() : null,
       compact ? []
-      : agent ? [...agentTools(conv.agent_dir!, agent.approval), ...attachedTools()]
+      : agent ? [...agentTools(conv.agent_dir!, agent.approval, agent.planFirst && !planShown), ...attachedTools()]
       : conv.project_id || conv.notebook_id ? attachedTools()
       : [createFileTool()],
     );
@@ -145,7 +147,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       const p = getProject(conv.project_id);
       return `The user's Trev (project) "${p.name}" is attached: read its files with project_list, project_search and project_read.${p.instructions.trim() ? `\nIts instructions:\n${p.instructions.trim()}` : ''}`;
     };
-    const agentText = agent ? agentPrompt(conv.agent_dir!, attached()) : '';
+    const agentText = agent ? agentPrompt(conv.agent_dir!, attached(), agent.planFirst) : '';
     const about = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : '', aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
     // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
     // may send only the passages matching the latest two questions instead).
@@ -274,6 +276,9 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         let limit = ''; // which limit, for the label and the model
         let nudges = 0; // agent rounds in a row without a tool call
         const maxRounds = agent ? agent.maxSteps : conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
+        // an agent run's money limit, at the price typed on the Models page, else the one the provider lists
+        const price = agent?.maxUsd ? (get<NonNullable<ModelInfo['price']>>('SELECT input, cached, output FROM model_prices WHERE provider_id = ? AND model = ?', provider.id, model) ?? info?.price) : undefined;
+        if (agent?.maxUsd && !price) send('error', { message: `No price is known for ${model}, so the $${agent.maxUsd} limit cannot apply: set its price on the Models page.` });
         for (let step = 1; ; step++) {
           if (agentText && dropOldResults(apiMessages, info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined, 3, usage?.prompt_tokens)) apiMessages.push({ role: 'user', content: AFTER_DROP });
           // Layer 5: an agent run without thinking still thinks on its planning rounds (the first, and after a tool failed);
@@ -357,10 +362,12 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           }
           // an agent run's own token limit: what it sent and wrote, minus what the provider read from its cache
           const overBudget = !!agent && billed.prompt - billed.cached + completionTokens > agent.maxTokens;
-          if (step > maxRounds || overBudget) {
+          const usd = price ? ((billed.prompt - billed.cached) * price.input + billed.cached * (price.cached ?? price.input) + completionTokens * price.output) / 1e6 : 0;
+          const overMoney = !!price && usd > agent!.maxUsd!;
+          if (step > maxRounds || overBudget || overMoney) {
             // These last calls are not run; the model answers from the results it already has.
             wrapUp = true;
-            limit = overBudget ? `Token limit (${agent!.maxTokens.toLocaleString('en')})` : `Tool limit (${maxRounds} rounds)`;
+            limit = overMoney ? `Money limit ($${agent!.maxUsd})` : overBudget ? `Token limit (${agent!.maxTokens.toLocaleString('en')})` : `Tool limit (${maxRounds} rounds)`;
             apiMessages.push({ role: 'user', content: `${limit} reached. Do not call any more tools: answer now from the results so far (what is done, what is left), in the language of my earlier messages.` });
             rounds.push({ content: '', calls: [] });
             send('round', {});

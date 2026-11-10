@@ -1,7 +1,7 @@
 # Nhật ký test AI: đã thử với model local, chờ thử lại với cloud
 
 - **Ngày viết:** 10/11/2026 (thứ Ba). Thêm một mục mỗi lần test với AI thật.
-- **Trạng thái:** T1–T8 với **Gemma 4 E4B local**, thêm T9–T11 (lượt dài, khởi động lại, `ask_user`). Ngày 10/11/2026 chạy lại T2–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 chưa chạy với cloud. Model free: xem phần 5.
+- **Trạng thái:** T1–T8 với **Gemma 4 E4B local**, thêm T9–T12 (lượt dài, khởi động lại, `ask_user`, `AGENTS.md` + duyệt kế hoạch). Ngày 10/11/2026 chạy lại T2–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 chưa chạy với cloud. Model free: xem phần 5.
 - **Lỗi tìm ra nhờ chạy cloud:** Undo xoá cả file người dùng tạo **sau** lượt agent (xem T8). Đã sửa.
 - **Cách đọc:** phần 1 là máy và cài đặt chung. Phần 2 là cách chạy lại một test trong app. Phần 3 là từng test: mục đích, cách làm, tiêu chí đạt, kết quả. Phần 4 là thứ cần để ý khi chạy với cloud.
 
@@ -209,6 +209,24 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
 
 - **Việc giao (Luna):** "Tạo một file mới cho tôi. Tôi chưa nói tên file và nội dung: hãy hỏi tôi trước."
 - **Kết quả:** Luna gọi `ask_user` ("M muốn đặt tên file là gì…"), lượt kết thúc với lý do `ask`, `GET /conversations` trả `waiting: "reply"`, trang Agent ghi "Asked you a question", icon Agent có chấm vàng. **Đạt.**
+
+- Chấm báo khi **chờ duyệt** cũng đã thử thật: Gemma, chế độ hỏi hết, việc "Ghi đè a.txt…". Sau 14 s danh sách ghi "Waiting for your approval", icon Agent có chấm. Xoá lượt (không bấm Allow) thì file không đổi.
+
+### T12. `AGENTS.md` và "duyệt kế hoạch trước"
+
+- **Folder mẫu:** chỉ có `AGENTS.md`: "Mọi file .cpp mới phải bắt đầu bằng đúng dòng: // made by agent". Chế độ "không hỏi", bật "Show me the plan…".
+- **Việc giao:** "Tạo hello.cpp in ra "xin chao", biên dịch bằng g++ và chạy thử." Sau đó trả lời "OK, làm đi."
+
+| Lần (Gemma) | Lượt 1 | Sau "OK" |
+|---|---|---|
+| Luật chỉ trong prompt | **Không hỏi**: viết file, biên dịch, chạy luôn (36 s) | (không cần) |
+| App chặn sửa / chạy lệnh đến khi đã hỏi | `todo_write` → `ws_write` bị chặn → `ask_user` với kế hoạch 3 bước; folder chưa có file nào (25 s) | Làm xong (68 s, vài lệnh lỗi vì biên dịch trước khi tạo file rồi tự sửa) |
+
+- Cả hai lần `hello.cpp` đều mở đầu đúng `// made by agent`: **luật trong `AGENTS.md` có tác dụng**.
+
+### T7 lần nữa: tự kiểm tra trước `finish`
+
+- Gemma, 3 lượt: **3/3 đạt**. Lượt 1 và 3 gọi `finish` khi chưa chạy lệnh nào sau khi sửa `.cpp`, bị trả lại, rồi gọi `run_command` (lượt 3 mất 84 s vì lệnh kiểm lỗi và nó sửa lại). Lượt 2 tự chạy lệnh trước `finish`.
 
 ## 4. Khi chạy với cloud, để ý
 

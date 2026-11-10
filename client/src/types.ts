@@ -193,6 +193,8 @@ export interface AgentOptions {
   approval: 'ask' | 'edits' | 'all';
   maxSteps: number;
   maxTokens: number;
+  maxUsd?: number; // at the model's price; none = no money limit
+  planFirst: boolean; // it shows its plan and waits for an OK before changing anything
 }
 
 // A set of sources to study from; its chats answer from the sources that are selected.
