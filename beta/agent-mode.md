@@ -1,10 +1,58 @@
 # Agent mode: tab riêng, AI tự làm nhiều bước
 
 - **Ngày viết:** 29/10/2026. **Viết lại:** 10/11/2026 (thứ Ba): có tab riêng, thiết kế chi tiết, thêm phần cho Gemma 4 gọi tool.
-- **Trạng thái:** **bản cơ bản đã chạy** (10/11/2026), xem 11.1. Luật gọi tool cho model nhỏ (phần 3) đã vào `server/src/chat/generate.ts`.
-- **Cách đọc:** phần 1–2 là quyết định. Phần 3 là chuyện model nhỏ gọi tool (có số đo). Phần 4–10 là thiết kế. Phần 11 là thứ tự làm.
+- **Trạng thái:** **đang dùng được** (10/11/2026): tab Agent, đọc/tìm/sửa file, chạy lệnh, kế hoạch, Undo lượt cuối. Bảng ở phần 0 ghi cái gì đã làm, làm dở, chưa làm. Code ở commit `542de2a`, `cef58b3`, `73f3b2c` (nhánh `studio-study-outputs`).
+- **Cách đọc:** phần 0 là trạng thái. Phần 1–2 là quyết định. Phần 3 là chuyện model nhỏ gọi tool (có số đo). Phần 4–10 là **thiết kế ban đầu** (có chỗ đã làm khác, phần 0 ghi rõ). Phần 11 là nhật ký từng đợt đã làm. Phần 14 là tính năng đề xuất thêm.
 
 ---
+
+## 0. Đã làm đến đâu
+
+✅ xong · 🟡 làm một phần · ❌ chưa làm. Test thật với AI ghi ở `beta/ai-tests.md` (T6–T8).
+
+### 0.1 Theo thiết kế
+
+| Hạng mục | Trạng thái | Ghi chú, nằm ở đâu |
+|---|---|---|
+| Tab `/agent`, icon Bot trên thanh trái | ✅ | `client/src/pages/AgentPage.tsx`, `Sidebar.tsx` |
+| Chấm màu khi chờ duyệt / chờ trả lời | ❌ | |
+| Trang một lượt | 🟡 | Dùng lại trang chat (`/agent/:id`): các bước, thẻ duyệt, Dừng, dòng folder, nút **Undo last run**. Chưa có panel Kế hoạch / File / Lệnh / Chi phí |
+| Ô giao việc | 🟡 | Có folder (nhớ lần trước) và model. Chưa chọn chế độ duyệt hay giới hạn |
+| Dữ liệu | ✅ | **Làm khác:** chỉ cột `conversations.agent_dir`, không có `agent_json`. Lượt agent bị lọc khỏi danh sách chat |
+| Phạm vi: folder thật | ✅ | `agentFolder` chặn folder không có thật và `server/data` |
+| Gắn notebook / Trev | ❌ | Nên chưa có tool `source_*`, `project_*` trong agent. Gắn cả hai cùng lúc: chưa quyết |
+| Tool `ws_list/read/search/write/edit` | ✅ | `server/src/agent/tools.ts`. `ws_edit` khớp lại bỏ qua thụt dòng và trả diff `-`/`+` |
+| Tool `run_command` | ✅ | PowerShell / sh, 120 s, không input, mã thoát thật, duyệt theo chương trình |
+| Tool `todo_write`, `finish` | ✅ | |
+| Tool `ask_user` | ❌ | Agent hỏi lại bằng `finish`, người dùng trả lời như nhắn tiếp |
+| MCP, skill trong agent | ✅ | Khi bật "Tools" ở ô chat |
+| Luật gọi tool đầu system | ✅ | Đo: chat 0/5 → 5/5, notebook 3/5 → 5/5 |
+| Lớp 1: `tool_choice: "required"` | ✅ | Claude: `any` khi không thinking |
+| Lớp 2: đổi JSON-trong-chữ thành lời gọi | ❌ | Chưa cần: `required` chặn được |
+| Lớp 3: không gọi tool thì nhắc lại | ❌ | |
+| Lớp 4: lỗi tham số cụ thể | 🟡 | Có ở `ws_edit`, `todo_write`, `run_command`. Chưa kiểm bằng zod |
+| Lớp 5: thinking theo bước | ❌ | |
+| Không gửi prompt ```` ```ui ```` | ✅ | |
+| Cắt kết quả tool | 🟡 | **Làm khác:** 12.000 ký tự (thiết kế 4.000) |
+| Dọn context lượt dài | 🟡 | Thay kết quả tool cũ khi vượt nửa context (tối đa 32k token). Có unit test, **chưa kích hoạt trong lượt thật nào** |
+| Giới hạn bước | ✅ | Cố định 50 (thiết kế: chọn được, mặc định 30) |
+| Giới hạn token / tiền | ❌ | |
+| Giữ đường dẫn trong folder, chặn symlink, chặn ghi `.git` | ✅ | `inDir` |
+| Env của lệnh | 🟡 | **Làm khác:** nhận đủ env của server (trình biên dịch cần). Key provider nằm trong database, không trong env |
+| Dừng giết cả cây tiến trình | ✅ | `runProcess`, dùng chung với script của skill |
+| Ảnh chụp git riêng + Undo | 🟡 | ✅ Undo lượt cuối. ❌ Undo lượt cũ hơn, Undo từng file |
+| Nội dung file / output là dữ liệu, không phải lệnh | ✅ | Có trong luật agent |
+| Chạy tiếp sau khi server khởi động lại | ❌ | |
+| Chi phí hiện trong lúc chạy | 🟡 | Có số token / tiền dưới câu trả lời như chat; chưa có panel Chi phí |
+| Thử với model cloud | ❌ | Cột Cloud trong `beta/ai-tests.md` còn trống |
+
+### 0.2 Tính năng đề xuất thêm (phần 14)
+
+| Tính năng | Trạng thái |
+|---|---|
+| Duyệt kế hoạch trước khi chạy | 🟡 Có `todo_write`, chưa dừng chờ duyệt (cần `ask_user`) |
+| Tự kiểm tra trước khi `finish` | 🟡 Luật agent bảo biên dịch / chạy để kiểm, Gemma có làm (T8 3/3), app chưa bắt buộc |
+| Tất cả các tính năng còn lại ở phần 14 | ❌ |
 
 ## 1. Câu hỏi gốc
 
@@ -48,7 +96,7 @@ Kết luận: **thứ tự prompt quan trọng hơn temperature.** Hạ temperat
 - `TOOL_RULE` đặt **đầu** system message mỗi khi có tool (kiểu F). Phần đầu system không đổi giữa các lượt nên prompt cache vẫn trúng.
 - Đo lại trong app thật: chat thường 0/5 → 5/5, notebook 3/5 → 5/5 (phần 12).
 
-### 3.4 Lớp "gọi tool chắc chắn" cho agent (cần làm)
+### 3.4 Lớp "gọi tool chắc chắn" cho agent (lớp 1 đã làm, lớp 4 một phần; xem phần 0)
 
 Chat thường chỉ cần luật ở 3.3. Agent chạy hàng chục bước, một lần trượt là hỏng cả lượt, nên thêm 5 lớp, rẻ trước đắt sau:
 
@@ -144,7 +192,7 @@ Mô tả tool viết cho model nhỏ: một câu, nói **khi nào** dùng. Ví d
 - **`ws_edit`:** không khớp → trả 3 đoạn gần giống nhất (so dòng) để model thử lại. Khớp nhiều chỗ → trả số chỗ và dòng của từng chỗ. Giữ CRLF/LF theo file gốc. Kết quả trả về diff ngắn.
 - **`run_command`:**
   - `cwd` = folder làm việc; trên Windows chạy qua `powershell -NoProfile -Command`, nơi khác qua `sh -c`.
-  - **Env tối giản:** `PATH`, `HOME/USERPROFILE`, `TEMP`, `SystemRoot`, … Không truyền biến của server (tránh lộ key đang nằm trong env).
+  - **Env tối giản:** `PATH`, `HOME/USERPROFILE`, `TEMP`, `SystemRoot`, … Không truyền biến của server (tránh lộ key đang nằm trong env). *(Đã làm khác: nhận đủ env, xem 11.3.)*
   - Hết giờ hoặc bấm Dừng: giết cả cây tiến trình (`taskkill /T /F` trên Windows).
   - Trả về: mã thoát, thời gian, 4.000 ký tự cuối của stdout+stderr (đầy đủ lưu ở panel *Lệnh*).
   - Thẻ duyệt hiện **nguyên văn lệnh** và folder. "Luôn cho phép" theo từ đầu của lệnh (`g++`, `python`, `npm test`), không bao giờ cho `*`.
@@ -223,6 +271,8 @@ Làm nhỏ hơn bản 1 ở dưới, chọn cách ít code nhất:
 
 **Chưa có:** `ask_user` (hiện agent hỏi lại bằng `finish`, bạn trả lời như nhắn tiếp), gắn notebook/project, Undo từng lượt cũ (nút chỉ có cho lượt cuối), panel Kế hoạch/File/Lệnh, giới hạn token, lớp sửa JSON-trong-chữ (chưa cần vì `required`).
 
+### 11.4 Kế hoạch ban đầu (để đối chiếu; cái gì đã làm xem phần 0)
+
 **Bản 1: tab và vòng lặp, chưa chạy lệnh.**
 - Route `/agent`, icon ở sidebar, trang giao việc, trang một lượt (dòng thời gian + panel Kế hoạch, File).
 - `agent_json`, lọc khỏi danh sách chat.
@@ -260,6 +310,39 @@ Chat thật qua API của app, Gemma 4 E4B, thinking tắt, khối giao diện b
 
 - **Lệnh chạy thật trên máy, không cách ly.** Duyệt lệnh và ảnh chụp là bắt buộc.
 - **Model 4B vẫn có thể làm sai việc dù gọi đúng tool** (sửa nhầm chỗ, kết luận sớm). `tool_choice: "required"` chỉ đảm bảo đúng *dạng*, không đảm bảo đúng *ý*. Việc khó nên dùng model lớn hơn.
-- **Tốn token:** một lần Studio tạo quiz đã tốn 142k token; agent nhiều bước tốn hơn. Giới hạn token mặc định 300k mỗi lượt.
+- **Tốn token:** một lần Studio tạo quiz đã tốn 142k token; agent nhiều bước tốn hơn. Hiện chỉ giới hạn 50 bước; giới hạn token (thiết kế 300k mỗi lượt) chưa làm.
 - **`tool_choice: "required"` không phải provider nào cũng nhận**: cần lùi về lớp 2–3.
 - **Ví dụ C++ cần sẵn `g++` hoặc `clang`** trên máy.
+
+## 14. Tính năng đề xuất thêm (10/11/2026, chưa làm trừ khi phần 0.2 ghi khác)
+
+Công: Thấp / Vừa / Cao.
+
+**Đáng làm sớm (rẻ, lợi nhiều cho model nhỏ)**
+
+| Tính năng | Làm gì | Công |
+|---|---|---|
+| Duyệt kế hoạch trước khi chạy | Agent viết kế hoạch bằng `todo_write` rồi dừng bằng `ask_user`; người dùng sửa hoặc duyệt thì mới làm. Đỡ phí token nhất khi model hiểu sai việc | Thấp |
+| `AGENT.md` trong folder | Đầu lượt tự đọc nếu có: cách build, quy ước, thứ không được đụng (như `CLAUDE.md`) | Thấp |
+| Báo khi xong hoặc cần duyệt | Thông báo trình duyệt + tiếng, để làm việc khác trong lúc agent chạy | Thấp |
+| Giới hạn bằng tiền | Mức tối đa bằng $ cho model cloud, dùng lại `model_prices` | Thấp |
+| Tự kiểm tra trước khi `finish` | Code: bắt buộc đã biên dịch / chạy test. Quiz / ghi chú: đối chiếu từng đáp án với trích nguồn | Vừa |
+
+**Sau đó**
+
+| Tính năng | Làm gì | Công |
+|---|---|---|
+| Quay lại từng bước | Ảnh chụp sau mỗi bước sửa file, quay về đúng bước n | Vừa |
+| Mẫu việc | Lưu việc + phạm vi + model + giới hạn thành mẫu ("Ôn chương", "Làm lab C++") | Vừa |
+| Chạy thử, không ghi | Chỉ đề xuất diff và lệnh, không sửa gì; hợp khi thử model mới | Thấp |
+| Xuất báo cáo | Cả lượt thành Markdown: bước, diff, lệnh, chi phí | Thấp |
+
+**Đắt hoặc cần thêm nền**
+
+| Tính năng | Làm gì | Công |
+|---|---|---|
+| Đổi sang model mạnh khi kẹt | Model local trượt 2 lần thì hỏi có chuyển sang cloud không (chế độ chỉ local thì không hỏi) | Vừa |
+| Ôn đúng chỗ sai | Đọc kết quả quiz để soạn bài ôn; cần lưu tiến độ quiz lên server (hiện chỉ ở trình duyệt) | Vừa |
+| Lịch chạy | Ví dụ mỗi sáng 10 câu ôn từ notebook; cần bộ hẹn giờ trong server | Vừa |
+| Đọc web | `web_fetch` có duyệt, tắt khi chỉ local; chỉ đọc vì nội dung web dễ chứa prompt injection | Vừa |
+| Agent con chạy song song | Ví dụ tìm nhiều chương cùng lúc; với model 4B dễ rối, chỉ đáng khi dùng model lớn | Cao |
