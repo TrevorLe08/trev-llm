@@ -131,3 +131,34 @@ test('notebook tools: read, write notes (the old text kept), tick, add a source,
   assert.deepEqual([key('edits', 'nb_studio'), key('all', 'nb_studio'), key('ask', 'nb_overview')], ['agent:notebooks:studio', null, null]);
   await assert.rejects(call('nb_note', { notebook: 'Learning Cpp', title: 'x', content: 'y' }, { mustPlan: true }), /see the plan first/);
 });
+
+test('a long source: its map from the summaries, reading by page, and searching only in it', async () => {
+  const pages = ['Pointers hold addresses. ', 'Classes bundle data and methods. ', 'Virtual functions dispatch at run time. '].map((p) => p.repeat(40));
+  writeFileSync(path.join(work, 'book.md'), pages.join(''));
+  await call('nb_add_source', { notebook: 'Learning Cpp', path: 'book.md' });
+  const book = notebookSources('nb1aaaaa-0000').find((s) => s.name === 'book.md')!;
+  const starts = [0, pages[0].length, pages[0].length + pages[1].length];
+  run('INSERT INTO attachment_pages (attachment_id, starts) VALUES (?, ?)', book.id, JSON.stringify(starts));
+
+  // no summaries yet: no map, and what to do instead
+  assert.match((await call('nb_outline', { notebook: 'Learning Cpp', source: 'book.md' })).text, /3 pages\. It has no summaries yet, so no map: find what you need with nb_search/);
+  run("INSERT INTO summary_jobs (attachment_id, status, provider_id, model, text_len, created_at, updated_at) VALUES (?, 'done', 'lm', 'small', ?, 1, 1)", book.id, book.text!.length);
+  pages.forEach((p, i) => run('INSERT INTO source_summaries VALUES (?, 0, ?, ?, ?, ?, ?, ?)', book.id, i, starts[i], starts[i] + p.length, i + 1, i + 1, `Part ${i + 1}: ${p.slice(0, 20)}`));
+  run('INSERT INTO source_summaries VALUES (?, 1, 0, 0, ?, 1, 3, ?)', book.id, book.text!.length, 'A short C++ book.');
+  const map = (await call('nb_outline', { notebook: 'Learning Cpp', source: 'book.md' })).text;
+  assert.match(map, /About: A short C\+\+ book\.\nParts \(3\):\n- page 1 \(offset 0\): Part 1: Pointers hold/);
+  assert.ok(map.includes(`- page 3 (offset ${starts[2]}): Part 3: Virtual`));
+  assert.match((await call('nb_overview', { notebook: 'Learning Cpp' })).text, /book\.md \(~[\d.]+k tokens, summarized\)/);
+
+  // by page: from where that page starts
+  const p3 = (await call('nb_read', { notebook: 'Learning Cpp', source: 'book.md', page: 3 })).text;
+  assert.ok(p3.startsWith(`book.md, characters ${starts[2]}-${book.text!.length} of ${book.text!.length}, page 3:\nVirtual functions`), p3.slice(0, 80));
+  assert.match((await call('nb_read', { notebook: 'Learning Cpp', source: 'book.md', page: 9 })).text, /has 3 pages/);
+  assert.match((await call('nb_read', { notebook: 'Learning Cpp', source: 'Roadmap', page: 2 })).text, /has no pages/);
+
+  // only in one source ("Pointers" is in chapter1.md too)
+  assert.match((await call('nb_search', { notebook: 'Learning Cpp', query: 'Pointers' })).text, /chapter1\.md/);
+  const hits = (await call('nb_search', { notebook: 'Learning Cpp', query: 'Pointers', source: 'book.md' })).text;
+  assert.match(hits, /book\.md/);
+  assert.doesNotMatch(hits, /chapter1\.md|Study plan/);
+});

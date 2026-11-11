@@ -1,7 +1,7 @@
 # Nhật ký test AI: đã thử với model local, chờ thử lại với cloud
 
 - **Ngày viết:** 10/11/2026 (thứ Ba). Thêm một mục mỗi lần test với AI thật.
-- **Trạng thái:** T1–T8 với **Gemma 4 E4B local**, thêm T9–T13 (lượt dài, khởi động lại, `ask_user`, `AGENTS.md` + duyệt kế hoạch, nhắn giữa chừng) T14 (agent làm việc với notebook, Luna) T15 (agent làm trong app, Luna) T16 (thẻ hỏi có lựa chọn và thẻ duyệt trên ô chat, Luna), T17 (Quiz me trên thẻ, đã bỏ), T18 (kế hoạch học và theo dõi, Luna) và T19 (Quiz me bằng quiz Studio hiện trong chat, Luna). Ngày 10/11/2026 chạy lại T2–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 chưa chạy với cloud. Model free: xem phần 5.
+- **Trạng thái:** T1–T8 với **Gemma 4 E4B local**, thêm T9–T13 (lượt dài, khởi động lại, `ask_user`, `AGENTS.md` + duyệt kế hoạch, nhắn giữa chừng) T14 (agent làm việc với notebook, Luna) T15 (agent làm trong app, Luna) T16 (thẻ hỏi có lựa chọn và thẻ duyệt trên ô chat, Luna), T17 (Quiz me trên thẻ, đã bỏ), T18 (kế hoạch học và theo dõi, Luna) T19 (Quiz me bằng quiz Studio hiện trong chat, Luna) và T20 (đọc file dài: bản đồ, tìm trong một nguồn, đọc theo trang, Luna). Ngày 10/11/2026 chạy lại T2–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 chưa chạy với cloud. Model free: xem phần 5.
 - **Lỗi tìm ra nhờ chạy cloud:** Undo xoá cả file người dùng tạo **sau** lượt agent (xem T8). Đã sửa.
 - **Cách đọc:** phần 1 là máy và cài đặt chung. Phần 2 là cách chạy lại một test trong app. Phần 3 là từng test: mục đích, cách làm, tiêu chí đạt, kết quả. Phần 4 là thứ cần để ý khi chạy với cloud.
 
@@ -279,6 +279,12 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
   - **Trong chat:** khung Studio hiện "Being made…" rồi tự thành quiz 6 câu làm được tại chỗ, có nút Full size.
   - **Gửi kết quả:** làm hết (chọn A mọi câu: 0/6), màn hình điểm có nút **Send my results to the chat**; bấm thì kết quả vào ô chat với ✗ và đáp án đúng từng câu.
   - **Ghi lỗi:** agent gọi `nb_note` với `append`: 6 câu sai được thêm vào cuối ghi chú "Mistakes", phần cũ giữ nguyên. Rồi `finish` nêu điểm và phần cần ôn, bằng tiếng Việt. **Đạt.**
+
+### T20. Đọc file dài: bản đồ, tìm trong một nguồn, đọc theo trang
+
+- **Cách làm:** `long-test.mjs` (scratchpad), notebook thật "Học toán rời rạc", file "Chuong 1_Co so logic.pdf" (68 trang, đã có tóm tắt), chế độ hỏi, tối đa 15 bước, chỉ đọc. Câu hỏi: 'Trong notebook "Học toán rời rạc", file "Chuong 1_Co so logic.pdf" có những phần nào, ở trang nào? Phần về lượng từ (vị từ, ∀, ∃) ở trang mấy? Tóm tắt ý chính phần đó, có dẫn trang.'
+- **Lần 1 (GPT 6 Luna, effort medium, 11/11/2026):** 78 s, 155k token đầu vào. `nb_outline` → `nb_search` trong riêng file ×4 → `nb_read` theo offset và theo trang (11, 30, 44, 64) → `finish`. Dùng đúng công cụ, nhưng `finish` chỉ nói "có thể trả lời…" mà không trả lời. **Không đạt.** Đã sửa prompt: hỏi thì `finish` phải chứa cả câu trả lời.
+- **Lần 2 (sau khi sửa):** 34 s, 81k token đầu vào. `nb_overview` → `nb_outline` → `nb_read` trang 1, 31, 32, 33 → `finish`. Câu trả lời có mục lục theo trang, phần vị từ và lượng từ ở trang 31–43, tóm tắt từng ý (định nghĩa, ∀/∃/∃!, đổi thứ tự lượng từ, phủ định, quy tắc phổ dụng) kèm trang. **Đạt.**
 
 ### T7 lần nữa: tự kiểm tra trước `finish`
 

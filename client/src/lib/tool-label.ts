@@ -79,9 +79,11 @@ export function toolAction(c: ToolCall): ToolAction {
     case 'nb_chat':
       return { kind: 'read', verb: 'Read chat', target: str(a.chat), noun: 'chat' };
     case 'nb_read':
-      return { kind: 'read', verb: 'Read', target: str(a.source), file: true };
+      return { kind: 'read', verb: 'Read', target: `${str(a.source)}${a.page ? ` p.${str(a.page)}` : ''}`, file: true };
+    case 'nb_outline':
+      return { kind: 'read', verb: 'Mapped', target: str(a.source), file: true };
     case 'nb_search':
-      return { kind: 'search', verb: 'Searched', target: `"${str(a.query)}" in ${str(a.notebook)}` };
+      return { kind: 'search', verb: 'Searched', target: `"${str(a.query)}" in ${str(a.source || a.notebook)}` };
     case 'nb_note':
       return { kind: 'edit', verb: 'Wrote note', target: str(a.title), noun: 'note', add: lineCount(str(a.content)) };
     case 'nb_note_edit':

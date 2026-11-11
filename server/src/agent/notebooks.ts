@@ -10,7 +10,9 @@ import { KINDS, studioTool } from '../chat/studio.ts';
 import { ensureIndexed, listPassages } from '../rag/chunks.ts';
 import { hybridSearch } from '../rag/embed.ts';
 import { startImages } from '../rag/images.ts';
-import { uploadFile } from '../routes/uploads.ts';
+import { pageStarts, uploadFile } from '../routes/uploads.ts';
+import { freshSummaries, pagesLabel } from '../chat/summaries.ts';
+import { pageAt } from '../core/documents.ts';
 import { editText, inDir, type AgentOptions } from './tools.ts';
 
 // An agent run's way into the user's notebooks (the Agent page's "Notebooks" switch): an overview of all of them, so it
@@ -21,6 +23,7 @@ import { editText, inDir, type AgentOptions } from './tools.ts';
 const MAX_OUT = 12_000; // characters of one result
 const READ_CHUNK = 12_000; // characters nb_read returns
 const RANKED = 8;
+const OUTLINE_LINE = 240; // characters of each part's summary in nb_outline
 const CHATS = 8; // chats per notebook in the overview
 const ASKED = 3; // of each, the latest questions shown
 
@@ -28,6 +31,7 @@ const ASKED = 3; // of each, the latest questions shown
 export const NOTEBOOKS_PROMPT = [
   "The user's notebooks are open to you with the nb_ tools. Each notebook is a subject they study: its sources (documents), notes, Studio items (quizzes, flashcards, summaries…) and the chats where they asked about it.",
   'To understand what they study and how far they are, start with nb_overview, then read what matters: chats with nb_chat (what they asked and were answered), notes and sources with nb_read and nb_search. Name notebooks, sources and chats exactly as nb_overview lists them.',
+  'A long source (over about 15k tokens, a book or a long course) is not read whole: nb_outline gives its parts with their pages (from its summaries), nb_search with that source finds the passages a task needs, by meaning and by words; then nb_read only those parts, by page or offset.',
   'A note you write is added unticked: the notebook chats do not read it until the user ticks it (nb_tick, when they ask). What you change in notebooks cannot be undone with Undo.',
   // a study plan the agent keeps up to date, and quizzes whose mistakes feed it
   'A study plan is a note titled "Study plan" in the notebook: a Markdown checklist by date, one line a day, e.g. "- [ ] Thu 13/11 · Chapter 2.1–2.3, then the flashcards (Computer Architecture.pdf)", sized to the time the user has. Ask them first (ask_user) what you cannot see: the goal and its date, the time per day, the days off.',
@@ -83,7 +87,7 @@ function describe(nb: NotebookRow & { active_at: number }, full: boolean) {
   const sources = notebookSources(nb.id);
   const docs = sources.filter((s) => !s.note);
   const notes = sources.filter((s) => s.note);
-  const size = (s: Source) => (s.text === null ? 'no text yet' : `~${Math.round(estTokens(s.text) / 100) / 10}k tokens`);
+  const size = (s: Source) => (s.text === null ? 'no text yet' : `~${Math.round(estTokens(s.text) / 100) / 10}k tokens${freshSummaries(s.id, s.text.length) ? ', summarized' : ''}`);
   const studio = all<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ? ORDER BY created_at DESC', nb.id);
   const chats = chatsOf(nb.id);
   const shown = full ? chats : chats.slice(0, CHATS);
@@ -185,29 +189,75 @@ export function notebookAgentTools(o: { dir: string | null; approval: AgentOptio
       {
         def: fn(
           'nb_read',
-          `Read a source or note of a notebook (ticked or not): its text, up to ${READ_CHUNK / 1000}k characters from offset.`,
-          { notebook: nbArg, source: { type: 'string', description: 'The source or note as nb_overview lists it' }, offset: { type: 'number', description: 'Character to start from (default 0)' } },
+          `Read a source or note of a notebook (ticked or not): its text, up to ${READ_CHUNK / 1000}k characters from offset, or from the start of a page.`,
+          {
+            notebook: nbArg,
+            source: { type: 'string', description: 'The source or note as nb_overview lists it' },
+            offset: { type: 'number', description: 'Character to start from (default 0)' },
+            page: { type: 'number', description: 'A PDF: the page to start from, instead of offset' },
+          },
           ['notebook', 'source'],
         ),
         approvalKey: () => null,
         run: async (a) => {
           const s = sourceOf(notebookOf(a.notebook), a.source);
           if (s.text === null) return { ok: false, text: `${s.name} has no text yet (a picture or a scan still being read).` };
-          const from = Math.max(0, Math.floor(Number(a.offset) || 0));
+          const starts = await pageStarts(s.id);
+          const page = Math.floor(Number(a.page) || 0);
+          if (page && !starts) return { ok: false, text: `${s.name} has no pages: read it by offset.` };
+          if (page && starts && (page < 1 || page > starts.length)) return { ok: false, text: `${s.name} has ${starts.length} pages.` };
+          const from = page && starts ? starts[page - 1] : Math.max(0, Math.floor(Number(a.offset) || 0));
           const end = from + READ_CHUNK;
-          return ok(`${s.name}${s.note ? ' (note)' : ''}, characters ${from}-${Math.min(end, s.text.length)} of ${s.text.length}:\n${s.text.slice(from, end)}${end < s.text.length ? `\n…[more: nb_read with offset ${end}]` : ''}`);
+          const pages = starts ? `, ${pagesLabel(pageAt(starts, from), pageAt(starts, Math.max(from, Math.min(end, s.text.length) - 1)))}` : '';
+          return ok(`${s.name}${s.note ? ' (note)' : ''}, characters ${from}-${Math.min(end, s.text.length)} of ${s.text.length}${pages}:\n${s.text.slice(from, end)}${end < s.text.length ? `\n…[more: nb_read with offset ${end}]` : ''}`);
+        },
+      },
+    ],
+    [
+      'nb_outline',
+      {
+        def: fn(
+          'nb_outline',
+          "The map of a long source: what it is about, then its parts in order, each with its pages, the offset to nb_read from and what it says. Made from the source's summaries.",
+          { notebook: nbArg, source: { type: 'string', description: 'The source as nb_overview lists it' } },
+          ['notebook', 'source'],
+        ),
+        approvalKey: () => null,
+        run: async (a) => {
+          const s = sourceOf(notebookOf(a.notebook), a.source);
+          if (s.text === null) return { ok: false, text: `${s.name} has no text yet (a picture or a scan still being read).` };
+          const starts = await pageStarts(s.id);
+          const head = `${s.name}: ${s.text.length} characters${starts ? `, ${starts.length} pages` : ''}.`;
+          const rows = freshSummaries(s.id, s.text.length);
+          // shortcut: no summaries, no map (the user makes them in the Sources panel); the run then searches instead
+          if (!rows?.length) return ok(`${head} It has no summaries yet, so no map: find what you need with nb_search and this source, then nb_read those parts. (The user can make them once with Prepare summaries under the notebook's sources, the source ticked.)`);
+          const parts = rows.filter((r) => r.level === 0);
+          return ok(
+            [
+              head,
+              `About: ${rows.at(-1)!.text.trim()}`,
+              `Parts (${parts.length}):`,
+              ...parts.map((r) => `- ${pagesLabel(r.page_from, r.page_to) || 'part'} (offset ${r.start}): ${oneLine(r.text, OUTLINE_LINE)}`),
+            ].join('\n'),
+          );
         },
       },
     ],
     [
       'nb_search',
       {
-        def: fn('nb_search', "Search a notebook's sources and notes (ticked or not) for passages that match, with source, page and the offset to nb_read from.", { notebook: nbArg, query: { type: 'string' } }, ['notebook', 'query']),
+        def: fn(
+          'nb_search',
+          "Search a notebook's sources and notes (ticked or not), or only one of them, for the passages that match best: by meaning when an embedding model is set, and by the words. Each comes with its source, page and the offset to nb_read from.",
+          { notebook: nbArg, query: { type: 'string' }, source: { type: 'string', description: 'Only in this source or note (optional)' } },
+          ['notebook', 'query'],
+        ),
         approvalKey: () => null,
         run: async (a) => {
           const q = String(a.query ?? '');
           if (!q.trim()) return { ok: false, text: 'Empty query' };
-          const docs = notebookSources(notebookOf(a.notebook).id).filter((s) => s.text !== null);
+          const nb = notebookOf(a.notebook);
+          const docs = (a.source ? [sourceOf(nb, a.source)] : notebookSources(nb.id)).filter((s) => s.text !== null);
           await ensureIndexed(docs.map((s) => s.id));
           const hits = await hybridSearch(
             q,

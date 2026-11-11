@@ -748,6 +748,7 @@ Bật **My notebooks** thì agent hiểu và làm việc với cả kho học c�
 
 - Nó xem **tổng quan mọi notebook**: nguồn, ghi chú, các mục Studio, các chat cùng những câu bạn hỏi gần nhất. Nhờ vậy nó biết bạn đang học gì và đã tới đâu.
 - Nó đọc lại chat cũ, đọc nguồn và ghi chú (cả nguồn chưa tick), và tìm trong nguồn.
+- **File dài** (sách, giáo trình hàng trăm trang): agent không đọc hết. Nó xem **bản đồ** của file (các phần và trang của chúng, lấy từ tóm tắt đã làm bằng **Prepare summaries**), **tìm theo nghĩa** trong riêng file đó (dùng embedding nếu đã bật, xem [Embedding](/help/embedding), kèm tìm theo từ), rồi chỉ **đọc những trang cần**. Câu trả lời dẫn số trang. File chưa có tóm tắt thì nó bỏ qua bước bản đồ và tìm thẳng.
 - Nó có thể **viết ghi chú** mới hoặc sửa ghi chú, **thêm file** trong folder làm nguồn (cần có folder), **tick hoặc bỏ tick** nguồn, **tạo mục Studio** (quiz, flashcards, tóm tắt…) và **tạo notebook** mới.
 - Ghi chú agent viết được thêm ở trạng thái **chưa tick**, nên chat của notebook chưa đọc nó cho đến khi bạn tick (hoặc bảo agent tick).
 - Tạo mục Studio tốn token, nên chế độ "Ask only for commands" vẫn hỏi trước.
@@ -855,6 +856,7 @@ With **My notebooks** on, the agent understands and works on all your study mate
 
 - It gets an **overview of every notebook**: sources, notes, Studio items, and the chats with your latest questions. So it knows what you study and how far you are.
 - It reads old chats, sources and notes (unticked sources too), and searches the sources.
+- **Long files** (books, courses of hundreds of pages): the agent does not read them whole. It looks at the file's **map** (its parts and their pages, from the summaries made with **Prepare summaries**), **searches by meaning** in that file only (with embedding if it is on, see [Embedding](/help/embedding), and by words), then **reads only the pages it needs**. Its answer gives the pages. A file without summaries skips the map and goes straight to searching.
 - It can **write notes** or change them, **add files** from the folder as sources (needs a folder), **tick or untick** sources, **make Studio items** (quizzes, flashcards, summaries…) and **create notebooks**.
 - A note the agent writes is added **unticked**, so the notebook's chats do not read it until you tick it (or ask the agent to).
 - A Studio item costs tokens, so "Ask only for commands" still asks first.
