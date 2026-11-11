@@ -65,6 +65,8 @@ export function toolAction(c: ToolCall): ToolAction {
     case 'project_create_file':
     case 'create_file':
       return { kind: 'edit', verb: c.result?.startsWith('Replaced') ? 'Wrote' : 'Created', target: str(a.path ?? a.name), file: true, ...written(c, a) };
+    case 'image_create': // the name it was saved under, once known (the extension follows the picture)
+      return { kind: 'edit', verb: Array.isArray(a.from) && a.from.length ? 'Edited picture' : 'Drew', target: c.file?.path ?? str(a.name), file: true };
     case 'notebook_create_note':
       return { kind: 'edit', verb: 'Created note', target: str(a.name ?? a.title), add: lineCount(str(a.content)) };
     case 'run_command':

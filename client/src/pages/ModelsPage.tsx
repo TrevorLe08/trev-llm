@@ -25,6 +25,7 @@ import IconPicker from '@/components/models/IconPicker.tsx';
 import { ProviderIcon } from '@/components/models/ModelIcon.tsx';
 import { iconFor } from '@/lib/model-icons.ts';
 import EmbeddingPanel from '@/components/models/EmbeddingPanel.tsx';
+import ImagePanel from '@/components/models/ImagePanel.tsx';
 import PriceList from '@/components/models/PriceList.tsx';
 
 const PAGE = 20; // models per page of the table
@@ -45,7 +46,8 @@ export default function ModelsPage() {
   const s = useStore(useShallow((st) => ({ providerId: st.providerId, tests: st.tests })));
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const embedding = params.get('tab') === 'embedding'; // text models chat; an embedding model only helps notebook search
+  // text models chat; an embedding model only helps notebook search; an image model draws for image_create
+  const tab = params.get('tab') === 'embedding' ? 'embedding' : params.get('tab') === 'image' ? 'image' : '';
   const [q, setQ] = useState('');
   const [only, setOnly] = useState<keyof typeof FILTERS>('all');
   const [testingAll, setTestingAll] = useState(false);
@@ -106,9 +108,11 @@ export default function ModelsPage() {
         <div>
           <h1 className="text-xl font-semibold">Models</h1>
           <p className="text-sm text-muted-foreground">
-            {embedding
+            {tab === 'embedding'
               ? 'The model notebook search uses to find passages by meaning.'
-              : 'Configure each model (system prompt, parameters), test whether models work, and load / unload local models.'}
+              : tab === 'image'
+                ? 'The model the AI draws pictures with in chats, Trevs and agent runs.'
+                : 'Configure each model (system prompt, parameters), test whether models work, and load / unload local models.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -117,21 +121,22 @@ export default function ModelsPage() {
               [
                 ['', 'Text', 'Models that chat and write'],
                 ['embedding', 'Embedding', 'The model that turns passages into vectors for notebook search'],
+                ['image', 'Image', 'The model the AI draws pictures with'],
               ] as const
-            ).map(([tab, label, title]) => (
+            ).map(([id, label, title]) => (
               <button
                 key={label}
                 role="tab"
-                aria-selected={embedding === !!tab}
+                aria-selected={tab === id}
                 title={title}
-                onClick={() => setParams(tab ? { tab } : {}, { replace: true })}
-                className={cn('cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors', embedding === !!tab && 'bg-background text-foreground shadow-sm')}
+                onClick={() => setParams(id ? { tab: id } : {}, { replace: true })}
+                className={cn('cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors', tab === id && 'bg-background text-foreground shadow-sm')}
               >
                 {label}
               </button>
             ))}
           </div>
-          {!embedding && (
+          {!tab && (
             <>
               <Select value={s.providerId} onValueChange={(v) => void setProvider(v)}>
                 <SelectTrigger className="ml-auto w-48" aria-label="Provider">
@@ -156,7 +161,9 @@ export default function ModelsPage() {
           )}
         </div>
 
-        {embedding ? (
+        {tab === 'image' ? (
+          <ImagePanel />
+        ) : tab === 'embedding' ? (
           <EmbeddingPanel />
         ) : (
           <>

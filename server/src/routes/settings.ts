@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { ASPECTS, ImageChoice, imageChoice, imageModels, makeImage, setImageChoice } from '../chat/images.ts';
 import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { stopEmbedRouter, stopRerankRouter } from '../models/llama.ts';
@@ -77,6 +78,36 @@ settings.put('/rerank', async (req, res) => {
       throw new HttpError(400, friendlyError(err, b.choice.model));
     }
   res.json({ choice: rerankChoice(), error: '' });
+});
+
+// The model image_create draws with (chat/images.ts). Checked only when tried: each picture may cost money.
+settings.get('/image', (_req, res) => void res.json({ choice: imageChoice() }));
+
+settings.get('/image/models', async (req, res) => {
+  const p = getProvider(String(req.query.providerId));
+  try {
+    res.json(await imageModels(p));
+  } catch (err) {
+    throw new HttpError(502, friendlyError(err, p.name));
+  }
+});
+
+settings.put('/image', (req, res) => {
+  const { choice } = z.object({ choice: ImageChoice.nullable() }).parse(req.body);
+  if (choice) assertMayUse(getProvider(choice.providerId));
+  setImageChoice(choice);
+  res.json({ choice: imageChoice() });
+});
+
+// One picture to see what the model makes, not kept.
+settings.post('/image/test', async (req, res) => {
+  const b = z.object({ choice: ImageChoice, prompt: z.string().trim().min(1).max(4000), aspect: z.enum(ASPECTS).default('1:1') }).parse(req.body);
+  try {
+    const p = await makeImage(b.choice, { prompt: b.prompt, aspect: b.aspect }, AbortSignal.timeout(180_000));
+    res.json({ url: `data:${p.mime};base64,${Buffer.from(p.bytes).toString('base64')}`, bytes: p.bytes.length });
+  } catch (err) {
+    throw new HttpError(400, friendlyError(err, b.choice.model));
+  }
 });
 
 // Embeds every notebook source now rather than as questions reach them.

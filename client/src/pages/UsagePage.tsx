@@ -28,6 +28,7 @@ const KINDS: Record<UsageKind, string> = {
   studio: 'Studio',
   summary: 'Source summaries',
   embed: 'Embedding',
+  image: 'Pictures',
 };
 
 // A tag of the filters: included (only calls with it, or another included tag of its group) or excluded.

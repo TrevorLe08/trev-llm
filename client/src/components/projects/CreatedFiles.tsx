@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { conversationQuery, projectQuery } from '@/api/queries.ts';
 import type { Attachment, Round } from '@/types.ts';
+import { Download } from 'lucide-react';
 import { FileChip } from '@/components/chat/FileChip.tsx';
+import ZoomImage from '@/components/chat/ZoomImage.tsx';
 import FileViewer, { askRunnable } from '@/components/projects/FileViewer.tsx';
 
 // Replies saved before calls recorded their file only say it in the result text.
@@ -15,7 +17,7 @@ export default function CreatedFiles({ conversationId, rounds }: { conversationI
   const [opened, setOpened] = useState<string | null>(null);
   const made = rounds
     .flatMap((r) => r.calls)
-    .filter((c) => c.name === 'project_create_file' && c.status === 'done')
+    .filter((c) => (c.name === 'project_create_file' || c.name === 'image_create') && c.status === 'done')
     .map((c) => c.file ?? { id: '', path: pathFromResult(c.result) ?? '' })
     .filter((f) => f.path);
   if (!projectId || !made.length) return null;
@@ -36,7 +38,7 @@ export default function CreatedFiles({ conversationId, rounds }: { conversationI
             className="rounded-lg text-left transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-50 [&>div]:bg-transparent"
             title={file ? `Open ${f.path}` : project ? `${f.path} was removed from the Trev` : f.path}
           >
-            <FileChip name={f.path} />
+            {file?.mime.startsWith('image/') ? <img src={`/api/uploads/${file.id}`} alt={f.path} title={f.path} className="max-h-48 max-w-xs rounded-lg border" /> : <FileChip name={f.path} />}
           </button>
         );
       })}
@@ -45,22 +47,34 @@ export default function CreatedFiles({ conversationId, rounds }: { conversationI
   );
 }
 
-// The files a reply made in an ordinary chat (create_file); a click downloads one.
+// The files a reply made in an ordinary chat (create_file) or an agent run, and its pictures (image_create): a picture
+// shows itself (a click zooms it, with a download link under it), a click on another file downloads it.
 export function ReplyFiles({ files }: { files: Attachment[] }) {
   return (
-    <div className="flex flex-wrap gap-2">
-      {files.map((f) => (
-        <a
-          key={f.id}
-          href={`/api/uploads/${f.id}/download`}
-          download
-          onClick={(e) => askRunnable(e, f.name, 'Open it in an editor and read it before running it')}
-          className="rounded-lg transition-colors hover:bg-accent [&>div]:bg-transparent"
-          title={`Download ${f.name}`}
-        >
-          <FileChip name={f.name} />
-        </a>
-      ))}
+    <div className="flex flex-wrap items-end gap-2">
+      {files.map((f) =>
+        f.mime.startsWith('image/') ? (
+          <figure key={f.id} className="space-y-1">
+            <ZoomImage src={`/api/uploads/${f.id}`} alt={f.name} className="max-h-64 max-w-xs rounded-lg border" />
+            <figcaption>
+              <a href={`/api/uploads/${f.id}/download`} download className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" title={`Download ${f.name}`}>
+                <Download className="size-3.5" /> {f.name}
+              </a>
+            </figcaption>
+          </figure>
+        ) : (
+          <a
+            key={f.id}
+            href={`/api/uploads/${f.id}/download`}
+            download
+            onClick={(e) => askRunnable(e, f.name, 'Open it in an editor and read it before running it')}
+            className="rounded-lg transition-colors hover:bg-accent [&>div]:bg-transparent"
+            title={`Download ${f.name}`}
+          >
+            <FileChip name={f.name} />
+          </a>
+        ),
+      )}
     </div>
   );
 }

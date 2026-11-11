@@ -77,7 +77,7 @@ export function projectContext(projectId: string | null, budget: number, vision:
     return true;
   });
   const docs = files.filter((f) => !isImage(f) && !f.ai);
-  const pics = files.filter(isImage);
+  const pics = files.filter((f) => isImage(f) && !f.ai); // pictures image_create drew are only listed, like its other files
   const inline = vision && pics.length <= MAX_INLINE_IMAGES ? pics : [];
 
   const notes = [
@@ -104,10 +104,21 @@ const line = (f: ProjectFile) => `- ${f.path} (${isImage(f) ? 'image' : `~${Math
 
 // Saves a new file the AI wrote (text, or Word/Excel/PowerPoint/PDF built from its Markdown). Never overwrites: a taken path gets " (2)", " (3)"… before its extension.
 // Returns the new file's id and the path it was saved under.
-export async function createProjectFile(projectId: string, rawPath: string, content: string) {
+// A path in a project, as given by the AI: relative, without "." or ".." parts.
+export function projectPath(rawPath: string) {
   const want = rawPath.replaceAll('\\', '/').replace(/^\/+/, '').trim();
   if (!want || want.split('/').some((s) => !s || s === '.' || s === '..')) throw new Error(`Invalid path "${rawPath}": use a relative path like src/app.py`);
+  return want;
+}
+
+export async function createProjectFile(projectId: string, rawPath: string, content: string) {
+  const want = projectPath(rawPath);
   const { bytes, mime } = await buildFile(want, content); // built first: a bad input leaves nothing behind
+  return addProjectFile(projectId, want, bytes, mime, content);
+}
+
+// Adds a file the AI made to the project, under a new name when the path is taken. `text`: what the file reads as, if anything.
+export function addProjectFile(projectId: string, want: string, bytes: Uint8Array, mime: string, text: string | null) {
   const files = projectFiles(projectId);
   const size = bytes.length;
   if (files.length >= MAX_FILES) throw new Error(`The project is full (${MAX_FILES} files)`);
@@ -118,7 +129,7 @@ export async function createProjectFile(projectId: string, rawPath: string, cont
   const id = randomUUID();
   const now = Date.now();
   writeFileSync(join(UPLOAD_DIR, id), bytes);
-  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', id, path.slice(path.lastIndexOf('/') + 1), mime, size, content, now);
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', id, path.slice(path.lastIndexOf('/') + 1), mime, size, text, now);
   run('INSERT INTO project_files (project_id, attachment_id, added_at, path, ai) VALUES (?, ?, ?, ?, 1)', projectId, id, now, path);
   run('UPDATE projects SET updated_at = ? WHERE id = ?', now, projectId);
   return { id, path };

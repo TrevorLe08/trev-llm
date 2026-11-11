@@ -18,7 +18,7 @@ const OTHER = '\u0000other'; // the "type a name" entry of the model list
 const size = (n: number) => `${(n / 1024 ** 2).toFixed(n < 10 * 1024 ** 2 ? 1 : 0)} MB`;
 
 // Every provider; the cloud ones cannot be picked in local-only mode.
-function ProviderSelect({ value, label, onChange }: { value: string; label: string; onChange: (id: string) => void }) {
+export function ProviderSelect({ value, label, onChange }: { value: string; label: string; onChange: (id: string) => void }) {
   const { data: providers = [] } = useQuery(providersQuery);
   const { data: privacy } = useQuery(privacyQuery);
   return (

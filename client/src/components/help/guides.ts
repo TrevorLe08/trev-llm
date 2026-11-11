@@ -200,6 +200,18 @@ Nút ở góc trên phải bật tắt panel. Nó cho biết chat đã dùng bao
 - Nhờ AI làm file Word, Excel, PowerPoint hay PDF thì file hiện ngay dưới câu trả lời để tải về, xem [AI tạo file](/help/files).
 - AI có thể trả lời bằng biểu đồ, máy tính, checklist hay quiz bấm được ngay trong chat, xem [Giao diện thông minh](/help/interactive).
 
+## Tạo ảnh
+
+- Chọn model vẽ ở trang **Models**, tab **Image**: provider (9Router, Google Gemini, hoặc một server tạo ảnh chạy trên máy có API ảnh kiểu OpenAI), rồi model, rồi **Use this model**. Gõ một câu và bấm **Try** để xem thử một ảnh, ảnh thử không được lưu. Chưa chọn model thì AI không được đưa công cụ vẽ.
+- Sau đó cứ nhờ trong chat: "vẽ con cáo trong tuyết". AI gọi công cụ **image_create**. Lần đầu app hỏi **Allow / Always allow / Deny**, vì mỗi ảnh có thể tốn tiền.
+- Muốn sửa ảnh thì nói ảnh nào và sửa gì: "đổi nền ảnh fox.png thành màu xanh". AI sửa được ảnh bạn gửi, ảnh nó đã vẽ trong chat, hoặc file ảnh trong Trev hay folder của agent. Chỉ model nhận ảnh đầu vào (như Gemini Nano Banana) mới sửa đúng ảnh cũ. Model chỉ vẽ từ chữ (như Flux 1) sẽ vẽ một ảnh mới theo mô tả.
+- Ảnh nằm ở đâu:
+  - Chat thường: dưới câu trả lời. Bấm để phóng to, bấm tên để tải về.
+  - Trev: thành file của Trev, trong mục **Created by AI**.
+  - Agent có folder: được ghi vào folder (Undo xoá được), và cũng hiện trong chat.
+- **Notebook không vẽ**, vì ảnh do AI vẽ không phải là nguồn.
+- Model trên mạng (cloud) nhận câu mô tả và các ảnh dùng để sửa. Chế độ Local only chặn chúng. Chi phí xem ở trang **Usage**, mục **Pictures**.
+
 ## Mẹo
 
 - Mỗi chủ đề một chat. Chat dài và lẫn nhiều thứ làm model chậm, tốn token và dễ nhầm.
@@ -271,6 +283,18 @@ The button at the top right shows or hides it. It tells you how many tokens the 
 
 - Ask the AI for a Word, Excel, PowerPoint or PDF file and it appears right under the answer to download, see [AI-made files](/help/files).
 - The AI can answer with charts, calculators, checklists or quizzes you can click in the chat, see [Interactive answers](/help/interactive).
+
+## Making pictures
+
+- Pick the drawing model on the **Models** page, **Image** tab: the provider (9Router, Google Gemini, or an image server on your computer with an OpenAI-style images API), then the model, then **Use this model**. Type a sentence and click **Try** to see one picture; it is not kept. Without a model here the AI is not given the drawing tool.
+- Then just ask in a chat: "draw a fox in the snow". The AI calls the **image_create** tool. The first time the app asks **Allow / Always allow / Deny**, since each picture may cost money.
+- To change a picture, say which one and what to change: "make the background of fox.png blue". The AI can change a picture you sent, one it drew in the chat, or an image file in the Trev or the agent's folder. Only a model that takes a picture in (like Gemini Nano Banana) changes the old one; a text-only model (like Flux 1) draws a new picture from the description.
+- Where pictures go:
+  - An ordinary chat: under the answer. Click it to zoom, click its name to download.
+  - A Trev: it becomes a Trev file, under **Created by AI**.
+  - An agent with a folder: written in the folder (Undo removes it), and shown in the chat too.
+- **Notebooks do not draw**: a picture the AI drew is not a source.
+- A cloud model gets the description and the pictures to change. Local only mode blocks them. The cost is on the **Usage** page, under **Pictures**.
 
 ## Tips
 

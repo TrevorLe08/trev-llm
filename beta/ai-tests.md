@@ -315,7 +315,37 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
 | "nguyên lý Dirichlet trong chương 3 phát biểu thế nào" | **9 s** (tìm 54 ms, chữ đầu ra sau 2,6 s) | 12,6 s (chữ đầu ra sau 6,4 s) |
 
 - Khi tắt, `cached` luôn bằng 0: lần gọi viết lại câu hỏi (`rag/queries.ts`) chạy trước trên cùng slot của llama.cpp (`parallel = 1`) và đè cache prompt. Search first bỏ lần gọi đó nên đọc được cache.
-- **Kết luận:** Search first giảm khoảng 1/3 token xử lý ở lần đầu. Các lần sau còn ít hơn nhiều vì llama.cpp đọc phần đầu prompt từ cache. Còn thêm được [n]. Bù lại phải thêm một bước, và câu chào "hi" cũng bị buộc gọi tool một lần.
+- **Kết luận (T22):** Search first giảm khoảng 1/3 token xử lý ở lần đầu. Các lần sau còn ít hơn nhiều vì llama.cpp đọc phần đầu prompt từ cache. Còn thêm được [n]. Bù lại phải thêm một bước, và câu chào "hi" cũng bị buộc gọi tool một lần.
+
+### T23. Bộ nhớ khi Studio chạy với Gemma 4 local (11/11/2026)
+
+- **Cách làm:** `mem.mjs` (scratchpad) gửi thẳng tới router (ctx 32.000, 40 lớp lên GPU, KV q8_0, `parallel = 1`). Đo `nvidia-smi` và RAM của `llama-server` trước khi nạp, sau một câu ngắn, rồi sau một prompt cỡ Studio (12.687 token lấy từ "Chuong 1_Co so logic.pdf", 562 token ra, 22 s).
+
+| Lúc | VRAM (8 GB) | RAM của llama-server | RAM máy còn trống |
+|---|---|---|---|
+| Chưa nạp model chat (chỉ model embedding) | 1.035 MiB | 1.053 MB | 5.013 MB |
+| Đã nạp Gemma, câu ngắn | 5.248 MiB | 4.343 MB | 1.837 MB |
+| Sau prompt cỡ Studio | 5.358 MiB (+110) | 4.499 MB | 1.890 MB |
+
+- **Kết luận:** llama.cpp giữ chỗ cho cả context lúc nạp model, nên prompt dài gần như không làm tăng bộ nhớ. Studio gửi tối đa 12.000 token nguồn (`STUDIO_ROOM`), và không quá nửa context. VRAM không đầy. RAM máy mới là chỗ chật: các app khác đã chiếm khoảng 10 GB.
+
+### T24. Tạo ảnh: `image_create` (11/11/2026)
+
+- **Cách làm:**
+  - Model ảnh: 9Router `cf/@cf/black-forest-labs/flux-1-schnell`.
+  - Model chat: Gemma 4 E4B local, effort `none`.
+  - `draw.mjs` (scratchpad) gửi hai câu trong cùng một chat, và tự bấm **Allow** (một lần) trên thẻ duyệt.
+- **Lần 1:**
+  - "vẽ cho t một con cáo đỏ ngồi trong tuyết, ảnh ngang": gọi `image_create` (aspect 16:9, prompt tiếng Anh chi tiết). Có ảnh JPEG đúng nội dung, 15 s cả lượt, riêng phần vẽ khoảng 2 s.
+  - "đổi nền ảnh đó thành bầu trời đêm có cực quang": gọi lại với `from: ["red_fox_in_snow.png"]`, nhưng file đã được lưu là `.jpg` vì Flux trả JPEG. Tool báo không có ảnh. **Gemma vẫn trả lời là đã đổi xong. Không đạt.**
+  - **Đã sửa:** `from` khớp tên bỏ qua đuôi file, và câu báo lỗi nói "nothing was drawn" kèm cách gọi lại.
+- **Lần 2 (sau khi sửa):** cả hai câu **đạt**. Ảnh thứ hai có cáo trước cực quang.
+  - Flux 1 chỉ vẽ từ chữ: nó vẽ một con cáo mới chứ không sửa ảnh cũ. Muốn sửa thật thì cần model nhận ảnh đầu vào, như Gemini Nano Banana.
+- **Flux 1 trên Cloudflare** (qua 9Router):
+  - Không nhận `size`: 9Router đổi `size` thành width và height, Cloudflare báo 400. App gửi lại một lần không có `size`.
+  - Khi đó nó cũng bỏ qua `aspect_ratio`, nên ảnh luôn vuông 1024×1024.
+- **`flux-2-klein-4b` qua 9Router:** luôn báo 400 "prompt is required", có hay không có `size`. Đây là lỗi của 9Router với model này.
+- **Gemini trực tiếp** (`gemini-2.5-flash-image`, API riêng `generateContent`): Google báo hết quota ngay, vì gói free có giới hạn **0** request cho model ảnh. Request đúng địa chỉ và đúng key. Cần bật billing mới chạy được, chưa thử được phần sửa ảnh thật.
 
 ### T7 lần nữa: tự kiểm tra trước `finish`
 

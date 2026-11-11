@@ -67,7 +67,7 @@ export function toApiMessages(history: MessageRow[], systemPrompt: string, nativ
     let text = content;
     for (const f of files) {
       if (f.mime.startsWith('image/')) {
-        parts.push(imagePart(f));
+        parts.push({ type: 'text', text: `Picture ${f.name}:` }, imagePart(f)); // named, so image_create can start from it
       } else {
         // uploads keep up to 4M characters (notebook scans); a message carries no more than it ever did
         text += `\n\n--- File: ${f.name} ---\n${(f.text ?? '').slice(0, 500_000)}`;

@@ -12,6 +12,7 @@ import { ThinkSplitter } from '../models/reasoning.ts';
 import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round } from '../tools/index.ts';
 import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
+import { chatPictures, folderPictures, imageTool, trevPictures } from './images.ts';
 import { midRun, toApiMessages, toolCallParams } from './history.ts';
 import { checkCites, getNotebook, notebookContext, notebookTools, withFound, type Cite, type NotebookPlan } from './notebooks.ts';
 import { fileBudget, getProject, projectContext, projectTools, withProjectImages } from './projects.ts';
@@ -53,9 +54,12 @@ const COMPACT_PROMPT =
 // Model-facing: sent after a reply that was cut off by a dropped connection.
 const RESUME_PROMPT = 'Your last reply was cut off. Continue exactly where you stopped, without repeating anything and without any preamble.';
 
-// The files a reply made with create_file: kept as its attachments, so they are deleted with it.
+// The files a reply made with create_file and the pictures of image_create: kept as its attachments, so they are deleted
+// with it. A picture saved in a Trev is the Trev's file instead.
 const created = (rounds: Round[]) =>
-  loadAttachments(rounds.flatMap((r) => r.calls.flatMap((c) => (c.name === 'create_file' && c.file ? [c.file.id] : [])))).map(({ id, name, mime }) => ({ id, name, mime }));
+  loadAttachments(
+    rounds.flatMap((r) => r.calls.flatMap((c) => ((c.name === 'create_file' || c.name === 'image_create') && c.status === 'done' && c.file && !get('SELECT 1 FROM project_files WHERE attachment_id = ?', c.file.id) ? [c.file.id] : []))),
+  ).map(({ id, name, mime }) => ({ id, name, mime }));
 
 // Streams one assistant reply under `parentId` as SSE:
 // start(view) -> (delta* -> [tool* -> round])* -> [error] -> done(view). Tool calls wait for the user's approval.
@@ -180,7 +184,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const planShown = history.some((m) => m.role === 'assistant' && m.stats_json && JSON.parse(m.stats_json).finishReason === 'ask');
     // a notebook's or Trev's tools; an agent run may have one of them to read from, besides its folder
     const attachedTools = () =>
-      conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false)]
+      conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false), ...(agent ? [] : imageTool(trevPictures(conv.project_id), conv))]
       : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites, () => info?.vision !== false), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui)]
       : [];
     const check = { note: '' }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
@@ -194,9 +198,16 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             ...notebookAgentTools({ dir: folder, approval: agent.approval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks }),
             ...appAgentTools({ approval: agent.approval, mustPlan: agent.planFirst && !planShown }),
             ...attachedTools(),
+            // pictures go to its folder, else they are kept with the reply; asked for like a change to the folder
+            ...imageTool(folder ? folderPictures(folder) : chatPictures(conv.id), conv, {
+              approval: agent.approval === 'ask' && !(agent.planFirst && !planShown) ? 'image_create' : null,
+              held: () => {
+                if (agent.planFirst && !planShown) throw new Error('Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.');
+              },
+            }),
           ]
       : conv.project_id || conv.notebook_id ? attachedTools()
-      : [createFileTool()],
+      : [createFileTool(), ...imageTool(chatPictures(conv.id), conv)],
     );
     const useTools = !!toolset?.defs.length;
     // Only messages after the latest /compact summary are sent; the summary goes into the system message.
@@ -579,7 +590,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       };
       run(
         'UPDATE messages SET content = ?, reasoning = ?, stats_json = ?, steps_json = ?, attachments_json = ? WHERE id = ?',
-        content, reasoning, JSON.stringify(stats), steps, JSON.stringify(conv.project_id ? [] : created(rounds)), assistantId,
+        content, reasoning, JSON.stringify(stats), steps, JSON.stringify(created(rounds)), assistantId,
       );
       if (compacted) keepOnlySummary(conv.id, assistantId); // the summary replaces the chat: its messages are deleted
     }
