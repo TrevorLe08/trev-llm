@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ASPECTS, ImageChoice, imageChoice, imageModels, makeImage, setImageChoice } from '../chat/images.ts';
 import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
+import { pickPath } from '../core/pick.ts';
 import { stopEmbedRouter, stopRerankRouter } from '../models/llama.ts';
 import { getProvider } from '../models/providers.ts';
 import { EmbedChoice, deleteVectors, embed, embedAllSources, embedChoice, embedStatus, embeddingModels, job, setEmbedChoice } from '../rag/embed.ts';
@@ -78,6 +79,14 @@ settings.put('/rerank', async (req, res) => {
       throw new HttpError(400, friendlyError(err, b.choice.model));
     }
   res.json({ choice: rerankChoice(), error: '' });
+});
+
+// The Explorer dialog, to pick a folder or a file instead of typing its path (core/pick.ts).
+settings.post('/pick', async (req, res) => {
+  const o = z
+    .object({ kind: z.enum(['folder', 'file']), title: z.string().max(200).optional(), start: z.string().max(1000).optional(), filter: z.string().max(500).optional() })
+    .parse(req.body);
+  res.json({ path: await pickPath(o) });
 });
 
 // The model image_create draws with (chat/images.ts). Checked only when tried: each picture may cost money.

@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Panel } from '@/pages/ProjectPage.tsx';
+import BrowseButton from '@/components/layout/BrowseButton.tsx';
 import { chatPath } from '@/lib/paths.ts';
 import { pickable, useModels } from '@/state/models.ts';
 import type { AgentOptions } from '@/types.ts';
@@ -101,7 +102,10 @@ export default function AgentPage() {
                     <FolderOpen className="size-4 text-muted-foreground" /> Working folder
                     <span className="font-normal text-muted-foreground">(optional)</span>
                   </Label>
-                  <Input id="agent-dir" value={setup.dir} onChange={(e) => pick({ dir: e.target.value })} placeholder="Full path, e.g. D:\Study\cpp-lab" spellCheck={false} autoComplete="off" />
+                  <div className="flex gap-2">
+                    <Input id="agent-dir" value={setup.dir} onChange={(e) => pick({ dir: e.target.value })} placeholder="Full path, e.g. D:\Study\cpp-lab" spellCheck={false} autoComplete="off" />
+                    <BrowseButton kind="folder" start={setup.dir} title="The folder the agent works in" onPick={(dir) => pick({ dir })} />
+                  </div>
                 </div>
                 <div className="flex items-start gap-3 p-4">
                   <Label htmlFor="agent-notebooks" className="block flex-1 cursor-pointer">

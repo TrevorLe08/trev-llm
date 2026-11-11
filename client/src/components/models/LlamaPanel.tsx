@@ -6,6 +6,7 @@ import { api } from '@/api/client.ts';
 import { LLAMA, saveLlamaSettings } from '@/api/llama.ts';
 import { llamaQuery, queryClient, refreshModels } from '@/api/queries.ts';
 import { showError } from '@/state/store.ts';
+import BrowseButton from '@/components/layout/BrowseButton.tsx';
 import type { LlamaSettings, LlamaStatus } from '@/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -36,8 +37,8 @@ function Panel({ st, onDefaults }: { st: LlamaStatus; onDefaults: () => void }) 
     }
   };
 
-  const addDir = () => {
-    const d = dir.trim().replace(/[\\/]+$/, '');
+  const addDir = (picked = dir) => {
+    const d = picked.trim().replace(/[\\/]+$/, '');
     if (d && !draft.modelDirs.includes(d)) setDraft({ ...draft, modelDirs: [...draft.modelDirs, d] });
     setDir('');
   };
@@ -96,9 +97,12 @@ function Panel({ st, onDefaults }: { st: LlamaStatus; onDefaults: () => void }) 
           </ul>
           <div className="flex gap-2">
             <Input value={dir} onChange={(e) => setDir(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addDir()} placeholder="e.g. E:\models" aria-label="Add model folder" />
-            <Button variant="outline" onClick={addDir} disabled={!dir.trim()}>
-              <FolderPlus /> Add
-            </Button>
+            <BrowseButton kind="folder" start={dir || draft.modelDirs.at(-1)} title="A folder with .gguf model files" label="Add folder…" onPick={addDir} />
+            {dir.trim() && (
+              <Button variant="outline" onClick={() => addDir()}>
+                <FolderPlus /> Add
+              </Button>
+            )}
           </div>
           <p className="text-xs text-muted-foreground">Found {st.files} model files. Subfolders are scanned too (author/repo/file.gguf); mmproj files are picked up for vision models.</p>
         </div>
@@ -134,7 +138,10 @@ function Panel({ st, onDefaults }: { st: LlamaStatus; onDefaults: () => void }) 
           </div>
           <div className="space-y-1">
             <Label htmlFor="ll-bin">llama-server path (empty = find automatically)</Label>
-            <Input id="ll-bin" value={draft.binary} onChange={(e) => setDraft({ ...draft, binary: e.target.value })} placeholder={st.binary ?? 'C:\\...\\llama-server.exe'} />
+            <div className="flex gap-2">
+              <Input id="ll-bin" value={draft.binary} onChange={(e) => setDraft({ ...draft, binary: e.target.value })} placeholder={st.binary ?? 'C:\\...\\llama-server.exe'} />
+              <BrowseButton kind="file" start={draft.binary || st.binary || undefined} title="llama-server.exe" filter="llama-server|llama-server.exe|Programs|*.exe" onPick={(binary) => setDraft({ ...draft, binary })} />
+            </div>
           </div>
           <Button disabled={!dirty || !!busy} onClick={() => void run('save', () => saveLlamaSettings(draft))}>
             {busy === 'save' && <Loader2 className="animate-spin" />} Save settings
