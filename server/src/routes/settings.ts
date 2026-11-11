@@ -5,6 +5,7 @@ import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.t
 import { setVoiceChoice, speak, VoiceChoice, voiceChoice, voiceModels, voicesFor } from '../chat/speech.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { pickPath } from '../core/pick.ts';
+import { choiceProvider, Custom, publicChoice, withSavedKey } from '../models/endpoint.ts';
 import { stopEmbedRouter, stopRerankRouter } from '../models/llama.ts';
 import { getProvider } from '../models/providers.ts';
 import { EmbedChoice, deleteVectors, embed, embedAllSources, embedChoice, embedStatus, embeddingModels, job, setEmbedChoice } from '../rag/embed.ts';
@@ -27,10 +28,21 @@ settings.get('/embedding', (_req, res) => {
   res.json(embedStatus());
 });
 
-settings.get('/embedding/models', async (req, res) => {
-  const p = getProvider(String(req.query.providerId));
+// The tabs whose model may be at an endpoint typed there (models/endpoint.ts): what each lists, and its saved choice
+// (whose key a typed endpoint sent without one keeps).
+const TABS = {
+  embedding: { list: embeddingModels, saved: embedChoice },
+  image: { list: imageModels, saved: imageChoice },
+  voice: { list: voiceModels, saved: voiceChoice },
+};
+settings.post('/:tab/models', async (req, res) => {
+  const tab = TABS[req.params.tab as keyof typeof TABS];
+  if (!tab) throw new HttpError(404, 'Not found');
+  const b = z.object({ providerId: z.string().min(1), custom: Custom.optional() }).parse(req.body);
+  const c = withSavedKey({ ...b, model: '-' }, tab.saved())!;
+  const p = choiceProvider(c);
   try {
-    res.json(await embeddingModels(p));
+    res.json(await tab.list(p, c));
   } catch (err) {
     throw new HttpError(502, friendlyError(err, p.name));
   }
@@ -39,19 +51,20 @@ settings.get('/embedding/models', async (req, res) => {
 settings.put('/embedding', async (req, res) => {
   const b = z.object({ choice: EmbedChoice.nullable(), confirmCloud: z.boolean().optional() }).parse(req.body);
   const before = embedChoice();
-  if (b.choice) {
-    const p = getProvider(b.choice.providerId);
+  const choice = withSavedKey(b.choice, before);
+  if (choice) {
+    const p = choiceProvider(choice);
     if (p.location === 'cloud' && !b.confirmCloud) throw new HttpError(400, `Confirm first: the text of every notebook source will be sent to ${p.name}`);
     assertMayUse(p);
   }
-  setEmbedChoice(b.choice);
+  setEmbedChoice(choice);
   stopEmbedRouter(); // a local model starts again as the new one
-  if (b.choice)
+  if (choice)
     try {
-      await embed(b.choice, ['test'], AbortSignal.timeout(120_000)); // a model that cannot embed is refused now, not at the first question
+      await embed(choice, ['test'], AbortSignal.timeout(120_000)); // a model that cannot embed is refused now, not at the first question
     } catch (err) {
       setEmbedChoice(before);
-      throw new HttpError(400, friendlyError(err, b.choice.model));
+      throw new HttpError(400, friendlyError(err, choice.model));
     }
   res.json(embedStatus());
 });
@@ -91,31 +104,22 @@ settings.post('/pick', async (req, res) => {
 });
 
 // The model a notebook's podcasts are read aloud with (chat/speech.ts), and its voices.
-settings.get('/voice', (_req, res) => void res.json({ choice: voiceChoice() }));
-
-settings.get('/voice/models', async (req, res) => {
-  const p = getProvider(String(req.query.providerId));
-  try {
-    res.json(await voiceModels(p));
-  } catch (err) {
-    throw new HttpError(502, friendlyError(err, p.name));
-  }
-});
+settings.get('/voice', (_req, res) => void res.json({ choice: publicChoice(voiceChoice()) }));
 
 settings.get('/voice/voices', (req, res) => void res.json(voicesFor(String(req.query.model ?? ''))));
 
 settings.put('/voice', (req, res) => {
-  const { choice } = z.object({ choice: VoiceChoice.nullable() }).parse(req.body);
-  if (choice) assertMayUse(getProvider(choice.providerId));
+  const choice = withSavedKey(z.object({ choice: VoiceChoice.nullable() }).parse(req.body).choice, voiceChoice());
+  if (choice) assertMayUse(choiceProvider(choice));
   setVoiceChoice(choice);
-  res.json({ choice: voiceChoice() });
+  res.json({ choice: publicChoice(voiceChoice()) });
 });
 
 // One sentence read aloud to hear a voice, not kept.
 settings.post('/voice/test', async (req, res) => {
   const b = z.object({ choice: VoiceChoice, voice: z.string().trim().max(100).default(''), text: z.string().trim().min(1).max(500) }).parse(req.body);
   try {
-    const s = await speak(b.choice, b.voice, b.text, AbortSignal.timeout(60_000));
+    const s = await speak(withSavedKey(b.choice, voiceChoice())!, b.voice, b.text, AbortSignal.timeout(60_000));
     res.json({ url: `data:${s.mime};base64,${Buffer.from(s.bytes).toString('base64')}`, ms: s.ms });
   } catch (err) {
     throw new HttpError(400, friendlyError(err, b.choice.model));
@@ -123,29 +127,20 @@ settings.post('/voice/test', async (req, res) => {
 });
 
 // The model image_create draws with (chat/images.ts). Checked only when tried: each picture may cost money.
-settings.get('/image', (_req, res) => void res.json({ choice: imageChoice() }));
-
-settings.get('/image/models', async (req, res) => {
-  const p = getProvider(String(req.query.providerId));
-  try {
-    res.json(await imageModels(p));
-  } catch (err) {
-    throw new HttpError(502, friendlyError(err, p.name));
-  }
-});
+settings.get('/image', (_req, res) => void res.json({ choice: publicChoice(imageChoice()) }));
 
 settings.put('/image', (req, res) => {
-  const { choice } = z.object({ choice: ImageChoice.nullable() }).parse(req.body);
-  if (choice) assertMayUse(getProvider(choice.providerId));
+  const choice = withSavedKey(z.object({ choice: ImageChoice.nullable() }).parse(req.body).choice, imageChoice());
+  if (choice) assertMayUse(choiceProvider(choice));
   setImageChoice(choice);
-  res.json({ choice: imageChoice() });
+  res.json({ choice: publicChoice(imageChoice()) });
 });
 
 // One picture to see what the model makes, not kept.
 settings.post('/image/test', async (req, res) => {
   const b = z.object({ choice: ImageChoice, prompt: z.string().trim().min(1).max(4000), aspect: z.enum(ASPECTS).default('1:1') }).parse(req.body);
   try {
-    const p = await makeImage(b.choice, { prompt: b.prompt, aspect: b.aspect }, AbortSignal.timeout(180_000));
+    const p = await makeImage(withSavedKey(b.choice, imageChoice())!, { prompt: b.prompt, aspect: b.aspect }, AbortSignal.timeout(180_000));
     res.json({ url: `data:${p.mime};base64,${Buffer.from(p.bytes).toString('base64')}`, bytes: p.bytes.length });
   } catch (err) {
     throw new HttpError(400, friendlyError(err, b.choice.model));

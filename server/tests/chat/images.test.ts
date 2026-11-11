@@ -102,7 +102,7 @@ test('a picture is known by its bytes; names get its real extension; Gemini requ
 });
 
 test('the Image tab: 9Router-style list, pick, try; a cloud provider is refused in local-only mode', async () => {
-  assert.deepEqual((await call('GET', '/settings/image/models?providerId=lm')).data, ['cf/flux-1-schnell']);
+  assert.deepEqual((await call('POST', '/settings/image/models', { providerId: 'lm' })).data, ['cf/flux-1-schnell']);
   assert.deepEqual((await call('GET', '/settings/image')).data, { choice: null });
   const tried = await call('POST', '/settings/image/test', { choice: { providerId: 'lm', model: 'cf/flux-1-schnell' }, prompt: 'a red fox', aspect: '9:16' });
   assert.equal(tried.data.url, `data:image/png;base64,${PNG.toString('base64')}`);

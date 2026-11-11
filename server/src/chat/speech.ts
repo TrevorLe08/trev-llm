@@ -1,5 +1,5 @@
-import { z } from 'zod';
-import { get, type ProviderRow } from '../core/db.ts';
+import type { ProviderRow } from '../core/db.ts';
+import { apiOf, choiceProvider, geminiModels, geminiSpeak, ModelChoice } from '../models/endpoint.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage, type Use } from '../core/usage.ts';
 import { openaiClient } from '../models/providers.ts';
@@ -10,8 +10,8 @@ import { assertMayUse } from './privacy.ts';
 // Reading text aloud for a notebook's podcasts (Studio): the model picked on the Models page's Voice tab, through the
 // OpenAI speech API (/audio/speech). 9Router serves Gemini, OpenAI and the free Edge voices there; Edge names its voice
 // in the model ("edge-tts/vi-VN-HoaiMyNeural"), the others take it in "voice".
-export const VoiceChoice = z.object({ providerId: z.string().min(1), model: z.string().trim().min(1).max(300) });
-export type VoiceChoice = z.infer<typeof VoiceChoice>;
+export const VoiceChoice = ModelChoice; // a provider's model, or one at an endpoint typed on the tab (models/endpoint.ts)
+export type VoiceChoice = ModelChoice;
 
 export function voiceChoice(): VoiceChoice | null {
   try {
@@ -73,10 +73,11 @@ export function defaultVoices(model: string, count: number, language?: string) {
   return out;
 }
 
-// What can be picked: 9Router's own list of speech models plus its free Edge voices, else the provider's models named
-// like one. llama.cpp does not speak; Gemini's own API has no /audio/speech (use its voices through 9Router).
-export async function voiceModels(p: ProviderRow): Promise<string[]> {
-  if (p.kind === 'llamacpp' || vendorOf(p) === 'anthropic' || vendorOf(p) === 'gemini') return [];
+// What can be picked: 9Router's own list of speech models plus its free Edge voices, Google's TTS models through its own
+// API, else the provider's models named like one. llama.cpp and Anthropic do not speak.
+export async function voiceModels(p: ProviderRow, c?: Pick<VoiceChoice, 'custom'>): Promise<string[]> {
+  if (p.kind === 'llamacpp' || vendorOf(p) === 'anthropic') return [];
+  if (apiOf(p, c) === 'gemini') return geminiModels(p, 'speech');
   if (!vendorOf(p)) {
     const res = await fetch(`${p.base_url.replace(/\/$/, '')}/models/tts`, { headers: { Authorization: `Bearer ${p.api_key || 'none'}` }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
     const list = res?.ok ? ((await res.json().catch(() => ({}))) as { data?: { id: string }[] }).data : undefined;
@@ -171,12 +172,22 @@ const RETRY_MS = Number(process.env.SPEECH_RETRY_MS ?? 15_000); // a free tier t
 
 // `text` read by `voice`. Refused for a cloud provider in local-only mode, like every request to a model.
 export async function speak(c: VoiceChoice, voice: string, text: string, signal?: AbortSignal, use: Use = { kind: 'speech' }): Promise<Sound> {
-  const p = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', c.providerId);
-  if (!p) throw new Error('The voice provider no longer exists: pick another on the Models page, Voice tab');
+  const p = choiceProvider(c);
   assertMayUse(p);
   const edge = c.model === EDGE || c.model.startsWith(`${EDGE}/`);
   const body = { model: edge ? `${EDGE}/${voice || 'vi-VN-HoaiMyNeural'}` : c.model, input: text, ...(!edge && voice && { voice }), response_format: 'mp3' };
   for (let t = 0; ; t++) {
+    if (apiOf(p, c) === 'gemini') {
+      try {
+        const bytes = await geminiSpeak(p, c.model, voice, text, signal);
+        logUsage(use, p.id, c.model, { input: estTokens(text), output: 0 });
+        return { bytes, mime: 'audio/wav', ms: soundMs(bytes, 'audio/wav') };
+      } catch (err) {
+        if ((err as { status?: number }).status !== 429 || t >= 4) throw err;
+        await wait(RETRY_MS * (t + 1), signal);
+        continue;
+      }
+    }
     const res = await fetch(`${p.base_url.replace(/\/$/, '')}/audio/speech`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${p.api_key || 'none'}`, 'Content-Type': 'application/json' },

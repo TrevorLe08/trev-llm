@@ -116,7 +116,7 @@ test('the request: a talk of 2 to 4, a lesson of 1 or 2, its length in words', (
 });
 
 test('a podcast: the script is checked, then every line read aloud in its speaker voice; one file to download', async () => {
-  assert.deepEqual((await call('GET', '/settings/voice/models?providerId=lm')).data, ['edge-tts', 'gemini/gemini-2.5-flash-preview-tts']);
+  assert.deepEqual((await call('POST', '/settings/voice/models', { providerId: 'lm' })).data, ['edge-tts', 'gemini/gemini-2.5-flash-preview-tts']);
   await call('PUT', '/settings/voice', { choice: { providerId: 'lm', model: 'edge-tts' } });
   const nb = await notebook();
 

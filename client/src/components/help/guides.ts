@@ -585,11 +585,12 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 | **Mind map** | Sơ đồ mở hoặc gập từng nhánh; kéo để di chuyển, **Ctrl + cuộn chuột** hoặc nút − / + để zoom, nút vừa khung; tải SVG/PNG; bấm dấu **?** cạnh một ý để hỏi về nó |
 | **Slides** | Bộ slide xem trước từng trang, tải .pptx (xem [AI tạo file](/help/files)). Mỗi slide một bố cục hợp nội dung: các bước, hai cột, bảng, số lớn, trích dẫn, thẻ, trang chuyển phần; bộ từ 5 slide dùng ít nhất 3 kiểu |
 | **Infographic** | Poster số liệu và ý chính, tải SVG/PNG. AI chọn bố cục cho các ý (**2 columns**, **List**, **3 columns**) và cho các bước (dọc hoặc ngang); đổi bố cục các ý bằng nút trên poster |
-| **Podcast** | Bài nói có giọng đọc: **Conversation** (2 đến 4 người trò chuyện) hoặc **Lesson** (1 hoặc 2 giáo viên giảng). Độ dài ngắn khoảng 3 phút, vừa khoảng 6 phút, dài khoảng 11 phút. Mỗi người một giọng. Có nút phát, kéo để tua, đổi tốc độ, và kịch bản tô sáng câu đang đọc (bấm một câu để nghe từ đó). Tải được âm thanh và kịch bản (.md) |
+| **Podcast** | Bài nói có giọng đọc: **Conversation** (2 đến 4 người trò chuyện) hoặc **Lesson** (1 hoặc 2 giáo viên giảng). Độ dài ngắn khoảng 3 phút, vừa khoảng 6 phút, dài khoảng 11 phút. Mỗi người một giọng. Bên trái là phần âm thanh: sóng âm (bấm hoặc kéo trên sóng để tua), nút phát, ô chọn tốc độ từ 0,5× đến 2×, âm lượng, và tên người đang nói được viền màu. Bên phải là kịch bản, câu đang đọc được tô sáng (bấm một câu để nghe từ đó). Tải được âm thanh và kịch bản (.md) |
 
 ### Podcast và giọng đọc
 
 - Chọn model đọc ở trang **Models**, tab **Voice**. **edge-tts** của 9Router miễn phí, có hai giọng tiếng Việt: Hoài My (nữ) và Nam Minh (nam). Model TTS của Gemini có 30 giọng và cũng đọc được tiếng Việt. Bấm **Try** để nghe thử một câu.
+- Cần một key mà 9Router không giữ? Ở tab **Embedding**, **Image** và **Voice**, chọn **Custom endpoint…** trong ô provider. Chọn loại API: **OpenAI-compatible** (9Router với key riêng, OpenAI, hoặc server trên máy) hoặc **Google (Gemini API)** (key từ Google AI Studio, gọi thẳng API của Google). Rồi nhập địa chỉ và key, bấm **List models**. Key chỉ lưu trên máy này và không hiện lại lần nào nữa. Anthropic không có API cho embedding, ảnh hay giọng đọc.
 - AI viết kịch bản trước bằng model ở thanh trên, rồi đọc từng câu. Dòng của mục hiện *Recording 12/40* trong lúc đọc.
 - Đọc lỗi giữa chừng, hoặc chưa chọn model đọc, thì kịch bản vẫn được giữ. Vào menu **⋮**, chọn **Record again** để đọc lại mà không phải viết lại.
 - Chỉ notebook mới có giọng đọc. Model đọc trên mạng nhận từng câu kịch bản, và Local only sẽ chặn nó.
@@ -693,11 +694,12 @@ Studio makes study material from the ticked sources, with the model chosen in th
 | **Mind map** | Branches that open and close; drag to move, **Ctrl + wheel** or the − / + buttons to zoom, Fit; SVG/PNG download; click **?** by a point to ask about it |
 | **Slides** | A deck previewed slide by slide, .pptx download (see [AI-made files](/help/files)). Each slide gets the layout its content fits: steps, two columns, a table, big numbers, a quote, cards, a divider; a deck of 5 or more uses at least 3 kinds |
 | **Infographic** | A poster of numbers and key ideas, SVG/PNG download. The AI picks a layout for the ideas (**2 columns**, **List**, **3 columns**) and for the steps (down or across); switch the ideas' layout with the buttons over the poster |
-| **Podcast** | A spoken piece read aloud: a **Conversation** (2 to 4 people talking) or a **Lesson** (1 or 2 teachers). Short is about 3 minutes, medium about 6, long about 11. Each speaker has a voice. Play, drag to seek, change the speed; the script lights up the line being said (click a line to hear it from there). Download the audio and the script (.md) |
+| **Podcast** | A spoken piece read aloud: a **Conversation** (2 to 4 people talking) or a **Lesson** (1 or 2 teachers). Short is about 3 minutes, medium about 6, long about 11. Each speaker has a voice. On the left, the sound: a waveform (click or drag on it to seek), Play, a speed menu from 0.5× to 2×, the volume, and a ring around whoever is speaking. On the right, the script with the line being said lit up (click a line to hear it from there). Download the audio and the script (.md) |
 
 ### Podcasts and voices
 
 - Pick the reading model on the **Models** page, **Voice** tab. 9Router's **edge-tts** is free, with two Vietnamese voices: Hoài My (female) and Nam Minh (male). Gemini's TTS models have 30 voices that read Vietnamese too. Click **Try** to hear a sentence.
+- Need a key 9Router does not hold? On the **Embedding**, **Image** and **Voice** tabs, pick **Custom endpoint…** in the provider box. Choose the API: **OpenAI-compatible** (9Router with a key of its own, OpenAI, or a server on this computer) or **Google (Gemini API)** (a key from Google AI Studio, calling Google's own API). Then type the address and the key and click **List models**. The key stays on this computer and is never shown again. Anthropic has no embedding, picture or voice API.
 - The AI writes the script first with the model in the top bar, then reads it line by line. The item's row shows *Recording 12/40* meanwhile.
 - If reading fails midway, or no reading model is picked, the script is kept. Use **Record again** in its **⋮** menu to read it without writing it again.
 - Only notebooks speak. A cloud reading model gets each line of the script; Local only blocks it.

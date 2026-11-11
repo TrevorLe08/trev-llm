@@ -10,7 +10,7 @@ export interface Provider {
 
 // Notebook search by meaning (Models page, Embedding tab): the model in use and how far its vectors have got.
 export interface EmbedStatus {
-  choice: { providerId: string; model: string } | null;
+  choice: { providerId: string; model: string; custom?: { api: 'openai' | 'gemini'; baseUrl: string; apiKey: string; hasKey?: boolean } } | null; // custom: an endpoint typed on the tab (components/models/ModelPicker.tsx)
   passages: number; // of notebook sources read so far
   embedded: number; // of those, with a vector from this model
   unindexed: number; // sources no question has read yet

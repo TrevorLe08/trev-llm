@@ -1,5 +1,4 @@
 import OpenAI from 'openai';
-import { z } from 'zod';
 import { all, db, get, run, tx, type ProviderRow } from '../core/db.ts';
 import { friendlyError } from '../core/http.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
@@ -8,6 +7,7 @@ import { estTokens } from '../chat/context.ts';
 import { assertMayUse } from '../chat/privacy.ts';
 import { isEmbeddingModel } from '../models/gguf.ts';
 import { embedRouterKey, scanModels } from '../models/llama.ts';
+import { choiceProvider, geminiEmbed, geminiModels, ModelChoice, publicChoice } from '../models/endpoint.ts';
 import { openaiClient } from '../models/providers.ts';
 import { modelId, vendorOf } from '../models/vendors.ts';
 import { ensureIndexed, searchChunks, type Passage } from './chunks.ts';
@@ -16,8 +16,8 @@ import { ensureIndexed, searchChunks, type Passage } from './chunks.ts';
 // the Models page, a question gets one too, and the passages nearest to it are ranked together with BM25's. A question
 // in Vietnamese then finds the English passage that says the same. Without a model, or while it fails or has not got to
 // a source yet, the keyword search alone answers, as before.
-export const EmbedChoice = z.object({ providerId: z.string().min(1), model: z.string().trim().min(1).max(300) });
-export type EmbedChoice = z.infer<typeof EmbedChoice>;
+export const EmbedChoice = ModelChoice; // a provider's model, or one at an endpoint typed on the tab (models/endpoint.ts)
+export type EmbedChoice = ModelChoice;
 
 export function embedChoice(): EmbedChoice | null {
   try {
@@ -46,9 +46,13 @@ export const dot = (a: Float32Array, b: Float32Array) => {
 
 // Refused (privacy.ts) for a cloud provider in local-only mode, like every other request to a model.
 export async function embed(c: EmbedChoice, input: string[], signal?: AbortSignal): Promise<Float32Array[]> {
-  const p = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', c.providerId);
-  if (!p) throw new Error('The embedding provider no longer exists');
+  const p = choiceProvider(c);
   assertMayUse(p);
+  if (c.custom?.api === 'gemini') {
+    const vectors = await geminiEmbed(p, c.model, input, signal);
+    logUsage({ kind: 'embed' }, c.providerId, c.model, { input: Math.round(input.reduce((a, s) => a + estTokens(s), 0)), output: 0 });
+    return vectors.map(unit);
+  }
   const client = p.kind === 'llamacpp' ? new OpenAI({ ...(await embedRouterKey()), maxRetries: 0 }) : await openaiClient(p);
   const res = await client.embeddings.create({ model: c.model, input, encoding_format: 'float' }, { signal });
   // Gemini (directly or through 9Router) reports no usage for embeddings: estimate it rather than log 0
@@ -59,8 +63,9 @@ export async function embed(c: EmbedChoice, input: string[], signal?: AbortSigna
 
 // What can be picked: llama.cpp's GGUF files that are embedding models, 9Router's own list of embedding models (its
 // usual list leaves them out), else the models of the provider's list named like one.
-export async function embeddingModels(p: ProviderRow): Promise<string[]> {
+export async function embeddingModels(p: ProviderRow, c?: Pick<EmbedChoice, 'custom'>): Promise<string[]> {
   if (p.kind === 'llamacpp') return scanModels().filter((m) => isEmbeddingModel(m.path)).map((m) => m.id);
+  if (c?.custom?.api === 'gemini') return geminiModels(p, 'embed');
   const vendor = vendorOf(p);
   if (vendor === 'anthropic') return []; // no embedding API
   if (!vendor) {
@@ -139,7 +144,7 @@ export function embedStatus() {
   const n = (sql: string, ...a: string[]) => get<{ n: number }>(sql, ...a)!.n;
   const inNotebooks = 'attachment_id IN (SELECT attachment_id FROM notebook_sources)';
   return {
-    choice: c,
+    choice: publicChoice(c),
     passages: n(`SELECT count(*) AS n FROM rag_fts WHERE ${inNotebooks}`),
     embedded: c ? n(`SELECT count(*) AS n FROM rag_vec WHERE model = ? AND ${inNotebooks}`, tag(c)) : 0,
     // sources no question has read yet: their passages are not counted until then (or Build)

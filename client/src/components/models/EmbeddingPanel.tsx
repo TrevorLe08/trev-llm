@@ -2,66 +2,34 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
-import { Cloud, Database, Folder, List, Loader2, Play, Power, Trash2 } from 'lucide-react';
+import { Database, Folder, Loader2, Play, Power, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { embeddingQuery, llamaQuery, privacyQuery, providersQuery, queryClient } from '@/api/queries.ts';
+import { embeddingQuery, llamaQuery, providersQuery, queryClient } from '@/api/queries.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
-import { ProviderIcon } from '@/components/models/ModelIcon.tsx';
+import ModelPicker, { changedFrom, choiceTarget, ProviderSelect, type ModelChoice } from '@/components/models/ModelPicker.tsx';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { EmbedStatus } from '@/types.ts';
 
-const OTHER = '\u0000other'; // the "type a name" entry of the model list
-
 const size = (n: number) => `${(n / 1024 ** 2).toFixed(n < 10 * 1024 ** 2 ? 1 : 0)} MB`;
 
-// Every provider; the cloud ones cannot be picked in local-only mode.
-export function ProviderSelect({ value, label, onChange }: { value: string; label: string; onChange: (id: string) => void }) {
-  const { data: providers = [] } = useQuery(providersQuery);
-  const { data: privacy } = useQuery(privacyQuery);
-  return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className="w-48" aria-label={label}>
-        <SelectValue placeholder="Provider" />
-      </SelectTrigger>
-      <SelectContent>
-        {providers.map((p) => (
-          <SelectItem key={p.id} value={p.id} disabled={privacy?.localOnly && p.location === 'cloud'}>
-            <ProviderIcon provider={p} className="size-4" />
-            {p.name}
-            {p.location === 'cloud' && <Cloud className="size-3.5 text-muted-foreground" aria-label="Cloud" />}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
 
 // The model notebook search uses to find passages by meaning (server rag/embed.ts), beside the keyword search.
 export default function EmbeddingPanel() {
   const { data: providers = [] } = useQuery(providersQuery);
   const { data: st } = useQuery(embeddingQuery);
-  const [draft, setDraft] = useState<{ providerId: string; model: string } | null>(null);
-  const [typing, setTyping] = useState(false); // a model the provider does not list
+  const [draft, setDraft] = useState<ModelChoice | null>(null);
   const [saving, setSaving] = useState(false);
-  const pick = draft ?? st?.choice ?? { providerId: '', model: '' };
-  const provider = providers.find((p) => p.id === pick.providerId);
-  const { data: models = [], error: modelsError, isFetching } = useQuery({
-    queryKey: ['embedding-models', pick.providerId],
-    queryFn: () => api<string[]>(`/settings/embedding/models?providerId=${encodeURIComponent(pick.providerId)}`),
-    enabled: !!pick.providerId,
-    staleTime: 60_000,
-  });
+  const pick: ModelChoice = draft ?? st?.choice ?? { providerId: '', model: '' };
+  const provider = choiceTarget(pick, providers); // a provider, or the endpoint typed on the tab
   const { data: llama } = useQuery({ ...llamaQuery, enabled: provider?.kind === 'llamacpp' });
-  const using = st?.choice && providers.find((p) => p.id === st.choice!.providerId);
-  const changed = !!pick.model.trim() && (pick.providerId !== st?.choice?.providerId || pick.model.trim() !== st?.choice?.model);
+  const using = choiceTarget(st?.choice, providers);
+  const changed = changedFrom(pick, st?.choice);
   const pct = st?.passages ? Math.round((100 * st.embedded) / st.passages) : 0;
-  // a text box when the provider lists nothing, the user chose to type, or the model in use is not in the list
-  const free = typing || (!isFetching && !models.length) || (!!pick.model && !isFetching && !models.includes(pick.model));
 
-  const save = async (choice: { providerId: string; model: string } | null) => {
+  const save = async (choice: ModelChoice | null) => {
     let confirmCloud = false;
     if (choice && provider?.location === 'cloud') {
       const ok = await ask({
@@ -76,7 +44,6 @@ export default function EmbeddingPanel() {
     try {
       queryClient.setQueryData(embeddingQuery.queryKey, await api<EmbedStatus>('/settings/embedding', 'PUT', { choice, confirmCloud }));
       setDraft(null);
-      setTyping(false);
       toast.success(choice ? `Notebook search now uses ${choice.model} too` : 'Notebook search uses keywords only');
     } catch (err) {
       toast.error((err as Error).message);
@@ -118,52 +85,8 @@ export default function EmbeddingPanel() {
       </p>
 
       <div className="flex flex-wrap items-center gap-2">
-        <ProviderSelect value={pick.providerId} label="Embedding provider" onChange={(v) => (setDraft({ providerId: v, model: '' }), setTyping(false))} />
-        {free ? (
-          <>
-            <Input className="w-80" placeholder="Model name" value={pick.model} onChange={(e) => setDraft({ ...pick, model: e.target.value })} aria-label="Embedding model" autoFocus={typing} />
-            {models.length > 0 && (
-              <Button
-                variant="ghost"
-                size="icon"
-                title="Pick from the list"
-                aria-label="Pick from the list"
-                onClick={() => {
-                  setTyping(false);
-                  setDraft({ ...pick, model: '' });
-                }}
-              >
-                <List />
-              </Button>
-            )}
-          </>
-        ) : (
-          <Select
-            value={pick.model}
-            disabled={!pick.providerId || isFetching}
-            onValueChange={(v) => {
-              if (v === OTHER) {
-                setTyping(true);
-                setDraft({ ...pick, model: '' });
-              } else setDraft({ ...pick, model: v });
-            }}
-          >
-            <SelectTrigger className="w-80" aria-label="Embedding model">
-              {isFetching ? <span className="text-muted-foreground">Loading models…</span> : <SelectValue placeholder="Model" />}
-            </SelectTrigger>
-            <SelectContent>
-              {models.map((m) => (
-                <SelectItem key={m} value={m}>
-                  {m}
-                </SelectItem>
-              ))}
-              <SelectItem value={OTHER} className="text-muted-foreground">
-                Another model (type its name)…
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        )}
-        <Button disabled={!changed || saving} onClick={() => void save({ providerId: pick.providerId, model: pick.model.trim() })}>
+        <ModelPicker tab="embedding" label="Embedding" value={pick} onChange={setDraft} />
+        <Button disabled={!changed || saving} onClick={() => void save({ ...pick, model: pick.model.trim() })}>
           {saving && <Loader2 className="animate-spin" />} Use this model
         </Button>
         {st?.choice && (
@@ -172,14 +95,6 @@ export default function EmbeddingPanel() {
           </Button>
         )}
       </div>
-      {modelsError && <p className="text-sm text-destructive">{(modelsError as Error).message}</p>}
-      {pick.providerId && !isFetching && !models.length && !modelsError && (
-        <p className="max-w-3xl text-sm text-muted-foreground">
-          {provider?.kind === 'llamacpp'
-            ? 'No embedding model in your model folders yet. Put one there (for example bge-m3 or Qwen3-Embedding-0.6B in Q8_0), next to your text models, then come back.'
-            : 'This provider lists no embedding model: type its name if it has one.'}
-        </p>
-      )}
       {provider?.kind === 'llamacpp' && llama && (
         <div className="max-w-3xl space-y-1 text-sm text-muted-foreground">
           <p>
@@ -201,7 +116,7 @@ export default function EmbeddingPanel() {
         </div>
       )}
       {provider?.location === 'cloud' && <p className="text-sm text-amber-600">Cloud: the text of every notebook source will be sent to {provider.name}. You are asked to confirm first.</p>}
-      {provider?.kind === 'llamacpp' && models.length > 0 && (
+      {provider?.kind === 'llamacpp' && (
         <p className="max-w-3xl text-sm text-muted-foreground">
           It runs in its own llama-server beside the chat model. To leave the GPU to the chat model, set GPU offload to 0 layers in its Load settings on the Text tab: questions are then
           embedded on the CPU (a fraction of a second each), but embedding whole books takes much longer.

@@ -296,7 +296,7 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }:
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       {/* one height for every output, so moving between parts, cards or questions does not resize the dialog */}
-      <DialogContent className={cn('flex h-[85vh] flex-col gap-3', o.content?.cards || o.content?.questions ? 'sm:max-w-2xl' : o.kind === 'podcast' ? 'sm:max-w-3xl' : 'sm:max-w-7xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
+      <DialogContent className={cn('flex h-[85vh] flex-col gap-3', o.content?.cards || o.content?.questions ? 'sm:max-w-2xl' : o.kind === 'podcast' ? 'sm:max-w-6xl' : 'sm:max-w-7xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader className="pr-8">
           <DialogTitle className="text-base">{o.title}</DialogTitle>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">

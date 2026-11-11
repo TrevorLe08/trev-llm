@@ -1,19 +1,17 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { List, Loader2, Power, Volume2 } from 'lucide-react';
+import { Loader2, Power, Volume2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { providersQuery, queryClient } from '@/api/queries.ts';
-import { ProviderSelect } from '@/components/models/EmbeddingPanel.tsx';
+import ModelPicker, { changedFrom, choiceTarget, type ModelChoice } from '@/components/models/ModelPicker.tsx';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { Voice } from '@/types.ts';
 
-const OTHER = '\u0000other'; // the "type a name" entry of the model list
-type Choice = { providerId: string; model: string };
-export const voiceQuery = { queryKey: ['voice-model'], queryFn: () => api<{ choice: Choice | null }>('/settings/voice') };
+export const voiceQuery = { queryKey: ['voice-model'], queryFn: () => api<{ choice: ModelChoice | null }>('/settings/voice') };
 // The voices a speech model reads with (server chat/speech.ts voicesFor); [] when they are not known.
 export const voicesQuery = (model: string) => ({ queryKey: ['voices', model], queryFn: () => api<Voice[]>(`/settings/voice/voices?model=${encodeURIComponent(model)}`), enabled: !!model, staleTime: Infinity });
 export const voiceLabel = (v: Voice) => `${v.name}${v.lang ? ` (${v.lang === 'vi' ? 'Vietnamese' : 'English'})` : ''}${v.gender ? `, ${v.gender}` : ''}`;
@@ -22,32 +20,23 @@ export const voiceLabel = (v: Voice) => `${v.name}${v.lang ? ` (${v.lang === 'vi
 export default function VoicePanel() {
   const { data: providers = [] } = useQuery(providersQuery);
   const { data: st } = useQuery(voiceQuery);
-  const [draft, setDraft] = useState<Choice | null>(null);
-  const [typing, setTyping] = useState(false);
+  const [draft, setDraft] = useState<ModelChoice | null>(null);
   const [saving, setSaving] = useState(false);
   const [voice, setVoice] = useState('');
   const [text, setText] = useState('Xin chào, hôm nay chúng ta cùng ôn lại chương ba.');
   const [trying, setTrying] = useState(false);
   const pick = draft ?? st?.choice ?? { providerId: '', model: '' };
-  const provider = providers.find((p) => p.id === pick.providerId);
-  const { data: models = [], error: modelsError, isFetching } = useQuery({
-    queryKey: ['voice-models', pick.providerId],
-    queryFn: () => api<string[]>(`/settings/voice/models?providerId=${encodeURIComponent(pick.providerId)}`),
-    enabled: !!pick.providerId,
-    staleTime: 60_000,
-  });
   const { data: voices = [] } = useQuery(voicesQuery(pick.model.trim()));
-  const using = st?.choice && providers.find((p) => p.id === st.choice!.providerId);
-  const changed = !!pick.model.trim() && (pick.providerId !== st?.choice?.providerId || pick.model.trim() !== st?.choice?.model);
-  const free = typing || (!isFetching && !models.length) || (!!pick.model && !isFetching && !models.includes(pick.model));
+  const target = choiceTarget(pick, providers);
+  const using = choiceTarget(st?.choice, providers);
+  const changed = changedFrom(pick, st?.choice);
   const heard = voice && (!voices.length || voices.some((v) => v.id === voice)) ? voice : (voices[0]?.id ?? '');
 
-  const save = async (choice: Choice | null) => {
+  const save = async (choice: ModelChoice | null) => {
     setSaving(true);
     try {
-      queryClient.setQueryData(voiceQuery.queryKey, await api<{ choice: Choice | null }>('/settings/voice', 'PUT', { choice }));
+      queryClient.setQueryData(voiceQuery.queryKey, await api<{ choice: ModelChoice | null }>('/settings/voice', 'PUT', { choice: choice && { ...choice, model: choice.model.trim() } }));
       setDraft(null);
-      setTyping(false);
       toast.success(choice ? `Podcasts are now read with ${choice.model}` : 'Voices are off: podcasts keep their script only');
     } catch (err) {
       toast.error((err as Error).message);
@@ -58,7 +47,7 @@ export default function VoicePanel() {
   const tryIt = async () => {
     setTrying(true);
     try {
-      const r = await api<{ url: string }>('/settings/voice/test', 'POST', { choice: { providerId: pick.providerId, model: pick.model.trim() }, voice: heard, text });
+      const r = await api<{ url: string }>('/settings/voice/test', 'POST', { choice: { ...pick, model: pick.model.trim() }, voice: heard, text });
       await new Audio(r.url).play();
     } catch (err) {
       toast.error((err as Error).message);
@@ -71,47 +60,13 @@ export default function VoicePanel() {
     <div className="space-y-4">
       <p className="max-w-3xl text-sm text-muted-foreground">
         The model that reads a notebook&apos;s podcasts aloud (Studio, Podcast), each speaker with a voice of its own. Only notebooks speak. 9Router lists its speech models: Edge (free, two
-        Vietnamese voices: Hoài My and Nam Minh), Gemini (30 voices that speak Vietnamese too) and OpenAI.
+        Vietnamese voices: Hoài My and Nam Minh), Gemini (30 voices that speak Vietnamese too) and OpenAI. For a key 9Router does not hold, pick Custom endpoint (Google&apos;s own API
+        reads with Gemini&apos;s voices).
       </p>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <ProviderSelect value={pick.providerId} label="Voice provider" onChange={(v) => (setDraft({ providerId: v, model: '' }), setTyping(false))} />
-        {free ? (
-          <>
-            <Input className="w-80" placeholder="Model name" value={pick.model} onChange={(e) => setDraft({ ...pick, model: e.target.value })} aria-label="Voice model" autoFocus={typing} />
-            {models.length > 0 && (
-              <Button variant="ghost" size="icon" title="Pick from the list" aria-label="Pick from the list" onClick={() => (setTyping(false), setDraft({ ...pick, model: '' }))}>
-                <List />
-              </Button>
-            )}
-          </>
-        ) : (
-          <Select
-            value={pick.model}
-            disabled={!pick.providerId || isFetching}
-            onValueChange={(v) => {
-              if (v === OTHER) {
-                setTyping(true);
-                setDraft({ ...pick, model: '' });
-              } else setDraft({ ...pick, model: v });
-            }}
-          >
-            <SelectTrigger className="w-80" aria-label="Voice model">
-              {isFetching ? <span className="text-muted-foreground">Loading models…</span> : <SelectValue placeholder="Model" />}
-            </SelectTrigger>
-            <SelectContent>
-              {models.map((m) => (
-                <SelectItem key={m} value={m}>
-                  {m === 'edge-tts' ? 'edge-tts (free)' : m}
-                </SelectItem>
-              ))}
-              <SelectItem value={OTHER} className="text-muted-foreground">
-                Another model (type its name)…
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        )}
-        <Button disabled={!changed || saving} onClick={() => void save({ providerId: pick.providerId, model: pick.model.trim() })}>
+      <div className="flex flex-wrap items-start gap-2">
+        <ModelPicker tab="voice" label="Voice" value={pick} onChange={setDraft} />
+        <Button disabled={!changed || saving} onClick={() => void save(pick)}>
           {saving && <Loader2 className="animate-spin" />} Use this model
         </Button>
         {st?.choice && (
@@ -120,13 +75,8 @@ export default function VoicePanel() {
           </Button>
         )}
       </div>
-      {modelsError && <p className="text-sm text-destructive">{(modelsError as Error).message}</p>}
-      {pick.providerId && !isFetching && !models.length && !modelsError && (
-        <p className="max-w-3xl text-sm text-muted-foreground">
-          {provider?.kind === 'llamacpp' ? 'llama.cpp does not speak. Pick 9Router, or a speech server with an OpenAI speech API added as a provider.' : 'This provider lists no speech model: type its name if it has one.'}
-        </p>
-      )}
-      {provider?.location === 'cloud' && <p className="text-sm text-amber-600">Cloud: each line of a podcast is sent to {provider.name} to be read aloud.</p>}
+      {target?.kind === 'llamacpp' && <p className="max-w-3xl text-sm text-muted-foreground">llama.cpp does not speak. Pick 9Router, a custom endpoint, or a speech server with an OpenAI speech API.</p>}
+      {target?.location === 'cloud' && <p className="text-sm text-amber-600">Cloud: each line of a podcast is sent to {target.name} to be read aloud.</p>}
 
       <div className="max-w-3xl space-y-3 rounded-lg border p-4">
         <div className="flex flex-wrap items-center gap-2 text-sm">

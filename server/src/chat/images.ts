@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { toFile } from 'openai';
-import { z } from 'zod';
 import { get, run, UPLOAD_DIR, type ConversationRow, type ProviderRow } from '../core/db.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage } from '../core/usage.ts';
 import { inDir } from '../agent/tools.ts';
+import { apiOf, choiceProvider, geminiModels, geminiRoot, ModelChoice } from '../models/endpoint.ts';
 import { openaiClient } from '../models/providers.ts';
 import { modelId, vendorOf } from '../models/vendors.ts';
 import type { Entry } from '../tools/index.ts';
@@ -17,8 +17,8 @@ import { allMessages, attachmentIdsOf } from './store.ts';
 // Making pictures: the model picked on the Models page's Image tab draws what a chat, a Trev or an agent run asks
 // image_create for. Gemini directly through its own API (its OpenAI-compatible one cannot make pictures with these
 // models), everything else (9Router, OpenAI, a local image server) through the OpenAI images API.
-export const ImageChoice = z.object({ providerId: z.string().min(1), model: z.string().trim().min(1).max(300) });
-export type ImageChoice = z.infer<typeof ImageChoice>;
+export const ImageChoice = ModelChoice; // a provider's model, or one at an endpoint typed on the tab (models/endpoint.ts)
+export type ImageChoice = ModelChoice;
 
 export function imageChoice(): ImageChoice | null {
   try {
@@ -50,8 +50,9 @@ const EXT: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg',
 
 // What can be picked: 9Router's own list of image models (its usual list leaves them out), else the provider's models
 // named like one. llama.cpp makes no pictures: a local image server is added as an OpenAI-compatible provider.
-export async function imageModels(p: ProviderRow): Promise<string[]> {
+export async function imageModels(p: ProviderRow, c?: Pick<ModelChoice, 'custom'>): Promise<string[]> {
   if (p.kind === 'llamacpp' || vendorOf(p) === 'anthropic') return [];
+  if (c?.custom?.api === 'gemini') return geminiModels(p, 'image');
   if (!vendorOf(p)) {
     const res = await fetch(`${p.base_url.replace(/\/$/, '')}/models/image`, { headers: { Authorization: `Bearer ${p.api_key || 'none'}` }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
     const list = res?.ok ? ((await res.json().catch(() => ({}))) as { data?: { id: string }[] }).data : undefined;
@@ -85,16 +86,15 @@ export function geminiPicture(r: GeminiReply): Uint8Array {
 // One picture from `prompt`, starting from `inputs` when given (an edit). Refused for a cloud provider in local-only
 // mode or a local-only Trev, like every request to a model.
 export async function makeImage(c: ImageChoice, o: { prompt: string; aspect?: Aspect; inputs?: Picture[]; conv?: Pick<ConversationRow, 'id' | 'project_id'> }, signal?: AbortSignal): Promise<Picture> {
-  const p = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', c.providerId);
-  if (!p) throw new Error('The image provider no longer exists: pick another on the Models page, Image tab');
+  const p = choiceProvider(c);
   assertMayUse(p, o.conv);
   const aspect = o.aspect ?? '1:1';
   const inputs = o.inputs ?? [];
   const use = { kind: 'image' as const, conversationId: o.conv?.id };
   let bytes: Uint8Array;
   const vendor = vendorOf(p);
-  if (vendor === 'gemini') {
-    const res = await fetch(`${new URL(p.base_url).origin}/v1beta/models/${encodeURIComponent(modelId(c.model))}:generateContent`, {
+  if (apiOf(p, c) === 'gemini') {
+    const res = await fetch(`${geminiRoot(p.base_url)}/models/${encodeURIComponent(modelId(c.model))}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': p.api_key },
       body: JSON.stringify(geminiBody(o.prompt, aspect, inputs)),
