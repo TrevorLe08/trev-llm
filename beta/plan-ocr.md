@@ -1,5 +1,7 @@
 # Kế hoạch: đọc PDF scan (OCR) và lấy ảnh trong tài liệu
 
+**Trạng thái (11/11/2026):** giai đoạn 1 và 2 đã làm (`server/src/rag/ocr.ts`, `ocr-lane.ts`, `images.ts`), giai đoạn 3 chưa. Tốc độ đo ngày 11/11/2026 trên Core 7 240H (16 luồng), 32 trang scan tiếng Việt ở 250 DPI: 4 luồng 0,54 s/trang, 8 luồng 0,41–0,47 s/trang (app dùng 8 từ ngày này), 12 luồng không nhanh hơn. 200 DPI không nhanh hơn mà chữ khác đi 8,6%.
+
 Mục tiêu: sách scan (PDF không bôi đen được chữ) thành nguồn notebook đọc được, chạy trên máy, không tốn token; sau đó lấy
 được ảnh trong tài liệu để xem. Làm theo 3 giai đoạn, mỗi giai đoạn xong thì kiểm tra rồi mới sang giai đoạn sau.
 
@@ -28,7 +30,7 @@ Mục tiêu: sách scan (PDF không bôi đen được chữ) thành nguồn not
 Xong khi: tải một PDF chỉ có ảnh vào notebook, thấy tiến độ, xong thì chat và Studio đọc được chữ có dấu, trích dẫn đúng
 trang; test tự động tạo PDF ảnh nhỏ và kiểm chữ đọc ra; đo được số giây mỗi trang trên máy này.
 
-## Giai đoạn 2: lấy ảnh trong tài liệu (chỉ để xem, không gửi cho AI)
+## Giai đoạn 2: lấy ảnh trong tài liệu (chỉ để xem, không gửi cho AI) [xong]
 
 - Word, PowerPoint, Excel: ảnh trong thư mục `media/` của file zip (đã có `fflate`).
 - PDF: `unpdf` `extractImages` từng trang, đổi sang PNG; bỏ ảnh nhỏ hơn 64 px (logo, gạch đầu dòng).
@@ -44,3 +46,5 @@ trang; test tự động tạo PDF ảnh nhỏ và kiểm chữ đọc ra; đo �
 ## Chưa làm
 
 OCR cho file gắn vào chat thường và tệp project, tách hình minh họa khỏi trang scan, PaddleOCR (cần Python).
+
+Cách đọc nhanh hơn chưa thử: Tesseract cài trên máy thay cho bản WASM, OCR chạy trên GPU (PaddleOCR, RapidOCR), hoặc cho model có thị giác đọc trang (tốn token, gửi trang ra ngoài).

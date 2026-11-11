@@ -10,8 +10,9 @@ import { dropIndex } from './chunks.ts';
 
 // Reads the scanned pages of PDFs on this computer (Tesseract, no network), one file at a time in the background.
 // Each page is saved as soon as it is read, so a job stopped by a restart goes on from where it was. The pages of a file
-// are read by several lanes at once; a lane is a thread (ocr-lane.ts), so the server stays responsive.
-const LANES = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 4)));
+// are read by several lanes at once; a lane is a thread (ocr-lane.ts), so the server stays responsive. Half the CPU's
+// threads, up to 8: on 16 threads (Core 7 240H) 8 lanes read a scanned page in 0.41 s against 0.54 s with 4, and 12 no faster.
+const LANES = Math.max(1, Math.min(8, Math.floor(availableParallelism() / 2)));
 
 const require = createRequire(import.meta.url);
 let running = false;

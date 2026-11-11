@@ -1,6 +1,6 @@
 # Trev AI 🍌
 
-Web chat chạy local với model từ **llama.cpp** (chạy trên máy), **9router** và API key của OpenAI, Gemini, Claude, OpenRouter. Trong app có trang **Help** (sidebar, `/help`): 15 hướng dẫn chi tiết kèm hình minh họa (mục cuối là thư viện giao diện thông minh vẽ sống, bấm thử được), mỗi phần một địa chỉ riêng (`/help/projects`, `/help/notebooks`, `/help/interactive`…), bằng tiếng Việt và tiếng Anh. Nội dung ở `client/src/components/help/guides.ts`, hình ở `client/public/help-img/`.
+Web chat chạy local với model từ **llama.cpp** (chạy trên máy), **9router** và API key của OpenAI, Gemini, Claude, OpenRouter. Ngoài chat còn có **Trevs** (project), **Notebooks** (hỏi đáp có trích dẫn từ tài liệu, OCR, Studio, Podcast), **Agent** (làm việc nhiều bước trên folder hay notebook) và tạo ảnh. Trong app có trang **Help** (sidebar, `/help`): 16 hướng dẫn chi tiết kèm hình minh họa (mục cuối là thư viện giao diện thông minh vẽ sống, bấm thử được), mỗi phần một địa chỉ riêng (`/help/projects`, `/help/notebooks`, `/help/interactive`…), bằng tiếng Việt và tiếng Anh. Nội dung ở `client/src/components/help/guides.ts`, hình ở `client/public/help-img/`.
 
 ## Chạy
 
@@ -20,15 +20,19 @@ Dùng hằng ngày (không phải lúc sửa code): bấm đúp **`Trev AI.bat`*
 
 ## Dùng API key của OpenAI, Gemini, Claude…
 
-Settings → Providers → **Add provider** → bấm **OpenAI**, **Google Gemini**, **Anthropic Claude** hoặc **OpenRouter** để điền sẵn địa chỉ, rồi dán API key (có link lấy key ngay dưới ô) → Add → **Test connection**.
+Settings → Providers → **Add provider** → bấm **OpenAI**, **Google Gemini**, **Anthropic Claude** hoặc **OpenRouter** để điền sẵn địa chỉ và loại, rồi dán API key (có link lấy key ngay dưới ô) → Add → **Test connection**.
 
-- Các hãng này được gọi qua endpoint tương thích OpenAI của chính họ, nên chat, công cụ và ảnh đều dùng được như 9router. App tự xử lý vài khác biệt:
-  - Claude: không gửi `temperature` và `top_p` (Claude 4.7 trở lên từ chối các giá trị này); danh sách model lấy bằng header `x-api-key`.
+- Ô **Type** là loại API mà provider nói:
+  - **OpenAI-compatible:** OpenAI, OpenRouter, 9router, Ollama và hầu hết server khác.
+  - **Anthropic-compatible:** API Messages của Anthropic (`@anthropic-ai/sdk`), có prompt caching, phần suy nghĩ và mức effort. Claude đi đường này, dịch vụ khác nói cùng API cũng dùng được.
+  - **Google SDK (Gemini):** API riêng của Google qua Google Gen AI SDK (`@google/genai`), không qua lớp tương thích OpenAI. Chat (kể cả gọi tool, có chữ ký thought), embedding, ảnh (Gemini, Imagen) và giọng đọc đều đi đường này. Nghiên cứu ở `beta/google-sdk.md`.
+  - Provider Claude và Gemini thêm từ trước được tự chuyển sang loại mới một lần.
+- App tự xử lý vài khác biệt:
+  - Claude: không gửi `temperature` và `top_p` (Claude 4.7 trở lên từ chối các giá trị này).
   - OpenAI: `max_tokens` được gửi thành `max_completion_tokens` (model reasoning của OpenAI cần vậy).
   - Danh sách model của OpenAI và Gemini bỏ các model không chat được (embedding, giọng nói, tạo ảnh, video).
 - Ô **Context** trong chat hiện `đã dùng / giới hạn` và phần còn lại: Gemini lấy từ danh sách model riêng của Google (`inputTokenLimit`), Claude lấy `max_input_tokens`, OpenRouter báo sẵn. Riêng OpenAI không công bố context trong danh sách model, nên với OpenAI ô này chỉ hiện số token đã dùng.
 - Key lưu trên máy này (`server/data/app.db`, không mã hóa) và không bao giờ gửi về trình duyệt.
-- Chat với Claude đi qua API Messages của Anthropic (`@anthropic-ai/sdk`), có prompt caching, phần suy nghĩ và mức effort; Studio và tóm tắt vẫn qua lớp tương thích OpenAI. Gemini ghi lớp tương thích của họ vẫn đang beta.
 - **Giá:** Models → Settings của một model → *Price (USD per 1M tokens)*. Có giá thì mỗi câu trả lời hiện số tiền ngay dưới nó, và ô Context hiện tổng của chat.
 - Các provider này luôn là **Cloud**, nên Local only và hộp hỏi lại khi gửi file vẫn áp dụng.
 
@@ -59,9 +63,9 @@ Vào **Cài đặt → MCP / Skills**, rồi bật "Công cụ" ở ô nhập ti
 
 Gõ `/compact` (có thể thêm yêu cầu phía sau, ví dụ `/compact giữ lại các quyết định về code`) để model tóm tắt hội thoại. Từ tin nhắn sau, model chỉ nhận bản tóm tắt + các tin mới, đỡ tốn token. Bản tóm tắt hiện thành dải "Conversation compacted" bấm vào để xem. Tóm tắt xong thì các tin nhắn trước đó (cả các nhánh) bị xóa hẳn, file AI đã tạo trong đó chuyển xuống dưới dải tóm tắt; ô Context cập nhật ngay theo bản tóm tắt.
 
-## Projects
+## Trevs (project)
 
-Sidebar → **Projects** → nút thư mục "+" để tạo project. Mỗi project có **Instructions** và **Sources** (file nguồn).
+Sidebar → **Trevs** → nút thư mục "+" để tạo một Trev (trước đây gọi là project). Mỗi project có **Instructions** và **Sources** (file nguồn).
 
 - **Sources:** thêm từng file hoặc cả **folder** (nút Add → Folder, hoặc kéo thả). Nhận PDF, Word `.docx`, Excel `.xlsx`, PowerPoint `.pptx`, text, Markdown, CSV, code, LaTeX… và **ảnh**. Không đọc chữ trong bản scan hay hình; không hỗ trợ `.doc`/`.xls`/`.ppt` cũ.
   - Tối đa 1000 file, 200 MB mỗi project. Folder giữ nguyên đường dẫn và hiện dạng cây.
@@ -73,7 +77,7 @@ Sidebar → **Projects** → nút thư mục "+" để tạo project. Mỗi proj
   - Còn lại, model chỉ thấy danh sách file và tự mở bằng công cụ `project_search`, `project_read`, `project_list`. Cần model hỗ trợ tool calling; công cụ này luôn bật trong chat của project, không cần nút Tools.
   - Ảnh: ≤ 10 ảnh và model có vision thì gửi kèm; nhiều hơn thì model mở bằng `project_view_image`.
 - **Giao diện thông minh:** trong cả 3 kiểu chat (thường, project, notebook), AI có thể trả lời bằng giao diện tương tác thay vì chỉ chữ: thẻ số liệu, biểu đồ cột/đường/tròn, bảng sắp xếp được, máy tính có thanh trượt, checklist ô tròn (thêm/xóa việc được), mốc thời gian có icon, so sánh lựa chọn, danh sách địa điểm, form hỏi lại, bộ học theo cấp độ (flashcard + quiz chấm điểm cuối bài), sơ đồ tư duy và tab gộp các khối. AI viết một khối ` ```ui ` chứa JSON, app tự vẽ bằng component trong `client/src/components/ui-intelligent` và không chạy code nào của AI. Nút trong giao diện chỉ đưa câu hỏi vào ô chat để bạn tự gửi. Khối sai dạng (hoặc lỗi khi vẽ) thì hiện thành code kèm lý do. Tắt ở Settings → Personalization → **Interactive answers** để tiết kiệm khoảng 1.000 token mỗi tin nhắn. Tiến độ học, việc đã tick… chỉ giữ trong lúc mở trang.
-- **AI tạo file:** AI tạo được file chữ, code, Word, Excel, PowerPoint và PDF (xem `plan-files.md`). AI chỉ viết Markdown, app tự dựng file nên chữ Việt luôn đúng dấu.
+- **AI tạo file:** AI tạo được file chữ, code, Word, Excel, PowerPoint và PDF (xem `beta/plan-files.md`). AI chỉ viết Markdown, app tự dựng file nên chữ Việt luôn đúng dấu.
   - Trong chat của project, file được lưu vào project bằng `project_create_file`, xem trước được (pptx có ảnh từng slide).
   - Trong chat thường và chat notebook, `create_file` luôn bật. File nằm dưới câu trả lời để tải về và bị xóa cùng chat. File tạo trong notebook có thêm mục Sources cho các trích dẫn `[n]`.
   - Kết quả Studio dạng báo cáo và bảng tải về được dưới dạng Word, Excel hoặc PDF, không tốn token.
@@ -83,17 +87,39 @@ Sidebar → **Projects** → nút thư mục "+" để tạo project. Mỗi proj
   - File AI tạo không được gửi nguyên văn cho các chat sau, chỉ được liệt kê; model đọc lại bằng `project_read` khi cần.
   - Tải về luôn là file đính kèm, trình duyệt không mở trực tiếp, để file `.html` do AI viết không chạy được trong app.
   - Tải script do AI viết (`.bat`, `.ps1`, `.sh`, `.py`, `.js`, `.html`…) sẽ hỏi lại trước. File AI tạo không bao giờ tự chạy; rủi ro chỉ đến khi bạn tự chạy nó, nên hãy đọc code trước (script có thể bị cài lệnh độc qua prompt injection trong tài liệu nguồn).
-- **Notebooks (đang làm, xem `plan-notebook.md`):** mục **Notebooks** ở thanh bên. Một notebook gồm các **nguồn** (PDF, Word, PowerPoint, Excel, text; tối đa 300) và các chat hỏi đáp về chúng, tách riêng khỏi project. Mỗi câu hỏi chỉ gửi các đoạn nguồn khớp với nó (ít token hơn nhiều so với gửi nguyên văn); AI vẫn tìm thêm được bằng `source_search`.
-  - Tick nguồn nào thì chat đọc nguồn đó. Nguồn vừa ngữ cảnh thì gửi nguyên văn; nguồn lớn hơn thì AI tìm bằng `source_search` (BM25, bỏ dấu, có số trang) và đọc bằng `source_read`.
-  - Thả tài liệu vào ô chat của notebook là thêm nguồn; chat notebook không nhận file đính kèm.
-  - Nhờ AI trong chat ("tạo 20 flashcard về chương 2") thì AI gửi yêu cầu sang Studio bằng `studio_create`, kết quả hiện ở cột Studio như khi bấm nút.
-  - Khi bật Interactive answers, Summary, Study guide và FAQ có thể kèm khối ` ```ui ` trong từng phần; khối được kiểm bằng chính `parse.ts` của client trước khi lưu. Tắt thì Studio làm như thường, không tốn thêm token.
-  - Xóa nguồn hay xóa notebook không xóa tệp mà project, chat hoặc notebook khác còn dùng.
 - **Chat trong project không đính kèm file:** kéo file vào ô chat thì file được thêm vào project.
-- Chat trong project có địa chỉ riêng `/projects/<projectId>/chat/<chatId>`; chat thường là `/chat/<chatId>`. Link cũ tự chuyển sang đúng địa chỉ.
+- Chat trong Trev có địa chỉ riêng `/trevs/<projectId>/chat/<chatId>`; chat thường là `/chat/<chatId>`. Link cũ (`/projects/…`) tự chuyển sang đúng địa chỉ.
 - Chat thường có thể chuyển **vào** một project (menu "…" → Move to project), nhưng chat trong project thì ở luôn trong project đó: không gỡ ra hay chuyển sang project khác. Xóa project thì **xóa luôn các chat bên trong**.
 
 Chat thường chỉ nhận ảnh và tài liệu (PDF, Word, Excel, PowerPoint, txt, md, csv). Code và folder đưa vào project.
+
+## Notebooks
+
+Mục **Notebooks** ở thanh bên (kiểu NotebookLM; kế hoạch gốc ở `beta/plan-notebook.md`, nghiên cứu ở `beta/notebooklm-rag.md` và `beta/notebooklm-studio.md`). Một notebook gồm các **nguồn** (PDF, Word, PowerPoint, Excel, text, ảnh; tối đa 300, tính cả ghi chú) và các chat hỏi đáp về chúng, tách riêng khỏi Trev.
+
+- **Tìm đoạn:** mỗi câu hỏi chỉ gửi các đoạn nguồn khớp với nó (BM25 bỏ dấu, cộng embedding nếu bật, có số trang), ít token hơn nhiều so với gửi nguyên văn. AI tìm thêm bằng `source_search` và đọc bằng `source_read`. Bật **Search first** thì không gửi kèm đoạn nào, AI tự tìm.
+- **PDF scan** được đọc bằng OCR (Tesseract, trên máy, không tốn token), tối đa 8 luồng song song: khoảng 0,4–0,5 s mỗi trang trên máy 16 luồng.
+- **Prepare summaries** tóm tắt từng nguồn lớn, dùng cho chế độ **Overview** và cho Studio.
+- **Studio:** Study guide (kèm Summary, Key points, FAQ, bảng), Flashcards, Quiz (có chế độ Extend), Mind map, Infographic, Slides và **Podcast**. Nhờ AI trong chat ("tạo 20 flashcard về chương 2") thì AI gửi yêu cầu sang Studio bằng `studio_create`; kết quả hiện ngay trong chat và ở cột Studio.
+- **Podcast:** trò chuyện 2–4 người hoặc bài giảng 1–2 giáo viên, ngắn / vừa / dài. AI viết kịch bản rồi đọc từng câu bằng model ở tab **Voice** trên trang Models (Edge TTS miễn phí qua 9router, Gemini TTS, OpenAI TTS). Trình phát có sóng âm, tốc độ, âm lượng và kịch bản tô câu đang đọc. Âm thanh nằm ở `server/data/studio-audio/`.
+- Thả tài liệu vào ô chat của notebook là thêm nguồn; chat notebook không nhận file đính kèm.
+- Xóa nguồn hay xóa notebook không xóa tệp mà Trev, chat hoặc notebook khác còn dùng.
+
+## Agent
+
+Mục **Agent** ở thanh bên: giao một việc nhiều bước cho AI (thiết kế ở `beta/agent-mode.md`).
+
+- Làm trong một **folder** (đọc, sửa file, chạy lệnh, Undo cả lượt), trên các **notebook** (đọc nguồn, viết ghi chú, tick nguồn, tạo mục Studio kể cả podcast với đủ thông số), hoặc ngay trong app khi không có folder.
+- **Approval:** hỏi trước mọi thay đổi, chỉ hỏi trước lệnh và mục Studio, hoặc không hỏi gì.
+- Chọn folder bằng hộp thoại Explorer của Windows.
+
+## Tạo ảnh
+
+Trong chat thường, Trev và Agent (không có trong notebook), AI vẽ hoặc sửa ảnh bằng `image_create` với model ở tab **Image** trên trang Models (9router `/v1/images/generations`, Gemini, Imagen, OpenAI). Ảnh của chat nằm cạnh câu trả lời, của Trev thành file trong Trev, của Agent ghi vào folder đang làm.
+
+## Model cho Embedding, Image và Voice
+
+Mỗi tab chọn một provider có sẵn, hoặc **Custom endpoint…** với địa chỉ, key và loại API riêng (**OpenAI-compatible** hoặc **Google SDK**), cho key mà 9router không giữ. Anthropic không có API cho embedding, ảnh hay giọng đọc.
 
 ## Riêng tư: AI local và AI cloud
 
@@ -113,8 +139,10 @@ Settings → Personalization: chọn giọng văn, độ ấm áp, emoji, bảng
 
 - `server/` — Express 5 + `node:sqlite`. Dữ liệu ở `server/data/` (app.db + file đính kèm).
   - `src/core/` — DB, lỗi HTTP, job chạy nền (SSE), kiểm tra mạng.
-  - `src/models/` — provider, Auto, cài đặt từng model, llama.cpp, đọc GGUF, tách `<think>`.
-  - `src/chat/` — sinh câu trả lời: `generate.ts` (Auto, vòng tool, lưu kết quả), `stream.ts` (đọc stream + watchdog), `history.ts` (dựng tin nhắn gửi model), `store.ts` (truy vấn hội thoại), `context.ts`, `tree.ts`, `schema.ts`.
+  - `src/models/` — provider, Auto, cài đặt từng model, llama.cpp, đọc GGUF, tách `<think>`; `anthropic.ts` và `gemini.ts` đổi request kiểu OpenAI sang API riêng của Claude và Gemini; `endpoint.ts` là custom endpoint của các tab Embedding, Image, Voice.
+  - `src/rag/` — chia đoạn và tìm (BM25, embedding, rerank), OCR, lấy ảnh trong tài liệu.
+  - `src/agent/` — Agent: công cụ trên folder, notebook và app, snapshot để Undo.
+  - `src/chat/` — sinh câu trả lời: `generate.ts` (Auto, vòng tool, lưu kết quả), `stream.ts` (đọc stream + watchdog, cả Claude và Gemini), `history.ts` (dựng tin nhắn gửi model), `store.ts` (truy vấn hội thoại), `context.ts`, `tree.ts`, `schema.ts`; notebook (`notebooks.ts`, `studio.ts`, `summaries.ts`), ảnh (`images.ts`), giọng đọc (`speech.ts`), file Office và PDF.
   - `src/tools/` — MCP và skills.
   - `src/routes/` — các router Express, chỉ nhận request và gọi các module trên.
   - Test nằm trong `server/tests/` và `client/tests/`, cùng cấu trúc thư mục với `src/` (`server/tests/rag/embed.test.ts` kiểm `server/src/rag/embed.ts`).
@@ -122,11 +150,12 @@ Settings → Personalization: chọn giọng văn, độ ấm áp, emoji, bảng
   - `src/api/` — gọi server (`client.ts`: `api`, `sse`), các query TanStack, trạng thái mạng, llama.cpp.
   - `src/state/` — zustand: `store.ts` (cài đặt giao diện, theme), `chat.ts` (gửi / stream / stop / nhánh), `models.ts` (chọn model, test, preset).
   - `src/pages/` — mỗi route một trang (`router.tsx` nối chúng lại).
-  - `src/components/` — `chat/`, `layout/`, `models/`, `mcp/`, `skills/`, `profile/`; `ui/` là shadcn.
+  - `src/components/` — `chat/`, `layout/`, `models/`, `notebooks/`, `agent/`, `projects/`, `help/`, `ui-intelligent/`, `mcp/`, `skills/`, `profile/`, `privacy/`; `ui/` là shadcn.
   - `src/lib/` — hàm thuần + test.
 
 ## Lệnh
 
 - `pnpm test` — test của server và client.
+- Nhật ký các lần thử với AI thật (local và cloud) ở `beta/ai-tests.md`.
 - `pnpm build` — typecheck server, build client.
 - `pnpm --filter server rag-eval data/rag-eval/<bộ>.json [--show]` — chấm việc tìm đoạn của một notebook trên bộ câu hỏi có đáp án (cách viết bộ ở đầu `server/src/rag-eval.ts`).

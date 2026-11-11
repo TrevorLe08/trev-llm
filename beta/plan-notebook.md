@@ -1,8 +1,8 @@
 # Kế hoạch: làm "NotebookLM" trong Trev AI
 
-- **Lập:** 21/10/2026. **Trạng thái:** chưa bắt đầu (chưa viết dòng code nào cho phần này).
+- **Lập:** 21/10/2026. **Trạng thái (11/11/2026):** đã làm các cột mốc 1 đến 14 và Infographic (code ở `server/src/rag/`, `server/src/chat/notebooks.ts`, `studio.ts`, `summaries.ts`, `client/src/components/notebooks/`). Còn: số đo mốc token và thời gian của cột mốc 0, và Video (kế hoạch riêng ở [video.md](video.md)). Các mục "Số đo" và "Lỗi" bên dưới chỉ được điền ở những cột mốc đầu.
 - **Cách dùng file này:** làm **từng cột mốc một**, đúng thứ tự. Xong cột mốc nào thì **sửa hết lỗi nặng của nó** rồi mới mở cột mốc tiếp theo. Mỗi cột mốc có ô đánh dấu, mục "Số đo" và "Lỗi" để ghi lại tại chỗ, nên đọc file này là biết đang ở đâu.
-- **Nghiên cứu nền (đọc khi cần hiểu vì sao):** [beta/notebooklm-rag.md](beta/notebooklm-rag.md) (truy xuất, trích dẫn, chi phí) và [beta/notebooklm-studio.md](beta/notebooklm-studio.md) (9 đầu ra Studio). Cuối hai file đó có mục "Cập nhật 21/10/2026" về máy thật và Haiku.
+- **Nghiên cứu nền (đọc khi cần hiểu vì sao):** [beta/notebooklm-rag.md](notebooklm-rag.md) (truy xuất, trích dẫn, chi phí) và [beta/notebooklm-studio.md](notebooklm-studio.md) (9 đầu ra Studio). Cuối hai file đó có mục "Cập nhật 21/10/2026" về máy thật và Haiku.
 - **Quyết định 21/10/2026:** Notebook là **thực thể riêng** (bảng, trang, mục ở thanh bên), không nằm trong project. Project là không gian làm việc (thư mục, file do AI tạo, helpers); notebook là bộ nguồn để học. Hai bên **dùng chung** bảng `attachments` và chỉ mục chia đoạn. Studio gắn với `notebook_id`.
 - **Chưa đăng ký Claude API.** Kế hoạch này làm được hoàn toàn bằng **Gemini miễn phí (qua 9router)** và **Gemma 4 E4B local** (`google_gemma-4-E4B-it-IQ4_XS`). Haiku 5.5 chỉ vào ở cột mốc 11, sau khi bạn đăng ký.
 
@@ -36,18 +36,18 @@
 | 1 | PDF giữ số trang | [x] |
 | 2 | Chia đoạn + tìm kiếm BM25 | [x] |
 | 3 | Khung Notebook (thực thể riêng, chưa truy xuất) | [x] |
-| 4 | Truy xuất sẵn (chế độ "Chọn lọc") | [ ] |
+| 4 | Truy xuất sẵn (chế độ "Chọn lọc") | [x] |
 | 5 | Trích dẫn kiểm chứng được | [x] |
 | 6 | Đường ống Studio chung | [x] |
-| 7 | Flashcards + Quiz | [ ] |
-| 8 | Báo cáo + Bảng dữ liệu | [ ] |
-| 9 | Embedding (chỉ làm nếu BM25 chưa đủ) | [ ] |
-| 10 | Tóm tắt sẵn + chế độ "Tổng quan" | [ ] |
-| 11 | Đường gọi API gốc của Claude (sau khi đăng ký) | [ ] |
-| 12 | Bản đồ tư duy | [ ] |
-| 13 | Bản trình bày (.pptx) | [ ] |
-| 14 | Âm thanh (kịch bản + giọng đọc) | [ ] |
-| 15 | Infographic, Video (tùy chọn) | [ ] |
+| 7 | Flashcards + Quiz | [x] |
+| 8 | Báo cáo + Bảng dữ liệu | [x] |
+| 9 | Embedding (chỉ làm nếu BM25 chưa đủ) | [x] |
+| 10 | Tóm tắt sẵn + chế độ "Tổng quan" | [x] |
+| 11 | Đường gọi API gốc của Claude (sau khi đăng ký) | [x] (và Gemini qua Google SDK, 11/11/2026) |
+| 12 | Bản đồ tư duy | [x] |
+| 13 | Bản trình bày (.pptx) | [x] |
+| 14 | Âm thanh (kịch bản + giọng đọc) | [x] Podcast, 11/11/2026 |
+| 15 | Infographic, Video (tùy chọn) | Infographic [x], Video [ ] |
 
 Đường chính là **0 đến 8**: đã đủ để dùng đi học (chat có nguồn, trích dẫn, ôn bằng thẻ và quiz, báo cáo, bảng). Từ 9 trở đi mỗi cột mốc **độc lập**, làm cái nào thấy cần.
 
@@ -88,7 +88,7 @@
 ## Cột mốc 2: Chia đoạn + tìm kiếm BM25
 
 **Việc:**
-- Bảng mới `rag_chunks` và `rag_fts` gắn với `attachment_id` (không gắn project hay notebook, để cả hai dùng chung) (FTS5, `remove_diacritics 2`) trong `server/src/core/db.ts` (schema ở [beta/notebooklm-rag.md](beta/notebooklm-rag.md) mục 6.3).
+- Bảng mới `rag_chunks` và `rag_fts` gắn với `attachment_id` (không gắn project hay notebook, để cả hai dùng chung) (FTS5, `remove_diacritics 2`) trong `server/src/core/db.ts` (schema ở [beta/notebooklm-rag.md](notebooklm-rag.md) mục 6.3).
 - Làm sạch khi nạp: bỏ header/footer lặp, số trang trơ trọi.
 - Chia đoạn khoảng 300 đến 500 token, cắt theo đề mục/đoạn văn, chồng lấn 10 đến 15%; mỗi đoạn mang tệp, thứ tự, trang, đề mục. File mới ví dụ `server/src/rag/ingest.ts` và `search.ts`.
 - Nạp **chạy nền**, hiện tiến độ trong trang project (`ProjectPage.tsx`); xóa tệp thì xóa đoạn; tệp cũ có thể nạp lại.

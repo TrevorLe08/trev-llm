@@ -1,5 +1,7 @@
 # Kế hoạch: AI tạo file Word, Excel, PowerPoint, PDF
 
+**Trạng thái (11/11/2026):** giai đoạn 1 đến 3 và phần slide đẹp hơn đã làm (`server/src/chat/office.ts`, `slides.ts`, `projects.ts`). Giai đoạn 4 để sau, chỉ làm khi cần.
+
 Mục tiêu: trong chat, AI tạo được file `.docx`, `.xlsx`, `.pptx`, `.pdf`. Người dùng xem trước và tải về được, chữ Việt
 luôn đúng dấu. Model nhỏ cũng phải làm được. Làm theo 4 giai đoạn; xong giai đoạn nào thì kiểm tra rồi mới sang giai
 đoạn sau.
