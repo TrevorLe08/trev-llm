@@ -183,13 +183,14 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false)]
       : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites, () => info?.vision !== false), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui)]
       : [];
+    const check = { note: '' }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
     const toolset = withEntries(
       withTools ? await buildToolset() : null,
       compact ? []
       : agent
         ? [
-            ...agentTools(folder, agent.approval, agent.planFirst && !planShown),
-            ...(agent.notebooks ? notebookAgentTools({ dir: folder, approval: agent.approval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false }) : []),
+            ...agentTools(folder, agent.approval, agent.planFirst && !planShown, check),
+            ...(agent.notebooks ? notebookAgentTools({ dir: folder, approval: agent.approval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false, check }) : []),
             ...appAgentTools({ approval: agent.approval, mustPlan: agent.planFirst && !planShown }),
             ...attachedTools(),
           ]
@@ -341,7 +342,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         let limit = ''; // which limit, for the label and the model
         let nudges = 0; // agent rounds in a row without a tool call
         let summarized = false; // a long agent run was replaced by its summary (it happens once)
-        const maxRounds = agent ? agent.maxSteps : conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
+        const maxRounds = agent ? agent.maxSteps || Infinity : conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
         // an agent run's money limit, at each model's price typed on the Models page, else the one the provider lists
         const priceOf = (m: string) => get<NonNullable<ModelInfo['price']>>('SELECT input, cached, output FROM model_prices WHERE provider_id = ? AND model = ?', provider.id, m) ?? infos?.find((i) => i.id === m)?.price;
         const costOf = (u: typeof usage, m: string) => {
@@ -468,7 +469,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             break;
           }
           // an agent run's own token limit: what it sent and wrote, minus what the provider read from its cache
-          const overBudget = !!agent && billed.prompt - billed.cached + completionTokens > agent.maxTokens;
+          const overBudget = !!agent?.maxTokens && billed.prompt - billed.cached + completionTokens > agent.maxTokens;
           const overMoney = !!agent?.maxUsd && usd > agent.maxUsd;
           if (step > maxRounds || overBudget || overMoney) {
             // These last calls are not run; the model answers from the results it already has.

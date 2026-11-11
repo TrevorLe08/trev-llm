@@ -315,12 +315,13 @@ export function notebookTools(id: string, cites: Cite[] = [], vision: () => bool
         def: fn(
           'notebook_create_note',
           'Save a note in this notebook when the user asks for notes, a summary or anything to keep, a file or a document included: a notebook keeps what you write as notes, never as files to download. Markdown, complete. Cite sources as [n] like in your answers: the app lists them at the end of the note, so write no list of sources yourself. It is added unticked, so chats do not read it until the user ticks it.',
-          { title: { type: 'string', description: 'Short title, e.g. Chapter 3 summary' }, content: { type: 'string', description: 'The whole note, in Markdown' } },
-          ['title', 'content'],
+          // not `title`: 9Router's Gemini translation drops a property of that name
+          { name: { type: 'string', description: 'Its title, short, e.g. Chapter 3 summary' }, content: { type: 'string', description: 'The whole note, in Markdown' } },
+          ['name', 'content'],
         ),
         approvalKey: () => null, // only adds a note
         run: async (a) => {
-          const title = String(a.title ?? '').trim().slice(0, 200) || 'Note';
+          const title = String(a.name ?? a.title ?? '').trim().slice(0, 200) || 'Note'; // title: the name before
           const { name } = addNote(id, title, withSources(String(a.content ?? ''), cites), false);
           return { ok: true, text: `Saved the note "${name}" in the notebook, unticked: the user finds it under Sources.` };
         },

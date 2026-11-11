@@ -100,11 +100,11 @@ test('notebook tools: read, write notes (the old text kept), tick, add a source,
   assert.match((await call('nb_read', { notebook: 'learning cpp', source: 'Study plan' })).text, /Week 2: classes/);
   assert.throws(() => notebookOf('Physics'), /No notebook "Physics"\. Notebooks: Learning Cpp/);
 
-  assert.match((await call('nb_note', { notebook: 'Learning Cpp', title: 'Roadmap', content: 'Next: templates' })).text, /Added the note "Roadmap" .* unticked/);
-  assert.match((await call('nb_note', { notebook: 'Learning Cpp', title: 'Study plan', content: 'All new' })).text, /Replaced the text/);
+  assert.match((await call('nb_note', { notebook: 'Learning Cpp', name: 'Roadmap', content: 'Next: templates' })).text, /Added the note "Roadmap" .* unticked/);
+  assert.match((await call('nb_note', { notebook: 'Learning Cpp', name: 'Study plan', content: 'All new' })).text, /Replaced the text/);
   assert.match((await call('nb_note_edit', { notebook: 'Learning Cpp', note: 'Roadmap', old_str: 'templates', new_str: 'STL' })).text, /Edited the note "Roadmap"/);
   // append: more at the end of a note (the Mistakes note grows quiz by quiz), or a new note
-  assert.match((await call('nb_note', { notebook: 'Learning Cpp', title: 'Mistakes', content: '- Q1', append: true })).text, /Added the note "Mistakes"/);
+  assert.match((await call('nb_note', { notebook: 'Learning Cpp', name: 'Mistakes', content: '- Q1', append: true })).text, /Added the note "Mistakes"/);
   assert.match((await call('nb_note', { notebook: 'Learning Cpp', title: 'Mistakes', content: '- Q2', append: true })).text, /Added to the end of the note "Mistakes"/);
   assert.match((await call('nb_read', { notebook: 'Learning Cpp', source: 'Mistakes' })).text, /- Q1\n\n- Q2/);
   const notes = notebookSources('nb1aaaaa-0000');
@@ -129,7 +129,7 @@ test('notebook tools: read, write notes (the old text kept), tick, add a source,
   const key = (approval: 'ask' | 'edits' | 'all', name: string) => tools({ approval }).get(name)!.approvalKey({});
   assert.deepEqual([key('ask', 'nb_note'), key('edits', 'nb_note'), key('all', 'nb_note')], ['agent:notebooks:write', null, null]);
   assert.deepEqual([key('edits', 'nb_studio'), key('all', 'nb_studio'), key('ask', 'nb_overview')], ['agent:notebooks:studio', null, null]);
-  await assert.rejects(call('nb_note', { notebook: 'Learning Cpp', title: 'x', content: 'y' }, { mustPlan: true }), /see the plan first/);
+  await assert.rejects(call('nb_note', { notebook: 'Learning Cpp', name: 'x', content: 'y' }, { mustPlan: true }), /see the plan first/);
 });
 
 test('a long source: its map from the summaries, reading by page, and searching only in it', async () => {
@@ -161,4 +161,25 @@ test('a long source: its map from the summaries, reading by page, and searching 
   const hits = (await call('nb_search', { notebook: 'Learning Cpp', query: 'Pointers', source: 'book.md' })).text;
   assert.match(hits, /book\.md/);
   assert.doesNotMatch(hits, /chapter1\.md|Study plan/);
+});
+
+test('a note the agent wrote is checked against the sources before finish, once; not the study plan or an append', async () => {
+  const { agentTools } = await import('../../src/agent/tools.ts');
+  writeFileSync(path.join(work, 'ptr.md'), 'A pointer holds the address of another variable.');
+  await call('nb_add_source', { notebook: 'Learning Cpp', path: 'ptr.md' });
+  const check = { note: '' };
+  const all = new Map([...agentTools(null, 'all', false, check), ...notebookAgentTools({ dir: work, approval: 'all', mustPlan: false, conversationId: 'c', who: () => ({ provider: {} as never, model: 'm' }), ui: false, check })]);
+  const use = (name: string, args: object) => all.get(name)!.run(args as never, new AbortController().signal);
+
+  await use('nb_note', { notebook: 'Learning Cpp', name: 'Study plan', content: '- [ ] pointers' });
+  await use('nb_note', { notebook: 'Learning Cpp', name: 'Quiz mistakes', content: '- Q1', append: true });
+  assert.equal(check.note, ''); // a plan and a log: nothing to check
+  await use('nb_note', { notebook: 'Learning Cpp', name: 'Pointers', content: 'A pointer holds a value.' });
+  await use('nb_read', { notebook: 'Learning Cpp', source: 'Pointers' }); // reading the note itself checks nothing
+  const sent = await use('finish', { summary: 'Done.' });
+  assert.deepEqual([sent.ok, /wrote the note "Pointers"/.test(sent.text)], [false, true]);
+  await use('nb_read', { notebook: 'Learning Cpp', source: 'ptr.md' });
+  assert.equal(check.note, '');
+  await use('nb_note_edit', { notebook: 'Learning Cpp', note: 'Pointers', old_str: 'a value', new_str: 'an address' });
+  assert.equal((await use('finish', { summary: 'Done.' })).ok, true); // sent back once only
 });

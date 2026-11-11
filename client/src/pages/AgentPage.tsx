@@ -23,7 +23,7 @@ interface Setup extends AgentOptions {
   read: string; // '' | 'trev:<id>': a Trev it may read besides the folder (the notebooks have their own switch)
 }
 const KEY = 'agent-setup';
-const DEFAULTS: Setup = { dir: '', read: '', approval: 'ask', maxSteps: 50, maxTokens: 300_000, planFirst: false, notebooks: false };
+const DEFAULTS: Setup = { dir: '', read: '', approval: 'ask', maxSteps: 0, maxTokens: 0, planFirst: false, notebooks: false };
 const load = (): Setup => {
   try {
     return { ...DEFAULTS, dir: localStorage.getItem('agent-dir') ?? '', ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
@@ -73,7 +73,8 @@ export default function AgentPage() {
   // a Trev deleted since it was picked (or a notebook picked before the switch): back to the folder only
   const read = trevs.some((p) => `trev:${p.id}` === setup.read) ? setup.read : '';
   const dir = setup.dir.trim();
-  const num = (v: string, min: number, max: number, fallback: number) => Math.min(max, Math.max(min, Math.round(Number(v)) || fallback));
+  // 0 or empty: no limit
+  const num = (v: string, min: number, max: number) => (Math.round(Number(v)) > 0 ? Math.min(max, Math.max(min, Math.round(Number(v)))) : 0);
   const limit = 'h-8 px-2 text-sm tabular-nums';
 
   return (
@@ -212,11 +213,11 @@ export default function AgentPage() {
                 <div className="grid grid-cols-3 gap-2">
                   <label className="grid gap-1 text-xs text-muted-foreground">
                     Steps
-                    <Input className={limit} type="number" min={1} max={100} defaultValue={setup.maxSteps} onBlur={(e) => pick({ maxSteps: num(e.target.value, 1, 100, 50) })} />
+                    <Input className={limit} type="number" min={0} max={100} defaultValue={setup.maxSteps || ''} placeholder="none" onBlur={(e) => pick({ maxSteps: num(e.target.value, 1, 100) })} />
                   </label>
                   <label className="grid gap-1 text-xs text-muted-foreground">
                     Tokens
-                    <Input className={limit} type="number" min={10_000} step={10_000} defaultValue={setup.maxTokens} onBlur={(e) => pick({ maxTokens: num(e.target.value, 10_000, 10_000_000, 300_000) })} />
+                    <Input className={limit} type="number" min={0} step={10_000} defaultValue={setup.maxTokens || ''} placeholder="none" onBlur={(e) => pick({ maxTokens: num(e.target.value, 10_000, 10_000_000) })} />
                   </label>
                   <label className="grid gap-1 text-xs text-muted-foreground">
                     Money, $
@@ -234,7 +235,7 @@ export default function AgentPage() {
                     />
                   </label>
                 </div>
-                <p className="mt-2 text-xs text-muted-foreground">Steps up to 100; tokens not counting cache. At a limit it stops and sums up what it did.</p>
+                <p className="mt-2 text-xs text-muted-foreground">Empty or 0: no limit. Steps up to 100; tokens not counting cache. At a limit it stops and sums up what it did.</p>
               </Panel>
 
               <Panel icon={<Undo2 />} title="Undo" action={null}>

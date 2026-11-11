@@ -10,11 +10,11 @@ import { runProcess } from '../tools/skills.ts';
 import { z } from 'zod';
 
 // What the user picks for a run on the Agent page. approval: 'ask' every change and command, 'edits' changes files
-// without asking (commands still ask), 'all' asks nothing in the folder. maxTokens counts tokens not read from the cache.
+// without asking (commands still ask), 'all' asks nothing in the folder. maxTokens counts tokens not read from the cache; 0 steps or tokens: no limit.
 export const AgentOptions = z.object({
   approval: z.enum(['ask', 'edits', 'all']).default('ask'),
-  maxSteps: z.number().int().min(1).max(100).default(50),
-  maxTokens: z.number().int().min(10_000).max(10_000_000).default(300_000),
+  maxSteps: z.number().int().min(0).max(100).default(0),
+  maxTokens: z.number().int().min(0).max(10_000_000).refine((n) => n === 0 || n >= 10_000, 'at least 10,000, or 0 for no limit').default(0),
   maxUsd: z.number().positive().max(1000).optional(), // at the model's price (Models page, or the one the provider lists)
   planFirst: z.boolean().default(false), // show the plan (ask_user) before changing anything
   planModel: z.string().trim().min(1).max(300).optional(), // the same provider's model for the planning rounds
@@ -166,7 +166,9 @@ export function agentPrompt(dir: string | null, attached = '', planFirst = false
 // `mustPlan`: plan-first is on and the plan has not been shown yet, so changing and running are refused until it is
 // (Gemma 4 E4B, only told so in the prompt, wrote and ran at once). `folder` null: a run in the app only, which
 // gets the plan, finish and ask_user tools.
-export function agentTools(folder: string | null, approval: AgentOptions['approval'] = 'ask', mustPlan = false): [string, Entry][] {
+// A run's notes not yet checked against the sources, shared with notebookAgentTools: finish sends the model back once.
+export type SelfCheck = { note: string };
+export function agentTools(folder: string | null, approval: AgentOptions['approval'] = 'ask', mustPlan = false, check: SelfCheck = { note: '' }): [string, Entry][] {
   const dir = folder ?? '';
   const writeKey = () => (approval === 'ask' && !mustPlan ? `agent:${dir}:write` : null); // held: no card for a refusal
   const ok = (text: string) => ({ ok: true, text: cap(text) });
@@ -177,6 +179,7 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
   // why it cannot). Per reply, as this list is made per reply.
   let unchecked = '';
   let reminded = false;
+  let noteReminded = false;
   const wrote = (file: string) => {
     if (CODE.test(file)) unchecked = rel(dir, file);
   };
@@ -317,13 +320,15 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
         def: fn(
           'todo_write',
           'Write your plan for the task as a checklist (the whole list each time). Call it first for a task of several steps, then again to tick what is done.',
-          { items: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, done: { type: 'boolean' } }, required: ['text', 'done'] } } },
-          ['items'],
+          // not `items`: 9Router's Gemini translation drops a property of that name, then Gemini rejects the tool
+          { todos: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, done: { type: 'boolean' } }, required: ['text', 'done'] } } },
+          ['todos'],
         ),
         approvalKey: () => null,
         run: async (a) => {
-          const items = Array.isArray(a.items) ? (a.items as { text?: unknown; done?: unknown }[]) : [];
-          if (!items.length) return { ok: false, text: 'items is empty: give the steps as [{"text": "…", "done": false}]' };
+          const list = a.todos ?? a.items; // items: the name before
+          const items = Array.isArray(list) ? (list as { text?: unknown; done?: unknown }[]) : [];
+          if (!items.length) return { ok: false, text: 'todos is empty: give the steps as [{"text": "…", "done": false}]' };
           const left = items.filter((i) => !i.done).length;
           return ok(`${items.map((i) => `${i.done ? '[x]' : '[ ]'} ${String(i.text ?? '')}`).join('\n')}\n${left ? `${left} left: do the next one.` : 'All done: check the result, then call finish.'}`);
         },
@@ -338,6 +343,10 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
           if (unchecked && !reminded) {
             reminded = true;
             return { ok: false, text: `Not finished: you changed ${unchecked} and have not built, run or tested it since. Check it with run_command first. If it cannot be run here, call finish again and say why.` };
+          }
+          if (check.note && !noteReminded) {
+            noteReminded = true;
+            return { ok: false, text: `Not finished: you wrote the note "${check.note}" and have not checked it against the sources since. Check each answer, fact and figure in it with nb_search or nb_read on the sources (not the note), fix what is wrong with nb_note_edit, then finish. If it holds nothing taken from the sources, call finish again.` };
           }
           return { ok: true, text: String(a.summary ?? '') };
         },

@@ -1,4 +1,5 @@
 import type { Cited, StudioPoint, StudioQuestion, StudioSection } from '@/types.ts';
+import { parseUi, type Block, type MindNode } from '../components/ui-intelligent/parse.ts'; // relative: tests run in plain node
 
 // What a Studio output becomes as a file. Plain text builders; the download itself is in components/notebooks/StudyViews.tsx.
 
@@ -11,9 +12,57 @@ export const sourceLine = (c: Cited) => `${c.source}${c.page ? `, page ${c.page}
 // A study guide's questions, as Markdown.
 const checksMarkdown = (s: StudioSection) => (s.checks?.length ? `\n\n**Test yourself**\n\n${s.checks.map((c) => `**Q:** ${c.question}\n\n**A:** ${c.answer}`).join('\n\n')}` : '');
 
+// A ```ui block as Markdown for a file, which cannot draw it: its numbers, rows and items as text; what only works on
+// screen (a form, a calculator) is left out.
+function uiMarkdown(b: Block): string {
+  const list = (items: string[]) => items.map((t) => `- ${t}`).join('\n');
+  const walk = (n: MindNode, d: number): string[] => [`${'  '.repeat(d)}- ${n.label}`, ...(n.children ?? []).flatMap((c) => walk(c, d + 1))];
+  const body = (() => {
+    switch (b.type) {
+      case 'stats':
+        return list(b.items.map((s) => `**${s.label}:** ${s.value}${s.unit ? ` ${s.unit}` : ''}${s.caption ? ` (${s.caption})` : ''}`));
+      case 'chart':
+        return mdTable([['', ...b.series.map((s) => s.name)], ...b.labels.map((l, i) => [l, ...b.series.map((s) => String(s.values[i] ?? ''))])]);
+      case 'table':
+        return mdTable([b.columns, ...b.rows]);
+      case 'cards':
+        return list(b.items.map((t) => `**${t.title}**${t.text ? `: ${t.text}` : ''}`));
+      case 'checklist':
+        return b.groups.map((g) => `${g.name ? `**${g.name}**\n\n` : ''}${g.items.map((it, i) => `${b.ordered ? `${i + 1}.` : '-'} ${it.text}`).join('\n')}`).join('\n\n');
+      case 'text':
+        return b.text;
+      case 'exercises':
+        return b.items.map((e, i) => `**${e.title ?? `${i + 1}.`}**\n\n${e.question}\n\n→ ${e.answer}`).join('\n\n');
+      case 'timeline':
+        return list(b.items.map((t) => `${t.time ? `**${t.time}** ` : ''}${t.title}${t.text ? `: ${t.text}` : ''}`));
+      case 'compare':
+        return b.options.map((o) => `**${o.name}**${o.text ? `: ${o.text}` : ''}\n\n${list([...o.points, ...o.pros.map((p) => `+ ${p}`), ...o.cons.map((c) => `− ${c}`)])}`).join('\n\n');
+      case 'places':
+        return list(b.places.map((p) => `**${p.name}**${p.address ? `, ${p.address}` : ''}${p.note ? `: ${p.note}` : ''}`));
+      case 'mindmap':
+        return walk(b.root, 0).join('\n');
+      case 'study':
+        return list(b.levels.flatMap((l) => l.cards.map((c) => `**${c.front}**: ${c.back}`)));
+      case 'tabs':
+        return b.tabs.map((t) => `**${t.label}**\n\n${t.blocks.map(uiMarkdown).join('\n\n')}`).join('\n\n');
+      case 'section':
+        return b.blocks.map(uiMarkdown).join('\n\n');
+      default:
+        return ''; // a form, a calculator
+    }
+  })();
+  return body && `${b.title ? `**${b.title}**\n\n` : ''}${body}${b.note ? `\n\n${b.note}` : ''}`;
+}
+// A section's text for a file: its ```ui blocks as Markdown (one that does not read is left out, as the app shows it as code).
+export const fileBody = (md: string) =>
+  md.replace(/```ui\s*\n([\s\S]*?)```/g, (_, json: string) => {
+    const r = parseUi(json);
+    return 'block' in r ? uiMarkdown(r.block) : '';
+  });
+
 // A report as Markdown: each section followed by its source and quote as a block quote.
 export const reportMarkdown = (title: string, sections: StudioSection[]) =>
-  [`# ${title}`, ...sections.map((s) => `## ${s.heading}\n\n${s.body}${checksMarkdown(s)}\n\n> Source: ${sourceLine(s)}\n> “${s.quote.replace(/\s+/g, ' ')}”`)].join('\n\n') + '\n';
+  [`# ${title}`, ...sections.map((s) => `## ${s.heading}\n\n${fileBody(s.body)}${checksMarkdown(s)}\n\n> Source: ${sourceLine(s)}\n> “${s.quote.replace(/\s+/g, ' ')}”`)].join('\n\n') + '\n';
 
 // What "Ask about this" sends to the notebook's chat about a branch of a mind map: the labels from the root down to it.
 export function branchPrompt(path: string[]) {
@@ -33,7 +82,8 @@ export const pointsMarkdown = (title: string, points: (string | StudioPoint)[]) 
 
 // Rows as a Markdown table (the first is the header), for the Word/Excel/PDF exports.
 export const mdTable = (rows: string[][]) =>
-  rows.map((r, i) => `| ${r.map((c) => c.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()).join(' | ')} |${i ? '' : `\n|${r.map(() => '---').join('|')}|`}`).join('\n');
+  // a cell starting with = is text (a flashcard "=5+3"), not an Excel formula: \= (server chat/office.ts)
+  rows.map((r, i) => `| ${r.map((c) => c.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim().replace(/^=/, '\\=')).join(' | ')} |${i ? '' : `\n|${r.map(() => '---').join('|')}|`}`).join('\n');
 
 // Word, Excel or PDF built by the server from Markdown, the way the AI's files are.
 export async function downloadOffice(name: string, markdown: string) {

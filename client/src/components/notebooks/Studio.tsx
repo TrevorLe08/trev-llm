@@ -27,7 +27,7 @@ import { onReply } from '@/components/ui-intelligent/compose.ts';
 // text: the colour of its icon; bg: of the tile behind it. The rest is what its dialog asks (StudioDialogs.tsx).
 const FOCUS = 'What should it focus on?';
 const KINDS: StudioKind[] = [
-  { kind: 'keypoints', label: 'Key points', icon: ListChecks, bg: 'bg-amber-500/15', text: 'text-amber-500', topic: { label: FOCUS, hints: ['Only the chapter on memory', 'What I need for the final exam', 'Explain it for a beginner'] } },
+  { kind: 'keypoints', label: 'Key points', icon: ListChecks, bg: 'bg-amber-500/15', text: 'text-amber-500', hidden: true, topic: { label: FOCUS, hints: ['Only the chapter on memory', 'What I need for the final exam', 'Explain it for a beginner'] } },
   {
     kind: 'flashcards',
     label: 'Flashcards',
@@ -50,9 +50,9 @@ const KINDS: StudioKind[] = [
     extend: true,
     topic: { label: FOCUS, hints: ['A quiz to get me ready for the exam on chapter 2', 'Only about one source, e.g. "the lecture notes"', 'Only the key concepts, not the details'] },
   },
-  { kind: 'summary', label: 'Summary', icon: FileText, bg: 'bg-emerald-500/15', text: 'text-emerald-500', count: 'parts', reads: 30_000, topic: { label: FOCUS, hints: ['A one-page summary of chapter 3', 'Only the parts about memory', 'Short, in bullet points'] } },
-  { kind: 'studyguide', label: 'Study guide', icon: GraduationCap, bg: 'bg-rose-500/15', text: 'text-rose-500', reads: 30_000, topic: { label: FOCUS, hints: ['A guide for the midterm', 'The terms I keep mixing up', 'With examples for each concept'] } },
-  { kind: 'faq', label: 'FAQ', icon: MessageSquare, bg: 'bg-teal-500/15', text: 'text-teal-500', topic: { label: FOCUS, hints: ['Questions a beginner would ask', 'Only about one source', 'The questions likely in the exam'] } },
+  { kind: 'summary', label: 'Summary', icon: FileText, bg: 'bg-emerald-500/15', text: 'text-emerald-500', hidden: true, count: 'parts', reads: 30_000, topic: { label: FOCUS, hints: ['A one-page summary of chapter 3', 'Only the parts about memory', 'Short, in bullet points'] } },
+  { kind: 'studyguide', label: 'Study guide', icon: GraduationCap, bg: 'bg-rose-500/15', text: 'text-rose-500', reads: 30_000, extras: true, topic: { label: FOCUS, hints: ['A guide for the midterm', 'The terms I keep mixing up', 'With examples for each concept'] } },
+  { kind: 'faq', label: 'FAQ', icon: MessageSquare, bg: 'bg-teal-500/15', text: 'text-teal-500', hidden: true, topic: { label: FOCUS, hints: ['Questions a beginner would ask', 'Only about one source', 'The questions likely in the exam'] } },
   {
     kind: 'infographic',
     label: 'Infographic',
@@ -83,6 +83,7 @@ const KINDS: StudioKind[] = [
   {
     kind: 'table',
     label: 'Data table',
+    hidden: true,
     icon: Table2,
     bg: 'bg-orange-500/15',
     text: 'text-orange-500',
@@ -147,7 +148,7 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
       <h2 className="font-medium">Studio</h2>
       <p className="mt-1 text-xs text-muted-foreground">Made from your sources with the model in the top bar.</p>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        {KINDS.map((k) => (
+        {KINDS.filter((k) => !k.hidden).map((k) => (
           <button
             key={k.kind}
             type="button"
@@ -237,7 +238,9 @@ function Warnings({ o }: { o: StudioOutput }) {
     }
   };
   const left = o.sources.filter((s) => s.part !== 'all');
-  const items: Cited[] = o.content?.cards ?? o.content?.questions ?? o.content?.sections ?? o.content?.rows ?? o.content?.points?.filter((p) => typeof p !== 'string') ?? [];
+  const c = o.content;
+  // a study guide's parts too
+  const items: Cited[] = [c?.cards, c?.questions, c?.sections, c?.rows, c?.points?.filter((p) => typeof p !== 'string'), c?.summary?.sections, c?.faq, c?.table?.rows].flatMap((x): Cited[] => x ?? []);
   const off = unverified(items);
   const short = [left.length > 0 && `${left.length}/${o.sources.length} sources partly read`, off > 0 && `${off} unchecked`].filter(Boolean);
   if (!short.length) return null;
@@ -297,7 +300,7 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }:
           ) : o.content?.sections && o.kind === 'faq' ? (
             <Faq title={o.title} sections={o.content.sections} onAsk={onExplain} />
           ) : o.content?.sections && o.kind === 'studyguide' ? (
-            <StudyGuide id={o.id} title={o.title} sections={o.content.sections} onAsk={onExplain} />
+            <GuideTabs o={o} onAsk={onExplain} />
           ) : o.content?.sections ? (
             <SummaryView title={o.title} sections={o.content.sections} onAsk={onExplain} />
           ) : o.content?.root ? (
@@ -312,5 +315,43 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }:
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// A study guide and the parts made with it (StudioOptions.extras), one tab each, in the views they had as items of their own.
+function GuideTabs({ o, onAsk }: { o: StudioOutput; onAsk: (text: string) => void }) {
+  const c = o.content!;
+  const [tab, setTab] = useState('guide');
+  const tabs = [['guide', 'Guide'], c.summary && ['summary', 'Summary'], c.points?.length && ['points', 'Key points'], c.faq?.length && ['faq', 'FAQ'], c.table && ['table', 'Data table']].filter((t): t is [string, string] => Array.isArray(t));
+  return (
+    <>
+      {tabs.length > 1 && (
+        <div role="tablist" className="mb-3 flex shrink-0 flex-wrap gap-1">
+          {tabs.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => setTab(id)}
+              className={cn('cursor-pointer rounded-md px-2.5 py-1 text-sm text-muted-foreground transition-colors hover:text-foreground', tab === id && 'bg-muted font-medium text-foreground')}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {tab === 'summary' && c.summary ? (
+        <SummaryView title={o.title} sections={c.summary.sections} onAsk={onAsk} />
+      ) : tab === 'points' && c.points ? (
+        <KeyPoints id={`${o.id}:points`} title={o.title} points={c.points} onAsk={onAsk} />
+      ) : tab === 'faq' && c.faq ? (
+        <Faq title={o.title} sections={c.faq} onAsk={onAsk} />
+      ) : tab === 'table' && c.table ? (
+        <DataTable title={o.title} columns={c.table.columns} rows={c.table.rows} />
+      ) : (
+        <StudyGuide id={o.id} title={o.title} sections={c.sections ?? []} onAsk={onAsk} />
+      )}
+    </>
   );
 }

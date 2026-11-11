@@ -550,33 +550,44 @@ Studio cũng dùng các bản tóm tắt này cho nguồn lớn.
 
 ## Studio
 
-Studio làm tài liệu học từ các nguồn đã tick, bằng model đang chọn ở thanh trên:
+Studio làm tài liệu học từ các nguồn đã tick, bằng model đang chọn ở thanh trên. Có 6 loại:
 
 | Loại | Kết quả |
 |---|---|
-| **Key points** | Thẻ ý chính, 3 ý quan trọng nhất được làm nổi, mỗi ý kèm đoạn trích từ nguồn; tick ý đã nhớ, **Review one by one** để ôn từng ý, nút hỏi thêm trong chat |
+| **Study guide** | Bài học chia từng phần theo khung: cần nắm gì, ví dụ, dễ nhầm với gì, kèm ảnh trong nguồn và câu **Test yourself** bấm mới hiện đáp án. Bên trái là các phần và tiến độ, **Got it** đánh dấu đã học rồi sang phần tiếp, **Quiz me in the chat** nhờ AI ra thêm câu hỏi. Làm kèm được Summary, Key points, FAQ, Data table (xem dưới) |
 | **Flashcards** | Thẻ lật, đánh dấu biết hoặc chưa, tính điểm; sửa, thêm, xóa, xáo thẻ |
 | **Quiz** | Từng câu một, có gợi ý, giải thích vì sao đúng hay sai, nút **Explain** để hỏi tiếp trong chat. Thoát ra rồi mở lại vẫn làm tiếp được (nhớ trong trình duyệt này) |
-| **Summary** | Đọc từng phần, phần đầu là ý chính của cả tài liệu: bên trái là số phút đọc và danh sách các phần, bên phải là phần đang mở với **Previous / Next**, kèm ảnh trong nguồn ở chỗ đó; hai bên cuộn riêng |
-| **Study guide** | Học từng phần theo khung: cần nắm gì, ví dụ, dễ nhầm với gì, kèm ảnh trong nguồn và câu **Test yourself** bấm mới hiện đáp án. Hai bên cuộn riêng: bên trái là các phần kèm tiến độ, **Got it** đánh dấu đã học và sang phần tiếp, **Quiz me in the chat** nhờ AI ra thêm câu hỏi |
-| **FAQ** | Câu hỏi bấm để mở, ô tìm trong câu hỏi và câu trả lời, **Expand all**, **Ask more** để hỏi tiếp |
 | **Mind map** | Sơ đồ mở hoặc gập từng nhánh; kéo để di chuyển, **Ctrl + cuộn chuột** hoặc nút − / + để zoom, nút vừa khung; tải SVG/PNG; bấm dấu **?** cạnh một ý để hỏi về nó |
 | **Slides** | Bộ slide xem trước từng trang, tải .pptx (xem [AI tạo file](/help/files)). Mỗi slide một bố cục hợp nội dung: các bước, hai cột, bảng, số lớn, trích dẫn, thẻ, trang chuyển phần; bộ từ 5 slide dùng ít nhất 3 kiểu |
 | **Infographic** | Poster số liệu và ý chính, tải SVG/PNG. AI chọn bố cục cho các ý (**2 columns**, **List**, **3 columns**) và cho các bước (dọc hoặc ngang); đổi bố cục các ý bằng nút trên poster |
-| **Data table** | Bảng theo các cột bạn mô tả, không mô tả thì AI chọn dạng hợp nội dung (so sánh, công thức, các bước, số liệu); ô nguồn không nói thì để trống. Tìm, bấm tiêu đề để sắp xếp, xem dạng **Table / Cards / Chart** (Chart khi có cột số), bấm một dòng để xem đoạn trích |
 
-Xem và bấm thử giao diện thật của Key points, Summary, FAQ, Study guide và Data table ở [Thư viện giao diện thông minh](/help/ui-gallery).
+### Làm kèm trong Study guide
 
-Bấm một loại để mở hộp tùy chọn: số lượng (**Fewer / Standard / More**, với Summary là số phần), độ khó (cho thẻ và quiz; một quiz có tối đa 50 câu), **Extend mode** (chỉ quiz: câu hỏi mới phát triển từ nguồn và nối các nguồn với nhau, tốn token hơn), ngôn ngữ, nguồn dùng, và ô **Focus** để nói rõ bạn muốn gì (ví dụ "chỉ chương về bộ nhớ"). Kết quả chạy nền, rời trang vẫn chạy tiếp.
+Hộp tùy chọn của Study guide có dòng **Also add** với 4 ô tick, mặc định tắt. Phần nào được tick thì được làm **trong cùng một lần gọi** với Study guide, và hiện thành một tab khi mở nó:
 
-Không cần bấm Studio cũng được: cứ nhờ trong chat của notebook, ví dụ "tạo 20 flashcard khó về chương 2" hay "làm slide tóm tắt bằng tiếng Việt". AI gửi yêu cầu sang Studio (công cụ \`studio_create\`) với loại, chủ đề, số lượng, độ khó và ngôn ngữ bạn nói, rồi kết quả hiện **ngay trong chat** (quiz và flashcards làm được tại chỗ, loại khác bấm **Open**) và ở cột Studio như khi bấm nút. Studio dùng chính model đang trả lời, và token được tính vào chat đó.
+| Tab | Nội dung |
+|---|---|
+| **Summary** | Tóm tắt 3 đến 5 phần, phần đầu là ý chính của cả tài liệu; đọc từng phần với **Previous / Next**, kèm số phút đọc |
+| **Key points** | 5 đến 12 ý phải nhớ, quan trọng nhất trước, 3 ý đầu được làm nổi; tick ý đã nhớ, **Review one by one** để ôn từng ý |
+| **FAQ** | 6 đến 10 câu hỏi bấm để mở, ô tìm trong câu hỏi lẫn câu trả lời, **Ask more** để hỏi tiếp |
+| **Data table** | Một bảng mà AI chọn dạng hợp nội dung (so sánh, công thức, các bước, số liệu, thuật ngữ); ô nguồn không nói thì để trống. Tìm, bấm tiêu đề để sắp xếp, xem dạng **Table / Cards / Chart** (Chart khi có cột số) |
+
+Nguồn chỉ gửi một lần, nên làm kèm rẻ hơn nhiều so với làm từng mục riêng (cả 5 thứ khoảng 35.000 đến 40.000 token thay vì khoảng 100.000). Nhưng mỗi phần tick thêm khoảng 2.000 token model viết, nên chỉ tick phần cần. Một phần AI viết sai (ví dụ bảng thiếu ô) thì bị bỏ, các phần khác vẫn giữ, không phải trả tiền làm lại cả bài. Key points, Summary, FAQ và Data table làm từ trước vẫn mở được như cũ.
+
+Xem và bấm thử giao diện thật của các loại này ở [Thư viện giao diện thông minh](/help/ui-gallery).
+
+### Tùy chọn và nhờ trong chat
+
+Bấm một loại để mở hộp tùy chọn: số lượng (**Fewer / Standard / More**), độ khó (thẻ và quiz; một quiz có tối đa 50 câu), **Extend mode** (chỉ quiz: câu hỏi mới phát triển từ nguồn và nối các nguồn với nhau, tốn token hơn), **Also add** (chỉ Study guide), ngôn ngữ, nguồn dùng, và ô **Focus** để nói rõ bạn muốn gì (ví dụ "chỉ chương về bộ nhớ"). Kết quả chạy nền, rời trang vẫn chạy tiếp.
+
+Không cần bấm Studio cũng được: cứ nhờ trong chat của notebook, ví dụ "tạo 20 flashcard khó về chương 2", "làm study guide kèm FAQ và bảng" hay "làm slide tóm tắt bằng tiếng Việt". AI gửi yêu cầu sang Studio (công cụ \`studio_create\`) với loại, chủ đề, số lượng, độ khó, ngôn ngữ và các phần làm kèm bạn nói, rồi kết quả hiện **ngay trong chat** (quiz và flashcards làm được tại chỗ, loại khác bấm **Open**) và ở cột Studio như khi bấm nút. Studio dùng chính model đang trả lời, và token được tính vào chat đó.
 
 - Mỗi thẻ, câu hỏi hay dòng báo cáo kèm **đoạn trích** mà app kiểm lại trong nguồn. Không tìm thấy thì có cảnh báo vàng: AI có thể đã sai.
 - Menu **⋮** của mỗi kết quả: **Rename**, **Prompt and sources** (xem lời nhắc và nguồn đã dùng), **Delete**.
-- Xuất file không tốn token: báo cáo ra Word hoặc PDF, bảng ra Excel, Word, PDF hoặc CSV, thẻ ghi nhớ ra Excel hoặc CSV.
+- **Xuất file** không tốn token: Study guide, Summary, FAQ và Key points ra Markdown, Word hoặc PDF; bảng ra Excel, Word, PDF hoặc CSV; thẻ ghi nhớ ra Excel hoặc CSV; slide ra .pptx. Trong Word, PDF, Excel và slide, công thức toán được ghi thành chữ (∀x, x², (a+b)/2), biểu đồ và thẻ số liệu thành bảng và danh sách; file Markdown giữ nguyên công thức LaTeX. Xem [AI tạo file](/help/files).
 - Token Studio dùng được tính vào chat đang mở; trang notebook liệt kê token Studio theo từng chat.
 
-**Studio tốn bao nhiêu và cách bớt:** mỗi kết quả gửi tối đa khoảng **12.000 token** nguồn cộng phần model viết ra; model trả sai định dạng thì app thử lại (tối đa 3 lần), mỗi lần gửi lại từng ấy. Summary và Study guide phải bao quát cả tài liệu nên gửi tới **30.000 token** khi có nguồn lớn chưa tóm tắt; tạo **Summaries** cho nguồn trước thì chúng đọc bản tóm tắt theo phần và trở lại 12.000.
+**Studio tốn bao nhiêu và cách bớt:** mỗi kết quả gửi tối đa khoảng **12.000 token** nguồn cộng phần model viết ra; model trả sai định dạng thì app thử lại (tối đa 3 lần), mỗi lần gửi lại từng ấy. Study guide phải bao quát cả tài liệu nên gửi tới **30.000 token** khi có nguồn lớn chưa tóm tắt; tạo **Summaries** cho nguồn trước thì nó đọc bản tóm tắt theo phần và trở lại 12.000.
 
 - Chọn **model rẻ** (flash-lite, haiku…) trước khi bấm: việc này là sắp xếp lại nội dung có sẵn, model nhỏ làm tốt.
 - Tránh model hay trả sai JSON: mỗi lần thử lại là thêm một lần tiền input. Trang **Usage**, lọc *What for = Studio*, cho thấy model nào tốn bất thường.
@@ -585,7 +596,7 @@ Không cần bấm Studio cũng được: cứ nhờ trong chat của notebook, 
 - Bấm thẳng nút Studio thay vì nhờ trong chat: nhờ qua chat tốn thêm một lượt chat (cả lịch sử và các đoạn gửi kèm).
 - Nguồn được gửi **trước** yêu cầu, nên làm liên tiếp nhiều loại từ cùng các nguồn (và các lần thử lại) được tính giá **cache** ở OpenAI, Gemini, DeepSeek, thường rẻ hơn nhiều. Focus khác nhau thì đoạn gửi khác nhau, không dùng chung cache.
 - Ý đã nhớ ở Key points và phần đã học ở Study guide được nhớ trong trình duyệt này, mở lại vẫn còn.
-- Khi bật **Interactive answers**, Summary, Study guide và FAQ có thể kèm biểu đồ, thẻ số liệu… ngay trong từng phần, xem [Giao diện thông minh](/help/interactive).
+- Khi bật **Interactive answers**, Study guide (và các tab Summary, FAQ) có thể kèm biểu đồ, thẻ số liệu… ngay trong từng phần, xem [Giao diện thông minh](/help/interactive).
 
 ## Mẹo
 
@@ -638,33 +649,44 @@ Studio uses these summaries for large sources too.
 
 ## Studio
 
-Studio makes study material from the ticked sources, with the model chosen in the top bar:
+Studio makes study material from the ticked sources, with the model chosen in the top bar. There are 6 kinds:
 
 | Kind | What you get |
 |---|---|
-| **Key points** | Cards of the main points, the three most important stand out, each with its quote from the source; tick what you remember, **Review one by one** to go through them, a button to ask more in the chat |
+| **Study guide** | A lesson in parts, each laid out the same way: what to know, an example, what it is confused with, with the source's pictures and **Test yourself** questions whose answers open on a click. The parts and your progress on the left, **Got it** marks one learned and moves on, **Quiz me in the chat** has the AI ask you more. It can come with a Summary, Key points, a FAQ and a Data table (see below) |
 | **Flashcards** | Cards to flip, mark known or not, a score; edit, add, delete, shuffle |
 | **Quiz** | One question at a time, hints, why each option is right or wrong, an **Explain** button to ask more in the chat. Close it and carry on later where you left off (kept in this browser) |
-| **Summary** | Read it part by part, the first being the main ideas of the whole: minutes to read and the parts on the left, the open part on the right with **Previous / Next** and the source's pictures from that place; each side scrolls on its own |
-| **Study guide** | Learn it part by part, each laid out the same way: what to know, an example, what it is confused with, with the source's pictures and **Test yourself** questions whose answers open on a click. Each side scrolls on its own: the parts on the left with your progress, **Got it** marks one learned and moves on, **Quiz me in the chat** has the AI ask you more |
-| **FAQ** | Questions that open on a click, a search over questions and answers, **Expand all**, **Ask more** to follow up |
 | **Mind map** | Branches that open and close; drag to move, **Ctrl + wheel** or the − / + buttons to zoom, Fit; SVG/PNG download; click **?** by a point to ask about it |
 | **Slides** | A deck previewed slide by slide, .pptx download (see [AI-made files](/help/files)). Each slide gets the layout its content fits: steps, two columns, a table, big numbers, a quote, cards, a divider; a deck of 5 or more uses at least 3 kinds |
 | **Infographic** | A poster of numbers and key ideas, SVG/PNG download. The AI picks a layout for the ideas (**2 columns**, **List**, **3 columns**) and for the steps (down or across); switch the ideas' layout with the buttons over the poster |
-| **Data table** | A table with the columns you describe, or if you don't, the kind that suits the content (a comparison, formulas, steps, figures); a cell the sources don't cover stays empty. Search, click a header to sort, view as **Table / Cards / Chart** (Chart when a column holds numbers), click a row to see its quote |
 
-See and try the real Key points, Summary, FAQ, Study guide and Data table views in the [Interactive UI gallery](/help/ui-gallery).
+### Made with the Study guide
 
-Clicking a kind opens its options: how many (**Fewer / Standard / More**, parts for a Summary), difficulty (cards and quizzes; a quiz has at most 50 questions), **Extend mode** (quizzes only: new problems developed from the sources and linking them, costing more tokens), language, which sources, and a **Focus** box to say what you want (e.g. "only the chapter on memory"). It runs in the background, so you can leave the page.
+The Study guide's options have an **Also add** row of 4 boxes, all off at first. Each one ticked is made **in the same call** as the guide and shows as a tab when you open it:
 
-You don't have to click Studio: just ask in the notebook's chat, e.g. "make 20 hard flashcards on chapter 2" or "make summary slides in Vietnamese". The AI sends the request to Studio (the \`studio_create\` tool) with the kind, topic, number, difficulty and language you said, and the result shows **right in the chat** (take a quiz or flashcards there, open other kinds with **Open**) and in the Studio column as if you had clicked. Studio uses the model that is answering, and the tokens count towards that chat.
+| Tab | What it holds |
+|---|---|
+| **Summary** | 3 to 5 parts, the first being the main ideas of the whole; read part by part with **Previous / Next** and the minutes to read |
+| **Key points** | 5 to 12 points to remember, most important first, the first three standing out; tick what you remember, **Review one by one** to go through them |
+| **FAQ** | 6 to 10 questions that open on a click, a search over questions and answers, **Ask more** to follow up |
+| **Data table** | One table of the kind that suits the content (a comparison, formulas, steps, figures, terms); a cell the sources don't cover stays empty. Search, click a header to sort, view as **Table / Cards / Chart** (Chart when a column holds numbers) |
+
+The sources are sent once, so this costs far less than making each on its own (all five about 35,000 to 40,000 tokens instead of about 100,000). Each box ticked still adds about 2,000 tokens of writing, so tick only what you need. A part the AI gets wrong (say, a table with a missing cell) is dropped and the rest kept, with nothing paid for again. Key points, Summaries, FAQs and Data tables made before still open as they did.
+
+See and try the real views in the [Interactive UI gallery](/help/ui-gallery).
+
+### Options, and asking in the chat
+
+Clicking a kind opens its options: how many (**Fewer / Standard / More**), difficulty (cards and quizzes; a quiz has at most 50 questions), **Extend mode** (quizzes only: new problems developed from the sources and linking them, costing more tokens), **Also add** (the Study guide only), language, which sources, and a **Focus** box to say what you want (e.g. "only the chapter on memory"). It runs in the background, so you can leave the page.
+
+You don't have to click Studio: just ask in the notebook's chat, e.g. "make 20 hard flashcards on chapter 2", "a study guide with a FAQ and a table" or "make summary slides in Vietnamese". The AI sends the request to Studio (the \`studio_create\` tool) with the kind, topic, number, difficulty, language and parts you said, and the result shows **right in the chat** (take a quiz or flashcards there, open other kinds with **Open**) and in the Studio column as if you had clicked. Studio uses the model that is answering, and the tokens count towards that chat.
 
 - Every card, question or report line carries a **quote** the app checks against the source. When it is not found there is a yellow warning: the AI may be wrong.
 - The **⋮** menu of each result: **Rename**, **Prompt and sources** (the prompt and sources used), **Delete**.
-- Exports cost no tokens: reports to Word or PDF, tables to Excel, Word, PDF or CSV, flashcards to Excel or CSV.
+- **Exports** cost no tokens: the Study guide, Summary, FAQ and Key points to Markdown, Word or PDF; tables to Excel, Word, PDF or CSV; flashcards to Excel or CSV; slides to .pptx. In Word, PDF, Excel and slides, maths is written as text (∀x, x², (a+b)/2) and charts and stat cards as tables and lists; a Markdown file keeps the LaTeX. See [AI-made files](/help/files).
 - Studio's tokens count towards the open chat; the notebook page lists Studio tokens by chat.
 
-**What Studio costs and how to spend less:** each result sends at most about **12,000 tokens** of sources plus what the model writes; when the model's answer has the wrong shape the app tries again (3 times at most), sending that much each time. A Summary or Study guide has to cover the whole document, so it sends up to **30,000 tokens** while a large source has no summaries; make **Summaries** for the source first and it reads those, back at 12,000.
+**What Studio costs and how to spend less:** each result sends at most about **12,000 tokens** of sources plus what the model writes; when the model's answer has the wrong shape the app tries again (3 times at most), sending that much each time. A Study guide has to cover the whole document, so it sends up to **30,000 tokens** while a large source has no summaries; make **Summaries** for the source first and it reads those, back at 12,000.
 
 - Pick a **cheap model** (flash-lite, haiku…) before you click: this is rearranging what the sources say, which small models do well.
 - Avoid models that often get the JSON wrong: each retry pays for the input again. The **Usage** page, filtered to *What for = Studio*, shows which model costs more than it should.
@@ -673,7 +695,7 @@ You don't have to click Studio: just ask in the notebook's chat, e.g. "make 20 h
 - Click the Studio button rather than asking in the chat: asking costs a chat round too (its history and the passages sent with it).
 - The sources go **before** the request, so several kinds made in a row from the same sources (and every retry) are billed at the **cache** price by OpenAI, Gemini and DeepSeek, usually far less. A different Focus sends different passages, which share no cache.
 - What you tick as remembered in Key points and learned in a Study guide is kept in this browser, so it is still there next time.
-- With **Interactive answers** on, Summary, Study guide and FAQ can hold charts, stat cards… inside their parts, see [Interactive answers](/help/interactive).
+- With **Interactive answers** on, a Study guide (and its Summary and FAQ tabs) can hold charts, stat cards… inside its parts, see [Interactive answers](/help/interactive).
 
 ## Tips
 
@@ -723,7 +745,7 @@ Trang nhớ folder và các lựa chọn của lần trước.
 - **Gõ thêm trong lúc chạy:** tin của bạn được đưa cho agent trước bước kế tiếp, ví dụ "đổi ý, ghi vào ketqua.txt".
 - Việc chưa rõ thì agent hỏi lại: lượt kết thúc bằng câu hỏi, bạn trả lời như một tin nhắn mới.
 - **Stop** dừng lượt. **Continue** chạy tiếp từ bước cuối; nút này cũng hiện khi app khởi động lại giữa lượt.
-- Agent tự kiểm tra: đã sửa file code mà chưa chạy lệnh nào thì nó phải biên dịch hoặc chạy thử trước khi báo xong.
+- Agent tự kiểm tra: đã sửa file code mà chưa chạy lệnh nào thì nó phải biên dịch hoặc chạy thử trước khi báo xong. Đã viết hay sửa một ghi chú notebook mà chưa đọc lại nguồn thì nó phải đối chiếu từng đáp án, ý và con số trong ghi chú với nguồn, sửa chỗ sai rồi mới báo xong (không áp cho "Study plan" và phần viết thêm vào cuối ghi chú).
 - **Tự compact:** một lượt chạy dài thì agent bỏ bớt kết quả cũ, rồi tóm tắt phần đã làm nếu vẫn quá dài. Khi các lượt trước đã chiếm quá nửa phần context dành cho agent, việc mới sẽ bắt đầu bằng việc tóm tắt chúng: trong chat hiện mốc **Agent compacted the conversation** (bấm để xem bản tóm tắt). Khác với /compact, tin nhắn cũ **không bị xoá**, chỉ mờ đi và không còn gửi cho model.
 
 Panel bên phải của một lượt có các tab:
@@ -819,7 +841,7 @@ The page remembers your last folder and choices.
 | **Approval** | **Ask before each change**: asks before every file or notebook change and every command. **Ask only for commands**: changes files and notes freely, asks before commands and Studio items. **Never ask**: asks nothing (the box turns red) |
 | **Also reads a Trev** | Lets the agent read a Trev's files, with that Trev's Instructions |
 | **Plan first** | The agent shows its plan and waits for your OK before changing anything. The app holds every change until then, so a small model cannot skip it. **Plan with**: another model of the same provider for the planning steps |
-| **Limits** | **Steps** 1–100 (default 50), **Tokens** (default 300,000, not counting what is read from the cache), **Money** (empty: no limit). At a limit the agent stops and sums up what it did |
+| **Limits** | **Steps** up to 100, **Tokens** (not counting what is read from the cache); empty or 0, the default, is no limit, **Money** (empty: no limit). At a limit the agent stops and sums up what it did |
 | **Undo** | Whether runs can be undone (needs Git on the computer) |
 
 ## While the agent works
@@ -831,7 +853,7 @@ The page remembers your last folder and choices.
 - **Type while it works:** your message reaches the agent before its next step, e.g. "changed my mind, write it to result.txt".
 - When a task is unclear the agent asks: the run ends with its question, and you answer as a new message.
 - **Stop** ends the run. **Continue** carries on from its last step; it also shows when the app restarted during a run.
-- The agent checks itself: if it changed code and ran nothing since, it must build or run it before it says it is done.
+- The agent checks itself: if it changed code and ran nothing since, it must build or run it before it says it is done. If it wrote or changed a notebook note and read no source since, it must check each answer, point and figure in the note against the sources and fix what is wrong before it says it is done (not for the "Study plan" or what it adds to the end of a note).
 - **Compacting by itself:** in a long run the agent drops old tool results, then sums up the work so far if it is still too long. When the earlier runs fill more than half the agent's share of the context, a new task starts by summarizing them: the chat shows **Agent compacted the conversation** (click it for the summary). Unlike /compact, the old messages are **not deleted**: they are dimmed and no longer sent to the model.
 
 A run's right panel has these tabs:
@@ -1120,8 +1142,9 @@ AI không chạy code để tạo file. Nó chỉ viết nội dung bằng Markd
 ## Mỗi loại trông thế nào
 
 - **Word:** kiểu văn bản trang trọng: Times New Roman 12pt, chữ đen, căn đều hai bên, tiêu đề và đề mục in đậm cỡ lớn hơn, bảng kẻ đơn giản với hàng tiêu đề in đậm, khổ A4.
-- **PDF:** cùng nội dung như Word, font Noto Sans có dấu.
-- **Excel:** mỗi sheet là một bảng. Số, phần trăm và ngày được lưu đúng kiểu; ô bắt đầu bằng \`=\` là công thức. Số điện thoại hay mã có số 0 ở đầu giữ nguyên dạng chữ.
+- **PDF:** cùng nội dung như Word, font Noto Sans có dấu. Ký tự Noto Sans không có (ký hiệu toán như ∀ ∧ →, chữ Trung, Nhật, Hàn) lấy từ font có sẵn trên máy (Segoe UI Symbol, Microsoft YaHei…).
+- **Excel:** mỗi sheet là một bảng. Số, phần trăm và ngày được lưu đúng kiểu; ô bắt đầu bằng \`=\` là công thức, còn \`\\=\` là chữ bắt đầu bằng dấu =. Số điện thoại hay mã có số 0 ở đầu, và ngày trước 1/3/1900, giữ nguyên dạng chữ. Sheet tên "History" (tên Excel giữ riêng) được đổi thành "History 2"; ô dài hơn 32.767 ký tự bị cắt.
+- **Công thức toán** (\`$…$\`, \`$$…$$\`) được ghi thành chữ trong Word, PDF, Excel và slide: \`\\forall x\` thành ∀x, \`x^2\` thành x², \`\\dfrac{a+b}{2}\` thành (a+b)/2. Phân số nhiều tầng hay ma trận thì chỉ gần đúng.
 - **PowerPoint:** app chọn bố cục cho từng slide theo nội dung: bìa, chuyển chương, thẻ (2 đến 4 ý ngắn), danh sách, các bước, trích dẫn, con số lớn, hai cột, bảng. Có 4 theme (**ocean**, **forest**, **sunset**, **midnight**), icon cho từng slide và ghi chú người nói.
 
 ## Quy ước slide
@@ -1137,12 +1160,13 @@ Muốn khác thì nói thẳng với AI: "dùng theme midnight", "thêm một sl
 
 ## Studio xuất file
 
-Trong notebook, kết quả Studio có nút tải: báo cáo ra Word hoặc PDF, bảng ra Excel, Word hoặc PDF, thẻ ghi nhớ ra Excel, slide ra .pptx. Xuất file không tốn token. Xem [Notebooks](/help/notebooks).
+Trong notebook, kết quả Studio có nút tải: Study guide, Summary, FAQ, Key points ra Markdown, Word hoặc PDF; bảng ra Excel, Word, PDF hoặc CSV; thẻ ghi nhớ ra Excel hoặc CSV; slide ra .pptx. Biểu đồ, thẻ số liệu và các khối tương tác khác trong một phần được ghi thành bảng hoặc danh sách; form và máy tính bị bỏ vì chỉ dùng được trên màn hình. Một thẻ hay ô bắt đầu bằng "=" vẫn là chữ trong Excel, không thành công thức. Xuất file không tốn token. Xem [Notebooks](/help/notebooks).
 
 ## Giới hạn
 
 - AI chỉ tạo file mới. Nhờ sửa thì AI viết một bản mới (trong Trev là bản sao nằm cạnh bản gốc).
-- Chưa chèn được ảnh, biểu đồ hay công thức toán; công thức được ghi thành chữ.
+- Chưa chèn được ảnh hay biểu đồ; công thức toán được ghi thành chữ (xem trên), không phải công thức của Word.
+- Ký tự điều khiển lẫn trong nội dung (như ký tự sang trang trong đoạn chép từ PDF) được bỏ hoặc thành xuống dòng, để Word và PowerPoint luôn mở được file.
 - Trong PDF, một dòng bảng dài hơn cả trang thì không được chia sang trang sau.
 - Tối đa 500.000 ký tự mỗi file, 50.000 ô Excel, 60 slide.
 - File AI tạo không bao giờ tự chạy. Với script (.bat, .ps1, .py…), hãy đọc code trước khi chạy.
@@ -1159,8 +1183,9 @@ The AI runs no code to make files. It only writes the content in Markdown and th
 ## What each kind looks like
 
 - **Word:** a formal document: Times New Roman 12pt, black text, justified, bold headings in larger sizes, plain tables with a bold header row, A4.
-- **PDF:** the same content as Word, in Noto Sans.
-- **Excel:** each sheet is one table. Numbers, percentages and dates are stored as such; a cell starting with \`=\` is a formula. Phone numbers and codes with a leading 0 stay text.
+- **PDF:** the same content as Word, in Noto Sans. Characters Noto Sans lacks (maths symbols like ∀ ∧ →, Chinese, Japanese, Korean) come from a font the computer has (Segoe UI Symbol, Microsoft YaHei…).
+- **Excel:** each sheet is one table. Numbers, percentages and dates are stored as such; a cell starting with \`=\` is a formula, while \`\\=\` is text that starts with =. Phone numbers and codes with a leading 0, and dates before 1 March 1900, stay text. A sheet named "History" (a name Excel keeps for itself) becomes "History 2"; a cell longer than 32,767 characters is cut.
+- **Maths** (\`$…$\`, \`$$…$$\`) is written as text in Word, PDF, Excel and slides: \`\\forall x\` becomes ∀x, \`x^2\` x², \`\\dfrac{a+b}{2}\` (a+b)/2. Stacked fractions and matrices only come out roughly.
 - **PowerPoint:** the app picks each slide's layout from its content: cover, section, cards (2 to 4 short points), list, steps, quote, big numbers, two columns, table. There are 4 themes (**ocean**, **forest**, **sunset**, **midnight**), an icon per slide and speaker notes.
 
 ## Slide conventions
@@ -1176,12 +1201,13 @@ Want something else? Tell the AI: "use the midnight theme", "add a two-column co
 
 ## Studio exports
 
-In a notebook, Studio results have download buttons: reports to Word or PDF, tables to Excel, Word or PDF, flashcards to Excel, slides to .pptx. Exports cost no tokens. See [Notebooks](/help/notebooks).
+In a notebook, Studio results have download buttons: the Study guide, Summary, FAQ and Key points to Markdown, Word or PDF; tables to Excel, Word, PDF or CSV; flashcards to Excel or CSV; slides to .pptx. Charts, stat cards and the other interactive blocks inside a part are written as tables or lists; forms and calculators are left out, as they only work on screen. A card or cell starting with "=" stays text in Excel rather than becoming a formula. Exports cost no tokens. See [Notebooks](/help/notebooks).
 
 ## Limits
 
 - The AI only creates new files. Asked for changes, it writes a new version (in a Trev, a copy next to the original).
-- No pictures, charts or maths formulas yet; formulas are written as text.
+- No pictures or charts yet; maths is written as text (see above), not as Word equations.
+- Control characters in the content (like the page break in a passage copied from a PDF) are dropped or become line breaks, so Word and PowerPoint always open the file.
 - In a PDF, a table row taller than a page is not split across pages.
 - Up to 500,000 characters per file, 50,000 Excel cells, 60 slides.
 - Files the AI makes never run by themselves. For scripts (.bat, .ps1, .py…), read the code before running it.

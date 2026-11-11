@@ -1,15 +1,18 @@
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, LevelFormat, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { strToU8, zipSync } from 'fflate';
 import { marked, type Tokens } from 'marked';
 import PDFDocument from 'pdfkit';
 import { OFFICE_MIME, TEXT_EXT } from '../core/documents.ts';
+import { mathToText } from './latex-text.ts';
 import { deckPptx, ICON_NAMES, THEMES, type Body, type Deck, type DeckSlide } from './slides.ts';
 
 // The AI writes Markdown; this builds the real .docx / .pdf / .xlsx / .pptx from it. A message thrown here goes to the model: it says how to fix the input.
 const MAX_SLIDES = 60;
 const MAX_BULLETS = 6; // per slide, then the list goes on on the next
 const MAX_CELLS = 50_000;
+const MAX_CELL = 32_767; // characters in one Excel cell; more and Excel repairs the file
 
 // ---------- Markdown, flattened ----------
 
@@ -78,10 +81,14 @@ function blocks(tks: Tk[], lv = 0, q = false): Block[] {
   });
 }
 
+// Before any format reads it: control characters out (a form feed in a quote copied from a PDF made Word and PowerPoint
+// refuse the whole file; XML 1.0 has no place for them), and maths as text (latex-text.ts).
+const prep = (md: string) => mathToText(md.replace(/[\f\v]/g, '\n').replace(/[\x00-\x08\x0e-\x1f\x7f￾￿]/g, ''));
+
 // Blocks of a document; empty content is the model's mistake.
 function parse(ext: string, md: string) {
   lists = 0;
-  const bs = blocks(marked.lexer(md) as Tk[]);
+  const bs = blocks(marked.lexer(prep(md)) as Tk[]);
   if (!bs.length) throw new Error(`${ext}: the content is empty; write the file as Markdown (headings, paragraphs, lists, tables)`);
   return bs;
 }
@@ -174,6 +181,25 @@ async function docx(md: string) {
 const need = createRequire(import.meta.url);
 const FONTS = { r: 'noto-sans/400Regular/NotoSans_400Regular.ttf', b: 'noto-sans/700Bold/NotoSans_700Bold.ttf', i: 'noto-sans/400Regular_Italic/NotoSans_400Regular_Italic.ttf', bi: 'noto-sans/700Bold_Italic/NotoSans_700Bold_Italic.ttf', m: 'noto-sans-mono/400Regular/NotoSansMono_400Regular.ttf' };
 
+// What Noto Sans lacks (maths symbols like ∀ ∧ →, Chinese, Japanese, Korean) comes from a font of the computer that has
+// it; [file, the font's name inside a collection]. shortcut: with none of them, those characters show as empty boxes.
+const FALLBACKS = (
+  [
+    ['C:/Windows/Fonts/seguisym.ttf'],
+    ['C:/Windows/Fonts/cambria.ttc', 'CambriaMath'],
+    ['C:/Windows/Fonts/msyh.ttc', 'MicrosoftYaHei'],
+    ['C:/Windows/Fonts/YuGothR.ttc', 'YuGothic-Regular'],
+    ['C:/Windows/Fonts/malgun.ttf'],
+    ['/System/Library/Fonts/Apple Symbols.ttf'],
+    ['/System/Library/Fonts/PingFang.ttc', 'PingFangSC-Regular'],
+    ['/System/Library/Fonts/AppleSDGothicNeo.ttc', 'AppleSDGothicNeo-Regular'],
+    ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'],
+    ['/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc', 'NotoSansCJKsc-Regular'],
+  ] as [string, string?][]
+).filter(([file]) => existsSync(file));
+// pdfkit's own fontkit font, to ask which characters it has (pdfkit has no public way)
+const glyphs = (doc: PDFKit.PDFDocument) => (doc as unknown as { _font: { font: { hasGlyphForCodePoint(c: number): boolean } } })._font.font;
+
 function pdf(md: string) {
   const bs = parse('pdf', md);
   return new Promise<Buffer>((done, fail) => {
@@ -183,6 +209,24 @@ function pdf(md: string) {
     doc.on('end', () => done(Buffer.concat(out)));
     doc.on('error', fail);
     for (const [k, p] of Object.entries(FONTS)) doc.registerFont(k, need.resolve(`@expo-google-fonts/${p}`));
+    FALLBACKS.forEach(([file, name], i) => doc.registerFont(`f${i}`, file, name));
+    const has = new Map<string, boolean>();
+    const covers = (font: string, ch: string) => {
+      const key = `${font}:${ch}`;
+      if (!has.has(key)) has.set(key, glyphs(doc.font(font)).hasGlyphForCodePoint(ch.codePointAt(0)!));
+      return has.get(key)!;
+    };
+    // a run cut where its font lacks a character, that part in the first fallback font that has it
+    const withFallbacks = (v: Run & { font: string }) => {
+      const parts: (Run & { font: string })[] = [];
+      for (const ch of v.t) {
+        const font = /\s/.test(ch) || covers(v.font, ch) ? v.font : (FALLBACKS.map((_, i) => `f${i}`).find((f) => covers(f, ch)) ?? v.font);
+        const last = parts.at(-1);
+        if (last?.font === font) last.t += ch;
+        else parts.push({ ...v, t: ch, font });
+      }
+      return parts;
+    };
     const left = doc.page.margins.left;
     const width = doc.page.width - left - doc.page.margins.right;
     const room = (h: number) => doc.y + h > doc.page.height - doc.page.margins.bottom && doc.addPage();
@@ -190,10 +234,12 @@ function pdf(md: string) {
     const write = (r: Run[], x: number, y: number, w: number, size: number, o: { bold?: boolean; color?: string } = {}): void => {
       const br = r.findIndex((v) => v.t === '\n'); // pdfkit mangles a continued run that is only a line break: write each line on its own
       if (br >= 0) return write(r.slice(0, br), x, y, w, size, o), write(r.slice(br + 1), x, doc.y, w, size, o);
-      const rs = r.filter((v) => v.t).map((v) => ({ ...v, t: v.t.replace(/\s*\n\s*/g, ' ') })); // a soft break is a space
+      const rs = r
+        .filter((v) => v.t)
+        .flatMap((v) => withFallbacks({ ...v, t: v.t.replace(/\s*\n\s*/g, ' '), font: v.code ? 'm' : `${v.b || o.bold ? 'b' : ''}${v.i ? 'i' : ''}` || 'r' })); // a soft break is a space
       rs.forEach((v, i) => {
         doc
-          .font(v.code ? 'm' : `${v.b || o.bold ? 'b' : ''}${v.i ? 'i' : ''}` || 'r')
+          .font(v.font)
           .fontSize(v.code ? size * 0.9 : size)
           .fillColor(v.href ? '#1D4ED8' : (o.color ?? '#111827'));
         const opt = { continued: i < rs.length - 1, width: w, link: v.href ?? null, underline: !!v.href, strike: !!v.s }; // set every time: continued text keeps the last run's options
@@ -219,12 +265,12 @@ function pdf(md: string) {
         write(b.r, x, doc.y, width - b.lv * 20, 11, { color: b.q ? '#4B5563' : undefined });
         doc.moveDown(0.5);
       } else if (b.k === 'code') {
-        doc.font('m').fontSize(9);
         for (const l of b.t.split('\n')) {
+          doc.font('m').fontSize(9);
           const h = doc.heightOfString(l || ' ', { width: width - 12 });
           room(h);
           doc.rect(left, doc.y, width, h).fill('#F3F4F6');
-          doc.fillColor('#111827').text(l || ' ', left + 6, doc.y, { width: width - 12 });
+          write([{ t: l || ' ', code: true }], left + 6, doc.y, width - 12, 10); // 10 × 0.9: the 9pt of code
         }
         doc.moveDown(0.6);
       } else if (b.k === 'hr') {
@@ -267,30 +313,37 @@ const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PKG = 'http://schemas.openxmlformats.org/package/2006/relationships';
 
 // One cell: formula, number, percent (style 2), date (style 3) or text; the header row is always bold text.
-function cell(ref: string, v: string, head: boolean) {
-  if (!v) return '';
+function cell(ref: string, value: string, head: boolean, formula: boolean) {
+  if (!value) return '';
+  const v = value.slice(0, MAX_CELL);
   if (head) return `<c r="${ref}" s="1" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
-  if (v.startsWith('=')) return `<c r="${ref}"><f>${esc(v.slice(1))}</f></c>`;
+  if (formula) return `<c r="${ref}"><f>${esc(v.slice(1))}</f></c>`;
   // a leading 0 (phone, code) or more than 15 digits (an ID) stays text
   if (/^-?(0|[1-9]\d{0,14})(\.\d+)?$/.test(v)) return `<c r="${ref}"><v>${v}</v></c>`;
   if (/^-?\d+(\.\d+)?%$/.test(v)) return `<c r="${ref}" s="2"><v>${+(parseFloat(v) / 100).toFixed(10)}</v></c>`;
   const d = /^(\d{4})-(\d\d)-(\d\d)$/.exec(v);
   const ms = d && Date.UTC(+d[1], +d[2] - 1, +d[3]);
-  if (ms !== null && ms !== undefined && new Date(ms).toISOString().startsWith(v)) return `<c r="${ref}" s="3"><v>${ms / 86400000 + 25569}</v></c>`;
+  // before 1 March 1900 Excel counts a 29 February 1900 that never was, and before 1900 it has no dates: kept as text
+  if (ms !== null && ms !== undefined && ms >= Date.UTC(1900, 2, 1) && new Date(ms).toISOString().startsWith(v)) return `<c r="${ref}" s="3"><v>${ms / 86400000 + 25569}</v></c>`;
   return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
 }
 
 function xlsx(md: string) {
-  const sheets: { name: string; rows: string[][] }[] = [];
+  const sheets: { name: string; rows: string[][]; formulas: boolean[][] }[] = [];
   let title = '';
-  for (const t of marked.lexer(md) as Tk[]) {
+  for (const t of marked.lexer(prep(md)) as Tk[]) {
     if (t.type === 'heading') title = plain(runs(t.tokens));
     if (t.type !== 'table') continue;
-    // a formula keeps its source text: `*` and `_` in it must not turn into emphasis
-    const rows = [t.header, ...t.rows].map((r: Tk[]) => r.map((c) => (c.text.startsWith('=') ? c.text : plain(runs(c.tokens))).trim()));
+    // a formula keeps its source text: `*` and `_` in it must not turn into emphasis; `\=` is text that starts with =
+    // (a Studio export's cell, components/notebooks/StudyViews.tsx), so a pasted "=1+1" stays what was written
+    const cells: Tk[][] = [t.header, ...t.rows];
+    const formulas = cells.map((r) => r.map((c) => c.text.startsWith('='))); // c.text keeps the backslash of \=
+    const rows = cells.map((r, y) => r.map((c, x) => (formulas[y][x] ? c.text : plain(runs(c.tokens))).trim()));
     let name = (title || `Sheet${sheets.length + 1}`).replace(/[[\]:*?/\\]|^'+|'+$/g, '').trim().slice(0, 31) || `Sheet${sheets.length + 1}`;
-    for (let n = 2; sheets.some((s) => s.name.toLowerCase() === name.toLowerCase()); n++) name = `${name.slice(0, 31 - String(n).length - 1)} ${n}`;
-    sheets.push({ name, rows });
+    // "History" is Excel's own: a sheet of that name makes it repair the file
+    const base = name;
+    for (let n = 2; sheets.some((s) => s.name.toLowerCase() === name.toLowerCase()) || name.toLowerCase() === 'history'; n++) name = `${base.slice(0, 31 - String(n).length - 1)} ${n}`;
+    sheets.push({ name, rows, formulas });
     title = '';
   }
   if (!sheets.length) throw new Error('xlsx: put each sheet as a Markdown table under a "## Sheet name" heading (first row = column names, a cell starting with = is a formula)');
@@ -304,10 +357,10 @@ function xlsx(md: string) {
     // cellXfs: 0 normal, 1 bold header, 2 percent (0.00%), 3 date
     'xl/styles.xml': strToU8(xml(`<styleSheet xmlns="${NS}"><numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`)),
   };
-  sheets.forEach(({ rows }, i) => {
+  sheets.forEach(({ rows, formulas }, i) => {
     const cols = Math.max(...rows.map((r) => r.length));
     const wide = Array.from({ length: cols }, (_, c) => Math.min(50, Math.max(8, ...rows.map((r) => [...(r[c] ?? '')].length + 2))));
-    const data = rows.map((r, y) => `<row r="${y + 1}">${r.map((v, x) => cell(`${letters(x)}${y + 1}`, v, !y)).join('')}</row>`).join('');
+    const data = rows.map((r, y) => `<row r="${y + 1}">${r.map((v, x) => cell(`${letters(x)}${y + 1}`, v, !y, formulas[y][x])).join('')}</row>`).join('');
     files[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(xml(`<worksheet xmlns="${NS}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${wide.map((w, c) => `<col min="${c + 1}" max="${c + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${data}</sheetData></worksheet>`));
   });
   return Buffer.from(zipSync(files));

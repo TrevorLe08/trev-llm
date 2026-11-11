@@ -117,3 +117,49 @@ test('pptx: a list longer than 6 bullets goes on over more slides; its notes sta
   const d = markdownDeck(`## Dài\n${Array.from({ length: 14 }, (_, i) => `- ý ${i}`).join('\n')}\nNote: nói\n\n## Ngắn\n- a\n- b`);
   assert.deepEqual(d.slides.map((s) => [s.title, s.bullets.length, s.notes]), [['Dài (1/3)', 5, 'nói'], ['Dài (2/3)', 5, ''], ['Dài (3/3)', 4, ''], ['Ngắn', 2, '']]);
 });
+
+test('control characters (a form feed in a quote copied from a PDF) never make a file Word or PowerPoint refuses', async () => {
+  const md = '# T\n\nPage one\fpage two\x0b and \x01 more\n\n## Slide\n\n- a\fb\nNote: n\x02\n';
+  for (const ext of ['docx', 'pptx'] as const) {
+    const parts = unzipSync(await renderFile(ext, md));
+    for (const [name, bytes] of Object.entries(parts)) if (name.endsWith('.xml')) assert.doesNotMatch(strFromU8(bytes), /[\x00-\x08\x0b\x0c\x0e-\x1f]/, `${ext} ${name}`);
+  }
+  assert.ok(officeText(await renderFile('docx', md), 'a.docx').includes('page two'));
+});
+
+test('maths in a file is written as text: ∀, fractions, powers; code and dollar amounts stay', async () => {
+  const md = String.raw`# Logic
+
+Với $P(x)$: $\forall x, \overline{P}$ và $$\neg (p \land q) \equiv \neg p \lor \neg q$$ giá $5 và $10, $x^2$ và $a_1 * b_1$.
+
+${'```'}
+$keep$
+${'```'}
+`;
+  const text = officeText(await renderFile('docx', md), 'a.docx');
+  for (const s of ['P(x)', '∀x', '¬(p ∧ q) ≡ ¬p ∨ ¬q', 'giá $5 và $10', 'x²', 'a₁ * b₁', '$keep$']) assert.ok(text.includes(s), s);
+  assert.doesNotMatch(text, /\\forall|\\land/);
+});
+
+test('xlsx: a cell of =… written \\= is text; Excel limits are kept (History, 32,767 characters, dates before March 1900)', async () => {
+  const md = String.raw`## History
+
+| a | b |
+|---|---|
+| \=1+1 | =1+1 |
+| 1900-01-01 | 1900-03-01 |
+| ${'x'.repeat(40_000)} | |
+`;
+  const buf = await renderFile('xlsx', md);
+  assert.match(strFromU8(unzipSync(buf)['xl/workbook.xml']), /<sheet name="History 2"/);
+  const sheet = sheetXml(buf, 1);
+  assert.match(sheet, /<c r="A2" t="inlineStr"><is><t xml:space="preserve">=1\+1<\/t><\/is><\/c><c r="B2"><f>1\+1<\/f><\/c>/);
+  assert.match(sheet, /<c r="A3" t="inlineStr"><is><t xml:space="preserve">1900-01-01<\/t>[\s\S]*<c r="B3" s="3"><v>61<\/v>/);
+  assert.equal(/<c r="A4"[^>]*><is><t xml:space="preserve">(x+)<\/t>/.exec(sheet)![1].length, 32_767);
+});
+
+test('pdf: a character Noto Sans lacks (∀, Chinese) comes from a font of the computer, when it has one', async (t) => {
+  if (process.platform !== 'win32') return t.skip('the fallback fonts checked here are Windows ones');
+  const fonts = (await renderFile('pdf', '# T\n\n∀x ∃y 中文\n')).toString('latin1').match(/BaseFont \/[A-Z]+\+[\w-]+/g) ?? [];
+  assert.ok(fonts.some((f) => f.includes('SegoeUISymbol')) && fonts.some((f) => f.includes('MicrosoftYaHei')), fonts.join(' '));
+});

@@ -67,10 +67,12 @@ const call = async (method: string, url: string, body?: unknown) => {
   const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: r.status, data: await r.json() };
 };
-type Out = { id: string; status: string; title: string; content: { points: { text: string; verified: boolean }[]; sections: { verified: boolean; checks?: unknown[] }[]; rows: { verified: boolean }[]; cards: { front: string; verified: boolean; page: number | null; source: string }[]; questions: { options: string[]; answer: number; verified: boolean; page: number | null }[] } | null; error: string | null; tries: number; tokens: number | null; sources: { name: string; part: string }[] };
-const point = (title: string) => JSON.stringify({ title, points: [{ text: 'RAM lưu dữ liệu tạm.', source: 'notes.md', quote: 'RAM lưu dữ liệu tạm' }] });
+type Verified = { verified: boolean };
+type Out = { id: string; status: string; title: string; content: { points: ({ text: string } & Verified)[]; sections: (Verified & { checks?: unknown[] })[]; rows: Verified[]; summary?: { sections: Verified[] }; faq?: Verified[]; table?: { columns: string[]; rows: Verified[] }; cards: { front: string; verified: boolean; page: number | null; source: string }[]; questions: { options: string[]; answer: number; verified: boolean; page: number | null }[] } | null; error: string | null; tries: number; tokens: number | null; sources: { name: string; part: string }[] };
+const card = { front: 'RAM', back: 'RAM lưu dữ liệu tạm.', source: 'notes.md', quote: 'RAM lưu dữ liệu tạm' };
+const point = (title: string) => JSON.stringify({ title, cards: [card, card, card] });
 // Starts one and waits until it is no longer running.
-async function make(id: string, replies: Reply[], kind = 'keypoints', options?: object, conversationId?: string) {
+async function make(id: string, replies: Reply[], kind = 'flashcards', options?: object, conversationId?: string) {
   script = replies;
   seen.length = 0;
   const started = (await call('POST', `/notebooks/${id}/studio`, { kind, providerId: 'lm', model: 'main', options, conversationId })).data as Out[];
@@ -168,32 +170,34 @@ test('studio: retries with the error, starts over after a cut-off or an outage, 
   writeFileSync(path.join(UPLOAD_DIR, 'src'), 'RAM lưu dữ liệu tạm.');
   await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'src' }] });
 
-  // a key point has to say where it comes from: a bare string is told so, and an invented quote is marked
-  let cited = await make(id, [{ content: '{"title":"T","points":["RAM"]}' }, { content: JSON.stringify({ title: 'T', points: [{ text: 'a', source: 'notes.md', quote: 'Một câu không có trong nguồn' }] }) }]);
-  assert.match(seen[1].messages.at(-1)!.content, /points\.0/);
-  assert.deepEqual(cited.content?.points.map((p) => p.verified), [false]);
+  // a card has to say where it comes from: one without is told so, and an invented quote is marked
+  const bare = { front: 'RAM', back: 'a' };
+  const made = { ...bare, source: 'notes.md', quote: 'Một câu không có trong nguồn' };
+  let cited = await make(id, [{ content: JSON.stringify({ title: 'T', cards: [bare, bare, bare] }) }, { content: JSON.stringify({ title: 'T', cards: [made, made, made] }) }]);
+  assert.match(seen[1].messages.at(-1)!.content, /cards\.0/);
+  assert.deepEqual(cited.content?.cards.map((p) => p.verified), [false, false, false]);
 
   // not JSON, then right: the retry is told what was wrong
   let o = await make(id, [{ content: 'Sure! Here are the points.' }, { content: point('RAM') }]);
-  assert.deepEqual([o.status, o.title, o.content?.points.map((p) => [p.text, p.verified]), o.tries, o.tokens], ['done', 'RAM', [['RAM lưu dữ liệu tạm.', true]], 2, 220]);
+  assert.deepEqual([o.status, o.title, o.content?.cards.map((p) => [p.front, p.verified]), o.tries, o.tokens], ['done', 'RAM', Array(3).fill(['RAM', true]), 2, 220]);
   assert.deepEqual(o.sources, [{ id: 'src', name: 'notes.md', part: 'all' }]);
   assert.equal(seen[0].reasoning_effort, 'low'); // a thinking model is kept from spending far more on thinking than on the sources
-  assert.match(seen[0].messages[1].content, /^--- Source: notes\.md ---\nRAM lưu[\s\S]*key points/); // the sources first, so a prompt cache reuses them
+  assert.match(seen[0].messages[1].content, /^--- Source: notes\.md ---\nRAM lưu[\s\S]*flashcards/); // the sources first, so a prompt cache reuses them
   assert.match(seen[1].messages.at(-1)!.content, /cannot be used: there is no JSON object in it/);
-  await make(id, [{ content: point('RAM') }], 'keypoints', { thinking: 'high' });
+  await make(id, [{ content: point('RAM') }], 'flashcards', { thinking: 'high' });
   assert.equal(seen[0].reasoning_effort, 'high'); // unless more was asked for
 
   // cut off at the limit, then an outage: both start over (no "carry on" from half an object)
-  o = await make(id, [{ content: '{"title":"RAM","poi', finish: 'length' }, { status: 503 }, { content: point('Bộ nhớ') }]);
+  o = await make(id, [{ content: '{"title":"RAM","car', finish: 'length' }, { status: 503 }, { content: point('Bộ nhớ') }]);
   assert.deepEqual([o.status, o.title], ['done', 'Bộ nhớ']);
   assert.equal(seen[1].messages.length, 2);
   assert.equal(seen[2].messages.length, 2);
 
   // two bad answers: an error that says why, no content saved, and no third answer paid for
-  o = await make(id, [{ content: 'x' }, { content: '{"title":"T"}' }, { content: '{"title":"never asked","points":["a"]}' }]);
+  o = await make(id, [{ content: 'x' }, { content: '{"title":"T"}' }, { content: '{"title":"never asked","cards":["a"]}' }]);
   assert.equal(o.status, 'error');
   assert.equal(seen.length, 2);
-  assert.match(o.error!, /^Failed after 2 tries: the answer could not be used: it does not have the right shape: points/);
+  assert.match(o.error!, /^Failed after 2 tries: the answer could not be used: it does not have the right shape: cards/);
   assert.equal(o.content, null);
 
   // nothing ticked
@@ -202,11 +206,11 @@ test('studio: retries with the error, starts over after a cut-off or an outage, 
   assert.match(o.error!, /No source is ticked/);
   await call('PATCH', `/notebooks/${id}/sources/src`, { selected: true });
 
-  // refused up front: Auto, an unknown kind, a cloud provider while Local only mode is on
-  assert.match((await call('POST', `/notebooks/${id}/studio`, { kind: 'keypoints', providerId: 'lm', model: 'auto' })).data.error, /Pick a model/);
-  assert.equal((await call('POST', `/notebooks/${id}/studio`, { kind: 'poem', providerId: 'lm', model: 'main' })).status, 400);
+  // refused up front: Auto, an unknown kind (or one now part of the study guide), a cloud provider while Local only mode is on
+  assert.match((await call('POST', `/notebooks/${id}/studio`, { kind: 'flashcards', providerId: 'lm', model: 'auto' })).data.error, /Pick a model/);
+  for (const kind of ['poem', 'keypoints', 'summary', 'faq', 'table']) assert.equal((await call('POST', `/notebooks/${id}/studio`, { kind, providerId: 'lm', model: 'main' })).status, 400, kind);
   setLocalOnlyMode(true);
-  assert.match((await call('POST', `/notebooks/${id}/studio`, { kind: 'keypoints', providerId: 'cloud', model: 'm' })).data.error, /Local only mode is on/);
+  assert.match((await call('POST', `/notebooks/${id}/studio`, { kind: 'flashcards', providerId: 'cloud', model: 'm' })).data.error, /Local only mode is on/);
   setLocalOnlyMode(false);
 
   // delete one, then the notebook takes the rest with it
@@ -273,21 +277,18 @@ test('flashcards and quiz: shape checked, quotes marked, quiz options shuffled w
   assert.match(seen[1].messages.at(-1)!.content, /answer is not the number of one of the options/);
 });
 
-test('reports and the data table: sections and rows carry checked quotes; a ragged table is tried again', async () => {
+test('the study guide: sections carry checked quotes; the parts picked are made in the same call, a bad one dropped', async () => {
   const id = (await call('POST', '/notebooks', { name: 'Reports' })).data.notebook.id as string;
   const text = 'Bộ nhớ đệm cache nằm giữa CPU và RAM để giảm thời gian chờ. Ổ cứng SSD nhanh hơn HDD vì không có phần cơ khí.';
   run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'r', 'ht.md', 'text/plain', text.length, text, Date.now());
   await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'r' }] });
   const sec = (heading: string, quote: string) => ({ heading, body: '- ý một\n- ý hai', source: 'ht.md', quote });
   const rep = { title: 'Tóm tắt', sections: [sec('Cache', 'cache nằm giữa CPU và RAM để giảm thời gian chờ'), sec('SSD', 'SSD nhanh hơn HDD vì không có thứ gì cả')] };
-  for (const [kind, label] of [['summary', 'summary'], ['studyguide', 'study guide'], ['faq', 'FAQ']]) {
-    const o = await make(id, [{ content: JSON.stringify(rep) }], kind);
-    assert.deepEqual([o.status, o.content?.sections.map((x) => x.verified)], ['done', [true, false]], kind);
-    assert.match(seen[0].messages[1].content, new RegExp(`--- Source: ht\\.md ---[\\s\\S]*${label}[\\s\\S]*"heading"`), kind);
-  }
-  // what a report is asked for: the number of parts, side parts left out, maths and code written so they can be drawn
-  await make(id, [{ content: JSON.stringify(rep) }], 'summary', { count: 'more' });
-  assert.match(seen[0].messages[1].content, /summary of these sources in 9 to 14 sections[\s\S]*Every text field is Markdown[\s\S]*Leave out side parts/);
+  let o = await make(id, [{ content: JSON.stringify(rep) }], 'studyguide');
+  assert.deepEqual([o.status, o.content?.sections.map((x) => x.verified)], ['done', [true, false]]);
+  // maths and code written so they can be drawn, side parts left out; no parts asked for, none in the request
+  assert.match(seen[0].messages[1].content, /--- Source: ht\.md ---[\s\S]*study guide[\s\S]*Every text field is Markdown[\s\S]*"heading"[\s\S]*Leave out side parts/);
+  assert.doesNotMatch(seen[0].messages[1].content, /Also put these/);
   // a study guide's questions are kept, and a bad list costs the list, not a second answer
   const checks = [{ question: 'Cache ở đâu?', answer: 'Giữa CPU và RAM.' }];
   let guide = await make(id, [{ content: JSON.stringify({ ...rep, sections: [{ ...rep.sections[0], checks }, rep.sections[1]] }) }], 'studyguide');
@@ -295,17 +296,24 @@ test('reports and the data table: sections and rows carry checked quotes; a ragg
   assert.match(seen[0].messages.at(-1)!.content, /"checks": \[\{"question"/);
   guide = await make(id, [{ content: JSON.stringify({ ...rep, sections: [{ ...rep.sections[0], checks: 'none' }, rep.sections[1]] }) }], 'studyguide');
   assert.deepEqual([guide.tries, guide.content?.sections[0].checks], [1, undefined]);
+  // fewer than two sections is not a guide
+  assert.equal((await make(id, [{ content: JSON.stringify({ title: 'T', sections: [rep.sections[0]] }) }, { content: JSON.stringify(rep) }], 'studyguide')).tries, 2);
 
-  // fewer than two sections is not a report
-  assert.match((await make(id, [{ content: JSON.stringify({ title: 'T', sections: [rep.sections[0]] }) }, { content: JSON.stringify(rep) }], 'summary')).tries.toString(), /2/);
-
+  // the parts picked: asked for in the same request, their quotes checked
   const row = (cells: string[], quote: string) => ({ cells, source: 'ht.md', quote });
-  const table = { title: 'Bộ nhớ', columns: ['Thành phần', 'Đặc điểm'], rows: [row(['Cache', 'giữa CPU và RAM'], 'cache nằm giữa CPU và RAM'), row(['SSD', 'không có cơ khí'], 'SSD nhanh hơn HDD vì không có phần cơ khí')] };
+  const table = { columns: ['Thành phần', 'Đặc điểm'], rows: [row(['Cache', 'giữa CPU và RAM'], 'cache nằm giữa CPU và RAM'), row(['SSD', 'không có cơ khí'], 'SSD nhanh hơn HDD vì không có phần cơ khí')] };
+  const points = [{ text: 'Cache giảm thời gian chờ.', source: 'ht.md', quote: 'cache nằm giữa CPU và RAM để giảm thời gian chờ' }];
+  const extras = ['summary', 'keypoints', 'faq', 'table'];
+  o = await make(id, [{ content: JSON.stringify({ ...rep, summary: { sections: rep.sections }, points, faq: rep.sections, table }) }], 'studyguide', { extras });
+  assert.match(seen[0].messages[1].content, /Also put these[\s\S]*"summary"[\s\S]*"points"[\s\S]*"faq"[\s\S]*"table"/);
+  assert.deepEqual(
+    [o.tries, o.content?.summary?.sections.map((x) => x.verified), o.content?.points.map((x) => x.verified), o.content?.faq?.map((x) => x.verified), o.content?.table?.rows.map((x) => x.verified)],
+    [1, [true, false], [true], [true, false], [true, true]],
+  );
+  // a ragged table is dropped, the rest kept, nothing paid for again
   const ragged = { ...table, rows: [row(['Cache'], 'cache nằm giữa CPU và RAM'), table.rows[1]] };
-  const o = await make(id, [{ content: JSON.stringify(ragged) }, { content: JSON.stringify(table) }], 'table');
-  assert.equal(o.tries, 2);
-  assert.match(seen[1].messages.at(-1)!.content, /every row must have exactly one cell per column/);
-  assert.deepEqual([o.status, o.content?.rows.map((r) => r.verified)], ['done', [true, true]]);
+  o = await make(id, [{ content: JSON.stringify({ ...rep, points, table: ragged }) }], 'studyguide', { extras: ['keypoints', 'table'] });
+  assert.deepEqual([o.tries, o.content?.table, o.content?.points.length], [1, undefined, 1]);
 });
 
 test('the dialog options: how many, how hard, the language, the topic and which sources; kept to show later; rename', async () => {
@@ -329,11 +337,12 @@ test('the dialog options: how many, how hard, the language, the topic and which 
   assert.match(seen[0].messages[1].content, /cpu\.md[\s\S]*ram\.md[\s\S]*Make 10 to 15 flashcards(?![\s\S]*Make it)[\s\S]*Write in the language of the sources/);
   // another kind from the same sources starts with the same text, which a provider's prompt cache reuses
   const flashcards = seen[0].messages.map((m) => m.content);
-  await make(id, [{ content: point('T') }], 'keypoints');
-  const keypoints = seen[0].messages.map((m) => m.content);
-  assert.equal(keypoints[0], flashcards[0]);
+  const sec = { heading: 'RAM', body: 'b', source: 'ram.md', quote: 'RAM lưu dữ liệu tạm' };
+  await make(id, [{ content: JSON.stringify({ title: 'T', sections: [sec, sec] }) }], 'studyguide');
+  const guide = seen[0].messages.map((m) => m.content);
+  assert.equal(guide[0], flashcards[0]);
   const shared = flashcards[1].slice(0, flashcards[1].indexOf('\n\n---\n\n'));
-  assert.ok(shared.includes('ram.md') && keypoints[1].startsWith(shared));
+  assert.ok(shared.includes('ram.md') && guide[1].startsWith(shared));
 
   const renamed = (await call('PATCH', `/notebooks/${id}/studio/${o.id}`, { title: '  Thẻ RAM ' })).data as Out[];
   assert.equal(renamed.find((x) => x.id === o.id)?.title, 'Thẻ RAM');
@@ -373,11 +382,11 @@ test("an output is tied to the chat it was made in (for its tokens); a deleted c
   for (const [cid, nid] of [['chat-a', id], ['chat-b', id], ['chat-x', other]]) run('INSERT INTO conversations (id, title, notebook_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', cid, cid, nid, now, now);
   const ok = point('T');
   type Tied = Out & { conversation_id: string | null };
-  const a = (await make(id, [{ content: ok }], 'keypoints', undefined, 'chat-a')) as Tied;
+  const a = (await make(id, [{ content: ok }], 'flashcards', undefined, 'chat-a')) as Tied;
   const page = (await make(id, [{ content: ok }])) as Tied; // made on the notebook's page: no chat
   assert.deepEqual([a.conversation_id, page.conversation_id], ['chat-a', null]);
-  assert.equal((await call('POST', `/notebooks/${id}/studio`, { kind: 'keypoints', providerId: 'lm', model: 'main', conversationId: 'chat-x' })).status, 400);
-  assert.equal((await call('POST', `/notebooks/${id}/studio`, { kind: 'keypoints', providerId: 'lm', model: 'main', conversationId: 'nope' })).status, 400);
+  assert.equal((await call('POST', `/notebooks/${id}/studio`, { kind: 'flashcards', providerId: 'lm', model: 'main', conversationId: 'chat-x' })).status, 400);
+  assert.equal((await call('POST', `/notebooks/${id}/studio`, { kind: 'flashcards', providerId: 'lm', model: 'main', conversationId: 'nope' })).status, 400);
   run("DELETE FROM conversations WHERE id = 'chat-a'");
   const after = ((await call('GET', `/notebooks/${id}/studio`)).data as Tied[]).find((x) => x.id === a.id)!;
   assert.equal(after.conversation_id, null);
@@ -542,15 +551,15 @@ test('infographic: a made one has its stats and points checked against the sourc
 });
 
 test('reports: a ```ui block in a body is checked by the same parser as a chat one', () => {
-  const shape = KINDS.summary.shape;
+  const shape = KINDS.studyguide.shape;
   const cite = { source: 'a.md', quote: 'words from the source' };
   const ui =(block: unknown) => `Text.\n\n\`\`\`ui\n${JSON.stringify(block)}\n\`\`\``;
   const doc = (body: string) => JSON.stringify({ title: 'T', sections: [{ heading: 'A', body, ...cite }, { heading: 'B', body: 'plain', ...cite }] });
   assert.equal(parseShape(doc(ui({ type: 'stats', items: [{ label: 'Tốc độ', value: '4×' }] })), shape).ok, true);
   assert.match((parseShape(doc(ui({ type: 'chart', labels: ['a', 'b'], series: [{ values: [1] }] })), shape) as { error: string }).error, /ui block: series\[0\]\.values needs one number per label/);
   assert.match((parseShape(doc(ui({ type: 'video' })), shape) as { error: string }).error, /unknown type "video"/);
-  assert.doesNotMatch(request(KINDS.summary, {}), /- timeline: /); // Interactive answers off: no format, no tokens
-  assert.match(request(KINDS.summary, { ui: true }), /- timeline: /); // on: the format the chat is taught
+  assert.doesNotMatch(request(KINDS.studyguide, {}), /- timeline: /); // Interactive answers off: no format, no tokens
+  assert.match(request(KINDS.studyguide, { ui: true }), /- timeline: /); // on: the format the chat is taught
   assert.equal(KINDS.interactive, undefined);
 });
 

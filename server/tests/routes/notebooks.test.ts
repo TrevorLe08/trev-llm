@@ -128,7 +128,7 @@ test("a notebook chat reads only the selected sources: the passages matching the
   // "Save this as notes": a note in the notebook, unticked, its [n] named at the end; never a file to download
   const cites = [{ name: 'integrals.md', page: 3 }] as never[];
   const [, note] = notebookTools(id, cites).find(([n]) => n === 'notebook_create_note')!;
-  assert.match((await note.run({ title: 'integrals.md', content: 'Tích phân [1], không [9].' }, new AbortController().signal)).text, /Saved the note "integrals\.md \(2\)"/);
+  assert.match((await note.run({ name: 'integrals.md', content: 'Tích phân [1], không [9].' }, new AbortController().signal)).text, /Saved the note "integrals\.md \(2\)"/);
   const saved = (await call('GET', `/notebooks/${id}`)).data.sources.find((s: { name: string }) => s.name === 'integrals.md (2)');
   assert.deepEqual([saved.note, saved.selected], [true, false]);
   assert.equal(get<{ text: string }>('SELECT text FROM attachments WHERE id = ?', saved.id)!.text, 'Tích phân [1], không [9].\n\n## Sources\n\n- [1] integrals.md, p. 3\n');

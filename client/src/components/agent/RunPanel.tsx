@@ -64,7 +64,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
   const calls = replies.flatMap((r) => r.calls);
 
   const plan = calls.findLast((c) => c.name === 'todo_write');
-  const items = ((plan && argsOf(plan).items) ?? []) as { text?: string; done?: boolean }[];
+  const items = ((plan && (argsOf(plan).todos ?? argsOf(plan).items)) ?? []) as { text?: string; done?: boolean }[]; // items: the name before
   const next = items.findIndex((i) => !i.done);
   const changed = replies.map((r) => ({ id: r.id, files: [...new Set(r.calls.filter((c) => (c.name === 'ws_write' || c.name === 'ws_edit') && c.status === 'done').map((c) => String(argsOf(c).path ?? '').replace(/\\/g, '/')))] }));
   const commands = calls.filter((c) => c.name === 'run_command');
@@ -72,9 +72,9 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
   const total = costs.some((c) => c !== undefined) ? costs.reduce<number>((s, c) => s + (c ?? 0), 0) : undefined;
   const limits = (() => {
     try {
-      return { approval: 'ask', maxSteps: 50, maxTokens: 300_000, ...JSON.parse(data.conversation.agent_json ?? '{}') };
+      return { approval: 'ask', maxSteps: 0, maxTokens: 0, ...JSON.parse(data.conversation.agent_json ?? '{}') };
     } catch {
-      return { approval: 'ask', maxSteps: 50, maxTokens: 300_000 };
+      return { approval: 'ask', maxSteps: 0, maxTokens: 0 };
     }
   })();
 
@@ -187,7 +187,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
               </dd>
               <dt className="text-muted-foreground">Limits</dt>
               <dd className="tabular-nums">
-                {limits.maxSteps} steps · {fmt(limits.maxTokens)} tokens{limits.maxUsd ? ` · $${limits.maxUsd}` : ''}
+                {limits.maxSteps || 'No'} step limit · {limits.maxTokens ? fmt(limits.maxTokens) : 'no'} token limit{limits.maxUsd ? ` · $${limits.maxUsd}` : ''}
               </dd>
               <dt className="text-muted-foreground">Approval</dt>
               <dd>

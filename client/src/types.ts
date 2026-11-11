@@ -282,7 +282,7 @@ export interface StudioOutput {
   kind: string;
   title: string;
   status: 'running' | 'done' | 'error';
-  content: { title: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[] } | null; // by kind
+  content: { title: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[]; summary?: { sections: StudioSection[] }; faq?: StudioSection[]; table?: { columns: string[]; rows: StudioRow[] } } | null; // by kind; a study guide may also have points, summary, faq, table (StudioOptions.extras)
   error: string | null;
   model: string;
   tokens: number | null;
@@ -303,7 +303,9 @@ export interface StudioOptions {
   ui?: boolean; // Interactive answers was on: report sections may hold ```ui blocks
   thinking?: 'none' | 'low' | 'medium' | 'high'; // how much a reasoning model may think; absent = low
   extend?: boolean; // quiz: new problems developed from the sources and linking them
+  extras?: StudioExtra[]; // study guide: parts made in the same call
 }
+export type StudioExtra = 'summary' | 'keypoints' | 'faq' | 'table';
 
 export interface NotebookView {
   notebook: Notebook;

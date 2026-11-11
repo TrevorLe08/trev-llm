@@ -13,7 +13,9 @@ const { db, run } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { conversations } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { agentTools, dropOldResults, editText, inDir, psAnd } = await import('../../src/agent/tools.ts');
+const { agentOptions, agentTools, dropOldResults, editText, inDir, psAnd } = await import('../../src/agent/tools.ts');
+const { appAgentTools } = await import('../../src/agent/app.ts');
+const { notebookAgentTools } = await import('../../src/agent/notebooks.ts');
 
 const work = mkdtempSync(path.join(tmpdir(), 'webgenai-agent-'));
 mkdirSync(path.join(work, 'src'));
@@ -120,7 +122,7 @@ test('todo_write echoes the plan as a checklist and says what comes next', async
   const todo = agentTools(work).find(([n]) => n === 'todo_write')![1];
   const r = await todo.run(
     {
-      items: [
+      todos: [
         { text: 'Read main.cpp', done: true },
         { text: 'Add printf', done: false },
       ],
@@ -128,7 +130,17 @@ test('todo_write echoes the plan as a checklist and says what comes next', async
     new AbortController().signal,
   );
   assert.equal(r.text, '[x] Read main.cpp\n[ ] Add printf\n1 left: do the next one.');
-  assert.equal((await todo.run({ items: [] }, new AbortController().signal)).ok, false);
+  assert.equal((await todo.run({ todos: [] }, new AbortController().signal)).ok, false);
+  assert.match((await todo.run({ items: [{ text: 'Old name', done: false }] }, new AbortController().signal)).text, /\[ \] Old name/);
+});
+
+// 9Router, sending to Gemini, deletes the keys it takes for schema words wherever they are, a tool's properties too: the
+// model never sees such an argument (title), or Gemini rejects the request ("required[0]: property is not defined", items)
+const STRIPPED = new Set(['items', 'properties', 'required', 'title', 'format', 'default', 'examples', 'const', 'optional', 'deprecated', 'not', 'if', 'then', 'else', 'gap', 'padding', 'fontSize', 'minLength', 'maxLength']);
+test('no agent tool has an argument 9Router strips', () => {
+  const bad = (s: unknown): string[] => (!s || typeof s !== 'object' ? [] : [...Object.keys((s as { properties?: object }).properties ?? {}).filter((k) => STRIPPED.has(k)), ...Object.values(s).flatMap(bad)]);
+  const tools = [...agentTools(work), ...appAgentTools({ approval: 'ask', mustPlan: false }), ...notebookAgentTools({ dir: work, approval: 'ask', mustPlan: false, conversationId: 'x', who: () => ({}) as never, ui: false })];
+  assert.deepEqual(tools.flatMap(([n, e]) => bad(e.def.type === 'function' && e.def.function.parameters).map((k) => `${n}.${k}`)), []);
 });
 
 test('a long run drops all but the last 3 tool results at once; calls and short runs are untouched', () => {
@@ -255,13 +267,17 @@ test('callFromText takes only a call it is sure of; argsProblem says what is wro
   assert.equal(callFromText('Done, the file is fixed.', defs), null);
   assert.equal(argsProblem(def('ws_read'), { path: 'a', from: '3' }), null); // a number as text is fine
   assert.match(argsProblem(def('ws_read'), { from: 1 })!, /^Missing path\. ws_read takes: path, from \(optional\)/);
-  assert.match(argsProblem(def('todo_write'), { items: 'read it' })!, /items must be an array/);
+  assert.match(argsProblem(def('todo_write'), { todos: 'read it' })!, /todos must be an array/);
 });
 
 test('approval modes, the step limit, ask_user, a notebook to read, and a run cut short by a restart', async () => {
   const keys = (mode: 'ask' | 'edits' | 'all') => Object.fromEntries(agentTools(work, mode).map(([n, e]) => [n, e.approvalKey({ command: 'g++ a.cpp', path: 'a' })]));
   assert.deepEqual([keys('ask').ws_write, keys('edits').ws_write, keys('all').ws_write], [`agent:${work}:write`, null, null]);
   assert.deepEqual([keys('edits').run_command, keys('all').run_command], [`agent:${work}:run:g++`, null]);
+
+  // no step or token limit unless one is picked; a token limit is at least 10,000
+  assert.deepEqual([agentOptions(null).maxSteps, agentOptions(null).maxTokens], [0, 0]);
+  assert.throws(() => agentOptions('{"maxTokens":5000}'));
 
   // step limit: after 1 round the model must answer, without tools
   const limited = await newRun({ agent: { maxSteps: 1 } });
@@ -352,7 +368,7 @@ test('AGENTS.md goes into the prompt; plan-first holds changes until the plan wa
 });
 
 test('the money limit stops a run at the model price, and says when no price is known', async () => {
-  const conv = await newRun({ agent: { maxUsd: 0.01 } });
+  const conv = await newRun({ agent: { maxUsd: 0.01, maxTokens: 300_000 } });
   seen.length = 0;
   // 20,000 tokens at $1 per million: $0.02 after the first round
   reply = (b) => (b.tool_choice === 'none' ? { content: 'Stopped for money.' } : { call: { name: 'ws_list', args: {} }, usage: { prompt_tokens: 20_000, completion_tokens: 0 } });

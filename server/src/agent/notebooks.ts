@@ -7,6 +7,7 @@ import { fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
 import { MAX_SOURCES, addNote, notebookSources, saveNote, type Source } from '../chat/notebooks.ts';
 import { KINDS, studioTool } from '../chat/studio.ts';
+import type { SelfCheck } from './tools.ts';
 import { ensureIndexed, listPassages } from '../rag/chunks.ts';
 import { hybridSearch } from '../rag/embed.ts';
 import { startImages } from '../rag/images.ts';
@@ -109,7 +110,7 @@ function describe(nb: NotebookRow & { active_at: number }, full: boolean) {
 // The agent's notebook tools. Reading runs freely; writing asks in the "ask" approval mode, and a Studio item (which
 // costs a model's tokens) asks unless nothing asks; `mustPlan` holds every change until the plan is shown, as for files.
 // `dir`: the run's folder, from which nb_add_source takes files (none: that tool is left out).
-export function notebookAgentTools(o: { dir: string | null; approval: AgentOptions['approval']; mustPlan: boolean; conversationId: string; who: () => { provider: ProviderRow; model: string }; ui: boolean }): [string, Entry][] {
+export function notebookAgentTools(o: { dir: string | null; approval: AgentOptions['approval']; mustPlan: boolean; conversationId: string; who: () => { provider: ProviderRow; model: string }; ui: boolean; check?: SelfCheck }): [string, Entry][] {
   const writeKey = () => (o.approval === 'ask' && !o.mustPlan ? 'agent:notebooks:write' : null);
   const costKey = () => (o.approval === 'all' || o.mustPlan ? null : 'agent:notebooks:studio');
   const held = () => {
@@ -123,6 +124,12 @@ export function notebookAgentTools(o: { dir: string | null; approval: AgentOptio
     writeFileSync(path.join(dir, `${Date.now()}.md`), s.text ?? '');
   };
   const kinds = Object.keys(KINDS);
+  // a note written whole or edited is checked against the sources before finish (tools.ts); not the plan, nor an append
+  // (the mistakes of a quiz, whose answers the app already checked)
+  const check = o.check ?? { note: '' };
+  const wrote = (title: string) => {
+    if (title.toLowerCase() !== 'study plan') check.note = title;
+  };
   const nbArg = { type: 'string', description: 'The notebook, by its name or id as nb_overview lists it' };
 
   const tools: [string, Entry][] = [
@@ -202,6 +209,7 @@ export function notebookAgentTools(o: { dir: string | null; approval: AgentOptio
         run: async (a) => {
           const s = sourceOf(notebookOf(a.notebook), a.source);
           if (s.text === null) return { ok: false, text: `${s.name} has no text yet (a picture or a scan still being read).` };
+          if (!s.note) check.note = '';
           const starts = await pageStarts(s.id);
           const page = Math.floor(Number(a.page) || 0);
           if (page && !starts) return { ok: false, text: `${s.name} has no pages: read it by offset.` };
@@ -259,6 +267,7 @@ export function notebookAgentTools(o: { dir: string | null; approval: AgentOptio
           const nb = notebookOf(a.notebook);
           const docs = (a.source ? [sourceOf(nb, a.source)] : notebookSources(nb.id)).filter((s) => s.text !== null);
           await ensureIndexed(docs.map((s) => s.id));
+          if (docs.some((s) => !s.note)) check.note = '';
           const hits = await hybridSearch(
             q,
             docs.map((s) => s.id),
@@ -273,21 +282,22 @@ export function notebookAgentTools(o: { dir: string | null; approval: AgentOptio
       {
         def: fn(
           'nb_note',
-          'Write a note in a notebook, in Markdown: a new one, the whole new text of the note with that title, or (append) more at its end. To change part of a note use nb_note_edit.',
+          'Write a note in a notebook, in Markdown: a new one, the whole new text of the note with that name, or (append) more at its end. To change part of a note use nb_note_edit.',
           {
             notebook: nbArg,
-            title: { type: 'string', description: 'Short title, e.g. Study plan' },
+            // not `title`: 9Router's Gemini translation drops a property of that name
+            name: { type: 'string', description: 'Its title, short, e.g. Study plan' },
             content: { type: 'string', description: 'The whole note, or with append what to add' },
-            append: { type: 'boolean', description: 'Add content at the end of the note with that title (made if there is none)' },
+            append: { type: 'boolean', description: 'Add content at the end of the note with that name (made if there is none)' },
           },
-          ['notebook', 'title', 'content'],
+          ['notebook', 'name', 'content'],
         ),
         approvalKey: writeKey,
         run: async (a) => {
           held();
           const nb = notebookOf(a.notebook);
           const title =
-            String(a.title ?? '')
+            String(a.name ?? a.title ?? '') // title: the name before
               .trim()
               .slice(0, 200) || 'Note';
           const content = String(a.content ?? '');
@@ -301,9 +311,11 @@ export function notebookAgentTools(o: { dir: string | null; approval: AgentOptio
             keepOld(old);
             saveNote(old.id, old.name, content);
             touch(nb.id);
+            wrote(old.name);
             return ok(`Replaced the text of the note "${old.name}" in ${nb.name}.`);
           }
           const { name } = addNote(nb.id, title, content, false);
+          if (a.append !== true) wrote(name);
           return ok(`Added the note "${name}" to ${nb.name}, unticked.`);
         },
       },
@@ -328,6 +340,7 @@ export function notebookAgentTools(o: { dir: string | null; approval: AgentOptio
             saveNote(s.id, s.name, t);
           });
           touch(nb.id);
+          wrote(s.name);
           return ok(`Edited the note "${s.name}" in ${nb.name}: ${done}`);
         },
       },
@@ -404,6 +417,7 @@ export function notebookAgentTools(o: { dir: string | null; approval: AgentOptio
             count: { type: 'string', enum: ['fewer', 'standard', 'more'], description: 'How many cards or questions' },
             difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'For flashcards and quiz' },
             language: { type: 'string', description: "A language name, e.g. Vietnamese. Leave out for the sources' language" },
+            extras: { type: 'array', items: { type: 'string', enum: ['summary', 'keypoints', 'faq', 'table'] }, description: 'studyguide only: parts to add to it, made in the same call (a summary, key points, a FAQ, a data table). Only those the user asks for' },
           },
           ['notebook', 'kind'],
         ),

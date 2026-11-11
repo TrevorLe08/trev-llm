@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Popover } from 'radix-ui';
 import { Check, ChevronDown, Copy, FolderOpen, Info, WandSparkles, type LucideIcon } from 'lucide-react';
-import type { NotebookView, StudioOptions, StudioOutput } from '@/types.ts';
+import type { NotebookView, StudioExtra, StudioOptions, StudioOutput } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -25,6 +25,8 @@ export interface StudioKind {
   difficulty?: boolean;
   extend?: boolean;
   reads?: number; // tokens of sources it reads while a big one has no summaries (server chat/studio.ts: Kind.room)
+  extras?: boolean; // offers parts made in the same call (the study guide)
+  hidden?: boolean; // no tile: now a part of the study guide, kept for what was made before
   topic: { label: string; hints: string[] };
 }
 
@@ -44,6 +46,7 @@ const languageName = (v?: string) => LANGUAGES.find(([k]) => k === v)?.[1] ?? v;
 const COUNTS = { fewer: 'Fewer', standard: 'Standard', more: 'More' } as const;
 const LEVELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard' } as const;
 const THINKING = { none: 'Off', low: 'Low', medium: 'Medium', high: 'High' } as const;
+const EXTRAS: Record<StudioExtra, string> = { summary: 'Summary', keypoints: 'Key points', faq: 'FAQ', table: 'Data table' };
 const READS = 12_000; // tokens of sources Studio sends at most (server chat/studio.ts: STUDIO_ROOM)
 const BIG = 8000; // tokens: a source above this gets summaries (the server's MIN_SOURCE)
 
@@ -107,6 +110,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
   const [language, setLanguage] = useState('auto');
   const [thinking, setThinking] = useState<keyof typeof THINKING>('low');
   const [extend, setExtend] = useState(false);
+  const [extras, setExtras] = useState<StudioExtra[]>([]);
   const [topic, setTopic] = useState('');
   const [picked, setPicked] = useState(() => sources.filter((s) => s.selected).map((s) => s.id));
   const [busy, setBusy] = useState(false);
@@ -122,6 +126,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
     if (language !== 'auto') o.language = language;
     if (thinking !== 'low') o.thinking = thinking;
     if (extend) o.extend = true;
+    if (extras.length) o.extras = extras;
     if (topic.trim()) o.topic = topic.trim();
     if (await onCreate(o)) onClose();
     else setBusy(false);
@@ -179,6 +184,20 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
               <p className="text-xs text-muted-foreground">New problems developed from the sources and linking them, answered from the sources, leaving out side parts like an appendix. Costs more tokens than a plain quiz.</p>
             </div>
           )}
+          {k.extras && (
+            <div className="space-y-2 sm:col-span-2">
+              <p className="text-sm font-medium">Also add</p>
+              <div className="flex flex-wrap gap-x-5 gap-y-2">
+                {(Object.keys(EXTRAS) as StudioExtra[]).map((e) => (
+                  <label key={e} className="flex cursor-pointer items-center gap-2 text-sm">
+                    <Checkbox checked={extras.includes(e)} onCheckedChange={(v) => setExtras(v === true ? [...extras, e] : extras.filter((x) => x !== e))} />
+                    {EXTRAS[e]}
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">Made in the same call, so the sources are read once: each part adds about 2k tokens of writing instead of another ~16k-token item. Shown as tabs in the guide.</p>
+            </div>
+          )}
           <div className="space-y-2 sm:col-span-2">
             <p className="text-sm font-medium">Thinking</p>
             <Choice label="Thinking" value={thinking} options={THINKING} onChange={setThinking} def="low" />
@@ -227,7 +246,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
 export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind; onClose: () => void }) {
   const { options } = o;
   const [copied, setCopied] = useState(false);
-  const choices = [k.count && options.count && `${COUNTS[options.count]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode'].filter(
+  const choices = [k.count && options.count && `${COUNTS[options.count]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode', ...(options.extras ?? []).map((e) => `+ ${EXTRAS[e]}`)].filter(
     (c): c is string => !!c,
   );
   return (

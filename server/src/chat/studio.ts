@@ -49,6 +49,7 @@ export const StudioOptions = z.object({
   ui: z.boolean().optional(),
   thinking: z.enum(['none', 'low', 'medium', 'high']).optional(), // how much a reasoning model may think; absent = low
   extend: z.boolean().optional(), // quiz: new problems developed from the sources and linking them (Kind.extendAsk)
+  extras: z.array(z.enum(['summary', 'keypoints', 'faq', 'table'])).max(4).optional(), // study guide: parts made in the same call (EXTRAS)
 });
 export type StudioOptions = z.infer<typeof StudioOptions>;
 const DIFFICULTY = {
@@ -63,6 +64,7 @@ interface Kind {
   most?: number; // the most items it may have, whatever the user's request says
   uiAsk?: string; // added to ask while Interactive answers is on
   room?: number; // tokens of sources instead of STUDIO_ROOM while a big source has no summaries; with them, it reads those first
+  extras?: boolean; // takes StudioOptions.extras (the study guide)
   counts?: Record<'fewer' | 'standard' | 'more', string>;
   shape: z.ZodType<{ title: string }>;
   example: string;
@@ -127,6 +129,21 @@ export async function verifyCites<T extends { source: string; quote: string }>(d
 // While Interactive answers is on a body may hold ```ui blocks like a chat answer, checked by the client's own parser so
 // what is saved can be drawn.
 const UI_FENCE = /```ui\s*\n([\s\S]*?)```/g;
+const Section = z
+  .object({
+    heading: z.string().trim().min(1),
+    body: z.string().trim().min(1),
+    // a study guide's questions: a bad list is dropped rather than paying for the whole answer again
+    checks: z.array(z.object({ question: z.string().trim().min(1), answer: z.string().trim().min(1) })).max(5).optional().catch(undefined),
+    ...Cited,
+  })
+  .superRefine((s, ctx) => {
+    for (const [, json] of s.body.matchAll(UI_FENCE)) {
+      const r = parseUi(json);
+      if ('error' in r) ctx.addIssue({ code: 'custom', path: ['body'], message: `ui block: ${r.error}` });
+    }
+  });
+const reportShape = (more: z.ZodRawShape = {}) => z.object({ title: z.string().trim().min(1).max(200), sections: z.array(Section).min(2).max(20), ...more });
 const report = (label: string, ask: string, more: Pick<Kind, 'counts' | 'room'> = {}, exampleFields = ''): Kind => ({
   ...more,
   label,
@@ -134,26 +151,7 @@ const report = (label: string, ask: string, more: Pick<Kind, 'counts' | 'room'> 
   uiAsk:
     'Where a view helps more than text (key numbers, figures to compare, a trend, steps, alternatives), a body may also hold one ```ui code block with one JSON object, which the app draws; only numbers and facts the sources state; no "form" blocks. Inside the body string its quotes are escaped like any other. The format:\n' +
     UI_FORMAT,
-  shape: z.object({
-    title: z.string().trim().min(1).max(200),
-    sections: z
-      .array(
-        z.object({
-          heading: z.string().trim().min(1),
-          body: z.string().trim().min(1),
-          // a study guide's questions: a bad list is dropped rather than paying for the whole answer again
-          checks: z.array(z.object({ question: z.string().trim().min(1), answer: z.string().trim().min(1) })).max(5).optional().catch(undefined),
-          ...Cited,
-        }).superRefine((s, ctx) => {
-          for (const [, json] of s.body.matchAll(UI_FENCE)) {
-            const r = parseUi(json);
-            if ('error' in r) ctx.addIssue({ code: 'custom', path: ['body'], message: `ui block: ${r.error}` });
-          }
-        }),
-      )
-      .min(2)
-      .max(20),
-  }),
+  shape: reportShape(),
   example: `{"title": "a short title", "sections": [{"heading": "section heading", "body": "Markdown text", ${exampleFields}"source": "file name", "quote": "words copied exactly from the source"}]}`,
   check: async (v, docs) => ({ ...v, sections: await verifyCites(docs, v.sections) }),
 });
@@ -229,18 +227,44 @@ const Question = z
   .refine((q) => q.answer < q.options.length, { message: 'answer is not the number of one of the options', path: ['answer'] })
   .refine((q) => !q.reasons || q.reasons.length === q.options.length, { message: 'reasons must have one sentence per option', path: ['reasons'] });
 
-export const KINDS: Record<string, Kind> = {
-  keypoints: {
-    label: 'Key points',
-    ask:
-      'List the key points of these sources: what a student must remember, most important first, 5 to 12 points of one or two sentences each, in "text". Each is a claim that can be learned on its own (a rule, a definition, a formula, a condition, a cause and its effect, a figure), never a description like "the document explains X".' +
-      MARKDOWN_ASK +
-      CITE_ASK +
-      MAIN_ONLY,
-    shape: z.object({ title: z.string().trim().min(1).max(200), points: z.array(z.object({ text: z.string().trim().min(1), ...Cited })).min(1).max(30) }),
-    example: '{"title": "a short title for these sources", "points": [{"text": "first point", "source": "file name", "quote": "words copied exactly from the source"}]}',
-    check: async (v, docs) => ({ ...v, points: await verifyCites(docs, v.points) }),
+// What a study guide may hold besides its own sections (StudioOptions.extras). Each was a kind of its own; made in the
+// guide's call, the sources are sent once (~16k tokens a call). A bad part is dropped rather than paying for it all again.
+const tableShape = z
+  .object({
+    columns: z.array(z.string().trim().min(1)).min(2).max(6),
+    rows: z.array(z.object({ cells: z.array(z.string()), ...Cited })).min(2).max(60),
+  })
+  .refine((t) => t.rows.every((r) => r.cells.length === t.columns.length), { message: 'every row must have exactly one cell per column', path: ['rows'] });
+const EXTRAS = {
+  summary: {
+    ask: '"summary": {"sections": [...]}, sections with the same fields as the guide\'s but no "checks": a summary in 3 to 5 sections. The first is an overview that can be read alone: what the sources are about and their 3 to 5 main conclusions. Each of the others covers one topic: what it is, why it matters and its key facts, rules or formulas, stating them rather than saying what the document does. Group by topic across the sources.',
+    shape: z.object({ sections: z.array(Section).min(2).max(20) }),
   },
+  keypoints: {
+    ask: '"points": [{"text", "source", "quote"}]: the key points a student must remember, most important first, 5 to 12 points of one or two sentences each. Each is a claim that can be learned on its own (a rule, a definition, a formula, a condition, a cause and its effect, a figure), never a description like "the document explains X".',
+    shape: z.array(z.object({ text: z.string().trim().min(1), ...Cited })).min(1).max(30),
+  },
+  faq: {
+    ask: '"faq": [{"heading", "body", "source", "quote"}]: 6 to 10 questions a student would ask, each answered from the sources; "heading" is the question and "body" the answer.',
+    shape: z.array(Section).min(2).max(20),
+  },
+  table: {
+    ask:
+      '"table": {"columns": [...], "rows": [{"cells": [...], "source", "quote"}]}: the key content in one table of the kind that suits it best: a comparison (one row per thing compared, one column per attribute), formulas (formula, what it is for, conditions), steps of a process, figures, or terms (term, definition, example) only when none of the others fits. 2 to 6 columns named in plain words, 8 to 30 rows about the same kind of thing, one text per column in each row. A cell is one short line, about 15 words at most, with no list or code block, and empty ("") when the sources do not say it. A column of figures holds only numbers, its unit in the column\'s name.',
+    shape: tableShape,
+  },
+};
+type Extra = keyof typeof EXTRAS;
+const extrasRequest = (extras: Extra[]) => `Also put these in the same JSON object, every quote copied exactly from its source like the sections':\n${extras.map((e) => `- ${EXTRAS[e].ask}`).join('\n')}`;
+const guide = report(
+  'Study guide',
+  'Write a study guide for these sources in 5 to 10 sections, one per main concept or group of concepts, those that others build on first. The body of each has, under short bold labels in the language of the answer: what to know (the definition or rule, exact and brief); an example that applies it (the sources\' own, or a small one that follows from their rules alone); what it is easily confused with or the usual mistake, and how it relates to the other concepts. When the sources do not state a mistake you may work one out from what they say, marked as your own inference. ' +
+    '"checks" has 2 or 3 questions to test oneself on that section, each a "question" and its short "answer": they make the student use the idea, not repeat a sentence, and the section alone is enough to answer them. The last section is what to remember before an exam, as a short list, without "checks".',
+  { room: OVERVIEW_ROOM },
+  '"checks": [{"question": "a question to test oneself", "answer": "its short answer"}], ',
+);
+
+export const KINDS: Record<string, Kind> = {
   flashcards: {
     label: 'Flashcards',
     ask: 'Make {n} flashcards for studying these sources. Each tests one fact: "front" is a question or a term, "back" the short answer.' + MARKDOWN_ASK + CITE_ASK,
@@ -293,19 +317,23 @@ export const KINDS: Record<string, Kind> = {
       }),
     }),
   },
-  summary: report(
-    'Summary',
-    'Write a summary of these sources in {n} sections. The first is an overview that can be read alone: what the sources are about and their 3 to 5 main conclusions. Each of the others covers one topic: what it is, why it matters and its key facts, rules or formulas, stating them rather than saying what the document does ("this chapter presents..."). Group by topic across the sources: what they share is said once, and how they connect is said. Give each topic room in proportion to how much the sources dwell on it.',
-    { counts: { fewer: '3 to 4', standard: '5 to 8', more: '9 to 14' }, room: OVERVIEW_ROOM },
-  ),
-  studyguide: report(
-    'Study guide',
-    'Write a study guide for these sources in 5 to 10 sections, one per main concept or group of concepts, those that others build on first. The body of each has, under short bold labels in the language of the answer: what to know (the definition or rule, exact and brief); an example that applies it (the sources\' own, or a small one that follows from their rules alone); what it is easily confused with or the usual mistake, and how it relates to the other concepts. When the sources do not state a mistake you may work one out from what they say, marked as your own inference. ' +
-      '"checks" has 2 or 3 questions to test oneself on that section, each a "question" and its short "answer": they make the student use the idea, not repeat a sentence, and the section alone is enough to answer them. The last section is what to remember before an exam, as a short list, without "checks".',
-    { room: OVERVIEW_ROOM },
-    '"checks": [{"question": "a question to test oneself", "answer": "its short answer"}], ',
-  ),
-  faq: report('FAQ', 'Write a FAQ for these sources: 8 to 12 questions a student would ask, each answered from the sources. The "heading" is the question and the "body" the answer.'),
+  studyguide: {
+    ...guide,
+    extras: true,
+    shape: reportShape({
+      summary: EXTRAS.summary.shape.optional().catch(undefined),
+      points: EXTRAS.keypoints.shape.optional().catch(undefined),
+      faq: EXTRAS.faq.shape.optional().catch(undefined),
+      table: EXTRAS.table.shape.optional().catch(undefined),
+    }),
+    check: async (v, docs) => ({
+      ...(await guide.check!(v, docs)),
+      ...(v.summary && { summary: { sections: await verifyCites(docs, v.summary.sections) } }),
+      ...(v.points && { points: await verifyCites(docs, v.points) }),
+      ...(v.faq && { faq: await verifyCites(docs, v.faq) }),
+      ...(v.table && { table: { ...v.table, rows: await verifyCites(docs, v.table.rows) } }),
+    }),
+  },
   infographic: {
     label: 'Infographic',
     ask:
@@ -360,23 +388,6 @@ export const KINDS: Record<string, Kind> = {
     example:
       '{"title": "a short title for the deck", "markdown": "Theme: ocean\\n\\n## The problem\\nIcon: target\\n- a short point\\n- another point\\nNote: what to say about this slide\\n\\n## How it works\\n1. first step\\n2. second step\\nNote: what to say\\n\\n## Conclusion\\n- the key point\\nNote: what to say"}',
   },
-  table: {
-    label: 'Data table',
-    ask:
-      'Put the key content of these sources into one table, of the kind that suits them best: a comparison (one row per thing compared, one column per attribute), formulas (formula, what it is for, conditions), steps of a process (step, what to do, result), figures (item, then one column per measure), or terms (term, definition, example) only when none of the others fits. Choose 2 to 6 "columns", named in plain words, then one row per item, 8 to 30 rows, all about the same kind of thing. A row is "cells" (one text per column, in order) plus its source and quote. A cell is one short line, about 15 words at most, with no list or code block. A cell is empty ("") when the sources do not say it: never fill it from elsewhere. A column of figures holds only numbers, its unit in the column\'s name.' +
-      MARKDOWN_ASK +
-      CITE_ASK +
-      MAIN_ONLY,
-    shape: z
-      .object({
-        title: z.string().trim().min(1).max(200),
-        columns: z.array(z.string().trim().min(1)).min(2).max(6),
-        rows: z.array(z.object({ cells: z.array(z.string()), ...Cited })).min(2).max(60),
-      })
-      .refine((t) => t.rows.every((r) => r.cells.length === t.columns.length), { message: 'every row must have exactly one cell per column', path: ['rows'] }),
-    example: '{"title": "a short title", "columns": ["Term", "Meaning"], "rows": [{"cells": ["RAM", "working memory"], "source": "file name", "quote": "words copied exactly from the source"}]}',
-    check: async (v, docs) => ({ ...v, rows: await verifyCites(docs, v.rows) }),
-  },
 };
 
 // A flashcard as edited in the app: one the person adds has no passage behind it (verified false).
@@ -392,6 +403,7 @@ export const EditedCard = z.object({
 // The request for one kind with what the person chose: how many, how hard, and what to focus on.
 export function request(kind: Kind, o: StudioOptions) {
   const parts = [((o.extend && kind.extendAsk) || kind.ask).replace('{n}', kind.counts?.[o.count ?? 'standard'] ?? '')];
+  if (o.extras?.length && kind.extras) parts.push(extrasRequest(o.extras));
   if (o.ui && kind.uiAsk) parts.push(kind.uiAsk);
   if (o.difficulty && o.difficulty !== 'medium') parts.push(DIFFICULTY[o.difficulty]);
   if (o.topic) parts.push(`The user asked for this (follow it, using only the sources): ${o.topic}`);
@@ -551,6 +563,7 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
           difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'For flashcards and quiz' },
           language: { type: 'string', description: "A language name, e.g. Vietnamese. Leave out for the sources' language" },
           thinking: { type: 'string', enum: ['none', 'low', 'medium', 'high'], description: 'How long the model making it may think first. Leave out for low; medium or high only when the user asks' },
+          extras: { type: 'array', items: { type: 'string', enum: ['summary', 'keypoints', 'faq', 'table'] }, description: 'studyguide only: parts to add to it, made in the same call (a summary, key points, a FAQ, a data table). Only those the user asks for' },
         },
         ['kind'],
       ),
@@ -558,7 +571,7 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
       run: async (a) => {
         const kind = String(a.kind ?? '');
         if (!kinds.includes(kind)) return { ok: false, text: `Unknown kind "${kind}". Use one of: ${kinds.join(', ')}` };
-        const o = StudioOptions.safeParse({ topic: a.topic || undefined, count: a.count || undefined, difficulty: a.difficulty || undefined, language: a.language || undefined, thinking: a.thinking || undefined, ui: ui || undefined });
+        const o = StudioOptions.safeParse({ topic: a.topic || undefined, count: a.count || undefined, difficulty: a.difficulty || undefined, language: a.language || undefined, thinking: a.thinking || undefined, extras: Array.isArray(a.extras) && a.extras.length ? a.extras : undefined, ui: ui || undefined });
         if (!o.success) return { ok: false, text: `Wrong options: ${o.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}` };
         if (!readable(notebookId).length) return { ok: false, text: 'No source is ticked: ask the user to tick the sources to use in the Sources panel, then try again.' };
         const { provider, model } = who();

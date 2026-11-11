@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { branchPrompt, csv, explainPrompt, mdTable, pointsMarkdown, reportMarkdown, resultsPrompt, savedQuiz, sourceLine } from '../../src/lib/study-export.ts';
+import { branchPrompt, csv, explainPrompt, fileBody, mdTable, pointsMarkdown, reportMarkdown, resultsPrompt, savedQuiz, sourceLine } from '../../src/lib/study-export.ts';
 
 test('csv quotes every cell, doubles quotes, keeps commas and line breaks inside cells', () => {
   assert.equal(csv([['a', 'b,c'], ['say "hi"', 'x\ny']]), '﻿"a","b,c"\r\n"say ""hi""","x\ny"');
@@ -53,4 +53,14 @@ test('resultsPrompt: the score, then each question right, wrong (with the right 
     { question: 'C?', options: ['m', 'n'], answer: 0 },
   ];
   assert.equal(resultsPrompt(qs, [1, 1]), 'Kết quả bài quiz: đúng 1/3.\n\n1. A?\n→ ✓ y\n\n2. B?\n→ ✗ q (đúng: p)\n\n3. C?\n→ bỏ qua');
+});
+
+test('files: a ```ui block becomes Markdown (no JSON in a Word file); a cell starting with = stays text in Excel', () => {
+  const ui = (b: object) => `Trước.\n\n\`\`\`ui\n${JSON.stringify(b)}\n\`\`\`\n\nSau.`;
+  assert.equal(fileBody(ui({ type: 'stats', title: 'Số liệu', items: [{ label: 'Tốc độ', value: '4', unit: '×' }] })), 'Trước.\n\n**Số liệu**\n\n- **Tốc độ:** 4 ×\n\nSau.');
+  assert.equal(fileBody(ui({ type: 'chart', kind: 'bar', labels: ['a', 'b'], series: [{ name: 'S', values: [1, 2] }] })), 'Trước.\n\n|  | S |\n|---|---|\n| a | 1 |\n| b | 2 |\n\nSau.');
+  assert.equal(fileBody(ui({ type: 'video' })), 'Trước.\n\n\n\nSau.'); // one the app cannot draw is left out
+  const c = { source: 'a.pdf', quote: 'q', page: null, verified: true };
+  assert.doesNotMatch(reportMarkdown('T', [{ heading: 'H', body: ui({ type: 'table', columns: ['x'], rows: [['1']] }), ...c }]), /"type"/);
+  assert.equal(mdTable([['a'], ['=5+3'], ['x = 1']]), '| a |\n|---|\n| \\=5+3 |\n| x = 1 |');
 });

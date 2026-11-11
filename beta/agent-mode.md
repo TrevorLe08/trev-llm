@@ -35,8 +35,8 @@
 | Không gửi prompt ```` ```ui ```` | ✅ | |
 | Cắt kết quả tool | ✅ | **Làm khác:** 12.000 ký tự (thiết kế 4.000) |
 | Dọn context lượt dài | ✅ | Khi request vượt **60% context** của model (tối đa 128k token), đo bằng số token provider báo ở vòng trước (ước lượng theo ký tự từng để lọt tới 53k). Sau khi dọn có một tin nhắc đọc lại. Đã kích hoạt trong lượt thật (T9). **Model 4B quên phần bị dọn và bịa** nên chỉ dọn khi bắt buộc |
-| Giới hạn bước | ✅ | Chọn được 1–100, mặc định 50 |
-| Giới hạn token / tiền | ✅ token / ❌ tiền | Token: phần gửi và viết, trừ phần đọc từ cache; vượt thì một vòng cuối không tool để tóm tắt. Giới hạn bằng tiền thuộc phần 14 |
+| Giới hạn bước | ✅ | Chọn được 1–100; 0 hoặc để trống (mặc định, 11/11/2026) là không giới hạn |
+| Giới hạn token / tiền | ✅ | Token: phần gửi và viết, trừ phần đọc từ cache; vượt thì một vòng cuối không tool để tóm tắt. 0 hoặc để trống (mặc định, 11/11/2026) là không giới hạn; khác 0 thì ít nhất 10.000. Tiền: xem phần 0.2 |
 | Giữ đường dẫn trong folder, chặn symlink, chặn ghi `.git` | ✅ | `inDir` |
 | Env của lệnh | ✅ | **Làm khác:** nhận đủ env của server (trình biên dịch cần). Key provider nằm trong database, không trong env |
 | Dừng giết cả cây tiến trình | ✅ | `runProcess`, dùng chung với script của skill |
@@ -58,8 +58,8 @@
 | Duyệt kế hoạch trước khi chạy | ✅ Công tắc "Plan first". Luật agent bảo trình kế hoạch bằng `ask_user`, và **app buộc**: chưa có lượt nào hỏi thì `ws_write`, `ws_edit`, `run_command` bị từ chối (không hiện thẻ duyệt). Gemma chỉ đọc luật thì bỏ qua, có chặn thì làm đúng (T12) |
 | `AGENTS.md` / `AGENT.md` trong folder | ✅ Đọc đầu mỗi lượt, tối đa 8.000 ký tự, là luật phải theo (khác các file khác). Folder của người khác có thể chứa luật xấu: thẻ duyệt vẫn là chốt chặn |
 | Báo khi xong hoặc cần duyệt | ✅ `client/src/lib/notify.ts`: khi tab đang ẩn, lượt agent chờ duyệt, hỏi lại hoặc kết thúc thì có thông báo hệ thống (xin quyền lúc giao việc) và một tiếng "bíp" ngắn. Chỉ khi tab còn mở |
-| Giới hạn bằng tiền | ✅ Ô "Money at most, $". Tính theo giá ở trang Models (hoặc giá provider liệt kê), kiểm sau mỗi vòng như giới hạn token. Không biết giá thì báo một lần và chỉ còn giới hạn token |
-| Tự kiểm tra trước khi `finish` | ✅ cho code: đã đổi file code (`.cpp`, `.py`, `.ts`…) mà chưa `run_command` từ đó thì `finish` bị trả lại **một lần** (lần sau model có thể nói vì sao không chạy được). T7: Gemma bị trả lại 2/3 lượt, rồi tự biên dịch. ❌ phần đối chiếu đáp án quiz / ghi chú với nguồn |
+| Giới hạn bằng tiền | ✅ Ô "Money at most, $". Tính theo giá ở trang Models (hoặc giá provider liệt kê), kiểm sau mỗi vòng như giới hạn token. Không biết giá thì báo một lần và chỉ còn giới hạn token (nếu có đặt) |
+| Tự kiểm tra trước khi `finish` | ✅ cho code: đã đổi file code (`.cpp`, `.py`, `.ts`…) mà chưa `run_command` từ đó thì `finish` bị trả lại **một lần** (lần sau model có thể nói vì sao không chạy được). T7: Gemma bị trả lại 2/3 lượt, rồi tự biên dịch. ✅ cho ghi chú (11/11/2026): agent viết hoặc sửa một ghi chú mà sau đó chưa `nb_search` / `nb_read` một nguồn (không tính đọc chính ghi chú) thì `finish` bị trả lại **một lần**, bảo đối chiếu từng đáp án, ý, con số với nguồn rồi sửa bằng `nb_note_edit`. Không áp cho ghi chú "Study plan" và cho `append` (Mistakes lấy đáp án từ quiz, quote của quiz app đã kiểm). Quiz/Studio vốn đã có quote kiểm trong nguồn (`verifyCites`). Chung trạng thái qua `SelfCheck` (`agent/tools.ts`). Test: `server/tests/agent/notebooks.test.ts`; **chưa thử với AI thật** |
 | Agent làm việc với notebook (11/11/2026, bạn yêu cầu) | ✅ Công tắc **My notebooks** trên trang Agent (`AgentOptions.notebooks`). **Folder thành tuỳ chọn:** bật notebook mà bỏ trống folder thì lượt chỉ làm trên notebook (`agent_dir = ''`; `NULL` vẫn là chat thường), không ảnh chụp, không Undo, không tool file/lệnh. Tool ở `server/src/agent/notebooks.ts`: đọc `nb_overview` (mọi notebook: nguồn, ghi chú, Studio, chat kèm các câu hỏi gần nhất), `nb_chat`, `nb_read`, `nb_search` (cả nguồn chưa tick); ghi `nb_note` (tạo hoặc thay cả ghi chú), `nb_note_edit`, `nb_add_source` (file trong folder, cần có folder), `nb_tick`, `nb_create`, `nb_studio`. Duyệt: chế độ "hỏi" hỏi mọi thay đổi; "chỉ hỏi lệnh" vẫn hỏi Studio (tốn token); "không hỏi" không hỏi gì; Plan first chặn mọi thay đổi. Ghi chú agent viết thêm vào ở trạng thái chưa tick. **Undo không hoàn tác notebook**: trước khi sửa một ghi chú, chữ cũ được lưu ở `data/note-history/<id>/` (chưa có nút khôi phục). Lựa chọn "Also reads: Notebook X" bị bỏ (công tắc đã bao gồm); chỉ còn Trev. Test: `server/tests/agent/notebooks.test.ts`; thật: T14 |
 | Agent làm trong app (11/11/2026, bạn yêu cầu) | ✅ Mọi lượt agent có thêm tool ở `server/src/agent/app.ts`: `app_overview` (Trev và notebook kèm icon, MCP server với trạng thái và tool, mỗi server chờ tối đa 8 s; skill bật/tắt và lỗi), `app_help` (đọc thẳng `client/src/components/help/guides.ts`, ảnh chụp thay bằng chữ alt), `app_set_icon` (emoji cho Trev hoặc notebook, `''` là icon mặc định; chế độ "hỏi" thì hỏi trước, Plan first chặn). Agent chỉ **xem** MCP và skill, không thêm, sửa hay bật tắt. **Không còn bắt buộc folder hoặc notebook**: bỏ trống cả hai thì lượt chỉ làm trong app (`agent_dir = ''`), thanh trên của lượt ghi "In the app". Undo không hoàn tác icon. Test: `server/tests/agent/app.test.ts`; thật: T15 |
 | Thẻ hỏi và thẻ duyệt trên ô chat (11/11/2026, bạn yêu cầu, theo ảnh mẫu) | ✅ `client/src/components/chat/AskCard.tsx`, hiện trong Composer. **Duyệt** (mọi chat có tool, không chỉ agent): các lần gọi đang chờ của câu trả lời đang chạy; Allow / Always allow / Deny, chọn sẵn Allow, phím số, Confirm; lượt agent có thêm dòng "Deny, and tell it what to do instead" (deny + `/say`). Hộp duyệt cũ trong dòng của bước bị bỏ; dòng đó vẫn mở tham số. **Hỏi:** `ask_user` nhận `questions: [{ question, options?, multi? }]` (1–4 câu, mỗi câu tối đa 6 lựa chọn); `question` một câu như trước vẫn được nhận. Thẻ có ← 1/n →, Skip, Other, ×; Continue gửi câu trả lời thành một tin nhắn (`lib/ask.ts`). Test: `client/tests/lib/ask.test.ts`, `server/tests/agent/agent.test.ts`; thật: T16 |
@@ -335,7 +335,7 @@ Chat thật qua API của app, Gemma 4 E4B, thinking tắt, khối giao diện b
 
 - **Lệnh chạy thật trên máy, không cách ly.** Duyệt lệnh và ảnh chụp là bắt buộc.
 - **Model 4B vẫn có thể làm sai việc dù gọi đúng tool** (sửa nhầm chỗ, kết luận sớm). `tool_choice: "required"` chỉ đảm bảo đúng *dạng*, không đảm bảo đúng *ý*. Việc khó nên dùng model lớn hơn.
-- **Tốn token:** một lần Studio tạo quiz đã tốn 142k token; agent nhiều bước tốn hơn. Mỗi lượt có giới hạn bước và token (mặc định 50 bước, 300k token không tính cache); giới hạn bằng tiền chưa làm.
+- **Tốn token:** một lần Studio tạo quiz đã tốn 142k token; agent nhiều bước tốn hơn. Mỗi lượt có giới hạn bước và token (token không tính cache) và bằng tiền; mặc định không giới hạn (11/11/2026, trước đó 50 bước, 300k token).
 - **`tool_choice: "required"` không phải provider nào cũng nhận**: cần lùi về lớp 2–3.
 - **Ví dụ C++ cần sẵn `g++` hoặc `clang`** trên máy.
 
@@ -343,7 +343,7 @@ Chat thật qua API của app, Gemma 4 E4B, thinking tắt, khối giao diện b
 
 Công: Thấp / Vừa / Cao.
 
-**Đáng làm sớm (rẻ, lợi nhiều cho model nhỏ)** — đã làm cả nhóm, trừ phần đối chiếu quiz / ghi chú (xem 0.2)
+**Đáng làm sớm (rẻ, lợi nhiều cho model nhỏ)** — đã làm cả nhóm (xem 0.2)
 
 | Tính năng | Làm gì | Công |
 |---|---|---|

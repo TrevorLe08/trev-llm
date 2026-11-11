@@ -293,6 +293,7 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
 ## 4. Khi chạy với cloud, để ý
 
 - **`tool_choice: "required"`** (agent): Gemini qua lớp tương thích OpenAI và llama.cpp nhận; Claude được đổi thành `any`, nhưng **bỏ khi thinking bật** (Anthropic từ chối). Provider nào trả lỗi 400 vì nó thì ghi lại ở đây. GPT 6 Luna qua 9Router: nhận, không lỗi.
+- **Schema tool qua 9Router → Gemini** (11/11/2026): `openrouter/anthropic/claude-haiku-5.5` có lần báo 400 `function_declarations[7].parameters.required[0]: property is not defined`. Nguyên nhân là bộ dịch sang Gemini của 9Router xoá mọi key tên `items` ở object không phải mảng, kể cả property `items` của `todo_write`. Đã đổi thành `todos`. Bộ dịch đó còn xoá các key trùng tên từ khoá schema, như `title`, `format`, `default`: model không thấy tham số `title` của `nb_note`, gọi hai lần đều "Missing title". Đã đổi thành `name`, ở cả `notebook_create_note`; test `no agent tool has an argument 9Router strips` chặn các tên này. Gửi riêng từng tool (24 tool) tới 9Router: đều 200. Gửi thẳng tới Gemini `gemini-3.5-flash-lite`: những request không bị 429 (hết quota free) đều 200. Không ép được 9Router đi đường Gemini để thử lại; hãy chạy lại một lượt agent có bật MCP với model đó.
 - **Chờ lâu:** với effort medium, Luna nghĩ 5–40 s trước khi trả về chữ hoặc lời gọi tool đầu tiên. Bấm Dừng lúc nó đang nghĩ thì không ra chữ nào.
 
 ## 5. Model free (10/11/2026, 9Router, effort medium)

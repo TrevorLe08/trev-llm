@@ -121,7 +121,7 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
           <div className="flex flex-wrap justify-end gap-2">
             {m.attachments.map((a) =>
               a.mime.startsWith('image/') ? (
-                <ZoomImage key={a.id} src={`/api/uploads/${a.id}`} alt={a.name} className="max-h-48 rounded-lg border" />
+                <ZoomImage key={a.id} src={`/api/uploads/${a.id}`} alt={a.name} className="max-h-48 max-w-xs rounded-lg border" />
               ) : (
                 <FileChip key={a.id} name={a.name} />
               ),

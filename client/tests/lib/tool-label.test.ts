@@ -36,7 +36,7 @@ test('stepsSummary: actions in words, failures, and the lines finished edits cha
   assert.deepEqual(s, { text: 'Read 2 files, searched once, changed a file, ran a command, 1 failed', add: 1, del: 0 });
   assert.deepEqual(stepsSummary([]), { text: 'Worked', add: 0, del: 0 });
   // an agent on the notebooks: chats and notes are named as such, not as files
-  const nb = stepsSummary([call('nb_overview', {}), call('nb_chat', { chat: 'a1' }), call('nb_chat', { chat: 'b2' }), call('nb_read', { source: 'x.pdf' }), call('nb_note', { title: 'Plan', content: 'a\nb' })]);
+  const nb = stepsSummary([call('nb_overview', {}), call('nb_chat', { chat: 'a1' }), call('nb_chat', { chat: 'b2' }), call('nb_read', { source: 'x.pdf' }), call('nb_note', { name: 'Plan', content: 'a\nb' })]);
   assert.equal(nb.text, 'Read a file, read 2 chats, looked over the notebooks, wrote a note');
   assert.equal(nb.add, 2);
   // an agent on the app itself

@@ -60,7 +60,7 @@ export function toolAction(c: ToolCall): ToolAction {
       // a replaced file's old lines are not known here: only what it wrote counts
       return { kind: 'edit', verb: c.result?.startsWith('Replaced') ? 'Wrote' : 'Created', target: str(a.path ?? a.name), file: true, add: lineCount(str(a.content)) };
     case 'notebook_create_note':
-      return { kind: 'edit', verb: 'Created note', target: str(a.title), add: lineCount(str(a.content)) };
+      return { kind: 'edit', verb: 'Created note', target: str(a.name ?? a.title), add: lineCount(str(a.content)) };
     case 'run_command':
       return { kind: 'run', verb: 'Ran', target: str(a.command) };
     case 'skill_run':
@@ -68,7 +68,8 @@ export function toolAction(c: ToolCall): ToolAction {
     case 'skill_read':
       return { kind: 'read', verb: `Read skill ${str(a.skill)}`, target: str(a.path) || 'SKILL.md', file: true };
     case 'todo_write': {
-      const items = Array.isArray(a.items) ? (a.items as { done?: unknown }[]) : [];
+      const list = a.todos ?? a.items; // items: the name before
+      const items = Array.isArray(list) ? (list as { done?: unknown }[]) : [];
       return { kind: 'plan', verb: 'Updated the plan', target: `${items.filter((i) => i?.done).length}/${items.length} done` };
     }
     case 'studio_create':
@@ -85,7 +86,7 @@ export function toolAction(c: ToolCall): ToolAction {
     case 'nb_search':
       return { kind: 'search', verb: 'Searched', target: `"${str(a.query)}" in ${str(a.source || a.notebook)}` };
     case 'nb_note':
-      return { kind: 'edit', verb: 'Wrote note', target: str(a.title), noun: 'note', add: lineCount(str(a.content)) };
+      return { kind: 'edit', verb: 'Wrote note', target: str(a.name ?? a.title), noun: 'note', add: lineCount(str(a.content)) };
     case 'nb_note_edit':
       return { kind: 'edit', verb: 'Edited note', target: str(a.note), noun: 'note', ...lineDiff(str(a.old_str), str(a.new_str)) };
     case 'nb_add_source':
