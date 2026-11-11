@@ -10,4 +10,4 @@ beta/
 .claude/
 server/tests/
 client/tests/
-Trev LLM.bat
+*.bat
