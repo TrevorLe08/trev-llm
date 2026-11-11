@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Popover } from 'radix-ui';
-import { Check, ChevronDown, Copy, FolderOpen, Info, WandSparkles, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, Copy, FileText, FolderOpen, Info, ListChecks, MessageSquare, Table2, WandSparkles, type LucideIcon } from 'lucide-react';
 import type { NotebookView, StudioExtra, StudioOptions, StudioOutput } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -46,7 +46,13 @@ const languageName = (v?: string) => LANGUAGES.find(([k]) => k === v)?.[1] ?? v;
 const COUNTS = { fewer: 'Fewer', standard: 'Standard', more: 'More' } as const;
 const LEVELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard' } as const;
 const THINKING = { none: 'Off', low: 'Low', medium: 'Medium', high: 'High' } as const;
-const EXTRAS: Record<StudioExtra, string> = { summary: 'Summary', keypoints: 'Key points', faq: 'FAQ', table: 'Data table' };
+// a study guide's parts, with the icons and colours they had as tiles of their own (Studio.tsx)
+const EXTRAS: Record<StudioExtra, { label: string; icon: LucideIcon; text: string }> = {
+  summary: { label: 'Summary', icon: FileText, text: 'text-emerald-500' },
+  keypoints: { label: 'Key points', icon: ListChecks, text: 'text-amber-500' },
+  faq: { label: 'FAQ', icon: MessageSquare, text: 'text-teal-500' },
+  table: { label: 'Data table', icon: Table2, text: 'text-orange-500' },
+};
 const READS = 12_000; // tokens of sources Studio sends at most (server chat/studio.ts: STUDIO_ROOM)
 const BIG = 8000; // tokens: a source above this gets summaries (the server's MIN_SOURCE)
 
@@ -187,13 +193,17 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
           {k.extras && (
             <div className="space-y-2 sm:col-span-2">
               <p className="text-sm font-medium">Also add</p>
-              <div className="flex flex-wrap gap-x-5 gap-y-2">
-                {(Object.keys(EXTRAS) as StudioExtra[]).map((e) => (
-                  <label key={e} className="flex cursor-pointer items-center gap-2 text-sm">
-                    <Checkbox checked={extras.includes(e)} onCheckedChange={(v) => setExtras(v === true ? [...extras, e] : extras.filter((x) => x !== e))} />
-                    {EXTRAS[e]}
-                  </label>
-                ))}
+              <div className="flex flex-wrap gap-2">
+                {(Object.keys(EXTRAS) as StudioExtra[]).map((e) => {
+                  const { label, icon: Icon, text } = EXTRAS[e];
+                  return (
+                    <label key={e} className={cn('flex cursor-pointer items-center gap-2 rounded-full border py-1.5 pr-3.5 pl-2.5 text-sm transition-colors hover:bg-accent', extras.includes(e) && 'border-primary/60 bg-accent')}>
+                      <Checkbox checked={extras.includes(e)} onCheckedChange={(v) => setExtras(v === true ? [...extras, e] : extras.filter((x) => x !== e))} />
+                      <Icon className={cn('size-4', text)} />
+                      {label}
+                    </label>
+                  );
+                })}
               </div>
               <p className="text-xs text-muted-foreground">Made in the same call, so the sources are read once: each part adds about 2k tokens of writing instead of another ~16k-token item. Shown as tabs in the guide.</p>
             </div>
@@ -246,7 +256,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
 export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind; onClose: () => void }) {
   const { options } = o;
   const [copied, setCopied] = useState(false);
-  const choices = [k.count && options.count && `${COUNTS[options.count]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode', ...(options.extras ?? []).map((e) => `+ ${EXTRAS[e]}`)].filter(
+  const choices = [k.count && options.count && `${COUNTS[options.count]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode', ...(options.extras ?? []).map((e) => `+ ${EXTRAS[e].label}`)].filter(
     (c): c is string => !!c,
   );
   return (
