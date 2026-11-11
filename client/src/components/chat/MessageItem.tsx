@@ -16,6 +16,7 @@ import Thinking, { Elapsed } from '@/components/chat/Thinking.tsx';
 import { UserAvatar } from '@/components/profile/Profile.tsx';
 import StepsGroup from '@/components/chat/StepsGroup.tsx';
 import SummaryItem from '@/components/chat/SummaryItem.tsx';
+import StudioInChat from '@/components/chat/StudioInChat.tsx';
 import { UiOld } from '@/components/ui-intelligent/compose.ts';
 import { fmtUsd, replyCost } from '@/lib/cost.ts';
 import CreatedFiles, { ReplyFiles } from '@/components/projects/CreatedFiles.tsx';
@@ -48,7 +49,7 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
   const rounds = live?.rounds ?? m.steps;
   const usedTools = !!rounds?.some((r) => r.calls.length);
   // it started a Studio item or made a file: an answer about that has nothing to cite
-  const madeSomething = !!rounds?.some((r) => r.calls.some((c) => c.name === 'studio_create' || c.name === 'create_file' || c.name === 'notebook_create_note'));
+  const madeSomething = !!rounds?.some((r) => r.calls.some((c) => c.name === 'studio_create' || c.name === 'nb_studio' || c.name === 'create_file' || c.name === 'notebook_create_note'));
   const reasoning = live?.reasoning ?? m.reasoning;
   const model = live?.model ?? m.model;
   const icon = useModels().models.find((x) => x.id === model)?.icon; // picked on the Models page (current provider's list)
@@ -172,6 +173,7 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
                   <StepsGroup rounds={steps} live={!!live} perRound={perRound} />
                   {answer && <Markdown text={answer} cites={m.stats?.sources} live={!!live} />}
                   {rounds && <CreatedFiles conversationId={m.conversation_id} rounds={rounds} />}
+                  {rounds && <StudioInChat rounds={rounds} />}
                   {m.attachments.length > 0 && <ReplyFiles files={m.attachments} />}
                 </div>
               ) : content ? (

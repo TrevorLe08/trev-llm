@@ -543,7 +543,7 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
     {
       def: fn(
         'studio_create',
-        `Start making a Studio item from the notebook's ticked sources when the user asks for one: ${kinds.map((k) => `${k} (${KINDS[k].label})`).join(', ')}. It is made in the background and appears in the Studio panel, every quote checked against the sources. Prefer this over writing flashcards, a quiz or a \`\`\`ui study block yourself; after calling it, just tell the user where it will appear.`,
+        `Start making a Studio item from the notebook's ticked sources when the user asks for one: ${kinds.map((k) => `${k} (${KINDS[k].label})`).join(', ')}. It is made in the background and shows in this chat when ready (and in the notebook's Studio panel), every quote checked against the sources. Prefer this over writing flashcards, a quiz or a \`\`\`ui study block yourself; after calling it, just tell the user it will show here.`,
         {
           kind: { type: 'string', enum: kinds },
           topic: { type: 'string', description: "What to focus on, in the user's words (e.g. only chapter 2, for a beginner). Leave out for the whole sources" },
@@ -562,8 +562,9 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
         if (!o.success) return { ok: false, text: `Wrong options: ${o.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}` };
         if (!readable(notebookId).length) return { ok: false, text: 'No source is ticked: ask the user to tick the sources to use in the Sources panel, then try again.' };
         const { provider, model } = who();
-        startStudio(notebookId, kind, provider, model, o.data, conversationId);
-        return { ok: true, text: `Started ${KINDS[kind].label} in Studio. Tell the user it appears in the Studio panel on the right when it is ready (usually within a minute); do not write it out in your answer.` };
+        const id = startStudio(notebookId, kind, provider, model, o.data, conversationId);
+        // the ids let the chat show the item in place (client components/chat/StudioInChat.tsx)
+        return { ok: true, text: `Started ${KINDS[kind].label} in Studio (item ${id}, notebook ${notebookId}). Tell the user it shows in this chat when it is ready (usually within a minute), and in the notebook's Studio panel; do not write it out in your answer.` };
       },
     },
   ];

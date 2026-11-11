@@ -268,7 +268,8 @@ function Warnings({ o }: { o: StudioOutput }) {
   );
 }
 
-function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { notebookId: string; o: StudioOutput; onClose: () => void; onSaveCards: (cards: StudioCard[]) => Promise<boolean>; onExplain: (text: string) => void }) {
+// Also opened from a chat that started the item (components/chat/StudioInChat.tsx).
+export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { notebookId: string; o: StudioOutput; onClose: () => void; onSaveCards: (cards: StudioCard[]) => Promise<boolean>; onExplain: (text: string) => void }) {
   useEffect(() => onReply(onClose), [onClose]); // Reply on its text (right-click menu): close, so the chat it went to shows
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>

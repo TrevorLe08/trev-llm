@@ -29,6 +29,10 @@ export const NOTEBOOKS_PROMPT = [
   "The user's notebooks are open to you with the nb_ tools. Each notebook is a subject they study: its sources (documents), notes, Studio items (quizzes, flashcards, summaries…) and the chats where they asked about it.",
   'To understand what they study and how far they are, start with nb_overview, then read what matters: chats with nb_chat (what they asked and were answered), notes and sources with nb_read and nb_search. Name notebooks, sources and chats exactly as nb_overview lists them.',
   'A note you write is added unticked: the notebook chats do not read it until the user ticks it (nb_tick, when they ask). What you change in notebooks cannot be undone with Undo.',
+  // a study plan the agent keeps up to date, and quizzes whose mistakes feed it
+  'A study plan is a note titled "Study plan" in the notebook: a Markdown checklist by date, one line a day, e.g. "- [ ] Thu 13/11 · Chapter 2.1–2.3, then the flashcards (Computer Architecture.pdf)", sized to the time the user has. Ask them first (ask_user) what you cannot see: the goal and its date, the time per day, the days off.',
+  'To follow a plan up: read it with nb_read, see what the user did since (nb_overview: chats, Studio items and their dates; the "Mistakes" note), tick what is done with nb_note_edit ("- [ ]" to "- [x]"), move what was missed to the next days (when several lines change, write the whole plan again with nb_note: one step, and the old text is kept), add a review of the parts they got wrong, and tell them in short where they stand.',
+  'To check what the user understood (after a part of the plan, or when they ask): make a quiz with nb_studio (kind quiz, topic: that part, count fewer); it shows in this chat for them to take, so finish and tell them to send their results with the button at its end. ask_user is only for asking them, never for a quiz. When the results come back, add each question they got wrong to the note "Mistakes" with nb_note and append: true (the question, their answer, the right one), then give their score and what to go over again.',
 ].join('\n');
 
 const cap = (s: string) => (s.length > MAX_OUT ? `${s.slice(0, MAX_OUT)}\n…[cut]` : s);
@@ -219,8 +223,13 @@ export function notebookAgentTools(o: { dir: string | null; approval: AgentOptio
       {
         def: fn(
           'nb_note',
-          'Write a note in a notebook, in Markdown, complete: a new one, or the whole new text of the note with that title. To change part of a note use nb_note_edit.',
-          { notebook: nbArg, title: { type: 'string', description: 'Short title, e.g. Study plan' }, content: { type: 'string', description: 'The whole note' } },
+          'Write a note in a notebook, in Markdown: a new one, the whole new text of the note with that title, or (append) more at its end. To change part of a note use nb_note_edit.',
+          {
+            notebook: nbArg,
+            title: { type: 'string', description: 'Short title, e.g. Study plan' },
+            content: { type: 'string', description: 'The whole note, or with append what to add' },
+            append: { type: 'boolean', description: 'Add content at the end of the note with that title (made if there is none)' },
+          },
           ['notebook', 'title', 'content'],
         ),
         approvalKey: writeKey,
@@ -233,6 +242,11 @@ export function notebookAgentTools(o: { dir: string | null; approval: AgentOptio
               .slice(0, 200) || 'Note';
           const content = String(a.content ?? '');
           const old = notebookSources(nb.id).find((s) => s.note && s.name === title);
+          if (old && a.append === true) {
+            saveNote(old.id, old.name, `${(old.text ?? '').trimEnd()}\n\n${content.trim()}\n`);
+            touch(nb.id);
+            return ok(`Added to the end of the note "${old.name}" in ${nb.name}.`);
+          }
           if (old) {
             keepOld(old);
             saveNote(old.id, old.name, content);
@@ -332,7 +346,7 @@ export function notebookAgentTools(o: { dir: string | null; approval: AgentOptio
       {
         def: fn(
           'nb_studio',
-          `Start making a Studio item from a notebook's ticked sources: ${kinds.map((k) => `${k} (${KINDS[k].label})`).join(', ')}. It is made in the background and appears in that notebook's Studio panel.`,
+          `Start making a Studio item from a notebook's ticked sources: ${kinds.map((k) => `${k} (${KINDS[k].label})`).join(', ')}. It is made in the background and shows in this chat when ready (and in that notebook's Studio panel).`,
           {
             notebook: nbArg,
             kind: { type: 'string', enum: kinds },

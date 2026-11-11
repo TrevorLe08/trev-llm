@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { branchPrompt, csv, explainPrompt, mdTable, pointsMarkdown, reportMarkdown, savedQuiz, sourceLine } from '../../src/lib/study-export.ts';
+import { branchPrompt, csv, explainPrompt, mdTable, pointsMarkdown, reportMarkdown, resultsPrompt, savedQuiz, sourceLine } from '../../src/lib/study-export.ts';
 
 test('csv quotes every cell, doubles quotes, keeps commas and line breaks inside cells', () => {
   assert.equal(csv([['a', 'b,c'], ['say "hi"', 'x\ny']]), '﻿"a","b,c"\r\n"say ""hi""","x\ny"');
@@ -44,4 +44,13 @@ test('savedQuiz: a skipped question stays unanswered after JSON; a place out of 
   assert.deepEqual(savedQuiz('k', 3), { at: 0, picked: [], done: false });
   stored = '[1';
   assert.deepEqual(savedQuiz('k', 3), { at: 0, picked: [], done: false });
+});
+
+test('resultsPrompt: the score, then each question right, wrong (with the right answer) or skipped', () => {
+  const qs = [
+    { question: 'A?', options: ['x', 'y'], answer: 1 },
+    { question: 'B?', options: ['p', 'q'], answer: 0 },
+    { question: 'C?', options: ['m', 'n'], answer: 0 },
+  ];
+  assert.equal(resultsPrompt(qs, [1, 1]), 'Kết quả bài quiz: đúng 1/3.\n\n1. A?\n→ ✓ y\n\n2. B?\n→ ✗ q (đúng: p)\n\n3. C?\n→ bỏ qua');
 });

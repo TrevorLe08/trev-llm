@@ -569,7 +569,7 @@ Xem và bấm thử giao diện thật của Key points, Summary, FAQ, Study gui
 
 Bấm một loại để mở hộp tùy chọn: số lượng (**Fewer / Standard / More**, với Summary là số phần), độ khó (cho thẻ và quiz; một quiz có tối đa 50 câu), **Extend mode** (chỉ quiz: câu hỏi mới phát triển từ nguồn và nối các nguồn với nhau, tốn token hơn), ngôn ngữ, nguồn dùng, và ô **Focus** để nói rõ bạn muốn gì (ví dụ "chỉ chương về bộ nhớ"). Kết quả chạy nền, rời trang vẫn chạy tiếp.
 
-Không cần bấm Studio cũng được: cứ nhờ trong chat của notebook, ví dụ "tạo 20 flashcard khó về chương 2" hay "làm slide tóm tắt bằng tiếng Việt". AI gửi yêu cầu sang Studio (công cụ \`studio_create\`) với loại, chủ đề, số lượng, độ khó và ngôn ngữ bạn nói, rồi kết quả hiện ở cột Studio như khi bấm nút. Studio dùng chính model đang trả lời, và token được tính vào chat đó.
+Không cần bấm Studio cũng được: cứ nhờ trong chat của notebook, ví dụ "tạo 20 flashcard khó về chương 2" hay "làm slide tóm tắt bằng tiếng Việt". AI gửi yêu cầu sang Studio (công cụ \`studio_create\`) với loại, chủ đề, số lượng, độ khó và ngôn ngữ bạn nói, rồi kết quả hiện **ngay trong chat** (quiz và flashcards làm được tại chỗ, loại khác bấm **Open**) và ở cột Studio như khi bấm nút. Studio dùng chính model đang trả lời, và token được tính vào chat đó.
 
 - Mỗi thẻ, câu hỏi hay dòng báo cáo kèm **đoạn trích** mà app kiểm lại trong nguồn. Không tìm thấy thì có cảnh báo vàng: AI có thể đã sai.
 - Menu **⋮** của mỗi kết quả: **Rename**, **Prompt and sources** (xem lời nhắc và nguồn đã dùng), **Delete**.
@@ -657,7 +657,7 @@ See and try the real Key points, Summary, FAQ, Study guide and Data table views 
 
 Clicking a kind opens its options: how many (**Fewer / Standard / More**, parts for a Summary), difficulty (cards and quizzes; a quiz has at most 50 questions), **Extend mode** (quizzes only: new problems developed from the sources and linking them, costing more tokens), language, which sources, and a **Focus** box to say what you want (e.g. "only the chapter on memory"). It runs in the background, so you can leave the page.
 
-You don't have to click Studio: just ask in the notebook's chat, e.g. "make 20 hard flashcards on chapter 2" or "make summary slides in Vietnamese". The AI sends the request to Studio (the \`studio_create\` tool) with the kind, topic, number, difficulty and language you said, and the result appears in the Studio column as if you had clicked. Studio uses the model that is answering, and the tokens count towards that chat.
+You don't have to click Studio: just ask in the notebook's chat, e.g. "make 20 hard flashcards on chapter 2" or "make summary slides in Vietnamese". The AI sends the request to Studio (the \`studio_create\` tool) with the kind, topic, number, difficulty and language you said, and the result shows **right in the chat** (take a quiz or flashcards there, open other kinds with **Open**) and in the Studio column as if you had clicked. Studio uses the model that is answering, and the tokens count towards that chat.
 
 - Every card, question or report line carries a **quote** the app checks against the source. When it is not found there is a yellow warning: the AI may be wrong.
 - The **⋮** menu of each result: **Rename**, **Prompt and sources** (the prompt and sources used), **Delete**.
@@ -764,6 +764,17 @@ Lượt nào agent cũng làm được những việc này, không cần folder 
 - **Đổi icon** một Trev hay notebook thành một emoji, hoặc về icon mặc định. Ở chế độ **Ask before each change** thì nó hỏi trước.
 - Agent chỉ **xem** MCP và skill, không thêm, sửa hay bật tắt chúng. Muốn dùng tool của MCP hay skill trong lượt chạy thì bật **Tools** ở ô giao việc.
 
+## Học cùng agent: kế hoạch và quiz
+
+Dưới ô giao việc có ba nút **Study**. Bấm một nút thì **My notebooks** được bật và câu giao việc được điền sẵn vào ô; bạn sửa nếu muốn, rồi gửi.
+
+- **Plan my study:** agent hỏi bạn (bằng thẻ trên ô chat) những gì nó không tự biết: mục tiêu và hạn, mỗi ngày học bao lâu, ngày nghỉ. Sau đó nó viết ghi chú **Study plan** trong notebook: một checklist theo ngày, mỗi dòng một ngày, kèm phần cần học và nguồn. Agent biết hôm nay là ngày nào.
+- **Follow up my plan:** agent đọc kế hoạch, xem bạn đã làm gì từ đó (chat, mục Studio, ngày tháng, ghi chú **Mistakes**), tick những ngày đã xong, dời phần bị lỡ sang các ngày sau, thêm buổi ôn lại những chỗ bạn hay sai, rồi tóm tắt bạn đang ở đâu. Bạn cũng có thể nói thẳng, ví dụ "hôm nay tôi học xong, mai tôi bận".
+- **Quiz me:** agent tạo một bài **Quiz của Studio** về phần vừa học, và bài quiz hiện **ngay trong chat**, nên bạn không phải mở notebook. Làm như trong Studio: chọn đáp án thì thấy đúng sai và lời giải thích; **Full size** mở to. Ở màn hình điểm, bấm **Send my results to the chat** thì kết quả được đưa vào ô chat để bạn gửi. Agent ghi mỗi câu sai vào ghi chú **Mistakes**, và lần theo dõi kế hoạch sau sẽ dùng ghi chú này.
+- Mọi mục Studio mà agent hay chat của notebook tạo ra (quiz, flashcards, tóm tắt, mind map…) đều hiện thành một khung trong chat: quiz và flashcards làm được tại chỗ, các loại khác bấm **Open**. Mục đó vẫn nằm trong panel Studio của notebook.
+- Thẻ trên ô chat chỉ dùng để hỏi bạn hoặc xin duyệt, không dùng làm quiz.
+- Ghi chú agent viết được thêm ở trạng thái chưa tick. Muốn chat của notebook đọc kế hoạch hay lỗi sai thì tick nó.
+
 ## Luật riêng cho một folder: AGENTS.md
 
 Đặt file **AGENTS.md** (hoặc **AGENT.md**) ở gốc folder để dặn agent cách làm việc ở đó, ví dụ cách biên dịch, file nào không được sửa, quy ước đặt tên. Agent đọc file này đầu mỗi lượt (tối đa 8.000 ký tự) và làm theo. Các file khác trong folder chỉ là dữ liệu, không phải lệnh.
@@ -859,6 +870,17 @@ In every run, with or without a folder or notebooks, the agent can:
 - **Look things up in Help:** it reads the same guides you read here, so when you ask how the app works it answers from Help instead of guessing.
 - **Change the icon** of a Trev or notebook to an emoji, or back to the default. With **Ask before each change** it asks first.
 - It only **looks at** MCP servers and skills: it does not add, change or turn them on or off. To let a run use their tools, turn on **Tools** in the task box.
+
+## Studying with the agent: plans and quizzes
+
+Under the task box are three **Study** buttons. A button turns **My notebooks** on and puts its task in the box; change it if you like, then send.
+
+- **Plan my study:** the agent asks you (with the card above the chat box) what it cannot see: the goal and its date, the time per day, the days off. Then it writes a **Study plan** note in the notebook: a checklist by date, one line a day, with what to study and from which source. The agent knows today's date.
+- **Follow up my plan:** the agent reads the plan, sees what you did since (chats, Studio items, dates, the **Mistakes** note), ticks the days done, moves what you missed to the next days, adds reviews of what you keep getting wrong, and tells you where you stand. You can also just tell it, e.g. "I did today's part, I will miss tomorrow".
+- **Quiz me:** the agent makes a **Studio quiz** on what you studied last, and it shows **right in the chat**, so you do not have to open the notebook. Take it as in Studio: pick an answer to see if it is right and why; **Full size** opens it bigger. On the score screen, **Send my results to the chat** puts the results in the chat box for you to send. The agent writes each wrong answer to the **Mistakes** note, which the next follow-up of the plan uses.
+- Every Studio item the agent or a notebook chat makes (quiz, flashcards, summary, mind map…) shows as a box in the chat: take a quiz or flashcards there, open the other kinds with **Open**. It stays in the notebook's Studio panel too.
+- The card above the chat box is only for asking you or for your OK, never for a quiz.
+- Notes the agent writes are added unticked. Tick the plan or the mistakes if you want the notebook's chats to read them.
 
 ## A folder's own rules: AGENTS.md
 

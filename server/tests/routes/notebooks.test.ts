@@ -157,7 +157,7 @@ test("a notebook chat reads only the selected sources: the passages matching the
   const [, studio] = studioTool(id, conv.id, () => ({ provider, model: 'main' }), false);
   assert.match((await studio.run({ kind: 'podcast' }, signal)).text, /Unknown kind "podcast"/);
   assert.match((await studio.run({ kind: 'interactive' }, signal)).text, /Unknown kind/); // gone: reports hold ```ui blocks
-  assert.match((await studio.run({ kind: 'flashcards', topic: 'chương 2', difficulty: 'hard', count: '', thinking: 'medium' }, signal)).text, /^Started Flashcards in Studio/);
+  assert.match((await studio.run({ kind: 'flashcards', topic: 'chương 2', difficulty: 'hard', count: '', thinking: 'medium' }, signal)).text, /^Started Flashcards in Studio \(item \S+, notebook \S+\)/); // the chat shows the item from these ids
   const made = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ?', id)!;
   stopStudio(made.id); // the mock answers "ok", not cards
   assert.deepEqual([made.kind, made.conversation_id, made.model, JSON.parse(made.options)], ['flashcards', conv.id, 'main', { topic: 'chương 2', difficulty: 'hard', thinking: 'medium' }]);

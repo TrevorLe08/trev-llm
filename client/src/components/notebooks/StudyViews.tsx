@@ -26,6 +26,7 @@ import {
   Quote,
   RotateCcw,
   Search,
+  Send,
   Shuffle,
   Sparkles,
   Table2,
@@ -35,7 +36,7 @@ import {
 } from 'lucide-react';
 import type { Cited, StudioCard, StudioCheck, StudioPoint, StudioQuestion, StudioRow, StudioSection } from '@/types.ts';
 import { toast } from 'sonner';
-import { csv, downloadOffice, explainPrompt, mdTable, pointPrompt, pointText, pointsMarkdown, quizPrompt, reportMarkdown, savedQuiz, sectionPrompt, sourceLine } from '@/lib/study-export.ts';
+import { csv, downloadOffice, explainPrompt, mdTable, pointPrompt, pointText, pointsMarkdown, quizPrompt, reportMarkdown, resultsPrompt, savedQuiz, sectionPrompt, sourceLine } from '@/lib/study-export.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -357,7 +358,8 @@ export function Flashcards({ title, cards, onSave }: { title: string; cards: Stu
 
 // A quiz one question at a time in a box of fixed height (long ones scroll): pick an answer to see why each option is
 // right or wrong; Explain asks the notebook's chat about it. After the last one, the score.
-export function Quiz({ id, questions, onExplain }: { id: string; questions: StudioQuestion[]; onExplain?: (text: string) => void }) {
+// `onResults`: shown in a chat (StudioInChat), the end screen can send the results there.
+export function Quiz({ id, questions, onExplain, onResults }: { id: string; questions: StudioQuestion[]; onExplain?: (text: string) => void; onResults?: (text: string) => void }) {
   const key = `studio-quiz:${id}`;
   const [saved] = useState(() => savedQuiz(key, questions.length));
   const [at, setAt] = useState(saved.at);
@@ -388,9 +390,14 @@ export function Quiz({ id, questions, onExplain }: { id: string; questions: Stud
           <Button variant="outline" onClick={() => (setDone(false), move(0))}>
             Review the answers
           </Button>
-          <Button onClick={() => (setPicked([]), setDone(false), move(0))}>
+          <Button variant={onResults ? 'outline' : 'default'} onClick={() => (setPicked([]), setDone(false), move(0))}>
             <RotateCcw /> Start over
           </Button>
+          {onResults && (
+            <Button onClick={() => onResults(resultsPrompt(questions, picked))}>
+              <Send /> Send my results to the chat
+            </Button>
+          )}
         </div>
       </div>
     );

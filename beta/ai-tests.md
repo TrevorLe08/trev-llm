@@ -1,7 +1,7 @@
 # Nhật ký test AI: đã thử với model local, chờ thử lại với cloud
 
 - **Ngày viết:** 10/11/2026 (thứ Ba). Thêm một mục mỗi lần test với AI thật.
-- **Trạng thái:** T1–T8 với **Gemma 4 E4B local**, thêm T9–T13 (lượt dài, khởi động lại, `ask_user`, `AGENTS.md` + duyệt kế hoạch, nhắn giữa chừng) T14 (agent làm việc với notebook, Luna) T15 (agent làm trong app, Luna) và T16 (thẻ hỏi có lựa chọn và thẻ duyệt trên ô chat, Luna). Ngày 10/11/2026 chạy lại T2–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 chưa chạy với cloud. Model free: xem phần 5.
+- **Trạng thái:** T1–T8 với **Gemma 4 E4B local**, thêm T9–T13 (lượt dài, khởi động lại, `ask_user`, `AGENTS.md` + duyệt kế hoạch, nhắn giữa chừng) T14 (agent làm việc với notebook, Luna) T15 (agent làm trong app, Luna) T16 (thẻ hỏi có lựa chọn và thẻ duyệt trên ô chat, Luna), T17 (Quiz me trên thẻ, đã bỏ), T18 (kế hoạch học và theo dõi, Luna) và T19 (Quiz me bằng quiz Studio hiện trong chat, Luna). Ngày 10/11/2026 chạy lại T2–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 chưa chạy với cloud. Model free: xem phần 5.
 - **Lỗi tìm ra nhờ chạy cloud:** Undo xoá cả file người dùng tạo **sau** lượt agent (xem T8). Đã sửa.
 - **Cách đọc:** phần 1 là máy và cài đặt chung. Phần 2 là cách chạy lại một test trong app. Phần 3 là từng test: mục đích, cách làm, tiêu chí đạt, kết quả. Phần 4 là thứ cần để ý khi chạy với cloud.
 
@@ -252,6 +252,33 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
   - **Duyệt:** việc giao "Đổi icon notebook "Agent test" thành 📘" hiện thẻ duyệt trên ô chat: chọn sẵn Allow, có dòng báo kết quả gửi lên 9Router (cloud). Confirm thì icon đổi (kiểm tra qua API), thẻ biến mất, agent báo xong.
   - **Đạt.** Lượt chạy (555099c6…) để lại trong app.
 - **Đã sửa sau lần thử:** sau khi chuyển câu, thẻ không còn nhận phím số (focus rơi ra ngoài). Giờ thẻ lấy lại focus sau mỗi lần chuyển.
+
+### T17. Quiz me: quiz trên thẻ, lỗi sai vào ghi chú "Mistakes" (đã bỏ, xem T19)
+
+- **Đã bỏ (11/11/2026, theo yêu cầu):** thẻ trên ô chat chỉ dùng để hỏi và xin duyệt. Quiz giờ là quiz của Studio hiện trong chat (T19). Phần dưới giữ để tham khảo.
+
+- **Cách làm:** notebook "Agent test" có ghi chú "Pointers" (con trỏ, tham chiếu, nullptr, new/delete, do `quiz-test.mjs` thêm vào). Lượt agent không folder, bật notebook, chế độ "chỉ hỏi lệnh" (ghi chú không cần duyệt), tối đa 12 bước. Việc giao: 'Quiz me on the notebook "Agent test", then note what I got wrong.' Trả lời trên thẻ trong khung trình duyệt của app.
+- **Kết quả (GPT 6 Luna, effort medium, 11/11/2026):**
+  - **Ra đề (22 s):** `todo_write` → `nb_overview` → `nb_read` → `ask_user` với 3 câu trắc nghiệm 4 lựa chọn, câu nào cũng có `answer` đúng với một lựa chọn và `explain` dẫn nguồn. Câu trả lời trên chat chỉ có câu hỏi và lựa chọn, không có đáp án.
+  - **Làm trên thẻ:** câu 1 chọn đúng → "Right." + giải thích; câu 2 chọn sai → lựa chọn sai màu đỏ, đáp án đúng màu xanh, "Not quite." + giải thích; câu 3 đúng. Tin gửi đi: "Quiz: 2/3 right." kèm ✓/✗ và đáp án đúng của câu sai.
+  - **Ghi lỗi:** agent gọi `nb_note` tạo ghi chú "Mistakes" (chưa tick) với đúng câu sai: câu hỏi, câu đã chọn, đáp án đúng, nguồn, rồi `finish` báo 2/3 và phần cần ôn. **Đạt.**
+  - Agent trả lời bằng tiếng Anh vì câu giao việc là tiếng Anh, và gọi người dùng là "the user" (ngôi thứ ba).
+
+### T18. Kế hoạch học và theo dõi
+
+- **Cách làm:** `plan-test.mjs`, cùng notebook, chế độ "chỉ hỏi lệnh". Lần 1: 'Make me a study plan in the notebook "Agent test" for the next 5 days: 30 minutes a day, no days off, goal: know everything in it well by the end. You have all you need, do not ask.' Lần 2 (cùng lượt): "Follow up my study plan: I did today's part, but I will miss tomorrow's. Tick and move things as needed."
+- **Lần 1 (28 s):** đọc tổng quan và hai ghi chú, viết ghi chú "Study plan": checklist 5 dòng Thu 12/11 → Mon 16/11, mỗi ngày chia 3 phần 10 phút, có nguồn; tự lồng phần ôn lại câu sai trong "Mistakes" (T17). **Đạt.** Kế hoạch bắt đầu từ ngày mai (12/11), dù hôm nay là 11/11.
+- **Lần 2 (88 s):** tick Thu 12/11, dời phần bị lỡ sang ngày sau, các ngày còn lại lùi một ngày (kết thúc Tue 17/11). **Đạt một phần:** "phần của hôm nay" được hiểu là dòng 12/11, vì kế hoạch không có dòng 11/11. Agent sửa từng dòng một (6 lần `nb_note_edit`) nên chậm; đã thêm vào prompt: khi đổi nhiều dòng thì viết lại cả ghi chú bằng `nb_note`. Chưa chạy lại sau khi sửa prompt.
+- Hai lượt chạy và các ghi chú "Pointers", "Mistakes", "Study plan" để lại trong notebook "Agent test".
+
+### T19. Quiz me bằng quiz Studio hiện trong chat
+
+- **Cách làm:** `studio-quiz-test.mjs` (scratchpad), notebook "Agent test" (ghi chú "Pointers" đã tick), chế độ "không hỏi" (vì `nb_studio` tốn token nên các chế độ khác đều hỏi trước), tối đa 12 bước. Việc giao như T17. Làm quiz và gửi kết quả trên trang trong khung trình duyệt của app.
+- **Kết quả (GPT 6 Luna, effort medium, 11/11/2026):**
+  - **Tạo quiz (23 s):** `nb_overview` → `nb_read` ×3 → `nb_studio` (quiz, ít câu, chủ đề lấy theo ghi chú và có một câu nhắm vào lỗi sai cũ trong "Mistakes") → `finish`. Agent dặn người dùng gửi kết quả bằng nút ở cuối quiz.
+  - **Trong chat:** khung Studio hiện "Being made…" rồi tự thành quiz 6 câu làm được tại chỗ, có nút Full size.
+  - **Gửi kết quả:** làm hết (chọn A mọi câu: 0/6), màn hình điểm có nút **Send my results to the chat**; bấm thì kết quả vào ô chat với ✗ và đáp án đúng từng câu.
+  - **Ghi lỗi:** agent gọi `nb_note` với `append`: 6 câu sai được thêm vào cuối ghi chú "Mistakes", phần cũ giữ nguyên. Rồi `finish` nêu điểm và phần cần ôn, bằng tiếng Việt. **Đạt.**
 
 ### T7 lần nữa: tự kiểm tra trước `finish`
 

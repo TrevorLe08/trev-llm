@@ -103,10 +103,15 @@ test('notebook tools: read, write notes (the old text kept), tick, add a source,
   assert.match((await call('nb_note', { notebook: 'Learning Cpp', title: 'Roadmap', content: 'Next: templates' })).text, /Added the note "Roadmap" .* unticked/);
   assert.match((await call('nb_note', { notebook: 'Learning Cpp', title: 'Study plan', content: 'All new' })).text, /Replaced the text/);
   assert.match((await call('nb_note_edit', { notebook: 'Learning Cpp', note: 'Roadmap', old_str: 'templates', new_str: 'STL' })).text, /Edited the note "Roadmap"/);
+  // append: more at the end of a note (the Mistakes note grows quiz by quiz), or a new note
+  assert.match((await call('nb_note', { notebook: 'Learning Cpp', title: 'Mistakes', content: '- Q1', append: true })).text, /Added the note "Mistakes"/);
+  assert.match((await call('nb_note', { notebook: 'Learning Cpp', title: 'Mistakes', content: '- Q2', append: true })).text, /Added to the end of the note "Mistakes"/);
+  assert.match((await call('nb_read', { notebook: 'Learning Cpp', source: 'Mistakes' })).text, /- Q1\n\n- Q2/);
   const notes = notebookSources('nb1aaaaa-0000');
   assert.deepEqual(
     notes.map((s) => [s.name, s.text, s.selected]),
     [
+      ['Mistakes', '- Q1\n\n- Q2\n', 0],
       ['Roadmap', 'Next: STL', 0],
       ['Study plan', 'All new', 1],
     ],

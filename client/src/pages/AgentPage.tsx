@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, BookOpen, Bot, FolderOpen, Gauge, ListChecks, ShieldCheck, Undo2 } from 'lucide-react';
+import { AlertTriangle, BookOpen, Bot, CalendarCheck, CalendarDays, FolderOpen, Gauge, GraduationCap, ListChecks, ShieldCheck, Undo2, type LucideIcon } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { conversationsQuery, projectsQuery } from '@/api/queries.ts';
 import TopBar from '@/components/layout/TopBar.tsx';
 import Composer from '@/components/chat/Composer.tsx';
 import { ChatList } from '@/components/chat/ChatList.tsx';
+import { compose } from '@/components/ui-intelligent/compose.ts';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -37,7 +39,14 @@ const APPROVAL: Record<AgentOptions['approval'], [string, string]> = {
   all: ['Never ask', ''],
 };
 
-const Warning = ({ children }: { children: string }) => (
+// The Study buttons: a task each, put in the box to read and send (the agent asks what it needs with its card).
+const STUDY: [LucideIcon, string, string][] = [
+  [CalendarDays, 'Plan my study', 'Make me a study plan in my notebook for the coming days, as a checklist by date. Ask me what you need first.'],
+  [CalendarCheck, 'Follow up my plan', 'Follow up my study plan: tick what I have done since, move what I missed to the next days, and tell me where I stand.'],
+  [GraduationCap, 'Quiz me', 'Quiz me on what I studied last, then note what I got wrong.'],
+];
+
+const Warning =({ children }: { children: string }) => (
   <p className="mt-2 flex gap-1.5 text-xs text-destructive">
     <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> {children}
   </p>
@@ -124,6 +133,24 @@ export default function AgentPage() {
                         : 'What should the agent do in the app? E.g. give my C++ Trev a 🧠 icon'
                   }
                 />
+              </div>
+              {/* study tasks the notebook tools are made for (agent/notebooks.ts): they turn the notebooks on and fill the box */}
+              <div className="-mt-2 flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-muted-foreground">Study:</span>
+                {STUDY.map(([Icon, label, task]) => (
+                  <Button
+                    key={label}
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() => {
+                      pick({ notebooks: true });
+                      compose(task);
+                    }}
+                  >
+                    <Icon /> {label}
+                  </Button>
+                ))}
               </div>
             </div>
 

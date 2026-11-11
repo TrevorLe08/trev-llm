@@ -51,6 +51,17 @@ export function downloadBlob(name: string, blob: Blob) {
   URL.revokeObjectURL(a.href);
 }
 
+// A finished quiz's results, sent to the chat it shows in: an agent then notes the mistakes (agent/notebooks.ts).
+export function resultsPrompt(questions: Pick<StudioQuestion, 'question' | 'options' | 'answer'>[], picked: (number | undefined)[]) {
+  const right = questions.filter((q, i) => picked[i] === q.answer).length;
+  const lines = questions.map((q, i) => {
+    const p = picked[i];
+    const said = p === undefined ? 'bỏ qua' : p === q.answer ? `✓ ${q.options[p]}` : `✗ ${q.options[p]} (đúng: ${q.options[q.answer]})`;
+    return `${i + 1}. ${q.question}\n→ ${said}`;
+  });
+  return `Kết quả bài quiz: đúng ${right}/${questions.length}.\n\n${lines.join('\n\n')}`;
+}
+
 // What "Explain" sends to the notebook's chat about a quiz question: the question, the answer picked and, when it was
 // wrong, the right one.
 export function explainPrompt(q: Pick<StudioQuestion, 'question' | 'options' | 'answer'>, chose: number) {
