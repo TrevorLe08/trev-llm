@@ -137,6 +137,10 @@ test('notebook tools: read, write notes (the old text kept), tick, add a source,
   const key = (approval: 'ask' | 'edits' | 'all', name: string) => tools({ approval }).get(name)!.approvalKey({});
   assert.deepEqual([key('ask', 'nb_note'), key('edits', 'nb_note'), key('all', 'nb_note')], ['agent:notebooks:write', null, null]);
   assert.deepEqual([key('edits', 'nb_studio'), key('all', 'nb_studio'), key('ask', 'nb_overview')], ['agent:notebooks:studio', null, null]);
+  // nb_studio offers every choice of the Studio dialog (all of StudioOptions but ui, which follows the chat)
+  const { StudioOptions } = await import('../../src/chat/studio.ts');
+  const offered = Object.keys((tools().get('nb_studio')!.def as unknown as { function: { parameters: { properties: object } } }).function.parameters.properties);
+  for (const k of Object.keys(StudioOptions.shape).filter((k) => k !== 'ui')) assert.ok(offered.includes(k), k);
   await assert.rejects(call('nb_note', { notebook: 'Learning Cpp', name: 'x', content: 'y' }, { mustPlan: true }), /see the plan first/);
 });
 

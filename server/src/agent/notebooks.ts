@@ -6,7 +6,7 @@ import type { Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
 import { MAX_SOURCES, addNote, notebookSources, saveNote, type Source } from '../chat/notebooks.ts';
-import { KINDS, studioTool } from '../chat/studio.ts';
+import { KINDS, STUDIO_PARAMS, studioTool } from '../chat/studio.ts';
 import type { SelfCheck } from './tools.ts';
 import { ensureIndexed, listPassages } from '../rag/chunks.ts';
 import { hybridSearch } from '../rag/embed.ts';
@@ -419,11 +419,7 @@ export function notebookAgentTools(o: { dir: string | null; approval: AgentOptio
           {
             notebook: nbArg,
             kind: { type: 'string', enum: kinds },
-            topic: { type: 'string', description: "What to focus on, in the user's words. Leave out for the whole sources" },
-            count: { type: 'string', enum: ['fewer', 'standard', 'more'], description: 'How many cards or questions' },
-            difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'For flashcards and quiz' },
-            language: { type: 'string', description: "A language name, e.g. Vietnamese. Leave out for the sources' language" },
-            extras: { type: 'array', items: { type: 'string', enum: ['summary', 'keypoints', 'faq', 'table'] }, description: 'studyguide only: parts to add to it, made in the same call (a summary, key points, a FAQ, a data table). Only those the user asks for' },
+            ...STUDIO_PARAMS, // every choice of the Studio dialog (chat/studio.ts)
           },
           ['notebook', 'kind'],
         ),

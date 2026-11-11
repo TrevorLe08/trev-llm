@@ -163,6 +163,17 @@ test("a notebook chat reads only the selected sources: the passages matching the
   assert.deepEqual([made.kind, made.conversation_id, made.model, JSON.parse(made.options)], ['flashcards', conv.id, 'main', { topic: 'chương 2', difficulty: 'hard', thinking: 'medium' }]);
   run('DELETE FROM studio_outputs WHERE id = ?', made.id);
 
+  // every choice of the dialog: an Extend mode quiz (thinking medium, as the dialog sets it) from a source not ticked
+  assert.match((await studio.run({ kind: 'quiz', extend: true, sources: ['Secret.md'], count: 'fewer' }, signal)).text, /^Started Quiz/);
+  const extended = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ?', id)!;
+  stopStudio(extended.id);
+  const secret = (await call('GET', `/notebooks/${id}`)).data.sources.find((s: { name: string }) => s.name === 'secret.md').id;
+  assert.deepEqual(JSON.parse(extended.options), { count: 'fewer', thinking: 'medium', extend: true, sources: [secret] });
+  run('DELETE FROM studio_outputs WHERE id = ?', extended.id);
+  assert.match((await studio.run({ kind: 'flashcards', extend: true }, signal)).text, /extend is for a quiz only/);
+  assert.match((await studio.run({ kind: 'quiz', extras: ['faq'] }, signal)).text, /extras is for a studyguide only/);
+  assert.match((await studio.run({ kind: 'quiz', sources: ['nope.md'] }, signal)).text, /No source "nope\.md"\. Sources: .*integrals\.md/);
+
   const list = (await call('GET', '/conversations')).data as { id: string; notebook_id: string | null }[];
   assert.equal(list.find((c) => c.id === conv.id)?.notebook_id, id);
   file('att', 'x.md', 'x');

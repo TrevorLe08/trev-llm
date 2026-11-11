@@ -548,6 +548,19 @@ export function startStudio(notebookId: string, kind: string, provider: Provider
 // A notebook chat's way to start one when the person asks ("make 20 flashcards on chapter 2"): the same pipeline as the
 // Studio buttons, with the chat's provider and the model answering, counted in that chat. who: read when it runs, once
 // Auto has picked the model. ui: Interactive answers is on, so reports may hold ```ui blocks.
+// Every choice of the Studio dialog (StudioOptions but `ui`, which follows the chat's Interactive answers), for the
+// chat's studio_create and an agent's nb_studio alike, so asking the AI can do all the dialog does.
+export const STUDIO_PARAMS = {
+  topic: { type: 'string', description: "What to focus on, in the user's words (e.g. only chapter 2, for a beginner). Leave out for the whole sources" },
+  count: { type: 'string', enum: ['fewer', 'standard', 'more'], description: 'How many cards, questions, parts, points, branches or slides' },
+  difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'For flashcards and quiz' },
+  extend: { type: 'boolean', description: 'quiz only, Extend mode: new problems developed from the sources and linking them, instead of questions on what they say. True when the user asks for extend / extended / harder applied problems' },
+  extras: { type: 'array', items: { type: 'string', enum: ['summary', 'keypoints', 'faq', 'table'] }, description: 'studyguide only: parts to add to it, made in the same call (a summary, key points, a FAQ, a data table). Only those the user asks for' },
+  language: { type: 'string', description: "A language name, e.g. Vietnamese. Leave out for the sources' language" },
+  sources: { type: 'array', items: { type: 'string' }, description: 'The sources to make it from, by name as listed, ticked or not. Leave out for the ticked ones' },
+  thinking: { type: 'string', enum: ['none', 'low', 'medium', 'high'], description: 'How long the model making it may think first. Leave out for low (medium for an extend quiz); medium or high only when the user asks' },
+};
+
 export function studioTool(notebookId: string, conversationId: string, who: () => { provider: ProviderRow; model: string }, ui: boolean): [string, Entry] {
   const kinds = Object.keys(KINDS);
   return [
@@ -556,24 +569,33 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
       def: fn(
         'studio_create',
         `Start making a Studio item from the notebook's ticked sources when the user asks for one: ${kinds.map((k) => `${k} (${KINDS[k].label})`).join(', ')}. It is made in the background and shows in this chat when ready (and in the notebook's Studio panel), every quote checked against the sources. Prefer this over writing flashcards, a quiz or a \`\`\`ui study block yourself; after calling it, just tell the user it will show here.`,
-        {
-          kind: { type: 'string', enum: kinds },
-          topic: { type: 'string', description: "What to focus on, in the user's words (e.g. only chapter 2, for a beginner). Leave out for the whole sources" },
-          count: { type: 'string', enum: ['fewer', 'standard', 'more'], description: 'How many cards or questions' },
-          difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'For flashcards and quiz' },
-          language: { type: 'string', description: "A language name, e.g. Vietnamese. Leave out for the sources' language" },
-          thinking: { type: 'string', enum: ['none', 'low', 'medium', 'high'], description: 'How long the model making it may think first. Leave out for low; medium or high only when the user asks' },
-          extras: { type: 'array', items: { type: 'string', enum: ['summary', 'keypoints', 'faq', 'table'] }, description: 'studyguide only: parts to add to it, made in the same call (a summary, key points, a FAQ, a data table). Only those the user asks for' },
-        },
+        { kind: { type: 'string', enum: kinds }, ...STUDIO_PARAMS },
         ['kind'],
       ),
       approvalKey: () => null, // what the user asked for, from the sources this chat already reads, with the same model
       run: async (a) => {
         const kind = String(a.kind ?? '');
         if (!kinds.includes(kind)) return { ok: false, text: `Unknown kind "${kind}". Use one of: ${kinds.join(', ')}` };
-        const o = StudioOptions.safeParse({ topic: a.topic || undefined, count: a.count || undefined, difficulty: a.difficulty || undefined, language: a.language || undefined, thinking: a.thinking || undefined, extras: Array.isArray(a.extras) && a.extras.length ? a.extras : undefined, ui: ui || undefined });
+        // sources by name, ticked or not (the dialog's picker); none: the ticked ones
+        const all = notebookSources(notebookId);
+        const names = (Array.isArray(a.sources) ? a.sources : a.sources ? [a.sources] : []).map((n) => String(n).trim().toLowerCase());
+        const sources = names.map((n) => all.find((s) => s.name.toLowerCase() === n)?.id);
+        if (sources.includes(undefined)) return { ok: false, text: `No source "${names[sources.indexOf(undefined)]}". Sources: ${all.map((s) => s.name).join(', ') || 'none'}` };
+        const o = StudioOptions.safeParse({
+          topic: a.topic || undefined,
+          count: a.count || undefined,
+          difficulty: a.difficulty || undefined,
+          language: a.language || undefined,
+          thinking: a.thinking || (a.extend === true ? 'medium' : undefined), // as the dialog: new problems take working out
+          extend: a.extend === true || undefined,
+          extras: Array.isArray(a.extras) && a.extras.length ? a.extras : undefined,
+          sources: sources.length ? sources : undefined,
+          ui: ui || undefined,
+        });
         if (!o.success) return { ok: false, text: `Wrong options: ${o.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}` };
-        if (!readable(notebookId).length) return { ok: false, text: 'No source is ticked: ask the user to tick the sources to use in the Sources panel, then try again.' };
+        if (o.data.extend && kind !== 'quiz') return { ok: false, text: 'extend is for a quiz only: leave it out for this kind.' };
+        if (o.data.extras && kind !== 'studyguide') return { ok: false, text: 'extras is for a studyguide only: make each of those as its part of a studyguide.' };
+        if (!sources.length && !readable(notebookId).length) return { ok: false, text: 'No source is ticked: ask the user to tick the sources to use in the Sources panel, or name them in sources, then try again.' };
         const { provider, model } = who();
         const id = startStudio(notebookId, kind, provider, model, o.data, conversationId);
         // the ids let the chat show the item in place (client components/chat/StudioInChat.tsx)
