@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { ArrowUp, BookOpenText, Cloud, Loader2, Minimize2, Paperclip, Puzzle, ShieldCheck, Square, UserRound, Wrench, X } from 'lucide-react';
+import { ArrowUp, BookOpenText, Cloud, Loader2, Minimize2, Paperclip, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { showError, toggleOverview, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
+import { showError, toggleOverview, toggleSearchFirst, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
 import { compact, say, send, stop } from '@/state/chat.ts';
 import { selectedModel } from '@/state/models.ts';
 import { conversationQuery, notebookQuery, skillsQuery } from '@/api/queries.ts';
@@ -31,6 +31,7 @@ import AskCard from '@/components/chat/AskCard.tsx';
 export default function Composer({ conversationId, projectId, notebookId, agentDir, agent, placeholder }: { conversationId?: string; projectId?: string; notebookId?: string; agentDir?: string; agent?: AgentOptions; placeholder?: string }) {
   const toolsEnabled = useStore((s) => s.toolsEnabled);
   const overview = useStore((s) => s.overview);
+  const searchFirst = useStore((s) => s.searchFirst);
   const shareProfile = useStore((s) => s.shareProfile);
   const shareWithCloud = useStore((s) => s.shareWithCloud);
   const chat = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId }).data?.conversation;
@@ -355,6 +356,22 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
               className={cn('h-8 gap-1.5 px-2 text-xs', overview ? 'text-primary' : 'text-muted-foreground')}
             >
               <BookOpenText /> Overview {overview ? 'on' : 'off'}
+            </Button>
+          )}
+          {inNotebook && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={toggleSearchFirst}
+              aria-pressed={searchFirst}
+              title={
+                searchFirst
+                  ? 'Search first: no passages are sent with your message; the AI must search the sources with its tools first (fewer tokens, one more step). Click to turn off.'
+                  : 'Off: the app searches the sources and sends the best passages with your message. Click to make the AI search with its tools instead (fewer tokens).'
+              }
+              className={cn('h-8 gap-1.5 px-2 text-xs', searchFirst ? 'text-primary' : 'text-muted-foreground')}
+            >
+              <SearchCheck /> Search first {searchFirst ? 'on' : 'off'}
             </Button>
           )}
           <Button

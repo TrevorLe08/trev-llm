@@ -537,6 +537,7 @@ Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định)
 - Đoạn được chọn theo **từ khóa**; bật thêm [Embedding](/help/embedding) thì chọn cả theo **nghĩa**, hỏi tiếng Việt vẫn ra sách tiếng Anh.
 - Các đoạn đi kèm **ngay trước câu hỏi**, sau phần chat đã có, nên phần chat trước đó được tính giá **cache** (ở nhà cung cấp có cache) và model local không phải đọc lại.
 - AI ghi **[n]** sau mỗi ý lấy từ nguồn. Bấm **[n]** để xem đoạn trích, tên nguồn và số trang; PDF mở đúng trang. Số không khớp đoạn nào bị đánh dấu là chưa kiểm chứng.
+- **Search first on** (dưới ô chat): app không gửi kèm đoạn nào. AI phải tự tìm trong nguồn bằng tool rồi mới trả lời. Tốn ít token hơn nhưng thêm một bước, và model nhỏ có thể tìm sai từ khóa. Hỏi đúng tên ("bài 3.16", "định lý Bayes") thì tìm tốt nhất.
 
 ## Tóm tắt sẵn và Overview
 
@@ -636,6 +637,7 @@ Drag a column edge to resize it (double-click to reset). Buttons in the top bar 
 - Passages are chosen by **words**; turn on [Embedding](/help/embedding) and they are chosen by **meaning** too, so a Vietnamese question still finds an English book.
 - The passages go **right before your question**, after the chat so far, so the chat before it is billed at the **cache** price (where the provider has one) and a local model does not read it again.
 - The AI writes **[n]** after each point taken from a source. Click **[n]** to see the passage, the source and the page; a PDF opens at that page. A number that matches no passage is flagged as unverified.
+- **Search first on** (under the chat box): the app sends no passages. The AI must search the sources with its tools before it answers. It uses fewer tokens but takes one more step, and a small model may search with the wrong words. Asking by exact name ("exercise 3.16", "Bayes' theorem") searches best.
 
 ## Prepared summaries and Overview
 

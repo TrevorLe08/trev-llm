@@ -23,7 +23,7 @@ type StudioOutputRow = import('../../src/core/db.ts').StudioOutputRow;
 
 // OpenAI-compatible mock: answers "ok" and keeps every request.
 let answer = 'ok'; // what the mock model writes
-const seen: { model: string; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[] = [];
+const seen: { model: string; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[]; tool_choice?: string }[] = [];
 const mock = http.createServer((req, res) => {
   if (req.url!.endsWith('/models')) return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'main', object: 'model' }] }));
   let raw = '';
@@ -150,6 +150,16 @@ test("a notebook chat reads only the selected sources: the passages matching the
   assert.match(String(seen[0].messages[0].content), /In this notebook, draw a ```ui block/);
   assert.match(String(seen[0].messages[0].content), /call it with a real tool call/); // tools are offered: the rule that keeps small models from writing the call as text
   assert.deepEqual(seen[0].tools?.map((t) => t.function.name).sort(), ['notebook_create_note', 'source_read', 'source_search', 'source_view_page', 'studio_create']);
+  assert.equal(seen[0].tool_choice, undefined);
+
+  // Search first: no passages with the message, and the first round must call a tool
+  seen.length = 0;
+  const first = await fetch(`${base}/conversations/${conv.id}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: 'lm', model: 'main', content: 'Tích phân là gì?', searchFirst: true }) });
+  await first.text();
+  const asked = seen.find((b) => b.tools)!;
+  assert.equal(asked.tool_choice, 'required');
+  assert.doesNotMatch(JSON.stringify(asked.messages), /\[1\] integrals\.md/);
+  assert.match(String(asked.messages.at(-1)!.content), /no passages come with the message: you search the sources yourself[\s\S]*Tích phân là gì\?$/);
 
   // "Make me flashcards on chapter 2" in the chat: the AI starts them in Studio, counted in this chat
   const signal = new AbortController().signal;

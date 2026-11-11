@@ -20,6 +20,7 @@ interface State {
   folded: string[]; // parts the user hid: sidebar 'projects', 'chats', `project:<id>` (its chats); chat panel `info:<section>`
   toolsEnabled: boolean;
   overview: boolean; // a notebook chat answers from the prepared summaries of whole sources
+  searchFirst: boolean; // a notebook chat sends no passages up front: the AI searches the sources with its tools
   shareProfile: boolean; // send profile name + bio to the model
   shareWithCloud: boolean; // also send the profile to cloud models (off: local models only)
   locked: boolean; // the server answered "app locked": show the lock screen
@@ -87,6 +88,7 @@ export const useStore = create<State>()(
       folded: [],
       toolsEnabled: true,
       overview: false,
+      searchFirst: false,
       shareProfile: true,
       shareWithCloud: false,
       locked: false,
@@ -111,8 +113,8 @@ export const useStore = create<State>()(
     {
       name: 'web-genai',
       version: 3,
-      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }) =>
-        ({ showParams, showSidebar, folded, toolsEnabled, overview, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }),
+      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }) =>
+        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
       // Before v2 a light/dark choice was stored as `dark`. Before v3 Personalization had its own custom instructions:
       // they join the default system prompt too.
@@ -171,3 +173,4 @@ export const toggleShareProfile = () => set((s) => ({ shareProfile: !s.shareProf
 export const setShareWithCloud = (shareWithCloud: boolean) => set({ shareWithCloud });
 export const toggleTools = () => set((s) => ({ toolsEnabled: !s.toolsEnabled }));
 export const toggleOverview = () => set((s) => ({ overview: !s.overview }));
+export const toggleSearchFirst = () => set((s) => ({ searchFirst: !s.searchFirst }));

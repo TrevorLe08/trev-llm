@@ -190,7 +190,7 @@ export async function notebookContext(id: string, budget: number, questions: str
   cites.push(...overviewed.cites, ...picked.map((p) => citeOf(p, name.get(p.attachment_id)!)));
   // lead: the same from one message to the next while the sources are. found: what this message brought up.
   const rules = [
-    "What was found in the sources for the user's latest message comes with that message, before it.",
+    questions.length ? "What was found in the sources for the user's latest message comes with that message, before it." : '',
     'Cite what you take from a passage with its number in square brackets right after it, like [2] or [1][3]. Use only the numbers given with that message and by source_search and source_read: a number that is not one of them is an error the user will see.',
     docs.some((s) => hasPictures(s.id)) ? 'A passage may end with "Pictures here:" and links to the pictures on that part of the source. When one shows what the user asks about (a figure, a diagram, a table) put it in your answer as ![short description](link) on a line of its own, the link copied exactly; call source_view_page first if the passage does not tell you what it shows.' : '',
   ].filter(Boolean).join(' ');
@@ -200,6 +200,8 @@ export async function notebookContext(id: string, budget: number, questions: str
       : '',
     !ids.length
       ? ''
+      : !questions.length // search first (chat/generate.ts)
+      ? 'In this chat no passages come with the message: you search the sources yourself. Call source_search (the exact name of an exercise, term or section works best) or source_read, then answer from what they return. Judge whether the sources cover the question only from those results.'
       : picked.length
       ? `Below are the ${picked.length} passages of the notebook's sources that best match the user's message (source, page, section). They are excerpts, not the whole sources: when they do not answer the question, call source_search with other words or source_read to open a source before saying the sources do not cover it.`
       : 'No passage of the sources matched the user\'s message. If it is about the sources, call source_search with other words or source_read before answering.',

@@ -221,11 +221,15 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const questions = history.filter((m) => m.role === 'user').slice(-2).reverse().map((m) => m.content);
     // A notebook question is also searched as the answering model rewrites it (rag/queries.ts), asked once that model is known.
     let rewrites: Promise<string[]> | undefined;
+    // Search first: nothing is searched for the question (no rewrites either); the first round must call a source tool.
+    const searchFirst = !!conv.notebook_id && !agent && !compact && s.searchFirst;
     // An agent run reads its notebook or Trev with tools, when its task needs it, instead of getting it all up front.
     const contextFor = async (budget: number, vision: boolean, model?: string): Promise<NotebookPlan> =>
       agent ? projectContext(null, budget, vision)
       : conv.notebook_id
-        ? notebookContext(conv.notebook_id, budget, questions, cites, s.overview, model && !compact ? await (rewrites ??= searchQueries(provider, model, info, history, ac.signal, { kind: 'search', conversationId: conv.id, notebookId: conv.notebook_id })) : [])
+        ? searchFirst
+          ? notebookContext(conv.notebook_id, budget, [], cites, s.overview)
+          : notebookContext(conv.notebook_id, budget, questions, cites, s.overview, model && !compact ? await (rewrites ??= searchQueries(provider, model, info, history, ac.signal, { kind: 'search', conversationId: conv.id, notebookId: conv.notebook_id })) : [])
         : projectContext(conv.project_id, budget, vision);
     let project = await contextFor(fileBudget(), true); // until the model is known
     const asked = messages.findLastIndex((m) => m.role === 'user'); // the message being answered: what a notebook found for it goes with it
@@ -400,7 +404,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             ...apiParams(cfg.params, provider),
             ...(planning && provider.kind === 'llamacpp' ? { chat_template_kwargs: { enable_thinking: true } } : effortParams(stepInfo, planning ? 'low' : s.effort, provider.kind)),
             // an agent must answer with a tool call (its answer is finish's summary): llama.cpp then cannot write the call as text
-            ...(useTools && { tools: toolset!.defs, ...(wrapUp ? { tool_choice: 'none' } : agentText ? { tool_choice: 'required' } : {}) }),
+            ...(useTools && { tools: toolset!.defs, ...(wrapUp ? { tool_choice: 'none' } : agentText || (searchFirst && step === 1) ? { tool_choice: 'required' } : {}) }),
           } as ChatCompletionCreateParamsStreaming;
           const started = Date.now();
           usage = undefined;

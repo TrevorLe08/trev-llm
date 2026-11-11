@@ -286,6 +286,37 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
 - **Lần 1 (GPT 6 Luna, effort medium, 11/11/2026):** 78 s, 155k token đầu vào. `nb_outline` → `nb_search` trong riêng file ×4 → `nb_read` theo offset và theo trang (11, 30, 44, 64) → `finish`. Dùng đúng công cụ, nhưng `finish` chỉ nói "có thể trả lời…" mà không trả lời. **Không đạt.** Đã sửa prompt: hỏi thì `finish` phải chứa cả câu trả lời.
 - **Lần 2 (sau khi sửa):** 34 s, 81k token đầu vào. `nb_overview` → `nb_outline` → `nb_read` trang 1, 31, 32, 33 → `finish`. Câu trả lời có mục lục theo trang, phần vị từ và lượng từ ở trang 31–43, tóm tắt từng ý (định nghĩa, ∀/∃/∃!, đổi thứ tự lượng từ, phủ định, quy tắc phổ dụng) kèm trang. **Đạt.**
 
+### T21. Gemma 4 trong chat notebook "không gọi tool" (11/11/2026)
+
+- **Báo lỗi:** chat notebook "Học toán rời rạc", Gemma 4 E4B, câu "giải bài 3.16 của file BT chương 3 đi". Trả lời mở đầu "Tao sẽ dùng skill để tìm…" nhưng không có bước tool nào.
+- **Đo:** app đã tự tìm và gửi kèm 27 đoạn (7.948 token), trong đó có nguyên đề Bài 3.16. Đề trong câu trả lời khớp với file. Model không cần tool, giống ghi chú ở T4. Câu "sẽ dùng skill" chỉ là lời nói, không phải lời gọi. Câu trả lời không trích [n] nào.
+- **Gửi thẳng tới router** (`source_search` + câu đó, `max_tokens` 2000, thinking để mặc định): trả về `tool_calls` `source_search {"query":"Bài 3.16 BT chương 3"}`. Gemma 4 + llama.cpp b11680 gọi tool được. Với `max_tokens` 400 nó nghĩ hết lượt (`length`) trước khi kịp gọi.
+- **Kết luận:** không phải lỗi gọi tool. Muốn thấy bước tool, hãy hỏi thứ mà đoạn gửi kèm không có, hoặc chạy qua Agent.
+
+### T22. Search first: không gửi kèm đoạn, buộc gọi tool ở lượt đầu (11/11/2026)
+
+- **Cách làm:** `sf.mjs` (scratchpad) tạo chat trong notebook "Học toán rời rạc" và gửi thẳng tới API. Model Gemma 4 E4B, effort `none`, Tools (MCP, skills) tắt. Bật **Search first**: app không tìm, không viết lại câu hỏi, và lượt đầu dùng `tool_choice: "required"`.
+- **Tiêu chí đạt:** gọi `source_search`, tìm đúng đề, [n] hợp lệ, ít token hơn khi tắt.
+
+| Câu | Search first | Tool | Token xử lý (mới / từ cache) | [n] | Kết quả |
+|---|---|---|---|---|---|
+| "giải bài 3.16 của file BT chương 3 đi" | tắt | không | 11.259 / 0, cộng một lần gọi viết lại câu hỏi | không có | đúng đề |
+| như trên | bật (câu dặn cũ) | `source_search "BT Chương 3 bài 3.16"` | 7.530 / 4.696 | [1] | đúng đề, nhưng mở đầu sai: "Tài liệu … không đề cập" |
+| như trên ×2 | bật (câu dặn mới) | `source_search` | 7.412 / 4.709, 2.583 / 9.397 | [1][4], [2] | **đạt** |
+| "định nghĩa hoán vị lặp là gì" | bật | `source_search "hoán vị lặp"` | 2.903 / 9.282 | [3] | **đạt** |
+
+- **Câu dặn cũ** ("Nothing was searched…") làm Gemma tưởng nguồn không có. Câu mới nói rõ là nó tự tìm, và chỉ được kết luận sau khi xem kết quả.
+- **Để AI tự quyết (không ép, `tool_choice` auto):** Gemma **0/3** lần gọi tool. Cả ba câu (3.16, hoán vị lặp, Dirichlet) đều trả lời ngay "⚠️ Tài liệu … không đề cập", trong khi nguồn có đủ. Câu "hi" thì trả lời đúng mà không gọi tool. Vì vậy vẫn giữ ép gọi ở lượt đầu.
+- **Thời gian** (cùng câu, Gemma, sau khi server đã chạy một lượt):
+
+| Câu | Search first bật (ép) | Tắt |
+|---|---|---|
+| "định nghĩa hoán vị lặp là gì" | 25 s (lần đầu sau khi khởi động: cache trống, `source_search` 2 s vì model embedding mới nạp) | 15 s |
+| "nguyên lý Dirichlet trong chương 3 phát biểu thế nào" | **9 s** (tìm 54 ms, chữ đầu ra sau 2,6 s) | 12,6 s (chữ đầu ra sau 6,4 s) |
+
+- Khi tắt, `cached` luôn bằng 0: lần gọi viết lại câu hỏi (`rag/queries.ts`) chạy trước trên cùng slot của llama.cpp (`parallel = 1`) và đè cache prompt. Search first bỏ lần gọi đó nên đọc được cache.
+- **Kết luận:** Search first giảm khoảng 1/3 token xử lý ở lần đầu. Các lần sau còn ít hơn nhiều vì llama.cpp đọc phần đầu prompt từ cache. Còn thêm được [n]. Bù lại phải thêm một bước, và câu chào "hi" cũng bị buộc gọi tool một lần.
+
 ### T7 lần nữa: tự kiểm tra trước `finish`
 
 - Gemma, 3 lượt: **3/3 đạt**. Lượt 1 và 3 gọi `finish` khi chưa chạy lệnh nào sau khi sửa `.cpp`, bị trả lại, rồi gọi `run_command` (lượt 3 mất 84 s vì lệnh kiểm lỗi và nó sửa lại). Lượt 2 tự chạy lệnh trước `finish`.

@@ -41,7 +41,7 @@ export async function deleteConversations(ids: string[]) {
 }
 
 async function stream(path: string, body: object) {
-  const { providerId, model, toolsEnabled, overview, shareProfile, shareWithCloud, profile, effort, style, intelligentUi } = get();
+  const { providerId, model, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, profile, effort, style, intelligentUi } = get();
   if (!model) return showError('No model selected');
   const p = currentProvider();
   if (!isOnline() && !isLocal(p)) return showError(`No internet connection: ${p?.name ?? 'this provider'} can't be reached. Local models (llama.cpp) still work.`);
@@ -50,7 +50,7 @@ async function stream(path: string, body: object) {
   const user = shareProfile && personal ? { name: profile.name, bio: profile.bio } : undefined; // email stays in the browser
   // the server fits it to the model that answers (Auto's pick too)
   const pick = effort && (model === AUTO || selectedModel()?.reasoning?.length) ? effort : undefined;
-  await follow(path, { providerId, model, tools: toolsEnabled, overview, ui: intelligentUi, user, effort: pick, style, ...body }); // prompt + params: the server uses the model's saved settings
+  await follow(path, { providerId, model, tools: toolsEnabled, overview, searchFirst, ui: intelligentUi, user, effort: pick, style, ...body }); // prompt + params: the server uses the model's saved settings
 }
 
 // Re-attaches to a reply the server is still generating (after a reload, or coming back to that chat).
