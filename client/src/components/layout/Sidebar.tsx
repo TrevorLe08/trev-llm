@@ -290,7 +290,7 @@ export default function Sidebar() {
   // Collapsed: a thin icon rail so navigation and "new chat" stay one click away.
   const rail = (
       <aside style={{ width: 56 }} className="flex h-full flex-col items-center gap-1 border-r border-sidebar-border bg-sidebar py-3 text-sidebar-foreground">
-        <Link to="/" className="mb-1 text-xl leading-none" aria-label="Trev AI" title="Trev AI">
+        <Link to="/" className="mb-1 text-xl leading-none" aria-label="Trev LLM" title="Trev LLM">
           🍌
         </Link>
         <Button variant="ghost" size="icon" onClick={toggleSidebar} aria-label="Open sidebar" title="Open sidebar">
@@ -330,7 +330,7 @@ export default function Sidebar() {
           <span className="text-xl leading-none" aria-hidden>
             🍌
           </span>
-          Trev AI
+          Trev LLM
         </Link>
         <div className="flex gap-1">
           <Button asChild className="min-w-0 flex-1">

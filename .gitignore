@@ -5,3 +5,6 @@ server/data
 models/*
 *.tsbuildinfo
 client/public/emoji
+# kept on this computer only: research notes and plans, and Claude Code settings
+beta/
+.claude/

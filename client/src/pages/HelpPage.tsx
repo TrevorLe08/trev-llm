@@ -11,7 +11,7 @@ export default function HelpPage() {
       <div className="mx-auto max-w-4xl">
         <div className="mb-6 flex flex-wrap items-center gap-3">
           <div>
-            <h1 className="text-xl font-semibold">🍌 Trev AI · {vi ? 'Hướng dẫn' : 'Help'}</h1>
+            <h1 className="text-xl font-semibold">🍌 Trev LLM · {vi ? 'Hướng dẫn' : 'Help'}</h1>
             <p className="text-sm text-muted-foreground">{vi ? 'Chọn một phần để xem hướng dẫn chi tiết kèm hình minh họa.' : 'Pick a topic for a detailed guide with screenshots.'}</p>
           </div>
           <div className="ml-auto">

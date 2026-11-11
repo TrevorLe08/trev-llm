@@ -16,7 +16,7 @@ const MCP_WAIT = 8_000; // ms a server gets to answer for the overview
 
 // Model-facing: the lines of the agent prompt about the app.
 export const APP_PROMPT = [
-  'You run inside the app Trev AI. app_overview lists what the user has in it: Trevs (projects), notebooks, MCP servers and skills.',
+  'You run inside the app Trev LLM. app_overview lists what the user has in it: Trevs (projects), notebooks, MCP servers and skills.',
   "app_help reads the app's Help guides: read the matching one before you explain how the app works or where to click, and say what it says rather than guess.",
   "app_set_icon sets a Trev's or notebook's icon (an emoji).",
 ].join('\n');

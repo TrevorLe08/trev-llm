@@ -1,0 +1,297 @@
+<a id="readme-top"></a>
+<!-- Logo đặt ở đây khi có: <img src="docs/logo.png" alt="Trev LLM" width="96" height="96"> -->
+<div align="center">
+
+<h1>Trev LLM</h1>
+
+<p><strong>Trợ lý học tập dùng AI, chạy ngay trên máy của bạn.</strong><br>
+Hỏi giáo trình và nhận câu trả lời có trích dẫn, biến tài liệu thành flashcard, quiz, sơ đồ tư duy và bài giảng có giọng đọc,<br>
+giao việc học nhiều bước cho agent, bằng model chạy trên máy hoặc model cloud bạn chọn.</p>
+
+<p>
+<a href="#bắt-đầu">Bắt đầu</a> ·
+<a href="#tính-năng">Tính năng</a> ·
+<a href="#cách-dùng">Cách dùng</a> ·
+<a href="README.md">English</a>
+</p>
+
+<p>
+<img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green">
+<img alt="Node.js 24" src="https://img.shields.io/badge/Node.js-24-339933?logo=nodedotjs&logoColor=white">
+<img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black">
+<img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white">
+<img alt="pnpm" src="https://img.shields.io/badge/pnpm-F69220?logo=pnpm&logoColor=white">
+<img alt="Đã chạy trên Windows 11" src="https://img.shields.io/badge/tested%20on-Windows%2011-0078D4">
+</p>
+
+</div>
+
+<details>
+<summary><strong>Mục lục</strong></summary>
+
+- [Giới thiệu](#giới-thiệu)
+- [Tính năng](#tính-năng)
+- [Công nghệ](#công-nghệ)
+- [Bắt đầu](#bắt-đầu)
+- [Cách dùng](#cách-dùng)
+  - [Nối với model](#nối-với-model)
+  - [Model chạy trên máy bằng llama.cpp](#model-chạy-trên-máy-bằng-llamacpp)
+  - [Notebooks](#notebooks)
+  - [Agent](#agent)
+  - [Trevs (project)](#trevs-project)
+  - [Ảnh và giọng đọc](#ảnh-và-giọng-đọc)
+  - [MCP, skill và /compact](#mcp-skill-và-compact)
+- [Riêng tư](#riêng-tư)
+- [Cấu trúc dự án](#cấu-trúc-dự-án)
+- [Lộ trình](#lộ-trình)
+- [Đóng góp](#đóng-góp)
+- [Giấy phép](#giấy-phép)
+- [Lời cảm ơn](#lời-cảm-ơn)
+
+</details>
+
+## Giới thiệu
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/chat-dark.png">
+  <img alt="Một cuộc chat trong Trev LLM" src="client/public/help-img/chat-light.png">
+</picture>
+
+**Trev LLM là dự án dùng AI để phục vụ việc học.** Bạn đưa tài liệu vào: giáo trình, slide bài giảng, đề cương, phiếu bài tập, sách scan. Trev LLM đọc chúng và giúp bạn học từ chúng:
+
+- Trả lời câu hỏi **từ chính tài liệu của bạn, có trích dẫn** tới số trang, để bạn mở nguồn ra kiểm lại.
+- Làm **đồ ôn tập** từ tài liệu: study guide, flashcard, quiz, sơ đồ tư duy, slide, infographic, và **podcast** có giọng đọc, dạng bài giảng hay trò chuyện.
+- Giúp bạn **lập kế hoạch học và theo dõi nó**, ghi lại lỗi sai để ôn, và cùng bạn giải bài tập.
+- Chạy được **hoàn toàn trên máy** bằng model local, để tài liệu và câu hỏi không ra khỏi máy.
+
+Đây là một web app chạy trên chính máy bạn (server Node.js và trang React), mở trong cửa sổ riêng. App không tự mang theo model: bạn nối nó với model mình muốn, từ llama.cpp chạy trên GPU tới OpenAI, Gemini, Claude, OpenRouter hay cổng trung gian như 9router.
+
+> AI có thể sai. Hãy dùng trích dẫn để kiểm lại, nhất là trước khi thi.
+
+<p align="right">(<a href="#readme-top">lên đầu trang</a>)</p>
+
+## Tính năng
+
+| | |
+|---|---|
+| 📚 **Notebooks** | Không gian học kiểu NotebookLM: tối đa 300 nguồn (PDF, Word, PowerPoint, Excel, text, ảnh), trả lời có trích dẫn số trang, tìm theo từ khóa và theo nghĩa, tóm tắt cả cuốn sách |
+| 🔎 **Sách scan** | PDF scan được đọc bằng OCR ngay trên máy (Tesseract), nhiều trang cùng lúc, không tốn token |
+| 🧠 **Studio** | Study guide (kèm tóm tắt, ý chính, FAQ và bảng), flashcard, quiz (có chế độ Extend viết bài tập mới), sơ đồ tư duy, infographic, slide (.pptx) và podcast |
+| 🎧 **Podcast** | Trò chuyện 2–4 người hoặc bài giảng 1–2 giáo viên, từ ngắn tới dài, đọc bằng giọng Edge miễn phí hoặc giọng Gemini, OpenAI; trình phát có sóng âm và kịch bản bên cạnh |
+| 🤖 **Agent** | Làm việc nhiều bước trong một folder (đọc, sửa file, chạy lệnh, Undo cả lượt), trên các notebook (ghi chú, kế hoạch học, mục Studio) hoặc ngay trong app, có mức duyệt |
+| 🗂️ **Trevs** | Project có hướng dẫn và file nguồn riêng, nơi AI tạo được file Word, Excel, PowerPoint và PDF |
+| 🧩 **Giao diện thông minh** | Biểu đồ, máy tính, checklist, mốc thời gian, so sánh, form, bộ flashcard và quiz theo cấp độ, vẽ ngay trong chat |
+| 🖼️ **Tạo ảnh** | AI vẽ và sửa ảnh trong chat, Trev và Agent |
+| 🔌 **Mọi loại model** | Provider OpenAI-compatible, Anthropic-compatible (Messages API, có prompt caching) và Google SDK (Gemini); llama.cpp do app tự bật; Auto chọn model cho từng tin nhắn |
+| 🔒 **Riêng tư** | Mỗi provider gắn nhãn Local hay Cloud, chế độ Local only chặn cloud, khóa app tùy chọn, và dòng dưới ô chat cho biết tin nhắn đi đâu |
+| 💸 **Chi phí** | Token và tiền theo từng tin nhắn, từng chat và từng model, giá tự đặt được |
+| 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 16 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
+
+## Công nghệ
+
+- **Client:** [React 19](https://react.dev), [Vite](https://vite.dev), [Tailwind CSS v4](https://tailwindcss.com), [shadcn/ui](https://ui.shadcn.com) (Radix), [TanStack Query](https://tanstack.com/query), [zustand](https://zustand.docs.pmnd.rs)
+- **Server:** [Node.js 24](https://nodejs.org) với SQLite có sẵn (`node:sqlite`, FTS5 để tìm), [Express 5](https://expressjs.com), [zod](https://zod.dev)
+- **Model:** [OpenAI SDK](https://github.com/openai/openai-node), [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-typescript), [Google Gen AI SDK](https://github.com/googleapis/js-genai), [llama.cpp](https://github.com/ggml-org/llama.cpp), [Model Context Protocol SDK](https://github.com/modelcontextprotocol/typescript-sdk)
+- **Tài liệu:** [unpdf](https://github.com/unjs/unpdf) (PDF.js), [Tesseract.js](https://tesseract.projectnaptha.com), [docx](https://docx.js.org), [PptxGenJS](https://gitbrent.github.io/PptxGenJS), [PDFKit](https://pdfkit.org)
+
+<p align="right">(<a href="#readme-top">lên đầu trang</a>)</p>
+
+## Bắt đầu
+
+### Cần có
+
+- **Node.js 24** trở lên (server dùng `node:sqlite` có sẵn)
+- **pnpm** (`npm install -g pnpm`, hoặc `corepack enable`)
+- Ít nhất một model:
+  - API key của OpenAI, Google (AI Studio), Anthropic hoặc OpenRouter, hoặc
+  - 9router chạy ở cổng 20128, hoặc
+  - llama.cpp và một model `.gguf` để chạy trên máy (xem [bên dưới](#model-chạy-trên-máy-bằng-llamacpp))
+
+### Cài và chạy
+
+```bash
+pnpm install
+pnpm dev
+```
+
+Mở http://localhost:7331. API chạy ở `127.0.0.1:7332` (đổi bằng biến `API_PORT`).
+
+### Dùng hằng ngày
+
+Bấm đúp **`Trev LLM.bat`**, hoặc chạy `pnpm app`. Lệnh này build lại trang nếu code của nó đã đổi (khoảng 10 giây), chạy server ở cùng địa chỉ http://localhost:7331 (nên trình duyệt giữ nguyên cài đặt, hồ sơ), rồi mở app trong một cửa sổ Edge riêng. App đang chạy rồi thì chỉ mở cửa sổ. Đóng cửa sổ console là tắt app. Không chạy cùng lúc với `pnpm dev`, vì cùng cổng.
+
+Muốn có icon ngoài Desktop: chuột phải `Trev LLM.bat` → Send to → Desktop (create shortcut).
+
+### Những bước đầu tiên
+
+1. **Settings → Providers → Add provider**, chọn một hãng, dán API key, **Add**, rồi **Test connection**.
+2. Chọn provider và model ở thanh trên, hoặc để **Auto**.
+3. Mở **Notebooks**, tạo một notebook và thả tài liệu môn học vào.
+
+Trang **Help** trong app (thanh bên, `/help`) hướng dẫn mọi thứ kèm hình, bằng tiếng Việt và tiếng Anh.
+
+<p align="right">(<a href="#readme-top">lên đầu trang</a>)</p>
+
+## Cách dùng
+
+### Nối với model
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/provider-add-dark.png">
+  <img alt="Thêm provider" src="client/public/help-img/provider-add-light.png" width="640">
+</picture>
+
+**Settings → Providers → Add provider**: bấm **OpenAI**, **Google Gemini**, **Anthropic Claude** hoặc **OpenRouter** để điền sẵn địa chỉ và loại, rồi dán API key (có link lấy key ngay dưới ô).
+
+Ô **Type** là loại API mà provider nói:
+
+| Loại | Dùng cho | Ghi chú |
+|---|---|---|
+| **OpenAI-compatible** | OpenAI, OpenRouter, 9router, Ollama, hầu hết server | Với OpenAI, `max_tokens` được gửi thành `max_completion_tokens` |
+| **Anthropic-compatible** | Claude, và dịch vụ nói cùng Messages API | Có prompt caching, phần suy nghĩ và mức effort; không gửi `temperature`/`top_p` (Claude 4.7 trở lên từ chối) |
+| **Google SDK (Gemini)** | Gemini với key của Google AI Studio | API riêng của Google qua `@google/genai`: chat có gọi tool (giữ chữ ký thought), embedding, ảnh (Gemini và Imagen) và giọng đọc |
+
+- Danh sách model bỏ những model không chat được (embedding, giọng nói, tạo ảnh, video).
+- Ô **Context** trong chat hiện số token đã dùng so với giới hạn của model (OpenAI không công bố giới hạn, nên với OpenAI chỉ hiện số token đã dùng).
+- **Giá:** Models → Settings của một model → *Price (USD per 1M tokens)*. Có giá thì mỗi câu trả lời hiện số tiền, trang Usage cộng tổng.
+- Key lưu trên máy này (`server/data/app.db`, không mã hóa) và không bao giờ gửi về trình duyệt.
+
+Trang **Models** có bốn tab: **Text** (model chat), **Embedding** (tìm theo nghĩa trong notebook), **Image** (vẽ ảnh) và **Voice** (podcast). Tab Embedding, Image và Voice dùng được **Custom endpoint…**: địa chỉ, key và loại API riêng (OpenAI-compatible hoặc Google SDK). Anthropic không có API cho embedding, ảnh hay giọng đọc.
+
+### Model chạy trên máy bằng llama.cpp
+
+1. Cài llama.cpp: `winget install ggml.llamacpp` (app tự tìm `llama-server`).
+2. **Models** → provider **llama.cpp** → **Add folder…** để chọn thư mục chứa file `.gguf` trong Explorer, chọn GPU, lưu.
+3. App tự bật `llama-server` ở chế độ router khi cần (chỉ nghe 127.0.0.1, có API key ngẫu nhiên) và tắt cùng app. Model được nạp khi chat hoặc bấm **Load**, có hiện % tiến độ.
+4. **Load settings** của từng model (context, GPU offload, batch, Flash Attention, KV cache, mmap/mlock, giới hạn suy nghĩ) được ghi vào `server/data/llama/models.ini`.
+5. **Card NVIDIA:** bản CUDA đọc prompt nhanh hơn rõ (RTX 5050, Nemotron 4B: khoảng 2.750 so với 1.850 token/s). Tải `llama-<bản>-bin-win-cuda-13.4-x64.zip` và `cudart-llama-bin-win-cuda-13.4-x64.zip` từ [release llama.cpp](https://github.com/ggml-org/llama.cpp/releases), giải nén chung một thư mục, chọn `llama-server.exe` trong đó bằng nút **Browse…**, rồi chọn GPU `CUDA0`. Chỉ cần driver NVIDIA mới, không cần CUDA Toolkit.
+
+### Notebooks
+
+Một notebook gồm các **nguồn** (tối đa 300, tính cả ghi chú) và các chat hỏi đáp về chúng, tách riêng khỏi Trev.
+
+- **Tìm đoạn:** mỗi câu hỏi chỉ gửi các đoạn nguồn khớp với nó (BM25 bỏ dấu, cộng embedding nếu bật, có số trang), ít token hơn nhiều so với gửi nguyên tài liệu. AI tìm thêm bằng `source_search` và đọc bằng `source_read`. Bật **Search first** thì không gửi kèm đoạn nào, AI tự tìm.
+- **PDF scan** được đọc bằng OCR trên máy, tối đa 8 trang cùng lúc: khoảng 0,4–0,5 giây một trang trên CPU 16 luồng.
+- **Prepare summaries** tóm tắt mỗi nguồn lớn một lần, dùng cho chế độ **Overview** và cho Studio.
+- **Studio** làm study guide, flashcard, quiz, sơ đồ tư duy, infographic, slide và podcast. Nhờ trong chat ("tạo 20 flashcard về chương 2") thì AI gửi sang Studio bằng `studio_create`; kết quả hiện ngay trong chat và ở cột Studio.
+- **Podcast:** trò chuyện 2–4 người hoặc bài giảng 1–2 giáo viên, ngắn, vừa hay dài. AI viết kịch bản trước, rồi đọc từng câu bằng model ở tab **Voice**. Trình phát có sóng âm, tốc độ, âm lượng, và kịch bản tô sáng câu đang đọc. Âm thanh nằm ở `server/data/studio-audio/`.
+- Xóa nguồn hay xóa notebook không xóa tệp mà Trev, chat hoặc notebook khác còn dùng.
+
+### Agent
+
+Mục **Agent** ở thanh bên nhận một việc nhiều bước:
+
+- trong một **folder** bạn chọn bằng **Browse…**: đọc, sửa file, chạy lệnh, và Undo cả lượt;
+- trên các **notebook**: đọc nguồn, viết ghi chú và kế hoạch học, tick nguồn, tạo mục Studio, kể cả podcast với đủ thông số;
+- hoặc **ngay trong app** khi không có folder.
+
+**Approval** hỏi trước mọi thay đổi, chỉ hỏi trước lệnh và mục Studio, hoặc không hỏi gì.
+
+### Trevs (project)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/project-dark.png">
+  <img alt="Một Trev với các nguồn" src="client/public/help-img/project-light.png" width="640">
+</picture>
+
+Một **Trev** (project) có **Instructions** và **Sources**: từng file hoặc cả folder (PDF, Word, Excel, PowerPoint, text, Markdown, CSV, code, LaTeX, ảnh; tối đa 1000 file, 200 MB).
+
+- File vừa một nửa context của model (tối đa khoảng 100k token) được gửi nguyên văn; còn lại model chỉ thấy danh sách và tự mở bằng `project_search`, `project_read`, `project_list`.
+- AI tạo được file chữ, code, **Word, Excel, PowerPoint và PDF**. AI chỉ viết Markdown, app tự dựng file nên chữ Việt luôn đúng dấu. AI không bao giờ sửa file của bạn: muốn sửa thì nó tạo một bản sao đã sửa cạnh bản gốc.
+- Tải về luôn là file đính kèm, và tải script do AI viết sẽ hỏi lại trước. Hãy đọc code trước khi chạy.
+
+### Ảnh và giọng đọc
+
+- **Ảnh:** trong chat thường, Trev và Agent, AI vẽ hoặc sửa ảnh bằng `image_create`, dùng model ở tab **Image** (9router `/v1/images/generations`, Gemini, Imagen, OpenAI). Notebook không có công cụ tạo ảnh.
+- **Giọng đọc:** chỉ notebook mới có, dùng cho podcast. **edge-tts** của 9router miễn phí, có giọng tiếng Việt (Hoài My, Nam Minh); model TTS của Gemini có 30 giọng.
+
+### MCP, skill và /compact
+
+- **MCP:** server stdio (lệnh như `npx -y @modelcontextprotocol/server-filesystem <thư mục>`) hoặc HTTP (URL và header). Dán được JSON `mcpServers` giống Claude Desktop.
+- **Skill:** thư mục có `SKILL.md` (front matter `name`, `description`) kèm tùy ý `scripts/`, `references/`, `assets/`, thêm bằng file `.zip` hoặc thư mục. Gõ `/tên-skill` ở bất kỳ đâu trong tin nhắn để dùng.
+- Mỗi lần AI gọi tool MCP hoặc chạy script đều hỏi trước (Allow / Always allow / Deny).
+- **/compact** tóm tắt chat dài để các tin sau tốn ít token hơn nhiều.
+
+<p align="right">(<a href="#readme-top">lên đầu trang</a>)</p>
+
+## Riêng tư
+
+- Mỗi provider được gắn nhãn **Local** (chạy trên máy này, dữ liệu không ra ngoài) hoặc **Cloud** (gửi qua internet). 9router tính là cloud vì nó chuyển tiếp lên các model online.
+- Dòng dưới ô chat luôn cho biết tin nhắn đi đâu. Gửi file cho model cloud sẽ hỏi lại trước.
+- **Local only**, bật cho một Trev hay cả app, khiến server từ chối mọi provider cloud.
+- Tên và bio chỉ gửi cho model local, trừ khi bạn cho phép gửi cả cho model cloud.
+- **Khóa app** (tùy chọn): phải nhập mật khẩu thì app và API mới mở. Quên mật khẩu thì chạy `pnpm --dir server reset-lock`. Khóa app không mã hóa dữ liệu trên ổ; muốn mã hóa thì bật BitLocker hoặc Device encryption của Windows.
+- Xóa chat, tin nhắn hay Trev thì xóa luôn file không còn dùng, và SQLite ghi đè vùng đã xóa (`secure_delete`).
+
+## Cấu trúc dự án
+
+```text
+.
+├── client/                 trang React (Vite); import dùng @/… cho client/src/
+│   └── src/
+│       ├── api/            gọi server, các query TanStack
+│       ├── components/     chat, notebooks, agent, projects, models, help, ui-intelligent, ui (shadcn) …
+│       ├── pages/          mỗi route một trang (router.tsx nối chúng lại)
+│       ├── state/          store zustand
+│       └── lib/            hàm thuần, kèm test
+├── server/                 Express 5 + node:sqlite; dữ liệu ở server/data/
+│   └── src/
+│       ├── chat/           sinh câu trả lời (generate, stream, history), notebook, Studio, ảnh, giọng đọc, file Office và PDF
+│       ├── models/         provider, Auto, llama.cpp, bộ chuyển cho Anthropic và Gemini, custom endpoint
+│       ├── rag/            chia đoạn và tìm (BM25, embedding, rerank), OCR, ảnh trong tài liệu
+│       ├── agent/          công cụ của agent trên folder, notebook và app; snapshot để Undo
+│       ├── tools/          MCP và skill
+│       ├── routes/         router Express
+│       └── core/           database, lỗi HTTP, job chạy nền, mạng
+├── scripts/                lệnh chạy pnpm dev và pnpm app
+└── Trev LLM.bat            chạy app hằng ngày
+```
+
+Test nằm ở `server/tests/` và `client/tests/`, cùng cấu trúc với `src/`.
+
+| Lệnh | Làm gì |
+|---|---|
+| `pnpm dev` | Chạy server và trang, tự tải lại khi sửa code |
+| `pnpm app` | Build nếu cần rồi mở app trong cửa sổ riêng |
+| `pnpm test` | Chạy test của server và client |
+| `pnpm build` | Kiểm kiểu server, build client |
+| `pnpm --filter server rag-eval data/rag-eval/<bộ>.json [--show]` | Chấm việc tìm đoạn của một notebook trên bộ câu hỏi có đáp án |
+
+Không đưa lên git: `server/data/` (dữ liệu của app, có cả API key: đừng bao giờ commit), và ghi chú riêng trong `beta/` và `.claude/`.
+
+## Lộ trình
+
+- [x] Notebook có trích dẫn, OCR, tóm tắt và Studio
+- [x] Podcast có giọng đọc
+- [x] Agent trên folder, notebook và trong app
+- [x] Gọi thẳng API riêng của Claude và Gemini
+- [ ] Video bài giảng: slide chuyển theo giọng đọc của podcast, xuất ra MP4
+- [ ] Đọc lại trang OCR khó bằng model có thị giác
+- [ ] OCR nhanh hơn (Tesseract cài trên máy hoặc chạy trên GPU)
+- [ ] App desktop có bộ cài (Tauri)
+
+## Đóng góp
+
+Mọi đóng góp đều được hoan nghênh.
+
+1. Fork repo và tạo nhánh (`git checkout -b feature/y-tuong-cua-ban`).
+2. Dùng **pnpm**, giữ nguyên kiểu xuống dòng của từng file (repo lẫn CRLF và LF), và thêm một test nhỏ cho logic mới.
+3. Đảm bảo `pnpm test` và `pnpm build` qua.
+4. Mở pull request, ghi rõ đã đổi gì và đã kiểm thế nào.
+
+## Giấy phép
+
+Phát hành theo giấy phép MIT. Xem [`LICENSE`](LICENSE).
+
+Logo các model lấy từ [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT); mỗi logo là nhãn hiệu của hãng đó.
+
+## Lời cảm ơn
+
+- [llama.cpp](https://github.com/ggml-org/llama.cpp), chạy model trên GPU ở nhà
+- 9router, một địa chỉ cho nhiều model
+- [Google NotebookLM](https://notebooklm.google), ý tưởng của Notebooks và Studio
+- [Tesseract.js](https://tesseract.projectnaptha.com) và [PDF.js](https://mozilla.github.io/pdf.js)
+- [shadcn/ui](https://ui.shadcn.com) và [LobeHub Icons](https://github.com/lobehub/lobe-icons)
+- [Best-README-Template](https://github.com/othneildrew/Best-README-Template), bố cục của README này
+
+<p align="right">(<a href="#readme-top">lên đầu trang</a>)</p>

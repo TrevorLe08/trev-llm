@@ -5,7 +5,18 @@ import { gallery } from './gallery.ts';
 // ![alt](help:name) is a screenshot: HelpPage swaps it for /help-img/<name>-light|dark.png to match the theme.
 export const GUIDES: Record<string, Record<HelpLang, string>> = {
   'quick-start': {
-    vi: `Trev AI không tự mang theo model. Bạn nối nó với một **provider** (nơi model chạy), rồi chọn model để chat. Có ba cách:
+    vi: `**Trev LLM là app dùng AI để phục vụ việc học.** Bạn đưa giáo trình, slide, đề cương vào, rồi:
+
+- **Hỏi đáp có trích dẫn** từ chính tài liệu, kèm số trang để mở ra kiểm lại ([Notebooks](/help/notebooks)).
+- **Tự tạo đồ ôn tập:** study guide, flashcard, quiz (cả bài tập mới phát triển từ tài liệu), mind map, slide, infographic, và **podcast** bài giảng hay trò chuyện có giọng đọc.
+- **Lập và theo dõi kế hoạch học**, ghi lại lỗi sai để ôn, nhờ **Agent** làm việc nhiều bước như giải bài trong sách, viết và chạy code bài tập ([Agent](/help/agent)).
+- Chạy được **hoàn toàn trên máy** bằng model local, để tài liệu và câu hỏi không ra khỏi máy ([Riêng tư](/help/privacy)).
+
+AI có thể sai. Hãy dùng trích dẫn để kiểm lại, nhất là trước khi thi.
+
+## Trước hết: nối với model
+
+Trev LLM không tự mang theo model. Bạn nối nó với một **provider** (nơi model chạy), rồi chọn model để chat. Có ba cách:
 
 - **API key của hãng:** OpenAI, Google Gemini, Anthropic Claude, OpenRouter. Nhanh nhất, trả tiền theo lượng dùng tùy gói của hãng.
 - **Model chạy trên máy bạn:** llama.cpp (app tự bật khi cần) hoặc một server có sẵn như Ollama. Chạy offline, tin nhắn không ra khỏi máy.
@@ -68,11 +79,23 @@ Gõ tin nhắn ở ô dưới cùng. **Enter** để gửi, **Shift + Enter** đ
 
 ## Làm gì tiếp theo
 
+- Học từ tài liệu của bạn: [Notebooks](/help/notebooks).
 - Muốn chat tốt hơn: [Chat hiệu quả](/help/chat).
 - Muốn đỡ tốn tiền và token: [Token và context](/help/context).
 - Làm việc dài với tài liệu: [Trevs](/help/projects).
 `,
-    en: `Trev AI does not come with models. You connect it to a **provider** (where a model runs) and pick a model to chat with. There are three ways:
+    en: `**Trev LLM is an app that uses AI to help you study.** Put in your textbooks, slides and course outlines, then:
+
+- **Ask questions with citations** from the documents themselves, with page numbers to open and check ([Notebooks](/help/notebooks)).
+- **Make revision material:** study guides, flashcards, quizzes (including new problems developed from the material), mind maps, slides, infographics, and spoken **podcasts**, as a lesson or a conversation.
+- **Plan your study and follow it**, keep a note of your mistakes to review, and give the **Agent** multi-step work such as solving exercises from the book or writing and running exercise code ([Agent](/help/agent)).
+- Run **entirely on your computer** with local models, so your documents and questions never leave it ([Privacy](/help/privacy)).
+
+AI can be wrong. Use the citations to check, especially before an exam.
+
+## First: connect a model
+
+Trev LLM does not come with models. You connect it to a **provider** (where a model runs) and pick a model to chat with. There are three ways:
 
 - **A company's API key:** OpenAI, Google Gemini, Anthropic Claude, OpenRouter. The quickest; you pay by usage, depending on the company's plan.
 - **Models on your own computer:** llama.cpp (the app starts it when needed) or a server you already run such as Ollama. Works offline; messages never leave the computer.
@@ -135,6 +158,7 @@ Type in the box at the bottom. **Enter** sends, **Shift + Enter** starts a new l
 
 ## What next
 
+- Study from your own documents: [Notebooks](/help/notebooks).
 - Better chats: [Chatting well](/help/chat).
 - Spend fewer tokens and less money: [Tokens and context](/help/context).
 - Long work with documents: [Trevs](/help/projects).
@@ -549,7 +573,7 @@ Mở một notebook thì thanh bên của app được thay bằng ba cột:
 - **Giữa:** chat của notebook.
 - **Phải, Studio:** hoặc trình soạn ghi chú khi bạn mở một ghi chú.
 
-Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định). Nút ở thanh trên ẩn hoặc hiện từng cột. Logo Trev AI ở góc trái đưa bạn về chat thường. Trên cửa sổ hẹp (1024 px trở xuống), Sources và Studio trượt đè lên chat, mỗi lúc một cột; Studio có thanh tiêu đề với nút đóng.
+Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định). Nút ở thanh trên ẩn hoặc hiện từng cột. Logo Trev LLM ở góc trái đưa bạn về chat thường. Trên cửa sổ hẹp (1024 px trở xuống), Sources và Studio trượt đè lên chat, mỗi lúc một cột; Studio có thanh tiêu đề với nút đóng.
 
 ## Sources (nguồn)
 
@@ -659,7 +683,7 @@ Opening a notebook replaces the app sidebar with three columns:
 - **Middle:** the notebook's chat.
 - **Right, Studio:** or the note editor when you open a note.
 
-Drag a column edge to resize it (double-click to reset). Buttons in the top bar show or hide each column. The Trev AI logo at the top left takes you back to ordinary chats. On a narrow window (1024 px or less), Sources and Studio slide over the chat, one at a time; Studio gets a title bar with a close button.
+Drag a column edge to resize it (double-click to reset). Buttons in the top bar show or hide each column. The Trev LLM logo at the top left takes you back to ordinary chats. On a narrow window (1024 px or less), Sources and Studio slide over the chat, one at a time; Studio gets a title bar with a close button.
 
 ## Sources
 
@@ -774,7 +798,7 @@ Ví dụ việc giao:
 
 Bấm **Agent** ở thanh bên trái.
 
-- **Working folder** (tuỳ chọn): đường dẫn đầy đủ của folder, ví dụ \`D:\\Study\\cpp-lab\`. Agent chỉ đọc và sửa file **trong** folder này (không với ra ngoài, không đụng thư mục \`.git\`). Folder dữ liệu của app bị chặn.
+- **Working folder** (tuỳ chọn): bấm **Browse…** để chọn folder trong cửa sổ Explorer, hoặc gõ đường dẫn đầy đủ, ví dụ \`D:\\Study\\cpp-lab\`. Agent chỉ đọc và sửa file **trong** folder này (không với ra ngoài, không đụng thư mục \`.git\`). Folder dữ liệu của app bị chặn.
 - **My notebooks:** agent luôn **đọc** được mọi notebook của bạn (nguồn, ghi chú, chat cũ), nên cứ hỏi thẳng kiểu "tìm bài 3.9 trong file BT chương 3". Bật công tắc thì nó **sửa** được nữa: viết ghi chú, tick nguồn, làm Studio, tạo notebook; xem phần **Làm việc với notebook** bên dưới. Bỏ trống folder thì agent làm trên notebook và trong app, xem **Làm việc trong app**.
 - Gõ việc vào ô giao việc rồi nhấn **Enter**. Mỗi việc thành một lượt trong danh sách **Runs**. Mở một lượt để xem các bước, trả lời nó hoặc Undo.
 
@@ -882,7 +906,7 @@ Example tasks:
 
 Click **Agent** in the left sidebar.
 
-- **Working folder** (optional): the full path of a folder, e.g. \`D:\\Study\\cpp-lab\`. The agent only reads and changes files **inside** it (nothing outside, nothing in \`.git\`). The app's own data folder is refused.
+- **Working folder** (optional): click **Browse…** to pick the folder in an Explorer window, or type its full path, e.g. \`D:\\Study\\cpp-lab\`. The agent only reads and changes files **inside** it (nothing outside, nothing in \`.git\`). The app's own data folder is refused.
 - **My notebooks:** the agent can always **read** all your notebooks (sources, notes, past chats), so just ask, e.g. "find exercise 3.9 in the chapter 3 exercises". Turn the switch on and it can **change** them too: write notes, tick sources, make Studio items, create notebooks; see **Working on notebooks** below. With no folder, the agent works on the notebooks and in the app, see **Working in the app**.
 - Type the task in the task box and press **Enter**. Each task becomes a run in the **Runs** list. Open a run to follow its steps, answer it, or undo it.
 
@@ -1368,7 +1392,14 @@ So the AI knows how to draw these, each message carries about 1,000 extra tokens
 
 ![Trang Models](help:models)
 
-Hai tab ở đầu trang: **Text** là các model chat và viết (phần lớn trang này), **Embedding** là model giúp notebook tìm đoạn văn theo nghĩa (xem [Embedding](/help/embedding)).
+Bốn tab ở đầu trang:
+
+- **Text:** các model chat và viết (phần lớn trang này).
+- **Embedding:** model giúp notebook tìm đoạn văn theo nghĩa, xem [Embedding](/help/embedding).
+- **Image:** model vẽ ảnh khi bạn nhờ AI trong chat, Trev hay Agent, xem [Chat hiệu quả](/help/chat).
+- **Voice:** model đọc podcast của notebook, xem [Notebooks](/help/notebooks).
+
+Ở ba tab Embedding, Image và Voice, ô provider có thêm **Custom endpoint…** để dùng một địa chỉ và key riêng (loại **OpenAI-compatible** hoặc **Google SDK**).
 
 Ở tab Text, góc trên bên phải chọn **provider**. Mỗi dòng là một model.
 
@@ -1427,7 +1458,7 @@ Icon hiện ở trang Models, ô chọn model và avatar câu trả lời. **Pro
 Chọn provider **llama.cpp** để chạy file \`.gguf\` ngay trên máy. App tự bật \`llama-server\` khi cần và tắt cùng app.
 
 1. Cài llama.cpp (ví dụ \`winget install ggml.llamacpp\`).
-2. Ở trang Models với provider llama.cpp, thêm **thư mục chứa file .gguf** (file tải bằng app khác cũng dùng được) và chọn **GPU**, rồi lưu.
+2. Ở trang Models với provider llama.cpp, bấm **Add folder…** để chọn **thư mục chứa file .gguf** trong cửa sổ Explorer (file tải bằng app khác cũng dùng được), chọn **GPU**, rồi lưu. Đường dẫn \`llama-server.exe\` cũng chọn được bằng nút **Browse…** cạnh ô của nó.
 3. Model được nạp khi bạn chat hoặc bấm **Load** (có hiện % tiến độ).
 4. **Load settings** của từng model chỉnh context, GPU offload, batch, Flash Attention, KV cache… Đổi khi model đang nạp thì lần dùng sau model tự nạp lại.
 5. Có card NVIDIA thì dùng bản CUDA của llama.cpp sẽ đọc prompt nhanh hơn rõ.
@@ -1448,7 +1479,14 @@ Tab **Embedding** chọn model giúp notebook tìm đoạn văn theo nghĩa (h�
 
 ![The Models page](help:models)
 
-Two tabs at the top: **Text** is the models that chat and write (most of this page), **Embedding** is the model that lets notebooks find passages by meaning (see [Embedding](/help/embedding)).
+Four tabs at the top:
+
+- **Text:** the models that chat and write (most of this page).
+- **Embedding:** the model that lets notebooks find passages by meaning, see [Embedding](/help/embedding).
+- **Image:** the model that draws when you ask the AI in a chat, a Trev or the Agent, see [Chatting well](/help/chat).
+- **Voice:** the model that reads a notebook's podcasts aloud, see [Notebooks](/help/notebooks).
+
+On the Embedding, Image and Voice tabs the provider box also has **Custom endpoint…**, for an address and key of your own (**OpenAI-compatible** or **Google SDK**).
 
 On the Text tab, the top right picks the **provider**. Each row is a model.
 
@@ -1507,7 +1545,7 @@ Icons appear on the Models page, the model box and answer avatars. **Providers**
 Choose the **llama.cpp** provider to run \`.gguf\` files on this computer. The app starts \`llama-server\` when needed and stops it with the app.
 
 1. Install llama.cpp (for example \`winget install ggml.llamacpp\`).
-2. On the Models page with the llama.cpp provider, add the **folder with your .gguf files** (files downloaded with another app work too) and pick a **GPU**, then save.
+2. On the Models page with the llama.cpp provider, click **Add folder…** to pick the **folder with your .gguf files** in an Explorer window (files downloaded with another app work too), pick a **GPU**, then save. The path of \`llama-server.exe\` can be picked the same way with **Browse…** next to its box.
 3. A model loads when you chat or press **Load** (a progress % is shown).
 4. A model's **Load settings** set context, GPU offload, batch, Flash Attention, KV cache… Changing them while it's loaded makes it reload on next use.
 5. With an NVIDIA card, llama.cpp's CUDA build reads prompts much faster.
@@ -1527,7 +1565,7 @@ The **Embedding** tab picks the model that lets notebooks find passages by meani
   },
 
   privacy: {
-    vi: `Trev AI cho bạn biết **tin nhắn của bạn đi đâu** và cho bạn chặn nó khi cần.
+    vi: `Trev LLM cho bạn biết **tin nhắn của bạn đi đâu** và cho bạn chặn nó khi cần.
 
 ![Tab Privacy trong Settings](help:privacy)
 
@@ -1574,7 +1612,7 @@ pnpm --dir server reset-lock
 - Tài liệu riêng tư (hợp đồng, hồ sơ cá nhân): Trev **Local only** + model llama.cpp hoặc Ollama.
 - Việc bình thường: cloud cho chất lượng cao, nhưng nhớ dòng "đi đâu" dưới ô chat.
 `,
-    en: `Trev AI shows you **where your messages go** and lets you block it.
+    en: `Trev LLM shows you **where your messages go** and lets you block it.
 
 ![The Privacy tab in Settings](help:privacy)
 
@@ -1930,15 +1968,27 @@ Mặc định giao diện chạy ở cổng 7331 và API ở 7332. Đổi cổng
 
 AI viết giao diện sai dạng nên app hiện đoạn code kèm lý do. Nhờ AI "vẽ lại giao diện", hoặc dùng model mạnh hơn. Không cần giao diện thì tắt **Interactive answers** ở Settings → Personalization. Xem [Giao diện thông minh](/help/interactive).
 
+## Podcast không đọc được
+
+- **"No voice model is picked":** chọn model đọc ở trang **Models**, tab **Voice**, rồi vào menu **⋮** của podcast chọn **Record again**. Kịch bản vẫn được giữ, không phải viết lại.
+- **Giọng Gemini báo "should only be used for TTS":** câu quá ngắn (như "Xin chào") làm model tưởng phải trả lời bằng chữ. Thử lại, hoặc đọc bằng **edge-tts**.
+- **Lỗi 429** (hết lượt tạm thời): app tự chờ rồi thử lại vài lần. Gói miễn phí của Gemini chỉ cho ít lượt mỗi ngày; edge-tts của 9Router thì miễn phí.
+
+## Tạo ảnh không được
+
+- Gói miễn phí của Gemini không cho tạo ảnh. Dùng key có trả phí, hoặc một model ảnh của 9Router.
+- Model báo không nhận kích thước ảnh thì app tự thử lại không kèm kích thước.
+
 ## PDF scan đọc lâu hoặc không đọc được
 
 - Chỉ nguồn của [notebook](/help/notebooks) mới được đọc bằng OCR; PDF scan gắn vào chat thường thì báo lỗi.
-- Khoảng 5 giây một trang dày, mỗi lúc một file. Tắt app giữa chừng thì lần sau đọc tiếp.
+- Mỗi lúc đọc một file, nhiều trang song song (tối đa 8, bằng một nửa số luồng CPU): khoảng 0,4–0,5 giây một trang trên máy 16 luồng, máy yếu hơn thì lâu hơn. Tắt app giữa chừng thì lần sau đọc tiếp.
+- Nhiều sách scan thì rất lâu (300.000 trang mất khoảng hai ngày). Tìm bản PDF có sẵn chữ (bôi đen được) nếu có thể.
 - Tam giác vàng cạnh nguồn nghĩa là có trang đọc kém: kiểm lại trước khi trích dẫn.
 
 ## Vẫn chưa được?
 
-Thử mở chat mới, tải lại trang (F5), hoặc khởi động lại \`pnpm dev\`. Dữ liệu chat nằm trong thư mục \`server/data\` nên khởi động lại không làm mất chat.
+Thử mở chat mới, tải lại trang (F5), hoặc khởi động lại app (đóng cửa sổ console của \`Trev LLM.bat\` rồi mở lại, hoặc chạy lại \`pnpm dev\`). Dữ liệu chat nằm trong thư mục \`server/data\` nên khởi động lại không làm mất chat.
 `,
     en: `Common situations and what to do.
 
@@ -1995,15 +2045,27 @@ By default the interface runs on port 7331 and the API on 7332. Change the API p
 
 The AI wrote the interface in the wrong format, so the app shows the code and the reason. Ask the AI to "draw the interface again", or use a stronger model. If you do not need interfaces, turn off **Interactive answers** in Settings → Personalization. See [Interactive answers](/help/interactive).
 
+## A podcast is not read aloud
+
+- **"No voice model is picked":** pick a reading model on the **Models** page, **Voice** tab, then choose **Record again** in the podcast's **⋮** menu. The script is kept, nothing is written again.
+- **A Gemini voice says "should only be used for TTS":** a very short line (like "Hello") makes the model think it should answer in text. Try again, or read with **edge-tts**.
+- **Error 429** (out of requests for now): the app waits and tries again a few times. Gemini's free tier allows few requests a day; 9Router's edge-tts is free.
+
+## Pictures are not made
+
+- Gemini's free tier makes no pictures. Use a paid key, or one of 9Router's picture models.
+- A model that refuses the picture size is asked again without it.
+
 ## A scanned PDF reads slowly or not at all
 
 - Only [notebook](/help/notebooks) sources are read with OCR; a scanned PDF attached to an ordinary chat is refused.
-- About 5 seconds per dense page, one file at a time. Close the app halfway and it carries on next time.
+- One file at a time, several pages in parallel (up to 8, half the CPU's threads): about 0.4 to 0.5 seconds a page on a 16-thread computer, longer on a slower one. Close the app halfway and it carries on next time.
+- Many scanned books take very long (300,000 pages is about two days). Find a PDF with real text (one you can select) when you can.
 - A yellow triangle by a source means some pages read poorly: check them before you cite.
 
 ## Still stuck?
 
-Try a new chat, reload the page (F5), or restart \`pnpm dev\`. Chat data lives in the \`server/data\` folder, so restarting does not lose chats.
+Try a new chat, reload the page (F5), or restart the app (close the console window of \`Trev LLM.bat\` and open it again, or run \`pnpm dev\` again). Chat data lives in the \`server/data\` folder, so restarting does not lose chats.
 `,
   },
 

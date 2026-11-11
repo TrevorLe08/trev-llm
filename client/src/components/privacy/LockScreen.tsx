@@ -32,7 +32,7 @@ export default function LockScreen() {
         }}
       >
         <Lock className="mx-auto size-8 text-primary" />
-        <h1 className="text-xl font-semibold">Trev AI is locked</h1>
+        <h1 className="text-xl font-semibold">Trev LLM is locked</h1>
         <Input type="password" autoFocus autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="Password" />
         {error && <p className="text-sm text-destructive">{error}</p>}
         <Button type="submit" className="w-full" disabled={!password || busy}>

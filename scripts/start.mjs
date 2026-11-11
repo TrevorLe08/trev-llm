@@ -1,4 +1,4 @@
-// Runs the app without the dev tools (pnpm app, or "Trev AI.bat"): builds the page when its code changed, starts the
+// Runs the app without the dev tools (pnpm app, or "Trev LLM.bat"): builds the page when its code changed, starts the
 // server on the address the dev setup uses (the browser keeps its settings per address), and opens it in an app window.
 // Already running (this or pnpm dev): just opens the window. Closing this console stops the app.
 import { spawn, spawnSync } from 'node:child_process';
@@ -28,7 +28,7 @@ function open() {
 }
 
 if (await up()) {
-  console.log(`Trev AI is already running: opening ${ADDRESS}`);
+  console.log(`Trev LLM is already running: opening ${ADDRESS}`);
   open();
   process.exit(0);
 }
@@ -46,5 +46,5 @@ if (!existsSync(built) || Math.max(...sources.map(newest)) > statSync(built).mti
 const server = spawn('pnpm --filter server start', { cwd: ROOT, stdio: 'inherit', shell: true, env: { ...process.env, API_PORT: String(PORT) } });
 server.on('exit', (code) => process.exit(code ?? 0));
 for (let i = 0; i < 120 && !(await up()); i++) await new Promise((r) => setTimeout(r, 500));
-console.log(`Trev AI: ${ADDRESS} (close this window to stop it)`);
+console.log(`Trev LLM: ${ADDRESS} (close this window to stop it)`);
 open();

@@ -24,7 +24,7 @@ export const hasGit = () =>
   ));
 
 const git = (conversationId: string, dir: string, args: string[]) =>
-  run('git', ['--git-dir', gitDir(conversationId), '--work-tree', dir, '-c', 'core.autocrlf=false', '-c', 'user.name=Trev AI agent', '-c', 'user.email=agent@trev.local', ...args], {
+  run('git', ['--git-dir', gitDir(conversationId), '--work-tree', dir, '-c', 'core.autocrlf=false', '-c', 'user.name=Trev LLM agent', '-c', 'user.email=agent@trev.local', ...args], {
     cwd: dir,
     maxBuffer: 64 * 1024 * 1024,
     windowsHide: true,

@@ -1,5 +1,6 @@
 {
-  "name": "trev-ai",
+  "name": "trev-llm",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
