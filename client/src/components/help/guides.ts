@@ -54,7 +54,7 @@ Gõ tin nhắn ở ô dưới cùng. **Enter** để gửi, **Shift + Enter** đ
 ![Thanh bên](help:sidebar)
 
 - **New chat** mở cuộc chat mới, nút bên cạnh thu gọn thanh bên.
-- **Search** (hoặc **Ctrl + K**) tìm chat, Trev, notebook và trang. Xem [Chat hiệu quả](/help/chat).
+- **Search** (hoặc **Ctrl + K**) tìm chat, lượt agent, Trev, notebook, bài Help và trang. Xem [Chat hiệu quả](/help/chat).
 - **Trevs:** mỗi Trev là một thư mục chat có chung hướng dẫn và file nguồn, xem [Trevs](/help/projects). Nút thư mục có dấu + tạo Trev mới.
 - **Notebooks:** học và nghiên cứu từ tài liệu, có trích dẫn và Studio, xem [Notebooks](/help/notebooks).
 - **Agent** (icon robot): giao một việc nhiều bước, AI tự làm trên một folder của máy hoặc trên các notebook của bạn, xem [Agent](/help/agent).
@@ -117,7 +117,7 @@ Type in the box at the bottom. **Enter** sends, **Shift + Enter** starts a new l
 ![The sidebar](help:sidebar)
 
 - **New chat** opens a fresh chat; the button next to it collapses the sidebar.
-- **Search** (or **Ctrl + K**) finds chats, Trevs, notebooks and pages. See [Chatting well](/help/chat).
+- **Search** (or **Ctrl + K**) finds chats, agent runs, Trevs, notebooks, Help guides and pages. See [Chatting well](/help/chat).
 - **Trevs:** a Trev is a folder of chats that share instructions and source files, see [Trevs](/help/projects). The folder button with a + makes a new one.
 - **Notebooks:** study and research from your documents, with citations and Studio, see [Notebooks](/help/notebooks).
 - **Agent** (the robot icon): give a task of several steps that the AI does by itself, in a folder on this computer or in your notebooks, see [Agent](/help/agent).
@@ -156,7 +156,7 @@ Nút **Thinking** chọn model nghĩ nhiều hay ít trước khi trả lời: *
 
 ## Tools và Profile
 
-- **Tools on/off:** cho phép model dùng MCP và skill. Mỗi lần chạy lệnh hoặc gọi MCP đều hiện thẻ hỏi **Allow / Always allow / Deny**. Xem [MCP](/help/mcp) và [Skills](/help/skills). Model phải hỗ trợ tool calling.
+- **Tools on/off:** cho phép model dùng MCP và skill. Mỗi lần chạy lệnh hoặc gọi MCP đều hiện thẻ hỏi **Allow / Always allow / Deny** ngay trên ô chat. Xem [MCP](/help/mcp) và [Skills](/help/skills). Model phải hỗ trợ tool calling.
 - **Profile on/off:** gửi hay không gửi tên và bio của bạn kèm tin nhắn. Với model cloud, mặc định chỉ gửi khi bạn cho phép ở Settings → Privacy, xem [Riêng tư](/help/privacy).
 
 ## Gõ / để gọi lệnh và skill
@@ -180,9 +180,10 @@ Bấm ô **Search** ở thanh bên hoặc nhấn **Ctrl + K** ở bất kỳ đ�
 
 ![Hộp tìm kiếm](help:search)
 
-- Chưa gõ gì: hiện **Recents** (chat gần đây) và **Actions** (New chat, New Trev, New notebook).
-- Khi gõ: tìm trong tiêu đề **và nội dung** các chat, tên Trev, tên notebook và các trang (Trevs, Notebooks, Models, MCP, Skills, Settings, Help). Chat thuộc Trev hay notebook hiện kèm tên của nó.
-- Các tab **All / Chats / Trevs / Notebooks / Pages** lọc theo loại. Phím **Tab** đổi tab, **↑ ↓** di chuyển, **Enter** mở, **Esc** đóng.
+- Chưa gõ gì: hiện **Recents** (chat gần đây) và **Actions** (New chat, New agent task, New Trev, New notebook).
+- Khi gõ: tìm trong tiêu đề **và nội dung** các chat và lượt agent, tên Trev, tên notebook, **các bài Help** (tên bài và cả nội dung, tiếng Việt lẫn tiếng Anh) và các trang (Trevs, Notebooks, Agent, Models, Usage, MCP, Skills, Settings, Help).
+- Chat thuộc Trev hay notebook hiện kèm tên của nó; lượt agent có icon robot, kèm tên folder của nó. Trev và notebook hiện đúng icon bạn chọn.
+- Các tab **All / Chats / Trevs / Notebooks / Help / Pages** lọc theo loại. Phím **Tab** đổi tab, **↑ ↓** di chuyển, **Enter** mở, **Esc** đóng.
 
 ## Panel bên phải
 
@@ -227,7 +228,7 @@ The **Thinking** button sets how much the model thinks before answering: **Off /
 
 ## Tools and Profile
 
-- **Tools on/off:** lets the model use MCP servers and skills. Every command or MCP call shows a card asking **Allow / Always allow / Deny**. See [MCP](/help/mcp) and [Skills](/help/skills). The model must support tool calling.
+- **Tools on/off:** lets the model use MCP servers and skills. Every command or MCP call shows a card asking **Allow / Always allow / Deny**, right above the chat box. See [MCP](/help/mcp) and [Skills](/help/skills). The model must support tool calling.
 - **Profile on/off:** whether your name and bio go with the message. For cloud models they are only sent when you allow it in Settings → Privacy, see [Privacy](/help/privacy).
 
 ## Type / for commands and skills
@@ -251,9 +252,10 @@ Click **Search** in the sidebar or press **Ctrl + K** anywhere:
 
 ![The search box](help:search)
 
-- Nothing typed yet: **Recents** (latest chats) and **Actions** (New chat, New Trev, New notebook).
-- While typing: searches chat titles **and message text**, Trev names, notebook names and pages (Trevs, Notebooks, Models, MCP, Skills, Settings, Help). A chat in a Trev or notebook shows its name.
-- The **All / Chats / Trevs / Notebooks / Pages** tabs filter by kind. **Tab** changes tab, **↑ ↓** moves, **Enter** opens, **Esc** closes.
+- Nothing typed yet: **Recents** (latest chats) and **Actions** (New chat, New agent task, New Trev, New notebook).
+- While typing: searches the titles **and message text** of chats and agent runs, Trev names, notebook names, **the Help guides** (their titles and text, in Vietnamese and English) and pages (Trevs, Notebooks, Agent, Models, Usage, MCP, Skills, Settings, Help).
+- A chat in a Trev or notebook shows its name; an agent run has a robot icon and its folder's name. Trevs and notebooks show the icon you picked.
+- The **All / Chats / Trevs / Notebooks / Help / Pages** tabs filter by kind. **Tab** changes tab, **↑ ↓** moves, **Enter** opens, **Esc** closes.
 
 ## The right panel
 
@@ -682,7 +684,7 @@ You don't have to click Studio: just ask in the notebook's chat, e.g. "make 20 h
   },
 
   agent: {
-    vi: `**Agent** làm việc thay bạn qua nhiều bước. Chat thường chỉ trả lời bằng chữ. Agent thì tự làm: đọc và tìm trong file, sửa hoặc tạo file trong một folder trên máy, chạy lệnh để biên dịch và chạy thử, hoặc làm việc với các notebook của bạn. Xong thì nó báo đã làm gì.
+    vi: `**Agent** làm việc thay bạn qua nhiều bước. Chat thường chỉ trả lời bằng chữ. Agent thì tự làm: đọc và tìm trong file, sửa hoặc tạo file trong một folder trên máy, chạy lệnh để biên dịch và chạy thử, làm việc với các notebook, hoặc làm ngay trong app (đổi icon, tra trang Help, xem MCP và skill). Xong thì nó báo đã làm gì.
 
 Ví dụ việc giao:
 
@@ -690,13 +692,14 @@ Ví dụ việc giao:
 - "Thêm comment đầu mỗi file .cpp và viết README.md hướng dẫn biên dịch."
 - "Xem tôi đang học gì trong các notebook, tới đâu rồi, và viết một ghi chú lộ trình học tiếp."
 - "Thêm các file PDF trong folder này vào notebook Kiến trúc máy tính rồi tạo một bộ quiz chương 2."
+- "Đổi icon Trev C++ thành 🧠, rồi cho tôi biết MCP nào đang lỗi và cách sửa theo trang Help."
 
 ## Giao việc
 
 Bấm **Agent** ở thanh bên trái.
 
-- **Working folder:** đường dẫn đầy đủ của folder, ví dụ \`D:\\Study\\cpp-lab\`. Agent chỉ đọc và sửa file **trong** folder này (không với ra ngoài, không đụng thư mục \`.git\`). Folder dữ liệu của app bị chặn.
-- **My notebooks:** bật để agent thấy mọi notebook của bạn, xem phần **Làm việc với notebook** bên dưới. Đã bật thì folder thành tuỳ chọn: bỏ trống folder là agent chỉ làm với notebook.
+- **Working folder** (tuỳ chọn): đường dẫn đầy đủ của folder, ví dụ \`D:\\Study\\cpp-lab\`. Agent chỉ đọc và sửa file **trong** folder này (không với ra ngoài, không đụng thư mục \`.git\`). Folder dữ liệu của app bị chặn.
+- **My notebooks:** bật để agent thấy mọi notebook của bạn, xem phần **Làm việc với notebook** bên dưới. Folder và notebook đều tuỳ chọn: bỏ trống folder và tắt notebook thì agent chỉ làm trong app, xem **Làm việc trong app**.
 - Gõ việc vào ô giao việc rồi nhấn **Enter**. Mỗi việc thành một lượt trong danh sách **Runs**. Mở một lượt để xem các bước, trả lời nó hoặc Undo.
 
 Trang nhớ folder và các lựa chọn của lần trước.
@@ -714,12 +717,14 @@ Trang nhớ folder và các lựa chọn của lần trước.
 ## Trong lúc agent chạy
 
 - Mỗi bước là một dòng: "Read main.cpp", "Edited main.cpp **+3 −1**", "Ran g++ main.cpp …". Bấm một dòng để xem tham số và kết quả.
-- Cần duyệt thì hiện thẻ **Allow / Always allow / Deny**. **Always allow** nhớ lựa chọn cho loại việc đó.
+- Cần duyệt thì một thẻ hiện **ngay trên ô chat**: **Allow** (lần này), **Always allow** (nhớ cho loại việc đó), **Deny**, hoặc gõ vào dòng cuối để từ chối và bảo agent làm cách khác. Bấm chọn hoặc nhấn phím số, rồi **Confirm**. Dòng của bước đó trong câu trả lời mở sẵn phần tham số để bạn xem nó định làm gì.
+- Khi cần bạn quyết, agent **hỏi bằng thẻ trên ô chat**: tối đa 4 câu, mỗi câu có các lựa chọn đánh số (câu nào cho chọn nhiều thì bấm nhiều dòng), cùng dòng **Other** để tự viết. **← 1/3 →** chuyển câu, **Skip** bỏ qua một câu, **Continue** gửi tất cả thành một tin nhắn và agent chạy tiếp. Nút **×** đóng thẻ nếu bạn muốn tự trả lời trong ô chat.
 - Khi lượt chờ bạn duyệt hoặc trả lời, icon Agent có **chấm vàng** và danh sách Runs ghi "Waiting for your approval" hoặc "Asked you a question". Nếu bạn cho phép, app còn báo bằng thông báo của hệ thống khi tab đang ẩn.
 - **Gõ thêm trong lúc chạy:** tin của bạn được đưa cho agent trước bước kế tiếp, ví dụ "đổi ý, ghi vào ketqua.txt".
 - Việc chưa rõ thì agent hỏi lại: lượt kết thúc bằng câu hỏi, bạn trả lời như một tin nhắn mới.
 - **Stop** dừng lượt. **Continue** chạy tiếp từ bước cuối; nút này cũng hiện khi app khởi động lại giữa lượt.
 - Agent tự kiểm tra: đã sửa file code mà chưa chạy lệnh nào thì nó phải biên dịch hoặc chạy thử trước khi báo xong.
+- **Tự compact:** một lượt chạy dài thì agent bỏ bớt kết quả cũ, rồi tóm tắt phần đã làm nếu vẫn quá dài. Khi các lượt trước đã chiếm quá nửa phần context dành cho agent, việc mới sẽ bắt đầu bằng việc tóm tắt chúng: trong chat hiện mốc **Agent compacted the conversation** (bấm để xem bản tóm tắt). Khác với /compact, tin nhắn cũ **không bị xoá**, chỉ mờ đi và không còn gửi cho model.
 
 Panel bên phải của một lượt có các tab:
 
@@ -734,7 +739,7 @@ Panel bên phải của một lượt có các tab:
 - Trước mỗi lượt, app chụp lại folder bằng Git, trong kho riêng của app. Kho \`.git\` của bạn không bị đụng tới.
 - **Undo last run** ở thanh trên cùng hoàn tác lượt cuối. Tab **Files** hoàn tác một lượt cũ (cùng các lượt sau nó) hoặc **từng file**.
 - File bạn tự sửa sau lượt chạy được giữ nguyên; app báo những file đó.
-- **Không hoàn tác được:** những gì lệnh đã làm ngoài folder (cài đặt, file ở chỗ khác) và mọi thay đổi trong notebook.
+- **Không hoàn tác được:** những gì lệnh đã làm ngoài folder (cài đặt, file ở chỗ khác), mọi thay đổi trong notebook và icon đã đổi.
 - Folder quá 20.000 file hoặc quá 500 MB thì không chụp được (lượt vẫn chạy nhưng không Undo được). File lớn hơn 20 MB bị bỏ qua khi chụp. Các folder như \`node_modules\`, \`dist\`, \`build\` không được chụp.
 
 ## Làm việc với notebook
@@ -749,6 +754,15 @@ Bật **My notebooks** thì agent hiểu và làm việc với cả kho học c�
 - Undo **không** hoàn tác thay đổi trong notebook. Trước khi agent sửa một ghi chú, app giữ bản cũ trong \`data/note-history\` (chưa có nút khôi phục trong app).
 
 > Cách gọi notebook trong câu giao việc: dùng đúng tên notebook, ví dụ "notebook Learning Cpp". Agent tự tra danh sách nếu bạn gọi gần đúng.
+
+## Làm việc trong app
+
+Lượt nào agent cũng làm được những việc này, không cần folder hay notebook:
+
+- **Xem app có gì:** các Trev và notebook cùng icon, các MCP server (đang bật, tắt hay lỗi, và các tool của nó), các skill (bật hay tắt, có lỗi gì không).
+- **Tra trang Help:** agent đọc đúng các bài bạn đang đọc ở đây, nên khi bạn hỏi cách dùng app thì nó trả lời theo Help thay vì đoán.
+- **Đổi icon** một Trev hay notebook thành một emoji, hoặc về icon mặc định. Ở chế độ **Ask before each change** thì nó hỏi trước.
+- Agent chỉ **xem** MCP và skill, không thêm, sửa hay bật tắt chúng. Muốn dùng tool của MCP hay skill trong lượt chạy thì bật **Tools** ở ô giao việc.
 
 ## Luật riêng cho một folder: AGENTS.md
 
@@ -766,7 +780,7 @@ Bật **My notebooks** thì agent hiểu và làm việc với cả kho học c�
 - Chỉ chọn **Never ask** với folder bạn tin và sau khi đã thử việc đó ở chế độ hỏi. Một folder của người khác có thể chứa chữ nhằm lừa AI; khi đó thẻ duyệt là chốt chặn chính.
 - Lần đầu nên thử trên một folder copy hoặc folder thử.
 `,
-    en: `**Agent** works for you over many steps. An ordinary chat answers in words. An agent does the work itself: it reads and searches files, changes or creates files in a folder on this computer, runs commands to build and test, or works on your notebooks. Then it says what it did.
+    en: `**Agent** works for you over many steps. An ordinary chat answers in words. An agent does the work itself: it reads and searches files, changes or creates files in a folder on this computer, runs commands to build and test, works on your notebooks, or works in the app itself (icons, the Help pages, MCP and skills). Then it says what it did.
 
 Example tasks:
 
@@ -774,13 +788,14 @@ Example tasks:
 - "Add a header comment to every .cpp file and write a README.md on how to build."
 - "Look at what I study in my notebooks and how far I am, then write a note with what to study next."
 - "Add the PDFs in this folder to my Computer Architecture notebook, then make a quiz on chapter 2."
+- "Give my C++ Trev a 🧠 icon, then tell me which MCP server fails and how Help says to fix it."
 
 ## Giving a task
 
 Click **Agent** in the left sidebar.
 
-- **Working folder:** the full path of a folder, e.g. \`D:\\Study\\cpp-lab\`. The agent only reads and changes files **inside** it (nothing outside, nothing in \`.git\`). The app's own data folder is refused.
-- **My notebooks:** turn it on to let the agent see all your notebooks, see **Working on notebooks** below. With it on, the folder is optional: leave it empty and the agent works on the notebooks only.
+- **Working folder** (optional): the full path of a folder, e.g. \`D:\\Study\\cpp-lab\`. The agent only reads and changes files **inside** it (nothing outside, nothing in \`.git\`). The app's own data folder is refused.
+- **My notebooks:** turn it on to let the agent see all your notebooks, see **Working on notebooks** below. The folder and the notebooks are both optional: with no folder and the notebooks off, the agent works in the app only, see **Working in the app**.
 - Type the task in the task box and press **Enter**. Each task becomes a run in the **Runs** list. Open a run to follow its steps, answer it, or undo it.
 
 The page remembers your last folder and choices.
@@ -798,12 +813,14 @@ The page remembers your last folder and choices.
 ## While the agent works
 
 - Each step is a line: "Read main.cpp", "Edited main.cpp **+3 −1**", "Ran g++ main.cpp …". Click a line for its arguments and result.
-- When something needs your OK, an **Allow / Always allow / Deny** card shows. **Always allow** remembers it for that kind of action.
+- When something needs your OK, a card shows **right above the chat box**: **Allow** (this once), **Always allow** (remembered for that kind of action), **Deny**, or type in its last row to deny and tell the agent what to do instead. Click a choice or press its number, then **Confirm**. That step's line in the answer opens its arguments, so you can see what it is about to do.
+- When it needs you to decide, the agent **asks with a card above the chat box**: up to 4 questions, each with numbered choices (click several rows where it lets you pick more than one) and an **Other** row to write your own. **← 1/3 →** moves between questions, **Skip** leaves one out, **Continue** sends them all as one message and the agent carries on. **×** closes the card if you would rather answer in the chat box.
 - While a run waits for your OK or your answer, the Agent icon has a **yellow dot** and the Runs list says "Waiting for your approval" or "Asked you a question". If you allow it, the app also sends a system notification while the tab is hidden.
 - **Type while it works:** your message reaches the agent before its next step, e.g. "changed my mind, write it to result.txt".
 - When a task is unclear the agent asks: the run ends with its question, and you answer as a new message.
 - **Stop** ends the run. **Continue** carries on from its last step; it also shows when the app restarted during a run.
 - The agent checks itself: if it changed code and ran nothing since, it must build or run it before it says it is done.
+- **Compacting by itself:** in a long run the agent drops old tool results, then sums up the work so far if it is still too long. When the earlier runs fill more than half the agent's share of the context, a new task starts by summarizing them: the chat shows **Agent compacted the conversation** (click it for the summary). Unlike /compact, the old messages are **not deleted**: they are dimmed and no longer sent to the model.
 
 A run's right panel has these tabs:
 
@@ -818,7 +835,7 @@ A run's right panel has these tabs:
 - Before each run the app takes a snapshot of the folder with Git, in a store of its own. Your own \`.git\` is never touched.
 - **Undo last run** in the top bar undoes the latest run. The **Files** tab undoes an older run (with the runs after it) or **one file**.
 - Files you changed yourself after a run are kept as they are, and the app tells you which.
-- **Cannot be undone:** what commands did outside the folder (installs, files elsewhere) and any change to notebooks.
+- **Cannot be undone:** what commands did outside the folder (installs, files elsewhere), any change to notebooks, and changed icons.
 - A folder with more than 20,000 files or 500 MB gets no snapshot (the run still works, without Undo). Files over 20 MB are left out of the snapshot, and so are folders like \`node_modules\`, \`dist\` and \`build\`.
 
 ## Working on notebooks
@@ -833,6 +850,15 @@ With **My notebooks** on, the agent understands and works on all your study mate
 - Undo does **not** cover notebooks. Before the agent changes a note, the app keeps the old text in \`data/note-history\` (there is no restore button in the app yet).
 
 > Name notebooks in a task as they are called, e.g. "the Learning Cpp notebook". The agent looks the list up when the name is close.
+
+## Working in the app
+
+In every run, with or without a folder or notebooks, the agent can:
+
+- **See what the app holds:** your Trevs and notebooks with their icons, the MCP servers (on, off or failing, and their tools) and the skills (on or off, and any problems).
+- **Look things up in Help:** it reads the same guides you read here, so when you ask how the app works it answers from Help instead of guessing.
+- **Change the icon** of a Trev or notebook to an emoji, or back to the default. With **Ask before each change** it asks first.
+- It only **looks at** MCP servers and skills: it does not add, change or turn them on or off. To let a run use their tools, turn on **Tools** in the task box.
 
 ## A folder's own rules: AGENTS.md
 
@@ -1589,7 +1615,7 @@ Bấm **Add server**:
 
 ## Quyền: luôn được hỏi trước
 
-Mỗi lần AI gọi một công cụ MCP, trong chat hiện thẻ hỏi:
+Mỗi lần AI gọi một công cụ MCP, một thẻ hỏi hiện ngay trên ô chat (bấm chọn hoặc nhấn phím số, rồi **Confirm**):
 
 - **Allow:** cho lần này.
 - **Always allow:** cho công cụ đó từ nay, không hỏi nữa.
@@ -1625,7 +1651,7 @@ Already have a Claude Desktop style config? Click **Import JSON** and paste the 
 
 ## Permissions: you are always asked first
 
-Every time the AI calls an MCP tool, a card appears in the chat:
+Every time the AI calls an MCP tool, a card appears right above the chat box (click a choice or press its number, then **Confirm**):
 
 - **Allow:** for this time.
 - **Always allow:** for that tool from now on, no more asking.

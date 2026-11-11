@@ -23,6 +23,7 @@ import { sourceFilesOnly } from '@/components/notebooks/sources.ts';
 import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.tsx';
 import SlashMenu, { COMMANDS, ranked, type Option } from '@/components/chat/SlashMenu.tsx';
 import EffortPicker from '@/components/chat/EffortPicker.tsx';
+import AskCard from '@/components/chat/AskCard.tsx';
 
 
 // `projectId` / `notebookId`: a new chat started here is created in that project or notebook; `agentDir`: as an agent
@@ -197,9 +198,17 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
     setQuote('');
     setFiles([]);
   };
+  // An answer from the card above the box (AskCard), with the checks of a message typed here; the box's own text stays.
+  const answer = (t: string) => {
+    if (streaming) return;
+    if (!useStore.getState().model) return showError('No model selected');
+    if (blocked) return showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`);
+    void send(conversationId, t, []);
+  };
 
   return (
     <div className="px-4 pb-4">
+      {conversationId && <AskCard conversationId={conversationId} agent={chat?.agent_dir != null} onAnswer={answer} />}
       <div
         ref={box}
         className={cn(

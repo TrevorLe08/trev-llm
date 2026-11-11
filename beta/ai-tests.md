@@ -1,7 +1,7 @@
 # Nhật ký test AI: đã thử với model local, chờ thử lại với cloud
 
 - **Ngày viết:** 10/11/2026 (thứ Ba). Thêm một mục mỗi lần test với AI thật.
-- **Trạng thái:** T1–T8 với **Gemma 4 E4B local**, thêm T9–T13 (lượt dài, khởi động lại, `ask_user`, `AGENTS.md` + duyệt kế hoạch, nhắn giữa chừng) và T14 (agent làm việc với notebook, Luna). Ngày 10/11/2026 chạy lại T2–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 chưa chạy với cloud. Model free: xem phần 5.
+- **Trạng thái:** T1–T8 với **Gemma 4 E4B local**, thêm T9–T13 (lượt dài, khởi động lại, `ask_user`, `AGENTS.md` + duyệt kế hoạch, nhắn giữa chừng) T14 (agent làm việc với notebook, Luna) T15 (agent làm trong app, Luna) và T16 (thẻ hỏi có lựa chọn và thẻ duyệt trên ô chat, Luna). Ngày 10/11/2026 chạy lại T2–T8 với **GPT 6 Luna** (cloud): **đạt hết**. Cột "Cloud" bên dưới là kết quả của Luna. T1 chưa chạy với cloud. Model free: xem phần 5.
 - **Lỗi tìm ra nhờ chạy cloud:** Undo xoá cả file người dùng tạo **sau** lượt agent (xem T8). Đã sửa.
 - **Cách đọc:** phần 1 là máy và cài đặt chung. Phần 2 là cách chạy lại một test trong app. Phần 3 là từng test: mục đích, cách làm, tiêu chí đạt, kết quả. Phần 4 là thứ cần để ý khi chạy với cloud.
 
@@ -234,6 +234,24 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
 - **Cách làm:** lượt agent không folder, bật "My notebooks", chế độ "không hỏi", tối đa 25 bước. Script: `nb-test.mjs` (scratchpad), gửi thẳng API. Việc giao: "Xem tổng quan các notebook của tôi: tôi đang học những gì và đã tới đâu (dựa vào nguồn, ghi chú, Studio và các câu đã hỏi). Sau đó tạo một notebook tên "Agent test" và viết vào đó một ghi chú tên "Lộ trình học" gồm: tôi đang học gì, đã tới đâu, và 3 bước nên học tiếp."
 - **Kết quả (GPT 6 Luna, effort medium, 11/11/2026):** 58 s. Các bước: `todo_write` → `nb_overview` → 6 lần `nb_chat` (cùng một bước) → `nb_create` → `nb_note` → `finish`. Ghi chú nêu đúng 5 mảng đang học trong 5 notebook thật (C++/Competitive Programming, Toán rời rạc, Kiến trúc máy tính, Dược lý…), có chi tiết lấy từ các câu đã hỏi (vd "quy hoạch động 1D qua bài toán số xu"). Nó còn tự nhận ra hai notebook Toán rời rạc trùng nhau. Ghi chú được thêm ở trạng thái chưa tick. **Đạt.**
 - Lượt chạy và notebook "Agent test" vẫn để lại trong app để xem; xoá tay khi không cần.
+
+### T15. Agent không folder, không notebook: làm trong app
+
+- **Cách làm:** lượt agent không folder, tắt "My notebooks", chế độ "không hỏi", tối đa 15 bước. Script: `app-test.mjs` (scratchpad), gửi thẳng API; lần 2 tạo trước notebook "Agent test" qua API. Việc giao: "Đổi icon notebook "Agent test" thành 🧪. Cho tôi biết tôi đang cài những MCP server và skill nào, cái nào đang tắt hay lỗi. Rồi theo trang Help, chỉ tôi cách thêm một MCP server."
+- **Lần 1 (GPT 6 Luna, effort medium, 11/11/2026):** 34 s. `todo_write` → `app_set_icon` (lỗi: notebook "Agent test" của T14 đã bị xoá), `app_overview`, `app_help` trong cùng một bước → `finish`. Nó báo thật là không có notebook đó và kể đúng các notebook đang có, đúng 2 MCP (exa bật, có tool; duckduckgo không trả lời kịp 8 s) và 2 skill (humanize tắt), và các bước thêm MCP theo bài Help MCP. **Đạt.**
+- **Lần 2 (cùng model):** 20 s. `todo_write` → `app_overview` + `app_help` → `app_set_icon` → `finish`. Icon đổi thành 🧪 (kiểm tra qua API). Câu trả lời liệt kê đúng MCP và skill nhưng chỉ nói "đã đọc Help và sẵn sàng hướng dẫn" thay vì kể các bước: **đạt một phần** (lỗi của model, không phải của tool).
+- Notebook "Agent test" (icon 🧪) và hai lượt chạy để lại trong app; xoá tay khi không cần.
+
+### T16. Thẻ hỏi có lựa chọn và thẻ duyệt trên ô chat
+
+- **Cách làm:** lượt agent không folder, bật "My notebooks", chế độ **hỏi** ("Ask before each change"), tối đa 10 bước. Tạo lượt bằng `ask-test.mjs` (scratchpad), rồi trả lời trên trang trong khung trình duyệt của app. Việc giao: "Tôi muốn lập kế hoạch ôn tập tuần này. Trước khi làm gì, hãy hỏi tôi vài câu có lựa chọn để biết nên ôn môn nào, bao nhiêu thời gian mỗi ngày và muốn dạng ôn nào."
+- **Kết quả (GPT 6 Luna, effort medium, 11/11/2026):**
+  - **Hỏi (7 s):** một lần `ask_user` với 4 câu có lựa chọn; câu môn học và dạng ôn cho chọn nhiều (`multi`). Thẻ hiện trên ô chat như mẫu.
+  - **Trả lời trên thẻ:** chọn 2 môn bằng chuột, chọn câu 2 bằng phím số, bỏ qua câu 3 (Skip), tự viết câu 4 ("Bận thứ 7"), rồi Continue. Tin gửi đi đúng dạng danh sách đánh số, câu bỏ qua ghi "(skipped)".
+  - **Hỏi lại:** agent nhận ra câu 3 bị bỏ qua và hỏi lại riêng câu đó, phương án nó đề xuất đứng đầu. Sau đó nó lập kế hoạch (3 việc trong Plan) và báo xong. Nó chỉ tóm tắt kế hoạch mà không viết ra từng ngày (lỗi của model).
+  - **Duyệt:** việc giao "Đổi icon notebook "Agent test" thành 📘" hiện thẻ duyệt trên ô chat: chọn sẵn Allow, có dòng báo kết quả gửi lên 9Router (cloud). Confirm thì icon đổi (kiểm tra qua API), thẻ biến mất, agent báo xong.
+  - **Đạt.** Lượt chạy (555099c6…) để lại trong app.
+- **Đã sửa sau lần thử:** sau khi chuyển câu, thẻ không còn nhận phím số (focus rơi ra ngoài). Giờ thẻ lấy lại focus sau mỗi lần chuyển.
 
 ### T7 lần nữa: tự kiểm tra trước `finish`
 

@@ -42,16 +42,16 @@ const touch = (id: string) => run('UPDATE notebooks SET updated_at = ? WHERE id 
 // Newest first by the latest change to the notebook or one of its chats, as the Notebooks page lists them.
 const notebooks = () => all<NotebookRow & { active_at: number }>('SELECT n.*, max(n.updated_at, coalesce((SELECT max(c.updated_at) FROM conversations c WHERE c.notebook_id = n.id), 0)) AS active_at FROM notebooks n ORDER BY active_at DESC');
 
-// A notebook by its name (case ignored) or the start of its id.
-export function notebookOf(ref: unknown) {
+// One of `list` by its name (case ignored) or the start of its id; `what` names the kind in the errors.
+export function byName<T extends { id: string; name: string }>(list: T[], ref: unknown, what: string) {
   const r = String(ref ?? '').trim();
-  const list = notebooks();
   const byName = list.filter((n) => n.name.toLowerCase() === r.toLowerCase());
   const hits = byName.length ? byName : r.length >= 4 ? list.filter((n) => n.id.startsWith(r)) : [];
   if (hits.length === 1) return hits[0];
-  if (hits.length) throw new Error(`Several notebooks are called "${r}": give the id instead (${hits.map((n) => n.id.slice(0, 8)).join(', ')})`);
-  throw new Error(`No notebook "${r}". Notebooks: ${list.map((n) => n.name).join(', ') || 'none yet'}`);
+  if (hits.length) throw new Error(`Several ${what}s are called "${r}": give the id instead (${hits.map((n) => n.id.slice(0, 8)).join(', ')})`);
+  throw new Error(`No ${what} "${r}". ${what[0].toUpperCase() + what.slice(1)}s: ${list.map((n) => n.name).join(', ') || 'none yet'}`);
 }
+export const notebookOf = (ref: unknown) => byName(notebooks(), ref, 'notebook');
 
 function sourceOf(nb: NotebookRow, ref: unknown) {
   const r = String(ref ?? '').trim();

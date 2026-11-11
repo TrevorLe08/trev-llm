@@ -60,7 +60,7 @@ export function ChatPage() {
       )}
       {conversationId && data && data.conversation.agent_dir !== null && (
         <div className="flex items-center gap-2 border-b px-4 py-1 text-xs text-muted-foreground">
-          <Link to="/agent" className="flex min-w-0 flex-1 items-center gap-1.5 hover:text-foreground" title={data.conversation.agent_dir ? 'Agent run: the folder it works in' : 'Agent run on your notebooks, with no folder'}>
+          <Link to="/agent" className="flex min-w-0 flex-1 items-center gap-1.5 hover:text-foreground" title={data.conversation.agent_dir ? 'Agent run: the folder it works in' : 'Agent run with no folder'}>
             <Bot className="size-3.5 shrink-0" />
             {data.conversation.agent_dir ? (
               <>
@@ -68,7 +68,7 @@ export function ChatPage() {
                 <span className="truncate">{data.conversation.agent_dir}</span>
               </>
             ) : (
-              <span className="font-medium text-foreground">Notebooks</span>
+              <span className="font-medium text-foreground">{JSON.parse(data.conversation.agent_json ?? '{}').notebooks ? 'Notebooks' : 'In the app'}</span>
             )}
           </Link>
           {!busy && ['interrupted', 'stopped'].includes(last?.stats?.finishReason ?? '') && (

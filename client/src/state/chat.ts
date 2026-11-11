@@ -157,6 +157,7 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         if (call.name === 'notebook_create_note' && call.status === 'done') void queryClient.invalidateQueries({ queryKey: ['notebook'] });
         // an agent changed a notebook (a note, a source, a new notebook, a Studio item): its pages show it at once
         if (/^nb_(note|note_edit|add_source|tick|create|studio)$/.test(call.name) && call.status === 'done') for (const key of ['notebook', 'notebooks', 'studio']) void queryClient.invalidateQueries({ queryKey: [key] });
+        if (call.name === 'app_set_icon' && call.status === 'done') for (const key of ['projects', 'project', 'notebooks', 'notebook']) void queryClient.invalidateQueries({ queryKey: [key] });
         const run = get().streaming?.conversationId;
         if (call.status === 'pending' && run && queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation.agent_dir != null) notifyAgent('Agent: waiting for your approval', `${call.name} ${call.args}`);
         lastRound((r) => ({
@@ -224,7 +225,7 @@ export async function send(conversationId: string | undefined, content: string, 
   let id = conversationId;
   if (agentDir !== undefined) askToNotify(); // an agent run takes a while: say when it ends or waits, if the user lets us
   if (!id) {
-    // agentDir '': an agent run on the notebooks only
+    // agentDir '': an agent run with no folder, in the app only
     const v = await guard(() => api<ConvView>('/conversations', 'POST', { projectId, notebookId, agentDir: agentDir || undefined, agent }));
     if (!v) return;
     setConversation(v);

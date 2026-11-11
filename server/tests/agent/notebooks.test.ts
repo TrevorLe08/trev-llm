@@ -76,16 +76,17 @@ const call = (name: string, args: object, o?: Parameters<typeof tools>[0]) =>
     .run(args as never, new AbortController().signal);
 
 test('a run with no folder works on the notebooks: its tools, its prompt, and no snapshot', async () => {
-  assert.equal((await post('/conversations', { agent: { notebooks: false } })).status, 400); // nothing to work on
+  // no folder and no notebooks: still a run, in the app only
+  assert.equal(JSON.parse((await post('/conversations', { agent: { notebooks: false } })).text).conversation.agent_dir, '');
   const conv = JSON.parse((await post('/conversations', { agent: { notebooks: true, approval: 'all' } })).text).conversation;
   assert.equal(conv.agent_dir, '');
   seen.length = 0;
   reply = (b) => (b.messages.some((m) => m.role === 'tool') ? { name: 'finish', args: { summary: 'Bạn đang học con trỏ.' } } : { name: 'nb_overview', args: {} });
   await post(`/conversations/${conv.id}/messages`, { providerId: 'lm', model: 'small', content: 'Tôi đang học tới đâu?' });
   const names = seen[0].tools!.map((t) => t.function.name);
-  assert.ok(names.includes('nb_overview') && names.includes('finish'));
+  assert.ok(names.includes('nb_overview') && names.includes('finish') && names.includes('app_help'));
   assert.ok(!names.includes('ws_read') && !names.includes('nb_add_source')); // no folder: no file tools
-  assert.match(String(seen[0].messages[0].content), /on the user's notebooks in this app/);
+  assert.match(String(seen[0].messages[0].content), /in this app \(there is no folder/);
   const overview = String(seen[1].messages.find((m) => m.role === 'tool')!.content);
   assert.match(overview, /## Learning Cpp \(id nb1aaaaa\)/);
   assert.match(overview, /chat chat1234 "Pointers" .* 2 questions, latest: "What is a pointer\?" \/ "And a reference\?"/);

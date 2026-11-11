@@ -18,7 +18,7 @@ export default function SummaryItem({ m, content, live, busy }: { m: Message; co
   const to = m.stats?.completionTokens;
   const label = live
     ? content ? 'Compacting…' : (live.phase?.label ?? 'Compacting…')
-    : content ? `Conversation compacted${from && to ? ` · ${fmtTokens(from)} → ${fmtTokens(to)} tokens` : ''}` : 'Compaction failed';
+    : content ? `${m.stats?.auto ? 'Agent compacted the conversation' : 'Conversation compacted'}${from && to ? ` · ${fmtTokens(from)} → ${fmtTokens(to)} tokens` : ''}` : 'Compaction failed';
   return (
     <div data-msg={m.id} className="group scroll-mt-4">
       <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -28,7 +28,7 @@ export default function SummaryItem({ m, content, live, busy }: { m: Message; co
           aria-expanded={open}
           disabled={!content}
           className="flex items-center gap-1.5 rounded-full border bg-background px-3 py-1 hover:bg-accent disabled:cursor-default disabled:hover:bg-background"
-          title="The model now gets this summary instead of the earlier messages, which were deleted"
+          title={m.stats?.auto ? 'The agent made this summary of the runs above, which it no longer gets; they are kept here' : 'The model now gets this summary instead of the earlier messages, which were deleted'}
         >
           <Minimize2 className="size-3.5" /> {label}
           {live && <Elapsed start={live.startedAt} />}
@@ -38,7 +38,7 @@ export default function SummaryItem({ m, content, live, busy }: { m: Message; co
           <div className="h-px flex-1 bg-border" />
           {!live && (
             <span className="flex opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-              {m.parent_id && ( // once the messages it replaced are deleted there is nothing to summarize again
+              {m.parent_id && !m.stats?.auto && ( // deleted messages: nothing to summarize again; an agent's summary sits between runs that a rewrite would delete
                 <Button variant="ghost" size="icon-xs" disabled={busy} onClick={() => void regenerate(m.id)} aria-label="Write the summary again" title="Write the summary again">
                   <RefreshCw />
                 </Button>

@@ -97,6 +97,7 @@ export interface Stats {
   totalMs?: number;
   sources?: { tokens: number; passages: number; cites?: Record<number, Cite>; bad?: number[]; queries?: string[] }; // a notebook chat: what went from its sources, what the answer cited
   finishReason?: string;
+  auto?: boolean; // a summary the agent made by itself between runs; the messages before it are kept
   after?: Stats['context']; // a /compact summary: what the chat sends from now on (estimated)
 }
 
@@ -167,7 +168,7 @@ export interface Conversation {
   leaf_id: string | null;
   project_id: string | null;
   notebook_id: string | null;
-  agent_dir: string | null; // an agent run: the folder it works in, '' when it works on the notebooks only; null: a chat
+  agent_dir: string | null; // an agent run: the folder it works in, '' when it has no folder (it works in the app); null: a chat
   agent_json?: string | null; // its AgentOptions as JSON; null = the defaults
 }
 

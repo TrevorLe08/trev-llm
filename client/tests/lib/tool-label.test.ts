@@ -39,4 +39,10 @@ test('stepsSummary: actions in words, failures, and the lines finished edits cha
   const nb = stepsSummary([call('nb_overview', {}), call('nb_chat', { chat: 'a1' }), call('nb_chat', { chat: 'b2' }), call('nb_read', { source: 'x.pdf' }), call('nb_note', { title: 'Plan', content: 'a\nb' })]);
   assert.equal(nb.text, 'Read a file, read 2 chats, looked over the notebooks, wrote a note');
   assert.equal(nb.add, 2);
+  // an agent on the app itself
+  const app = stepsSummary([call('app_overview', {}), call('app_help', { guide: 'mcp' }), call('app_set_icon', { kind: 'trev', name: 'C++', icon: '🧠' })]);
+  assert.equal(app.text, 'Read a help guide, looked over the app, used a tool');
+  assert.equal(stepsSummary([call('todo_write', { items: [] }), call('ask_user', { questions: [{ question: 'How many?' }] })]).text, 'Planned, asked you');
+  assert.equal(toolAction(call('ask_user', { questions: [{ question: 'How many?' }] })).target, 'How many?');
+  assert.equal(toolAction(call('app_set_icon', { kind: 'trev', name: 'C++', icon: '🧠' })).target, 'C++ to 🧠');
 });

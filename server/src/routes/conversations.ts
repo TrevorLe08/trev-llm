@@ -43,10 +43,9 @@ conversations.post('/', (req, res) => {
   const { projectId, notebookId } = b;
   // an agent run may read one notebook or one Trev besides its folder
   if (projectId && notebookId) throw new HttpError(400, 'A chat is in a Trev or a notebook, not both');
-  if (b.agent && !b.agentDir && !b.agent.notebooks) throw new HttpError(400, 'Give the agent a folder to work in, or let it work on your notebooks');
   if (projectId) getProject(projectId);
   if (notebookId) getNotebook(notebookId);
-  // an agent run has a folder, or '' when it works on the notebooks only; null is an ordinary chat
+  // an agent run has a folder, or '' when it has none (it works in the app: its notebooks, Trevs, Help); null is an ordinary chat
   const agentDir = b.agentDir ? agentFolder(b.agentDir) : b.agent ? '' : null;
   const id = randomUUID();
   const now = Date.now();

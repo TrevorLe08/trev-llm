@@ -8,7 +8,7 @@ export interface ToolAction {
   verb: string;
   target: string;
   file?: boolean;
-  noun?: 'chat' | 'note'; // what the summary counts it as, instead of a file
+  noun?: 'chat' | 'note' | 'guide'; // what the summary counts it as, instead of a file
   add?: number;
   del?: number;
 }
@@ -94,8 +94,15 @@ export function toolAction(c: ToolCall): ToolAction {
       return { kind: 'other', verb: 'Created notebook', target: str(a.name) };
     case 'nb_studio':
       return { kind: 'other', verb: `Made ${str(a.kind)} in`, target: str(a.notebook) };
+    // an agent's tools over the app itself (server agent/app.ts)
+    case 'app_overview':
+      return { kind: 'list', verb: 'Looked over', target: 'the app' };
+    case 'app_help':
+      return { kind: 'read', verb: 'Read help', target: str(a.guide), noun: 'guide' };
+    case 'app_set_icon':
+      return { kind: 'other', verb: `Set the icon of ${a.kind === 'trev' ? 'Trev' : 'notebook'}`, target: `${str(a.name)} to ${str(a.icon) || 'the default'}` };
     case 'ask_user':
-      return { kind: 'other', verb: 'Asked', target: str(a.question) };
+      return { kind: 'other', verb: 'Asked', target: str(a.question ?? (Array.isArray(a.questions) ? (a.questions[0] as { question?: unknown })?.question : '')) };
     case 'finish':
       return { kind: 'other', verb: 'Finished', target: '' };
   }
@@ -118,18 +125,21 @@ export function stepsSummary(calls: ToolCall[]) {
         .map((x) => x.a.target),
     ).size;
   const searches = of('search').length;
-  const others = of('other').filter((x) => x.c.name !== 'finish').length;
+  const others = of('other').filter((x) => !['finish', 'ask_user'].includes(x.c.name)).length;
   const parts = [
     count('read') && `read ${some(count('read'), 'file')}`,
     count('read', 'chat') && `read ${some(count('read', 'chat'), 'chat')}`,
+    count('read', 'guide') && `read ${some(count('read', 'guide'), 'help guide')}`,
     searches && (searches === 1 ? 'searched once' : `searched ${searches} times`),
     of('list').some((x) => x.c.name === 'nb_overview') && 'looked over the notebooks',
-    of('list').some((x) => x.c.name !== 'nb_overview') && 'listed files',
+    of('list').some((x) => x.c.name === 'app_overview') && 'looked over the app',
+    of('list').some((x) => !/^(nb|app)_overview$/.test(x.c.name)) && 'listed files',
     count('edit') && `changed ${some(count('edit'), 'file')}`,
     count('edit', 'note') && `wrote ${some(count('edit', 'note'), 'note')}`,
     of('run').length && `ran ${some(of('run').length, 'command')}`,
     of('plan').length && 'planned',
     others && `used ${some(others, 'tool')}`,
+    acts.some((x) => x.c.name === 'ask_user') && 'asked you',
   ].filter((p): p is string => !!p);
   const failed = calls.filter((c) => c.status === 'error').length;
   if (failed) parts.push(`${failed} failed`);

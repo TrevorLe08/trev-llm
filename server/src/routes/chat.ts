@@ -55,6 +55,8 @@ chat.post('/messages/:id/regenerate', async (req, res) => {
   const conv = getConversation(m.conversation_id);
   checkProvider(conv, s.providerId);
   if (m.role === 'summary' && !m.parent_id) throw new HttpError(400, 'The messages this summary replaced were deleted, so it cannot be written again');
+  // an agent's own summary sits between runs: writing it again as /compact would delete the runs after it
+  if (m.role === 'summary' && m.stats_json && JSON.parse(m.stats_json).auto) throw new HttpError(400, 'This summary was made by the agent between runs, so it cannot be written again');
   await generate(res, conv, m.role === 'user' ? m.id : m.parent_id!, s, m.role === 'summary' ? { instructions: '' } : undefined);
 });
 

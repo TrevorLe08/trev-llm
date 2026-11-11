@@ -1,9 +1,6 @@
 import { useState } from 'react';
-import { Check, ChevronRight, Loader2, X } from 'lucide-react';
-import { decideTool } from '@/state/chat.ts';
-import { useCurrentProvider } from '@/state/models.ts';
+import { ChevronRight, Loader2 } from 'lucide-react';
 import type { ToolCall } from '@/types.ts';
-import { Button } from '@/components/ui/button';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
 import { useNow } from '@/lib/use-now';
 import { cn, fmtDuration } from '@/lib/utils';
@@ -28,19 +25,13 @@ export const LineCounts = ({ add = 0, del = 0 }: { add?: number; del?: number })
   );
 
 // One tool call as a line of the reply's steps ("Edited notes.md +14 −14"), without a box: click it for the arguments
-// and the result. A call waiting for approval shows them and the Allow buttons.
-export default function ToolCallCard({ call, messageId, live }: { call: ToolCall; messageId: string; live: boolean }) {
+// and the result. A call waiting for approval shows them; its Allow / Deny is on the card above the chat box (AskCard).
+export default function ToolCallCard({ call, live }: { call: ToolCall; live: boolean }) {
   const act = toolAction(call);
   const waiting = live && call.status === 'pending';
   const [open, setOpen] = useState(false);
-  const provider = useCurrentProvider(); // a pending call belongs to the reply streaming now, on the current provider
-  const [sent, setSent] = useState(false);
   const running = call.status === 'running';
   const now = useNow(live && running && !!call.startedAt);
-  const answer = (d: 'allow' | 'always' | 'deny') => {
-    setSent(true);
-    void decideTool(messageId, call.id, d);
-  };
   const shown = open || waiting;
   const failed = call.status === 'error' || call.status === 'denied';
 
@@ -62,7 +53,7 @@ export default function ToolCallCard({ call, messageId, live }: { call: ToolCall
             {call.startedAt && fmtDuration(now - call.startedAt)}
           </span>
         )}
-        {call.status === 'pending' && <span className="shrink-0 text-amber-600 dark:text-amber-400">· awaiting approval</span>}
+        {call.status === 'pending' && <span className="shrink-0 text-amber-600 dark:text-amber-400">· awaiting approval above the chat box</span>}
         {failed && <span className="shrink-0">· {call.status === 'denied' ? 'denied' : 'failed'}</span>}
         <ChevronRight className={cn('size-3.5 shrink-0 transition-[transform,opacity] pointer-fine:opacity-0 pointer-fine:group-hover/call:opacity-100', shown && 'rotate-90 pointer-fine:opacity-100')} />
       </button>
@@ -81,23 +72,6 @@ export default function ToolCallCard({ call, messageId, live }: { call: ToolCall
               <pre className={cn('max-h-64 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs whitespace-pre-wrap', call.status === 'error' && 'text-destructive')}>{call.result}</pre>
             </div>
           )}
-        </div>
-      )}
-      {waiting && (
-        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-md bg-amber-500/10 px-3 py-2">
-          <span className="mr-auto text-xs text-muted-foreground">
-            The AI wants to run this tool. Allow?
-            {provider?.location === 'cloud' && <span className="text-amber-700 dark:text-amber-400"> The result will be sent to {provider.name} (cloud).</span>}
-          </span>
-          <Button size="sm" variant="outline" disabled={sent} onClick={() => answer('deny')}>
-            <X /> Deny
-          </Button>
-          <Button size="sm" variant="outline" disabled={sent} onClick={() => answer('always')} title="Don't ask again for this tool">
-            Always allow
-          </Button>
-          <Button size="sm" disabled={sent} onClick={() => answer('allow')} autoFocus>
-            <Check /> Allow
-          </Button>
         </div>
       )}
     </div>

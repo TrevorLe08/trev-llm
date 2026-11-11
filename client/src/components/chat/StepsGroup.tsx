@@ -9,7 +9,7 @@ import { stepsSummary } from '@/lib/tool-label.ts';
 
 // Everything a tool-using reply did before its answer (thinking, tool calls, text in between), behind one summary line.
 // Open while the reply is being written, collapsed once done; a tool waiting for approval always shows.
-export default function StepsGroup({ rounds, messageId, live, perRound }: { rounds: Round[]; messageId: string; live: boolean; perRound: boolean }) {
+export default function StepsGroup({ rounds, live, perRound }: { rounds: Round[]; live: boolean; perRound: boolean }) {
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
   const calls = rounds.flatMap((r) => r.calls);
   const waiting = live && calls.some((c) => c.status === 'pending');
@@ -43,7 +43,7 @@ export default function StepsGroup({ rounds, messageId, live, perRound }: { roun
                 </div>
               )}
               {r.calls.map((c) => (
-                <ToolCallCard key={c.id} call={c} messageId={messageId} live={live} />
+                <ToolCallCard key={c.id} call={c} live={live} />
               ))}
             </div>
           ))}

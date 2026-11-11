@@ -25,9 +25,11 @@ import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults } from '../agent/tools.ts';
 import { NOTEBOOKS_PROMPT, notebookAgentTools } from '../agent/notebooks.ts';
+import { APP_PROMPT, appAgentTools } from '../agent/app.ts';
 import { callFromText } from '../agent/repair.ts';
 import { markEnd, snapshot } from '../agent/snapshot.ts';
 
+const AUTO_COMPACT = 0.5; // an agent task compacts the runs before it once they fill this share of its context budget
 const earlierText = (summary: string) => summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;
 
 const MAX_TOOL_ROUNDS = 50; // back-to-back tool rounds before the model must answer with what it has
@@ -60,7 +62,7 @@ const created = (rounds: Round[]) =>
 // With `compact`, the reply is a /compact summary instead (no tools), stored with role 'summary'.
 export async function generate(res: Response, conv: ConversationRow, parentId: string, s: Settings, compact?: { instructions: string }) {
   const provider = getProvider(s.providerId);
-  const history = pathTo(allMessages(conv.id), parentId);
+  let history = pathTo(allMessages(conv.id), parentId); // an agent task may first compact the runs before it (compactBefore)
 
   // The settings a reply with model `m` uses (for "auto", until a model is picked: the defaults for every model).
   const cfgFor = (m: string) => {
@@ -103,6 +105,57 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
   for (const text of job.inbox.splice(0)) send('error', { message: `The run ended before it read your message "${text.slice(0, 80)}": send it again as a new message.` });
   endJob(job, () => (get('SELECT 1 FROM conversations WHERE id = ?', conv.id) ? view(conv.id) : null)); // null: chat was deleted meanwhile
 
+  // A long agent conversation: before a new task, the runs before it are summarized as /compact does, but nothing is
+  // deleted: the summary goes between them and the task (pathTo still reaches them; afterSummary sends from it), so each
+  // task does not resend them all. On any failure the task just goes on with the whole history.
+  async function compactBefore(path: typeof history) {
+    const task = path.at(-1);
+    const { summary, rest } = afterSummary(path.slice(0, -1));
+    // shortcut: with Auto the model is not picked yet, so this waits for the run's own summary (in the loop below)
+    if (task?.role !== 'user' || rest.length < 2 || s.model === AUTO) return path;
+    const infos = await listModels(provider).catch(() => []);
+    const i = infos.find((m) => m.id === s.model);
+    const old = toApiMessages(rest, '', false); // the runs' answers, without their steps
+    if (estTokens(JSON.stringify(old)) + estTokens(summary) < agentBudget(i?.loaded[0]?.contextLength ?? i?.maxContext ?? undefined) * AUTO_COMPACT) return path;
+    send('phase', { label: 'The conversation got long: compacting the earlier runs…' });
+    try {
+      let text = '';
+      const r = await streamRound(
+        provider,
+        {
+          model: s.model,
+          messages: [...(summary ? [{ role: 'system' as const, content: earlierText(summary) }] : []), ...old, { role: 'user', content: COMPACT_PROMPT }],
+          stream: true,
+          stream_options: { include_usage: true },
+          ...apiParams(cfg.params, provider),
+        } as ChatCompletionCreateParamsStreaming,
+        ac.signal,
+        () => {},
+        (c) => (text += c),
+        { kind: 'compact', conversationId: conv.id, notebookId: conv.notebook_id },
+      );
+      if (!text.trim()) return path;
+      const id = randomUUID();
+      const stats = { auto: true, promptTokens: r.usage?.prompt_tokens, completionTokens: r.usage?.completion_tokens };
+      run(
+        'INSERT INTO messages (id, conversation_id, parent_id, role, content, model, stats_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        id,
+        conv.id,
+        task.parent_id,
+        'summary',
+        text.trim(),
+        s.model,
+        JSON.stringify(stats),
+        task.created_at - 1,
+      );
+      run('UPDATE messages SET parent_id = ? WHERE id = ?', id, task.id);
+      return pathTo(allMessages(conv.id), task.id);
+    } catch (err) {
+      if (!ac.signal.aborted) send('error', { message: `Could not compact the conversation, so the run gets all of it: ${friendlyError(err, provider.name)}` });
+      return path;
+    }
+  }
+
   async function reply() {
     // An agent run: the folder as it is now, so Undo can put back what this reply changes.
     if (conv.agent_dir && !compact) {
@@ -119,9 +172,10 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // their sources, Studio and notes (no files: what they write stays in the notebook), ordinary chats create_file.
     let info: ModelInfo | undefined; // the answering model, once known: its context size and vision shape the project part
     const cites: Cite[] = []; // a notebook chat: the passages this reply may cite as [n]
-    // an agent run's approval mode and limits; agent_dir '' is a run on the notebooks only, with no folder
+    // an agent run's approval mode and limits; agent_dir '' is a run with no folder, in the app only
     const agent = conv.agent_dir !== null && !compact ? agentOptions(conv.agent_json) : null;
     const folder = conv.agent_dir || null;
+    if (agent) history = await compactBefore(history);
     // plan-first: an earlier reply asked the user (ask_user) and they answered, so the plan has been shown
     const planShown = history.some((m) => m.role === 'assistant' && m.stats_json && JSON.parse(m.stats_json).finishReason === 'ask');
     // a notebook's or Trev's tools; an agent run may have one of them to read from, besides its folder
@@ -136,6 +190,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         ? [
             ...agentTools(folder, agent.approval, agent.planFirst && !planShown),
             ...(agent.notebooks ? notebookAgentTools({ dir: folder, approval: agent.approval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false }) : []),
+            ...appAgentTools({ approval: agent.approval, mustPlan: agent.planFirst && !planShown }),
             ...attachedTools(),
           ]
       : conv.project_id || conv.notebook_id ? attachedTools()
@@ -157,7 +212,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       const p = getProject(conv.project_id);
       return `The user's Trev (project) "${p.name}" is attached: read its files with project_list, project_search and project_read.${p.instructions.trim() ? `\nIts instructions:\n${p.instructions.trim()}` : ''}`;
     };
-    const agentText = agent ? agentPrompt(folder, [attached(), agent.notebooks ? NOTEBOOKS_PROMPT : ''].filter(Boolean).join('\n'), agent.planFirst) : '';
+    const agentText = agent ? agentPrompt(folder, [attached(), APP_PROMPT, agent.notebooks ? NOTEBOOKS_PROMPT : ''].filter(Boolean).join('\n'), agent.planFirst) : '';
     const about = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : '', aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
     // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
     // may send only the passages matching the latest two questions instead).

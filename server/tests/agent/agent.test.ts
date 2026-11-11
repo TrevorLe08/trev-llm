@@ -280,6 +280,10 @@ test('approval modes, the step limit, ask_user, a notebook to read, and a run cu
   assert.deepEqual([q.content, q.stats.finishReason], ['Which file?', 'ask']);
   const list = await (await fetch(`${base}/conversations`)).json();
   assert.equal(list.find((c: { id: string }) => c.id === asking.id).waiting, 'reply');
+  // several questions with choices: the answer lists them for the chat and the history
+  reply = () => ({ call: { name: 'ask_user', args: { questions: [{ question: 'How many sources?', options: ['8-12', '4-8'] }, { question: 'Deadline?' }] } } });
+  await ask(asking.id);
+  assert.equal((await lastReply(asking.id)).content, '1. How many sources?\n   - 8-12\n   - 4-8\n\n2. Deadline?');
 
   // a notebook to read: its tools come along, and the run is told about it
   run("INSERT INTO notebooks (id, name, created_at, updated_at) VALUES ('nb-agent', 'C++ book', 1, 1)");
@@ -431,4 +435,26 @@ test('planning rounds use the planning model; a run still too long is summarized
   assert.equal(readFileSync(path.join(dir, 'big [1].bin'))[0], 2);
   await fetch(`${base}/conversations/${run2.id}`, { method: 'DELETE' });
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('a long agent conversation is compacted before the next task, keeping its messages', async () => {
+  const conv = await newRun({ agent: { approval: 'all' } });
+  reply = () => ({ call: { name: 'finish', args: { summary: 'x'.repeat(300_000) } } }); // ~75k tokens: over half the budget
+  await ask(conv.id, 'first task');
+  seen.length = 0;
+  reply = (b) => (b.tools ? { call: { name: 'finish', args: { summary: 'Done again.' } } } : { content: 'Summary: the first task was done.' });
+  await ask(conv.id, 'second task');
+  assert.equal(seen[0].tools, undefined); // the compact request goes first, without tools
+  assert.match(String(seen[0].messages.at(-1)!.content), /summary/i);
+  // the task then gets the summary instead of the long answer
+  assert.ok(!JSON.stringify(seen[1].messages).includes('x'.repeat(1000)));
+  assert.match(String(seen[1].messages[0].content), /Summary: the first task was done\./);
+  const v = await (await fetch(`${base}/conversations/${conv.id}`)).json();
+  assert.deepEqual(
+    v.messages.map((m: { role: string }) => m.role),
+    ['user', 'assistant', 'summary', 'user', 'assistant'],
+  );
+  assert.equal(v.messages[2].stats.auto, true);
+  // it cannot be written again as /compact, which would delete the runs after it
+  assert.equal((await post(`/messages/${v.messages[2].id}/regenerate`, { providerId: 'lm', model: 'small' })).status, 400);
 });

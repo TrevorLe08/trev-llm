@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { BookOpen, BookPlus, Boxes, CircleHelp, Folder, FolderPlus, MessageSquare, Plug, Plus, Puzzle, Search, Settings } from 'lucide-react';
+import { Activity, BookOpen, BookPlus, Bot, Boxes, CircleHelp, Folder, FolderPlus, MessageSquare, Plug, Plus, Puzzle, Search, Settings } from 'lucide-react';
 import { conversationsQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
 import { askNewNotebook } from '@/state/notebooks.ts';
 import { chatPath } from '@/lib/paths.ts';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { EmojiImg } from '@/components/layout/EmojiPicker.tsx';
+import { SECTIONS } from '@/components/help/sections.ts';
+import { GUIDES } from '@/components/help/guides.ts';
+import { useHelpLang } from '@/components/help/HelpLang.tsx';
 
-type Kind = 'chat' | 'project' | 'notebook' | 'page' | 'action';
+type Kind = 'chat' | 'project' | 'notebook' | 'help' | 'page' | 'action';
 interface Item {
   key: string;
   kind: Kind;
@@ -29,6 +32,7 @@ const TABS = [
   ['chat', 'Chats'],
   ['project', 'Trevs'],
   ['notebook', 'Notebooks'],
+  ['help', 'Help'],
   ['page', 'Pages'],
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -36,7 +40,9 @@ type Tab = (typeof TABS)[number][0];
 const PAGES = [
   ['/trevs', Folder, 'Trevs'],
   ['/notebooks', BookOpen, 'Notebooks'],
+  ['/agent', Bot, 'Agent'],
   ['/models', Boxes, 'Models'],
+  ['/usage', Activity, 'Usage'],
   ['/mcp', Plug, 'MCP'],
   ['/skills', Puzzle, 'Skills'],
   ['/settings', Settings, 'Settings'],
@@ -45,9 +51,10 @@ const PAGES = [
 
 const RECENTS = 6; // chats shown before anything is typed
 const PER_SECTION = 6; // per kind on the "All" tab once a query is typed
-const SECTION_TITLE: Record<Kind, string> = { chat: 'Chats', project: 'Trevs', notebook: 'Notebooks', page: 'Pages', action: 'Actions' };
+const SECTION_TITLE: Record<Kind, string> = { chat: 'Chats', project: 'Trevs', notebook: 'Notebooks', help: 'Help', page: 'Pages', action: 'Actions' };
 
-// Search palette: chats (their titles and messages, searched by the server), projects, notebooks, pages, and quick actions.
+// Search palette: chats and agent runs (their titles and messages, searched by the server), projects, notebooks, the Help
+// guides (their titles and text, in both languages), pages, and quick actions.
 export default function SearchDialog({ open, onOpenChange, onNewProject }: { open: boolean; onOpenChange: (open: boolean) => void; onNewProject: () => void }) {
   const navigate = useNavigate();
   const [q, setQ] = useState('');
@@ -55,6 +62,7 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
   const [tab, setTab] = useState<Tab>('all');
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const [lang] = useHelpLang();
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(q.trim()), 200);
@@ -84,6 +92,7 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
     const notebookName = new Map(notebooks.map((n) => [n.id, n.name]));
     const actions: Item[] = [
       { key: 'a:chat', kind: 'action', label: 'New chat', icon: <Plus />, run: go('/') },
+      { key: 'a:agent', kind: 'action', label: 'New agent task', icon: <Bot />, run: go('/agent') },
       {
         key: 'a:project',
         kind: 'action',
@@ -112,14 +121,24 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
         key: `c:${c.id}`,
         kind: 'chat',
         label: c.title,
-        hint: (c.project_id && projectName.get(c.project_id)) || (c.notebook_id && notebookName.get(c.notebook_id)) || undefined,
-        icon: <MessageSquare />,
+        // an agent run: named by its folder, or as one
+        hint: (c.agent_dir && c.agent_dir.split(/[\/]/).filter(Boolean).at(-1)) || (c.agent_dir === '' && 'Agent') || (c.project_id && projectName.get(c.project_id)) || (c.notebook_id && notebookName.get(c.notebook_id)) || undefined,
+        icon: c.agent_dir != null ? <Bot /> : <MessageSquare />,
         run: go(chatPath(c.id, c.project_id, c.notebook_id, c.agent_dir)),
       })),
-      project: projects.filter((p) => match(p.name)).map((p) => ({ key: `p:${p.id}`, kind: 'project', label: p.name, icon: <Folder />, run: go(`/trevs/${p.id}`) })),
-      notebook: notebooks
-        .filter((n) => match(n.name))
-        .map((n) => ({ key: `n:${n.id}`, kind: 'notebook', label: n.name, icon: n.icon ? <EmojiImg emoji={n.icon} className="size-4" /> : <BookOpen />, run: go(`/notebooks/${n.id}`) })),
+      project: projects.filter((p) => match(p.name)).map((p) => ({ key: `p:${p.id}`, kind: 'project', label: p.name, icon: p.icon ? <EmojiImg emoji={p.icon} className="size-4" /> : <Folder />, run: go(`/trevs/${p.id}`) })),
+      // a guide matches by its title or anything it says, in either language; shown in the language Help is read in
+      help: SECTIONS.filter((h) => !needle || [h.title.vi, h.title.en, h.summary.vi, h.summary.en, GUIDES[h.id]?.vi ?? '', GUIDES[h.id]?.en ?? ''].some(match))
+        .sort((x, y) => +[y.title.vi, y.title.en].some(match) - +[x.title.vi, x.title.en].some(match)) // a title that matches first
+        .map((h) => ({
+          key: `h:${h.id}`,
+          kind: 'help',
+          label: h.title[lang],
+          hint: h.summary[lang],
+          icon: <h.icon />,
+          run: go(`/help/${h.id}`),
+        })),
+      notebook: notebooks.filter((n) => match(n.name)).map((n) => ({ key: `n:${n.id}`, kind: 'notebook', label: n.name, icon: n.icon ? <EmojiImg emoji={n.icon} className="size-4" /> : <BookOpen />, run: go(`/notebooks/${n.id}`) })),
       page: PAGES.filter(([, , name]) => match(name)).map(([to, Icon, name]) => ({ key: `g:${to}`, kind: 'page', label: name, icon: <Icon />, run: go(to) })),
       action: actions.filter((a) => match(a.label)),
     };
@@ -129,8 +148,8 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
         { kind: 'chat', title: 'Recents', items: all.chat.slice(0, RECENTS) },
         { kind: 'action', items: all.action },
       ];
-    return (['chat', 'project', 'notebook', 'page', 'action'] as Kind[]).map((kind) => ({ kind, items: all[kind].slice(0, PER_SECTION) }));
-  }, [q, tab, chats, projects, notebooks, navigate, onOpenChange, onNewProject]);
+    return (['chat', 'project', 'notebook', 'help', 'page', 'action'] as Kind[]).map((kind) => ({ kind, items: all[kind].slice(0, PER_SECTION) }));
+  }, [q, tab, chats, projects, notebooks, lang, navigate, onOpenChange, onNewProject]);
 
   const flat = sections.flatMap((s) => s.items);
 
@@ -163,12 +182,12 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
             autoFocus
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search chats, Trevs, notebooks and pages…"
+            placeholder="Search chats, agent runs, Trevs, notebooks, Help and pages…"
             aria-label="Search"
             className="min-w-0 flex-1 bg-transparent py-1 pr-6 text-base outline-hidden placeholder:text-muted-foreground"
           />
         </div>
-        <div className="flex gap-1 border-b px-3 py-2" role="tablist" aria-label="Type">
+        <div className="flex gap-1 overflow-x-auto border-b px-3 py-2" role="tablist" aria-label="Type">
           {TABS.map(([id, label]) => (
             <button
               key={id}
@@ -201,8 +220,8 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
                         className={cn('flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-left text-sm [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground', i === active && 'bg-muted')}
                       >
                         {it.icon}
-                        <span className="truncate">{it.label}</span>
-                        {it.hint && <span className="shrink-0 text-muted-foreground">· {it.hint}</span>}
+                        <span className="max-w-[70%] shrink-0 truncate">{it.label}</span>
+                        {it.hint && <span className="min-w-0 flex-1 truncate text-muted-foreground">· {it.hint}</span>}
                       </button>
                     );
                   })}

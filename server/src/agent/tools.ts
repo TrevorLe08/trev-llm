@@ -134,13 +134,13 @@ function folderRules(dir: string) {
 }
 
 // Model-facing: what an agent run is told about its job and its folder (once per reply, so the start stays cached).
-// `dir` null: no folder, it works on the notebooks only. `attached`: the notebook's or Trev's own lines, when the run
+// `dir` null: no folder, it works in the app only (its notebooks, Trevs, Help). `attached`: the notebook's or Trev's own lines, when the run
 // has one to read from (the notebooks' lines when it has them all). `planFirst`: the user wants to see the plan before
 // anything is changed.
 export function agentPrompt(dir: string | null, attached = '', planFirst = false) {
   const files = dir ? walk(dir, dir, 100) : [];
   return [
-    `# Agent\nYou work as an agent ${dir ? `in the folder ${dir}` : "on the user's notebooks in this app (there is no folder on this computer for this task)"}. Do the user's task yourself with the tools, step by step:`,
+    `# Agent\nYou work as an agent ${dir ? `in the folder ${dir}` : "in this app (there is no folder on this computer for this task)"}. Do the user's task yourself with the tools, step by step:`,
     planFirst
       ? '0. Plan first: look at what you need, write the steps with todo_write, then call ask_user with the plan in short and wait for the OK. Change nothing before the user agrees. Once they do, tick the steps with todo_write as you go.'
       : '0. Plan: for a task of more than two steps, first call todo_write with the steps; call it again to tick each one as you finish it.',
@@ -160,7 +160,7 @@ export function agentPrompt(dir: string | null, attached = '', planFirst = false
 // The agent's tools over its folder. Reading runs freely; writing and commands ask first, unless "Always" was picked for
 // this folder or the run's approval mode lets them through.
 // `mustPlan`: plan-first is on and the plan has not been shown yet, so changing and running are refused until it is
-// (Gemma 4 E4B, only told so in the prompt, wrote and ran at once). `folder` null: a run on the notebooks only, which
+// (Gemma 4 E4B, only told so in the prompt, wrote and ran at once). `folder` null: a run in the app only, which
 // gets the plan, finish and ask_user tools.
 export function agentTools(folder: string | null, approval: AgentOptions['approval'] = 'ask', mustPlan = false): [string, Entry][] {
   const dir = folder ?? '';
@@ -343,13 +343,50 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
       'ask_user',
       {
         // ends the run like finish: the user's reply comes as their next message, so a run never waits with the folder half done
-        def: fn('ask_user', 'Ask the user a question and wait for the answer: when the task is unclear, or before something you are not sure they want.', { question: { type: 'string' } }, ['question']),
+        def: fn(
+          'ask_user',
+          'Ask the user and wait for the answer: when the task is unclear, to let them choose, or before something you are not sure they want. Ask 1 to 4 questions; give choices when you can, so they answer with a click (they may still write their own).',
+          {
+            questions: {
+              type: 'array',
+              minItems: 1,
+              maxItems: MAX_QUESTIONS,
+              items: {
+                type: 'object',
+                properties: {
+                  question: { type: 'string' },
+                  options: { type: 'array', items: { type: 'string' }, maxItems: MAX_OPTIONS, description: '2 to 6 short choices, the one you recommend first' },
+                  multi: { type: 'boolean', description: 'They may pick several choices' },
+                },
+                required: ['question'],
+              },
+            },
+          },
+          [], // not required: a call with one `question` (as the tool took before) still asks it
+        ),
         approvalKey: () => null,
-        run: async (a) => ({ ok: true, text: String(a.question ?? '') }),
+        run: async (a) => {
+          const qs = askedOf(a);
+          if (!qs.length) return { ok: false, text: 'Give at least one question in questions: [{ "question": "…", "options": ["…", "…"] }].' };
+          return { ok: true, text: qs.map((q, i) => [`${qs.length > 1 ? `${i + 1}. ` : ''}${q.question}`, ...q.options.map((o) => `   - ${o}`)].join('\n')).join('\n\n') };
+        },
       },
     ],
   ];
   return folder ? tools : tools.filter(([name]) => ['todo_write', 'finish', 'ask_user'].includes(name));
+}
+
+const MAX_QUESTIONS = 4;
+const MAX_OPTIONS = 6;
+// ask_user's questions, cleaned; a model that sends one `question` (as the tool took before) still asks it.
+// The app shows them as a card above the chat box (client components/chat/AskCard.tsx, lib/ask.ts).
+export function askedOf(a: Record<string, unknown>) {
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const list = Array.isArray(a.questions) ? a.questions : [a];
+  return list
+    .slice(0, MAX_QUESTIONS)
+    .map((q: Record<string, unknown>) => ({ question: str(q?.question), options: (Array.isArray(q?.options) ? q.options.map(str).filter(Boolean) : []).slice(0, MAX_OPTIONS) }))
+    .filter((q) => q.question);
 }
 
 // The tools that end a run; their argument is the answer.
