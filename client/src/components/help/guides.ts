@@ -721,7 +721,7 @@ Ví dụ việc giao:
 Bấm **Agent** ở thanh bên trái.
 
 - **Working folder** (tuỳ chọn): đường dẫn đầy đủ của folder, ví dụ \`D:\\Study\\cpp-lab\`. Agent chỉ đọc và sửa file **trong** folder này (không với ra ngoài, không đụng thư mục \`.git\`). Folder dữ liệu của app bị chặn.
-- **My notebooks:** bật để agent thấy mọi notebook của bạn, xem phần **Làm việc với notebook** bên dưới. Folder và notebook đều tuỳ chọn: bỏ trống folder và tắt notebook thì agent chỉ làm trong app, xem **Làm việc trong app**.
+- **My notebooks:** agent luôn **đọc** được mọi notebook của bạn (nguồn, ghi chú, chat cũ), nên cứ hỏi thẳng kiểu "tìm bài 3.9 trong file BT chương 3". Bật công tắc thì nó **sửa** được nữa: viết ghi chú, tick nguồn, làm Studio, tạo notebook; xem phần **Làm việc với notebook** bên dưới. Bỏ trống folder thì agent làm trên notebook và trong app, xem **Làm việc trong app**.
 - Gõ việc vào ô giao việc rồi nhấn **Enter**. Mỗi việc thành một lượt trong danh sách **Runs**. Mở một lượt để xem các bước, trả lời nó hoặc Undo.
 
 Trang nhớ folder và các lựa chọn của lần trước.
@@ -766,7 +766,7 @@ Panel bên phải của một lượt có các tab:
 
 ## Làm việc với notebook
 
-Bật **My notebooks** thì agent hiểu và làm việc với cả kho học của bạn:
+Agent hiểu cả kho học của bạn. Ba ý đầu dưới đây (xem, đọc, tìm) có trong mọi lượt; các ý còn lại (viết, sửa, tạo) cần bật **My notebooks**:
 
 - Nó xem **tổng quan mọi notebook**: nguồn, ghi chú, các mục Studio, các chat cùng những câu bạn hỏi gần nhất. Nhờ vậy nó biết bạn đang học gì và đã tới đâu.
 - Nó đọc lại chat cũ, đọc nguồn và ghi chú (cả nguồn chưa tick), và tìm trong nguồn.
@@ -829,7 +829,7 @@ Example tasks:
 Click **Agent** in the left sidebar.
 
 - **Working folder** (optional): the full path of a folder, e.g. \`D:\\Study\\cpp-lab\`. The agent only reads and changes files **inside** it (nothing outside, nothing in \`.git\`). The app's own data folder is refused.
-- **My notebooks:** turn it on to let the agent see all your notebooks, see **Working on notebooks** below. The folder and the notebooks are both optional: with no folder and the notebooks off, the agent works in the app only, see **Working in the app**.
+- **My notebooks:** the agent can always **read** all your notebooks (sources, notes, past chats), so just ask, e.g. "find exercise 3.9 in the chapter 3 exercises". Turn the switch on and it can **change** them too: write notes, tick sources, make Studio items, create notebooks; see **Working on notebooks** below. With no folder, the agent works on the notebooks and in the app, see **Working in the app**.
 - Type the task in the task box and press **Enter**. Each task becomes a run in the **Runs** list. Open a run to follow its steps, answer it, or undo it.
 
 The page remembers your last folder and choices.
@@ -874,7 +874,7 @@ A run's right panel has these tabs:
 
 ## Working on notebooks
 
-With **My notebooks** on, the agent understands and works on all your study material:
+The agent understands all your study material. The first three points below (overview, reading, searching) hold in every run; the rest (writing, changing, making) need **My notebooks** on:
 
 - It gets an **overview of every notebook**: sources, notes, Studio items, and the chats with your latest questions. So it knows what you study and how far you are.
 - It reads old chats, sources and notes (unticked sources too), and searches the sources.

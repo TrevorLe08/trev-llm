@@ -4,6 +4,7 @@ import { useStore } from '@/state/store.ts';
 import { conversationQuery } from '@/api/queries.ts';
 import Composer from '@/components/chat/Composer.tsx';
 import MessageItem from '@/components/chat/MessageItem.tsx';
+import { askedIn } from '@/lib/ask.ts';
 import ChatOutline from '@/components/chat/ChatOutline.tsx';
 
 const GREETINGS = [
@@ -142,10 +143,10 @@ export default function ChatView({ conversationId }: { conversationId?: string }
             i < start || i >= end ? null : // messages before the latest /compact summary are only shown, no longer sent to the model
             i < lastSummary ? (
               <div key={m.id} className="opacity-60 transition-opacity hover:opacity-100">
-                <MessageItem m={m} isLast={false} />
+                <MessageItem m={m} isLast={false} asked={m.role === 'user' ? askedIn(messages[i - 1]) : undefined} />
               </div>
             ) : (
-              <MessageItem key={m.id} m={m} isLast={i === messages.length - 1} />
+              <MessageItem key={m.id} m={m} isLast={i === messages.length - 1} asked={m.role === 'user' ? askedIn(messages[i - 1]) : undefined} />
             ),
           )}
           <div ref={bottom} aria-hidden />

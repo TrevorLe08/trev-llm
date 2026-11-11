@@ -15,6 +15,9 @@ test('toolAction: verbs, targets and line counts', () => {
   assert.deepEqual(toolAction(call('ws_edit', { path: 'a.md', old_str: 'x', new_str: 'y\nz' })), { kind: 'edit', verb: 'Edited', target: 'a.md', file: true, add: 2, del: 1 });
   assert.equal(toolAction(call('ws_write', { path: 'b.txt', content: '1\n2\n' }, 'done', 'Replaced b.txt')).verb, 'Wrote');
   assert.equal(toolAction(call('ws_write', { path: 'b.txt', content: '1\n2\n' }, 'done', 'Created b.txt')).add, 2);
+  // a replaced file or note: the counts the server measured against the old text
+  assert.deepEqual(toolAction(call('ws_write', { path: 'b.txt', content: '1\n2\n' }, 'done', 'Replaced b.txt (+3 −7 lines)')), { kind: 'edit', verb: 'Wrote', target: 'b.txt', file: true, add: 3, del: 7 });
+  assert.deepEqual([toolAction(call('nb_note', { name: 'N', content: 'x' }, 'done', 'Replaced the text of the note "N" in B (+1 −4 lines).'))].map((a) => [a.add, a.del]), [[1, 4]]);
   assert.equal(toolAction(call('ws_search', { query: 'KEY' })).target, '"KEY"');
   assert.equal(toolAction(call('mcp__github__get_issue', {})).verb, 'github › get_issue');
   assert.equal(toolAction({ ...call('ws_read', {}), args: '{broken' }).target, '');

@@ -110,8 +110,8 @@ export default function AgentPage() {
                     </span>
                     <span className="mt-1 block max-w-prose text-xs leading-relaxed font-normal text-muted-foreground">
                       {setup.notebooks
-                        ? 'It sees all your notebooks (sources, notes, Studio, past chats) to follow what you study, and can write notes, add and tick sources, make Studio items and new notebooks. Undo does not cover notebooks.'
-                        : 'Off: it does not see your notebooks.'}
+                        ? 'It reads all your notebooks (sources, notes, Studio, past chats) and can also write notes, add and tick sources, make Studio items and new notebooks. Undo does not cover notebooks.'
+                        : 'Off: it still reads your notebooks (sources, notes, past chats) to answer you, but changes nothing in them.'}
                     </span>
                   </Label>
                   <Switch id="agent-notebooks" className="mt-0.5" checked={!!setup.notebooks} onCheckedChange={(v) => pick({ notebooks: v })} />

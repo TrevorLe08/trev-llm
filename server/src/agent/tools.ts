@@ -18,7 +18,7 @@ export const AgentOptions = z.object({
   maxUsd: z.number().positive().max(1000).optional(), // at the model's price (Models page, or the one the provider lists)
   planFirst: z.boolean().default(false), // show the plan (ask_user) before changing anything
   planModel: z.string().trim().min(1).max(300).optional(), // the same provider's model for the planning rounds
-  notebooks: z.boolean().default(false), // it may read and change the user's notebooks (agent/notebooks.ts)
+  notebooks: z.boolean().default(false), // it may change the user's notebooks; every run may read them (agent/notebooks.ts)
 });
 export type AgentOptions = z.infer<typeof AgentOptions>;
 export const agentOptions = (json: string | null) => AgentOptions.parse(json ? JSON.parse(json) : {});
@@ -259,11 +259,11 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
         run: async (a) => {
           held();
           const file = inDir(dir, a.path, true);
-          const existed = existsSync(file);
+          const before = existsSync(file) ? readFileSync(file, 'utf8') : null;
           mkdirSync(path.dirname(file), { recursive: true });
           writeFileSync(file, String(a.content ?? ''));
           wrote(file);
-          return ok(`${existed ? 'Replaced' : 'Created'} ${rel(dir, file)}`);
+          return ok(before === null ? `Created ${rel(dir, file)}` : `Replaced ${rel(dir, file)} ${lineChange(before, String(a.content ?? ''))}`);
         },
       },
     ],
@@ -435,6 +435,18 @@ export function dropOldResults(messages: ChatCompletionMessageParam[], context: 
 }
 
 // Replaces the one place `oldStr` appears in `text` and saves the result; a file written with CRLF keeps its CRLF.
+// Lines a whole new text adds and removes, not counting those it keeps at the start and the end: "(+14 −2 lines)".
+// The chat reads it from the result to show a replaced file's counts (client lib/tool-label.ts).
+export function lineChange(a: string, b: string) {
+  const x = a ? a.split(/\r?\n/) : [];
+  const y = b ? b.split(/\r?\n/) : [];
+  let start = 0;
+  while (start < x.length && start < y.length && x[start] === y[start]) start++;
+  let end = 0;
+  while (end < x.length - start && end < y.length - start && x[x.length - 1 - end] === y[y.length - 1 - end]) end++;
+  return `(+${y.length - start - end} −${x.length - start - end} lines)`;
+}
+
 export function editText(text: string, oldStr: string, newStr: string, save: (t: string) => void) {
   const crlf = text.includes('\r\n');
   const conv = (s: string) => (crlf ? s.replace(/\r?\n/g, '\r\n') : s);

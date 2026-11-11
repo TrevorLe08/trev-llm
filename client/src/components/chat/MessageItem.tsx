@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
-import { AlertTriangle, Loader2, Sparkles, Check, ChevronLeft, ChevronRight, Copy, Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, Loader2, Sparkles, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, CornerDownRight, Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { splitAnswers, type AskQuestion } from '@/lib/ask.ts';
 import { useStore } from '@/state/store.ts';
 import { deleteMessage, editAndSend, editInPlace, regenerate, send, switchBranch, roundsText } from '@/state/chat.ts';
 import { AUTO, useModels, usePrices } from '@/state/models.ts';
@@ -28,8 +29,43 @@ const CUT: Record<string, string> = {
   dropped: 'The connection closed before the answer was finished.',
 };
 
+// The user's answer to an agent's questions, as a table: each question (from the AI) with the answer under it. A
+// message typed in the chat box instead of the card answers them all, shown once under the questions.
+function AskAnswers({ questions, text }: { questions: AskQuestion[]; text: string }) {
+  const answers = splitAnswers(questions, text);
+  // both may hold Markdown (`main.cpp`, a list); the AI's question in grey
+  const md = (t: string, asking = false) => <Markdown text={t} className={cn('min-w-0 flex-1 text-sm prose-p:my-0', asking && 'prose-p:text-muted-foreground prose-li:text-muted-foreground')} />;
+  const said = (t: string) => (t === '(skipped)' ? <span className="text-muted-foreground italic">Skipped</span> : md(t));
+  const row = 'flex gap-2.5 px-4 py-2';
+  return (
+    <div className="w-full max-w-[85%] overflow-hidden rounded-2xl border text-sm" role="table" aria-label="Your answers to the agent's questions">
+      {questions.map((q, i) => (
+        <div key={i} role="row" className={cn(i > 0 && 'border-t')}>
+          <div role="cell" className={cn(row, 'bg-muted/50 text-muted-foreground')}>
+            <CircleHelp className="mt-0.5 size-4 shrink-0 text-primary" />
+            {md(q.question, true)}
+          </div>
+          {answers && (
+            <div role="cell" className={cn(row, 'border-t')}>
+              <CornerDownRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+              {said(answers[i])}
+            </div>
+          )}
+        </div>
+      ))}
+      {!answers && (
+        <div role="row" className={cn(row, 'border-t')}>
+          <CornerDownRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          {md(text)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // memo: while a reply streams, only that message re-renders (it subscribes to the stream itself), not the whole history.
-export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: boolean }) {
+// asked: the questions of the reply before, when it ended asking the user (lib/ask.ts askedIn); this message answers them.
+export default memo(function MessageItem({ m, isLast, asked }: { m: Message; isLast: boolean; asked?: AskQuestion[] }) {
   const live = useStore((s) => (s.streaming?.id === m.id ? s.streaming : null));
   const busy = useStore((s) => !!s.streaming);
   const prices = usePrices();
@@ -61,7 +97,9 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
   const thinking = !!live && !usedTools && first?.thinkMs === undefined;
   // Tool replies: the final turn's text is the answer, shown in full; everything before it folds into the steps group.
   const lastRound = rounds?.at(-1);
-  const answer = usedTools && lastRound && !lastRound.calls.length ? lastRound.content : '';
+  // an agent's ask_user: its questions are on the card above the chat box, then with the answer, not in the reply's text
+  const askedHere = !!rounds?.at(-2)?.calls.some((c) => c.name === 'ask_user' && c.status === 'done');
+  const answer = usedTools && lastRound && !lastRound.calls.length && !askedHere ? lastRound.content : '';
   const steps = usedTools && rounds ? (answer ? [...rounds.slice(0, -1), { ...lastRound!, content: '' }] : rounds) : [];
 
   const saveEdit = () => {
@@ -143,6 +181,8 @@ export default memo(function MessageItem({ m, isLast }: { m: Message; isLast: bo
               </Button>
             </div>
           </div>
+        ) : isUser && asked?.length ? (
+          <AskAnswers questions={asked} text={content} />
         ) : isUser ? (
           content && (
             <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-primary px-4 py-2 whitespace-pre-wrap text-primary-foreground">

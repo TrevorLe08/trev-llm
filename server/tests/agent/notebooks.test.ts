@@ -76,8 +76,16 @@ const call = (name: string, args: object, o?: Parameters<typeof tools>[0]) =>
     .run(args as never, new AbortController().signal);
 
 test('a run with no folder works on the notebooks: its tools, its prompt, and no snapshot', async () => {
-  // no folder and no notebooks: still a run, in the app only
-  assert.equal(JSON.parse((await post('/conversations', { agent: { notebooks: false } })).text).conversation.agent_dir, '');
+  // no folder and the switch off: still a run, in the app, that reads the notebooks but cannot change them
+  const reading = JSON.parse((await post('/conversations', { agent: { notebooks: false } })).text).conversation;
+  assert.equal(reading.agent_dir, '');
+  seen.length = 0;
+  reply = () => ({ name: 'finish', args: { summary: 'x' } });
+  await post(`/conversations/${reading.id}/messages`, { providerId: 'lm', model: 'small', content: 'Bài 3.9 trong sách?' });
+  const reads = seen[0].tools!.map((t) => t.function.name);
+  assert.ok(['nb_overview', 'nb_read', 'nb_search', 'nb_outline', 'nb_chat'].every((n) => reads.includes(n)), reads.join());
+  assert.ok(!['nb_note', 'nb_note_edit', 'nb_tick', 'nb_create', 'nb_studio'].some((n) => reads.includes(n)), reads.join());
+  assert.match(String(seen[0].messages[0].content), /You can only read the notebooks/);
   const conv = JSON.parse((await post('/conversations', { agent: { notebooks: true, approval: 'all' } })).text).conversation;
   assert.equal(conv.agent_dir, '');
   seen.length = 0;

@@ -34,6 +34,13 @@ export function lineDiff(a: string, b: string) {
   return { add: y.length - start - end, del: x.length - start - end };
 }
 
+// A whole file or note written: what the server measured against the old text when it replaced one ("(+14 −2 lines)",
+// server agent/tools.ts lineChange), else every line it wrote is new.
+const written = (c: ToolCall, a: Record<string, unknown>) => {
+  const m = /\(\+(\d+) −(\d+) lines\)/.exec(c.result ?? '');
+  return m ? { add: +m[1], del: +m[2] } : { add: lineCount(str(a.content)) };
+};
+
 export function toolAction(c: ToolCall): ToolAction {
   const a = argsOf(c);
   switch (c.name) {
@@ -57,8 +64,7 @@ export function toolAction(c: ToolCall): ToolAction {
     case 'ws_write':
     case 'project_create_file':
     case 'create_file':
-      // a replaced file's old lines are not known here: only what it wrote counts
-      return { kind: 'edit', verb: c.result?.startsWith('Replaced') ? 'Wrote' : 'Created', target: str(a.path ?? a.name), file: true, add: lineCount(str(a.content)) };
+      return { kind: 'edit', verb: c.result?.startsWith('Replaced') ? 'Wrote' : 'Created', target: str(a.path ?? a.name), file: true, ...written(c, a) };
     case 'notebook_create_note':
       return { kind: 'edit', verb: 'Created note', target: str(a.name ?? a.title), add: lineCount(str(a.content)) };
     case 'run_command':
@@ -86,7 +92,7 @@ export function toolAction(c: ToolCall): ToolAction {
     case 'nb_search':
       return { kind: 'search', verb: 'Searched', target: `"${str(a.query)}" in ${str(a.source || a.notebook)}` };
     case 'nb_note':
-      return { kind: 'edit', verb: 'Wrote note', target: str(a.name ?? a.title), noun: 'note', add: lineCount(str(a.content)) };
+      return { kind: 'edit', verb: 'Wrote note', target: str(a.name ?? a.title), noun: 'note', ...written(c, a) };
     case 'nb_note_edit':
       return { kind: 'edit', verb: 'Edited note', target: str(a.note), noun: 'note', ...lineDiff(str(a.old_str), str(a.new_str)) };
     case 'nb_add_source':

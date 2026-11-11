@@ -14,7 +14,7 @@ import { startImages } from '../rag/images.ts';
 import { pageStarts, uploadFile } from '../routes/uploads.ts';
 import { freshSummaries, pagesLabel } from '../chat/summaries.ts';
 import { pageAt } from '../core/documents.ts';
-import { editText, inDir, type AgentOptions } from './tools.ts';
+import { editText, inDir, lineChange, type AgentOptions } from './tools.ts';
 
 // An agent run's way into the user's notebooks (the Agent page's "Notebooks" switch): an overview of all of them, so it
 // sees what the user studies and how far they are, reading their sources, notes and chats, and changing them as asked
@@ -28,17 +28,23 @@ const OUTLINE_LINE = 240; // characters of each part's summary in nb_outline
 const CHATS = 8; // chats per notebook in the overview
 const ASKED = 3; // of each, the latest questions shown
 
-// Model-facing: the lines of the agent prompt about the notebooks.
-export const NOTEBOOKS_PROMPT = [
+// Model-facing: the lines of the agent prompt about the notebooks. Every run may read them; `write` (the My notebooks
+// switch) lets it change them too.
+const READ_PROMPT = [
   "The user's notebooks are open to you with the nb_ tools. Each notebook is a subject they study: its sources (documents), notes, Studio items (quizzes, flashcards, summaries…) and the chats where they asked about it.",
   'To understand what they study and how far they are, start with nb_overview, then read what matters: chats with nb_chat (what they asked and were answered), notes and sources with nb_read and nb_search. Name notebooks, sources and chats exactly as nb_overview lists them.',
   'A long source (over about 15k tokens, a book or a long course) is not read whole: nb_outline gives its parts with their pages (from its summaries), nb_search with that source finds the passages a task needs, by meaning and by words; then nb_read only those parts, by page or offset.',
+];
+const READ_ONLY = 'You can only read the notebooks in this run: to write notes, tick sources or make Studio items, the user turns on "My notebooks" on the Agent page for a new run. Say so when a task needs it.';
+const READS = new Set(['nb_overview', 'nb_chat', 'nb_read', 'nb_outline', 'nb_search']);
+export const notebooksPrompt =(write: boolean) => [...READ_PROMPT, ...(write ? WRITE_PROMPT : [READ_ONLY])].join('\n');
+const WRITE_PROMPT = [
   'A note you write is added unticked: the notebook chats do not read it until the user ticks it (nb_tick, when they ask). What you change in notebooks cannot be undone with Undo.',
   // a study plan the agent keeps up to date, and quizzes whose mistakes feed it
   'A study plan is a note titled "Study plan" in the notebook: a Markdown checklist by date, one line a day, e.g. "- [ ] Thu 13/11 · Chapter 2.1–2.3, then the flashcards (Computer Architecture.pdf)", sized to the time the user has. Ask them first (ask_user) what you cannot see: the goal and its date, the time per day, the days off.',
   'To follow a plan up: read it with nb_read, see what the user did since (nb_overview: chats, Studio items and their dates; the "Mistakes" note), tick what is done with nb_note_edit ("- [ ]" to "- [x]"), move what was missed to the next days (when several lines change, write the whole plan again with nb_note: one step, and the old text is kept), add a review of the parts they got wrong, and tell them in short where they stand.',
   'To check what the user understood (after a part of the plan, or when they ask): make a quiz with nb_studio (kind quiz, topic: that part, count fewer); it shows in this chat for them to take, so finish and tell them to send their results with the button at its end. ask_user is only for asking them, never for a quiz. When the results come back, add each question they got wrong to the note "Mistakes" with nb_note and append: true (the question, their answer, the right one), then give their score and what to go over again.',
-].join('\n');
+];
 
 const cap = (s: string) => (s.length > MAX_OUT ? `${s.slice(0, MAX_OUT)}\n…[cut]` : s);
 const day = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -110,7 +116,7 @@ function describe(nb: NotebookRow & { active_at: number }, full: boolean) {
 // The agent's notebook tools. Reading runs freely; writing asks in the "ask" approval mode, and a Studio item (which
 // costs a model's tokens) asks unless nothing asks; `mustPlan` holds every change until the plan is shown, as for files.
 // `dir`: the run's folder, from which nb_add_source takes files (none: that tool is left out).
-export function notebookAgentTools(o: { dir: string | null; approval: AgentOptions['approval']; mustPlan: boolean; conversationId: string; who: () => { provider: ProviderRow; model: string }; ui: boolean; check?: SelfCheck }): [string, Entry][] {
+export function notebookAgentTools(o: { dir: string | null; approval: AgentOptions['approval']; mustPlan: boolean; conversationId: string; who: () => { provider: ProviderRow; model: string }; ui: boolean; check?: SelfCheck; write?: boolean }): [string, Entry][] {
   const writeKey = () => (o.approval === 'ask' && !o.mustPlan ? 'agent:notebooks:write' : null);
   const costKey = () => (o.approval === 'all' || o.mustPlan ? null : 'agent:notebooks:studio');
   const held = () => {
@@ -312,7 +318,7 @@ export function notebookAgentTools(o: { dir: string | null; approval: AgentOptio
             saveNote(old.id, old.name, content);
             touch(nb.id);
             wrote(old.name);
-            return ok(`Replaced the text of the note "${old.name}" in ${nb.name}.`);
+            return ok(`Replaced the text of the note "${old.name}" in ${nb.name} ${lineChange(old.text ?? '', content)}.`);
           }
           const { name } = addNote(nb.id, title, content, false);
           if (a.append !== true) wrote(name);
@@ -430,5 +436,6 @@ export function notebookAgentTools(o: { dir: string | null; approval: AgentOptio
       },
     ],
   ];
-  return o.dir ? tools : tools.filter(([name]) => name !== 'nb_add_source');
+  // without the My notebooks switch, only reading; nb_add_source needs a folder to add from
+  return tools.filter(([name]) => (o.write !== false || READS.has(name)) && (o.dir || name !== 'nb_add_source'));
 }

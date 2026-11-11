@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, ChevronDown, CircleHelp, CornerDownLeft, ShieldCheck, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, CircleHelp, CornerDownLeft, ShieldCheck } from 'lucide-react';
 import { conversationQuery } from '@/api/queries.ts';
 import { useStore } from '@/state/store.ts';
 import { decideTool, say } from '@/state/chat.ts';
@@ -20,7 +20,6 @@ interface Card {
   questions: { title: string; options: Option[]; multi: boolean }[];
   other: string; // the placeholder of the write-your-own row; '' = none
   skip: boolean;
-  close: boolean;
 }
 
 const DECISIONS = ['allow', 'always', 'deny'] as const;
@@ -38,7 +37,6 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
   const messages = useQuery(conversationQuery(conversationId)).data?.messages;
   const provider = useCurrentProvider();
   const [decided, setDecided] = useState<string[]>([]); // calls answered here, until the stream says so
-  const [closed, setClosed] = useState(''); // the key of a card the user closed
 
   const pending = run?.rounds.flatMap((r) => r.calls).filter((c) => c.status === 'pending' && !decided.includes(c.id)) ?? [];
   const last = messages?.at(-1);
@@ -55,16 +53,14 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
         }),
         other: agent ? 'Deny, and tell it what to do instead' : '',
         skip: false,
-        close: false,
       }
-    : qs.length && last && closed !== last.id
+    : qs.length && last
       ? {
           key: last.id,
           kind: 'ask',
           questions: qs.map((q) => ({ title: q.question, options: q.options.map((label) => ({ label })), multi: q.multi })),
           other: qs.some((q) => q.options.length) ? 'Other (write your answer)' : 'Write your answer',
           skip: true,
-          close: true,
         }
       : null;
 
@@ -74,7 +70,6 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
       key={card.key}
       card={card}
       cloud={card.kind === 'approve' && provider?.location === 'cloud' ? provider.name : ''}
-      onClose={() => setClosed(card.key)}
       onDone={(answers) => {
         if (card.kind === 'ask') return onAnswer(answersText(qs, answers));
         // one approval per question, in order
@@ -91,7 +86,8 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
   );
 }
 
-function Questions({ card, cloud, onClose, onDone }: { card: Card; cloud: string; onClose: () => void; onDone: (answers: AskAnswer[]) => void }) {
+// The questions show only here (not in the reply's text), so the card folds to its question line rather than closing.
+function Questions({ card, cloud, onDone }: { card: Card; cloud: string; onDone: (answers: AskAnswer[]) => void }) {
   const n = card.questions.length;
   const [i, setI] = useState(0);
   const [folded, setFolded] = useState(false);
@@ -133,7 +129,7 @@ function Questions({ card, cloud, onClose, onDone }: { card: Card; cloud: string
         } else if (e.key === 'Enter' && answered) {
           e.preventDefault();
           next();
-        } else if (e.key === 'Escape' && card.close) onClose();
+        } else if (e.key === 'Escape') setFolded(true);
       }}
     >
       <div className="flex items-center gap-2 px-4 pt-3 pb-1">
@@ -153,11 +149,6 @@ function Questions({ card, cloud, onClose, onDone }: { card: Card; cloud: string
         <Button variant="ghost" size="icon-xs" className="text-muted-foreground" onClick={() => setFolded(!folded)} aria-expanded={!folded} aria-label={folded ? 'Show the choices' : 'Hide the choices'}>
           <ChevronDown className={cn('transition-transform', folded && 'rotate-180')} />
         </Button>
-        {card.close && (
-          <Button variant="ghost" size="icon-xs" className="text-muted-foreground" onClick={onClose} aria-label="Close, and answer in the chat box instead">
-            <X />
-          </Button>
-        )}
       </div>
       {cloud && !folded && <p className="px-4 text-xs text-amber-700 dark:text-amber-400">The result will be sent to {cloud} (cloud).</p>}
       {!folded && (

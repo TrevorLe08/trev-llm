@@ -28,3 +28,20 @@ export function answersText(questions: AskQuestion[], answers: AskAnswer[]) {
   if (questions.length === 1) return said(answers[0]);
   return questions.map((q, i) => `${i + 1}. ${q.question}\n→ ${said(answers[i])}`).join('\n\n');
 }
+
+// The questions of a reply that ended asking the user (its last ask_user call), so the message answering it is shown
+// as questions and answers rather than as a chat bubble.
+export function askedIn(m: { role: string; stats?: { finishReason?: string } | null; steps?: { calls: { name: string; args: string }[] }[] | null } | undefined) {
+  if (m?.role !== 'assistant' || m.stats?.finishReason !== 'ask') return NONE;
+  const call = m.steps?.flatMap((r) => r.calls).findLast((c) => c.name === 'ask_user');
+  return call ? askQuestions(call.args) : NONE;
+}
+const NONE: AskQuestion[] = []; // one array, so a memoised message is not drawn again for a new empty one
+
+// answersText read back: one answer per question. A message typed in the chat box instead is the answer to them all
+// (null: shown once, under every question).
+export function splitAnswers(questions: AskQuestion[], text: string): string[] | null {
+  if (questions.length === 1) return [text];
+  const found = questions.map((q, i) => new RegExp(`(?:^|\\n\\n)${i + 1}\\. [^\\n]*\\n→ ([\\s\\S]*?)(?=\\n\\n\\d+\\. |$)`).exec(text)?.[1]);
+  return found.every((a) => a !== undefined) ? (found as string[]) : null;
+}
