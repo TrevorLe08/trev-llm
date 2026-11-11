@@ -1,6 +1,6 @@
 <a id="readme-top"></a>
-<!-- Logo đặt ở đây khi có: <img src="docs/logo.png" alt="Trev LLM" width="96" height="96"> -->
 <div align="center">
+<img src="assets/logo.png" alt="Trev LLM" width="96" height="96">
 
 <h1>Trev LLM</h1>
 
