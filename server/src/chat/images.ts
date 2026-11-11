@@ -232,9 +232,9 @@ export function imageTool(store: PictureStore, conv: Pick<ConversationRow, 'id' 
       {
         def: fn(
           'image_create',
-          'Draw a picture for the user, or change one (give it in "from"): a drawing, a photo, an illustration, a logo, an icon. Write the prompt in English and in detail: the subject, the style, the colours, the light, any text that must appear in it. The picture is shown to the user under your reply; you do not see it.',
+          'Draw a picture for the user, or change one (give it in "from"): a drawing, a photo, an illustration, a logo, an icon. Call it at once, writing nothing before it. Write the prompt in English and in detail: the subject, the style, the colours, the light, any text that must appear in it. But when the user gives the prompt themselves (in quotes, after "prompt:", or saying to use it as it is, word for word, exactly), put exactly their words in prompt: no translation, nothing added, removed or reworded. The picture is shown to the user under your reply; you do not see it.',
           {
-            prompt: { type: 'string', description: 'What to draw, in English and in detail; for a change, what to change' },
+            prompt: { type: 'string', description: "What to draw, in English and in detail; for a change, what to change. The user's own prompt: copied exactly" },
             name: { type: 'string', description: 'File name, e.g. red-fox.png' },
             aspect: { type: 'string', enum: [...ASPECTS], description: 'Shape: 1:1 square (default), 16:9 wide, 9:16 tall, 4:3, 3:4' },
             from: { type: 'array', items: { type: 'string' }, description: 'Pictures to start from, by file name: one the user sent, one made earlier, or one in the files' },

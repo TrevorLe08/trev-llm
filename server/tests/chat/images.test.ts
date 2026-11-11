@@ -47,7 +47,7 @@ const mock = http.createServer((req, res) => {
     const b = JSON.parse(raw) as Body;
     chats.push(b);
     const r = reply(b);
-    const delta = r.call ? { role: 'assistant', tool_calls: [{ index: 0, id: `c${chats.length}`, type: 'function', function: { name: r.call.name, arguments: JSON.stringify(r.call.args) } }] } : { role: 'assistant', content: r.content };
+    const delta = r.call ? { role: 'assistant', ...(r.content && { content: r.content }), tool_calls: [{ index: 0, id: `c${chats.length}`, type: 'function', function: { name: r.call.name, arguments: JSON.stringify(r.call.args) } }] } : { role: 'assistant', content: r.content };
     const chunk = (c: object) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: 'm', ...c })}\n\n`;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.write(chunk({ choices: [{ index: 0, delta }] }));
@@ -121,10 +121,12 @@ test('the Image tab: 9Router-style list, pick, try; a cloud provider is refused 
 test('a chat: the picture is kept with the reply, and the next one starts from it by name', async () => {
   allowAlways('image_create');
   const conv = (await call('POST', '/conversations', {})).data.conversation.id;
-  reply = drawThen({ prompt: 'a red fox in snow', name: 'fox.jpg', aspect: '16:9' });
+  // "drawing it now…" said before the call is dropped (Gemini 3.5 Flash Lite wrote it as a ```ui block)
+  reply = (b) => (b.messages.at(-1)?.role === 'tool' ? { content: 'Here it is.' } : { content: 'Đang vẽ, đợi xíu...', call: { name: 'image_create', args: { prompt: 'a red fox in snow', name: 'fox.jpg', aspect: '16:9' } } });
   chats.length = 0;
   await send(conv, 'vẽ con cáo');
   assert.ok(toolNames(chats[0]).includes('image_create'));
+  assert.deepEqual(JSON.parse(lastReply(conv).steps_json!).map((r: { content: string }) => r.content), ['', 'Here it is.']);
   const files = JSON.parse(lastReply(conv).attachments_json) as { id: string; name: string; mime: string }[];
   assert.deepEqual(files.map((f) => [f.name, f.mime]), [['fox.png', 'image/png']]); // the extension follows the bytes
   assert.deepEqual(readFileSync(path.join(UPLOAD_DIR, files[0].id)), PNG);

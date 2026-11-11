@@ -41,6 +41,21 @@ const written = (c: ToolCall, a: Record<string, unknown>) => {
   return m ? { add: +m[1], del: +m[2] } : { add: lineCount(str(a.content)) };
 };
 
+// What the model wrote between its tool calls, as plain words beside its thinking: a ```ui block drawn there (a small model
+// wraps even "drawing it now…" in one) gives its text, or nothing.
+export function stepText(content: string) {
+  return content
+    .replace(/```ui\s*\n([\s\S]*?)```/g, (_, json: string) => {
+      try {
+        const v = JSON.parse(json) as { text?: unknown; title?: unknown };
+        return typeof v.text === 'string' ? v.text : typeof v.title === 'string' ? v.title : '';
+      } catch {
+        return '';
+      }
+    })
+    .trim();
+}
+
 export function toolAction(c: ToolCall): ToolAction {
   const a = argsOf(c);
   switch (c.name) {

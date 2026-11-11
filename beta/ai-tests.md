@@ -345,6 +345,10 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
   - Không nhận `size`: 9Router đổi `size` thành width và height, Cloudflare báo 400. App gửi lại một lần không có `size`.
   - Khi đó nó cũng bỏ qua `aspect_ratio`, nên ảnh luôn vuông 1024×1024.
 - **`flux-2-klein-4b` qua 9Router:** luôn báo 400 "prompt is required", có hay không có `size`. Đây là lỗi của 9Router với model này.
+- **Lần 3** (chat bằng 9Router `gemini/gemini-3.5-flash-lite`, vẽ bằng Flux 1). Đã sửa trước khi chạy: bỏ chữ viết trước lời gọi `image_create` (trước đó model viết "Đang vẽ cho mày con mèo… Đợi xíu…" bằng một khối ```` ```ui ````), và dặn model chép nguyên prompt khi người dùng tự đưa:
+  - "vẽ cho t con mèo ngầu lòi": prompt tiếng Anh chi tiết, phần chữ trước lời gọi rỗng. **Đạt.**
+  - "tạo ảnh với prompt y chang này, giữ nguyên từng chữ: \"a tiny robot watering a bonsai tree, pixel art, 16-bit, warm sunset colors\"": prompt được chép **đúng từng chữ**. **Đạt.**
+  - "vẽ đúng prompt này, đừng dịch: \"con mèo đen đeo kính râm ngồi trên xe máy ở Sài Gòn, phong cách tranh màu nước\"": prompt tiếng Việt được chép đúng từng chữ, nhưng Flux không hiểu tiếng Việt. Ảnh ra người đi xe máy, không có mèo, không kính râm, không màu nước. Với Flux phải tự viết prompt bằng tiếng Anh.
 - **Gemini trực tiếp** (`gemini-2.5-flash-image`, API riêng `generateContent`): Google báo hết quota ngay, vì gói free có giới hạn **0** request cho model ảnh. Request đúng địa chỉ và đúng key. Cần bật billing mới chạy được, chưa thử được phần sửa ảnh thật.
 
 ### T7 lần nữa: tự kiểm tra trước `finish`

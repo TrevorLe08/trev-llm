@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronRight, Loader2, MessageSquareText } from 'lucide-react';
 import type { Round } from '@/types.ts';
 import { cn, fmtDuration } from '@/lib/utils';
 import Markdown from '@/components/chat/Markdown.tsx';
 import Thinking from '@/components/chat/Thinking.tsx';
 import ToolCallCard, { LineCounts } from '@/components/chat/ToolCallCard.tsx';
-import { stepsSummary } from '@/lib/tool-label.ts';
+import { stepText, stepsSummary } from '@/lib/tool-label.ts';
 
 // Everything a tool-using reply did before its answer (thinking, tool calls, text in between), behind one summary line.
 // Open while the reply is being written, collapsed once done; a tool waiting for approval always shows.
@@ -37,9 +37,13 @@ export default function StepsGroup({ rounds, live, perRound }: { rounds: Round[]
                 </div>
               ))}
               {perRound && r.reasoning && <Thinking text={r.reasoning} ms={r.thinkMs} start={r.thinkStart} active={live && i === rounds.length - 1 && r.thinkMs === undefined} />}
-              {r.content && (
-                <div className="px-1 text-muted-foreground">
-                  <Markdown text={r.content} />
+              {stepText(r.content) && (
+                // said between tool calls: a step like the thinking's, not an answer card
+                <div className="flex gap-3">
+                  <MessageSquareText className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0 flex-1 leading-relaxed text-muted-foreground [&_p]:my-0">
+                    <Markdown text={stepText(r.content)} />
+                  </div>
                 </div>
               )}
               {r.calls.map((c) => (

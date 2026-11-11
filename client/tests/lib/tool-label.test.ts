@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lineDiff, stepsSummary, toolAction } from '../../src/lib/tool-label.ts';
+import { lineDiff, stepText, stepsSummary, toolAction } from '../../src/lib/tool-label.ts';
 import type { ToolCall } from '../../src/types.ts';
 
 const call = (name: string, args: object, status: ToolCall['status'] = 'done', result?: string) => ({ id: name, name, args: JSON.stringify(args), status, result }) as ToolCall;
@@ -26,6 +26,12 @@ test('toolAction: verbs, targets and line counts', () => {
   // a picture: the name it was saved under once known, "Edited picture" when it started from another
   assert.deepEqual(toolAction({ ...call('image_create', { prompt: 'fox', name: 'fox.jpg' }), file: { id: 'a', path: 'fox.png' } }), { kind: 'edit', verb: 'Drew', target: 'fox.png', file: true });
   assert.deepEqual([toolAction(call('image_create', { prompt: 'blue', name: 'fox2.png', from: ['fox.png'] }, 'running'))].map((a) => [a.verb, a.target]), [['Edited picture', 'fox2.png']]);
+});
+
+test('stepText: a ui block written between tool calls reads as its plain words', () => {
+  assert.equal(stepText('```ui\n{\n  "type": "text",\n  "text": "Đang vẽ cho mày con mèo."\n}\n```\n'), 'Đang vẽ cho mày con mèo.');
+  assert.equal(stepText('Let me look.\n\n```ui\n{"type":"chart","data":[1]}\n```'), 'Let me look.');
+  assert.equal(stepText('```ui\n{broken\n```'), '');
 });
 
 test('stepsSummary: actions in words, failures, and the lines finished edits changed', () => {

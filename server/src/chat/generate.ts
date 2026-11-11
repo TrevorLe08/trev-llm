@@ -498,6 +498,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           }
 
           const round = rounds.at(-1)!;
+          // "Drawing it now, wait…" written before image_create: the picture shows it, the words only clutter the reply
+          if (calls.every((c) => c.name === 'image_create')) round.content = '';
           round.calls = calls.map((c) => ({ id: c.id || randomUUID(), name: c.name, args: c.args || '{}', status: 'pending', extra: c.extra }));
           apiMessages.push({ role: 'assistant', content: round.content || null, tool_calls: toolCallParams(round.calls) });
           const shown: ChatCompletionContentPart[] = []; // images tools opened, for a message after the results
