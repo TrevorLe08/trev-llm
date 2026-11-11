@@ -68,7 +68,8 @@ export function apiParams({ top_k, min_p, repeat_penalty, json_schema, stop, ...
   return vendorParams(vendorOf(provider), {
     ...std,
     ...(stop?.length && { stop }),
-    ...(kind !== 'openai' && { top_k, min_p, repeat_penalty }),
+    ...(kind === 'llamacpp' && { top_k, min_p, repeat_penalty }),
+    ...(kind === 'gemini' && { top_k }), // Google's API has topK (models/gemini.ts)
     ...(json_schema && {
       response_format: { type: 'json_schema' as const, json_schema: { name: 'response', strict: true, schema: JSON.parse(json_schema) } },
     }),

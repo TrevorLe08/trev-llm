@@ -6,7 +6,9 @@ import { get, run, UPLOAD_DIR, type ConversationRow, type ProviderRow } from '..
 import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage } from '../core/usage.ts';
 import { inDir } from '../agent/tools.ts';
-import { apiOf, choiceProvider, geminiModels, geminiRoot, ModelChoice } from '../models/endpoint.ts';
+import type { GenerateContentResponse } from '@google/genai';
+import { apiOf, choiceProvider, geminiModels, ModelChoice } from '../models/endpoint.ts';
+import { googleClient } from '../models/gemini.ts';
 import { openaiClient } from '../models/providers.ts';
 import { modelId, vendorOf } from '../models/vendors.ts';
 import type { Entry } from '../tools/index.ts';
@@ -15,8 +17,8 @@ import { addProjectFile, fn, projectFiles, projectPath } from './projects.ts';
 import { allMessages, attachmentIdsOf } from './store.ts';
 
 // Making pictures: the model picked on the Models page's Image tab draws what a chat, a Trev or an agent run asks
-// image_create for. Gemini directly through its own API (its OpenAI-compatible one cannot make pictures with these
-// models), everything else (9Router, OpenAI, a local image server) through the OpenAI images API.
+// image_create for. Google's models through its own API and SDK (its OpenAI-compatible one cannot make pictures with
+// these models), everything else (9Router, OpenAI, a local image server) through the OpenAI images API.
 export const ImageChoice = ModelChoice; // a provider's model, or one at an endpoint typed on the tab (models/endpoint.ts)
 export type ImageChoice = ModelChoice;
 
@@ -52,7 +54,7 @@ const EXT: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg',
 // named like one. llama.cpp makes no pictures: a local image server is added as an OpenAI-compatible provider.
 export async function imageModels(p: ProviderRow, c?: Pick<ModelChoice, 'custom'>): Promise<string[]> {
   if (p.kind === 'llamacpp' || vendorOf(p) === 'anthropic') return [];
-  if (c?.custom?.api === 'gemini') return geminiModels(p, 'image');
+  if (apiOf(p, c) === 'gemini') return geminiModels(p, 'image');
   if (!vendorOf(p)) {
     const res = await fetch(`${p.base_url.replace(/\/$/, '')}/models/image`, { headers: { Authorization: `Bearer ${p.api_key || 'none'}` }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
     const list = res?.ok ? ((await res.json().catch(() => ({}))) as { data?: { id: string }[] }).data : undefined;
@@ -61,26 +63,35 @@ export async function imageModels(p: ProviderRow, c?: Pick<ModelChoice, 'custom'
   return (await (await openaiClient(p)).models.list()).data.map((m) => modelId(m.id)).filter((id) => NAMED.test(id));
 }
 
-// Gemini's own generateContent request: the pictures to start from, then the words.
+// Gemini's own generateContent request (Google SDK): the pictures to start from, then the words.
 export function geminiBody(prompt: string, aspect: Aspect, inputs: Picture[]) {
   return {
-    contents: [{ parts: [...inputs.map((p) => ({ inlineData: { mimeType: p.mime, data: Buffer.from(p.bytes).toString('base64') } })), { text: prompt }] }],
-    generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: aspect } },
+    contents: [{ role: 'user', parts: [...inputs.map((p) => ({ inlineData: { mimeType: p.mime, data: Buffer.from(p.bytes).toString('base64') } })), { text: prompt }] }],
+    config: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: aspect } },
   };
 }
-type GeminiReply = {
-  candidates?: { finishReason?: string; content?: { parts?: { text?: string; inlineData?: { mimeType?: string; data?: string } }[] } }[];
-  promptFeedback?: { blockReason?: string };
-  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
-  error?: { message?: string };
-};
-export function geminiPicture(r: GeminiReply): Uint8Array {
+export function geminiPicture(r: Pick<GenerateContentResponse, 'candidates' | 'promptFeedback'>): Uint8Array {
   const parts = r.candidates?.[0]?.content?.parts ?? [];
   const data = parts.find((p) => p.inlineData?.data)?.inlineData!.data;
   if (data) return Buffer.from(data, 'base64');
   const said = parts.map((p) => p.text ?? '').join(' ').trim();
   const why = r.promptFeedback?.blockReason ?? r.candidates?.[0]?.finishReason;
   throw new Error(`The model sent no picture${why ? ` (${why})` : ''}${said ? `: ${said.slice(0, 300)}` : ''}`);
+}
+
+// Through Google's SDK: Imagen (generateImages: words only) or a Gemini image model (generateContent: words and pictures).
+async function googlePicture(p: ProviderRow, model: string, prompt: string, aspect: Aspect, inputs: Picture[], signal?: AbortSignal) {
+  const ai = googleClient(p);
+  if (/^imagen/i.test(model)) {
+    if (inputs.length) throw new Error(`${model} only draws from words; pick a Gemini image model to change a picture`);
+    const r = await ai.models.generateImages({ model, prompt, config: { numberOfImages: 1, aspectRatio: aspect, abortSignal: signal } });
+    const g = r.generatedImages?.[0];
+    if (!g?.image?.imageBytes) throw new Error(`The model sent no picture${g?.raiFilteredReason ? `: ${g.raiFilteredReason}` : ''}`);
+    return { bytes: Buffer.from(g.image.imageBytes, 'base64'), input: 0, output: 0 };
+  }
+  const b = geminiBody(prompt, aspect, inputs);
+  const r = await ai.models.generateContent({ model, contents: b.contents, config: { ...b.config, abortSignal: signal } });
+  return { bytes: geminiPicture(r), input: r.usageMetadata?.promptTokenCount ?? 0, output: r.usageMetadata?.candidatesTokenCount ?? 0 };
 }
 
 // One picture from `prompt`, starting from `inputs` when given (an edit). Refused for a cloud provider in local-only
@@ -94,16 +105,9 @@ export async function makeImage(c: ImageChoice, o: { prompt: string; aspect?: As
   let bytes: Uint8Array;
   const vendor = vendorOf(p);
   if (apiOf(p, c) === 'gemini') {
-    const res = await fetch(`${geminiRoot(p.base_url)}/models/${encodeURIComponent(modelId(c.model))}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': p.api_key },
-      body: JSON.stringify(geminiBody(o.prompt, aspect, inputs)),
-      signal,
-    });
-    const r = (await res.json().catch(() => ({}))) as GeminiReply;
-    if (!res.ok) throw Object.assign(new Error(r.error?.message ?? `${p.name} answered ${res.status}`), { status: res.status });
-    logUsage(use, p.id, c.model, { input: r.usageMetadata?.promptTokenCount ?? 0, output: r.usageMetadata?.candidatesTokenCount ?? 0 });
-    bytes = geminiPicture(r);
+    const r = await googlePicture(p, modelId(c.model), o.prompt, aspect, inputs, signal);
+    logUsage(use, p.id, c.model, { input: r.input, output: r.output });
+    bytes = r.bytes;
   } else {
     const client = await openaiClient(p);
     const size = SIZES[aspect] as '1024x1024';

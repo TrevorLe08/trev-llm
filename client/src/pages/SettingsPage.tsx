@@ -26,15 +26,22 @@ import { toast } from 'sonner';
 
 type Status = { kind: 'busy' } | { kind: 'ok' | 'error'; text: string } | null;
 
-// AI companies used directly with your own API key. All take OpenAI-style requests; the server smooths over the
-// differences (server/src/models/vendors.ts) and knows them by address.
-const PRESETS = [
-  { name: 'OpenAI', url: 'https://api.openai.com/v1', keys: 'https://platform.openai.com/api-keys' },
-  { name: 'Google Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai', keys: 'https://aistudio.google.com/apikey' },
-  { name: 'Anthropic Claude', url: 'https://api.anthropic.com/v1', keys: 'https://platform.claude.com/settings/keys' },
-  { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1', keys: 'https://openrouter.ai/keys' },
+// AI companies used directly with your own API key, each through the API it speaks best: Claude through Anthropic's
+// own, Gemini through Google's SDK, the rest OpenAI-style (server/src/models/anthropic.ts, gemini.ts, vendors.ts).
+const PRESETS: { name: string; kind: Provider['kind']; url: string; keys: string }[] = [
+  { name: 'OpenAI', kind: 'openai', url: 'https://api.openai.com/v1', keys: 'https://platform.openai.com/api-keys' },
+  { name: 'Google Gemini', kind: 'gemini', url: 'https://generativelanguage.googleapis.com', keys: 'https://aistudio.google.com/apikey' },
+  { name: 'Anthropic Claude', kind: 'anthropic', url: 'https://api.anthropic.com', keys: 'https://platform.claude.com/settings/keys' },
+  { name: 'OpenRouter', kind: 'openai', url: 'https://openrouter.ai/api/v1', keys: 'https://openrouter.ai/keys' },
 ];
 const OTHER = 'Other'; // any OpenAI-compatible server; starts at 9router's address
+// Each type's usual address, filled in when the type is picked over another type's usual address; and what to type
+const KIND_URL: Partial<Record<Provider['kind'], string>> = { openai: 'http://localhost:20128/v1', anthropic: 'https://api.anthropic.com', gemini: 'https://generativelanguage.googleapis.com' };
+const URL_HINT: Partial<Record<Provider['kind'], string>> = {
+  openai: 'OpenAI-compatible URL, usually ending in /v1.',
+  anthropic: "Anthropic Messages API address, without /v1 (Anthropic's own, or a service that speaks the same API).",
+  gemini: "Google's API root, without /v1beta. Google's own unless you go through a proxy that speaks Google's API.",
+};
 
 function ProviderForm({ p, onDone }: { p?: Provider; onDone?: () => void }) {
   const [name, setName] = useState(p?.name ?? '');
@@ -45,7 +52,7 @@ function ProviderForm({ p, onDone }: { p?: Provider; onDone?: () => void }) {
   const [location, setLocation] = useState<Provider['location'] | null>(p?.location ?? null); // null: follow the guess
   const where = kind === 'llamacpp' ? 'local' : (location ?? guessLocation(kind, baseUrl));
   const [status, setStatus] = useState<Status>(null);
-  const preset = kind === 'openai' ? PRESETS.find((x) => x.url === baseUrl.replace(/\/+$/, '')) : undefined;
+  const preset = PRESETS.find((x) => x.kind === kind && x.url === baseUrl.replace(/\/+$/, ''));
   const id = p?.id ?? 'new';
 
   const save = async (apiKey: string | undefined = key || undefined) => {
@@ -85,7 +92,7 @@ function ProviderForm({ p, onDone }: { p?: Provider; onDone?: () => void }) {
             onValueChange={(v) => {
               const x = PRESETS.find((y) => y.name === v);
               setName(x?.name ?? '');
-              setKind('openai');
+              setKind(x?.kind ?? 'openai');
               setBaseUrl(x?.url ?? 'http://localhost:20128/v1');
               setLocation(x ? 'cloud' : null);
             }}
@@ -129,12 +136,22 @@ function ProviderForm({ p, onDone }: { p?: Provider; onDone?: () => void }) {
         </div>
         <div className="grid gap-2">
           <Label htmlFor={`kind-${id}`}>Type</Label>
-          <Select value={kind} onValueChange={(v) => setKind(v as Provider['kind'])}>
+          <Select
+            value={kind}
+            onValueChange={(v) => {
+              const k = v as Provider['kind'];
+              setKind(k);
+              // the address another type starts with is swapped for this type's; one the user typed stays
+              if (k !== 'llamacpp' && (!baseUrl.trim() || Object.values(KIND_URL).includes(baseUrl.replace(/\/+$/, '')) || PRESETS.some((x) => x.url === baseUrl.replace(/\/+$/, '')))) setBaseUrl(KIND_URL[k]!);
+            }}
+          >
             <SelectTrigger id={`kind-${id}`} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="openai">OpenAI-compatible</SelectItem>
+              <SelectItem value="anthropic">Anthropic-compatible</SelectItem>
+              <SelectItem value="gemini">Google SDK (Gemini)</SelectItem>
               <SelectItem value="llamacpp">llama.cpp (run by this app)</SelectItem>
             </SelectContent>
           </Select>
@@ -148,7 +165,7 @@ function ProviderForm({ p, onDone }: { p?: Provider; onDone?: () => void }) {
         <div className="grid gap-2 sm:col-span-2">
           <Label htmlFor={`url-${id}`}>Base URL</Label>
           <Input id={`url-${id}`} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
-          <p className="text-xs text-muted-foreground">OpenAI-compatible URL, usually ending in /v1.</p>
+          <p className="text-xs text-muted-foreground">{URL_HINT[kind]}</p>
           {isPlainRemote(baseUrl) && (
             <p className="flex gap-1.5 text-xs text-amber-700 dark:text-amber-400">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> http:// to another machine: the API key and every message cross the network unencrypted. Use https:// if the server supports it.

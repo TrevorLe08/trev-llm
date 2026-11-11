@@ -19,6 +19,7 @@ const { settings } = await import('../../src/routes/settings.ts');
 const { allowAlways } = await import('../../src/tools/index.ts');
 const { setLocalOnlyMode } = await import('../../src/chat/privacy.ts');
 const { geminiBody, geminiPicture, pictureName, pictureType } = await import('../../src/chat/images.ts');
+type FinishReason = import('@google/genai').FinishReason;
 
 const work = mkdtempSync(path.join(tmpdir(), 'webgenai-pictures-'));
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('fake picture')]);
@@ -95,10 +96,10 @@ test('a picture is known by its bytes; names get its real extension; Gemini requ
   assert.equal(pictureName('', 'image/jpeg'), 'picture.jpg');
 
   const body = geminiBody('make it blue', '16:9', [{ bytes: PNG, mime: 'image/png' }]);
-  assert.deepEqual(body.generationConfig, { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: '16:9' } });
+  assert.deepEqual(body.config, { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: '16:9' } });
   assert.deepEqual(body.contents[0].parts, [{ inlineData: { mimeType: 'image/png', data: PNG.toString('base64') } }, { text: 'make it blue' }]);
   assert.deepEqual(geminiPicture({ candidates: [{ content: { parts: [{ text: 'sure' }, { inlineData: { mimeType: 'image/png', data: PNG.toString('base64') } }] } }] }), PNG);
-  assert.throws(() => geminiPicture({ candidates: [{ finishReason: 'IMAGE_SAFETY', content: { parts: [{ text: 'I cannot draw that.' }] } }] }), /no picture \(IMAGE_SAFETY\): I cannot draw that/);
+  assert.throws(() => geminiPicture({ candidates: [{ finishReason: 'IMAGE_SAFETY' as FinishReason, content: { parts: [{ text: 'I cannot draw that.' }] } }] }), /no picture \(IMAGE_SAFETY\): I cannot draw that/);
 });
 
 test('the Image tab: 9Router-style list, pick, try; a cloud provider is refused in local-only mode', async () => {

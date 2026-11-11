@@ -24,7 +24,7 @@ export interface ModelChoice {
 }
 export const CUSTOM = 'custom';
 const OTHER = '\u0000other'; // the "type a name" entry of the model list
-const API_NAMES = { openai: 'OpenAI-compatible', gemini: 'Google (Gemini API)' } as const;
+const API_NAMES = { openai: 'OpenAI-compatible', gemini: 'Google SDK' } as const;
 
 const isLocal = (u: string) => {
   try {
@@ -43,7 +43,7 @@ export function choiceTarget(c: ModelChoice | null | undefined, providers: Provi
     } catch {
       // not an address yet
     }
-    return { name: host, location: isLocal(c.custom.baseUrl) ? 'local' : 'cloud', kind: 'openai' } as const;
+    return { name: host, location: isLocal(c.custom.baseUrl) ? 'local' : 'cloud', kind: c.custom.api } as const;
   }
   const p = providers.find((x) => x.id === c.providerId);
   return p ? { name: p.name, location: p.location, kind: p.kind } : null;

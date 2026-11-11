@@ -2,6 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions';
 import type { ProviderRow } from '../core/db.ts';
 import { claudeClient, finishOf, ownBlocks, toClaude, type ClaudeExtra } from '../models/anthropic.ts';
+import { GeminiTurn, googleClient, toGemini, type GeminiExtra } from '../models/gemini.ts';
 import { openaiClient } from '../models/providers.ts';
 import { vendorOf } from '../models/vendors.ts';
 import { logUsage, type Use } from '../core/usage.ts';
@@ -26,7 +27,8 @@ export interface StreamedRound {
 export const cutOff = (r: StreamedRound) => (r.finish === 'length' || r.finish === 'content_filter' ? r.finish : !r.finish && !r.usage && !r.calls.length ? ('dropped' as const) : undefined);
 
 // Reads one model turn. `onChunk` fires on every chunk (the first one means the model is answering);
-// `onDelta` gets the raw text / reasoning pieces as they arrive. Claude goes through its own API (models/anthropic.ts).
+// `onDelta` gets the raw text / reasoning pieces as they arrive. Claude and Gemini go through their own APIs
+// (models/anthropic.ts, models/gemini.ts).
 // `use`: what the call is for, logged with its tokens for the Usage page (core/usage.ts).
 export async function streamRound(
   provider: ProviderRow,
@@ -62,9 +64,20 @@ export async function streamRound(
   };
   let claude: ReturnType<Anthropic['messages']['stream']> | null = null;
   let turn: Anthropic.ContentBlock[] = []; // Claude's turn as built so far (the SDK clears it at message_stop)
+  const gemini = provider.kind === 'gemini' ? new GeminiTurn() : null;
   try {
     if (vendorOf(provider) === 'anthropic') claude = claudeClient(provider).messages.stream(toClaude(body), { signal: cut.signal });
-    if (claude)
+    if (gemini) {
+      const req = toGemini(body);
+      for await (const chunk of await googleClient(provider).models.generateContentStream({ ...req, config: { ...req.config, abortSignal: cut.signal } })) {
+        const said = gemini.add(chunk);
+        tick(!!gemini.reason, !!(said.text || said.thought || gemini.calls.length || gemini.usage));
+        onDelta(said.text, said.thought);
+      }
+      usage = gemini.usage;
+      finish = gemini.finish;
+      if (gemini.failure) throw new Error(gemini.failure);
+    } else if (claude)
       for await (const e of claude) {
         tick(e.type === 'message_delta' && !!e.delta.stop_reason);
         turn = claude.currentMessage?.content ?? turn;
@@ -115,5 +128,7 @@ export async function streamRound(
   }
   for (const b of turn) if (b.type === 'tool_use') pending.push({ id: b.id, name: b.name, args: JSON.stringify(b.input ?? {}) });
   if (pending[0] && claude) pending[0].extra = { anthropic: ownBlocks(turn) } satisfies ClaudeExtra; // sent back unchanged (models/anthropic.ts)
+  if (gemini) pending.push(...gemini.calls);
+  if (pending[0] && gemini) pending[0].extra = { gemini: gemini.parts } satisfies GeminiExtra; // sent back unchanged (models/gemini.ts)
   return { calls: pending.filter((p) => p?.name), usage, finish };
 }

@@ -10,6 +10,7 @@ const HOSTS: Record<string, Vendor> = {
 };
 
 export function vendorOf(p: Pick<ProviderRow, 'kind' | 'base_url'>): Vendor | null {
+  if (p.kind === 'anthropic' || p.kind === 'gemini') return p.kind; // Anthropic-compatible, Google SDK: picked as the type
   if (p.kind !== 'openai') return null;
   try {
     return HOSTS[new URL(p.base_url).hostname] ?? null;

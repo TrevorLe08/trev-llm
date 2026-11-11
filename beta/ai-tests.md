@@ -368,6 +368,23 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
 - **File ghép:** WAV có header đúng (RIFF và data khớp, 105,7 s). MP3 của Edge là 32 kbps 16 kHz, khoảng 151 s, khớp tổng thời lượng các câu.
 - **Trong app:** mở mục, 13 câu, "0.0s / 1m 46s". Bấm câu 3 thì phát từ câu đó, câu được tô sáng, thời gian nhảy tới 23 s. Đổi tốc độ 1,25× và tốc độ được giữ khi sang câu sau. Hết câu tự sang câu kế.
 
+### T26. Provider loại Google SDK: Gemini qua `@google/genai` thay cho lớp OpenAI (11/11/2026)
+
+- **Cách làm:** script gọi `streamRound` với provider `kind: 'gemini'` và key Google AI Studio đã lưu (gói free), model `gemini-3.5-flash-lite`, effort low, một tool `get_weather`. Câu hỏi nguyên văn: "Thời tiết Hà Nội thế nào?". Kết quả tool trả về: "31°C, nắng, độ ẩm 70%".
+- **Chat có tool, 2 vòng: đạt.**
+  - Vòng 1: 1,2 s, gọi `get_weather {"city":"Hanoi"}`, Gemini tự đặt id cho lời gọi. Hai phần của lượt (gồm chữ ký thought) được lưu và gửi lại nguyên vẹn.
+  - Vòng 2: 1,3 s, trả lời "Thời tiết Hà Nội hiện tại có nhiệt độ khoảng 31°C, trời nắng và độ ẩm 70%." Không bị lỗi thiếu chữ ký.
+  - Token: 61 + 17, rồi 104 + 25. Không thấy chữ "thought" nào ở effort low.
+- **Trong app:** Test connection ra 33 model chat (đã lọc model ảnh, TTS, embedding). Test model `gemini-3.5-flash-lite` trả "OK" sau 1,1 s.
+- **Embedding** `gemini-embedding-001`: 2 câu, một lần gọi, vector 3072 chiều (app cắt còn 1024). **Đạt.**
+- **Giọng đọc** `gemini-2.5-flash-preview-tts`:
+  - "Xin chào" và "Xin chào." bị 400: "Model tried to generate text, but it should only be used for TTS". Câu quá ngắn khiến model tưởng phải trả lời. Lỗi này có từ trước, khi app gọi bằng REST, vì request giống hệt.
+  - "Read aloud: Xin chào": 200 nhưng không có âm thanh.
+  - Câu dài hơn thì bị 429 vì hết lượt free trong ngày, nên chưa thử lại được.
+  - **Cần thử lại khi có lượt:** một câu podcast rất ngắn ("Đúng vậy!") có bị lỗi này không.
+- **Ảnh:** chưa thử. Gói free cho 0 request ảnh, và key free không thấy model Imagen hay Veo nào trong danh sách.
+- **Chạy lại với cloud khác:** đổi provider sang loại Anthropic-compatible (key Anthropic) và chạy lại đúng hai vòng này. Gói của bạn có Imagen thì thử thêm một ảnh.
+
 ### T7 lần nữa: tự kiểm tra trước `finish`
 
 - Gemma, 3 lượt: **3/3 đạt**. Lượt 1 và 3 gọi `finish` khi chưa chạy lệnh nào sau khi sửa `.cpp`, bị trả lại, rồi gọi `run_command` (lượt 3 mất 84 s vì lệnh kiểm lỗi và nó sửa lại). Lượt 2 tự chạy lệnh trước `finish`.

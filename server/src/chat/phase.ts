@@ -8,7 +8,7 @@ type Send = (event: string, data: unknown) => void;
 // real load progress (followed until the model is loaded). Other providers stream nothing while the model works
 // (hidden thinking included).
 export async function waitPhase(provider: ProviderRow, model: string, send: Send): Promise<() => void> {
-  if (provider.kind === 'openai') {
+  if (provider.kind !== 'llamacpp') {
     send('phase', { label: `Waiting for ${provider.name} (the model may be thinking)…` });
     return () => {};
   }

@@ -23,9 +23,13 @@ Chọn một hãng thì app tự điền tên, loại và địa chỉ, bạn ch
 
 1. **Service:** chọn OpenAI, Google Gemini, Anthropic Claude hoặc OpenRouter. Chọn **Other** cho 9router hoặc server khác (mặc định \`http://localhost:20128/v1\`).
 2. **Name:** tên hiển thị, sửa tùy ý. Icon bên trái ô Name đổi được (xem phần [Models và icon](/help/models)).
-3. **API key:** dòng nhỏ dưới ô có link **Get an API key** dẫn thẳng tới trang lấy key của hãng. Key chỉ lưu trên máy này và không bao giờ gửi ngược về trình duyệt.
-4. **Where it runs:** *Internet (cloud)* hay *This computer (local)*. Việc này quyết định quyền riêng tư, xem [Riêng tư](/help/privacy). Hãng online luôn là cloud.
-5. Bấm **Add**, rồi **Test connection** để chắc key và địa chỉ đúng.
+3. **Type:** loại API mà provider nói. Chọn Service là app tự điền.
+   - **OpenAI-compatible:** OpenAI, OpenRouter, 9router, Ollama và hầu hết server khác.
+   - **Anthropic-compatible:** API Messages của Anthropic. Claude đi thẳng qua API này để có prompt caching (gửi lại cả cuộc chat ở mỗi vòng tool chỉ tốn khoảng một phần mười). Dịch vụ khác nói cùng API này cũng dùng được.
+   - **Google SDK (Gemini):** API riêng của Google qua bộ Google Gen AI SDK, không qua lớp OpenAI của Google. Địa chỉ là \`https://generativelanguage.googleapis.com\`, key lấy từ Google AI Studio. Chat, embedding, ảnh (Gemini và Imagen) và giọng đọc đều đi đường này.
+4. **API key:** dòng nhỏ dưới ô có link **Get an API key** dẫn thẳng tới trang lấy key của hãng. Key chỉ lưu trên máy này và không bao giờ gửi ngược về trình duyệt.
+5. **Where it runs:** *Internet (cloud)* hay *This computer (local)*. Việc này quyết định quyền riêng tư, xem [Riêng tư](/help/privacy). Hãng online luôn là cloud.
+6. Bấm **Add**, rồi **Test connection** để chắc key và địa chỉ đúng.
 
 > Dùng Ollama: chọn **Other**, đặt Base URL là \`http://localhost:11434/v1\`. Cổng 11434 được nhận là Local. Dùng model \`.gguf\` trực tiếp thì không cần provider này: chọn provider **llama.cpp** và xem [Models và icon](/help/models).
 
@@ -86,9 +90,13 @@ Pick a company and the app fills in the name, type and address; you only paste t
 
 1. **Service:** OpenAI, Google Gemini, Anthropic Claude or OpenRouter. Pick **Other** for 9router or another server (default \`http://localhost:20128/v1\`).
 2. **Name:** the display name, change it freely. The icon left of Name can be changed too (see [Models and icons](/help/models)).
-3. **API key:** the small line under the field has a **Get an API key** link to the company's key page. The key is stored on this computer only and is never sent back to the browser.
-4. **Where it runs:** *Internet (cloud)* or *This computer (local)*. This drives your privacy, see [Privacy](/help/privacy). Online companies are always cloud.
-5. Press **Add**, then **Test connection** to make sure the key and address work.
+3. **Type:** the API the provider speaks. Picking a Service fills it in.
+   - **OpenAI-compatible:** OpenAI, OpenRouter, 9router, Ollama and most other servers.
+   - **Anthropic-compatible:** Anthropic's Messages API. Claude goes straight through it for prompt caching (sending the whole chat again on every tool round costs about a tenth). Other services that speak the same API work too.
+   - **Google SDK (Gemini):** Google's own API through the Google Gen AI SDK, not Google's OpenAI layer. The address is \`https://generativelanguage.googleapis.com\` and the key comes from Google AI Studio. Chat, embeddings, pictures (Gemini and Imagen) and voices all go this way.
+4. **API key:** the small line under the field has a **Get an API key** link to the company's key page. The key is stored on this computer only and is never sent back to the browser.
+5. **Where it runs:** *Internet (cloud)* or *This computer (local)*. This drives your privacy, see [Privacy](/help/privacy). Online companies are always cloud.
+6. Press **Add**, then **Test connection** to make sure the key and address work.
 
 > Using Ollama: pick **Other** and set the Base URL to \`http://localhost:11434/v1\`. Port 11434 is recognised as Local. For \`.gguf\` files you don't need this: choose the **llama.cpp** provider and see [Models and icons](/help/models).
 
@@ -590,7 +598,7 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 ### Podcast và giọng đọc
 
 - Chọn model đọc ở trang **Models**, tab **Voice**. **edge-tts** của 9Router miễn phí, có hai giọng tiếng Việt: Hoài My (nữ) và Nam Minh (nam). Model TTS của Gemini có 30 giọng và cũng đọc được tiếng Việt. Bấm **Try** để nghe thử một câu.
-- Cần một key mà 9Router không giữ? Ở tab **Embedding**, **Image** và **Voice**, chọn **Custom endpoint…** trong ô provider. Chọn loại API: **OpenAI-compatible** (9Router với key riêng, OpenAI, hoặc server trên máy) hoặc **Google (Gemini API)** (key từ Google AI Studio, gọi thẳng API của Google). Rồi nhập địa chỉ và key, bấm **List models**. Key chỉ lưu trên máy này và không hiện lại lần nào nữa. Anthropic không có API cho embedding, ảnh hay giọng đọc.
+- Cần một key mà 9Router không giữ? Ở tab **Embedding**, **Image** và **Voice**, chọn **Custom endpoint…** trong ô provider. Chọn loại API: **OpenAI-compatible** (9Router với key riêng, OpenAI, hoặc server trên máy) hoặc **Google SDK** (key từ Google AI Studio, gọi thẳng API của Google qua SDK của Google). Rồi nhập địa chỉ và key, bấm **List models**. Key chỉ lưu trên máy này và không hiện lại lần nào nữa. Anthropic không có API cho embedding, ảnh hay giọng đọc.
 - AI viết kịch bản trước bằng model ở thanh trên, rồi đọc từng câu. Dòng của mục hiện *Recording 12/40* trong lúc đọc.
 - Đọc lỗi giữa chừng, hoặc chưa chọn model đọc, thì kịch bản vẫn được giữ. Vào menu **⋮**, chọn **Record again** để đọc lại mà không phải viết lại.
 - Chỉ notebook mới có giọng đọc. Model đọc trên mạng nhận từng câu kịch bản, và Local only sẽ chặn nó.
@@ -699,7 +707,7 @@ Studio makes study material from the ticked sources, with the model chosen in th
 ### Podcasts and voices
 
 - Pick the reading model on the **Models** page, **Voice** tab. 9Router's **edge-tts** is free, with two Vietnamese voices: Hoài My (female) and Nam Minh (male). Gemini's TTS models have 30 voices that read Vietnamese too. Click **Try** to hear a sentence.
-- Need a key 9Router does not hold? On the **Embedding**, **Image** and **Voice** tabs, pick **Custom endpoint…** in the provider box. Choose the API: **OpenAI-compatible** (9Router with a key of its own, OpenAI, or a server on this computer) or **Google (Gemini API)** (a key from Google AI Studio, calling Google's own API). Then type the address and the key and click **List models**. The key stays on this computer and is never shown again. Anthropic has no embedding, picture or voice API.
+- Need a key 9Router does not hold? On the **Embedding**, **Image** and **Voice** tabs, pick **Custom endpoint…** in the provider box. Choose the API: **OpenAI-compatible** (9Router with a key of its own, OpenAI, or a server on this computer) or **Google SDK** (a key from Google AI Studio, calling Google's own API through Google's SDK). Then type the address and the key and click **List models**. The key stays on this computer and is never shown again. Anthropic has no embedding, picture or voice API.
 - The AI writes the script first with the model in the top bar, then reads it line by line. The item's row shows *Recording 12/40* meanwhile.
 - If reading fails midway, or no reading model is picked, the script is kept. Use **Record again** in its **⋮** menu to read it without writing it again.
 - Only notebooks speak. A cloud reading model gets each line of the script; Local only blocks it.

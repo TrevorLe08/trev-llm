@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { all, run, type ProviderRow } from '../core/db.ts';
-import { getProvider, listModels, listModelsWithState, openaiClient } from '../models/providers.ts';
+import { getProvider, listModels, listModelsWithState } from '../models/providers.ts';
+import { streamRound } from '../chat/stream.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { routerApi } from '../models/llama.ts';
@@ -20,7 +21,7 @@ const ProviderBody = z.union([
   z.object({
     name: z.string().trim().min(1).max(100),
     icon: Icon.optional(), // omitted = keep
-    kind: z.literal('openai'),
+    kind: z.enum(['openai', 'anthropic', 'gemini']), // the API it speaks: OpenAI-compatible, Anthropic-compatible, Google SDK
     base_url: z.url({ protocol: /^https?$/ }),
     api_key: z.string().max(500).optional(), // omitted = keep, '' = clear
     location: z.enum(['local', 'cloud']).optional(), // omitted: guessed when added, kept when edited
@@ -139,12 +140,12 @@ providers.post('/:id/test-model', async (req, res) => {
   assertMayUse(p);
   const t0 = Date.now();
   try {
-    const r = await (await openaiClient(p)).chat.completions.create(
-      { model, messages: [{ role: 'user', content: 'Reply with just: OK' }] },
-      { timeout: 60_000 },
-    );
+    // through the same reader as a chat, so Claude and Gemini answer through their own APIs
+    let reply = '';
+    const body = { model, messages: [{ role: 'user' as const, content: 'Reply with just: OK' }], stream: true as const, stream_options: { include_usage: true } };
+    await streamRound(p, body, AbortSignal.timeout(60_000), () => {}, (text) => (reply += text), { kind: 'chat' });
     clearModelError(p.id, model);
-    res.json({ ok: true, ms: Date.now() - t0, reply: (r.choices[0]?.message?.content ?? '').trim().slice(0, 200) });
+    res.json({ ok: true, ms: Date.now() - t0, reply: reply.trim().slice(0, 200) });
   } catch (err) {
     const flagged = noteModelError(p.id, model, err);
     res.json({ ok: false, ms: Date.now() - t0, error: `${flagged ? `[${flagged.label}] ` : ''}${friendlyError(err, p.name)}`.slice(0, 500) });

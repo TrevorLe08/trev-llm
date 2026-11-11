@@ -1,7 +1,7 @@
 export interface Provider {
   id: string;
   name: string;
-  kind: 'openai' | 'llamacpp'; // llamacpp: run by this app, no address/key
+  kind: 'openai' | 'anthropic' | 'gemini' | 'llamacpp'; // the API it speaks (anthropic: Anthropic-compatible, gemini: Google SDK); llamacpp: run by this app, no address/key
   base_url: string;
   hasKey: boolean;
   location: 'local' | 'cloud'; // local: runs on this computer, prompts never leave it

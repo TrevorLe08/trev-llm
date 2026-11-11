@@ -202,11 +202,18 @@ if (!get("SELECT 1 FROM llama_settings WHERE key = 'seeded'")) {
 // Providers from before the Local/Cloud label (and the seeds above) get their guessed location once.
 for (const p of all<{ id: string; kind: string; base_url: string }>("SELECT id, kind, base_url FROM providers WHERE location = ''"))
   run('UPDATE providers SET location = ? WHERE id = ?', defaultLocation(p.kind, p.base_url), p.id);
+// Claude and Gemini were OpenAI-compatible providers known by their address; they got types of their own (their own
+// APIs: models/anthropic.ts, models/gemini.ts). Once, so a later pick of OpenAI-compatible for them sticks.
+if (!get("SELECT 1 FROM app_settings WHERE key = 'native-apis'")) {
+  run("UPDATE providers SET kind = 'anthropic' WHERE kind = 'openai' AND base_url LIKE 'https://api.anthropic.com%'");
+  run("UPDATE providers SET kind = 'gemini', base_url = 'https://generativelanguage.googleapis.com' WHERE kind = 'openai' AND base_url LIKE 'https://generativelanguage.googleapis.com%'");
+  run("INSERT INTO app_settings (key, value) VALUES ('native-apis', '1')");
+}
 
 export interface ProviderRow {
   id: string;
   name: string;
-  kind: 'openai' | 'llamacpp'; // llamacpp: base_url/api_key unused, the app runs the server
+  kind: 'openai' | 'anthropic' | 'gemini' | 'llamacpp'; // anthropic, gemini: their own APIs; llamacpp: base_url/api_key unused, the app runs the server
   base_url: string;
   api_key: string;
   location: 'local' | 'cloud';

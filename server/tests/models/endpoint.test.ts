@@ -12,7 +12,8 @@ process.env.DATA_DIR = dataDir;
 const { db } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { settings } = await import('../../src/routes/settings.ts');
-const { choiceProvider, geminiRoot, publicChoice, withSavedKey } = await import('../../src/models/endpoint.ts');
+const { choiceProvider, publicChoice, withSavedKey } = await import('../../src/models/endpoint.ts');
+const { googleBase } = await import('../../src/models/gemini.ts');
 const { speak } = await import('../../src/chat/speech.ts');
 const { embed } = await import('../../src/rag/embed.ts');
 const { setLocalOnlyMode } = await import('../../src/chat/privacy.ts');
@@ -27,7 +28,7 @@ const mock = http.createServer((req, res) => {
     seen.push({ url: req.url!, key: String(req.headers['x-goog-api-key'] ?? req.headers.authorization ?? ''), body: raw ? JSON.parse(raw) : {} });
     const json = (v: unknown, status = 200) => void res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(v));
     if (req.url!.startsWith('/v1beta/') && req.headers['x-goog-api-key'] !== 'g-key') return json({ error: { message: 'API key not valid' } }, 400);
-    if (req.url === '/v1beta/models?pageSize=1000')
+    if (req.url!.startsWith('/v1beta/models?'))
       return json({
         models: [
           { name: 'models/gemini-embedding-001', supportedGenerationMethods: ['embedContent'] },
@@ -64,9 +65,10 @@ const call = async (method: string, u: string, body?: unknown) => {
 const google = { api: 'gemini' as const, baseUrl: url, apiKey: 'g-key' };
 
 test('a typed endpoint: local or cloud by its address; Google root from any form; the key kept back and kept', () => {
-  assert.equal(geminiRoot('https://generativelanguage.googleapis.com/v1beta/openai/'), 'https://generativelanguage.googleapis.com/v1beta');
-  assert.equal(geminiRoot('https://generativelanguage.googleapis.com'), 'https://generativelanguage.googleapis.com/v1beta');
-  assert.equal(geminiRoot('http://localhost:20128/v1'), 'http://localhost:20128/v1beta');
+  assert.equal(googleBase('https://generativelanguage.googleapis.com/v1beta/openai/'), 'https://generativelanguage.googleapis.com');
+  assert.equal(googleBase('https://generativelanguage.googleapis.com'), 'https://generativelanguage.googleapis.com');
+  assert.equal(googleBase('http://localhost:20128/v1'), 'http://localhost:20128');
+  assert.equal(choiceProvider({ providerId: 'custom', custom: google }).kind, 'gemini');
   assert.equal(choiceProvider({ providerId: 'custom', custom: { api: 'openai', baseUrl: 'http://localhost:20128/v1', apiKey: '' } }).location, 'local');
   assert.equal(choiceProvider({ providerId: 'custom', custom: { api: 'openai', baseUrl: 'https://api.openai.com/v1', apiKey: 'k' } }).location, 'cloud');
   const saved = { providerId: 'custom', model: 'm', custom: { api: 'openai' as const, baseUrl: 'https://x.test/v1', apiKey: 'secret' } };

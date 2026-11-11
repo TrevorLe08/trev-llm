@@ -7,7 +7,7 @@ import { estTokens } from '../chat/context.ts';
 import { assertMayUse } from '../chat/privacy.ts';
 import { isEmbeddingModel } from '../models/gguf.ts';
 import { embedRouterKey, scanModels } from '../models/llama.ts';
-import { choiceProvider, geminiEmbed, geminiModels, ModelChoice, publicChoice } from '../models/endpoint.ts';
+import { apiOf, choiceProvider, geminiEmbed, geminiModels, ModelChoice, publicChoice } from '../models/endpoint.ts';
 import { openaiClient } from '../models/providers.ts';
 import { modelId, vendorOf } from '../models/vendors.ts';
 import { ensureIndexed, searchChunks, type Passage } from './chunks.ts';
@@ -48,7 +48,7 @@ export const dot = (a: Float32Array, b: Float32Array) => {
 export async function embed(c: EmbedChoice, input: string[], signal?: AbortSignal): Promise<Float32Array[]> {
   const p = choiceProvider(c);
   assertMayUse(p);
-  if (c.custom?.api === 'gemini') {
+  if (apiOf(p, c) === 'gemini') {
     const vectors = await geminiEmbed(p, c.model, input, signal);
     logUsage({ kind: 'embed' }, c.providerId, c.model, { input: Math.round(input.reduce((a, s) => a + estTokens(s), 0)), output: 0 });
     return vectors.map(unit);
@@ -65,7 +65,7 @@ export async function embed(c: EmbedChoice, input: string[], signal?: AbortSigna
 // usual list leaves them out), else the models of the provider's list named like one.
 export async function embeddingModels(p: ProviderRow, c?: Pick<EmbedChoice, 'custom'>): Promise<string[]> {
   if (p.kind === 'llamacpp') return scanModels().filter((m) => isEmbeddingModel(m.path)).map((m) => m.id);
-  if (c?.custom?.api === 'gemini') return geminiModels(p, 'embed');
+  if (apiOf(p, c) === 'gemini') return geminiModels(p, 'embed');
   const vendor = vendorOf(p);
   if (vendor === 'anthropic') return []; // no embedding API
   if (!vendor) {

@@ -5,6 +5,8 @@ import { modelError, type ModelError } from './model-errors.ts';
 import { routerApi, routerKey, scanModels } from './llama.ts';
 import { canStopThinking, isEmbeddingModel } from './gguf.ts';
 import { geminiLimits, isChatModel, modelId, vendorHeaders, vendorOf } from './vendors.ts';
+import { claudeClient } from './anthropic.ts';
+import { googleClient } from './gemini.ts';
 
 export function getProvider(id: string): ProviderRow {
   const p = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', id);
@@ -81,9 +83,20 @@ export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
     });
   }
   try {
+    if (p.kind === 'gemini') {
+      // Google SDK: the models that answer generateContent, minus the ones that only draw, speak or transcribe
+      const out: ModelInfo[] = [];
+      for await (const m of await googleClient(p).models.list({ config: { pageSize: 1000 } })) {
+        const id = modelId(m.name ?? '');
+        if (!m.supportedActions?.includes('generateContent') || !isChatModel('gemini', id)) continue;
+        out.push({ id, name: m.displayName, vision: true, maxContext: m.inputTokenLimit || undefined, loaded: [], reasoning: m.thinking ? EFFORTS.slice(1) : undefined });
+      }
+      return out;
+    }
     const vendor = vendorOf(p);
-    // Anthropic's list comes in pages of 20 unless asked for more
-    const list = await (await openaiClient(p)).models.list(vendor === 'anthropic' ? { query: { limit: 1000 } } : undefined);
+    // Anthropic's list comes in pages of 20 unless asked for more; an Anthropic-compatible provider is read with Anthropic's SDK
+    const list: { data: { id: string }[] } = p.kind === 'anthropic' ? { data: [] } : await (await openaiClient(p)).models.list(vendor === 'anthropic' ? { query: { limit: 1000 } } : undefined);
+    if (p.kind === 'anthropic') for await (const m of claudeClient(p).models.list({ limit: 1000 })) list.data.push(m);
     // 9router adds capabilities/context_length to the OpenAI model list; plain OpenAI servers don't.
     // Anthropic names its models in display_name and gives max_input_tokens; its capabilities are shaped differently.
     type Extra = {
