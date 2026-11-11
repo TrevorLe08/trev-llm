@@ -186,7 +186,7 @@ function Form({ target, configs, onClose }: { target: LoadTarget; configs: Recor
         </Group>
 
         <Group title="Reasoning">
-          <Row id="ll-think" label="Let the model think" help="Only affects reasoning models (Nemotron, Qwen3, DeepSeek-R1…)">
+          <Row id="ll-think" label="Let the model think" help="Only affects models that reason before they answer">
             <Switch id="ll-think" checked={shown('reasoning-budget') !== 0} onCheckedChange={(on) => set('reasoning-budget', on ? undefined : 0)} />
           </Row>
           {shown('reasoning-budget') !== 0 && num('reasoning-budget', 'Thinking token budget', '-1 = unlimited (type -1 in the box)', { min: -1 }, { min: 0, max: 16_384, step: 256 })}
@@ -221,7 +221,7 @@ function Form({ target, configs, onClose }: { target: LoadTarget; configs: Recor
             <Textarea
               id="ll-extra"
               className="min-h-16 font-mono text-xs md:text-xs"
-              placeholder={'spec-draft-model = E:/models/draft.gguf\nchat-template = chatml'}
+              placeholder={'spec-draft-model = C:/path/to/draft.gguf\nchat-template = chatml'}
               value={cfg.extra ?? ''}
               onChange={(e) => set('extra', e.target.value)}
             />

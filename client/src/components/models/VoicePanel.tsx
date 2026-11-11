@@ -59,8 +59,8 @@ export default function VoicePanel() {
   return (
     <div className="space-y-4">
       <p className="max-w-3xl text-sm text-muted-foreground">
-        The model that reads a notebook&apos;s podcasts aloud (Studio, Podcast), each speaker with a voice of its own. Only notebooks speak. 9Router lists its speech models: Edge (free, two
-        Vietnamese voices: Hoài My and Nam Minh), Gemini (30 voices that speak Vietnamese too) and OpenAI. For a key 9Router does not hold, pick Custom endpoint (Google&apos;s own API
+        The model that reads a notebook&apos;s podcasts aloud (Studio, Podcast), each speaker with a voice of its own. Only notebooks speak. A gateway such as 9Router lists its speech models (free Edge voices among
+        them); Gemini and OpenAI have speech models with many voices. For a key no provider holds, pick Custom endpoint (Google&apos;s own API
         reads with Gemini&apos;s voices).
       </p>
 

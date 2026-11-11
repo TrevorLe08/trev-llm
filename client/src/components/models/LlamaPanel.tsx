@@ -96,7 +96,7 @@ function Panel({ st, onDefaults }: { st: LlamaStatus; onDefaults: () => void }) 
             {!draft.modelDirs.length && <li className="text-xs text-muted-foreground">No folders yet. Add a folder with .gguf files (files downloaded with another app work too).</li>}
           </ul>
           <div className="flex gap-2">
-            <Input value={dir} onChange={(e) => setDir(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addDir()} placeholder="e.g. E:\models" aria-label="Add model folder" />
+            <Input value={dir} onChange={(e) => setDir(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addDir()} placeholder="Full path of a folder with .gguf files" aria-label="Add model folder" />
             <BrowseButton kind="folder" start={dir || draft.modelDirs.at(-1)} title="A folder with .gguf model files" label="Add folder…" onPick={addDir} />
             {dir.trim() && (
               <Button variant="outline" onClick={() => addDir()}>
@@ -152,7 +152,7 @@ function Panel({ st, onDefaults }: { st: LlamaStatus; onDefaults: () => void }) 
       <div className="space-y-2 border-t pt-3">
         <Label htmlFor="ll-hf">Download from Hugging Face</Label>
         <div className="flex gap-2">
-          <Input id="ll-hf" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="e.g. ggml-org/gemma-3-4b-it-GGUF:Q4_K_M" className="font-mono text-xs md:text-xs" />
+          <Input id="ll-hf" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="owner/model-GGUF:quantization" className="font-mono text-xs md:text-xs" />
           <Button
             variant="outline"
             disabled={!repo.trim() || !!busy}

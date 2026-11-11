@@ -60,8 +60,8 @@ export default function ImagePanel() {
     <div className="space-y-4">
       <p className="max-w-3xl text-sm text-muted-foreground">
         The model the AI draws with when you ask for a picture in a chat, a Trev or an agent run (the tool image_create). It can also change a picture you sent or one it made. Notebooks
-        do not draw. Without a model here the AI is not offered pictures at all. 9Router lists its image models (Flux, Stable Diffusion, Gemini); Google Gemini draws with its image
-        models (Nano Banana); for a key 9Router does not hold, pick Custom endpoint.
+        do not draw. Without a model here the AI is not offered pictures at all. A gateway such as 9Router lists its image models; Google SDK providers draw with Gemini and Imagen
+        models; for a key no provider holds, pick Custom endpoint.
       </p>
 
       <div className="flex flex-wrap items-start gap-2">

@@ -179,7 +179,7 @@ export default function ModelsPage() {
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative w-72">
                 <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input className="pl-8" placeholder="Filter: gemini flash, -free…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter models" title="Every word must appear in the model's name, in any order; -word leaves those out" />
+                <Input className="pl-8" placeholder="Filter: words to match, -word to leave out…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter models" title="Every word must appear in the model's name, in any order; -word leaves those out" />
               </div>
               <Button
                 disabled={testingAll || !testable.length}

@@ -30,7 +30,7 @@ export default function ImportDialog({ onClose, onSaved }: { onClose: () => void
           value={text}
           onChange={(e) => setText(e.target.value)}
           className="min-h-56 font-mono text-xs md:text-xs"
-          placeholder={'{\n  "mcpServers": {\n    "filesystem": {\n      "command": "npx",\n      "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\\\Users\\\\Admin\\\\Documents"]\n    },\n    "remote": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer ..." } }\n  }\n}'}
+          placeholder={'{\n  "mcpServers": {\n    "filesystem": {\n      "command": "npx",\n      "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\\\path\\\\to\\\\folder"]\n    },\n    "remote": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer ..." } }\n  }\n}'}
         />
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>

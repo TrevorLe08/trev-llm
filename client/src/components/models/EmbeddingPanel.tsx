@@ -80,8 +80,8 @@ export default function EmbeddingPanel() {
     <div className="space-y-4">
       <p className="max-w-3xl text-sm text-muted-foreground">
         Notebook chats find passages of your sources by their words, always. With an embedding model they also find them by meaning, so a question in Vietnamese finds the English
-        passage that answers it, and the AI searches again less often. Pick a model that knows many languages: bge-m3 or Qwen3-Embedding (local GGUF), gemini-embedding-001 (Gemini or
-        9Router). Changing the model makes all the vectors again.
+        passage that answers it, and the AI searches again less often. Pick a model that knows many languages, so questions in one language find passages in another: a local GGUF
+        embedding model, or a provider's embedding model. Changing the model makes all the vectors again.
       </p>
 
       <div className="flex flex-wrap items-center gap-2">

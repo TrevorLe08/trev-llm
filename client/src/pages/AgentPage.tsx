@@ -103,7 +103,7 @@ export default function AgentPage() {
                     <span className="font-normal text-muted-foreground">(optional)</span>
                   </Label>
                   <div className="flex gap-2">
-                    <Input id="agent-dir" value={setup.dir} onChange={(e) => pick({ dir: e.target.value })} placeholder="Full path, e.g. D:\Study\cpp-lab" spellCheck={false} autoComplete="off" />
+                    <Input id="agent-dir" value={setup.dir} onChange={(e) => pick({ dir: e.target.value })} placeholder="Full path of a folder" spellCheck={false} autoComplete="off" />
                     <BrowseButton kind="folder" start={setup.dir} title="The folder the agent works in" onPick={(dir) => pick({ dir })} />
                   </div>
                 </div>

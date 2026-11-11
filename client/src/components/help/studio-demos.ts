@@ -5,7 +5,7 @@ import type { HelpLang } from './sections.ts';
 // {{studio:<kind>}}; guides.test.ts checks every kind it names is here.
 export function studioDemos(lang: HelpLang) {
   const t = (vi: string, en: string) => (lang === 'vi' ? vi : en);
-  const at = (page: number, quote: string, verified = true) => ({ source: 'KTMT_Chapter1.pdf', page, quote, verified });
+  const at = (page: number, quote: string, verified = true) => ({ source: 'Testing.pdf', page, quote, verified });
   const section = (heading: string, body: string, page: number, quote: string, verified = true): StudioSection => ({ heading, body, ...at(page, quote, verified) });
 
   const summary = [

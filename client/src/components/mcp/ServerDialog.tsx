@@ -84,7 +84,7 @@ export default function ServerDialog({ server, onClose, onSaved }: { server: Mcp
                   value={args}
                   onChange={(e) => setArgs(e.target.value)}
                   className="min-h-20 font-mono text-xs md:text-xs"
-                  placeholder={'-y\n@modelcontextprotocol/server-filesystem\nC:\\Users\\Admin\\Documents'}
+                  placeholder={'-y\n@modelcontextprotocol/server-filesystem\nC:\\path\\to\\folder'}
                 />
               </div>
               <div className="grid gap-1.5 sm:col-span-2">
