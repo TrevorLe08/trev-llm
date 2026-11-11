@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { ASPECTS, ImageChoice, imageChoice, imageModels, makeImage, setImageChoice } from '../chat/images.ts';
 import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.ts';
+import { setVoiceChoice, speak, VoiceChoice, voiceChoice, voiceModels, voicesFor } from '../chat/speech.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { pickPath } from '../core/pick.ts';
 import { stopEmbedRouter, stopRerankRouter } from '../models/llama.ts';
@@ -87,6 +88,38 @@ settings.post('/pick', async (req, res) => {
     .object({ kind: z.enum(['folder', 'file']), title: z.string().max(200).optional(), start: z.string().max(1000).optional(), filter: z.string().max(500).optional() })
     .parse(req.body);
   res.json({ path: await pickPath(o) });
+});
+
+// The model a notebook's podcasts are read aloud with (chat/speech.ts), and its voices.
+settings.get('/voice', (_req, res) => void res.json({ choice: voiceChoice() }));
+
+settings.get('/voice/models', async (req, res) => {
+  const p = getProvider(String(req.query.providerId));
+  try {
+    res.json(await voiceModels(p));
+  } catch (err) {
+    throw new HttpError(502, friendlyError(err, p.name));
+  }
+});
+
+settings.get('/voice/voices', (req, res) => void res.json(voicesFor(String(req.query.model ?? ''))));
+
+settings.put('/voice', (req, res) => {
+  const { choice } = z.object({ choice: VoiceChoice.nullable() }).parse(req.body);
+  if (choice) assertMayUse(getProvider(choice.providerId));
+  setVoiceChoice(choice);
+  res.json({ choice: voiceChoice() });
+});
+
+// One sentence read aloud to hear a voice, not kept.
+settings.post('/voice/test', async (req, res) => {
+  const b = z.object({ choice: VoiceChoice, voice: z.string().trim().max(100).default(''), text: z.string().trim().min(1).max(500) }).parse(req.body);
+  try {
+    const s = await speak(b.choice, b.voice, b.text, AbortSignal.timeout(60_000));
+    res.json({ url: `data:${s.mime};base64,${Buffer.from(s.bytes).toString('base64')}`, ms: s.ms });
+  } catch (err) {
+    throw new HttpError(400, friendlyError(err, b.choice.model));
+  }
 });
 
 // The model image_create draws with (chat/images.ts). Checked only when tried: each picture may cost money.

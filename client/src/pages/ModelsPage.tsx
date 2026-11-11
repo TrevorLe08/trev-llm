@@ -26,6 +26,7 @@ import { ProviderIcon } from '@/components/models/ModelIcon.tsx';
 import { iconFor } from '@/lib/model-icons.ts';
 import EmbeddingPanel from '@/components/models/EmbeddingPanel.tsx';
 import ImagePanel from '@/components/models/ImagePanel.tsx';
+import VoicePanel from '@/components/models/VoicePanel.tsx';
 import PriceList from '@/components/models/PriceList.tsx';
 
 const PAGE = 20; // models per page of the table
@@ -47,7 +48,7 @@ export default function ModelsPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   // text models chat; an embedding model only helps notebook search; an image model draws for image_create
-  const tab = params.get('tab') === 'embedding' ? 'embedding' : params.get('tab') === 'image' ? 'image' : '';
+  const tab = (['embedding', 'image', 'voice'] as const).find((t) => t === params.get('tab')) ?? '';
   const [q, setQ] = useState('');
   const [only, setOnly] = useState<keyof typeof FILTERS>('all');
   const [testingAll, setTestingAll] = useState(false);
@@ -112,7 +113,9 @@ export default function ModelsPage() {
               ? 'The model notebook search uses to find passages by meaning.'
               : tab === 'image'
                 ? 'The model the AI draws pictures with in chats, Trevs and agent runs.'
-                : 'Configure each model (system prompt, parameters), test whether models work, and load / unload local models.'}
+                : tab === 'voice'
+                  ? "The model that reads a notebook's podcasts aloud."
+                  : 'Configure each model (system prompt, parameters), test whether models work, and load / unload local models.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -122,6 +125,7 @@ export default function ModelsPage() {
                 ['', 'Text', 'Models that chat and write'],
                 ['embedding', 'Embedding', 'The model that turns passages into vectors for notebook search'],
                 ['image', 'Image', 'The model the AI draws pictures with'],
+                ['voice', 'Voice', "The model that reads a notebook's podcasts aloud"],
               ] as const
             ).map(([id, label, title]) => (
               <button
@@ -161,7 +165,9 @@ export default function ModelsPage() {
           )}
         </div>
 
-        {tab === 'image' ? (
+        {tab === 'voice' ? (
+          <VoicePanel />
+        ) : tab === 'image' ? (
           <ImagePanel />
         ) : tab === 'embedding' ? (
           <EmbeddingPanel />

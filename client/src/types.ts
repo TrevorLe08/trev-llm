@@ -282,8 +282,9 @@ export interface StudioOutput {
   kind: string;
   title: string;
   status: 'running' | 'done' | 'error';
-  content: { title: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[]; summary?: { sections: StudioSection[] }; faq?: StudioSection[]; table?: { columns: string[]; rows: StudioRow[] } } | null; // by kind; a study guide may also have points, summary, faq, table (StudioOptions.extras)
+  content: { title: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[]; summary?: { sections: StudioSection[] }; faq?: StudioSection[]; table?: { columns: string[]; rows: StudioRow[] } } & Partial<Podcast> | null; // by kind; a study guide may also have points, summary, faq, table (StudioOptions.extras)
   error: string | null;
+  progress: string; // how far a long job has got ("Recording 12/40"); '' = nothing to say
   model: string;
   tokens: number | null;
   tries: number;
@@ -304,8 +305,27 @@ export interface StudioOptions {
   thinking?: 'none' | 'low' | 'medium' | 'high'; // how much a reasoning model may think; absent = low
   extend?: boolean; // quiz: new problems developed from the sources and linking them
   extras?: StudioExtra[]; // study guide: parts made in the same call
+  style?: 'talk' | 'lesson'; // podcast: people talking it over, or teachers teaching it
+  speakers?: number; // podcast: how many voices
+  voices?: string[]; // podcast: each speaker's voice; none = taking turns female and male
 }
 export type StudioExtra = 'summary' | 'keypoints' | 'faq' | 'table';
+
+// A podcast (server chat/studio.ts Podcast): its script, each line with how long its clip lasts once read aloud.
+export interface Podcast {
+  style: 'talk' | 'lesson';
+  speakers: { name: string; role: string; voice?: string }[];
+  lines: { speaker: number; text: string; ms?: number }[];
+  audio?: 'mp3' | 'wav'; // once read aloud
+  voiceModel?: string;
+}
+// A voice a speech model reads with (server chat/speech.ts)
+export interface Voice {
+  id: string;
+  name: string;
+  gender?: 'female' | 'male';
+  lang?: string;
+}
 
 export interface NotebookView {
   notebook: Notebook;
@@ -346,7 +366,7 @@ export interface ProjectView {
 
 // System prompt + params saved for one model ('*', '*' = the defaults for every model).
 // The Usage page (server core/usage.ts): every model call's tokens, added up since the start of a range.
-export type UsageKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image';
+export type UsageKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image' | 'speech';
 export interface UsageSums {
   requests: number;
   input: number | null; // null: no call in the range

@@ -165,7 +165,8 @@ test("a notebook chat reads only the selected sources: the passages matching the
   const signal = new AbortController().signal;
   const provider = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', 'lm')!;
   const [, studio] = studioTool(id, conv.id, () => ({ provider, model: 'main' }), false);
-  assert.match((await studio.run({ kind: 'podcast' }, signal)).text, /Unknown kind "podcast"/);
+  assert.match((await studio.run({ kind: 'video' }, signal)).text, /Unknown kind "video"/);
+  assert.match((await studio.run({ kind: 'quiz', style: 'talk' }, signal)).text, /style, speakers and voices are for a podcast only/);
   assert.match((await studio.run({ kind: 'interactive' }, signal)).text, /Unknown kind/); // gone: reports hold ```ui blocks
   assert.match((await studio.run({ kind: 'flashcards', topic: 'chương 2', difficulty: 'hard', count: '', thinking: 'medium' }, signal)).text, /^Started Flashcards in Studio \(item \S+, notebook \S+\)/); // the chat shows the item from these ids
   const made = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ?', id)!;

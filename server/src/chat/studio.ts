@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { z } from 'zod';
-import { all, get, run, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
+import { all, DATA_DIR, get, run, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import { pageAt } from '../core/documents.ts';
-import { friendlyError } from '../core/http.ts';
+import { friendlyError, HttpError } from '../core/http.ts';
+import { defaultVoices, speak, voiceChoice, voicesFor, type Sound } from './speech.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { effortParams, listModels } from '../models/providers.ts';
 import { ensureIndexed, sourceChunks, type Passage } from '../rag/chunks.ts';
@@ -50,6 +53,9 @@ export const StudioOptions = z.object({
   thinking: z.enum(['none', 'low', 'medium', 'high']).optional(), // how much a reasoning model may think; absent = low
   extend: z.boolean().optional(), // quiz: new problems developed from the sources and linking them (Kind.extendAsk)
   extras: z.array(z.enum(['summary', 'keypoints', 'faq', 'table'])).max(4).optional(), // study guide: parts made in the same call (EXTRAS)
+  style: z.enum(['talk', 'lesson']).optional(), // podcast: 2 to 4 people talking it over, or 1 or 2 teachers teaching it
+  speakers: z.number().int().min(1).max(4).optional(), // podcast: how many voices (podcastSpeakers keeps it within the style's range)
+  voices: z.array(z.string().trim().max(100)).max(4).optional(), // podcast: each speaker's voice (chat/speech.ts); none or '' = taking turns female and male
 });
 export type StudioOptions = z.infer<typeof StudioOptions>;
 const DIFFICULTY = {
@@ -68,6 +74,10 @@ interface Kind {
   counts?: Record<'fewer' | 'standard' | 'more', string>;
   shape: z.ZodType<{ title: string }>;
   example: string;
+  askFor?: (o: StudioOptions) => string; // instead of ask, when the request depends on the choices (a podcast's style and speakers)
+  shapeFor?: (o: StudioOptions) => z.ZodType<{ title: string }>; // instead of shape, likewise
+  exampleFor?: (o: StudioOptions) => string; // instead of example, likewise
+  record?: boolean; // read aloud once written (recordPodcast)
   // after the shape is right: what the app adds or fixes before saving (the quotes checked against the sources)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   check?: (value: any, docs: Source[]) => Promise<{ title: string }>;
@@ -264,6 +274,62 @@ const guide = report(
   '"checks": [{"question": "a question to test oneself", "answer": "its short answer"}], ',
 );
 
+// ---------- podcast: a script written here, then read aloud line by line (recordPodcast) ----------
+const MAX_LINE = 400; // characters a speaker says in one go: read as one clip, and later the step a video moves slides on
+// How many voices: 2 to 4 people talking, 1 or 2 teachers; what was asked kept within that.
+export const podcastSpeakers = (o: StudioOptions) => (o.style === 'lesson' ? Math.min(2, Math.max(1, o.speakers ?? 1)) : Math.min(4, Math.max(2, o.speakers ?? 2)));
+const SPOKEN =
+  ' Everything is said aloud by a voice, so write only words as they are spoken: no Markdown, lists, emojis, symbols, LaTeX or code. Say formulas, numbers and code in words ' +
+  '("a mũ hai cộng b mũ hai", "n giai thừa", "O của n log n"), and spell out abbreviations the first time. Short sentences, one idea each, the way people talk.';
+const podcastAsk = (o: StudioOptions) => {
+  const n = podcastSpeakers(o);
+  const who =
+    o.style === 'lesson'
+      ? n === 1
+        ? 'a lesson by one teacher: open by saying what the lesson covers and why it matters, teach the ideas one by one in a sensible order, each with an example, ask the listener a question now and then and answer it, and end with a short summary of what to remember.'
+        : 'a lesson by two teachers who share it: one opens and teaches the first ideas, they take turns on the next ones, each picking up from the other, each idea with an example, and they end together with a short summary of what to remember.'
+      : `a conversation between ${n} people: a host who leads it and keeps it moving, and ${n - 1 === 1 ? 'a guest who knows the subject well' : `${n - 1} guests, one who knows the subject well and the ${n - 1 === 2 ? 'other who asks' : 'others who ask'} what a student would ask, gives their own take or an example`}. They react to each other, ask real questions and answer them, explain with examples, and the host closes with what to remember.`;
+  return `Write the script of a podcast about these sources, about {n}: ${who} Use only what the sources say, and cover their main ideas rather than the first pages only.${MAIN_ONLY}${SPOKEN} Give each speaker a short first name and a role${voiceGenders(o, n)}, and keep every line under ${MAX_LINE} characters (split a long turn into several lines of the same speaker).`;
+};
+// The voices each speaker will read with, so the names fit them (a "Minh" read by a woman's voice sounds wrong).
+function voiceGenders(o: StudioOptions, n: number) {
+  const choice = voiceChoice();
+  if (!choice) return '';
+  const known = voicesFor(choice.model);
+  const auto = defaultVoices(choice.model, n, o.language);
+  const genders = Array.from({ length: n }, (_, i) => known.find((v) => v.id === (o.voices?.[i] || auto[i]))?.gender);
+  return genders.some(Boolean) ? ` (in order, the voices are ${genders.map((g, i) => `speaker ${i + 1}: ${g ?? 'any'}`).join(', ')}: pick names that fit them)` : '';
+}
+const podcastShape = (o: StudioOptions) => {
+  const n = podcastSpeakers(o);
+  return z
+    .object({
+      title: z.string().trim().min(1).max(200),
+      speakers: z.array(z.object({ name: z.string().trim().min(1).max(40), role: z.string().trim().max(80).default('') })).length(n, `there must be exactly ${n} speakers`),
+      lines: z.array(z.object({ speaker: z.string().trim().min(1), text: z.string().trim().min(1).max(MAX_LINE, `a line is longer than ${MAX_LINE} characters: split it into several lines of the same speaker`) })).min(4),
+    })
+    .transform((v, ctx) => {
+      const names = v.speakers.map((s) => s.name.toLowerCase());
+      const lines = v.lines.map((l) => ({ speaker: names.indexOf(l.speaker.toLowerCase()), text: l.text }));
+      const odd = v.lines.find((_, i) => lines[i].speaker < 0);
+      if (odd) {
+        ctx.addIssue({ code: 'custom', path: ['lines'], message: `"${odd.speaker}" is not one of the speakers (${v.speakers.map((s) => s.name).join(', ')})` });
+        return z.NEVER;
+      }
+      if (new Set(lines.map((l) => l.speaker)).size < n) {
+        ctx.addIssue({ code: 'custom', path: ['lines'], message: 'every speaker must say something' });
+        return z.NEVER;
+      }
+      return { title: v.title, style: o.style ?? 'talk', speakers: v.speakers, lines };
+    });
+};
+const podcastExample = (o: StudioOptions) =>
+  JSON.stringify({
+    title: 'a short title',
+    speakers: Array.from({ length: podcastSpeakers(o) }, (_, i) => ({ name: `Name${i + 1}`, role: o.style === 'lesson' ? 'teacher' : i ? 'guest' : 'host' })),
+    lines: [{ speaker: 'Name1', text: 'what Name1 says' }, { speaker: podcastSpeakers(o) > 1 ? 'Name2' : 'Name1', text: 'what is said next' }],
+  });
+
 export const KINDS: Record<string, Kind> = {
   flashcards: {
     label: 'Flashcards',
@@ -388,6 +454,19 @@ export const KINDS: Record<string, Kind> = {
     example:
       '{"title": "a short title for the deck", "markdown": "Theme: ocean\\n\\n## The problem\\nIcon: target\\n- a short point\\n- another point\\nNote: what to say about this slide\\n\\n## How it works\\n1. first step\\n2. second step\\nNote: what to say\\n\\n## Conclusion\\n- the key point\\nNote: what to say"}',
   },
+  podcast: {
+    label: 'Podcast',
+    ask: '', // askFor
+    askFor: podcastAsk,
+    // about 150 spoken words a minute
+    counts: { fewer: '350 to 450 words in all (about 3 minutes)', standard: '800 to 1000 words in all (about 6 minutes)', more: '1500 to 1700 words in all (about 11 minutes)' },
+    shape: podcastShape({}),
+    shapeFor: podcastShape,
+    example: podcastExample({}),
+    exampleFor: podcastExample,
+    room: OVERVIEW_ROOM, // it talks about the whole of the sources
+    record: true,
+  },
 };
 
 // A flashcard as edited in the app: one the person adds has no passage behind it (verified false).
@@ -402,7 +481,7 @@ export const EditedCard = z.object({
 
 // The request for one kind with what the person chose: how many, how hard, and what to focus on.
 export function request(kind: Kind, o: StudioOptions) {
-  const parts = [((o.extend && kind.extendAsk) || kind.ask).replace('{n}', kind.counts?.[o.count ?? 'standard'] ?? '')];
+  const parts = [((o.extend && kind.extendAsk) || kind.askFor?.(o) || kind.ask).replace('{n}', kind.counts?.[o.count ?? 'standard'] ?? '')];
   if (o.extras?.length && kind.extras) parts.push(extrasRequest(o.extras));
   if (o.ui && kind.uiAsk) parts.push(kind.uiAsk);
   if (o.difficulty && o.difficulty !== 'medium') parts.push(DIFFICULTY[o.difficulty]);
@@ -518,6 +597,71 @@ export function parseShape<T>(raw: string, shape: z.ZodType<T>): { ok: true; val
 const running = new Map<string, AbortController>();
 export const stopStudio = (id: string) => running.get(id)?.abort();
 
+// ---------- a podcast's voices: one clip per line in data/studio-audio/<output id>/<line>.<ext> ----------
+export interface Podcast {
+  title: string;
+  style: 'talk' | 'lesson';
+  speakers: { name: string; role: string; voice?: string }[];
+  lines: { speaker: number; text: string; ms?: number }[];
+  audio?: 'mp3' | 'wav'; // once read aloud
+  voiceModel?: string;
+}
+const AUDIO_DIR = path.join(DATA_DIR, 'studio-audio');
+export const audioDir = (id: string) => path.join(AUDIO_DIR, id);
+export const dropAudio = (id: string) => rmSync(audioDir(id), { recursive: true, force: true });
+// clips of outputs that are gone (a deleted notebook takes its outputs with it in the database only)
+if (existsSync(AUDIO_DIR)) for (const d of readdirSync(AUDIO_DIR)) if (!get('SELECT 1 FROM studio_outputs WHERE id = ?', d)) dropAudio(d);
+
+// Reads every line aloud with the Voice tab's model, each speaker with their voice, and says how far it has got.
+export async function recordPodcast(id: string, p: Podcast, o: StudioOptions, signal: AbortSignal): Promise<Podcast> {
+  const choice = voiceChoice();
+  if (!choice) throw new Error('no voice model is picked: pick one on the Models page, Voice tab, then press Record again');
+  const auto = defaultVoices(choice.model, p.speakers.length, o.language);
+  const voices = p.speakers.map((_, i) => o.voices?.[i] || auto[i]);
+  const row = get<{ notebook_id: string; conversation_id: string | null }>('SELECT notebook_id, conversation_id FROM studio_outputs WHERE id = ?', id);
+  const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id };
+  dropAudio(id);
+  mkdirSync(audioDir(id), { recursive: true });
+  let mime: Sound['mime'] | undefined;
+  const lines: Podcast['lines'] = [];
+  for (const [i, l] of p.lines.entries()) {
+    run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Recording ${i + 1}/${p.lines.length}`, Date.now(), id);
+    const s = await speak(choice, voices[l.speaker] ?? '', l.text, signal, use);
+    if (mime && s.mime !== mime) throw new Error('the voice model sent MP3 for some lines and WAV for others');
+    mime = s.mime;
+    writeFileSync(path.join(audioDir(id), `${i}.${mime === 'audio/wav' ? 'wav' : 'mp3'}`), s.bytes);
+    lines.push({ ...l, ms: s.ms });
+  }
+  return { ...p, speakers: p.speakers.map((s, i) => ({ ...s, voice: voices[i] })), lines, audio: mime === 'audio/wav' ? 'wav' : 'mp3', voiceModel: choice.model };
+}
+
+// The script is kept whatever happens to the voices: Record again reads it aloud without writing it again. Never throws
+// (make's loop would take a voice failure for a bad answer and write the script again).
+async function recordInto(id: string, script: Podcast, o: StudioOptions, signal: AbortSignal) {
+  const { audio: _a, ...bare } = script; // until read aloud again
+  run("UPDATE studio_outputs SET title = ?, content = ?, progress = 'Recording…', updated_at = ? WHERE id = ?", script.title, JSON.stringify(bare), Date.now(), id);
+  try {
+    const done = await recordPodcast(id, script, o, signal);
+    run("UPDATE studio_outputs SET status = 'done', content = ?, error = NULL, progress = '', updated_at = ? WHERE id = ?", JSON.stringify(done), Date.now(), id);
+  } catch (err) {
+    if (signal.aborted) return; // deleted, or stopped with its notebook
+    dropAudio(id);
+    run("UPDATE studio_outputs SET status = 'error', error = ?, progress = '', updated_at = ? WHERE id = ?", `The script is written, but reading it aloud failed: ${(err as Error).message}`, Date.now(), id);
+  }
+}
+
+// Record again: a podcast whose script is there, read aloud anew (after a failure, or with other voices).
+export function recordAgain(id: string, voices?: string[]) {
+  const row = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', id);
+  if (row?.kind !== 'podcast' || !row.content) throw new HttpError(400, 'Only a podcast with its script can be recorded again');
+  if (running.has(id)) throw new HttpError(409, 'It is being made now');
+  const o = { ...(JSON.parse(row.options) as StudioOptions), ...(voices && { voices }) };
+  run("UPDATE studio_outputs SET status = 'running', error = NULL, options = ?, updated_at = ? WHERE id = ?", JSON.stringify(o), Date.now(), id);
+  const ac = new AbortController();
+  running.set(id, ac);
+  void recordInto(id, JSON.parse(row.content) as Podcast, o, ac.signal).finally(() => running.delete(id));
+}
+
 // A server stopped mid-way leaves rows marked running that nothing will finish.
 run("UPDATE studio_outputs SET status = 'error', error = 'Stopped: the app was restarted while this was being made.' WHERE status = 'running'");
 // the Interactive kind is gone (reports hold ```ui blocks instead); its items would show as empty lists
@@ -559,6 +703,9 @@ export const STUDIO_PARAMS = {
   language: { type: 'string', description: "A language name, e.g. Vietnamese. Leave out for the sources' language" },
   sources: { type: 'array', items: { type: 'string' }, description: 'The sources to make it from, by name as listed, ticked or not. Leave out for the ticked ones' },
   thinking: { type: 'string', enum: ['none', 'low', 'medium', 'high'], description: 'How long the model making it may think first. Leave out for low (medium for an extend quiz); medium or high only when the user asks' },
+  style: { type: 'string', enum: ['talk', 'lesson'], description: 'podcast only: talk = 2 to 4 people talking it over (default), lesson = 1 or 2 teachers teaching it. count sets its length: fewer about 3 minutes, standard about 6, more about 11' },
+  speakers: { type: 'number', description: 'podcast only: how many voices, 2 to 4 for a talk, 1 or 2 for a lesson' },
+  voices: { type: 'array', items: { type: 'string' }, description: 'podcast only: a voice id for each speaker, only when the user names voices. Leave out for the defaults' },
 };
 
 export function studioTool(notebookId: string, conversationId: string, who: () => { provider: ProviderRow; model: string }, ui: boolean): [string, Entry] {
@@ -589,12 +736,16 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
           thinking: a.thinking || (a.extend === true ? 'medium' : undefined), // as the dialog: new problems take working out
           extend: a.extend === true || undefined,
           extras: Array.isArray(a.extras) && a.extras.length ? a.extras : undefined,
+          style: a.style || undefined,
+          speakers: a.speakers ? Number(a.speakers) : undefined,
+          voices: Array.isArray(a.voices) && a.voices.length ? a.voices.map(String) : undefined,
           sources: sources.length ? sources : undefined,
           ui: ui || undefined,
         });
         if (!o.success) return { ok: false, text: `Wrong options: ${o.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}` };
         if (o.data.extend && kind !== 'quiz') return { ok: false, text: 'extend is for a quiz only: leave it out for this kind.' };
         if (o.data.extras && kind !== 'studyguide') return { ok: false, text: 'extras is for a studyguide only: make each of those as its part of a studyguide.' };
+        if ((o.data.style || o.data.speakers || o.data.voices) && kind !== 'podcast') return { ok: false, text: 'style, speakers and voices are for a podcast only: leave them out for this kind.' };
         if (!sources.length && !readable(notebookId).length) return { ok: false, text: 'No source is ticked: ask the user to tick the sources to use in the Sources panel, or name them in sources, then try again.' };
         const { provider, model } = who();
         const id = startStudio(notebookId, kind, provider, model, o.data, conversationId);
@@ -619,13 +770,15 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
     if (sample.text) input = sample;
   }
   run('UPDATE studio_outputs SET sources = ? WHERE id = ?', JSON.stringify(input.used), id);
+  const shape = kind.shapeFor?.(o) ?? kind.shape;
+  const example = kind.exampleFor?.(o) ?? kind.example;
   // The same system message for every kind and the sources first, what to make after them: a provider's prompt cache then
   // reuses the sources for the next item made from them and for each retry, at a fraction of the price of fresh input.
   const base: ChatCompletionMessageParam[] = [
     { role: 'system', content: STUDIO_SYSTEM },
     {
       role: 'user',
-      content: `${input.text}\n\n---\n\n${request(kind, o)}\nWrite in ${o.language ?? 'the language of the sources'}. Reply with one JSON object and nothing else, in this shape:\n${kind.example}`,
+      content: `${input.text}\n\n---\n\n${request(kind, o)}\nWrite in ${o.language ?? 'the language of the sources'}. Reply with one JSON object and nothing else, in this shape:\n${example}`,
     },
   ];
   // Low reasoning unless asked for more: left to its default a thinking model spent 120k tokens thinking over one quiz
@@ -656,14 +809,15 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
         if (++paid >= MAX_PAID) break;
         continue;
       }
-      const p = parseShape(text, kind.shape);
+      const p = parseShape(text, shape);
       if (p.ok) {
         const value = kind.check ? await kind.check(p.value, docs) : p.value;
+        if (kind.record) return await recordInto(id, value as Podcast, o, signal);
         run("UPDATE studio_outputs SET status = 'done', title = ?, content = ?, error = NULL, updated_at = ? WHERE id = ?", value.title, JSON.stringify(value), Date.now(), id);
         return;
       }
       error = `the answer could not be used: ${p.error}`;
-      messages = [...base, { role: 'assistant', content: text.slice(0, 4000) }, { role: 'user', content: `That answer cannot be used: ${p.error}. Reply again with only the JSON object, in this shape:\n${kind.example}` }];
+      messages = [...base, { role: 'assistant', content: text.slice(0, 4000) }, { role: 'user', content: `That answer cannot be used: ${p.error}. Reply again with only the JSON object, in this shape:\n${example}` }];
       if (++paid >= MAX_PAID) break;
     } catch (err) {
       if (signal.aborted) return; // deleted while being made

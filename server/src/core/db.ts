@@ -159,6 +159,8 @@ if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projec
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'options')) db.exec("ALTER TABLE studio_outputs ADD COLUMN options TEXT NOT NULL DEFAULT '{}'");
 // the chat that was open when it was made (none: made on the notebook's page); a deleted chat leaves it none
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'conversation_id')) db.exec('ALTER TABLE studio_outputs ADD COLUMN conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL');
+// how far a long job has got, shown while it runs (a podcast: "Recording 12/40"); '' = nothing to say
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'progress')) db.exec("ALTER TABLE studio_outputs ADD COLUMN progress TEXT NOT NULL DEFAULT ''");
 // Where the file sits in the project ("src/app.ts" for a folder upload); '' = at the top, under its own name.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('project_files', 'path')) db.exec("ALTER TABLE project_files ADD COLUMN path TEXT NOT NULL DEFAULT ''");
 // 1 = written by the AI (project_create_file): listed apart and not sent whole, until the user makes it a source.
@@ -240,6 +242,7 @@ export interface StudioOutputRow {
   tokens: number | null;
   tries: number;
   sources: string;
+  progress: string;
   created_at: number;
   updated_at: number;
 }

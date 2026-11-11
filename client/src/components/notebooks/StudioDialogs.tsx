@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Popover } from 'radix-ui';
 import { Check, ChevronDown, Copy, FileText, FolderOpen, Info, ListChecks, MessageSquare, Table2, WandSparkles, type LucideIcon } from 'lucide-react';
 import type { NotebookView, StudioExtra, StudioOptions, StudioOutput } from '@/types.ts';
@@ -10,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
+import { voiceLabel, voiceQuery, voicesQuery } from '@/components/models/VoicePanel.tsx';
 
 // One thing Studio makes, as its tile shows it, and what its dialog asks (components/notebooks/Studio.tsx).
 // count: the noun for "Number of …" when it can be fewer or more; difficulty: asks how hard; topic: the label of the
@@ -27,6 +29,7 @@ export interface StudioKind {
   reads?: number; // tokens of sources it reads while a big one has no summaries (server chat/studio.ts: Kind.room)
   extras?: boolean; // offers parts made in the same call (the study guide)
   hidden?: boolean; // no tile: now a part of the study guide, kept for what was made before
+  podcast?: boolean; // asks the style, the speakers, the length in minutes and the voices
   topic: { label: string; hints: string[] };
 }
 
@@ -44,6 +47,11 @@ const LANGUAGES = [
 ] as const;
 const languageName = (v?: string) => LANGUAGES.find(([k]) => k === v)?.[1] ?? v;
 const COUNTS = { fewer: 'Fewer', standard: 'Standard', more: 'More' } as const;
+// a podcast's length (server chat/studio.ts: about 150 spoken words a minute)
+const LENGTHS = { fewer: 'Short, ~3 min', standard: 'Medium, ~6 min', more: 'Long, ~11 min' } as const;
+const STYLES = { talk: 'Conversation', lesson: 'Lesson' } as const;
+const SPEAKERS = { talk: { 2: '2 people', 3: '3 people', 4: '4 people' }, lesson: { 1: '1 teacher', 2: '2 teachers' } } as const;
+const AUTO_VOICE = '\u0000auto';
 const LEVELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard' } as const;
 const THINKING = { none: 'Off', low: 'Low', medium: 'Medium', high: 'High' } as const;
 // a study guide's parts, with the icons and colours they had as tiles of their own (Studio.tsx)
@@ -120,6 +128,11 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
   const [topic, setTopic] = useState('');
   const [picked, setPicked] = useState(() => sources.filter((s) => s.selected).map((s) => s.id));
   const [busy, setBusy] = useState(false);
+  const [style, setStyle] = useState<keyof typeof STYLES>('talk');
+  const [speakers, setSpeakers] = useState(2);
+  const [voices, setVoices] = useState<string[]>([]);
+  const { data: voice } = useQuery({ ...voiceQuery, enabled: !!k.podcast });
+  const { data: voiceList = [] } = useQuery({ ...voicesQuery(voice?.choice?.model ?? ''), enabled: !!k.podcast && !!voice?.choice });
   const chosen = sources.filter((s) => picked.includes(s.id));
   const tokens = chosen.reduce((n, s) => n + s.tokens, 0);
   const reads = k.reads && chosen.some((s) => s.tokens > BIG && (s.summary?.status !== 'done' || s.summary.stale)) ? k.reads : READS;
@@ -127,7 +140,13 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
   const create = async () => {
     setBusy(true);
     const o: StudioOptions = { sources: picked };
-    if (k.count) o.count = count;
+    if (k.count || k.podcast) o.count = count;
+    if (k.podcast) {
+      o.style = style;
+      o.speakers = speakers;
+      const chosen = voices.slice(0, speakers);
+      if (chosen.some(Boolean)) o.voices = Array.from({ length: speakers }, (_, i) => chosen[i] ?? ''); // '': the default voice
+    }
     if (k.difficulty) o.difficulty = difficulty;
     if (language !== 'auto') o.language = language;
     if (thinking !== 'low') o.thinking = thinking;
@@ -150,6 +169,53 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
           </DialogTitle>
         </DialogHeader>
         <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+          {k.podcast && (
+            <>
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Kind</p>
+                <Choice label="Kind" value={style} options={STYLES} onChange={(v) => (setStyle(v), setSpeakers(v === 'lesson' ? 1 : 2))} def="talk" />
+              </div>
+              <div className="space-y-2">
+                <p className="text-sm font-medium">{style === 'lesson' ? 'Teachers' : 'People'}</p>
+                <Choice
+                  label={style === 'lesson' ? 'Teachers' : 'People'}
+                  value={String(speakers)}
+                  options={SPEAKERS[style] as Record<string, string>}
+                  onChange={(v) => setSpeakers(Number(v))}
+                  def={style === 'lesson' ? '1' : '2'}
+                />
+              </div>
+              <div className="space-y-2 sm:col-span-2">
+                <p className="text-sm font-medium">Length</p>
+                <Choice label="Length" value={count} options={LENGTHS} onChange={setCount} def="standard" />
+              </div>
+              <div className="space-y-2 sm:col-span-2">
+                <p className="text-sm font-medium">Voices</p>
+                {voice?.choice ? (
+                  <div className="flex flex-wrap gap-2">
+                    {Array.from({ length: speakers }, (_, i) => (
+                      <Select key={i} value={voices[i] || AUTO_VOICE} onValueChange={(v) => setVoices(Object.assign([...voices], { [i]: v === AUTO_VOICE ? '' : v }))}>
+                        <SelectTrigger className="w-52" aria-label={`Voice of speaker ${i + 1}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={AUTO_VOICE}>Speaker {i + 1}: automatic</SelectItem>
+                          {voiceList.map((v) => (
+                            <SelectItem key={v.id} value={v.id}>
+                              Speaker {i + 1}: {voiceLabel(v)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-amber-600">No voice model yet: the script is written, and read aloud once you pick one on Models, Voice tab (then Record again).</p>
+                )}
+                <p className="text-xs text-muted-foreground">Automatic takes turns female and male, in the podcast&apos;s language. Read with {voice?.choice?.model ?? 'the Voice tab\'s model'}.</p>
+              </div>
+            </>
+          )}
           {k.count && (
             <div className="space-y-2">
               <p className="text-sm font-medium">
@@ -256,7 +322,11 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
 export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind; onClose: () => void }) {
   const { options } = o;
   const [copied, setCopied] = useState(false);
-  const choices = [k.count && options.count && `${COUNTS[options.count]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode', ...(options.extras ?? []).map((e) => `+ ${EXTRAS[e].label}`)].filter(
+  const choices = [
+    options.style && STYLES[options.style],
+    options.style && options.speakers && (SPEAKERS[options.style] as Record<number, string>)[options.speakers],
+    k.podcast && options.count && LENGTHS[options.count],
+    k.count && options.count && `${COUNTS[options.count]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode', ...(options.extras ?? []).map((e) => `+ ${EXTRAS[e].label}`)].filter(
     (c): c is string => !!c,
   );
   return (

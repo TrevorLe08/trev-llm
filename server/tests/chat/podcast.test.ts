@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import express, { type ErrorRequestHandler } from 'express';
+
+const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
+process.env.DATA_DIR = dataDir;
+process.env.STUDIO_RETRY_MS = '10';
+process.env.SPEECH_RETRY_MS = '10';
+const { db, run, UPLOAD_DIR } = await import('../../src/core/db.ts');
+const { HttpError } = await import('../../src/core/http.ts');
+const { notebooks } = await import('../../src/routes/notebooks.ts');
+const { settings } = await import('../../src/routes/settings.ts');
+const { audioDir, podcastSpeakers, request, KINDS } = await import('../../src/chat/studio.ts');
+const { soundMs } = await import('../../src/chat/speech.ts');
+const { setLocalOnlyMode } = await import('../../src/chat/privacy.ts');
+
+// 24 kHz 16-bit mono WAV of `ms` of silence
+const wav = (ms: number) => {
+  const data = Buffer.alloc(48 * ms);
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0);
+  h.writeUInt32LE(36 + data.length, 4);
+  h.write('WAVEfmt ', 8);
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(24000, 24);
+  h.writeUInt32LE(48000, 28);
+  h.writeUInt16LE(2, 32);
+  h.writeUInt16LE(16, 34);
+  h.write('data', 36);
+  h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+};
+
+// One mock for the model writing the script (scripted replies) and the speech API (a WAV as long as the words, or 429s).
+let replies: string[] = [];
+let busy = 0; // speech requests answered 429 before it reads
+const asked: { messages: { role: string; content: string }[] }[] = [];
+const spoken: { model: string; input: string; voice?: string }[] = [];
+const mock = http.createServer((req, res) => {
+  if (req.url!.endsWith('/models/tts')) return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'gemini/gemini-2.5-flash-preview-tts' }] }));
+  if (req.url!.endsWith('/models')) return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'main', object: 'model' }] }));
+  let raw = '';
+  req.on('data', (d) => (raw += d));
+  req.on('end', () => {
+    if (req.url!.endsWith('/audio/speech')) {
+      if (busy > 0 && busy--) return void res.writeHead(429, { 'Content-Type': 'application/json' }).end('{"error":{"message":"rate limited"}}');
+      const b = JSON.parse(raw);
+      spoken.push(b);
+      return void res.writeHead(200, { 'Content-Type': 'audio/wav' }).end(wav(10 * b.input.length));
+    }
+    asked.push(JSON.parse(raw));
+    const content = replies.shift() ?? 'no more replies';
+    const chunk = (c: object) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: 'main', ...c })}\n\n`;
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', content } }] }));
+    res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }));
+    res.end('data: [DONE]\n\n');
+  });
+});
+mock.listen(0);
+const url = `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`;
+run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'lm', 'LM', 'openai', url, '', 'local');
+run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'far', 'Far', 'openai', url, '', 'cloud');
+
+const app = express().use(express.json()).use('/notebooks', notebooks).use('/settings', settings);
+app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
+const server = app.listen(0);
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+after(() => {
+  server.close();
+  mock.closeAllConnections();
+  mock.close();
+  db.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+const call = async (method: string, u: string, body?: unknown) => {
+  const r = await fetch(base + u, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: r.status, data: await r.json().catch(() => null) };
+};
+type Out = { id: string; status: string; error: string | null; progress: string; content: { speakers: { name: string; voice?: string }[]; lines: { speaker: number; text: string; ms?: number }[]; audio?: string } | null };
+const wait = async (nb: string, id: string) => {
+  for (let i = 0; i < 200; i++) {
+    const o = ((await call('GET', `/notebooks/${nb}/studio`)).data as Out[]).find((x) => x.id === id)!;
+    if (o.status !== 'running') return o;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error('still running');
+};
+const script = (speakers: string[], lines: [string, string][]) => JSON.stringify({ title: 'Hoán vị lặp', speakers: speakers.map((name, i) => ({ name, role: i ? 'guest' : 'host' })), lines: lines.map(([speaker, text]) => ({ speaker, text })) });
+const talk = script(['Lan', 'Minh'], [['Lan', 'Chào mọi người.'], ['Minh', 'Hôm nay ta nói về hoán vị lặp.'], ['Lan', 'Nó là gì vậy?'], ['minh', 'Là cách xếp các vật có thể giống nhau.']]);
+
+async function notebook() {
+  const nb = (await call('POST', '/notebooks', { name: 'Toán rời rạc' })).data.notebook.id as string;
+  const text = 'Hoán vị lặp là cách xếp n vật trong đó có vật giống nhau.';
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', nb, 'chuong3.md', 'text/markdown', text.length, text, Date.now()); // the source's id: the notebook's, so each test has its own
+  writeFileSync(path.join(UPLOAD_DIR, nb), text);
+  await call('POST', `/notebooks/${nb}/sources`, { files: [{ id: nb }] });
+  return nb;
+}
+const start = async (nb: string, options: object) => ((await call('POST', `/notebooks/${nb}/studio`, { kind: 'podcast', providerId: 'lm', model: 'main', options })).data as Out[])[0].id;
+
+test('the request: a talk of 2 to 4, a lesson of 1 or 2, its length in words', () => {
+  assert.equal(podcastSpeakers({}), 2);
+  assert.equal(podcastSpeakers({ style: 'lesson', speakers: 4 }), 2);
+  assert.equal(podcastSpeakers({ style: 'talk', speakers: 1 }), 2);
+  assert.match(request(KINDS.podcast, { count: 'fewer', speakers: 3 }), /about 350 to 450 words in all \(about 3 minutes\): a conversation between 3 people: a host .* and 2 guests, one who knows the subject well and the other who asks/);
+  assert.match(request(KINDS.podcast, { style: 'lesson', count: 'more' }), /1500 to 1700 words in all \(about 11 minutes\): a lesson by one teacher/);
+  assert.match(request(KINDS.podcast, {}), /no Markdown, lists, emojis, symbols, LaTeX or code/);
+});
+
+test('a podcast: the script is checked, then every line read aloud in its speaker voice; one file to download', async () => {
+  assert.deepEqual((await call('GET', '/settings/voice/models?providerId=lm')).data, ['edge-tts', 'gemini/gemini-2.5-flash-preview-tts']);
+  await call('PUT', '/settings/voice', { choice: { providerId: 'lm', model: 'edge-tts' } });
+  const nb = await notebook();
+
+  // the names are picked knowing the voices
+  assert.match(request(KINDS.podcast, { speakers: 2 }), /in order, the voices are speaker 1: female, speaker 2: male: pick names that fit them/);
+  // a speaker who is not in the list: told, and written again
+  replies = [script(['Lan', 'Minh'], [['Lan', 'a'], ['Hoa', 'b'], ['Minh', 'c'], ['Lan', 'd']]), talk];
+  asked.length = 0;
+  spoken.length = 0;
+  busy = 1; // the first line waits out a 429
+  const o = await wait(nb, await start(nb, { style: 'talk', speakers: 2, count: 'fewer' }));
+  assert.equal(o.status, 'done', o.error ?? '');
+  assert.match(asked[1].messages.at(-1)!.content, /"Hoa" is not one of the speakers \(Lan, Minh\)/);
+  assert.deepEqual(o.content!.lines.map((l) => l.speaker), [0, 1, 0, 1]); // "minh" is Minh
+  assert.deepEqual(spoken.map((s) => s.model), ['edge-tts/vi-VN-HoaiMyNeural', 'edge-tts/vi-VN-NamMinhNeural', 'edge-tts/vi-VN-HoaiMyNeural', 'edge-tts/vi-VN-NamMinhNeural']);
+  assert.deepEqual(o.content!.speakers.map((s) => s.voice), ['vi-VN-HoaiMyNeural', 'vi-VN-NamMinhNeural']);
+  assert.equal(o.content!.lines[0].ms, 10 * 'Chào mọi người.'.length);
+  assert.equal(o.content!.audio, 'wav');
+  assert.equal(o.progress, '');
+
+  const one = await fetch(`${base}/notebooks/${nb}/studio/${o.id}/audio/1`);
+  assert.equal(one.headers.get('content-type'), 'audio/wav');
+  const all = await fetch(`${base}/notebooks/${nb}/studio/${o.id}/audio`);
+  assert.match(all.headers.get('content-disposition')!, /Ho.*v.*l.*\.wav/);
+  assert.equal(soundMs(new Uint8Array(await all.arrayBuffer()), 'audio/wav'), o.content!.lines.reduce((n, l) => n + l.ms!, 0));
+  assert.equal((await fetch(`${base}/notebooks/${nb}/studio/${o.id}/audio/9`)).status, 404);
+
+  // other voices: read again, the script as it is
+  spoken.length = 0;
+  await call('POST', `/notebooks/${nb}/studio/${o.id}/record`, { voices: ['vi-VN-NamMinhNeural', 'vi-VN-HoaiMyNeural'] });
+  assert.equal((await wait(nb, o.id)).status, 'done');
+  assert.deepEqual(spoken.map((s) => s.model), ['edge-tts/vi-VN-NamMinhNeural', 'edge-tts/vi-VN-HoaiMyNeural', 'edge-tts/vi-VN-NamMinhNeural', 'edge-tts/vi-VN-HoaiMyNeural']);
+
+  await call('DELETE', `/notebooks/${nb}/studio/${o.id}`);
+  assert.ok(!existsSync(audioDir(o.id)));
+});
+
+test('a podcast without a voice model keeps its script; Record again reads it once one is picked; cloud voices obey local only', async () => {
+  await call('PUT', '/settings/voice', { choice: null });
+  const nb = await notebook();
+  replies = [talk];
+  const o = await wait(nb, await start(nb, {}));
+  assert.equal(o.status, 'error');
+  assert.match(o.error!, /The script is written, but reading it aloud failed: no voice model is picked/);
+  assert.equal(o.content!.lines.length, 4); // kept
+
+  await call('PUT', '/settings/voice', { choice: { providerId: 'lm', model: 'gemini/gemini-2.5-flash-preview-tts' } });
+  spoken.length = 0;
+  await call('POST', `/notebooks/${nb}/studio/${o.id}/record`, {});
+  assert.equal((await wait(nb, o.id)).status, 'done');
+  assert.deepEqual(spoken.map((s) => [s.model, s.voice]).slice(0, 2), [['gemini/gemini-2.5-flash-preview-tts', 'Kore'], ['gemini/gemini-2.5-flash-preview-tts', 'Puck']]);
+
+  setLocalOnlyMode(true);
+  assert.match((await call('PUT', '/settings/voice', { choice: { providerId: 'far', model: 'x' } })).data.error, /Local only mode is on/);
+  setLocalOnlyMode(false);
+});

@@ -351,6 +351,23 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
   - "vẽ đúng prompt này, đừng dịch: \"con mèo đen đeo kính râm ngồi trên xe máy ở Sài Gòn, phong cách tranh màu nước\"": prompt tiếng Việt được chép đúng từng chữ, nhưng Flux không hiểu tiếng Việt. Ảnh ra người đi xe máy, không có mèo, không kính râm, không màu nước. Với Flux phải tự viết prompt bằng tiếng Anh.
 - **Gemini trực tiếp** (`gemini-2.5-flash-image`, API riêng `generateContent`): Google báo hết quota ngay, vì gói free có giới hạn **0** request cho model ảnh. Request đúng địa chỉ và đúng key. Cần bật billing mới chạy được, chưa thử được phần sửa ảnh thật.
 
+### T25. Studio Podcast: kịch bản bằng Gemma, giọng đọc qua 9Router (11/11/2026)
+
+- **Cách làm:** `podcast.mjs` (scratchpad) gọi API Studio trên notebook "Học toán rời rạc" (6 nguồn), kịch bản bằng Gemma 4 E4B local, rồi chờ tới khi xong và tải file ghép về.
+- **Thử trước từng câu** qua `POST /v1/audio/speech` của 9Router:
+  - `edge-tts/vi-VN-HoaiMyNeural`: MP3, 1,2 s.
+  - `gemini/gemini-2.5-flash-preview-tts` với giọng Kore: WAV, 3,8 s.
+  - `edge-tts` kèm `voice` riêng: lỗi "No credentials for provider: openai". Vì vậy giọng Edge phải nằm trong tên model.
+
+| Lần | Tùy chọn | Model đọc | Kết quả |
+|---|---|---|---|
+| 1 | Trò chuyện, 2 người, ngắn | Edge | 20 câu, 492 từ, MP3 2 phút 31 s. Tổng 97 s: kịch bản khoảng 60 s (lần 2 mới qua kiểm tra), đọc khoảng 35 s. Hai giọng Hoài My và Nam Minh xen kẽ đúng. Công thức đọc bằng chữ ("n giai thừa chia cho tích…"); "E ↔ F" bị viết thành "Eiff F". **Đạt.** |
+| 2 | Bài giảng, 1 giáo viên, vừa, chủ đề "Chỉ chương 3" | Edge | 37 câu, 706 từ (mục tiêu 800–1.000), 3 phút 33 s, tổng 112 s. Đúng chương 3: nguyên lý cộng, nhân, bù trừ, Dirichlet, hoán vị… có ví dụ và câu hỏi cho người nghe. Lỗi: giáo viên tên "Minh" nhưng đọc bằng giọng nữ Hoài My. **Đã sửa:** yêu cầu gửi model giờ nói giọng của từng người là nam hay nữ để model đặt tên cho hợp. |
+| 3 | Trò chuyện, 2 người, ngắn, chủ đề "Chỉ nguyên lý Dirichlet" | Gemini TTS (Kore, Puck) | 13 câu, 364 từ, WAV 1 phút 46 s, khoảng 6 s mỗi câu, không gặp 429. Tên Mai (giọng Kore, nữ) và Minh (giọng Puck, nam) khớp giọng sau khi sửa. **Đạt.** |
+
+- **File ghép:** WAV có header đúng (RIFF và data khớp, 105,7 s). MP3 của Edge là 32 kbps 16 kHz, khoảng 151 s, khớp tổng thời lượng các câu.
+- **Trong app:** mở mục, 13 câu, "0.0s / 1m 46s". Bấm câu 3 thì phát từ câu đó, câu được tô sáng, thời gian nhảy tới 23 s. Đổi tốc độ 1,25× và tốc độ được giữ khi sang câu sau. Hết câu tự sang câu kế.
+
 ### T7 lần nữa: tự kiểm tra trước `finish`
 
 - Gemma, 3 lượt: **3/3 đạt**. Lượt 1 và 3 gọi `finish` khi chưa chạy lệnh nào sau khi sửa `.cpp`, bị trả lại, rồi gọi `run_command` (lượt 3 mất 84 s vì lệnh kiểm lỗi và nó sửa lại). Lượt 2 tự chạy lệnh trước `finish`.

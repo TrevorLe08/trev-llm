@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { all, get, run, tx, UPLOAD_DIR, type AttachmentRow, type NotebookRow } from '../core/db.ts';
@@ -10,7 +11,8 @@ import { MAX_SOURCES, addNote, getNotebook, notebookSources, readable, saveNote,
 import { assertMayUse } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
 import { attachment, deckPptx, fileName, layoutDeck, slidePng, type Deck } from '../chat/slides.ts';
-import { EditedCard, KINDS, startStudio, stopStudio, StudioOptions, studioOutputs } from '../chat/studio.ts';
+import { audioDir, dropAudio, EditedCard, KINDS, recordAgain, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast } from '../chat/studio.ts';
+import { joinSounds } from '../chat/speech.ts';
 import { AUTO } from '../models/auto.ts';
 import { getProvider } from '../models/providers.ts';
 import { embedAllSources, embedChoice, notebookEmbedStatus } from '../rag/embed.ts';
@@ -268,18 +270,55 @@ notebooks.patch('/:id/studio/:outputId', (req, res) => {
   res.json(studioOutputs(n.id));
 });
 
+// A finished podcast, for its sound.
+function podcastOf(notebookId: string, outputId: string) {
+  const o = studioOutputs(getNotebook(notebookId).id).find((x) => x.id === outputId);
+  const p = o?.content as unknown as Podcast | null;
+  if (o?.kind !== 'podcast' || !p?.audio) throw new HttpError(404, 'Podcast sound not found');
+  return { title: o.title, p, clip: (i: number) => path.join(audioDir(o.id), `${i}.${p.audio}`) };
+}
+const SOUND = { mp3: 'audio/mpeg', wav: 'audio/wav' } as const;
+
+// One line's clip, which the player plays in turn.
+notebooks.get('/:id/studio/:outputId/audio/:n', (req, res) => {
+  const { p, clip } = podcastOf(req.params.id, req.params.outputId);
+  const i = Number(req.params.n);
+  if (!Number.isInteger(i) || !p.lines[i] || !existsSync(clip(i))) throw new HttpError(404, 'No such line');
+  res.set({ 'Content-Type': SOUND[p.audio!], 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=3600' });
+  res.sendFile(clip(i));
+});
+
+// The whole podcast as one file to download.
+notebooks.get('/:id/studio/:outputId/audio', (req, res) => {
+  const { title, p, clip } = podcastOf(req.params.id, req.params.outputId);
+  const parts = p.lines.map((_, i) => clip(i)).filter(existsSync).map((f) => readFileSync(f));
+  if (!parts.length) throw new HttpError(404, 'Podcast sound not found');
+  res.set({ 'Content-Type': SOUND[p.audio!], 'Content-Disposition': attachment(fileName(title, p.audio!)), 'X-Content-Type-Options': 'nosniff' });
+  res.send(Buffer.from(joinSounds(parts, SOUND[p.audio!])));
+});
+
+// Reads a podcast's script aloud again (after a failure, or with other voices).
+notebooks.post('/:id/studio/:outputId/record', (req, res) => {
+  const { voices } = z.object({ voices: z.array(z.string().trim().max(100)).max(4).optional() }).parse(req.body ?? {});
+  const n = getNotebook(req.params.id);
+  if (!studioOutputs(n.id).some((x) => x.id === req.params.outputId)) throw new HttpError(404, 'Not found');
+  recordAgain(req.params.outputId, voices);
+  res.json(studioOutputs(n.id));
+});
+
 // Deletes an output; one still being made is stopped.
 notebooks.delete('/:id/studio/:outputId', (req, res) => {
   const n = getNotebook(req.params.id);
   stopStudio(req.params.outputId);
   run('DELETE FROM studio_outputs WHERE id = ? AND notebook_id = ?', req.params.outputId, n.id);
+  dropAudio(req.params.outputId);
   res.json(studioOutputs(n.id));
 });
 
 // Deletes the notebook and every chat in it (the UI asks first). Files still used elsewhere stay.
 notebooks.delete('/:id', (req, res) => {
   const n = getNotebook(req.params.id);
-  for (const o of studioOutputs(n.id)) stopStudio(o.id);
+  for (const o of studioOutputs(n.id)) stopStudio(o.id), dropAudio(o.id);
   for (const { id } of all<{ id: string }>('SELECT id FROM conversations WHERE notebook_id = ?', n.id)) activeJob(id)?.ac.abort();
   const files = [
     ...notebookSources(n.id).map((s) => s.id),
