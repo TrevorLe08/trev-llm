@@ -11,7 +11,8 @@ const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 process.env.STUDIO_RETRY_MS = '10';
 process.env.SPEECH_RETRY_MS = '10';
-const { db, run, UPLOAD_DIR } = await import('../../src/core/db.ts');
+const { db, get, run, UPLOAD_DIR } = await import('../../src/core/db.ts');
+type ProviderRow = import('../../src/core/db.ts').ProviderRow;
 const { HttpError } = await import('../../src/core/http.ts');
 const { notebooks } = await import('../../src/routes/notebooks.ts');
 const { settings } = await import('../../src/routes/settings.ts');
@@ -172,4 +173,34 @@ test('a podcast without a voice model keeps its script; Record again reads it on
   setLocalOnlyMode(true);
   assert.match((await call('PUT', '/settings/voice', { choice: { providerId: 'far', model: 'x' } })).data.error, /Local only mode is on/);
   setLocalOnlyMode(false);
+});
+
+test("an agent makes a podcast with nb_studio: every choice, voices by their names, told first when it can't be read aloud", async () => {
+  const { notebookAgentTools } = await import('../../src/agent/notebooks.ts');
+  const nb = await notebook();
+  run("INSERT INTO conversations (id, title, created_at, updated_at) VALUES ('agentrun-1', 'Agent', 1, 1)");
+  const lm = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', 'lm')!;
+  const studio = new Map(notebookAgentTools({ dir: null, approval: 'all', mustPlan: false, conversationId: 'agentrun-1', who: () => ({ provider: lm, model: 'main' }), ui: false })).get('nb_studio')!;
+  const go = async (args: object) => (await studio.run({ notebook: nb, kind: 'podcast', ...args } as never, new AbortController().signal)).text;
+
+  await call('PUT', '/settings/voice', { choice: null });
+  asked.length = 0;
+  assert.match(await go({}), /No voice model is picked yet: .* Models page, Voice tab/);
+  await call('PUT', '/settings/voice', { choice: { providerId: 'lm', model: 'edge-tts' } });
+  assert.match(await go({ voices: ['Mai'] }), /edge-tts has no voice "Mai"\. Its voices: vi-VN-HoaiMyNeural "Hoài My" \(female\), vi-VN-NamMinhNeural "Nam Minh" \(male\)/);
+  assert.equal(asked.length, 0); // no script written for nothing
+
+  replies = [script(['Minh'], [['Minh', 'Chào các em.'], ['Minh', 'Hôm nay học hoán vị lặp.'], ['Minh', 'Có n vật, vài vật giống nhau.'], ['Minh', 'Hết bài.']])];
+  spoken.length = 0;
+  const lesson = { style: 'lesson', speakers: 1, voices: ['nam minh'], count: 'more', topic: 'Chỉ hoán vị lặp' };
+  const said = await go(lesson);
+  const id = /\(item (\S+),/.exec(said)![1];
+  // asked again on the next round while it is made (Gemma 4 did): the same item, not a second one
+  assert.match(await go(lesson), new RegExp(`already being made \\(item ${id},`));
+  const o = await wait(nb, id);
+  assert.equal(o.status, 'done', o.error ?? '');
+  assert.match(asked[0].messages.at(-1)!.content, /1500 to 1700 words in all \(about 11 minutes\): a lesson by one teacher[^]*Chỉ hoán vị lặp/);
+  assert.deepEqual(new Set(spoken.map((s) => s.model)), new Set(['edge-tts/vi-VN-NamMinhNeural'])); // the voice asked for by its name
+  assert.equal(spoken.length, 4);
+  assert.match(await go({ kind: 'quiz', speakers: 2 }), /for a podcast only/);
 });

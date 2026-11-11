@@ -385,6 +385,20 @@ Lần chạy cloud dùng một script Node, cũng làm như `runChat` nhưng t�
 - **Ảnh:** chưa thử. Gói free cho 0 request ảnh, và key free không thấy model Imagen hay Veo nào trong danh sách.
 - **Chạy lại với cloud khác:** đổi provider sang loại Anthropic-compatible (key Anthropic) và chạy lại đúng hai vòng này. Gói của bạn có Imagen thì thử thêm một ảnh.
 
+### T27. Agent tạo podcast qua `nb_studio` (11/11/2026)
+
+- **Cài đặt:** agent không folder, bật notebooks, approval "Never ask". Model Gemma 4 E4B local. Tab Voice: 9Router `edge-tts`.
+- **Câu giao việc nguyên văn:** "Trong notebook "Học toán rời rạc", làm một podcast bài giảng, 1 giáo viên, giọng Nam Minh, ngắn, chỉ về nguyên lý Dirichlet."
+- **Tiêu chí đạt:** gọi `nb_studio` một lần, với kind podcast, style lesson, 1 người, giọng Nam Minh, độ dài ngắn và chủ đề đúng. Podcast đọc bằng giọng nam và phát được trong chat.
+- **Kết quả lần 1:**
+  - Gemma gọi `nb_studio` với `{kind: podcast, style: lesson, speakers: 1, topic: "Nguyên lý Dirichlet", voices: ["Nam Minh"], thinking: medium}`. Tên "Nam Minh" được đổi thành `vi-VN-NamMinhNeural`.
+  - **Lỗi 1:** gọi **hai lần** ở hai vòng liền nhau, nên ra 2 podcast trùng. **Đã sửa:** một mục giống hệt đang được làm trong cùng chat thì không tạo lại, AI nhận câu "already being made".
+  - **Lỗi 2:** "ngắn" không thành `count: fewer`. **Đã sửa:** mô tả của `count` giờ nói rõ nó là độ dài podcast.
+  - Gemma tự đặt `thinking: medium` dù không được yêu cầu.
+  - Kịch bản 20 câu, giáo viên tên Minh, viết trong khoảng 60 s. Đọc bằng Edge mất 27 s, ra MP3 2 phút 27 s. Lần đọc đầu bị ngắt ở câu 6/20 vì server tự khởi động lại khi sửa code; **Record again** đọc lại mà không viết lại.
+  - Trong chat agent, khung podcast phát tại chỗ: sóng âm, tốc độ, âm lượng và kịch bản.
+- **Cần chạy lại** sau hai bản sửa: xem Gemma có còn gọi trùng không, và có đặt `count: fewer` khi nói "ngắn" không.
+
 ### T7 lần nữa: tự kiểm tra trước `finish`
 
 - Gemma, 3 lượt: **3/3 đạt**. Lượt 1 và 3 gọi `finish` khi chưa chạy lệnh nào sau khi sửa `.cpp`, bị trả lại, rồi gọi `run_command` (lượt 3 mất 84 s vì lệnh kiểm lỗi và nó sửa lại). Lượt 2 tự chạy lệnh trước `finish`.

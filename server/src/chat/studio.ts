@@ -696,7 +696,7 @@ export function startStudio(notebookId: string, kind: string, provider: Provider
 // chat's studio_create and an agent's nb_studio alike, so asking the AI can do all the dialog does.
 export const STUDIO_PARAMS = {
   topic: { type: 'string', description: "What to focus on, in the user's words (e.g. only chapter 2, for a beginner). Leave out for the whole sources" },
-  count: { type: 'string', enum: ['fewer', 'standard', 'more'], description: 'How many cards, questions, parts, points, branches or slides' },
+  count: { type: 'string', enum: ['fewer', 'standard', 'more'], description: 'How many cards, questions, parts, points, branches or slides; for a podcast its length: fewer = short, more = long' },
   difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'For flashcards and quiz' },
   extend: { type: 'boolean', description: 'quiz only, Extend mode: new problems developed from the sources and linking them, instead of questions on what they say. True when the user asks for extend / extended / harder applied problems' },
   extras: { type: 'array', items: { type: 'string', enum: ['summary', 'keypoints', 'faq', 'table'] }, description: 'studyguide only: parts to add to it, made in the same call (a summary, key points, a FAQ, a data table). Only those the user asks for' },
@@ -705,7 +705,7 @@ export const STUDIO_PARAMS = {
   thinking: { type: 'string', enum: ['none', 'low', 'medium', 'high'], description: 'How long the model making it may think first. Leave out for low (medium for an extend quiz); medium or high only when the user asks' },
   style: { type: 'string', enum: ['talk', 'lesson'], description: 'podcast only: talk = 2 to 4 people talking it over (default), lesson = 1 or 2 teachers teaching it. count sets its length: fewer about 3 minutes, standard about 6, more about 11' },
   speakers: { type: 'number', description: 'podcast only: how many voices, 2 to 4 for a talk, 1 or 2 for a lesson' },
-  voices: { type: 'array', items: { type: 'string' }, description: 'podcast only: a voice id for each speaker, only when the user names voices. Leave out for the defaults' },
+  voices: { type: 'array', items: { type: 'string' }, description: "podcast only: each speaker's voice in order, by the id or name of a voice of the Voice tab's model, '' for that speaker's default; only when the user names voices (a wrong one gets the list back). Leave out for the defaults, taking turns female and male" },
 };
 
 export function studioTool(notebookId: string, conversationId: string, who: () => { provider: ProviderRow; model: string }, ui: boolean): [string, Entry] {
@@ -746,7 +746,23 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
         if (o.data.extend && kind !== 'quiz') return { ok: false, text: 'extend is for a quiz only: leave it out for this kind.' };
         if (o.data.extras && kind !== 'studyguide') return { ok: false, text: 'extras is for a studyguide only: make each of those as its part of a studyguide.' };
         if ((o.data.style || o.data.speakers || o.data.voices) && kind !== 'podcast') return { ok: false, text: 'style, speakers and voices are for a podcast only: leave them out for this kind.' };
+        if (kind === 'podcast') {
+          // said before a script is written for nothing: it is read aloud with the Voice tab's model
+          const vc = voiceChoice();
+          if (!vc) return { ok: false, text: 'No voice model is picked yet: ask the user to pick one on the Models page, Voice tab, then try again.' };
+          const known = voicesFor(vc.model);
+          if (o.data.voices && known.length) {
+            // a voice as the user said it ("Hoài My", "kore") becomes its id; '' keeps that speaker's default
+            const ids = o.data.voices.map((x) => (x ? known.find((k) => k.id.toLowerCase() === x.toLowerCase() || k.name.toLowerCase() === x.toLowerCase())?.id : ''));
+            const bad = o.data.voices.find((_, i) => ids[i] === undefined);
+            if (bad) return { ok: false, text: `${vc.model} has no voice "${bad}". Its voices: ${known.map((k) => `${k.id}${k.name !== k.id ? ` "${k.name}"` : ''}${k.gender ? ` (${k.gender})` : ''}`).join(', ')}` };
+            o.data.voices = ids as string[];
+          }
+        }
         if (!sources.length && !readable(notebookId).length) return { ok: false, text: 'No source is ticked: ask the user to tick the sources to use in the Sources panel, or name them in sources, then try again.' };
+        // a small model may call it again on the next round: the same item still being made is not started twice
+        const twin = get<{ id: string }>("SELECT id FROM studio_outputs WHERE notebook_id = ? AND conversation_id = ? AND kind = ? AND options = ? AND status = 'running'", notebookId, conversationId, kind, JSON.stringify(o.data));
+        if (twin) return { ok: true, text: `That ${KINDS[kind].label} is already being made (item ${twin.id}, notebook ${notebookId}): do not start it again. Tell the user it shows in this chat when it is ready.` };
         const { provider, model } = who();
         const id = startStudio(notebookId, kind, provider, model, o.data, conversationId);
         // the ids let the chat show the item in place (client components/chat/StudioInChat.tsx)

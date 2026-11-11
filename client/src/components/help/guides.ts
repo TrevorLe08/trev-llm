@@ -602,6 +602,7 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 - AI viết kịch bản trước bằng model ở thanh trên, rồi đọc từng câu. Dòng của mục hiện *Recording 12/40* trong lúc đọc.
 - Đọc lỗi giữa chừng, hoặc chưa chọn model đọc, thì kịch bản vẫn được giữ. Vào menu **⋮**, chọn **Record again** để đọc lại mà không phải viết lại.
 - Chỉ notebook mới có giọng đọc. Model đọc trên mạng nhận từng câu kịch bản, và Local only sẽ chặn nó.
+- **Nhờ AI làm:** trong chat của notebook hoặc với agent, cứ nói, ví dụ *"làm podcast bài giảng 1 giáo viên giọng Nam Minh, dài, chỉ chương 3"*. AI chỉnh được mọi thứ như trong hộp Podcast: kiểu, số người, độ dài, giọng từng người (gọi theo tên như Hoài My hay Kore), chủ đề, ngôn ngữ và nguồn. Nói tên giọng sai thì AI nhận lại danh sách giọng để chọn. Chưa chọn model đọc thì AI báo ngay, không tốn token viết kịch bản. Podcast xong thì nghe được ngay trong chat.
 
 ### Làm kèm trong Study guide
 
@@ -711,6 +712,7 @@ Studio makes study material from the ticked sources, with the model chosen in th
 - The AI writes the script first with the model in the top bar, then reads it line by line. The item's row shows *Recording 12/40* meanwhile.
 - If reading fails midway, or no reading model is picked, the script is kept. Use **Record again** in its **⋮** menu to read it without writing it again.
 - Only notebooks speak. A cloud reading model gets each line of the script; Local only blocks it.
+- **Ask the AI:** in a notebook chat or to the agent, just say it, e.g. *"make a long lesson podcast, one teacher, Nam Minh's voice, only chapter 3"*. The AI can set all the Podcast dialog does: the style, how many speakers, the length, each speaker's voice (by name, like Hoài My or Kore), the focus, the language and the sources. A voice name it gets wrong brings back the list of voices to pick from. With no reading model picked it says so at once, without spending tokens on a script. A finished podcast plays right in the chat.
 
 ### Made with the Study guide
 
@@ -823,7 +825,7 @@ Agent hiểu cả kho học của bạn. Ba ý đầu dưới đây (xem, đọc
 - Nó xem **tổng quan mọi notebook**: nguồn, ghi chú, các mục Studio, các chat cùng những câu bạn hỏi gần nhất. Nhờ vậy nó biết bạn đang học gì và đã tới đâu.
 - Nó đọc lại chat cũ, đọc nguồn và ghi chú (cả nguồn chưa tick), và tìm trong nguồn.
 - **File dài** (sách, giáo trình hàng trăm trang): agent không đọc hết. Nó xem **bản đồ** của file (các phần và trang của chúng, lấy từ tóm tắt đã làm bằng **Prepare summaries**), **tìm theo nghĩa** trong riêng file đó (dùng embedding nếu đã bật, xem [Embedding](/help/embedding), kèm tìm theo từ), rồi chỉ **đọc những trang cần**. Câu trả lời dẫn số trang. File chưa có tóm tắt thì nó bỏ qua bước bản đồ và tìm thẳng.
-- Nó có thể **viết ghi chú** mới hoặc sửa ghi chú, **thêm file** trong folder làm nguồn (cần có folder), **tick hoặc bỏ tick** nguồn, **tạo mục Studio** (quiz, flashcards, tóm tắt…) và **tạo notebook** mới.
+- Nó có thể **viết ghi chú** mới hoặc sửa ghi chú, **thêm file** trong folder làm nguồn (cần có folder), **tick hoặc bỏ tick** nguồn, **tạo mục Studio** (quiz, flashcards, tóm tắt, podcast…) và **tạo notebook** mới. Podcast chỉnh được kiểu, số người, độ dài và giọng, xem [Notebooks](/help/notebooks).
 - Ghi chú agent viết được thêm ở trạng thái **chưa tick**, nên chat của notebook chưa đọc nó cho đến khi bạn tick (hoặc bảo agent tick).
 - Tạo mục Studio tốn token, nên chế độ "Ask only for commands" vẫn hỏi trước.
 - Undo **không** hoàn tác thay đổi trong notebook. Trước khi agent sửa một ghi chú, app giữ bản cũ trong \`data/note-history\` (chưa có nút khôi phục trong app).
@@ -846,7 +848,7 @@ Dưới ô giao việc có ba nút **Study**. Bấm một nút thì **My noteboo
 - **Plan my study:** agent hỏi bạn (bằng thẻ trên ô chat) những gì nó không tự biết: mục tiêu và hạn, mỗi ngày học bao lâu, ngày nghỉ. Sau đó nó viết ghi chú **Study plan** trong notebook: một checklist theo ngày, mỗi dòng một ngày, kèm phần cần học và nguồn. Agent biết hôm nay là ngày nào.
 - **Follow up my plan:** agent đọc kế hoạch, xem bạn đã làm gì từ đó (chat, mục Studio, ngày tháng, ghi chú **Mistakes**), tick những ngày đã xong, dời phần bị lỡ sang các ngày sau, thêm buổi ôn lại những chỗ bạn hay sai, rồi tóm tắt bạn đang ở đâu. Bạn cũng có thể nói thẳng, ví dụ "hôm nay tôi học xong, mai tôi bận".
 - **Quiz me:** agent tạo một bài **Quiz của Studio** về phần vừa học, và bài quiz hiện **ngay trong chat**, nên bạn không phải mở notebook. Làm như trong Studio: chọn đáp án thì thấy đúng sai và lời giải thích; **Full size** mở to. Ở màn hình điểm, bấm **Send my results to the chat** thì kết quả được đưa vào ô chat để bạn gửi. Agent ghi mỗi câu sai vào ghi chú **Mistakes**, và lần theo dõi kế hoạch sau sẽ dùng ghi chú này.
-- Mọi mục Studio mà agent hay chat của notebook tạo ra (quiz, flashcards, tóm tắt, mind map…) đều hiện thành một khung trong chat: quiz và flashcards làm được tại chỗ, các loại khác bấm **Open**. Mục đó vẫn nằm trong panel Studio của notebook.
+- Mọi mục Studio mà agent hay chat của notebook tạo ra (quiz, flashcards, tóm tắt, mind map, podcast…) đều hiện thành một khung trong chat: quiz và flashcards làm được tại chỗ, podcast nghe được tại chỗ (lúc đang đọc thì khung hiện *Recording 12/40*), các loại khác bấm **Open**. Mục đó vẫn nằm trong panel Studio của notebook.
 - Thẻ trên ô chat chỉ dùng để hỏi bạn hoặc xin duyệt, không dùng làm quiz.
 - Ghi chú agent viết được thêm ở trạng thái chưa tick. Muốn chat của notebook đọc kế hoạch hay lỗi sai thì tick nó.
 
@@ -931,7 +933,7 @@ The agent understands all your study material. The first three points below (ove
 - It gets an **overview of every notebook**: sources, notes, Studio items, and the chats with your latest questions. So it knows what you study and how far you are.
 - It reads old chats, sources and notes (unticked sources too), and searches the sources.
 - **Long files** (books, courses of hundreds of pages): the agent does not read them whole. It looks at the file's **map** (its parts and their pages, from the summaries made with **Prepare summaries**), **searches by meaning** in that file only (with embedding if it is on, see [Embedding](/help/embedding), and by words), then **reads only the pages it needs**. Its answer gives the pages. A file without summaries skips the map and goes straight to searching.
-- It can **write notes** or change them, **add files** from the folder as sources (needs a folder), **tick or untick** sources, **make Studio items** (quizzes, flashcards, summaries…) and **create notebooks**.
+- It can **write notes** or change them, **add files** from the folder as sources (needs a folder), **tick or untick** sources, **make Studio items** (quizzes, flashcards, summaries, podcasts…) and **create notebooks**. A podcast's style, speakers, length and voices can all be set, see [Notebooks](/help/notebooks).
 - A note the agent writes is added **unticked**, so the notebook's chats do not read it until you tick it (or ask the agent to).
 - A Studio item costs tokens, so "Ask only for commands" still asks first.
 - Undo does **not** cover notebooks. Before the agent changes a note, the app keeps the old text in \`data/note-history\` (there is no restore button in the app yet).
@@ -954,7 +956,7 @@ Under the task box are three **Study** buttons. A button turns **My notebooks** 
 - **Plan my study:** the agent asks you (with the card above the chat box) what it cannot see: the goal and its date, the time per day, the days off. Then it writes a **Study plan** note in the notebook: a checklist by date, one line a day, with what to study and from which source. The agent knows today's date.
 - **Follow up my plan:** the agent reads the plan, sees what you did since (chats, Studio items, dates, the **Mistakes** note), ticks the days done, moves what you missed to the next days, adds reviews of what you keep getting wrong, and tells you where you stand. You can also just tell it, e.g. "I did today's part, I will miss tomorrow".
 - **Quiz me:** the agent makes a **Studio quiz** on what you studied last, and it shows **right in the chat**, so you do not have to open the notebook. Take it as in Studio: pick an answer to see if it is right and why; **Full size** opens it bigger. On the score screen, **Send my results to the chat** puts the results in the chat box for you to send. The agent writes each wrong answer to the **Mistakes** note, which the next follow-up of the plan uses.
-- Every Studio item the agent or a notebook chat makes (quiz, flashcards, summary, mind map…) shows as a box in the chat: take a quiz or flashcards there, open the other kinds with **Open**. It stays in the notebook's Studio panel too.
+- Every Studio item the agent or a notebook chat makes (quiz, flashcards, summary, mind map, podcast…) shows as a box in the chat: take a quiz or flashcards there, listen to a podcast there (while it is read the box shows *Recording 12/40*), open the other kinds with **Open**. It stays in the notebook's Studio panel too.
 - The card above the chat box is only for asking you or for your OK, never for a quiz.
 - Notes the agent writes are added unticked. Tick the plan or the mistakes if you want the notebook's chats to read them.
 

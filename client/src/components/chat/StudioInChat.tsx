@@ -4,11 +4,12 @@ import { AlertTriangle, Loader2, Maximize2, Sparkles } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { queryClient, studioQuery } from '@/api/queries.ts';
 import { guard } from '@/state/store.ts';
-import type { Round, StudioCard, StudioOutput } from '@/types.ts';
+import type { Podcast, Round, StudioCard, StudioOutput } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { compose } from '@/components/ui-intelligent/compose.ts';
 import { OutputDialog } from '@/components/notebooks/Studio.tsx';
 import { Flashcards, Quiz } from '@/components/notebooks/StudyViews.tsx';
+import PodcastPlayer from '@/components/notebooks/PodcastPlayer.tsx';
 
 // studio_create (a notebook chat) and nb_studio (an agent) say which item they started (server chat/studio.ts)
 const STARTED = /\(item (\S+), notebook (\S+)\)/;
@@ -20,10 +21,11 @@ export const studioItems = (rounds: Round[]) =>
     .filter((c) => (c.name === 'studio_create' || c.name === 'nb_studio') && c.status === 'done')
     .map((c) => STARTED.exec(c.result ?? ''))
     .filter((m) => !!m)
-    .map((m) => [m[1], m[2]] as const);
+    .map((m) => [m[1], m[2]] as const)
+    .filter(([id], i, all) => all.findIndex(([x]) => x === id) === i); // asked for twice: the server named the one already being made
 
-// The Studio items a reply started, shown in the chat so the user takes the quiz or the flashcards here, without going to
-// the notebook. A question from them, or a quiz's results, goes into the chat box to read and send (compose).
+// The Studio items a reply started, shown in the chat so the user takes the quiz, the flashcards or listens to the
+// podcast here, without going to the notebook. A question from them, or a quiz's results, goes into the chat box to read and send (compose).
 export default function StudioInChat({ rounds }: { rounds: Round[] }) {
   return studioItems(rounds).map(([id, notebookId]) => <Item key={id} id={id} notebookId={notebookId} />);
 }
@@ -37,15 +39,18 @@ function Item({ id, notebookId }: { id: string; notebookId: string }) {
     if (list) queryClient.setQueryData(studioQuery(notebookId).queryKey, list);
     return !!list;
   };
-  // a quiz or flashcards fit in the chat; the other kinds open full size
-  const inline = o.status === 'done' && (o.content?.questions || o.content?.cards);
+  // a quiz, flashcards or a podcast fit in the chat; the other kinds open full size. A podcast whose voices failed still
+  // opens: its script is there.
+  const podcast = o.kind === 'podcast' && o.content?.lines ? (o.content as unknown as Podcast) : null;
+  const inline = o.status === 'done' && (o.content?.questions || o.content?.cards || podcast);
+  const opens = o.status === 'done' || (podcast && o.status === 'error');
   return (
     <div className="rounded-xl border bg-card/40">
       <div className="flex items-center gap-2 px-4 py-2.5 text-sm">
         {o.status === 'running' ? <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" /> : o.status === 'error' ? <AlertTriangle className="size-4 shrink-0 text-destructive" /> : <Sparkles className="size-4 shrink-0 text-primary" />}
         <span className="min-w-0 flex-1 truncate font-medium">{o.title}</span>
-        <span className="shrink-0 text-xs text-muted-foreground">{o.status === 'running' ? 'Being made, it shows here when ready…' : o.status === 'error' ? 'Failed' : 'Studio'}</span>
-        {o.status === 'done' && (
+        <span className="shrink-0 text-xs text-muted-foreground">{o.status === 'running' ? o.progress || 'Being made, it shows here when ready…' : o.status === 'error' ? 'Failed' : 'Studio'}</span>
+        {opens && (
           <Button variant="ghost" size="sm" onClick={() => setOpen(true)} title="Open it full size">
             <Maximize2 /> {inline ? 'Full size' : 'Open'}
           </Button>
@@ -54,7 +59,13 @@ function Item({ id, notebookId }: { id: string; notebookId: string }) {
       {o.status === 'error' && o.error && <p className="px-4 pb-3 text-sm text-destructive">{o.error}</p>}
       {inline && (
         <div className="h-[30rem] border-t px-4 py-3">
-          {o.content?.questions ? <Quiz id={o.id} questions={o.content.questions} onExplain={compose} onResults={compose} /> : <Flashcards title={o.title} cards={o.content!.cards!} onSave={saveCards} />}
+          {podcast ? (
+            <PodcastPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} title={o.title} p={podcast} />
+          ) : o.content?.questions ? (
+            <Quiz id={o.id} questions={o.content.questions} onExplain={compose} onResults={compose} />
+          ) : (
+            <Flashcards title={o.title} cards={o.content!.cards!} onSave={saveCards} />
+          )}
         </div>
       )}
       {open && <OutputDialog notebookId={notebookId} o={o} onClose={() => setOpen(false)} onSaveCards={saveCards} onExplain={(t) => (setOpen(false), compose(t))} />}
