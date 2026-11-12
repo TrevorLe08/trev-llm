@@ -18,7 +18,7 @@ import type { Entry } from '../tools/index.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { estTokens } from './context.ts';
 import { markdownDeck, SLIDES_FORMAT } from './office.ts';
-import type { Deck } from './slides.ts';
+import { LOOKS, type Deck, type Look } from './slides.ts';
 import { notebookSources, readable, type Source } from './notebooks.ts';
 import { fileBudget, fn } from './projects.ts';
 import { Params, apiParams } from './schema.ts';
@@ -56,9 +56,11 @@ export const StudioOptions = z.object({
   thinking: z.enum(['none', 'low', 'medium', 'high']).optional(), // how much a reasoning model may think; absent = low
   extend: z.boolean().optional(), // quiz: new problems developed from the sources and linking them (Kind.extendAsk)
   extras: z.array(z.enum(['summary', 'keypoints', 'faq', 'table'])).max(4).optional(), // study guide: parts made in the same call (EXTRAS)
-  style: z.enum(['talk', 'lesson']).optional(), // podcast: 2 to 4 people talking it over, or 1 or 2 teachers teaching it
+  style: z.enum(['talk', 'brief', 'critique', 'debate', 'talkshow', 'lesson']).optional(), // podcast: its format (PODCAST_FORMATS); absent = talk, the deep dive
   speakers: z.number().int().min(1).max(4).optional(), // podcast: how many voices (podcastSpeakers keeps it within the style's range)
   voices: z.array(z.string().trim().max(100)).max(4).optional(), // podcast: each speaker's voice (chat/speech.ts); none or '' = taking turns female and male
+  look: z.enum(['auto', ...LOOKS]).optional(), // slides, video: how the slides look; absent or auto = the model picks (Style: line)
+  pictures: z.enum(['default', 'more']).optional(), // slides, video: how many drawn pictures (picturesMax)
 });
 export type StudioOptions = z.infer<typeof StudioOptions>;
 const DIFFICULTY = {
@@ -282,7 +284,19 @@ const guide = report(
 // ---------- podcast: a script written here, then read aloud line by line (recordPodcast) ----------
 const MAX_LINE = 400; // characters a speaker says in one go: read as one clip, and later the step a video moves slides on
 // How many voices: 2 to 4 people talking, 1 or 2 teachers; what was asked kept within that.
-export const podcastSpeakers = (o: StudioOptions) => (o.style === 'lesson' ? Math.min(2, Math.max(1, o.speakers ?? 1)) : Math.min(4, Math.max(2, o.speakers ?? 2)));
+// A podcast's formats (NotebookLM's, and a lesson): how many may speak, the first being the default, and who they are.
+export const PODCAST_FORMATS = {
+  talk: { speakers: [2, 4], roles: ['host', 'guest'] }, // the deep dive
+  brief: { speakers: [1, 1], roles: ['host'] },
+  critique: { speakers: [2, 3], roles: ['host', 'reviewer'] },
+  debate: { speakers: [2, 4], roles: ['moderator', 'debater'] },
+  talkshow: { speakers: [2, 4], roles: ['host', 'guest'] },
+  lesson: { speakers: [1, 2], roles: ['teacher', 'teacher'] },
+} as const;
+export const podcastSpeakers = (o: StudioOptions) => {
+  const [min, max] = PODCAST_FORMATS[o.style ?? 'talk'].speakers;
+  return Math.min(max, Math.max(min, o.speakers ?? min));
+};
 const SPOKEN =
   ' Everything is said aloud by a voice, so write only words as they are spoken: no Markdown, lists, emojis, symbols, LaTeX or code. Say formulas, numbers and code in words ' +
   '("a mũ hai cộng b mũ hai", "n giai thừa", "O của n log n"), and spell out abbreviations the first time. Short sentences, one idea each, the way people talk.';
@@ -305,21 +319,38 @@ const LAYOUTS_ASK =
   'On some slides (not all) add a Tip:, Warning: or Think: box where a hint, the usual mistake or a question to think about helps the student. Keep table cells to a few words: the explanation goes in Note:. ' +
   'Before the first slide put an Icons: line, and give every content slide an Icon: that fits it. On the slides write maths in LaTeX between $…$ (Note: says it in words). ';
 // A deck's pictures, only when there is a model to draw them (the Image tab): each a scene with no text, so nothing is misspelt.
-const MAX_PICTURES = 6;
-const imageAsk = (_o: StudioOptions) =>
+const picturesMax = (o: StudioOptions) => (o.pictures === 'more' ? 12 : 6);
+const imageAsk = (o: StudioOptions) =>
   imageChoice()
-    ? ` Pictures: an illustration can be drawn for up to ${MAX_PICTURES} slides. On the slides a picture helps most (the hook, an idea with a concrete image or an analogy, a big statement), add a line \`Image: …\` describing in English one simple scene to draw: ` +
+    ? ` Pictures: an illustration can be drawn for up to ${picturesMax(o)} slides. ${o.pictures === 'more' ? 'Use them generously: most slides that are not tables or code can have one' : 'On the slides a picture helps most (the hook, an idea with a concrete image or an analogy, a big statement)'}, add a line \`Image: …\` describing in English one simple scene to draw: ` +
       'concrete objects and what happens to them (like "two luggage tags tied to the same suitcase" or "a row of numbered boxes, one being filled"). Never words, letters, numbers or code in it, and none on tables or code slides.'
     : '';
+// How the slides look: picked in Studio, or left to the model, who knows the subject (the deck's Style: line).
+const lookAsk = (o: StudioOptions) =>
+  o.look && o.look !== 'auto'
+    ? ''
+    : ` Before the first slide put a Style: line picking how the slides look, what fits the subject and its audience: ${LOOKS.join('|')}. classic: clean and calm, for anything; whiteboard: hand-drawn, like a teacher at a board (maths, science, programming); ` +
+      'neon: dark and techy (computing, data, technology); editorial: a magazine, with serif type (history, literature, society, business); pop: bold and playful, thick outlines and bright colours (young audiences, lively topics).';
 const podcastAsk = (o: StudioOptions) => {
   const n = podcastSpeakers(o);
-  const who =
-    o.style === 'lesson'
-      ? n === 1
+  const guests = n - 1 === 1 ? 'a guest who knows the subject well' : `${n - 1} guests, one who knows the subject well and the ${n - 1 === 2 ? 'other who asks' : 'others who ask'} what a student would ask, gives their own take or an example`;
+  const who = {
+    talk:
+      `a deep dive, a real conversation between ${n} people: a host who leads it and keeps it moving, and ${guests}, unpacking the sources and connecting their topics. ` +
+      'They do not take turns reciting facts: someone voices a doubt or a common misunderstanding and the expert clears it up with an analogy; they react briefly and naturally ("wait, so...", "oh, that is why..."), finish or challenge the point just made, and get excited about what is surprising. The host closes with what to remember.',
+    brief: 'a brief: one host gives a bite-sized overview of the core ideas, quickly and clearly, straight to what matters most, with one vivid example, and ends with the two or three things to remember.',
+    critique:
+      `a critique: ${n === 2 ? 'a host and an expert reviewer' : 'a host and two expert reviewers'} review the sources as material: what they do well, what is missing, unclear or out of date, where an argument or an explanation is weak, and how to improve it, with concrete suggestions. Constructive and specific, never vague praise; the host sums up the three most useful improvements.`,
+    debate:
+      `a debate: a moderator and ${n - 1} debater${n > 2 ? 's' : ''} who take different positions on the main questions the sources raise, each arguing from what the sources say, answering the other's point directly and conceding where it is fair, so the listener sees the issue from every side. ` +
+      'The moderator frames each question, keeps it fair, and closes with where they agree, where they still differ, and what the listener should weigh.',
+    talkshow:
+      `a talk show: an energetic host and ${n - 1} guest${n > 2 ? 's' : ''} chat about the topic for a wide audience, with a catchy opening, light humour and banter, quick segments ("first up...", "quick question for you..."), surprising facts and stories from the sources, and a fun recap at the end.`,
+    lesson:
+      n === 1
         ? 'a lesson by one teacher who loves the subject: open with a hook that makes the listener want to know, then build the ideas one on another in a sensible order, each with an example or an analogy, stop now and then to ask the listener a question, give them a moment ("think about it...") and answer it, warn about the mistake students usually make, and end with what to remember and why it will be useful to them.'
-        : 'a lesson by two teachers who share it: one opens with a hook, they take turns on the ideas, each picking up from the other, one sometimes playing the student who gets it slightly wrong so the other can put it right with an example or an analogy, and they end together with what to remember and why it will be useful.'
-      : `a real conversation between ${n} people: a host who leads it and keeps it moving, and ${n - 1 === 1 ? 'a guest who knows the subject well' : `${n - 1} guests, one who knows the subject well and the ${n - 1 === 2 ? 'other who asks' : 'others who ask'} what a student would ask, gives their own take or an example`}. ` +
-        'They do not take turns reciting facts: someone voices a doubt or a common misunderstanding and the expert clears it up with an analogy; they react briefly and naturally ("wait, so...", "oh, that is why..."), finish or challenge each other\'s point, and get excited about what is surprising. The host closes with what to remember.';
+        : 'a lesson by two teachers who share it: one opens with a hook, they take turns on the ideas, each picking up from the other, one sometimes playing the student who gets it slightly wrong so the other can put it right with an example or an analogy, and they end together with what to remember and why it will be useful.',
+  }[o.style ?? 'talk'];
   return `Write the script of a podcast about these sources, about {n}: ${who} Use only what the sources say, and cover their main ideas rather than the first pages only.${MAIN_ONLY}${SPOKEN}${DELIVERY} Give each speaker a short first name and a role${voiceGenders(o, n)}, and keep every line under ${MAX_LINE} characters (split a long turn into several lines of the same speaker).`;
 };
 // The voices each speaker will read with, so the names fit them (a "Minh" read by a woman's voice sounds wrong).
@@ -357,7 +388,7 @@ const podcastShape = (o: StudioOptions) => {
 const podcastExample = (o: StudioOptions) =>
   JSON.stringify({
     title: 'a short title',
-    speakers: Array.from({ length: podcastSpeakers(o) }, (_, i) => ({ name: `Name${i + 1}`, role: o.style === 'lesson' ? 'teacher' : i ? 'guest' : 'host' })),
+    speakers: Array.from({ length: podcastSpeakers(o) }, (_, i) => ({ name: `Name${i + 1}`, role: PODCAST_FORMATS[o.style ?? 'talk'].roles[i ? 1 : 0] })),
     lines: [{ speaker: 'Name1', text: 'what Name1 says' }, { speaker: podcastSpeakers(o) > 1 ? 'Name2' : 'Name1', text: 'what is said next' }],
   });
 
@@ -465,7 +496,7 @@ export const KINDS: Record<string, Kind> = {
       `${SLIDES_FORMAT} Leave out the \`# Deck title\` line: the app makes the cover from "title". Every slide has a short title (at most 8 words) and a Note: line, what the speaker should explain on it in 2 to 4 sentences. ` +
       LAYOUTS_ASK +
       `A deck of ${VARIED_FROM} slides or more uses at least ${VARIED_LAYOUTS} of these layouts, and never 3 slides of plain bullets in a row.`,
-    askFor: (o) => KINDS.slides.ask + imageAsk(o),
+    askFor: (o) => KINDS.slides.ask + lookAsk(o) + imageAsk(o),
     counts: { fewer: '5 to 7', standard: '8 to 12', more: '13 to 18' },
     illustrate: true,
     shape: z
@@ -519,7 +550,7 @@ KINDS.video = {
     'It may point at what is on screen the way a presenter does ("look at the diamond in this flowchart"), never "this slide shows" or stage directions.' +
     SPOKEN.replace('Everything is', 'Every Note: is') +
     DELIVERY,
-  askFor: (o) => KINDS.video.ask + imageAsk(o),
+  askFor: (o) => KINDS.video.ask + lookAsk(o) + imageAsk(o),
   counts: { fewer: '6 to 9', standard: '10 to 14', more: '15 to 20' },
   shape: (KINDS.slides.shape as z.ZodType<Deck>).refine((d) => d.slides.every((s) => s.notes.trim()), { message: 'every slide needs a Note: line, the words the narrator says over it' }),
   room: OVERVIEW_ROOM, // it talks about the whole of the sources
@@ -684,7 +715,7 @@ export const stopStudio = (id: string) => running.get(id)?.abort();
 // ---------- a podcast's voices: one clip per line in data/studio-audio/<output id>/<line>.<ext> ----------
 export interface Podcast {
   title: string;
-  style: 'talk' | 'lesson';
+  style: keyof typeof PODCAST_FORMATS;
   speakers: { name: string; role: string; voice?: string }[];
   lines: { speaker: number; text: string; ms?: number }[];
   audio?: 'mp3' | 'wav'; // once read aloud
@@ -758,16 +789,22 @@ const PICTURES_DIR = path.join(DATA_DIR, 'studio-pictures');
 export const picturesDir = (id: string) => path.join(PICTURES_DIR, id);
 export const dropPictures = (id: string) => rmSync(picturesDir(id), { recursive: true, force: true });
 if (existsSync(PICTURES_DIR)) for (const d of readdirSync(PICTURES_DIR)) if (!get('SELECT 1 FROM studio_outputs WHERE id = ?', d)) dropPictures(d);
-const DRAW_STYLE =
-  'A clean hand-drawn sketch illustration: black ink lines with a few soft colour accents, on a plain white background, with plenty of empty space. ' +
-  'Absolutely no words, letters, numbers, labels or code anywhere in the picture. The scene: ';
+// A picture drawn in the deck's look, never with text in it (a model misspells it).
+const DRAW_STYLE: Record<Look, string> = {
+  classic: 'A clean, friendly flat vector illustration with soft colours on a plain white background, with plenty of empty space.',
+  whiteboard: 'A clean hand-drawn sketch illustration: black ink lines with a few soft colour accents, on a plain white background, with plenty of empty space.',
+  neon: 'Glowing neon line art in cyan and violet on a plain near-black background, minimal and futuristic, with plenty of empty space.',
+  editorial: 'An elegant editorial illustration in ink and muted watercolour on plain cream paper, like a magazine, with plenty of empty space.',
+  pop: 'A bold pop-art comic illustration: thick black outlines, flat bright colours (pink, yellow, cyan), on a plain light background.',
+};
+const NO_TEXT = ' Absolutely no words, letters, numbers, labels or code anywhere in the picture. The scene: ';
 
 // Draws the slides' Image: lines with the Image tab's model (none picked: the deck stays as it is). A picture that fails
 // is left out, the slide shows without it: only stopping throws. One already drawn is kept. Once the model is out of
 // credit or quota (or fails twice running) there is no other model to fall back on: the rest of the deck goes without.
-export async function illustrate<T extends Deck>(id: string, deck: T, signal: AbortSignal): Promise<T> {
+export async function illustrate<T extends Deck>(id: string, deck: T, o: StudioOptions, signal: AbortSignal): Promise<T> {
   const choice = imageChoice();
-  const want = deck.slides.flatMap((s, i) => (s.image ? [i] : [])).slice(0, MAX_PICTURES);
+  const want = deck.slides.flatMap((s, i) => (s.image ? [i] : [])).slice(0, picturesMax(o));
   if (!choice || !want.length) return deck;
   mkdirSync(picturesDir(id), { recursive: true });
   const slides = [...deck.slides];
@@ -777,7 +814,7 @@ export async function illustrate<T extends Deck>(id: string, deck: T, signal: Ab
     if (s.picture && existsSync(path.join(picturesDir(id), `${i}.${s.picture}`))) continue;
     run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Drawing ${k + 1}/${want.length}`, Date.now(), id);
     try {
-      const p = await makeImage(choice, { prompt: DRAW_STYLE + s.image, aspect: '4:3' }, signal);
+      const p = await makeImage(choice, { prompt: DRAW_STYLE[deck.style ?? 'classic'] + NO_TEXT + s.image, aspect: '4:3' }, signal);
       const ext = p.mime.split('/')[1]; // png, jpeg or webp: makeImage checked the bytes
       writeFileSync(path.join(picturesDir(id), `${i}.${ext}`), p.bytes);
       slides[i] = { ...s, picture: ext };
@@ -882,8 +919,14 @@ export const STUDIO_PARAMS = {
   language: { type: 'string', description: "A language name, e.g. Vietnamese. Leave out for the sources' language" },
   sources: { type: 'array', items: { type: 'string' }, description: 'The sources to make it from, by name as listed, ticked or not. Leave out for the ticked ones' },
   thinking: { type: 'string', enum: ['none', 'low', 'medium', 'high'], description: 'How long the model making it may think first. Leave out for low (medium for an extend quiz); medium or high only when the user asks' },
-  style: { type: 'string', enum: ['talk', 'lesson'], description: 'podcast only: talk = 2 to 4 people talking it over (default), lesson = 1 or 2 teachers teaching it. count sets its length: fewer about 3 minutes, standard about 6, more about 11' },
-  speakers: { type: 'number', description: 'podcast only: how many voices, 2 to 4 for a talk, 1 or 2 for a lesson' },
+  style: {
+    type: 'string',
+    enum: Object.keys(PODCAST_FORMATS),
+    description: 'podcast only, its format: talk = a deep dive by 2 to 4 people (default), brief = one host, a quick overview, critique = an expert review of the sources with how to improve them, debate = 2 to 4 people arguing different sides, talkshow = a lively show for a wide audience, lesson = 1 or 2 teachers teaching it. count sets its length: fewer about 3 minutes, standard about 6, more about 11',
+  },
+  speakers: { type: 'number', description: 'podcast only: how many voices: brief 1, lesson 1 or 2, critique 2 or 3, the others 2 to 4' },
+  look: { type: 'string', enum: ['auto', ...LOOKS], description: 'slides and video only: how the slides look. Leave out (auto) for the model to pick what fits; only when the user asks for one' },
+  pictures: { type: 'string', enum: ['default', 'more'], description: 'slides and video only: more = a drawn picture on most slides (when an Image model is picked). Leave out for the default few' },
   voices: { type: 'array', items: { type: 'string' }, description: "podcast: each speaker's voice in order; video: one voice, the narrator's. Given by the id or name of a voice of the Voice tab's model, '' for that speaker's default; only when the user names voices (a wrong one gets the list back). Leave out for the defaults, taking turns female and male" },
 };
 
@@ -918,6 +961,8 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
           style: a.style || undefined,
           speakers: a.speakers ? Number(a.speakers) : undefined,
           voices: Array.isArray(a.voices) && a.voices.length ? a.voices.map(String) : undefined,
+          look: a.look || undefined,
+          pictures: a.pictures || undefined,
           sources: sources.length ? sources : undefined,
           ui: ui || undefined,
         });
@@ -925,6 +970,7 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
         if (o.data.extend && kind !== 'quiz') return { ok: false, text: 'extend is for a quiz only: leave it out for this kind.' };
         if (o.data.extras && kind !== 'studyguide') return { ok: false, text: 'extras is for a studyguide only: make each of those as its part of a studyguide.' };
         if ((o.data.style || o.data.speakers) && kind !== 'podcast') return { ok: false, text: 'style and speakers are for a podcast only: leave them out for this kind.' };
+        if ((o.data.look || o.data.pictures) && kind !== 'slides' && kind !== 'video') return { ok: false, text: 'look and pictures are for slides and video only: leave them out for this kind.' };
         if (o.data.voices && kind !== 'podcast' && kind !== 'video') return { ok: false, text: 'voices are for a podcast or a video only: leave them out for this kind.' };
         if (o.data.voices && kind === 'video' && o.data.voices.length > 1) return { ok: false, text: 'a video has one narrator: give one voice.' };
         if (kind === 'podcast' || kind === 'video') {
@@ -1009,7 +1055,8 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
       const p = parseShape(text, shape);
       if (p.ok) {
         let value = kind.check ? await kind.check(p.value, docs) : p.value;
-        if (kind.illustrate) value = await illustrate(id, value as Deck, signal);
+        if (kind.illustrate && o.look && o.look !== 'auto') (value as Deck).style = o.look; // picked in Studio: whatever the model wrote
+        if (kind.illustrate) value = await illustrate(id, value as Deck, o, signal);
         if (kind.record) return await recordInto(id, value as Podcast, o, signal, recordPodcast);
         if (kind.narrate) return await recordInto(id, value as Video, o, signal, narrateVideo);
         run("UPDATE studio_outputs SET status = 'done', title = ?, content = ?, error = NULL, updated_at = ? WHERE id = ?", value.title, JSON.stringify(value), Date.now(), id);

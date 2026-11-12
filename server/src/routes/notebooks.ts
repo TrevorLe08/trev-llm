@@ -13,6 +13,8 @@ import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStat
 import { attachment, deckPptx, fileName, layoutDeck, slidePng, type Deck } from '../chat/slides.ts';
 import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, recordAgain, retryStudio, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
 import { joinSounds } from '../chat/speech.ts';
+import { slidesVideo } from '../chat/video-file.ts';
+import multer from 'multer';
 import { AUTO } from '../models/auto.ts';
 import { getProvider } from '../models/providers.ts';
 import { embedAllSources, embedChoice, notebookEmbedStatus } from '../rag/embed.ts';
@@ -317,6 +319,20 @@ notebooks.get('/:id/studio/:outputId/picture/:n', (req, res) => {
   if (!file || !existsSync(file)) throw new HttpError(404, 'No such picture');
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=3600' });
   res.sendFile(file);
+});
+
+// A video as one MP4: the browser sends a JPEG of each slide (it alone draws them as shown), ffmpeg adds the narration.
+const frames = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 200 } });
+notebooks.post('/:id/studio/:outputId/video.mp4', frames.array('frames'), async (req, res) => {
+  const o = studioOutputs(getNotebook(String(req.params.id)).id).find((x) => x.id === String(req.params.outputId));
+  const v = o?.content as unknown as Video | null;
+  if (o?.kind !== 'video' || !v?.audio || !v.narration?.length) throw new HttpError(404, 'No video read aloud here');
+  const pics = ((req.files ?? []) as Express.Multer.File[]).map((f) => f.buffer);
+  if (pics.length !== v.narration.length) throw new HttpError(400, `Send one picture for each of the ${v.narration.length} slides`);
+  if (pics.some((b) => b[0] !== 0xff || b[1] !== 0xd8)) throw new HttpError(400, 'The slides must be JPEG pictures');
+  const mp4 = await slidesVideo(pics, v.narration.map((_, i) => path.join(audioDir(o.id), `${i}.${v.audio}`)), v.narration);
+  res.set({ 'Content-Type': 'video/mp4', 'Content-Disposition': attachment(fileName(o.title, 'mp4')), 'X-Content-Type-Options': 'nosniff' });
+  res.send(mp4);
 });
 
 // Makes a failed output again, in its place, with the same model and choices.

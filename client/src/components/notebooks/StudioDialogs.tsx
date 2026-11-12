@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Popover } from 'radix-ui';
-import { Check, ChevronDown, Copy, FileText, FolderOpen, Info, ListChecks, MessageSquare, Table2, WandSparkles, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, Copy, FileText, FolderOpen, Info, ListChecks, MessageSquare, Sparkles, Table2, WandSparkles, type LucideIcon } from 'lucide-react';
 import type { NotebookView, StudioExtra, StudioOptions, StudioOutput } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,8 @@ import { Switch } from '@/components/ui/switch';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
 import { voiceLabel, voiceQuery, voicesQuery } from '@/components/models/VoicePanel.tsx';
+import { imageQuery } from '@/components/models/ImagePanel.tsx';
+import { LOOKS, THEMES, type Look } from '@/components/notebooks/HtmlSlide.tsx';
 
 // One thing Studio makes, as its tile shows it, and what its dialog asks (components/notebooks/Studio.tsx).
 // count: the noun for "Number of …" when it can be fewer or more; difficulty: asks how hard; topic: the label of the
@@ -50,8 +52,22 @@ const languageName = (v?: string) => LANGUAGES.find(([k]) => k === v)?.[1] ?? v;
 const COUNTS = { fewer: 'Fewer', standard: 'Standard', more: 'More' } as const;
 // a podcast's length (server chat/studio.ts: about 150 spoken words a minute)
 const LENGTHS = { fewer: 'Short, ~3 min', standard: 'Medium, ~6 min', more: 'Long, ~11 min' } as const;
-const STYLES = { talk: 'Conversation', lesson: 'Lesson' } as const;
-const SPEAKERS = { talk: { 2: '2 people', 3: '3 people', 4: '4 people' }, lesson: { 1: '1 teacher', 2: '2 teachers' } } as const;
+// a podcast's formats (server chat/studio.ts PODCAST_FORMATS): how many may speak, the first being the default
+const FORMATS = {
+  talk: { label: 'Deep Dive', text: 'A lively conversation between hosts, unpacking and connecting the topics in your sources', speakers: [2, 4] },
+  brief: { label: 'Brief', text: 'A bite-sized overview by one host, to grasp the core ideas quickly', speakers: [1, 1] },
+  critique: { label: 'Critique', text: 'An expert review of your sources, with constructive feedback to improve them', speakers: [2, 3] },
+  debate: { label: 'Debate', text: 'A thoughtful debate, hosts arguing different sides of what your sources raise', speakers: [2, 4] },
+  talkshow: { label: 'Talk Show', text: 'An energetic show about the topic, with banter and surprising facts', speakers: [2, 4] },
+  lesson: { label: 'Lesson', text: 'One or two teachers teach it step by step, with questions for you', speakers: [1, 2] },
+} as const;
+type Format = keyof typeof FORMATS;
+const speakerOptions = (f: Format) => {
+  const [min, max] = FORMATS[f].speakers;
+  const noun = (n: number) => (f === 'lesson' ? (n > 1 ? 'teachers' : 'teacher') : n > 1 ? 'people' : 'person');
+  return Object.fromEntries(Array.from({ length: max - min + 1 }, (_, i) => [String(min + i), `${min + i} ${noun(min + i)}`]));
+};
+const PICTURES = { default: 'Default', more: 'More' } as const;
 const AUTO_VOICE = '\u0000auto';
 const LEVELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard' } as const;
 const THINKING = { none: 'Off', low: 'Low', medium: 'Medium', high: 'High' } as const;
@@ -129,7 +145,11 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
   const [topic, setTopic] = useState('');
   const [picked, setPicked] = useState(() => sources.filter((s) => s.selected).map((s) => s.id));
   const [busy, setBusy] = useState(false);
-  const [style, setStyle] = useState<keyof typeof STYLES>('talk');
+  const [style, setStyle] = useState<Format>('talk');
+  const [look, setLook] = useState<'auto' | Look>('auto');
+  const [pictures, setPictures] = useState<keyof typeof PICTURES>('default');
+  const deck = k.kind === 'slides' || k.kind === 'video';
+  const { data: image } = useQuery({ ...imageQuery, enabled: deck });
   const [speakers, setSpeakers] = useState(2);
   const [voices, setVoices] = useState<string[]>([]);
   const { data: voice } = useQuery({ ...voiceQuery, enabled: !!(k.podcast || k.narrator) });
@@ -142,6 +162,10 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
     setBusy(true);
     const o: StudioOptions = { sources: picked };
     if (k.count || k.podcast) o.count = count;
+    if (deck) {
+      if (look !== 'auto') o.look = look;
+      if (pictures !== 'default') o.pictures = pictures;
+    }
     if (k.podcast) {
       o.style = style;
       o.speakers = speakers;
@@ -173,20 +197,33 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
         <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
           {k.podcast && (
             <>
-              <div className="space-y-2">
-                <p className="text-sm font-medium">Kind</p>
-                <Choice label="Kind" value={style} options={STYLES} onChange={(v) => (setStyle(v), setSpeakers(v === 'lesson' ? 1 : 2))} def="talk" />
+              <div className="space-y-2 sm:col-span-2">
+                <p className="text-sm font-medium">Format</p>
+                <div role="radiogroup" aria-label="Format" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {(Object.keys(FORMATS) as Format[]).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      role="radio"
+                      aria-checked={style === f}
+                      onClick={() => (setStyle(f), setSpeakers(FORMATS[f].speakers[0]))}
+                      className={cn('rounded-xl border p-3 text-left transition-colors hover:bg-accent', style === f && 'border-primary bg-primary/10')}
+                    >
+                      <span className="flex items-center justify-between gap-2 text-sm font-medium">
+                        {FORMATS[f].label}
+                        {style === f && <Check className="size-4 text-primary" />}
+                      </span>
+                      <span className="mt-1 block text-xs leading-snug text-muted-foreground">{FORMATS[f].text}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="space-y-2">
-                <p className="text-sm font-medium">{style === 'lesson' ? 'Teachers' : 'People'}</p>
-                <Choice
-                  label={style === 'lesson' ? 'Teachers' : 'People'}
-                  value={String(speakers)}
-                  options={SPEAKERS[style] as Record<string, string>}
-                  onChange={(v) => setSpeakers(Number(v))}
-                  def={style === 'lesson' ? '1' : '2'}
-                />
-              </div>
+              {FORMATS[style].speakers[0] !== FORMATS[style].speakers[1] && (
+                <div className="space-y-2 sm:col-span-2">
+                  <p className="text-sm font-medium">{style === 'lesson' ? 'Teachers' : 'People'}</p>
+                  <Choice label={style === 'lesson' ? 'Teachers' : 'People'} value={String(speakers)} options={speakerOptions(style)} onChange={(v) => setSpeakers(Number(v))} def={String(FORMATS[style].speakers[0])} />
+                </div>
+              )}
               <div className="space-y-2 sm:col-span-2">
                 <p className="text-sm font-medium">Length</p>
                 <Choice label="Length" value={count} options={LENGTHS} onChange={setCount} def="standard" />
@@ -215,6 +252,60 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
                   <p className="text-xs text-amber-600">No voice model yet: the script is written, and read aloud once you pick one on Models, Voice tab (then Record again).</p>
                 )}
                 <p className="text-xs text-muted-foreground">Automatic takes turns female and male, in the podcast&apos;s language. Read with {voice?.choice?.model ?? 'the Voice tab\'s model'}.</p>
+              </div>
+            </>
+          )}
+          {deck && (
+            <>
+              <div className="space-y-2 sm:col-span-2">
+                <p className="text-sm font-medium">Visual style</p>
+                <div role="radiogroup" aria-label="Visual style" className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                  {(['auto', ...(Object.keys(LOOKS) as Look[])] as const).map((l) => {
+                    const v = l === 'auto' ? null : LOOKS[l];
+                    const th = v?.theme ?? THEMES.ocean;
+                    return (
+                      <button
+                        key={l}
+                        type="button"
+                        role="radio"
+                        aria-checked={look === l}
+                        onClick={() => setLook(l)}
+                        title={v ? v.hint : 'The AI picks the style that fits the subject'}
+                        className={cn('overflow-hidden rounded-xl border text-left transition-colors hover:border-primary/60', look === l && 'border-primary ring-2 ring-primary/40')}
+                      >
+                        {/* a tiny slide in that look */}
+                        <span data-look={l === 'auto' ? 'classic' : l} className="block" style={{ ['--accent' as string]: th.accent, ['--ink' as string]: th.ink, ['--slide-head' as string]: v?.head || 'inherit' }}>
+                          <span className="slide-bg flex aspect-video flex-col justify-center gap-1 px-2" style={{ backgroundColor: th.bg }}>
+                            {l === 'auto' ? (
+                              <Sparkles className="mx-auto size-5 text-primary" />
+                            ) : (
+                              <>
+                                <span className="slide-head text-sm leading-none font-bold" style={{ color: th.ink }}>
+                                  Aa
+                                </span>
+                                <span className="h-1 w-6 rounded-full" style={{ background: th.accent }} />
+                                <span className="slide-card h-2.5 w-10 rounded" style={{ background: th.soft }} />
+                              </>
+                            )}
+                          </span>
+                        </span>
+                        <span className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium">
+                          {look === l && <Check className="size-3.5 text-primary" />}
+                          {v ? v.label : 'Auto'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="space-y-2 sm:col-span-2">
+                <p className="text-sm font-medium">Pictures</p>
+                <Choice label="Pictures" value={pictures} options={PICTURES} onChange={setPictures} def="default" />
+                <p className="text-xs text-muted-foreground">
+                  {image?.choice
+                    ? `Drawn by ${image.choice.model}: up to 6 slides by default, up to 12 with More (each picture may cost money).`
+                    : 'No image model yet: the slides come without pictures. Pick one on Models, Image tab.'}
+                </p>
               </div>
             </>
           )}
@@ -348,8 +439,10 @@ export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind
   const { options } = o;
   const [copied, setCopied] = useState(false);
   const choices = [
-    options.style && STYLES[options.style],
-    options.style && options.speakers && (SPEAKERS[options.style] as Record<number, string>)[options.speakers],
+    options.style && FORMATS[options.style]?.label,
+    options.style && options.speakers && speakerOptions(options.style)[options.speakers],
+    options.look && options.look !== 'auto' && `${LOOKS[options.look].label} style`,
+    options.pictures === 'more' && 'More pictures',
     k.podcast && options.count && LENGTHS[options.count],
     k.count && options.count && `${COUNTS[options.count]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode', ...(options.extras ?? []).map((e) => `+ ${EXTRAS[e].label}`)].filter(
     (c): c is string => !!c,

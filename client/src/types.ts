@@ -320,7 +320,9 @@ export interface StudioOptions {
   thinking?: 'none' | 'low' | 'medium' | 'high'; // how much a reasoning model may think; absent = low
   extend?: boolean; // quiz: new problems developed from the sources and linking them
   extras?: StudioExtra[]; // study guide: parts made in the same call
-  style?: 'talk' | 'lesson'; // podcast: people talking it over, or teachers teaching it
+  style?: 'talk' | 'brief' | 'critique' | 'debate' | 'talkshow' | 'lesson'; // podcast: its format (talk: the deep dive)
+  look?: 'auto' | 'classic' | 'whiteboard' | 'neon' | 'editorial' | 'pop'; // slides, video: how the slides look
+  pictures?: 'default' | 'more'; // slides, video: how many drawn pictures
   speakers?: number; // podcast: how many voices
   voices?: string[]; // podcast: each speaker's voice; none = taking turns female and male
 }

@@ -339,3 +339,49 @@ body[data-resizing] .panel-anim {
 .emoji-picker [data-epr-part='emoji'] {
   border-radius: 9999px;
 }
+
+/* Studio slides' looks (components/notebooks/HtmlSlide.tsx LOOKS): what colours and type cannot say. Sizes in em of the slide. */
+.slide-head {
+  font-family: var(--slide-head, inherit);
+}
+[data-look='whiteboard'] .slide-bg {
+  background-image: linear-gradient(#0f172a0d 1px, transparent 1px), linear-gradient(90deg, #0f172a0d 1px, transparent 1px);
+  background-size: 2.2em 2.2em;
+}
+[data-look='whiteboard'] .slide-card {
+  border: 0.1em solid #1f2937;
+  border-radius: 0.9em 0.4em 0.8em 0.5em / 0.5em 0.9em 0.4em 0.8em;
+}
+[data-look='whiteboard'] .slide-head {
+  font-weight: 400;
+}
+[data-look='neon'] .slide-bg {
+  background-image: radial-gradient(ellipse at 85% 0%, #7c3aed33, transparent 55%), radial-gradient(ellipse at 0% 100%, #0891b233, transparent 50%);
+}
+[data-look='neon'] .slide-card {
+  border: 0.06em solid color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: 0 0 1.2em color-mix(in srgb, var(--accent) 22%, transparent);
+}
+[data-look='neon'] .slide-head {
+  text-shadow: 0 0 0.45em color-mix(in srgb, var(--accent) 55%, transparent);
+}
+[data-look='editorial'] .slide-card {
+  border-radius: 0;
+  border-top: 0.15em solid var(--ink);
+}
+[data-look='editorial'] .slide-head {
+  letter-spacing: -0.01em;
+}
+[data-look='pop'] .slide-bg {
+  background-image: radial-gradient(#0000001f 0.12em, transparent 0.13em);
+  background-size: 1.2em 1.2em;
+}
+[data-look='pop'] .slide-card {
+  border: 0.14em solid #111;
+  border-radius: 0.45em;
+  box-shadow: 0.3em 0.3em 0 #111;
+}
+[data-look='pop'] .slide-head {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}

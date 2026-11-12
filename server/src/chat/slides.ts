@@ -9,11 +9,16 @@ const PptxGenJS = pptxgen as unknown as typeof pptxgen.default;
 // A slide deck as a .pptx and as preview images. One layout decides where every shape goes and how big the text is
 // (measured with the same font the .pptx names); the preview images draw exactly that, line breaks included, and the
 // .pptx has the same shapes and sizes and lets PowerPoint break the lines. Lengths are inches in the layout, points for text.
+// The looks an HTML deck can have (client HtmlSlide.tsx draws them; the .pptx keeps its theme whatever the look).
+export const LOOKS = ['classic', 'whiteboard', 'neon', 'editorial', 'pop'] as const;
+export type Look = (typeof LOOKS)[number];
+
 export interface Deck {
   title: string;
   subtitle?: string;
   theme?: string; // one of THEMES; none: picked from the title, so decks differ
   icons?: string[]; // lucide icon names on its subject (Icons: line), drawn faintly around the HTML slides
+  style?: Look; // how the HTML slides look (Style: line, or picked in Studio); none: classic
   slides: DeckSlide[];
 }
 export interface DeckSlide {

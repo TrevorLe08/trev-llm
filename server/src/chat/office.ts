@@ -6,7 +6,7 @@ import { marked, type Tokens } from 'marked';
 import PDFDocument from 'pdfkit';
 import { OFFICE_MIME, TEXT_EXT } from '../core/documents.ts';
 import { mathToText } from './latex-text.ts';
-import { deckPptx, ICON_NAMES, THEMES, type Body, type Deck, type DeckSlide } from './slides.ts';
+import { deckPptx, ICON_NAMES, LOOKS, THEMES, type Body, type Deck, type DeckSlide, type Look } from './slides.ts';
 
 // The AI writes Markdown; this builds the real .docx / .pdf / .xlsx / .pptx from it. A message thrown here goes to the model: it says how to fix the input.
 const MAX_SLIDES = 60;
@@ -450,7 +450,9 @@ function readDeck(md: string) {
       for (const t of plain(b.r).split('\n').map((l) => l.trim()).filter(Boolean)) {
         const theme = /^theme:\s*([\w-]+)/i.exec(t);
         const icons = /^icons:\s*(.+)$/i.exec(t);
-        if (theme) deck.theme = theme[1].toLowerCase();
+        const look = /^style:\s*([\w-]+)/i.exec(t)?.[1].toLowerCase();
+        if (look) deck.style = (LOOKS as readonly string[]).includes(look) ? (look as Look) : undefined;
+        else if (theme) deck.theme = theme[1].toLowerCase();
         else if (icons) deck.icons = [...new Set(icons[1].toLowerCase().split(/[,\s]+/).filter((x) => /^[a-z0-9-]{2,40}$/.test(x)))].slice(0, 8);
         else deck.subtitle = deck.subtitle ? `${deck.subtitle} ${t}` : t;
       }

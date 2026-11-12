@@ -124,9 +124,16 @@ test('the request: a talk of 2 to 4, a lesson of 1 or 2, its length in words', (
   assert.equal(podcastSpeakers({}), 2);
   assert.equal(podcastSpeakers({ style: 'lesson', speakers: 4 }), 2);
   assert.equal(podcastSpeakers({ style: 'talk', speakers: 1 }), 2);
-  assert.match(request(KINDS.podcast, { count: 'fewer', speakers: 3 }), /about 350 to 450 words in all \(about 3 minutes\): a real conversation between 3 people: a host .* and 2 guests, one who knows the subject well and the other who asks/);
+  assert.match(request(KINDS.podcast, { count: 'fewer', speakers: 3 }), /about 350 to 450 words in all \(about 3 minutes\): a deep dive, a real conversation between 3 people: a host .* and 2 guests, one who knows the subject well and the other who asks/);
   assert.match(request(KINDS.podcast, { style: 'lesson', count: 'more' }), /1500 to 1700 words in all \(about 11 minutes\): a lesson by one teacher/);
   assert.match(request(KINDS.podcast, {}), /no Markdown, lists, emojis, symbols, LaTeX or code/);
+  // the other formats: their speakers kept in range, each its own brief
+  assert.equal(podcastSpeakers({ style: 'brief', speakers: 3 }), 1);
+  assert.equal(podcastSpeakers({ style: 'critique', speakers: 4 }), 3);
+  assert.match(request(KINDS.podcast, { style: 'brief' }), /a brief: one host gives a bite-sized overview/);
+  assert.match(request(KINDS.podcast, { style: 'critique' }), /a critique: a host and an expert reviewer/);
+  assert.match(request(KINDS.podcast, { style: 'debate', speakers: 3 }), /a debate: a moderator and 2 debaters who take different positions/);
+  assert.match(request(KINDS.podcast, { style: 'talkshow' }), /a talk show: an energetic host and 1 guest /);
 });
 
 test('a podcast: the script is checked, then every line read aloud in its speaker voice; one file to download', async () => {
@@ -290,4 +297,31 @@ test('Try again: a failed item is made anew in its place with its model; one not
   assert.equal(o.error, null);
   assert.equal(writeCalls, 2); // the refused try, then the one that wrote it
   assert.equal((await call('POST', `/notebooks/${nb}/studio/${id}/retry`)).status, 400);
+});
+
+test('a video as one MP4: a JPEG per slide and its narration, encoded by ffmpeg; wrong pictures refused', async (t) => {
+  const { execFileSync } = await import('node:child_process');
+  try {
+    execFileSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-version']);
+  } catch {
+    return t.skip('ffmpeg is not installed');
+  }
+  const { createCanvas } = await import('@napi-rs/canvas');
+  const jpeg = () => createCanvas(320, 180).encodeSync('jpeg');
+  await call('PUT', '/settings/voice', { choice: { providerId: 'lm', model: 'edge-tts' } });
+  const nb = await notebook();
+  replies = [JSON.stringify({ title: 'Hoán vị', markdown: '## Một\n- a\n- b\nNote: Câu một.\n\n## Hai\n- c\n- d\nNote: Câu hai.' })];
+  const id = ((await call('POST', `/notebooks/${nb}/studio`, { kind: 'video', providerId: 'lm', model: 'main' })).data as Out[])[0].id;
+  assert.equal((await wait(nb, id)).status, 'done');
+  const send = (pics: Uint8Array[]) => {
+    const form = new FormData();
+    for (const p of pics) form.append('frames', new Blob([p as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }), 'f.jpg');
+    return fetch(`${base}/notebooks/${nb}/studio/${id}/video.mp4`, { method: 'POST', body: form });
+  };
+  assert.equal((await send([jpeg()])).status, 400); // 3 clips: the cover and 2 slides
+  const r = await send([jpeg(), jpeg(), jpeg()]);
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal(r.headers.get('content-type'), 'video/mp4');
+  const mp4 = Buffer.from(await r.arrayBuffer());
+  assert.equal(mp4.subarray(4, 8).toString(), 'ftyp');
 });

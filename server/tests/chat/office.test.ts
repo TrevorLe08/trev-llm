@@ -208,3 +208,8 @@ test('pptx: an Icons: line before the slides gives the deck its icons, cleaned a
   assert.deepEqual(d.icons, ['dice-5', 'shuffle', 'hash', 'grid-3x3', 'layers']);
   assert.equal(d.subtitle, undefined);
 });
+
+test('pptx: a Style: line before the slides picks the look; an unknown one is left out', () => {
+  assert.equal(markdownDeck('Style: Neon\n\n## A\n- x\n- y').style, 'neon');
+  assert.equal(markdownDeck('Style: vaporwave\n\n## A\n- x\n- y').style, undefined);
+});

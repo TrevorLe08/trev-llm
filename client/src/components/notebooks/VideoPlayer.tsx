@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Captions, Download, Pause, Play, SkipBack, SkipForward, Square } from 'lucide-react';
 import { toast } from 'sonner';
-import { toCanvas } from 'html-to-image';
+import { toCanvas, toJpeg } from 'html-to-image';
 import { HtmlSlide, type DeckView } from '@/components/notebooks/HtmlSlide.tsx';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
@@ -61,8 +61,39 @@ export default function VideoPlayer({ base, deck, narration }: { base: string; d
     }
   };
 
-  // Records the whole video in real time: each slide drawn on a canvas while its clip plays into the recording, not out loud.
+  const fileName = (ext: string) => `${title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'video'}.${ext}`;
+  const download = (blob: Blob, name: string) => {
+    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  };
+
+  // An MP4 in seconds: a picture of each slide (drawn off screen), and the server's ffmpeg adds the narration. Without
+  // ffmpeg there (501), recorded in real time instead.
   const save = async () => {
+    audio.current?.pause();
+    setPlaying(false);
+    const ac = new AbortController();
+    setSaving({ at: -1, stop: () => ac.abort() });
+    try {
+      await new Promise((ok) => setTimeout(ok, 50)); // the off-screen slides are drawn
+      await document.fonts.ready;
+      await new Promise((ok) => setTimeout(ok, 400)); // their icons and pictures load on their own
+      const form = new FormData();
+      for (const el of shots.current.slice(0, narration.length)) form.append('frames', await (await fetch(await toJpeg(el!, { pixelRatio: 1, quality: 0.9 }))).blob(), 'slide.jpg');
+      const res = await fetch(`${base}/video.mp4`, { method: 'POST', body: form, signal: ac.signal });
+      if (res.status === 501) return void (await record());
+      if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? res.statusText);
+      download(await res.blob(), fileName('mp4'));
+    } catch (err) {
+      if (!ac.signal.aborted) toast.error(`The video could not be made: ${(err as Error).message}`);
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  // Records the whole video in real time: each slide drawn on a canvas while its clip plays into the recording, not out loud.
+  const record = async () => {
     const type = TYPES.find((t) => MediaRecorder.isTypeSupported(t));
     if (!type) return toast.error('This browser cannot record video.');
     audio.current?.pause();
@@ -105,9 +136,7 @@ export default function VideoPlayer({ base, deck, narration }: { base: string; d
       rec.stop();
       await done;
       if (stopped) return;
-      const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob(parts, { type: type.split(';')[0] })), download: `${title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'video'}.${type.startsWith('video/mp4') ? 'mp4' : 'webm'}` });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      download(new Blob(parts, { type: type.split(';')[0] }), fileName(type.startsWith('video/mp4') ? 'mp4' : 'webm'));
     } catch (err) {
       toast.error(`The video could not be made: ${(err as Error).message}`);
     } finally {
@@ -130,8 +159,14 @@ export default function VideoPlayer({ base, deck, narration }: { base: string; d
         {saving && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/75 text-sm text-white" role="status">
             <Spinner kind="make" className="h-5 w-8" />
-            Making the video: {fmt(saving.at)} / {fmt(total)}
-            <span className="text-xs text-white/70">It records in real time; keep this window open.</span>
+            {saving.at < 0 ? (
+              'Making the MP4…'
+            ) : (
+              <>
+                Making the video: {fmt(saving.at)} / {fmt(total)}
+                <span className="text-xs text-white/70">It records in real time; keep this window open.</span>
+              </>
+            )}
             <Button variant="secondary" size="sm" onClick={saving.stop}>
               <Square /> Stop
             </Button>

@@ -28,6 +28,52 @@ export const THEMES: Record<string, Theme> = {
   paper: { bg: '#FAFAF9', ink: '#1C1917', body: '#44403C', accent: '#1C1917', deep: '#0C0A09', soft: '#F0EFEC', faint: '#A8A29E', onAccent: '#FAFAF9' },
   aurora: { bg: '#042F2E', ink: '#F0FDFA', body: '#99F6E4', accent: '#2DD4BF', deep: '#022C22', soft: '#134E4A', faint: '#5EEAD4', onAccent: '#042F2E' },
 };
+// A deck's look (server chat/slides.ts LOOKS): its own colours and type; classic keeps the deck's theme. The rest of a
+// look (cards, background, glow) is CSS on [data-look] (index.css).
+export const LOOKS = {
+  classic: { label: 'Classic', hint: 'Clean and calm', theme: null, font: '', head: '', mark: '' },
+  whiteboard: {
+    label: 'Whiteboard',
+    hint: 'Hand-drawn, like a teacher at a board',
+    theme: { bg: '#FCFCFA', ink: '#1F2937', body: '#374151', accent: '#1D4ED8', deep: '#1E3A8A', soft: '#FFFFFF', faint: '#93C5FD', onAccent: '#FFFFFF' },
+    font: "'Patrick Hand', 'Segoe Print', cursive",
+    head: "'Patrick Hand', 'Segoe Print', cursive",
+    mark: '#FDE68A',
+  },
+  neon: {
+    label: 'Neon',
+    hint: 'Dark and techy, glowing lines',
+    theme: { bg: '#0B0B1A', ink: '#F5F3FF', body: '#C4B5FD', accent: '#22D3EE', deep: '#05050F', soft: '#16162E', faint: '#A78BFA', onAccent: '#0B0B1A' },
+    font: "'Space Grotesk', system-ui, sans-serif",
+    head: "'Space Grotesk', system-ui, sans-serif",
+    mark: '#22D3EE55',
+  },
+  editorial: {
+    label: 'Editorial',
+    hint: 'A magazine, with serif type',
+    theme: { bg: '#F7F3EA', ink: '#1C1917', body: '#44403C', accent: '#9F1239', deep: '#1C1917', soft: '#EFE7D6', faint: '#C9B79C', onAccent: '#FFFFFF' },
+    font: "Lora, Georgia, serif",
+    head: "'Playfair Display', Georgia, serif",
+    mark: '#FDE68A',
+  },
+  pop: {
+    label: 'Pop',
+    hint: 'Bold outlines and bright colours',
+    theme: { bg: '#FFF4CC', ink: '#111111', body: '#262626', accent: '#D6246E', deep: '#111111', soft: '#FFFFFF', faint: '#FFC83D', onAccent: '#FFFFFF' },
+    font: "Lexend, system-ui, sans-serif",
+    head: "Lexend, system-ui, sans-serif",
+    mark: '#67E8F9',
+  },
+} as const satisfies Record<string, { label: string; hint: string; theme: Theme | null; font: string; head: string; mark: string }>;
+export type Look = keyof typeof LOOKS;
+const lookOf = (deck: { style?: string }) => LOOKS[(deck.style ?? 'classic') as Look] ?? LOOKS.classic;
+// the looks' fonts, from Google Fonts once a deck needs them (offline: the fallbacks in each look)
+const FONTS = 'https://fonts.googleapis.com/css2?family=Patrick+Hand&family=Space+Grotesk:wght@400;600;700&family=Playfair+Display:wght@700;800&family=Lora:wght@400;600&family=Lexend:wght@400;600;800&display=swap';
+const loadFonts = () => {
+  if (typeof document === 'undefined' || document.querySelector(`link[href="${FONTS}"]`)) return;
+  document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: FONTS, crossOrigin: 'anonymous' }));
+};
+
 export const themeOf = (name: string | undefined, title: string) => {
   const names = Object.keys(THEMES);
   return THEMES[name ?? ''] ?? THEMES[names[[...title].reduce((n, ch) => n + ch.charCodeAt(0), 0) % names.length]];
@@ -38,6 +84,7 @@ export interface DeckView {
   subtitle?: string;
   theme?: string;
   slides: StudioSlide[];
+  style?: string; // its look (LOOKS); none: classic
   pictures?: string; // where its drawn pictures are: <pictures>/picture/<slide index> (a Studio output's API path)
   icons?: string[]; // lucide icons on its subject (the Markdown's Icons: line), drawn faintly around the slides
 }
@@ -89,7 +136,7 @@ function Body({ s, th, variant, narrow }: { s: StudioSlide; th: Theme; variant: 
       <div className="flex flex-1 items-center">
         <ol className="grid w-full items-stretch gap-x-[1.6em]" style={{ gridTemplateColumns: `repeat(${b.items.length}, 1fr)` }}>
           {b.items.map((x, i) => (
-            <li key={i} className="relative flex flex-col gap-[0.8em] rounded-[0.8em] p-[1em]" style={{ background: th.soft }}>
+            <li key={i} className="slide-card relative flex flex-col gap-[0.8em] rounded-[0.8em] p-[1em]" style={{ background: th.soft }}>
               <span className="flex size-[2.4em] items-center justify-center rounded-full text-[1.05em] font-bold" style={{ background: th.accent, color: th.onAccent }}>
                 {i + 1}
               </span>
@@ -110,7 +157,7 @@ function Body({ s, th, variant, narrow }: { s: StudioSlide; th: Theme; variant: 
     if (/\$/.test(b.text) && b.text.replace(/\$\$?[^$]+\$\$?/g, '').replace(/[\s=+\-−,.:;]/g, '').length < 6)
       return (
         <div className="flex flex-1 items-center justify-center">
-          <div className="rounded-[1em] border-l-[0.3em] px-[2em] py-[1.4em] text-[2em] whitespace-nowrap" style={{ background: th.soft, borderColor: th.accent, color: th.ink }}>
+          <div className="slide-card rounded-[1em] border-l-[0.3em] px-[2em] py-[1.4em] text-[2em] whitespace-nowrap" style={{ background: th.soft, borderColor: th.accent, color: th.ink }}>
             <T>{b.text}</T>
           </div>
         </div>
@@ -144,7 +191,7 @@ function Body({ s, th, variant, narrow }: { s: StudioSlide; th: Theme; variant: 
     return (
       <div className="grid flex-1 content-center gap-[1.2em]" style={{ gridTemplateColumns: `repeat(${narrow ? Math.min(2, b.items.length) : Math.min(4, b.items.length)}, 1fr)` }}>
         {b.items.map((x, i) => (
-          <div key={i} className="rounded-[0.8em] p-[1em]" style={{ background: th.soft }}>
+          <div key={i} className="slide-card rounded-[0.8em] p-[1em]" style={{ background: th.soft }}>
             <div className="leading-none font-extrabold whitespace-nowrap" style={{ color: th.accent, fontSize: `${size(x.value)}em` }}>
               <T>{x.value}</T>
             </div>
@@ -160,8 +207,8 @@ function Body({ s, th, variant, narrow }: { s: StudioSlide; th: Theme; variant: 
     return (
       <div className="relative grid flex-1 grid-cols-2 content-center gap-[2em]">
         {b.cols.map((c, i) => (
-          <div key={i} className="rounded-[0.8em] border-t-[0.25em] p-[1em]" style={{ background: th.soft, borderColor: i ? th.faint : th.accent }}>
-            <h3 className="mb-[0.6em] text-[1.4em] font-bold" style={{ color: th.ink }}>
+          <div key={i} className="slide-card rounded-[0.8em] border-t-[0.25em] p-[1em]" style={{ background: th.soft, borderColor: i ? th.faint : th.accent }}>
+            <h3 className="slide-head mb-[0.6em] text-[1.4em] font-bold" style={{ color: th.ink }}>
               <T>{c.heading}</T>
             </h3>
             <ul className="space-y-[0.4em] text-[1.1em]" style={{ color: th.body }}>
@@ -185,7 +232,7 @@ function Body({ s, th, variant, narrow }: { s: StudioSlide; th: Theme; variant: 
   if (b?.k === 'table')
     return (
       <div className="flex flex-1 items-center">
-        <div className="w-full overflow-hidden rounded-[0.6em] border" style={{ borderColor: th.soft }}>
+        <div className="slide-card w-full overflow-hidden rounded-[0.6em] border" style={{ borderColor: th.soft }}>
           <table className="w-full text-left text-[1em]">
             <thead style={{ background: th.accent, color: th.onAccent }}>
               <tr>
@@ -235,7 +282,7 @@ function Body({ s, th, variant, narrow }: { s: StudioSlide; th: Theme; variant: 
     return (
       <div className="grid flex-1 content-center gap-[1em]" style={{ gridTemplateColumns: `repeat(${narrow ? 1 : s.bullets.length === 4 && variant % 2 ? 2 : s.bullets.length}, 1fr)` }}>
         {s.bullets.map((x, i) => (
-          <div key={i} className="flex flex-col gap-[0.5em] rounded-[0.8em] p-[1em]" style={{ background: th.soft, borderTop: `0.2em solid ${th.accent}` }}>
+          <div key={i} className="slide-card flex flex-col gap-[0.5em] rounded-[0.8em] p-[1em]" style={{ background: th.soft, borderTop: `0.2em solid ${th.accent}` }}>
             <span className="text-[1em] font-bold" style={{ color: th.accent }}>
               {num(i + 1)}
             </span>
@@ -269,7 +316,7 @@ const CALLOUT = {
 function Callout({ k, text }: { k: keyof typeof CALLOUT; text: string }) {
   const c = CALLOUT[k] ?? CALLOUT.tip;
   return (
-    <div className="flex items-center gap-[0.7em] rounded-[0.5em] px-[0.8em] py-[0.45em] text-[1.05em] leading-snug" style={{ background: c.bg, color: '#1F2937' }}>
+    <div className="slide-card flex items-center gap-[0.7em] rounded-[0.5em] px-[0.8em] py-[0.45em] text-[1.05em] leading-snug" style={{ background: c.bg, color: '#1F2937' }}>
       <span className="flex size-[1.9em] shrink-0 items-center justify-center rounded-full text-white" style={{ background: c.dot }}>
         <DynamicIcon name={c.icon} className="size-[1.1em]" />
       </span>
@@ -337,14 +384,16 @@ function Decor({ pool, n, at, color, opacity }: { pool: IconName[]; n: number; a
 }
 
 const frame = (th: Theme, bg: string, children: ReactNode, style?: CSSProperties) => (
-  <div className="relative flex size-full flex-col overflow-hidden" style={{ background: bg, color: th.ink, ...style }}>
+  <div className="slide-bg relative flex size-full flex-col overflow-hidden" style={{ backgroundColor: bg, color: th.ink, ...style }}>
     {children}
   </div>
 );
 
 // Slide n of the deck: 0 is the cover, made from the deck's title. The ref is the slide's own box (for a picture of it).
 export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number; className?: string; style?: CSSProperties }>(function HtmlSlide({ deck, n, className, style }, ref) {
-  const th = themeOf(deck.theme, deck.title);
+  const look = lookOf(deck);
+  const th = look.theme ?? themeOf(deck.theme, deck.title);
+  if (look.font) loadFonts();
   const s = n ? deck.slides[n - 1] : null;
   // which divider number a section slide is (a big question is not one)
   const isDivider = (x: StudioSlide) => !x.body && !x.bullets.length && !isQuestion(x);
@@ -356,7 +405,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
   const pool: IconName[] = own.length ? own : ['sparkles', 'lightbulb', 'star', 'pencil-line']; // a deck made before Icons: still gets a few
   const icon = known(s?.icon) ? s.icon : undefined;
   const img = picture && (
-    <img src={picture} alt="" className="aspect-[4/3] w-[40%] shrink-0 self-center rounded-[0.8em] bg-white object-contain shadow-sm" style={{ order: variant === 1 ? -1 : 1 }} />
+    <img src={picture} alt="" className="slide-card aspect-[4/3] w-[40%] shrink-0 self-center rounded-[0.8em] object-contain shadow-sm" style={{ order: variant === 1 ? -1 : 1, background: deck.style === 'neon' ? '#000' : '#fff' }} />
   );
 
   let inner: ReactNode;
@@ -370,7 +419,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
         <Decor pool={pool} n={n} at="cover" color="#FFFFFF" opacity={0.28} />
         <div className="relative z-10 flex h-full max-w-[62%] flex-col justify-center px-[6%]">
           <span className="mb-[1em] h-[0.3em] w-[3em] rounded-full" style={{ background: th.accent }} />
-          <h1 className="text-[3.4em] leading-[1.1] font-extrabold text-white">
+          <h1 className="slide-head text-[3.4em] leading-[1.1] font-extrabold text-white">
             <T>{deck.title}</T>
           </h1>
           {deck.subtitle && (
@@ -391,7 +440,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
         </span>
         <Decor pool={pool} n={n} at="question" color={th.accent} opacity={0.22} />
         <div className="relative z-10 flex h-full items-center gap-[4%] px-[8%]">
-          <h2 className="flex-1 text-[3.2em] leading-tight font-bold" style={{ color: th.ink, textAlign: picture ? 'left' : 'center' }}>
+          <h2 className="slide-head flex-1 text-[3.2em] leading-tight font-bold" style={{ color: th.ink, textAlign: picture ? 'left' : 'center' }}>
             <T>{s.title}</T>
           </h2>
           {img}
@@ -408,7 +457,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
           {section}
         </span>
         <div className="flex h-[58%] flex-1 flex-col justify-center rounded-l-[2em] px-[5%]" style={{ background: th.bg }}>
-          <h2 className="text-[2.8em] leading-tight font-bold" style={{ color: th.ink }}>
+          <h2 className="slide-head text-[2.8em] leading-tight font-bold" style={{ color: th.ink }}>
             <T>{s.title}</T>
           </h2>
           {icon && <DynamicIcon name={icon} className="mt-[0.6em] size-[2.4em]" style={{ color: th.accent }} />}
@@ -425,7 +474,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
           {num(section)}
         </span>
         <span className="my-[0.8em] h-[0.25em] w-[4em] rounded-full" style={{ background: '#FFFFFF99' }} />
-        <h2 className="text-[3em] leading-tight font-bold">
+        <h2 className="slide-head text-[3em] leading-tight font-bold">
           <T>{s.title}</T>
         </h2>
       </div>,
@@ -447,7 +496,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
               </span>
             )}
             <div>
-              <h2 className="text-[2.1em] leading-tight font-bold" style={{ color: th.ink }}>
+              <h2 className="slide-head text-[2.1em] leading-tight font-bold" style={{ color: th.ink }}>
                 <T>{s.title}</T>
               </h2>
               <span className="mt-[0.35em] block h-[0.2em] w-[3em] rounded-full" style={{ background: th.accent }} />
@@ -475,8 +524,10 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
     );
 
   return (
-    <div ref={ref} className={cn('select-none', className)} style={{ containerType: 'inline-size', aspectRatio: '16 / 9', overflow: 'hidden', ['--mark' as string]: markOf(th), ...style }}>
-      <div className="size-full" style={{ fontSize: '1.9cqw' }}>
+    <div ref={ref} className={cn('select-none', className)} data-look={deck.style ?? 'classic'}
+      style={{ containerType: 'inline-size', aspectRatio: '16 / 9', overflow: 'hidden', ['--mark' as string]: look.mark || markOf(th), ['--accent' as string]: th.accent, ['--ink' as string]: th.ink, ['--slide-head' as string]: look.head || 'inherit', ...style }}
+    >
+      <div className="size-full" style={{ fontSize: '1.9cqw', fontFamily: look.font || undefined }}>
         {inner}
       </div>
     </div>

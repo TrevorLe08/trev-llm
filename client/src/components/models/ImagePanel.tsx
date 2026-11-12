@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 const ASPECTS = ['1:1', '16:9', '9:16', '4:3', '3:4'] as const;
-const imageQuery = { queryKey: ['image-model'], queryFn: () => api<{ choice: ModelChoice | null }>('/settings/image') };
+export const imageQuery = { queryKey: ['image-model'], queryFn: () => api<{ choice: ModelChoice | null }>('/settings/image') };
 
 // The model the AI draws with when a chat, a Trev or an agent asks for a picture (server chat/images.ts). Notebooks
 // have none: what an AI draws is not a source.
