@@ -61,7 +61,7 @@ export default function VoicePanel() {
     <div className="space-y-4">
       <p className="max-w-3xl text-sm text-muted-foreground">
         The model that reads a notebook&apos;s podcasts aloud (Studio, Podcast), each speaker with a voice of its own. Only notebooks speak. A gateway such as 9Router lists its speech models (free Edge voices among
-        them); Gemini and OpenAI have speech models with many voices. For a key no provider holds, pick Custom endpoint (Google&apos;s own API reads with Gemini&apos;s voices; HeyGen reads with its own, free with heygen-voice-1-turbo-free).
+        them); Gemini and OpenAI have speech models with many voices. For a key no provider holds, add a sub provider (Google&apos;s own API reads with Gemini&apos;s voices; HeyGen reads with its own, free with heygen-voice-1-turbo-free).
       </p>
 
       <div className="flex flex-wrap items-start gap-2">
@@ -75,7 +75,7 @@ export default function VoicePanel() {
           </Button>
         )}
       </div>
-      {target?.kind === 'llamacpp' && <p className="max-w-3xl text-sm text-muted-foreground">llama.cpp does not speak. Pick 9Router, a custom endpoint, or a speech server with an OpenAI speech API.</p>}
+      {target?.kind === 'llamacpp' && <p className="max-w-3xl text-sm text-muted-foreground">llama.cpp does not speak. Pick 9Router, a sub provider, or a speech server with an OpenAI speech API.</p>}
       {target?.location === 'cloud' && <p className="text-sm text-amber-600">Cloud: each line of a podcast is sent to {target.name} to be read aloud.</p>}
 
       <div className="max-w-3xl space-y-3 rounded-lg border p-4">

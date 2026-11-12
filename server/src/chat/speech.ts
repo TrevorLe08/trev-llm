@@ -1,5 +1,5 @@
 import type { ProviderRow } from '../core/db.ts';
-import { apiOf, choiceProvider, geminiModels, geminiSpeak, ModelChoice } from '../models/endpoint.ts';
+import { apiOf, asSaved, choiceProvider, resolveChoice, geminiModels, geminiSpeak, ModelChoice } from '../models/endpoint.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage, type Use } from '../core/usage.ts';
 import { openaiClient } from '../models/providers.ts';
@@ -15,12 +15,12 @@ export type VoiceChoice = ModelChoice;
 
 export function voiceChoice(): VoiceChoice | null {
   try {
-    return VoiceChoice.parse(JSON.parse(getSetting('voice') ?? 'null'));
+    return resolveChoice(VoiceChoice.parse(JSON.parse(getSetting('voice') ?? 'null')));
   } catch {
     return null;
   }
 }
-export const setVoiceChoice = (c: VoiceChoice | null) => setSetting('voice', c && JSON.stringify(c));
+export const setVoiceChoice = (c: VoiceChoice | null) => setSetting('voice', c && JSON.stringify(asSaved(c)));
 
 export const EDGE = 'edge-tts'; // 9Router reads with Microsoft Edge's voices for free; its model list leaves them out
 export interface Voice {

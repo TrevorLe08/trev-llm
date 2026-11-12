@@ -112,3 +112,27 @@ test('an OpenAI-style endpoint with its own key: saved, never sent back, used ag
   assert.match((await call('PUT', '/settings/voice', { choice: { providerId: 'custom', model: 'x', custom: { api: 'openai', baseUrl: 'https://api.example.com/v1', apiKey: 'k' } } })).data.error, /Local only mode is on/);
   setLocalOnlyMode(false);
 });
+
+test('sub providers: saved once with their key, picked on any tab by id, edited for every tab, kept while in use', async () => {
+  const made = (await call('POST', '/settings/endpoints', { name: 'Google AI Studio', ...google })).data;
+  assert.match(made.id, /^ep-/);
+  assert.ok(!JSON.stringify(made.list).includes('g-key'));
+  assert.deepEqual(await (await call('POST', '/settings/voice/models', { providerId: made.id })).data, ['gemini-2.5-flash-preview-tts']);
+  const saved = (await call('PUT', '/settings/voice', { choice: { providerId: made.id, model: 'gemini-2.5-flash-preview-tts' } })).data.choice;
+  assert.equal(saved.providerId, made.id);
+  assert.equal(choiceProvider(saved).name, 'Google AI Studio');
+  assert.equal((await speak(withSavedKey(saved, null)!, 'Puck', 'Xin chào')).mime, 'audio/wav');
+  assert.equal(seen.at(-1)!.key, 'g-key');
+
+  // a new key for it reaches every tab using it; a blank one keeps it
+  await call('PUT', `/settings/endpoints/${made.id}`, { name: 'Google', ...google, apiKey: 'bad' });
+  assert.match((await call('POST', '/settings/voice/models', { providerId: made.id })).data.error, /API key not valid/);
+  await call('PUT', `/settings/endpoints/${made.id}`, { name: 'Google', ...google, apiKey: '' });
+  assert.match((await call('POST', '/settings/voice/models', { providerId: made.id })).data.error, /API key not valid/);
+  await call('PUT', `/settings/endpoints/${made.id}`, { name: 'Google', ...google });
+
+  assert.equal((await call('DELETE', `/settings/endpoints/${made.id}`)).status, 409); // the Voice tab uses it
+  await call('PUT', '/settings/voice', { choice: null });
+  assert.deepEqual((await call('DELETE', `/settings/endpoints/${made.id}`)).data.list.filter((e: { id: string }) => `ep-${e.id}` === made.id), []);
+  assert.throws(() => choiceProvider({ providerId: made.id }), /no longer exists/);
+});

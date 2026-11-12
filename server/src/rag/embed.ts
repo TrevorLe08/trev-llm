@@ -7,7 +7,7 @@ import { estTokens } from '../chat/context.ts';
 import { assertMayUse } from '../chat/privacy.ts';
 import { isEmbeddingModel } from '../models/gguf.ts';
 import { embedRouterKey, scanModels } from '../models/llama.ts';
-import { apiOf, choiceProvider, geminiEmbed, geminiModels, ModelChoice, publicChoice } from '../models/endpoint.ts';
+import { apiOf, asSaved, choiceProvider, resolveChoice, geminiEmbed, geminiModels, ModelChoice, publicChoice } from '../models/endpoint.ts';
 import { openaiClient } from '../models/providers.ts';
 import { modelId, vendorOf } from '../models/vendors.ts';
 import { ensureIndexed, searchChunks, type Passage } from './chunks.ts';
@@ -21,12 +21,12 @@ export type EmbedChoice = ModelChoice;
 
 export function embedChoice(): EmbedChoice | null {
   try {
-    return EmbedChoice.parse(JSON.parse(getSetting('embedding') ?? 'null'));
+    return resolveChoice(EmbedChoice.parse(JSON.parse(getSetting('embedding') ?? 'null')));
   } catch {
     return null;
   }
 }
-export const setEmbedChoice = (c: EmbedChoice | null) => setSetting('embedding', c && JSON.stringify(c));
+export const setEmbedChoice = (c: EmbedChoice | null) => setSetting('embedding', c && JSON.stringify(asSaved(c)));
 const tag = (c: EmbedChoice) => `${c.providerId}:${c.model}`; // kept with each vector: another model's do not compare
 
 const BATCH = 32; // passages per request

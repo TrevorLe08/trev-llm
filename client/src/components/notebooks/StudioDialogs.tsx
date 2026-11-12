@@ -68,7 +68,7 @@ const BIG = 8000; // tokens: a source above this gets summaries (the server's MI
 // A row of choices joined into one pill; the chosen one has a tick.
 function Choice<T extends string>({ value, options, onChange, label, def }: { value: T; options: Record<T, string>; onChange: (v: T) => void; label: string; def: T }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex w-fit overflow-hidden rounded-full border">
+    <div role="radiogroup" aria-label={label} className="flex w-fit max-w-full overflow-x-auto rounded-full border">
       {(Object.keys(options) as T[]).map((k, i) => (
         <button
           key={k}
@@ -76,7 +76,7 @@ function Choice<T extends string>({ value, options, onChange, label, def }: { va
           role="radio"
           aria-checked={value === k}
           onClick={() => onChange(k)}
-          className={cn('flex cursor-pointer items-center gap-1.5 px-3 py-1.5 text-sm hover:bg-accent', i > 0 && 'border-l', value === k && 'bg-accent font-medium')}
+          className={cn('flex shrink-0 cursor-pointer items-center gap-1.5 px-3 py-1.5 text-sm whitespace-nowrap hover:bg-accent', i > 0 && 'border-l', value === k && 'bg-accent font-medium')}
         >
           {value === k && <Check className="size-4" />}
           {options[k]}

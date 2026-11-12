@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { get, type ProviderRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
+import { getSetting, setSetting } from '../core/settings.ts';
 import { googleClient } from './gemini.ts';
 import { modelId, vendorOf } from './vendors.ts';
 
@@ -25,10 +27,53 @@ const isLocal = (url: string) => {
   }
 };
 
-// The provider a choice stands for: a typed endpoint becomes one (not saved with the providers), local when its address
-// is this computer, so local-only mode treats it like any other.
+// ---------- sub providers: an endpoint saved once (its name, kind of API, address and key) and picked on any of the
+// Embedding, Image and Voice tabs, so switching between them never means typing a key again. A choice of one has the
+// providerId EP + its id (no ":", which a vector's model tag splits on: rag/embed.ts) and gets its fields on reading.
+export const EP = 'ep-';
+export const Endpoint = Custom.extend({ name: z.string().trim().min(1).max(60) });
+export type SavedEndpoint = z.infer<typeof Endpoint> & { id: string };
+export const endpoints = (): SavedEndpoint[] => {
+  try {
+    return JSON.parse(getSetting('endpoints') ?? '[]');
+  } catch {
+    return [];
+  }
+};
+export const saveEndpoints = (list: SavedEndpoint[]) => setSetting('endpoints', JSON.stringify(list));
+export const publicEndpoints = () => endpoints().map(({ apiKey, ...e }) => ({ ...e, apiKey: '', hasKey: !!apiKey }));
+const endpointOf = (providerId: string) => (providerId.startsWith(EP) ? endpoints().find((e) => EP + e.id === providerId) : undefined);
+
+// A choice with its sub provider's fields filled in (one that was removed stays as it is: choiceProvider then says so).
+export function resolveChoice<T extends Pick<ModelChoice, 'providerId' | 'custom'>>(c: T): T;
+export function resolveChoice<T extends Pick<ModelChoice, 'providerId' | 'custom'>>(c: T | null): T | null;
+export function resolveChoice<T extends Pick<ModelChoice, 'providerId' | 'custom'>>(c: T | null) {
+  const e = c && endpointOf(c.providerId);
+  return e ? { ...c, custom: { api: e.api, baseUrl: e.baseUrl, apiKey: e.apiKey } } : c;
+}
+
+// A choice as it is saved: an endpoint typed on a tab becomes a sub provider (the same address and key: the one there
+// already), and a sub provider's choice keeps only its id, so editing the sub provider changes every tab using it.
+export function asSaved<T extends ModelChoice>(c: T | null): T | null {
+  if (!c) return c;
+  if (c.providerId.startsWith(EP)) return { ...c, custom: undefined };
+  if (c.providerId !== CUSTOM || !c.custom) return c;
+  const list = endpoints();
+  let e = list.find((x) => x.api === c.custom!.api && x.baseUrl === c.custom!.baseUrl && x.apiKey === c.custom!.apiKey);
+  if (!e) {
+    e = { id: randomUUID().slice(0, 8), name: new URL(c.custom.baseUrl).host, ...c.custom };
+    saveEndpoints([...list, e]);
+  }
+  return { ...c, providerId: EP + e.id, custom: undefined };
+}
+
+// The provider a choice stands for: a typed endpoint or a sub provider becomes one (not saved with the providers), local
+// when its address is this computer, so local-only mode treats it like any other.
 export function choiceProvider(c: Pick<ModelChoice, 'providerId' | 'custom'>): ProviderRow {
-  if (c.custom) return { id: CUSTOM, name: new URL(c.custom.baseUrl).host, kind: c.custom.api === 'heygen' ? 'openai' : c.custom.api, base_url: c.custom.baseUrl, api_key: c.custom.apiKey, location: isLocal(c.custom.baseUrl) ? 'local' : 'cloud', icon: '' };
+  const e = endpointOf(c.providerId);
+  if (c.providerId.startsWith(EP) && !e) throw new HttpError(400, 'That sub provider no longer exists: pick another');
+  c = resolveChoice(c);
+  if (c.custom) return { id: e ? c.providerId : CUSTOM, name: e?.name ?? new URL(c.custom.baseUrl).host, kind: c.custom.api === 'heygen' ? 'openai' : c.custom.api, base_url: c.custom.baseUrl, api_key: c.custom.apiKey, location: isLocal(c.custom.baseUrl) ? 'local' : 'cloud', icon: '' };
   const p = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', c.providerId);
   if (!p) throw new HttpError(400, 'That provider no longer exists: pick another');
   return p;
@@ -40,8 +85,9 @@ export const apiOf = (p: ProviderRow, c?: Pick<ModelChoice, 'custom'>) => c?.cus
 // A choice as the browser may see it: the key left out (it says whether there is one).
 export const publicChoice = <T extends ModelChoice>(c: T | null) => c && (c.custom ? { ...c, custom: { ...c.custom, apiKey: '', hasKey: !!c.custom.apiKey } } : c);
 // A choice being saved: a typed endpoint sent without its key keeps the one saved for the same address.
+// A sub provider's choice comes back with its fields filled in.
 export const withSavedKey = <T extends ModelChoice>(c: T | null, before: ModelChoice | null): T | null =>
-  c?.custom && !c.custom.apiKey && before?.custom?.baseUrl === c.custom.baseUrl ? { ...c, custom: { ...c.custom, apiKey: before.custom.apiKey } } : c;
+  resolveChoice(c?.custom && !c.custom.apiKey && before?.custom?.baseUrl === c.custom.baseUrl ? { ...c, custom: { ...c.custom, apiKey: before.custom.apiKey } } : c);
 
 // Google's models that can do `what`: embed (embedContent), draw (Gemini image models, Imagen), speak (TTS models).
 export async function geminiModels(p: ProviderRow, what: 'embed' | 'image' | 'speech') {

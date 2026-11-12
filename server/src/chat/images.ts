@@ -7,7 +7,7 @@ import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage } from '../core/usage.ts';
 import { inDir } from '../agent/tools.ts';
 import type { GenerateContentResponse } from '@google/genai';
-import { apiOf, choiceProvider, geminiModels, ModelChoice } from '../models/endpoint.ts';
+import { apiOf, asSaved, choiceProvider, resolveChoice, geminiModels, ModelChoice } from '../models/endpoint.ts';
 import { googleClient } from '../models/gemini.ts';
 import { openaiClient } from '../models/providers.ts';
 import { modelId, vendorOf } from '../models/vendors.ts';
@@ -24,12 +24,12 @@ export type ImageChoice = ModelChoice;
 
 export function imageChoice(): ImageChoice | null {
   try {
-    return ImageChoice.parse(JSON.parse(getSetting('image') ?? 'null'));
+    return resolveChoice(ImageChoice.parse(JSON.parse(getSetting('image') ?? 'null')));
   } catch {
     return null;
   }
 }
-export const setImageChoice = (c: ImageChoice | null) => setSetting('image', c && JSON.stringify(c));
+export const setImageChoice = (c: ImageChoice | null) => setSetting('image', c && JSON.stringify(asSaved(c)));
 
 export const ASPECTS = ['1:1', '16:9', '9:16', '4:3', '3:4'] as const;
 export type Aspect = (typeof ASPECTS)[number];

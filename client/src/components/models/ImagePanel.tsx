@@ -62,7 +62,7 @@ export default function ImagePanel() {
       <p className="max-w-3xl text-sm text-muted-foreground">
         The model the AI draws with when you ask for a picture in a chat, a Trev or an agent run (the tool image_create). It can also change a picture you sent or one it made. Notebooks
         do not draw. Without a model here the AI is not offered pictures at all. A gateway such as 9Router lists its image models; Google SDK providers draw with Gemini and Imagen
-        models; for a key no provider holds, pick Custom endpoint.
+        models; for a key no provider holds, add a sub provider.
       </p>
 
       <div className="flex flex-wrap items-start gap-2">
@@ -76,7 +76,7 @@ export default function ImagePanel() {
           </Button>
         )}
       </div>
-      {target?.kind === 'llamacpp' && <p className="max-w-3xl text-sm text-muted-foreground">llama.cpp cannot draw. Add a local image server (one with an OpenAI images API) as a provider or a custom endpoint.</p>}
+      {target?.kind === 'llamacpp' && <p className="max-w-3xl text-sm text-muted-foreground">llama.cpp cannot draw. Add a local image server (one with an OpenAI images API) as a provider or a sub provider.</p>}
       {target?.location === 'cloud' && <p className="text-sm text-amber-600">Cloud: each prompt, and the pictures it starts from, are sent to {target.name}, and each picture may cost money (see Usage).</p>}
 
       <div className="max-w-3xl space-y-3 rounded-lg border p-4">

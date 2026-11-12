@@ -1,6 +1,7 @@
 import { forwardRef, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { DynamicIcon, type IconName } from 'lucide-react/dynamic';
 import type { StudioSlide } from '@/types.ts';
+import { cn } from '@/lib/utils';
 import { Tex } from '@/components/ui-intelligent/Tex.tsx';
 
 // A slide of a deck drawn as HTML, so its maths shows as KaTeX draws it (the server's images and .pptx can only give it
@@ -375,7 +376,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
     );
 
   return (
-    <div ref={ref} className={className} style={{ containerType: 'inline-size', aspectRatio: '16 / 9', overflow: 'hidden', ['--mark' as string]: markOf(th), ...style }}>
+    <div ref={ref} className={cn('select-none', className)} style={{ containerType: 'inline-size', aspectRatio: '16 / 9', overflow: 'hidden', ['--mark' as string]: markOf(th), ...style }}>
       <div className="size-full" style={{ fontSize: '1.9cqw' }}>
         {inner}
       </div>

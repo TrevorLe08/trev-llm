@@ -1,16 +1,20 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Cloud, Link2, List, RefreshCw } from 'lucide-react';
+import { queryOptions, useQuery } from '@tanstack/react-query';
+import { Cloud, Link2, List, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { privacyQuery, providersQuery } from '@/api/queries.ts';
+import { privacyQuery, providersQuery, queryClient } from '@/api/queries.ts';
+import { guard } from '@/state/store.ts';
+import { ask } from '@/components/layout/AskDialog.tsx';
 import { ProviderIcon } from '@/components/models/ModelIcon.tsx';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { Provider } from '@/types.ts';
 
-// What the Embedding, Image and Voice tabs pick: a provider's model, or a model at an endpoint typed there (its address, its
-// own key, and whether it speaks OpenAI's API or Google's), for a key 9Router does not hold (server models/endpoint.ts).
+// What the Embedding, Image and Voice tabs pick: a provider's model, or one at a sub provider (an endpoint saved with its
+// own key and kind of API, for a key 9Router does not hold: server models/endpoint.ts). A choice of a sub provider carries
+// its fields (custom) as the server sends them back, without the key.
 export interface Custom {
   api: 'openai' | 'gemini' | 'heygen'; // heygen: voices only
   baseUrl: string;
@@ -55,13 +59,26 @@ export const changedFrom = (a: ModelChoice, b: ModelChoice | null | undefined) =
   (a.providerId !== b?.providerId || a.model.trim() !== b?.model || !!a.custom?.apiKey || (!!a.custom && (a.custom.api !== b?.custom?.api || a.custom.baseUrl.trim() !== b?.custom?.baseUrl)));
 const validUrl = (u: string) => /^https?:\/\/[^/\s]+/.test(u.trim());
 
-// Every provider; the cloud ones cannot be picked in local-only mode.
-export function ProviderSelect({ value, label, onChange, custom }: { value: string; label: string; onChange: (id: string) => void; custom?: boolean }) {
+// A sub provider: an endpoint saved once with its key (server models/endpoint.ts), picked on any of the three tabs.
+export interface SubProvider extends Custom {
+  id: string; // without the EP prefix
+  name: string;
+}
+export const EP = 'ep-';
+export const subProvidersQuery = queryOptions({ queryKey: ['sub-providers'], queryFn: () => api<SubProvider[]>('/settings/endpoints') });
+const ADD = '\u0000add'; // the "Add a sub provider" entry of the provider list
+// a sub provider as a choice: its fields go along, so the notes can say where it sends (the key stays on the server)
+const subChoice = (e: SubProvider): ModelChoice => ({ providerId: EP + e.id, model: '', custom: { api: e.api, baseUrl: e.baseUrl, apiKey: '', hasKey: e.hasKey } });
+
+// Every provider; the cloud ones cannot be picked in local-only mode. With `tab`: the sub providers too, and a way to add one.
+export function ProviderSelect({ value, label, onChange, tab }: { value: string; label: string; onChange: (id: string) => void; tab?: 'embedding' | 'image' | 'voice' }) {
   const { data: providers = [] } = useQuery(providersQuery);
   const { data: privacy } = useQuery(privacyQuery);
+  const { data: subs = [] } = useQuery({ ...subProvidersQuery, enabled: !!tab });
+  const shown = subs.filter((e) => e.api !== 'heygen' || tab === 'voice');
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className="w-48" aria-label={label}>
+      <SelectTrigger className="w-52" aria-label={label}>
         <SelectValue placeholder="Provider" />
       </SelectTrigger>
       <SelectContent>
@@ -72,39 +89,122 @@ export function ProviderSelect({ value, label, onChange, custom }: { value: stri
             {p.location === 'cloud' && <Cloud className="size-3.5 text-muted-foreground" aria-label="Cloud" />}
           </SelectItem>
         ))}
-        {/* a model at an address typed on the tab (ModelPicker), with a key of its own */}
-        {custom && (
-          <SelectItem value="custom">
-            <Link2 className="size-4" /> Custom endpoint…
-          </SelectItem>
+        {tab && (
+          <SelectGroup>
+            <SelectLabel>Sub providers</SelectLabel>
+            {shown.map((e) => (
+              <SelectItem key={e.id} value={EP + e.id} disabled={privacy?.localOnly && !isLocal(e.baseUrl)}>
+                <Link2 className="size-4" />
+                {e.name}
+                {!isLocal(e.baseUrl) && <Cloud className="size-3.5 text-muted-foreground" aria-label="Cloud" />}
+              </SelectItem>
+            ))}
+            <SelectItem value={ADD} className="text-muted-foreground">
+              <Plus className="size-4" /> Add a sub provider…
+            </SelectItem>
+          </SelectGroup>
         )}
       </SelectContent>
     </Select>
   );
 }
 
-// The provider (or "Custom endpoint…"), the endpoint's fields when it is one, then the model from its list or typed.
+// Adds or edits a sub provider: its name, the API it speaks, its address and key (left blank: the saved key stays).
+function SubProviderDialog({ tab, editing, onClose, onSaved }: { tab: 'embedding' | 'image' | 'voice'; editing: SubProvider | null; onClose: () => void; onSaved: (e: SubProvider) => void }) {
+  const [f, setF] = useState<Omit<SubProvider, 'id'>>(editing ?? { name: '', api: 'openai', baseUrl: '', apiKey: '' });
+  const set = (c: Partial<SubProvider>) => setF((v) => ({ ...v, ...c }));
+  const [busy, setBusy] = useState(false);
+  const save = () =>
+    guard(async () => {
+      setBusy(true);
+      try {
+        const body = { ...f, name: f.name.trim() || hostOf(f.baseUrl), baseUrl: f.baseUrl.trim() };
+        const r = await api<{ id: string; list: SubProvider[] }>(editing ? `/settings/endpoints/${EP}${editing.id}` : '/settings/endpoints', editing ? 'PUT' : 'POST', body);
+        queryClient.setQueryData(subProvidersQuery.queryKey, r.list);
+        void queryClient.invalidateQueries({ queryKey: [`${tab}-models`, r.id] });
+        onSaved(r.list.find((e) => EP + e.id === r.id)!);
+      } finally {
+        setBusy(false);
+      }
+    });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{editing ? `Edit ${editing.name}` : 'Add a sub provider'}</DialogTitle>
+          <DialogDescription>An address and key saved once, to pick on the Embedding, Image and Voice tabs without typing the key again.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <Input value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Name (e.g. Google AI Studio)" aria-label="Name" maxLength={60} />
+          <Select
+            value={f.api}
+            onValueChange={(v) => {
+              const a = v as Custom['api'];
+              set({ api: a, ...(BASE_URLS[a] && (a === 'heygen' || !f.baseUrl.trim() || Object.values(BASE_URLS).includes(f.baseUrl.trim())) && { baseUrl: BASE_URLS[a] }) });
+            }}
+          >
+            <SelectTrigger className="w-full" aria-label="API">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(Object.keys(API_NAMES) as Custom['api'][]).map((k) => (
+                <SelectItem key={k} value={k}>
+                  {API_NAMES[k]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Input value={f.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} placeholder={BASE_URLS[f.api] ?? 'http://localhost:20128/v1'} aria-label="Base URL" spellCheck={false} />
+          <Input type="password" autoComplete="off" value={f.apiKey} onChange={(e) => set({ apiKey: e.target.value })} placeholder={editing?.hasKey ? 'Saved (type to replace it)' : 'API key'} aria-label="API key" />
+          <p className="text-xs text-muted-foreground">
+            {f.api === 'heygen'
+              ? 'HeyGen reads aloud with its own voices (Voice tab only), with a key from platform.heygen.com/api-keys. heygen-voice-1-turbo-free costs nothing (HeyGen says until 30 Nov 2026).'
+              : f.api === 'gemini'
+                ? "Google's own API (models, embeddings, pictures and voices), with a key from Google AI Studio."
+                : 'Any server with the OpenAI API: 9Router with a key of its own, OpenAI, or one on this computer.'}{' '}
+            The key stays on this computer and is never shown again.
+          </p>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={!validUrl(f.baseUrl) || busy} onClick={() => void save()}>
+            {editing ? 'Save' : 'Add'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+const hostOf = (u: string) => {
+  try {
+    return new URL(u.trim()).host;
+  } catch {
+    return u.trim();
+  }
+};
+
+// The provider or sub provider, then the model from its list or typed. A sub provider can be edited or removed here.
 export default function ModelPicker({ tab, value, onChange, label }: { tab: 'embedding' | 'image' | 'voice'; value: ModelChoice; onChange: (c: ModelChoice) => void; label: string }) {
-  const { data: providers = [] } = useQuery(providersQuery);
+  const { data: subs = [] } = useQuery(subProvidersQuery);
   const [typing, setTyping] = useState(false);
-  // a typed endpoint is listed when asked (not at every key typed in its address)
-  const [listed, setListed] = useState<Custom | null>(value.custom && validUrl(value.custom.baseUrl) ? value.custom : null);
-  const custom = value.providerId === CUSTOM;
-  const target = custom ? listed : null;
-  const { data: models = [], error, isFetching, refetch } = useQuery({
-    queryKey: [`${tab}-models`, value.providerId, target?.api, target?.baseUrl, target?.apiKey],
-    queryFn: () => api<string[]>(`/settings/${tab}/models`, 'POST', { providerId: value.providerId, custom: target ?? undefined }),
-    enabled: !!value.providerId && (!custom || !!target),
+  const [dialog, setDialog] = useState<{ editing: SubProvider | null } | null>(null);
+  const sub = value.providerId.startsWith(EP) ? subs.find((e) => EP + e.id === value.providerId) : undefined;
+  const { data: models = [], error, isFetching } = useQuery({
+    queryKey: [`${tab}-models`, value.providerId],
+    queryFn: () => api<string[]>(`/settings/${tab}/models`, 'POST', { providerId: value.providerId }),
+    enabled: !!value.providerId && value.providerId !== CUSTOM,
     staleTime: 60_000,
     retry: false,
   });
   const free = typing || (!isFetching && !models.length) || (!!value.model && !isFetching && !models.includes(value.model));
-  const setCustom = (c: Partial<Custom>) => onChange({ ...value, custom: { ...(value.custom ?? { api: 'openai', baseUrl: '', apiKey: '' }), ...c } });
-  const list = () => {
-    if (!value.custom || !validUrl(value.custom.baseUrl)) return;
-    if (JSON.stringify(listed) === JSON.stringify(value.custom)) void refetch();
-    else setListed(value.custom);
-  };
+  const remove = (e: SubProvider) =>
+    guard(async () => {
+      if ((await ask({ title: `Remove ${e.name}?`, description: 'Its address and key are forgotten. A tab that uses it must pick another model first.', confirm: 'Remove' })) === null) return;
+      queryClient.setQueryData(subProvidersQuery.queryKey, (await api<{ list: SubProvider[] }>(`/settings/endpoints/${EP}${e.id}`, 'DELETE')).list);
+      onChange({ providerId: '', model: '' });
+    });
 
   return (
     <div className="space-y-2">
@@ -112,10 +212,12 @@ export default function ModelPicker({ tab, value, onChange, label }: { tab: 'emb
         <ProviderSelect
           value={value.providerId}
           label={`${label} provider`}
-          custom
+          tab={tab}
           onChange={(v) => {
+            if (v === ADD) return setDialog({ editing: null });
             setTyping(false);
-            onChange(v === CUSTOM ? { providerId: CUSTOM, model: '', custom: value.custom ?? { api: 'openai', baseUrl: '', apiKey: '' } } : { providerId: v, model: '' });
+            const e = subs.find((x) => EP + x.id === v);
+            onChange(e ? subChoice(e) : { providerId: v, model: '' });
           }}
         />
         {free ? (
@@ -154,60 +256,34 @@ export default function ModelPicker({ tab, value, onChange, label }: { tab: 'emb
           </Select>
         )}
       </div>
-      {custom && (
-        <div className="max-w-3xl space-y-2 rounded-lg border p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Select value={value.custom?.api ?? 'openai'} onValueChange={(v) => {
-                const api = v as Custom['api'];
-                setCustom({ api, ...(BASE_URLS[api] && (api === 'heygen' || !value.custom?.baseUrl.trim() || Object.values(BASE_URLS).includes(value.custom.baseUrl.trim())) && { baseUrl: BASE_URLS[api] }) });
-              }}>
-              <SelectTrigger className="w-52" aria-label="API">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(Object.keys(API_NAMES) as Custom['api'][]).filter((k) => k !== 'heygen' || tab === 'voice').map((k) => (
-                  <SelectItem key={k} value={k}>
-                    {API_NAMES[k]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Input
-              className="min-w-0 flex-1"
-              value={value.custom?.baseUrl ?? ''}
-              onChange={(e) => setCustom({ baseUrl: e.target.value })}
-              onBlur={list}
-              placeholder={BASE_URLS[value.custom?.api ?? 'openai'] ?? 'http://localhost:20128/v1'}
-              aria-label="Base URL"
-              spellCheck={false}
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              className="min-w-0 flex-1"
-              type="password"
-              autoComplete="off"
-              value={value.custom?.apiKey ?? ''}
-              onChange={(e) => setCustom({ apiKey: e.target.value })}
-              onBlur={list}
-              placeholder={value.custom?.hasKey ? 'Saved (type to replace it)' : 'API key'}
-              aria-label="API key"
-            />
-            <Button variant="outline" disabled={!validUrl(value.custom?.baseUrl ?? '') || isFetching} onClick={list}>
-              <RefreshCw /> List models
-            </Button>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {value.custom?.api === 'heygen'
-              ? 'HeyGen reads aloud with its own voices, with a key from platform.heygen.com/api-keys. heygen-voice-1-turbo-free costs nothing (HeyGen says until 30 Nov 2026) and reads only its public voices; the other two models use API credits.'
-              : value.custom?.api === 'gemini'
-              ? "Google's own API (models, embeddings, pictures and voices), with a key from Google AI Studio."
-              : 'Any server with the OpenAI API: 9Router with a key of its own, OpenAI, or one on this computer.'}{' '}
-            The key stays on this computer and is never shown again. Anthropic has no embedding, picture or voice API.
-          </p>
+      {sub && (
+        <div className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
+          <Link2 className="size-4" />
+          <span>
+            {sub.name}
+            {hostOf(sub.baseUrl) !== sub.name && ` · ${hostOf(sub.baseUrl)}`} · {API_NAMES[sub.api]}
+            {!sub.hasKey && ' · no key'}
+          </span>
+          <Button variant="ghost" size="sm" onClick={() => setDialog({ editing: sub })}>
+            <Pencil /> Edit
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => void remove(sub)}>
+            <Trash2 /> Remove
+          </Button>
         </div>
       )}
       {error && <p className="text-sm text-destructive">{(error as Error).message}</p>}
+      {dialog && (
+        <SubProviderDialog
+          tab={tab}
+          editing={dialog.editing}
+          onClose={() => setDialog(null)}
+          onSaved={(e) => {
+            setDialog(null);
+            if (EP + e.id !== value.providerId) onChange(subChoice(e));
+          }}
+        />
+      )}
     </div>
   );
 }

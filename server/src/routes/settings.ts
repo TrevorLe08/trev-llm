@@ -5,7 +5,9 @@ import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.t
 import { heygenVoicesOf, loadHeygenVoices, setVoiceChoice, speak, VoiceChoice, voiceChoice, voiceModels, voicesFor } from '../chat/speech.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { pickPath } from '../core/pick.ts';
-import { choiceProvider, Custom, publicChoice, withSavedKey } from '../models/endpoint.ts';
+import { choiceProvider, Custom, CUSTOM, Endpoint, endpoints, EP, publicChoice, publicEndpoints, saveEndpoints, withSavedKey } from '../models/endpoint.ts';
+import { run } from '../core/db.ts';
+import { randomUUID } from 'node:crypto';
 import { stopEmbedRouter, stopRerankRouter } from '../models/llama.ts';
 import { getProvider } from '../models/providers.ts';
 import { EmbedChoice, deleteVectors, embed, embedAllSources, embedChoice, embedStatus, embeddingModels, job, setEmbedChoice } from '../rag/embed.ts';
@@ -103,6 +105,49 @@ settings.post('/pick', async (req, res) => {
     .parse(req.body);
   res.json({ path: await pickPath(o) });
 });
+
+// Sub providers (models/endpoint.ts): endpoints saved once and picked on the Embedding, Image and Voice tabs.
+settings.get('/endpoints', (_req, res) => void res.json(publicEndpoints()));
+
+settings.post('/endpoints', (req, res) => {
+  const e = { id: randomUUID().slice(0, 8), ...Endpoint.parse(req.body) };
+  saveEndpoints([...endpoints(), e]);
+  res.json({ id: EP + e.id, list: publicEndpoints() });
+});
+
+settings.put('/endpoints/:id', (req, res) => {
+  const list = endpoints();
+  const i = list.findIndex((e) => EP + e.id === req.params.id);
+  if (i < 0) throw new HttpError(404, 'No such sub provider');
+  const b = Endpoint.parse(req.body);
+  list[i] = { ...list[i], ...b, apiKey: b.apiKey || (b.baseUrl === list[i].baseUrl ? list[i].apiKey : '') }; // a blank key keeps the saved one for the same address
+  saveEndpoints(list);
+  res.json({ id: req.params.id, list: publicEndpoints() });
+});
+
+// One in use on a tab is not removed: that tab would stop working.
+settings.delete('/endpoints/:id', (req, res) => {
+  const used = Object.entries(TABS).find(([, t]) => t.saved()?.providerId === req.params.id)?.[0];
+  if (used) throw new HttpError(409, `The ${used} tab uses it: pick another model there first`);
+  saveEndpoints(endpoints().filter((e) => EP + e.id !== req.params.id));
+  res.json({ list: publicEndpoints() });
+});
+
+// Endpoints typed on a tab before there were sub providers become sub providers; an embedding model's vectors move with it.
+for (const [saved, save] of [
+  [imageChoice, setImageChoice],
+  [voiceChoice, setVoiceChoice],
+] as const) {
+  const c = saved();
+  if (c?.providerId === CUSTOM) save(c);
+}
+{
+  const c = embedChoice();
+  if (c?.providerId === CUSTOM) {
+    setEmbedChoice(c);
+    run('UPDATE rag_vec SET model = ? WHERE model = ?', `${embedChoice()!.providerId}:${c.model}`, `${CUSTOM}:${c.model}`);
+  }
+}
 
 // The model a notebook's podcasts are read aloud with (chat/speech.ts), and its voices.
 settings.get('/voice', (_req, res) => void res.json({ choice: publicChoice(voiceChoice()) }));

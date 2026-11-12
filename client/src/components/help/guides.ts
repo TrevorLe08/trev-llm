@@ -622,7 +622,7 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 ### Podcast và giọng đọc
 
 - Chọn model đọc ở trang **Models**, tab **Voice**. **edge-tts** của 9Router miễn phí, có hai giọng tiếng Việt: Hoài My (nữ) và Nam Minh (nam). Model TTS của Gemini có 30 giọng và cũng đọc được tiếng Việt. Bấm **Try** để nghe thử một câu.
-- Cần một key mà 9Router không giữ? Ở tab **Embedding**, **Image** và **Voice**, chọn **Custom endpoint…** trong ô provider. Chọn loại API: **OpenAI-compatible** (9Router với key riêng, OpenAI, hoặc server trên máy) hoặc **Google SDK** (key từ Google AI Studio, gọi thẳng API của Google qua SDK của Google). Rồi nhập địa chỉ và key, bấm **List models**. Key chỉ lưu trên máy này và không hiện lại lần nào nữa. Anthropic không có API cho embedding, ảnh hay giọng đọc.
+- Cần một key mà 9Router không giữ? Ở tab **Embedding**, **Image** và **Voice**, chọn **Add a sub provider…** trong ô provider: đặt tên, chọn loại API **OpenAI-compatible** (9Router với key riêng, OpenAI, hoặc server trên máy) hoặc **Google SDK** (key từ Google AI Studio, gọi thẳng API của Google qua SDK của Google). rồi nhập địa chỉ và key. Sub provider được lưu lại để chọn ở cả ba tab mà không phải nhập lại key; sửa hoặc xoá bằng nút **Edit** và **Remove** dưới ô chọn. Key chỉ lưu trên máy này và không hiện lại lần nào nữa. Anthropic không có API cho embedding, ảnh hay giọng đọc.
 - AI viết kịch bản trước bằng model ở thanh trên, rồi đọc từng câu. Dòng của mục hiện *Recording 12/40* trong lúc đọc.
 - Đọc lỗi giữa chừng, hoặc chưa chọn model đọc, thì kịch bản vẫn được giữ. Vào menu **⋮**, chọn **Record again** để đọc lại mà không phải viết lại.
 - Chỉ notebook mới có giọng đọc. Model đọc trên mạng nhận từng câu kịch bản, và Local only sẽ chặn nó.
@@ -732,7 +732,7 @@ Studio makes study material from the ticked sources, with the model chosen in th
 ### Podcasts and voices
 
 - Pick the reading model on the **Models** page, **Voice** tab. 9Router's **edge-tts** is free, with two Vietnamese voices: Hoài My (female) and Nam Minh (male). Gemini's TTS models have 30 voices that read Vietnamese too. Click **Try** to hear a sentence.
-- Need a key 9Router does not hold? On the **Embedding**, **Image** and **Voice** tabs, pick **Custom endpoint…** in the provider box. Choose the API: **OpenAI-compatible** (9Router with a key of its own, OpenAI, or a server on this computer) or **Google SDK** (a key from Google AI Studio, calling Google's own API through Google's SDK). Then type the address and the key and click **List models**. The key stays on this computer and is never shown again. Anthropic has no embedding, picture or voice API.
+- Need a key 9Router does not hold? On the **Embedding**, **Image** and **Voice** tabs, pick **Add a sub provider…** in the provider box: name it, choose the API **OpenAI-compatible** (9Router with a key of its own, OpenAI, or a server on this computer) or **Google SDK** (a key from Google AI Studio, calling Google's own API through Google's SDK). then type the address and the key. It is kept to pick on all three tabs without typing the key again; change or drop it with **Edit** and **Remove** under the box. The key stays on this computer and is never shown again. Anthropic has no embedding, picture or voice API.
 - The AI writes the script first with the model in the top bar, then reads it line by line. The item's row shows *Recording 12/40* meanwhile.
 - If reading fails midway, or no reading model is picked, the script is kept. Use **Record again** in its **⋮** menu to read it without writing it again.
 - Only notebooks speak. A cloud reading model gets each line of the script; Local only blocks it.
@@ -1399,7 +1399,7 @@ Bốn tab ở đầu trang:
 - **Image:** model vẽ ảnh khi bạn nhờ AI trong chat, Trev hay Agent, xem [Chat hiệu quả](/help/chat).
 - **Voice:** model đọc podcast của notebook, xem [Notebooks](/help/notebooks).
 
-Ở ba tab Embedding, Image và Voice, ô provider có thêm **Custom endpoint…** để dùng một địa chỉ và key riêng (loại **OpenAI-compatible** hoặc **Google SDK**).
+Ở ba tab Embedding, Image và Voice, ô provider có thêm các **sub provider**, mỗi cái là một địa chỉ và key riêng lưu sẵn (loại **OpenAI-compatible** hoặc **Google SDK**).
 
 Ở tab Text, góc trên bên phải chọn **provider**. Mỗi dòng là một model.
 
@@ -1486,7 +1486,7 @@ Four tabs at the top:
 - **Image:** the model that draws when you ask the AI in a chat, a Trev or the Agent, see [Chatting well](/help/chat).
 - **Voice:** the model that reads a notebook's podcasts aloud, see [Notebooks](/help/notebooks).
 
-On the Embedding, Image and Voice tabs the provider box also has **Custom endpoint…**, for an address and key of your own (**OpenAI-compatible** or **Google SDK**).
+On the Embedding, Image and Voice tabs the provider box also lists **sub providers**, each an address and key of your own saved once (**OpenAI-compatible** or **Google SDK**).
 
 On the Text tab, the top right picks the **provider**. Each row is a model.
 

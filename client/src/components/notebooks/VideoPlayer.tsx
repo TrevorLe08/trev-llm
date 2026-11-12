@@ -118,12 +118,12 @@ export default function VideoPlayer({ base, deck, narration }: { base: string; d
 
   const now = startOf(i) + at;
   return (
-    <div className="mx-auto flex h-full max-w-5xl flex-col gap-3">
+    <div className="mx-auto flex h-full max-w-5xl flex-col gap-3 select-none">
       {/* the slide as big as the box lets it be, at 16:9 */}
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl border bg-black" style={{ containerType: 'size' }}>
         <HtmlSlide deck={deck} n={i} style={{ width: 'min(100cqw, 177.78cqh)' }} />
         {captions && texts[i] && (
-          <p className="absolute inset-x-6 bottom-4 z-20 mx-auto w-fit max-w-[min(90%,48rem)] rounded-md bg-black/75 px-3 py-1.5 text-center text-base leading-snug text-white" aria-live="off">
+          <p className="absolute inset-x-6 bottom-4 z-20 mx-auto w-fit max-w-[min(90%,48rem)] rounded-md bg-black/75 px-3 py-1.5 text-center text-base leading-snug text-white select-text" aria-live="off">
             {captionAt(texts[i], at / (narration[i] || 1))}
           </p>
         )}
