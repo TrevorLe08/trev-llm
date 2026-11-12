@@ -14,6 +14,7 @@ export interface ToolCall {
   startedAt?: number; // when it started running (after approval)
   ms?: number; // how long it ran
   file?: { id: string; path: string }; // a project file the call created, for the chat to link to
+  sub?: { model: string; steps: ToolCall[] }; // a sub_agent call: its helper's model and steps so far, for the run panel's Helpers tab (agent/sub.ts)
 }
 
 // One model turn: the text it wrote, then the tools it called (empty for the final answer).
@@ -32,7 +33,8 @@ export interface Entry {
   def: ChatCompletionTool;
   approvalKey: (args: Args) => string | null; // null = safe, runs without asking
   parallel?: boolean; // it only reads and never asks: calls next to each other in one turn run at the same time (generate.ts)
-  run: (args: Args, signal: AbortSignal) => Promise<ToolResult>;
+  // `update`: a long call says how far it is (fields of its ToolCall, sent to the page at once)
+  run: (args: Args, signal: AbortSignal, update?: (patch: Partial<ToolCall>) => void) => Promise<ToolResult>;
 }
 
 export interface Toolset {
@@ -173,7 +175,7 @@ export function approvalKey(ts: Toolset, c: ToolCall): string | null {
   return e && args ? e.approvalKey(args) : null;
 }
 
-export async function runTool(ts: Toolset, c: ToolCall, signal: AbortSignal): Promise<ToolResult> {
+export async function runTool(ts: Toolset, c: ToolCall, signal: AbortSignal, update?: (patch: Partial<ToolCall>) => void): Promise<ToolResult> {
   const e = ts.entries.get(c.name);
   if (!e) return { ok: false, text: `Không có tool tên ${c.name}` };
   const args = parseArgs(c.args);
@@ -181,7 +183,7 @@ export async function runTool(ts: Toolset, c: ToolCall, signal: AbortSignal): Pr
   const problem = argsProblem(e.def, args);
   if (problem) return { ok: false, text: problem };
   try {
-    const r = await e.run(args, signal);
+    const r = await e.run(args, signal, update);
     return { ...r, text: r.text.length > MAX_RESULT ? `${r.text.slice(0, MAX_RESULT)}\n…[đã cắt]` : r.text };
   } catch (err) {
     return { ok: false, text: (err as Error).message };

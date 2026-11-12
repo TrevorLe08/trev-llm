@@ -154,7 +154,9 @@ test('sub_agent gives a job to a helper with the reading tools only, and only it
     if (String(b.messages[0].content).startsWith('You are a helper')) return n ? { call: { name: 'report', args: { findings: 'main gives back 1 (src/main.cpp:2)' } } } : { call: { name: 'ws_read', args: { path: 'src/main.cpp' } } };
     return n ? { call: { name: 'finish', args: { summary: 'It gives 1.' } } } : { call: { name: 'sub_agent', args: { task: 'What does main return? Look in src/main.cpp.' } } };
   };
-  await ask(conv.id, 'What does main return?');
+  const sent = await ask(conv.id, 'What does main return?');
+  // the page is told of the helper's step while it runs, not only at the end
+  assert.match(sent.text, /"name":"sub_agent"[^\n]*"sub":\{"model":"cheap","steps":\[\{[^\]\n]*"status":"running"/);
   assert.equal(seen.length, 4); // the run, the helper twice, the run again
   assert.deepEqual(
     seen.map((b) => b.model),
@@ -165,7 +167,16 @@ test('sub_agent gives a job to a helper with the reading tools only, and only it
   assert.match(String(seen[2].messages.at(-1)!.content), /2:   return 1;/); // the helper read the file
   assert.equal(seen[3].messages.at(-1)!.content, 'main gives back 1 (src/main.cpp:2)');
   assert.ok(!JSON.stringify(seen[3].messages).includes('return 1;')); // what it read stays out of the run's context
-  assert.equal((await lastReply(conv.id)).content, 'It gives 1.');
+  const answer = await lastReply(conv.id);
+  assert.equal(answer.content, 'It gives 1.');
+  // the helper's model and steps are kept with its call, for the Helpers tab
+  const sub = answer.steps[0].calls[0].sub;
+  assert.equal(sub.model, 'cheap');
+  assert.deepEqual(
+    sub.steps.map((s: { name: string; status: string; args: string }) => [s.name, s.status, s.args]),
+    [['ws_read', 'done', '{"path":"src/main.cpp"}']],
+  );
+  assert.match(sub.steps[0].result, /^1: int main\(\) \{/);
 });
 
 test('an agent run must call tools, has no ui format, and ends with finish', async () => {

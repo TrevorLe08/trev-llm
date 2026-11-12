@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router';
-import { BookOpen, Bot, FolderOpen, Play, Undo2 } from 'lucide-react';
+import { Link, useParams, useSearchParams } from 'react-router';
+import { BookOpen, Bot, FolderOpen, Loader2, Play, Undo2, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import HelperChat, { HelperIcon, helperBusy, helperName, useHelpers } from '@/components/agent/HelperChat.tsx';
 import { Button } from '@/components/ui/button';
 import { closeDrawer, setParamsWidth, useStore } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
@@ -38,6 +40,20 @@ export function ChatPage() {
   useEffect(() => {
     if (conversationId && active) void resume(conversationId, active);
   }, [conversationId, active]);
+
+  // An agent run's helpers open as pages of their own: ?helper=<call id> is the one shown, `opened` the ones with a tab.
+  const [params, setParams] = useSearchParams();
+  const helpers = useHelpers(conversationId ?? '', data);
+  const helperId = params.get('helper');
+  const helper = helpers.find((c) => c.id === helperId);
+  const [opened, setOpened] = useState<string[]>([]);
+  useEffect(() => {
+    if (helperId) setOpened((ids) => (ids.includes(helperId) ? ids : [...ids, helperId]));
+  }, [helperId]);
+  const tabs = helpers.filter((c) => opened.includes(c.id)); // another run's ids match none
+  const openHelper = (id: string | null) => setParams((p) => (id ? p.set('helper', id) : p.delete('helper'), p));
+  const tabClass = 'flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md py-1 text-muted-foreground transition-colors hover:text-foreground';
+  const tabOn = 'bg-muted font-medium text-foreground';
 
   const last = data?.messages.findLast((m) => m.role === 'assistant');
   const lastReply = last?.id;
@@ -83,8 +99,38 @@ export function ChatPage() {
           )}
         </div>
       )}
+      {/* a helper's page was opened (the Helpers tab of the run panel): the agent's chat and each opened helper are tabs */}
+      {tabs.length > 0 && (
+        <div role="tablist" aria-label="The agent and its helpers" className="flex items-center gap-1 overflow-x-auto border-b px-3 py-1 text-xs">
+          <button role="tab" aria-selected={!helper} onClick={() => openHelper(null)} className={cn(tabClass, 'px-2.5', !helper && tabOn)}>
+            <Bot className="size-3.5 shrink-0" /> Agent
+          </button>
+          {tabs.map((c) => (
+            <div key={c.id} role="tab" aria-selected={helper?.id === c.id} className={cn(tabClass, 'pr-1 pl-2.5', helper?.id === c.id && tabOn)}>
+              <button className="flex min-w-0 cursor-pointer items-center gap-1.5" onClick={() => openHelper(c.id)} title={helperName(c)}>
+                {helperBusy(c) ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : <HelperIcon call={c} className="size-3.5 shrink-0" />}
+                <span className="max-w-48 truncate">{helperName(c)}</span>
+              </button>
+              <button
+                className="cursor-pointer rounded p-0.5 hover:bg-foreground/10"
+                aria-label={`Close ${helperName(c)}`}
+                onClick={() => {
+                  setOpened((ids) => ids.filter((id) => id !== c.id));
+                  if (helper?.id === c.id) openHelper(null);
+                }}
+              >
+                <X className="size-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="flex min-h-0 flex-1">
-        <ChatView conversationId={conversationId} />
+        {/* the chat stays mounted under a helper's page, so it keeps its place and goes on following the run */}
+        <div className={helper ? 'hidden' : 'contents'}>
+          <ChatView conversationId={conversationId} />
+        </div>
+        {helper && <HelperChat key={helper.id} call={helper} onBack={() => openHelper(null)} />}
         {!inNotebook && !narrow && showParams && <ResizeHandle label="Info panel width" edge="left" value={paramsWidth} onChange={setParamsWidth} min={260} max={560} reset={320} />}
         {/* Stays mounted so closing can animate; inert while closed so it is out of the tab order. */}
         {!inNotebook && narrow && (

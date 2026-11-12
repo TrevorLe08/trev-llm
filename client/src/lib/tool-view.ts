@@ -24,7 +24,7 @@ const lines = (s: string) => (s ? s.split(/\r?\n/) : []);
 function numbered(result: string) {
   const rows = result.split('\n');
   const last = /^\[lines (\d+)-(\d+) of (\d+)/.exec(rows.at(-1) ?? '');
-  if (/^\[.*\]$/.test(rows.at(-1) ?? '')) rows.pop();
+  if (/^…?\[.*\]$/.test(rows.at(-1) ?? '')) rows.pop(); // also a helper's step, kept cut short ("…[only the start is kept here]")
   const note = last && !(last[1] === '1' && last[2] === last[3]) ? `lines ${last[1]}-${last[2]} of ${last[3]}` : ''; // nothing to say of a whole file
   const m = rows.map((l) => /^(\d+): ?(.*)$/.exec(l));
   if (!m.length || m.some((x, i) => !x || +x[1] !== +m[0]![1] + i)) return null;

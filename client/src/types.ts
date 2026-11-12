@@ -110,6 +110,7 @@ export interface ToolCall {
   startedAt?: number; // when it started running (server clock, same machine)
   ms?: number; // how long it ran
   file?: { id: string; path: string }; // a project file the call created (project_create_file)
+  sub?: { model: string; steps: ToolCall[] }; // a sub_agent call: its helper's model and steps so far (the run panel's Helpers tab)
 }
 
 // One model turn of a tool-using reply: its text, then the tools it called.

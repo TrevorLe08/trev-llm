@@ -217,7 +217,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         ? [
             ...agentTools(folder, agent.approval, agent.planFirst && !planShown, check),
             // a helper reads the folder in a context of its own; a run in the app only has nothing for one to read
-            ...(folder ? [subAgentTool({ dir: folder, toolset: () => toolset!, round: (m, t) => subRound(m, t), context: () => info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined, note: (label) => send('phase', { label }) })] : []),
+            ...(folder ? [subAgentTool({ dir: folder, toolset: () => toolset!, round: (m, t) => subRound(m, t), model: () => agent.subModel ?? model, context: () => info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined, note: (label) => send('phase', { label }) })] : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
             ...notebookAgentTools({ dir: folder, approval: agent.approval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks }),
             ...appAgentTools({ approval: agent.approval, mustPlan: agent.planFirst && !planShown }),
@@ -586,7 +586,14 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
                   x.status = 'running';
                   x.startedAt = Date.now();
                   send('tool', x);
-                  early.set(x.id, runTool(toolset!, x, ac.signal));
+                  early.set(
+                    x.id,
+                    // a helper's steps show on the page as it makes them
+                    runTool(toolset!, x, ac.signal, (patch) => {
+                      Object.assign(x, patch);
+                      send('tool', x);
+                    }),
+                  );
                 }
               }
               const r = await early.get(c.id)!;

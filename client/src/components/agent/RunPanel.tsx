@@ -1,14 +1,17 @@
 import { useState, type ReactNode } from 'react';
-import { Circle, CircleCheck, FileDiff, ListChecks, Loader2, SquareTerminal, Undo2 } from 'lucide-react';
+import { Bot, Circle, CircleCheck, FileDiff, ListChecks, Loader2, SquareTerminal, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
-import { guard, useStore } from '@/state/store.ts';
+import { useSearchParams } from 'react-router';
+import { closeDrawer, guard, useStore } from '@/state/store.ts';
 import { usePrices } from '@/state/models.ts';
 import { fmtUsd, replyCost } from '@/lib/cost.ts';
-import { cn } from '@/lib/utils';
+import { cn, fmtDuration } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
+import { Elapsed } from '@/components/chat/Thinking.tsx';
+import { HelperIcon, helperBusy, helperName } from '@/components/agent/HelperChat.tsx';
 import type { ConvView, Message, ToolCall } from '@/types.ts';
 
 // Undoes what reply `messageId` and every later one did to the folder (`paths`: only those files), after asking.
@@ -29,6 +32,7 @@ const TABS = [
   ['plan', 'Plan'],
   ['files', 'Files'],
   ['commands', 'Commands'],
+  ['helpers', 'Helpers'],
   ['cost', 'Cost'],
   ['info', 'Info'],
 ] as const;
@@ -51,9 +55,10 @@ const Empty = ({ icon, children }: { icon: ReactNode; children: string }) => (
 );
 
 // An agent run's side panel: its plan, the files it changed (each run and file can be undone), the commands it ran
-// with their output, and what it cost. Built from the replies' steps, and from the reply being written while it runs.
+// with their output, the helpers it gave searches to (each opens as a page of its own), and what it cost. Built from the replies' steps, and from the reply being written while it runs.
 export default function RunPanel({ conversationId, data }: { conversationId: string; data: ConvView }) {
   const [tab, setTab] = useState<Tab>('plan');
+  const [params, setParams] = useSearchParams(); // ?helper=<call id>: the helper whose page is open
   const streaming = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming : null));
   const prices = usePrices();
   const replies: (Pick<Message, 'id' | 'stats' | 'model'> & { calls: ToolCall[] })[] = data.messages
@@ -68,6 +73,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
   const next = items.findIndex((i) => !i.done);
   const changed = replies.map((r) => ({ id: r.id, files: [...new Set(r.calls.filter((c) => (c.name === 'ws_write' || c.name === 'ws_edit') && c.status === 'done').map((c) => String(argsOf(c).path ?? '').replace(/\\/g, '/')))] }));
   const commands = calls.filter((c) => c.name === 'run_command');
+  const helpers = calls.filter((c) => c.name === 'sub_agent');
   const costs = replies.map((r) => replyCost(r.stats, r.model, prices));
   const total = costs.some((c) => c !== undefined) ? costs.reduce<number>((s, c) => s + (c ?? 0), 0) : undefined;
   const limits = (() => {
@@ -176,6 +182,51 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
             })
           ) : (
             <Empty icon={<SquareTerminal />}>No command run yet. Each one shows here with its exit code and output.</Empty>
+          ))}
+
+        {tab === 'helpers' &&
+          (helpers.length ? (
+            <ul className="space-y-1">
+              {helpers.map((c) => {
+                const steps = c.sub?.steps.length ?? 0;
+                const on = params.get('helper') === c.id;
+                return (
+                  <li key={c.id}>
+                    {/* opens the helper's own page in place of the chat, with its tab under the top bar (ChatPage) */}
+                    <button
+                      onClick={() => {
+                        setParams((p) => (p.set('helper', c.id), p));
+                        closeDrawer(); // on a narrow screen this panel covers the chat
+                      }}
+                      aria-current={on ? 'page' : undefined}
+                      className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-lg border bg-background px-3 py-2 text-left transition-colors hover:bg-accent/50', on && 'border-primary/50 bg-accent/50')}
+                    >
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-full border bg-muted">
+                        <HelperIcon call={c} className="size-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className={cn('block truncate font-medium', c.status === 'error' && 'text-destructive')}>{helperName(c)}</span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {[c.sub?.model, c.sub && `${steps} step${steps === 1 ? '' : 's'}`, c.status === 'error' && 'no report'].filter(Boolean).join(' · ')}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
+                        {helperBusy(c) ? (
+                          <>
+                            <Loader2 className="size-3.5 animate-spin" />
+                            {c.startedAt && <Elapsed start={c.startedAt} />}
+                          </>
+                        ) : (
+                          c.ms !== undefined && fmtDuration(c.ms)
+                        )}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <Empty icon={<Bot />}>No helper yet. When the agent gives a search to a helper (sub_agent), it shows here: click it to read its work.</Empty>
           ))}
 
         {tab === 'cost' && (
