@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import type { ToolCall } from '@/types.ts';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
 import { Code } from '@/components/chat/Markdown.tsx';
@@ -7,6 +7,7 @@ import { useNow } from '@/lib/use-now';
 import { cn, fmtDuration } from '@/lib/utils';
 import { toolAction } from '@/lib/tool-label.ts';
 import { searchHits, toolParts } from '@/lib/tool-view.ts';
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 
 // Lines a change adds and removes, in green and red ("+14 −2"); nothing when both are 0.
 export const LineCounts = ({ add = 0, del = 0 }: { add?: number; del?: number }) =>
@@ -46,7 +47,7 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
         {!failed && <LineCounts add={act.add} del={act.del} />}
         {running && (
           <span className="flex shrink-0 items-center gap-1 tabular-nums">
-            <Loader2 className="size-3.5 animate-spin" />
+            <Spinner className="size-3.5" />
             {call.startedAt && fmtDuration(now - call.startedAt)}
           </span>
         )}

@@ -104,6 +104,22 @@
   .katex {
     position: relative;
   }
+  /* Settings → Appearance: a picture behind the whole app, blurred; the panels over it are see-through (state/appearance.ts) */
+  .has-app-image body::before {
+    content: '';
+    position: fixed;
+    inset: calc(var(--app-image-blur) * -2); /* past the edges, so the blur does not fade them */
+    z-index: -1;
+    background: var(--app-image) center / cover no-repeat;
+    filter: blur(var(--app-image-blur));
+  }
+  .has-app-image body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: var(--app-image-veil);
+  }
   body {
     @apply bg-background text-foreground antialiased;
     overflow: hidden; /* every page scrolls inside its own panels; the page itself never does */

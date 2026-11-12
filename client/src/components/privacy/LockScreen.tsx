@@ -1,6 +1,7 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
 import { useRevalidator } from 'react-router';
-import { Loader2, Lock } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { unlockApp } from '@/state/privacy.ts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,7 +37,7 @@ export default function LockScreen() {
         <Input type="password" autoFocus autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="Password" />
         {error && <p className="text-sm text-destructive">{error}</p>}
         <Button type="submit" className="w-full" disabled={!password || busy}>
-          {busy && <Loader2 className="animate-spin" />} Unlock
+          {busy && <Spinner />} Unlock
         </Button>
         <p className="text-xs text-muted-foreground">
           Forgot it? Run <code>pnpm --dir server reset-lock</code>

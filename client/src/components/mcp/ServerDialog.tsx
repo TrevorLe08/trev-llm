@@ -1,5 +1,5 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
-import { Loader2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { showError } from '@/state/store.ts';
 import type { McpServer } from '@/types.ts';
@@ -116,7 +116,7 @@ export default function ServerDialog({ server, onClose, onSaved }: { server: Mcp
             Cancel
           </Button>
           <Button onClick={() => void save()} disabled={busy || !name.trim() || (transport === 'stdio' ? !command.trim() : !url.trim())}>
-            {busy && <Loader2 className="animate-spin" />} Save
+            {busy && <Spinner />} Save
           </Button>
         </DialogFooter>
       </DialogContent>

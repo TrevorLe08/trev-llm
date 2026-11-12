@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Outlet, useLocation, useMatch } from 'react-router';
 import { closeDrawer, setSidebarWidth, useStore } from '@/state/store.ts';
+import '@/state/appearance.ts'; // applies the saved look before the first render
 import { useLegacySettings, useModelSync } from '@/state/models.ts';
 import { Toaster } from '@/components/ui/sonner';
 import { AskDialog } from '@/components/layout/AskDialog.tsx';

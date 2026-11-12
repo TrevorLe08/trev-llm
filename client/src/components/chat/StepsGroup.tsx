@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { ChevronRight, Loader2, MessageSquareText } from 'lucide-react';
+import { ChevronRight, MessageSquareText } from 'lucide-react';
 import type { Round } from '@/types.ts';
 import { cn, fmtDuration } from '@/lib/utils';
 import Markdown from '@/components/chat/Markdown.tsx';
 import Thinking from '@/components/chat/Thinking.tsx';
 import ToolCallCard, { LineCounts } from '@/components/chat/ToolCallCard.tsx';
 import { stepText, stepsSummary } from '@/lib/tool-label.ts';
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 
 // Everything a tool-using reply did before its answer (thinking, tool calls, text in between), behind one summary line.
 // Open while the reply is being written, collapsed once done; a tool waiting for approval always shows.
@@ -20,7 +21,7 @@ export default function StepsGroup({ rounds, live, perRound }: { rounds: Round[]
   return (
     <div className="w-full text-sm">
       <button className="flex max-w-full cursor-pointer items-center gap-1.5 py-1 text-left text-muted-foreground transition-colors hover:text-foreground" onClick={() => setUserOpen(!open)} aria-expanded={open}>
-        {live && <Loader2 className="size-4 shrink-0 animate-spin" />}
+        {live && <Spinner className="size-4 shrink-0" />}
         <span className="min-w-0 truncate">{summary.text}</span>
         <LineCounts add={summary.add} del={summary.del} />
         {!live && ms > 0 && <span className="shrink-0 text-xs tabular-nums">· {fmtDuration(ms)}</span>}

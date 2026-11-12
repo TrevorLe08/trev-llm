@@ -1,7 +1,8 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useMatch, useNavigate } from 'react-router';
-import { AlertTriangle, ChartNoAxesCombined, ChevronDown, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, Loader2, MessageSquare, Mic, MoreVertical, Network, Pencil, Podcast, Presentation, Table2, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChartNoAxesCombined, ChevronDown, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, MessageSquare, Mic, MoreVertical, Network, Pencil, Podcast, Presentation, Table2, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { conversationsQuery, queryClient, studioQuery } from '@/api/queries.ts';
 import type { Cited, InfographicContent, NotebookView, Podcast as PodcastContent, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
@@ -183,7 +184,7 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
             <li key={o.id} className="group rounded-md px-2 py-1.5 hover:bg-accent/50">
               <div className="flex items-center gap-2">
                 {o.status === 'running' ? (
-                  <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />
+                  <Spinner className="size-4 shrink-0 text-muted-foreground" />
                 ) : o.status === 'error' ? (
                   <AlertTriangle className="size-4 shrink-0 text-destructive" />
                 ) : (

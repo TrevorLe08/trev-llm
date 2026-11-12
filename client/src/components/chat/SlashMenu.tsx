@@ -1,5 +1,6 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useNavigate } from 'react-router';
-import { Loader2, Minimize2, Puzzle } from 'lucide-react';
+import { Minimize2, Puzzle } from 'lucide-react';
 import type { Skill } from '@/types.ts';
 import { cn } from '@/lib/utils';
 
@@ -55,7 +56,7 @@ export default function SlashMenu({ options, active, skills, below, onHover, onP
           </button>
         </div>
       )}
-      {!skills && <Loader2 className="m-2 size-4 animate-spin text-muted-foreground" />}
+      {!skills && <Spinner className="m-2 size-4 text-muted-foreground" />}
     </div>
   );
 }

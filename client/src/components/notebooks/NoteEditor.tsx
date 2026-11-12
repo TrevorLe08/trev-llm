@@ -1,6 +1,7 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Bold, ChevronRight, Code, Code2, Eye, Italic, Link2, List, ListOrdered, Loader2, Minus, Pencil, Quote, Redo2, RemoveFormatting, Trash2, Type, Undo2 } from 'lucide-react';
+import { Bold, ChevronRight, Code, Code2, Eye, Italic, Link2, List, ListOrdered, Minus, Pencil, Quote, Redo2, RemoveFormatting, Trash2, Type, Undo2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
 import { removeSource, saveNote } from '@/state/notebooks.ts';
@@ -37,7 +38,7 @@ export default function NoteEditor({ notebookId, noteId, onClose }: { notebookId
       ) : data ? (
         <Editor key={noteId} notebookId={notebookId} noteId={noteId} first={{ title: data.name, text: data.text ?? '' }} onClose={onClose} />
       ) : (
-        <Loader2 className="m-auto size-5 animate-spin text-muted-foreground" />
+        <Spinner className="m-auto size-5 text-muted-foreground" />
       )}
     </div>
   );

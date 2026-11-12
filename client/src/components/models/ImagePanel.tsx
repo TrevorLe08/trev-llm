@@ -1,7 +1,8 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ImageIcon, Loader2, Power } from 'lucide-react';
+import { ImageIcon, Power } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { providersQuery, queryClient } from '@/api/queries.ts';
 import ZoomImage from '@/components/chat/ZoomImage.tsx';
@@ -67,7 +68,7 @@ export default function ImagePanel() {
       <div className="flex flex-wrap items-start gap-2">
         <ModelPicker tab="image" label="Image" value={pick} onChange={setDraft} />
         <Button disabled={!changed || saving} onClick={() => void save(pick)}>
-          {saving && <Loader2 className="animate-spin" />} Use this model
+          {saving && <Spinner />} Use this model
         </Button>
         {st?.choice && (
           <Button variant="outline" disabled={saving} onClick={() => void save(null)}>
@@ -105,7 +106,7 @@ export default function ImagePanel() {
             </SelectContent>
           </Select>
           <Button variant="outline" disabled={!pick.providerId || !pick.model.trim() || !prompt.trim() || trying} onClick={() => void tryIt()} title="Draw one picture with the model picked above (not kept)">
-            {trying ? <Loader2 className="animate-spin" /> : <ImageIcon />} Try
+            {trying ? <Spinner /> : <ImageIcon />} Try
           </Button>
         </div>
         {tried && (

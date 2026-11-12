@@ -1,7 +1,8 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useMatch, useNavigate, useParams } from 'react-router';
-import { ArrowLeft, BookOpen, Loader2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Trash2 } from 'lucide-react';
+import { ArrowLeft, BookOpen, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Trash2 } from 'lucide-react';
 import { conversationQuery, conversationsQuery, notebookQuery } from '@/api/queries.ts';
 import { deleteNotebook, renameNotebook, setNotebookIcon } from '@/state/notebooks.ts';
 import { closeDrawer, setNotebookPanels, toggleNotebookPanel, useStore } from '@/state/store.ts';
@@ -46,7 +47,7 @@ export function NotebookWorkspace() {
   const openRight = narrow ? drawer === 'studio' : showRight;
   const navigate = useNavigate();
   if (error) return <p className="m-auto text-sm text-muted-foreground">{error.message}</p>;
-  if (!data) return <Loader2 className="m-auto size-5 animate-spin text-muted-foreground" />;
+  if (!data) return <Spinner className="m-auto size-5 text-muted-foreground" />;
   const { notebook, sources } = data;
   const openNote = sources.some((s) => s.id === note) ? note : null; // a deleted note closes
   const sourcesBody = <SourcesPanel v={data} conversationId={conversationId} openNote={openNote} onOpenNote={setNote} onHide={narrow ? closeDrawer : () => setNotebookPanels({ showLeft: false })} />;
@@ -56,7 +57,7 @@ export function NotebookWorkspace() {
     <div className="flex h-full min-w-0 flex-1 flex-col">
       <header className="flex items-center gap-2 border-b px-4 py-2">
         <Link to="/" className="mr-1 text-xl leading-none" aria-label="Trev LLM" title="Trev LLM: back to chat">
-          🍌
+          <img src="../../public/logo/logo.png" alt="logo"  width="24"/>
         </Link>
         {/* one step out: from a chat to the notebook, from the notebook to all notebooks */}
         <Button variant="ghost" size="icon-sm" asChild>

@@ -1,7 +1,8 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { createContext, useContext, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import { ExternalLink, Loader2 } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import type { Cite, Stats } from '@/types.ts';
 import { cn } from '@/lib/utils';
@@ -74,7 +75,7 @@ function CiteDialog({ n, cite, onClose }: { n: number; cite: Cite; onClose: () =
           </Button>
         )}
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto rounded-lg border bg-muted/40 p-3 text-sm">
-          <div className={cn('whitespace-pre-wrap', !excerpt && 'text-muted-foreground')}>{error ? 'This source is no longer in the notebook.' : data ? (excerpt ?? 'No text.') + (cite.length > EXCERPT ? '…' : '') : <Loader2 className="size-4 animate-spin" />}</div>
+          <div className={cn('whitespace-pre-wrap', !excerpt && 'text-muted-foreground')}>{error ? 'This source is no longer in the notebook.' : data ? (excerpt ?? 'No text.') + (cite.length > EXCERPT ? '…' : '') : <Spinner className="size-4" />}</div>
           <SourcePictures id={cite.attachment_id} start={cite.start} length={cite.length} name={cite.name} />
         </div>
       </DialogContent>

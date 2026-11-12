@@ -1,7 +1,8 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useShallow } from 'zustand/react/shallow';
-import { CheckCircle2, Cpu, Eye, FlaskConical, Loader2, Lock, SlidersHorizontal, Sparkles, Star, PanelRightClose, PanelRightOpen, RefreshCw, Wifi, WifiOff, XCircle } from 'lucide-react';
+import { CheckCircle2, Cpu, Eye, FlaskConical, Lock, SlidersHorizontal, Sparkles, Star, PanelRightClose, PanelRightOpen, RefreshCw, Wifi, WifiOff, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { toggleParams, useStore } from '@/state/store.ts';
 import { AUTO, loadModel, loadModels, setModel, pickable, setProvider, testKey, testModel, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
@@ -120,7 +121,7 @@ export default function TopBar({ lockedProviderId, projectId, bare, children }: 
         title={test?.status === 'error' ? `Last test failed: ${test.error}` : 'Test whether the model works'}
       >
         {test?.status === 'busy' ? (
-          <Loader2 className="animate-spin" />
+          <Spinner />
         ) : test?.status === 'ok' ? (
           <CheckCircle2 className="text-emerald-600" />
         ) : test?.status === 'error' ? (

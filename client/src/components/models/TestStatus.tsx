@@ -1,5 +1,6 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
-import { CheckCircle2, Copy, Loader2, XCircle } from 'lucide-react';
+import { CheckCircle2, Copy, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import type { TestResult } from '@/state/store.ts';
 import { Badge } from '@/components/ui/badge';
@@ -12,7 +13,7 @@ export default function TestStatus({ r, model }: { r?: TestResult; model: string
   if (r.status === 'busy')
     return (
       <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Loader2 className="size-3.5 animate-spin" /> Testing…
+        <Spinner className="size-3.5" /> Testing…
       </span>
     );
   if (r.status === 'ok')

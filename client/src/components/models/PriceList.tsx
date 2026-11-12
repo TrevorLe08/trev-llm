@@ -1,6 +1,7 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Loader2, Save, Undo2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Save, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { modelPricesQuery, queryClient } from '@/api/queries.ts';
@@ -65,7 +66,7 @@ export default function PriceList({ providerId, models, filterKey }: { providerI
           </Button>
         )}
         <Button size="sm" disabled={!changed.length || invalid || saving} onClick={() => void save()} title={invalid ? 'A price must be a number from 0 to 10000' : undefined}>
-          {saving ? <Loader2 className="animate-spin" /> : <Save />} Save{changed.length ? ` (${changed.length})` : ''}
+          {saving ? <Spinner /> : <Save />} Save{changed.length ? ` (${changed.length})` : ''}
         </Button>
       </div>
       <ul className="divide-y">

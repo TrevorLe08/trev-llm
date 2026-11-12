@@ -1,8 +1,9 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
-import { Database, Folder, Loader2, Play, Power, Trash2 } from 'lucide-react';
+import { Database, Folder, Play, Power, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { embeddingQuery, llamaQuery, providersQuery, queryClient } from '@/api/queries.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
@@ -87,7 +88,7 @@ export default function EmbeddingPanel() {
       <div className="flex flex-wrap items-center gap-2">
         <ModelPicker tab="embedding" label="Embedding" value={pick} onChange={setDraft} />
         <Button disabled={!changed || saving} onClick={() => void save({ ...pick, model: pick.model.trim() })}>
-          {saving && <Loader2 className="animate-spin" />} Use this model
+          {saving && <Spinner />} Use this model
         </Button>
         {st?.choice && (
           <Button variant="outline" disabled={saving} onClick={() => void save(null)}>
@@ -137,7 +138,7 @@ export default function EmbeddingPanel() {
             )}
             {st.choice && (
               <Button className="ml-auto" size="sm" variant="outline" disabled={st.running} onClick={() => void build()} title="Embed every notebook source now rather than as questions reach them">
-                {st.running ? <Loader2 className="animate-spin" /> : <Play />} {st.running ? 'Embedding…' : 'Embed all sources now'}
+                {st.running ? <Spinner /> : <Play />} {st.running ? 'Embedding…' : 'Embed all sources now'}
               </Button>
             )}
           </div>
@@ -240,7 +241,7 @@ function RerankSection() {
           ))}
         </datalist>
         <Button disabled={!changed || saving} onClick={() => void save({ providerId: pick.providerId, model: pick.model.trim() })}>
-          {saving && <Loader2 className="animate-spin" />} Use this model
+          {saving && <Spinner />} Use this model
         </Button>
         {st?.choice && (
           <Button variant="outline" disabled={saving} onClick={() => void save(null)}>

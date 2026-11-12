@@ -1,5 +1,6 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
-import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, Moon, Plus, Sun, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, Moon, Plus, Sun, XCircle } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, NavLink, useParams } from 'react-router';
@@ -17,6 +18,7 @@ import { ask } from '@/components/layout/AskDialog.tsx';
 import { ToolPermissions } from '@/components/skills/ToolPermissions.tsx';
 import { ProfileSettings } from '@/components/profile/Profile.tsx';
 import { PersonalizationSettings } from '@/components/profile/Personalization.tsx';
+import { AppearanceSettings } from '@/components/profile/Appearance.tsx';
 import { cn } from '@/lib/utils';
 import { guessLocation, isPlainRemote } from '@/lib/location';
 import { PrivacySettings } from '@/components/privacy/PrivacySettings.tsx';
@@ -216,7 +218,7 @@ function ProviderForm({ p, onDone }: { p?: Provider; onDone?: () => void }) {
         {p ? (
           <>
             <Button variant="outline" onClick={() => void test()} disabled={status?.kind === 'busy'}>
-              {status?.kind === 'busy' && <Loader2 className="animate-spin" />} Test connection
+              {status?.kind === 'busy' && <Spinner />} Test connection
             </Button>
             {p.hasKey && (
               <Button variant="outline" onClick={() => void save('')}>
@@ -248,6 +250,7 @@ const TABS = [
   ['privacy', 'Privacy'],
   ['profile', 'Profile'],
   ['personalization', 'Personalization'],
+  ['appearance', 'Appearance'],
 ] as const;
 
 export default function SettingsPage() {
@@ -286,6 +289,7 @@ export default function SettingsPage() {
         {tab === 'privacy' && <PrivacySettings />}
         {tab === 'profile' && <ProfileSettings />}
         {tab === 'personalization' && <PersonalizationSettings />}
+        {tab === 'appearance' && <AppearanceSettings />}
         {tab === 'providers' && <section className="space-y-3">
           <h2 className="font-medium">Providers</h2>
           {providers.map((p) => (

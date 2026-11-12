@@ -1,5 +1,5 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useQuery } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
@@ -29,7 +29,7 @@ export default function SummaryDialog({ notebookId, source, onClose }: { noteboo
         {error ? (
           <p className="text-sm text-destructive">{error.message}</p>
         ) : !data ? (
-          <Loader2 className="mx-auto animate-spin text-muted-foreground" />
+          <Spinner className="mx-auto text-muted-foreground" />
         ) : (
           <div className="space-y-4 text-sm">
             <section>

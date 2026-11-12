@@ -1,5 +1,6 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
-import { FolderOpen, Loader2 } from 'lucide-react';
+import { FolderOpen } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { Button } from '@/components/ui/button';
@@ -35,7 +36,7 @@ export default function BrowseButton({
   };
   return (
     <Button type="button" variant="outline" className="shrink-0" disabled={open} onClick={() => void browse()} title={`Pick the ${kind} in Explorer`}>
-      {open ? <Loader2 className="animate-spin" /> : <FolderOpen />} {open ? 'Picking…' : label}
+      {open ? <Spinner /> : <FolderOpen />} {open ? 'Picking…' : label}
     </Button>
   );
 }

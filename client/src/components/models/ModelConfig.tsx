@@ -1,6 +1,7 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Loader2, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { RotateCcw, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { deletePreset, saveModelSettings, savePreset } from '@/state/models.ts';
 import { api } from '@/api/client.ts';
@@ -60,7 +61,7 @@ export default function ModelConfigDialog({ target, onClose }: { target: ConfigT
   return (
     <Dialog open={!!target} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-4 sm:max-w-2xl">
-        {target && (all ? <Form key={`${target.providerId}:${target.model}`} target={target} all={all} onClose={onClose} /> : <Loader2 className="m-auto size-5 animate-spin text-muted-foreground" />)}
+        {target && (all ? <Form key={`${target.providerId}:${target.model}`} target={target} all={all} onClose={onClose} /> : <Spinner className="m-auto size-5 text-muted-foreground" />)}
       </DialogContent>
     </Dialog>
   );

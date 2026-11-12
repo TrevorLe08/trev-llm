@@ -1,8 +1,9 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { skillsQuery } from '@/api/queries.ts';
-import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Code2, Eye, Folder, Info, Loader2, MoreVertical, Puzzle, Trash2, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Code2, Eye, Folder, Info, MoreVertical, Puzzle, Trash2, X, XCircle } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import type { Skill } from '@/types.ts';
 import { Badge } from '@/components/ui/badge';
@@ -40,7 +41,7 @@ export default function SkillDetail() {
   if (skills && !skill) return <Navigate to="/skills" replace />;
   return (
     <div className="flex-1 overflow-y-auto p-6">
-      <div className="mx-auto max-w-5xl">{skill ? <SkillPage skill={skill} /> : <Loader2 className="size-4 animate-spin text-muted-foreground" />}</div>
+      <div className="mx-auto max-w-5xl">{skill ? <SkillPage skill={skill} /> : <Spinner className="size-4 text-muted-foreground" />}</div>
     </div>
   );
 }
@@ -189,7 +190,7 @@ function SkillContents({ base, files, error }: { base: string; files: string[] |
     <div className="flex h-[calc(100dvh-16rem)] min-h-96 overflow-hidden rounded-xl border">
       <nav aria-label="Skill files" className="w-60 shrink-0 overflow-y-auto border-r p-2 text-sm">
         {error && <p className="px-2 text-destructive">{error}</p>}
-        {files === null && !error && <Loader2 className="m-2 size-4 animate-spin text-muted-foreground" />}
+        {files === null && !error && <Spinner className="m-2 size-4 text-muted-foreground" />}
         {files
           ?.filter((f) => ![...collapsed].some((d) => f !== d && f.startsWith(d)))
           .map((f) => {
@@ -244,7 +245,7 @@ function SkillContents({ base, files, error }: { base: string; files: string[] |
             {fileError ? (
               <p className="text-sm text-destructive">{fileError}</p>
             ) : !view ? (
-              <Loader2 className="size-4 animate-spin text-muted-foreground" />
+              <Spinner className="size-4 text-muted-foreground" />
             ) : view.binary ? (
               <p className="text-sm text-muted-foreground">Binary file (image, font…), cannot be shown as text.</p>
             ) : (

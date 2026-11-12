@@ -1,6 +1,7 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Loader2, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { saveLoadConfig } from '@/api/llama.ts';
 import { llamaConfigQuery } from '@/api/queries.ts';
 import type { LlamaLoadConfig } from '@/types.ts';
@@ -61,7 +62,7 @@ export default function LlamaLoadDialog({ target, onClose }: { target: LoadTarge
   return (
     <Dialog open={!!target} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-4 sm:max-w-2xl">
-        {target && (configs ? <Form key={target.model} target={target} configs={configs} onClose={onClose} /> : <Loader2 className="m-auto size-5 animate-spin text-muted-foreground" />)}
+        {target && (configs ? <Form key={target.model} target={target} configs={configs} onClose={onClose} /> : <Spinner className="m-auto size-5 text-muted-foreground" />)}
       </DialogContent>
     </Dialog>
   );

@@ -1,8 +1,9 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { Fragment, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useShallow } from 'zustand/react/shallow';
-import { ChevronLeft, ChevronRight, Cpu, Eye, EyeOff, SlidersHorizontal, Star, FlaskConical, Loader2, MessageSquare, RefreshCw, Search, Trash2, Undo2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Cpu, Eye, EyeOff, SlidersHorizontal, Star, FlaskConical, MessageSquare, RefreshCw, Search, Trash2, Undo2 } from 'lucide-react';
 import { useStore, type TestResult } from '@/state/store.ts';
 import { loadModel, loadModels, setModel, setModelIcon, setHidden, setRemoved, setProvider, starredFirst, toggleStar, testKey, testModel, testModels, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
 import ModelErrorBadge from '@/components/models/ModelErrorBadge.tsx';
@@ -189,7 +190,7 @@ export default function ModelsPage() {
                   setTestingAll(false);
                 }}
               >
-                {testingAll ? <Loader2 className="animate-spin" /> : <FlaskConical />}
+                {testingAll ? <Spinner /> : <FlaskConical />}
                 {isLlama ? 'Test loaded models' : 'Test all'} ({testable.length})
               </Button>
               {/* acts on what the filter shows: filter "gemini", hide those, then show the few you want */}
@@ -242,7 +243,7 @@ export default function ModelsPage() {
             </div>
 
             {modelsError && <p className="text-sm text-destructive">{modelsError}</p>}
-            {modelsLoading && !models.length && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+            {modelsLoading && !models.length && <Spinner className="size-4 text-muted-foreground" />}
             <div ref={table} className="scroll-mt-4 rounded-lg border">
               <Table>
                 <TableHeader>

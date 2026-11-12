@@ -1,6 +1,7 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, FolderPlus, Loader2, Play, RotateCw, SlidersHorizontal, X } from 'lucide-react';
+import { Download, FolderPlus, Play, RotateCw, SlidersHorizontal, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { LLAMA, saveLlamaSettings } from '@/api/llama.ts';
@@ -18,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 // downloads from Hugging Face. The app starts/stops llama-server itself.
 export default function LlamaPanel({ onDefaults }: { onDefaults: () => void }) {
   const { data: st } = useQuery(llamaQuery);
-  if (!st) return <Loader2 className="size-4 animate-spin text-muted-foreground" />;
+  if (!st) return <Spinner className="size-4 text-muted-foreground" />;
   return <Panel key={JSON.stringify(st.settings)} st={st} onDefaults={onDefaults} />;
 }
 
@@ -69,7 +70,7 @@ function Panel({ st, onDefaults }: { st: LlamaStatus; onDefaults: () => void }) 
             })
           }
         >
-          {busy === 'restart' ? <Loader2 className="animate-spin" /> : st.router.running ? <RotateCw /> : <Play />} {st.router.running ? 'Restart' : 'Start'}
+          {busy === 'restart' ? <Spinner /> : st.router.running ? <RotateCw /> : <Play />} {st.router.running ? 'Restart' : 'Start'}
         </Button>
       </div>
 
@@ -144,7 +145,7 @@ function Panel({ st, onDefaults }: { st: LlamaStatus; onDefaults: () => void }) 
             </div>
           </div>
           <Button disabled={!dirty || !!busy} onClick={() => void run('save', () => saveLlamaSettings(draft))}>
-            {busy === 'save' && <Loader2 className="animate-spin" />} Save settings
+            {busy === 'save' && <Spinner />} Save settings
           </Button>
         </div>
       </div>

@@ -1,7 +1,8 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { FileArchive, FolderUp, Loader2, Puzzle, Trash2 } from 'lucide-react';
+import { FileArchive, FolderUp, Puzzle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { showError } from '@/state/store.ts';
@@ -80,7 +81,7 @@ export default function SkillSettings() {
           disabled={!!busy}
           className="cursor-pointer flex items-center gap-3 rounded-xl border border-dashed bg-card p-4 text-left shadow-xs transition-colors hover:border-primary hover:bg-primary/5 disabled:opacity-60"
         >
-          {busy === 'zip' ? <Loader2 className="size-6 shrink-0 animate-spin text-primary" /> : <FileArchive className="size-6 shrink-0 text-primary" />}
+          {busy === 'zip' ? <Spinner className="size-6 shrink-0 text-primary" /> : <FileArchive className="size-6 shrink-0 text-primary" />}
           <span>
             <span className="block text-sm font-medium">Upload file .zip</span>
             <span className="block text-xs text-muted-foreground">One or more skills in a zip file, up to 50 MB</span>
@@ -91,7 +92,7 @@ export default function SkillSettings() {
           disabled={!!busy}
           className="cursor-pointer flex items-center gap-3 rounded-xl border border-dashed bg-card p-4 text-left shadow-xs transition-colors hover:border-primary hover:bg-primary/5 disabled:opacity-60"
         >
-          {busy === 'folder' ? <Loader2 className="size-6 shrink-0 animate-spin text-primary" /> : <FolderUp className="size-6 shrink-0 text-primary" />}
+          {busy === 'folder' ? <Spinner className="size-6 shrink-0 text-primary" /> : <FolderUp className="size-6 shrink-0 text-primary" />}
           <span>
             <span className="block text-sm font-medium">Upload folder</span>
             <span className="block text-xs text-muted-foreground">Pick a skill folder (or a folder of skills), up to 100 MB</span>
@@ -123,7 +124,7 @@ export default function SkillSettings() {
       <p className="text-xs text-muted-foreground">Uploading a skill with the same folder name replaces the old one. node_modules, .git, __pycache__ and .venv folders are skipped.</p>
 
       {skills === null ? (
-        <Loader2 className="size-4 animate-spin text-muted-foreground" />
+        <Spinner className="size-4 text-muted-foreground" />
       ) : skills.length ? (
         <ul className="space-y-2">
           {skills.map((s) => (

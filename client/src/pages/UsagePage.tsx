@@ -1,7 +1,8 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { ChevronDown, ChevronLeft, ChevronRight, Info, Loader2, Minus, Plus, Search } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Info, Minus, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { providersQuery, usageQuery } from '@/api/queries.ts';
@@ -117,7 +118,7 @@ export default function UsagePage() {
   };
 
   if (error) return <p className="text-sm text-destructive">{error.message}</p>;
-  if (!r) return <Loader2 className="m-auto size-5 animate-spin text-muted-foreground" />;
+  if (!r) return <Spinner className="m-auto size-5 text-muted-foreground" />;
 
   const costs = r.byModel.map(costOf);
   const priced = costs.filter((c) => c !== undefined) as number[];
@@ -150,7 +151,7 @@ export default function UsagePage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end gap-3">
         <div className="mr-auto">
-          <h1 className="flex items-center gap-2 text-xl font-semibold">Usage {isFetching && <Loader2 className="size-4 animate-spin text-muted-foreground" />}</h1>
+          <h1 className="flex items-center gap-2 text-xl font-semibold">Usage {isFetching && <Spinner className="size-4 text-muted-foreground" />}</h1>
           <p className="text-sm text-muted-foreground">Tokens every model call of this app used, as the providers counted them, and what they cost where a price is known.</p>
         </div>
         <div role="radiogroup" aria-label="Time range" className="inline-flex rounded-lg bg-muted p-0.5">

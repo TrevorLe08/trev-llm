@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
-import { AlertTriangle, Loader2, Sparkles, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, CornerDownRight, Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, Sparkles, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, CornerDownRight, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { splitAnswers, type AskQuestion } from '@/lib/ask.ts';
 import { useStore } from '@/state/store.ts';
 import { deleteMessage, editAndSend, editInPlace, regenerate, send, switchBranch, roundsText } from '@/state/chat.ts';
@@ -21,6 +21,7 @@ import StudioInChat from '@/components/chat/StudioInChat.tsx';
 import { UiOld } from '@/components/ui-intelligent/compose.ts';
 import { fmtUsd, replyCost } from '@/lib/cost.ts';
 import CreatedFiles, { ReplyFiles } from '@/components/projects/CreatedFiles.tsx';
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 
 // Shown under an answer that did not end normally (stats.finishReason, set by the server).
 const CUT: Record<string, string> = {
@@ -231,7 +232,7 @@ export default memo(function MessageItem({ m, isLast, asked }: { m: Message; isL
               )}
               {live?.phase && (
                 <div className="flex items-center gap-2 py-1 text-sm text-muted-foreground" role="status">
-                  <Loader2 className="size-3.5 shrink-0 animate-spin" />
+                  <Spinner className="size-3.5 shrink-0" />
                   <span>{live.phase.label}</span>
                   <Elapsed start={live.phase.at} />
                 </div>

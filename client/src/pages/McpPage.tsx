@@ -1,6 +1,7 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FileJson, Loader2, Plus, RefreshCw } from 'lucide-react';
+import { FileJson, Plus, RefreshCw } from 'lucide-react';
 import { mcpQuery } from '@/api/queries.ts';
 import type { McpServer } from '@/types.ts';
 import { Button } from '@/components/ui/button';
@@ -35,7 +36,7 @@ export default function McpSettings() {
       {error && <p className="text-sm text-destructive">{error.message}</p>}
       {servers === null ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" /> Connecting to MCP servers…
+          <Spinner className="size-4" /> Connecting to MCP servers…
         </p>
       ) : servers.length ? (
         servers.map((s) => <ServerCard key={s.id} s={s} onChanged={load} onEdit={() => setEditing(s)} />)

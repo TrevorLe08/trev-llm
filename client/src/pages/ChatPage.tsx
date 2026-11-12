@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { BookOpen, Bot, FolderOpen, Loader2, Play, Undo2, X } from 'lucide-react';
+import { BookOpen, Bot, FolderOpen, Play, Undo2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import HelperChat, { HelperIcon, helperBusy, helperName, useHelpers } from '@/components/agent/HelperChat.tsx';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import TopBar from '@/components/layout/TopBar.tsx';
 import ChatView from '@/components/chat/ChatView.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import RunPanel, { undoRun } from '@/components/agent/RunPanel.tsx';
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 
 // Model-facing: what Continue sends to an agent run that was stopped, or cut short by a server restart.
 const CONTINUE = 'Continue the task from where you stopped.';
@@ -84,7 +85,7 @@ export function ChatPage() {
           {tabs.map((c) => (
             <div key={c.id} role="tab" aria-selected={helper?.id === c.id} className={cn(tabClass, 'pr-1 pl-2.5', helper?.id === c.id && tabOn)}>
               <button className="flex min-w-0 cursor-pointer items-center gap-1.5" onClick={() => openHelper(c.id)} title={helperName(c)}>
-                {helperBusy(c) ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : <HelperIcon call={c} className="size-3.5 shrink-0" />}
+                {helperBusy(c) ? <Spinner className="size-3.5 shrink-0" /> : <HelperIcon call={c} className="size-3.5 shrink-0" />}
                 <span className="max-w-48 truncate">{helperName(c)}</span>
               </button>
               <button

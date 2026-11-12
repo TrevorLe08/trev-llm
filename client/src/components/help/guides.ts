@@ -1677,7 +1677,7 @@ Settings → **Profile**: tên, ảnh đại diện, email và **bio** (vài dò
 
 Settings → **Personalization** chỉnh cách AI viết, áp dụng cho **mọi chat và mọi model**, có hiệu lực ngay:
 
-- **Text size:** cỡ chữ của cả app (16 đến 22px, mặc định 18px). Chỉ lưu trong trình duyệt này, không ảnh hưởng AI.
+- **Text size, theme, font, màu và ảnh nền:** nay ở Settings → **Appearance**: chọn preset màu cho giao diện sáng và tối (hoặc tự chọn màu nền, chữ, nhấn), font, cỡ chữ, và một ảnh nền cho cả app với độ mờ (Blur) và độ phủ (Dimming) để chữ dễ đọc. Chỉ lưu trong trình duyệt này, không ảnh hưởng AI.
 - **Base style and tone:** giọng chung của câu trả lời.
 - **Warmth:** độ ấm áp, đồng cảm.
 - **Enthusiasm:** độ hào hứng.
@@ -1712,7 +1712,7 @@ Settings → **Profile**: name, avatar, email and **bio** (a few lines about you
 
 Settings → **Personalization** tunes how the AI writes, for **every chat and every model**, applied right away:
 
-- **Text size:** the size of text across the app (16 to 22px, 18px by default). Kept in this browser only; it does not change the AI.
+- **Text size, theme, font, colors and background picture:** now in Settings → **Appearance**: a color preset for light and dark (or your own background, text and accent colors), the font, the text size, and a picture behind the whole app with Blur and Dimming so text stays readable. Kept in this browser only; it does not change the AI.
 - **Base style and tone:** the overall voice of answers.
 - **Warmth:** how caring and empathetic it sounds.
 - **Enthusiasm:** how energetic it sounds.

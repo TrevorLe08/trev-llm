@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Bot, Circle, CircleCheck, FileDiff, ListChecks, Loader2, SquareTerminal, Undo2 } from 'lucide-react';
+import { Bot, Circle, CircleCheck, FileDiff, ListChecks, SquareTerminal, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { useSearchParams } from 'react-router';
@@ -13,6 +13,7 @@ import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import { Elapsed } from '@/components/chat/Thinking.tsx';
 import { HelperIcon, helperBusy, helperName } from '@/components/agent/HelperChat.tsx';
 import type { ConvView, Message, ToolCall } from '@/types.ts';
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 
 // Undoes what reply `messageId` and every later one did to the folder (`paths`: only those files), after asking.
 export async function undoRun(conversationId: string, messageId: string, paths?: string[]) {
@@ -111,7 +112,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
                   const now = busy && n === next; // the item it is working on
                   return (
                     <li key={n} className={cn('flex gap-2', i.done && 'text-muted-foreground', now && 'font-medium')}>
-                      {i.done ? <CircleCheck className="mt-0.5 size-4 shrink-0" /> : now ? <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+                      {i.done ? <CircleCheck className="mt-0.5 size-4 shrink-0" /> : now ? <Spinner className="mt-0.5 size-4 shrink-0" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
                       {String(i.text ?? '')}
                     </li>
                   );
@@ -213,7 +214,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
                       <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
                         {helperBusy(c) ? (
                           <>
-                            <Loader2 className="size-3.5 animate-spin" />
+                            <Spinner className="size-3.5" />
                             {c.startedAt && <Elapsed start={c.startedAt} />}
                           </>
                         ) : (

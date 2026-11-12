@@ -1,6 +1,7 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Popover } from 'radix-ui';
-import { Clock, Coffee, Flag, Lightbulb, Loader2, PawPrint, Plane, Shapes, Smile, Trophy, type LucideIcon } from 'lucide-react';
+import { Clock, Coffee, Flag, Lightbulb, PawPrint, Plane, Shapes, Smile, Trophy, type LucideIcon } from 'lucide-react';
 import { useStore } from '@/state/store.ts';
 import { cn } from '@/lib/utils';
 import { emojiUrl } from '@/lib/emoji.ts';
@@ -34,7 +35,7 @@ export function EmojiPicker({ onPick, height = 380 }: { onPick: (emoji: string) 
     <Suspense
       fallback={
         <div style={{ height }} className="flex items-center justify-center">
-          <Loader2 className="size-5 animate-spin text-muted-foreground" />
+          <Spinner className="size-5 text-muted-foreground" />
         </div>
       }
     >

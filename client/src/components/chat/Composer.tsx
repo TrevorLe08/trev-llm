@@ -1,8 +1,9 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { ArrowUp, BookOpenText, Cloud, Loader2, Minimize2, Paperclip, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X } from 'lucide-react';
+import { ArrowUp, BookOpenText, Cloud, Minimize2, Paperclip, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { showError, toggleOverview, toggleSearchFirst, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
 import { compact, say, send, stop } from '@/state/chat.ts';
@@ -222,7 +223,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
         {dragging && <DropOverlay label={inProject ? 'Drop files or folders to add them to the Trev' : inNotebook ? 'Drop documents to add them as sources' : 'Drop files here to attach'} className="rounded-2xl" />}
         {adding && (
           <div className="flex items-center gap-1.5 px-3 pt-3 text-xs text-muted-foreground">
-            <Loader2 className="size-3.5 animate-spin" /> {adding}
+            <Spinner className="size-3.5" /> {adding}
           </div>
         )}
         {(command || picked.length > 0) && (
@@ -321,7 +322,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
                 aria-label="Attach files"
                 title="Attach images or documents: PDF, Word, Excel, PowerPoint, text, Markdown, CSV (up to 20 MB). Code and folders go in a Trev."
               >
-                {uploading ? <Loader2 className="animate-spin" /> : <Paperclip />}
+                {uploading ? <Spinner /> : <Paperclip />}
               </Button>
               <input
                 ref={fileInput}

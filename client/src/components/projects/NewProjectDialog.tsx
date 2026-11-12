@@ -1,6 +1,7 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { FolderPlus, Loader2, Plus, X } from 'lucide-react';
+import { FolderPlus, Plus, X } from 'lucide-react';
 import { showError } from '@/state/store.ts';
 import { addProjectFiles, createProject } from '@/state/projects.ts';
 import { Button } from '@/components/ui/button';
@@ -154,7 +155,7 @@ export default function NewProjectDialog({ open, onOpenChange }: { open: boolean
               Cancel
             </Button>
             <Button type="submit" disabled={!name.trim() || busy}>
-              {busy && <Loader2 className="animate-spin" />} {busy && files.length ? `Uploading ${done}/${files.length}…` : 'Create Trev'}
+              {busy && <Spinner />} {busy && files.length ? `Uploading ${done}/${files.length}…` : 'Create Trev'}
             </Button>
           </DialogFooter>
         </form>

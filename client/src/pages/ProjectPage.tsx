@@ -1,7 +1,8 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router';
-import { AlertTriangle, Files, FolderOpen, FolderPlus, FolderUp, Loader2, MessagesSquare, MoreHorizontal, NotebookPen, Pencil, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, Files, FolderOpen, FolderPlus, FolderUp, MessagesSquare, MoreHorizontal, NotebookPen, Pencil, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import { conversationsQuery, projectQuery } from '@/api/queries.ts';
 import { addProjectFiles, createProjectFolder, deleteProject, updateProject } from '@/state/projects.ts';
 import { chatPath } from '@/lib/paths.ts';
@@ -34,7 +35,7 @@ export default function ProjectPage() {
   const { data, error } = useQuery(projectQuery(projectId));
   const { data: chats = [] } = useQuery(conversationsQuery(''));
   if (error) return <p className="m-auto text-sm text-muted-foreground">{error.message}</p>;
-  if (!data) return <Loader2 className="m-auto size-5 animate-spin text-muted-foreground" />;
+  if (!data) return <Spinner className="m-auto size-5 text-muted-foreground" />;
   return (
     <>
       <TopBar projectId={data.project.id} />
@@ -163,7 +164,7 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
           action={
             progress ? (
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-                <Loader2 className="size-3.5 animate-spin" /> {progress}
+                <Spinner className="size-3.5" /> {progress}
               </span>
             ) : (
               <DropdownMenu modal={false}>

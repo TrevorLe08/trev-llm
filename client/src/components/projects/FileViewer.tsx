@@ -1,6 +1,7 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import type { MouseEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, FileInput, Loader2 } from 'lucide-react';
+import { Download, FileInput } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { fileToSource } from '@/state/projects.ts';
 import type { ProjectView, StudioSlide } from '@/types.ts';
@@ -85,7 +86,7 @@ export default function FileViewer({ projectId, file, onClose }: { projectId: st
           {error ? (
             <p className="text-sm text-muted-foreground">{error.message}</p>
           ) : !data ? (
-            <Loader2 className="mx-auto size-5 animate-spin text-muted-foreground" />
+            <Spinner className="mx-auto size-5 text-muted-foreground" />
           ) : data.deck ? (
             <SlideDeck base={`/api/projects/${projectId}/files/${file.id}`} pptx={`/api/projects/${projectId}/files/${file.id}/download`} title={data.deck.title} slides={data.deck.slides} />
           ) : (

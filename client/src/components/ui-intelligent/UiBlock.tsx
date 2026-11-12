@@ -1,5 +1,6 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { Component, createContext, useContext, useMemo, useState, type ReactNode } from 'react';
-import { AlertTriangle, Loader2, MessageSquarePlus } from 'lucide-react';
+import { AlertTriangle, MessageSquarePlus } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { cn } from '@/lib/utils';
 import { parseUi, type Block } from './parse.ts';
@@ -135,7 +136,7 @@ export default function UiBlock({ text, fallback }: { text: string; fallback: Re
   if ('error' in r)
     return live ? (
       <div className="not-prose my-3 flex items-center gap-2 rounded-xl border border-dashed px-4 py-6 text-sm text-muted-foreground">
-        <Loader2 className="size-4 animate-spin" /> Building the interface…
+        <Spinner className="size-4" /> Building the interface…
       </div>
     ) : (
       <Failed reason={r.error} fallback={fallback} />

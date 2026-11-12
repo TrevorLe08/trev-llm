@@ -1,7 +1,8 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
-import { Activity, BookOpen, BookOpenText, BookPlus, Bot, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Lock, Folder, FolderInput, FolderOpen, FolderPlus, Loader2, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
+import { Activity, BookOpen, BookOpenText, BookPlus, Bot, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Lock, Folder, FolderInput, FolderOpen, FolderPlus, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
 import { closeDrawer, setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { deleteConversation, renameConversation } from '@/state/chat.ts';
@@ -116,7 +117,7 @@ function ChatRow({ c, projects }: { c: ConvSummary; projects: Project[] }) {
   return (
     <li className={cn('group flex items-center rounded-md hover:bg-sidebar-accent', c.id === currentId && 'bg-sidebar-accent')}>
       <Link to={chatPath(c.id, c.project_id, c.notebook_id, c.agent_dir)}className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-sm" title={c.title} aria-current={c.id === currentId ? 'page' : undefined}>
-        {(c.active || c.id === streamingId) && <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" aria-label="AI is replying" />}
+        {(c.active || c.id === streamingId) && <span role="status" aria-label="AI is replying" className="flex shrink-0"><Spinner className="size-3.5 text-primary" /></span>}
         <span className="truncate">{c.title}</span>
       </Link>
       {/* modal={false}: a modal menu closing while the ask dialog opens leaves the page unclickable */}
@@ -291,7 +292,7 @@ export default function Sidebar() {
   const rail = (
       <aside style={{ width: 56 }} className="flex h-full flex-col items-center gap-1 border-r border-sidebar-border bg-sidebar py-3 text-sidebar-foreground">
         <Link to="/" className="mb-1 text-xl leading-none" aria-label="Trev LLM" title="Trev LLM">
-          🍌
+          <img src="../../public/logo/logo.png" alt="logo"  width="24"/>
         </Link>
         <Button variant="ghost" size="icon" onClick={toggleSidebar} aria-label="Open sidebar" title="Open sidebar">
           <PanelLeftOpen />
@@ -328,7 +329,7 @@ export default function Sidebar() {
       <div className="space-y-2 p-3">
         <Link to="/" className="flex items-center gap-2 px-1 pb-1 font-semibold">
           <span className="text-xl leading-none" aria-hidden>
-            🍌
+            <img src="../../public/logo/logo.png" alt="logo"  width="24"/>
           </span>
           Trev LLM
         </Link>

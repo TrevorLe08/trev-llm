@@ -1,7 +1,8 @@
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Loader2, Power, Volume2 } from 'lucide-react';
+import { Power, Volume2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { providersQuery, queryClient } from '@/api/queries.ts';
 import ModelPicker, { changedFrom, choiceTarget, type ModelChoice } from '@/components/models/ModelPicker.tsx';
@@ -67,7 +68,7 @@ export default function VoicePanel() {
       <div className="flex flex-wrap items-start gap-2">
         <ModelPicker tab="voice" label="Voice" value={pick} onChange={setDraft} />
         <Button disabled={!changed || saving} onClick={() => void save(pick)}>
-          {saving && <Loader2 className="animate-spin" />} Use this model
+          {saving && <Spinner />} Use this model
         </Button>
         {st?.choice && (
           <Button variant="outline" disabled={saving} onClick={() => void save(null)}>
@@ -109,7 +110,7 @@ export default function VoicePanel() {
           )}
           <Input className="min-w-0 flex-1" value={text} onChange={(e) => setText(e.target.value)} aria-label="Sentence to try" />
           <Button variant="outline" disabled={!pick.providerId || !pick.model.trim() || !text.trim() || trying} onClick={() => void tryIt()} title="Read the sentence aloud with this voice (not kept)">
-            {trying ? <Loader2 className="animate-spin" /> : <Volume2 />} Try
+            {trying ? <Spinner /> : <Volume2 />} Try
           </Button>
         </div>
       </div>
