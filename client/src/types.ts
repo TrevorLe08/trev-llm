@@ -198,6 +198,7 @@ export interface AgentOptions {
   maxUsd?: number; // at the model's price; none = no money limit
   planFirst: boolean; // it shows its plan and waits for an OK before changing anything
   planModel?: string; // the same provider's model for the planning rounds; none = the run's model
+  subModel?: string; // the same provider's model for the helpers it gives searches to (sub_agent); none = the run's model
   notebooks?: boolean; // it may read and change the user's notebooks
 }
 

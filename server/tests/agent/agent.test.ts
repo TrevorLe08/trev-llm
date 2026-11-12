@@ -9,6 +9,7 @@ import express, { type ErrorRequestHandler } from 'express';
 
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
+process.env.AGENT_RETRY_MS = '10'; // a retried request does not wait seconds here
 const { db, run } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { conversations } = await import('../../src/routes/conversations.ts');
@@ -23,7 +24,9 @@ writeFileSync(path.join(work, 'src', 'main.cpp'), 'int main() {\r\n  return 1;\r
 
 // OpenAI-compatible mock answering with a tool call or text, chosen from the request; every request is kept in `seen`.
 type Body = { model: string; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[]; tool_choice?: string };
-let reply: (b: Body) => { content?: string; call?: { name: string; args: unknown }; usage?: { prompt_tokens: number; completion_tokens: number } } = () => ({ content: 'ok' });
+type Call = { name: string; args: unknown };
+// `calls`: several tool calls in one reply; `status`: the request fails with it instead
+let reply: (b: Body) => { content?: string; call?: Call; calls?: Call[]; status?: number; usage?: { prompt_tokens: number; completion_tokens: number } } = () => ({ content: 'ok' });
 const seen: Body[] = [];
 const mock = http.createServer((req, res) => {
   if (req.url!.endsWith('/models')) return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'small', object: 'model' }] }));
@@ -33,11 +36,15 @@ const mock = http.createServer((req, res) => {
     const b = JSON.parse(raw) as Body;
     seen.push(b);
     const r = reply(b);
-    const delta = r.call ? { role: 'assistant', tool_calls: [{ index: 0, id: `c${seen.length}`, type: 'function', function: { name: r.call.name, arguments: JSON.stringify(r.call.args) } }] } : { role: 'assistant', content: r.content };
+    if (r.status) return void res.writeHead(r.status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: 'overloaded' } }));
+    const calls = r.calls ?? (r.call ? [r.call] : []);
+    const delta = calls.length
+      ? { role: 'assistant', tool_calls: calls.map((c, i) => ({ index: i, id: `c${seen.length}${i ? `_${i}` : ''}`, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })) }
+      : { role: 'assistant', content: r.content };
     const chunk = (c: object) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: 'm', ...c })}\n\n`;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.write(chunk({ choices: [{ index: 0, delta }] }));
-    res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: r.call ? 'tool_calls' : 'stop' }] }));
+    res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: calls.length ? 'tool_calls' : 'stop' }] }));
     if (r.usage) res.write(chunk({ choices: [], usage: r.usage }));
     res.end('data: [DONE]\n\n');
   });
@@ -87,6 +94,78 @@ test('an edit replaces the one place old_str is, keeps CRLF, and says why when i
   );
   assert.equal(saved, 'int main() {\n  int a = 2;\n  printf("%d", a);\n  return 0;\n}\n');
   assert.throws(() => editText('  x;\n  x;\n', '   x;', 'y;', () => {}), /not found/); // two loose matches: no guess
+  // replace_all: every place, CRLF kept
+  assert.match(editText(text, 'b', 'z', (t) => (saved = t), true), /^2 places \(lines 2, 4\)\n- b\n\+ z/);
+  assert.equal(saved, 'a\r\nz\r\nc\r\nz\r\n');
+});
+
+test('ws_list takes a pattern, ws_search a regex and a glob, ws_write keeps a file the run has not read, run_command a time limit', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-tools-'));
+  mkdirSync(path.join(dir, 'src'));
+  writeFileSync(path.join(dir, 'src', 'a.ts'), 'class UserService {}\nconst x = 1;\n');
+  writeFileSync(path.join(dir, 'src', 'b.md'), 'class NoteService\n');
+  const tools = Object.fromEntries(agentTools(dir));
+  const go = async (name: string, a: Record<string, unknown>) => (await tools[name].run(a, new AbortController().signal)).text;
+  assert.equal(await go('ws_list', { pattern: '*.ts' }), 'src/a.ts'); // a bare *.ts is any .ts file
+  assert.equal(await go('ws_list', { pattern: 'src/**/*.md' }), 'src/b.md');
+  assert.equal(await go('ws_list', { pattern: '*.py' }), 'No file matches *.py.');
+  assert.equal(await go('ws_search', { query: 'class \\w+Service', regex: true, glob: '*.ts' }), 'src/a.ts:1: class UserService {}');
+  assert.equal(await go('ws_search', { query: 'class \\w+Service' }), 'No matches.'); // plain text unless regex is set
+  // an existing file is replaced whole only once the run has read it, and the refusal shows no approval card
+  assert.equal(tools.ws_write.approvalKey({ path: 'src/a.ts' }), null);
+  assert.match(await go('ws_write', { path: 'src/a.ts', content: 'x' }), /already exists and you have not read it/);
+  assert.match(readFileSync(path.join(dir, 'src', 'a.ts'), 'utf8'), /^class UserService/);
+  await go('ws_read', { path: 'src/a.ts' });
+  assert.equal(tools.ws_write.approvalKey({ path: 'src/a.ts' }), `agent:${dir}:write`);
+  assert.match(await go('ws_write', { path: 'src/a.ts', content: 'x' }), /^Replaced src\/a\.ts/);
+  assert.match(await go('run_command', { command: 'node -e "setTimeout(() => {}, 20000)"', timeout_s: 1 }), /^exit code: timeout sau 1s/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('reads in one reply all run, a provider failure that passes is retried, and a call going in circles is told so', async () => {
+  const conv = await newRun({ agent: { approval: 'all' } });
+  const results = (b: Body) => b.messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
+  const list = { name: 'ws_list', args: { path: 'src' } };
+  let failed = false;
+  seen.length = 0;
+  reply = (b) => {
+    const n = results(b).length;
+    if (n === 0) return { calls: [{ name: 'ws_read', args: { path: 'src/main.cpp' } }, list] };
+    if (n === 2 && !failed) {
+      failed = true;
+      return { status: 503 };
+    }
+    return n < 5 ? { call: list } : { call: { name: 'finish', args: { summary: 'Done.' } } };
+  };
+  await ask(conv.id);
+  assert.equal(seen.length, 6); // the 503 was sent again, and the run went on
+  const got = results(seen.at(-1)!);
+  assert.match(got[0], /^1: int main\(\) \{/); // both calls of the first reply, in its order
+  assert.deepEqual(got.slice(1, 3), ['src/main.cpp', 'src/main.cpp']);
+  assert.match(got[3], /^src\/main\.cpp\n\n\[You made this exact call 3 times and got the same result each time/);
+  assert.equal((await lastReply(conv.id)).content, 'Done.');
+});
+
+test('sub_agent gives a job to a helper with the reading tools only, and only its report comes back', async () => {
+  const conv = await newRun({ agent: { approval: 'all', subModel: 'cheap' } });
+  seen.length = 0;
+  reply = (b) => {
+    const n = b.messages.filter((m) => m.role === 'tool').length;
+    if (String(b.messages[0].content).startsWith('You are a helper')) return n ? { call: { name: 'report', args: { findings: 'main gives back 1 (src/main.cpp:2)' } } } : { call: { name: 'ws_read', args: { path: 'src/main.cpp' } } };
+    return n ? { call: { name: 'finish', args: { summary: 'It gives 1.' } } } : { call: { name: 'sub_agent', args: { task: 'What does main return? Look in src/main.cpp.' } } };
+  };
+  await ask(conv.id, 'What does main return?');
+  assert.equal(seen.length, 4); // the run, the helper twice, the run again
+  assert.deepEqual(
+    seen.map((b) => b.model),
+    ['small', 'cheap', 'cheap', 'small'],
+  ); // the helper has its own model
+  assert.deepEqual(seen[1].tools!.map((t) => t.function.name).sort(), ['report', 'ws_list', 'ws_read', 'ws_search']); // nothing that changes, no helper of its own
+  assert.equal(seen[1].messages[1].content, 'What does main return? Look in src/main.cpp.');
+  assert.match(String(seen[2].messages.at(-1)!.content), /2:   return 1;/); // the helper read the file
+  assert.equal(seen[3].messages.at(-1)!.content, 'main gives back 1 (src/main.cpp:2)');
+  assert.ok(!JSON.stringify(seen[3].messages).includes('return 1;')); // what it read stays out of the run's context
+  assert.equal((await lastReply(conv.id)).content, 'It gives 1.');
 });
 
 test('an agent run must call tools, has no ui format, and ends with finish', async () => {

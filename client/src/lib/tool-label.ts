@@ -86,6 +86,8 @@ export function toolAction(c: ToolCall): ToolAction {
       return { kind: 'edit', verb: 'Created note', target: str(a.name ?? a.title), add: lineCount(str(a.content)) };
     case 'run_command':
       return { kind: 'run', verb: 'Ran', target: str(a.command) };
+    case 'sub_agent': // a helper with its own context (server agent/sub.ts)
+      return { kind: 'search', verb: 'Asked a helper', target: str(a.task) };
     case 'skill_run':
       return { kind: 'run', verb: `Ran script of skill ${str(a.skill)}`, target: [a.script, ...(Array.isArray(a.args) ? a.args : [])].map(str).join(' ') };
     case 'skill_read':

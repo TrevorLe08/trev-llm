@@ -61,6 +61,7 @@ export default function AgentPage() {
   const trevs = useQuery(projectsQuery).data ?? [];
   const { models } = useModels(); // the planning model is one of the provider chosen in the top bar
   const planModel = models.some((m) => m.id === setup.planModel) ? setup.planModel : undefined;
+  const subModel = models.some((m) => m.id === setup.subModel) ? setup.subModel : undefined;
   const git = useQuery({ queryKey: ['agent-setup'], queryFn: () => api<{ git: boolean }>('/conversations/agent-setup'), staleTime: Infinity }).data?.git;
   const pick = (v: Partial<Setup>) => {
     const next = { ...setup, ...v };
@@ -126,7 +127,7 @@ export default function AgentPage() {
               <div className="-mx-4">
                 <Composer
                   agentDir={dir}
-                  agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, planModel, notebooks: !!setup.notebooks }}
+                  agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, planModel, subModel, notebooks: !!setup.notebooks }}
                   projectId={read ? read.slice('trev:'.length) : undefined}
                   placeholder={
                     dir
@@ -200,6 +201,22 @@ export default function AgentPage() {
                 </Label>
                 <Select value={planModel ?? 'same'} onValueChange={(v) => pick({ planModel: v === 'same' ? undefined : v })}>
                   <SelectTrigger id="agent-plan-model" className="w-full" title="The model for the first step and the step after a failed tool">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="same">The model in the top bar</SelectItem>
+                    {pickable(models).map((m) => (
+                      <SelectItem key={m.id} value={m.id}>
+                        {m.id}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Label htmlFor="agent-sub-model" className="mt-3 mb-1.5 text-xs text-muted-foreground">
+                  Helpers read with
+                </Label>
+                <Select value={subModel ?? 'same'} onValueChange={(v) => pick({ subModel: v === 'same' ? undefined : v })}>
+                  <SelectTrigger id="agent-sub-model" className="w-full" title="The model of the helpers the agent gives searches to (they only read the folder)">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

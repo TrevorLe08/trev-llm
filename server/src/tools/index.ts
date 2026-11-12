@@ -31,6 +31,7 @@ export type ToolResult = { ok: boolean; text: string; image?: ChatCompletionCont
 export interface Entry {
   def: ChatCompletionTool;
   approvalKey: (args: Args) => string | null; // null = safe, runs without asking
+  parallel?: boolean; // it only reads and never asks: calls next to each other in one turn run at the same time (generate.ts)
   run: (args: Args, signal: AbortSignal) => Promise<ToolResult>;
 }
 

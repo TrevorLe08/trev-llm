@@ -9,7 +9,7 @@ import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { effortParams, getProvider, listModels, listModelsWithState, type ModelInfo } from '../models/providers.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
-import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round } from '../tools/index.ts';
+import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
 import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
 import { chatPictures, folderPictures, imageTool, trevPictures } from './images.ts';
@@ -19,7 +19,7 @@ import { fileBudget, getProject, projectContext, projectTools, withProjectImages
 import { waitPhase } from './phase.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
 import { allMessages, attachmentsOf, keepOnlySummary, loadAttachments, setLeaf, view } from './store.ts';
-import { cutOff, streamRound } from './stream.ts';
+import { cutOff, streamRound, type StreamedRound } from './stream.ts';
 import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
 import { searchQueries } from '../rag/queries.ts';
@@ -29,6 +29,7 @@ import { notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { APP_PROMPT, appAgentTools } from '../agent/app.ts';
 import { callFromText } from '../agent/repair.ts';
 import { markEnd, snapshot } from '../agent/snapshot.ts';
+import { subAgentTool, type SubRound } from '../agent/sub.ts';
 
 const AUTO_COMPACT = 0.5; // an agent task compacts the runs before it once they fill this share of its context budget
 const earlierText = (summary: string) => summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;
@@ -39,6 +40,26 @@ const NOTEBOOK_TOOL_ROUNDS = 8;
 const MAX_NUDGES = 2; // agent rounds in a row with no tool call that get a reminder, before the run stops
 // Model-facing: an agent round that called no tool (layer 3).
 const NUDGE = 'You called no tool. Call the tool you need next, or finish if the task is done, or ask_user if you need the user.';
+// An agent run that has done steps does not end on a provider's passing failure: the request is sent again, waiting
+// RETRY_MS, then twice that, then four times (the SDK clients themselves never retry: maxRetries 0).
+const API_RETRIES = 3;
+const RETRY_MS = Number(process.env.AGENT_RETRY_MS ?? 2000);
+const passing = (err: unknown) => {
+  const status = (err as { status?: number })?.status;
+  return status ? status === 408 || status === 429 || status >= 500 : /connect|network|fetch failed|socket|ECONN|ETIMEDOUT/i.test(String((err as Error)?.message));
+};
+const REPEATS = 3; // the same call with the same result this many times: the model is told it goes in circles (DeepSeek Harness's repeat-tool-reminder)
+const RESUMMARIZE = 5; // steps before a long run may be summarized again: a summary that did not make it short enough is not written on every step
+// Model-facing: a tool call whose arguments stopped mid-JSON because the reply hit max_tokens.
+const CUT_CALL = 'Your reply hit the output limit, so this call arrived cut off and was not run. Send less in one call: write the first part of a long file with ws_write, then add the rest with ws_edit.';
+const parses = (json: string) => {
+  try {
+    JSON.parse(json || '{}');
+    return true;
+  } catch {
+    return false;
+  }
+};
 const MAX_RESUMES = 2; // times a reply whose stream the upstream closed early is asked to carry on, before it is left cut off
 // Model-facing, first in the system message. Behind the ```ui format (JSON in a code block) and a persona with a fixed
 // answer layout, Gemma 4 E4B wrote create_file's arguments as a ```json block 10 times in 10; with this first, 10 real calls.
@@ -188,12 +209,15 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites, () => info?.vision !== false), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui)]
       : [];
     const check = { note: '' }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
+    let subRound!: SubRound; // a helper's model request (agent/sub.ts): set below, once the model and its price are known
     const toolset = withEntries(
       withTools ? await buildToolset() : null,
       compact ? []
       : agent
         ? [
             ...agentTools(folder, agent.approval, agent.planFirst && !planShown, check),
+            // a helper reads the folder in a context of its own; a run in the app only has nothing for one to read
+            ...(folder ? [subAgentTool({ dir: folder, toolset: () => toolset!, round: (m, t) => subRound(m, t), context: () => info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined, note: (label) => send('phase', { label }) })] : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
             ...notebookAgentTools({ dir: folder, approval: agent.approval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks }),
             ...appAgentTools({ approval: agent.approval, mustPlan: agent.planFirst && !planShown }),
@@ -357,7 +381,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         let wrapUp = false; // tool limit reached: one last round, tools off, to write the answer
         let limit = ''; // which limit, for the label and the model
         let nudges = 0; // agent rounds in a row without a tool call
-        let summarized = false; // a long agent run was replaced by its summary (it happens once)
+        let summarizedAt = -Infinity; // the step at which a long agent run was last replaced by its summary
+        const repeats = new Map<string, { text: string; n: number }>(); // each call (name and arguments): its last result, and how often in a row it came
         const maxRounds = agent ? agent.maxSteps || Infinity : conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
         // an agent run's money limit, at each model's price typed on the Models page, else the one the provider lists
         const priceOf = (m: string) => get<NonNullable<ModelInfo['price']>>('SELECT input, cached, output FROM model_prices WHERE provider_id = ? AND model = ?', provider.id, m) ?? infos?.find((i) => i.id === m)?.price;
@@ -366,7 +391,25 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           return p && u ? ((u.prompt_tokens - (u.cached ?? 0)) * p.input + (u.cached ?? 0) * (p.cached ?? p.input) + u.completion_tokens * p.output) / 1e6 : 0;
         };
         let usd = 0;
-        for (const m of agent?.maxUsd ? new Set([model, agent.planModel ?? model]) : [])
+        // a helper's request: no thinking shown and nothing streamed to the page, but paid for like the run's own
+        subRound = async (messages, tools) => {
+          let text = '';
+          const subModel = agent?.subModel ?? model; // a cheaper or faster one may do the reading
+          const r = await streamRound(
+            provider,
+            { model: subModel, messages, stream: true, stream_options: { include_usage: true }, ...apiParams(cfg.params, provider), tools, tool_choice: 'required' } as ChatCompletionCreateParamsStreaming,
+            ac.signal,
+            () => {},
+            (c) => (text += c),
+            { kind: 'chat', conversationId: conv.id, notebookId: conv.notebook_id },
+          );
+          usd += costOf(r.usage, subModel);
+          billed.prompt += r.usage?.prompt_tokens ?? 0;
+          billed.cached += r.usage?.cached ?? 0;
+          completionTokens += r.usage?.completion_tokens ?? 0;
+          return { calls: r.calls, text };
+        };
+        for (const m of agent?.maxUsd ? new Set([model, agent.planModel ?? model, agent.subModel ?? model]) : [])
           if (!priceOf(m)) send('error', { message: `No price is known for ${m}, so the $${agent!.maxUsd} limit does not count it: set its price on the Models page.` });
         for (let step = 1; ; step++) {
           // what the user said while the run works: given before this step, and kept with it for the page and the history
@@ -380,8 +423,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             // a long run: old tool results go first; when that is not enough (nothing left to drop), the run so far is summarized, once
             const context = info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined;
             if (dropOldResults(apiMessages, context, 3, usage?.prompt_tokens)) apiMessages.push({ role: 'user', content: AFTER_DROP });
-            else if (!summarized && (usage?.prompt_tokens ?? 0) > agentBudget(context)) {
-              summarized = true;
+            else if (step - summarizedAt > RESUMMARIZE && (usage?.prompt_tokens ?? 0) > agentBudget(context)) {
+              summarizedAt = step;
               send('phase', { label: 'The run got too long: summarizing the work so far…' });
               let text = '';
               const summary = await streamRound(
@@ -397,7 +440,9 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               billed.cached += summary.usage?.cached ?? 0;
               completionTokens += summary.usage?.completion_tokens ?? 0;
               const task = history.findLast((m) => m.role === 'user')?.content ?? '';
-              apiMessages.splice(0, apiMessages.length, { role: 'user', content: `${task}\n\n${SUMMARY_LEAD}\n${text.trim()}` });
+              // the plan goes along as it was last written, so the steps it ticks stay the same ones
+              const plan = rounds.flatMap((r) => r.calls).findLast((c) => c.name === 'todo_write' && c.status === 'done')?.result;
+              apiMessages.splice(0, apiMessages.length, { role: 'user', content: `${task}\n\n${SUMMARY_LEAD}\n${text.trim()}${plan ? `\n\nYour plan, as you last wrote it with todo_write:\n${plan}` : ''}` });
             }
           }
           // An agent's planning rounds (the first, and after a tool failed) may use another model (planModel: a stronger one
@@ -421,17 +466,37 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           usage = undefined;
           stopPhase = resumeAt !== undefined ? () => {} : await waitPhase(provider, stepModel, send); // a carry-on request has its own label
           if (wrapUp) send('phase', { label: `${limit} reached: writing the answer from what was found…` });
-          const streamed = await streamRound(
-            provider,
-            body,
-            ac.signal,
-            () => stopPhase(), // first chunk: the model is answering
-            (c, r) => {
-              const split = splitter.push(c);
-              add(split.content, r + split.reasoning);
-            },
-            { kind: compact ? 'compact' : 'chat', conversationId: conv.id, notebookId: conv.notebook_id },
-          );
+          let streamed: StreamedRound;
+          for (let tries = 1; ; tries++) {
+            let got = false; // this request's first chunk came: what follows is the model's, and is not asked for twice
+            try {
+              streamed = await streamRound(
+                provider,
+                body,
+                ac.signal,
+                () => {
+                  got = true;
+                  stopPhase(); // first chunk: the model is answering
+                },
+                (c, r) => {
+                  const split = splitter.push(c);
+                  add(split.content, r + split.reasoning);
+                },
+                { kind: compact ? 'compact' : 'chat', conversationId: conv.id, notebookId: conv.notebook_id },
+              );
+              break;
+            } catch (err) {
+              // the first step has nothing to lose, and with Auto another model takes over (the catch below)
+              if (!agent || step === 1 || got || tries > API_RETRIES || ac.signal.aborted || !passing(err)) throw err;
+              stopPhase();
+              const wait = RETRY_MS * 2 ** (tries - 1);
+              send('phase', { label: `${friendlyError(err, provider.name)}: trying again in ${Math.ceil(wait / 1000)} s (${tries}/${API_RETRIES})…` });
+              await new Promise<void>((done) => {
+                const timer = setTimeout(done, wait);
+                ac.signal.addEventListener('abort', () => (clearTimeout(timer), done()), { once: true });
+              });
+            }
+          }
           usage = streamed.usage;
           finish = streamed.finish ?? finish;
           cut = cutOff(streamed);
@@ -503,7 +568,9 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           round.calls = calls.map((c) => ({ id: c.id || randomUUID(), name: c.name, args: c.args || '{}', status: 'pending', extra: c.extra }));
           apiMessages.push({ role: 'assistant', content: round.content || null, tool_calls: toolCallParams(round.calls) });
           const shown: ChatCompletionContentPart[] = []; // images tools opened, for a message after the results
-          for (const c of round.calls) {
+          const isRead = (x: ToolCall) => !!toolset!.entries.get(x.name)?.parallel;
+          const early = new Map<string, ReturnType<typeof runTool>>(); // calls already started, by id
+          for (const [i, c] of round.calls.entries()) {
             const key = approvalKey(toolset!, c);
             if (key && !isAlwaysAllowed(key)) {
               send('tool', c); // pending: the client shows Allow / Deny
@@ -512,17 +579,32 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               if (d === 'deny') Object.assign(c, { status: 'denied', result: 'Người dùng từ chối chạy tool này.' });
             }
             if (c.status !== 'denied') {
-              c.status = 'running';
-              c.startedAt = Date.now();
-              send('tool', c);
-              const r = await runTool(toolset!, c, ac.signal);
-              Object.assign(c, { status: r.ok ? 'done' : 'error', result: r.text, ms: Date.now() - c.startedAt });
+              if (!early.has(c.id)) {
+                // reads next to each other start together; a change between two reads still comes between them
+                const end = isRead(c) ? round.calls.findIndex((x, j) => j > i && !isRead(x)) : i + 1;
+                for (const x of round.calls.slice(i, end < 0 ? undefined : end)) {
+                  x.status = 'running';
+                  x.startedAt = Date.now();
+                  send('tool', x);
+                  early.set(x.id, runTool(toolset!, x, ac.signal));
+                }
+              }
+              const r = await early.get(c.id)!;
+              let text = !r.ok && streamed.finish === 'length' && !parses(c.args) ? CUT_CALL : r.text;
+              const sig = `${c.name}:${c.args}`;
+              const n = repeats.get(sig)?.text === text ? repeats.get(sig)!.n + 1 : 1;
+              repeats.set(sig, { text, n });
+              if (agent && n >= REPEATS) text += `\n\n[You made this exact call ${n} times and got the same result each time. Do not make it again: take another approach, or call ask_user.]`;
+              Object.assign(c, { status: r.ok ? 'done' : 'error', result: text, ms: Date.now() - c.startedAt! });
               if (r.image) shown.push({ type: 'text', text: `${c.name} result:` }, r.image);
               if (r.file) c.file = r.file;
             }
             send('tool', c);
             apiMessages.push({ role: 'tool', tool_call_id: c.id, content: c.result ?? '' });
-            if (ac.signal.aborted) break;
+            if (ac.signal.aborted) {
+              for (const x of round.calls) if (x.status === 'running') x.status = 'pending'; // reads started with this one, never waited for
+              break;
+            }
           }
           if (shown.length) apiMessages.push({ role: 'user', content: shown });
           if (ac.signal.aborted) break;
