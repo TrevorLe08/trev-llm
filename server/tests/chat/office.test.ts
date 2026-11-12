@@ -201,3 +201,10 @@ test('pptx: a Note: right under a table is the notes, not a row; Tip:/Warning:/T
   assert.deepEqual(c.body, { k: 'code', text: 'note: not a note' });
   assert.equal(c.notes, '');
 });
+
+test('pptx: an Icons: line before the slides gives the deck its icons, cleaned and at most 8', () => {
+  const d = markdownDeck('Theme: grape\nIcons: Dice-5, shuffle,, hash grid-3x3 <b> layers a b c d e\n\n## A\n- x\n- y');
+  assert.equal(d.theme, 'grape');
+  assert.deepEqual(d.icons, ['dice-5', 'shuffle', 'hash', 'grid-3x3', 'layers']);
+  assert.equal(d.subtitle, undefined);
+});

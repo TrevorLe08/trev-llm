@@ -1,5 +1,6 @@
 import { forwardRef, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
-import { DynamicIcon, type IconName } from 'lucide-react/dynamic';
+import { ChevronRight } from 'lucide-react';
+import { DynamicIcon, iconNames, type IconName } from 'lucide-react/dynamic';
 import type { StudioSlide } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Tex } from '@/components/ui-intelligent/Tex.tsx';
@@ -38,6 +39,7 @@ export interface DeckView {
   theme?: string;
   slides: StudioSlide[];
   pictures?: string; // where its drawn pictures are: <pictures>/picture/<slide index> (a Studio output's API path)
+  icons?: string[]; // lucide icons on its subject (the Markdown's Icons: line), drawn faintly around the slides
 }
 
 // Text with its maths, and ==key words== marked like a highlighter (the colour: --mark, set by the slide).
@@ -62,23 +64,57 @@ const isQuestion = (s: StudioSlide) => !s.body && !s.bullets.length && /\?\s*$/.
 // The slides of a content slide, by its layout; 2 to 4 short bullets become cards, as on the server.
 function Body({ s, th, variant, narrow }: { s: StudioSlide; th: Theme; variant: number; narrow?: boolean }) {
   const b = s.body;
-  if (b?.k === 'steps')
+  if (b?.k === 'steps') {
+    // across in cards with arrows between; down a line when there are many or they are long, and on every other slide
+    const down = narrow || b.items.length > 4 || b.items.some((x) => x.length > 60) || variant === 1;
+    if (down)
+      return (
+        <div className="flex flex-1 items-center">
+          <ol className="relative w-full space-y-[0.9em]">
+            <span className="absolute top-[1.2em] bottom-[1.2em] left-[1.15em] w-[0.15em] rounded-full" style={{ background: th.soft }} />
+            {b.items.map((x, i) => (
+              <li key={i} className="relative flex items-center gap-[1em]">
+                <span className="flex size-[2.4em] shrink-0 items-center justify-center rounded-full text-[1em] font-bold" style={{ background: th.accent, color: th.onAccent }}>
+                  {i + 1}
+                </span>
+                <span className="text-[1.2em] leading-snug" style={{ color: th.ink }}>
+                  <T>{x}</T>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      );
     return (
-      <ol className="flex flex-1 items-center gap-[1.2em]">
-        {b.items.map((x, i) => (
-          <li key={i} className="flex flex-1 flex-col gap-[0.6em]">
-            <span className="flex size-[2.4em] items-center justify-center rounded-full text-[1.1em] font-bold" style={{ background: th.accent, color: th.onAccent }}>
-              {i + 1}
-            </span>
-            <span className="h-[0.15em] w-full rounded-full" style={{ background: th.soft }} />
-            <span className="text-[1.15em] leading-snug" style={{ color: th.ink }}>
-              <T>{x}</T>
-            </span>
-          </li>
-        ))}
-      </ol>
+      <div className="flex flex-1 items-center">
+        <ol className="grid w-full items-stretch gap-x-[1.6em]" style={{ gridTemplateColumns: `repeat(${b.items.length}, 1fr)` }}>
+          {b.items.map((x, i) => (
+            <li key={i} className="relative flex flex-col gap-[0.8em] rounded-[0.8em] p-[1em]" style={{ background: th.soft }}>
+              <span className="flex size-[2.4em] items-center justify-center rounded-full text-[1.05em] font-bold" style={{ background: th.accent, color: th.onAccent }}>
+                {i + 1}
+              </span>
+              <span className="text-[1.15em] leading-snug" style={{ color: th.ink }}>
+                <T>{x}</T>
+              </span>
+              {i < b.items.length - 1 && (
+                <ChevronRight className="absolute top-1/2 -right-[1.45em] size-[1.3em] -translate-y-1/2" style={{ color: th.accent }} aria-hidden />
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
     );
-  if (b?.k === 'quote')
+  }
+  if (b?.k === 'quote') {
+    // a formula alone is shown as one, upright and centred, not as a quotation
+    if (/\$/.test(b.text) && b.text.replace(/\$\$?[^$]+\$\$?/g, '').replace(/[\s=+\-−,.:;]/g, '').length < 6)
+      return (
+        <div className="flex flex-1 items-center justify-center">
+          <div className="rounded-[1em] border-l-[0.3em] px-[2em] py-[1.4em] text-[2em] whitespace-nowrap" style={{ background: th.soft, borderColor: th.accent, color: th.ink }}>
+            <T>{b.text}</T>
+          </div>
+        </div>
+      );
     return (
       <figure className="flex flex-1 flex-col justify-center px-[6%]">
         <span className="text-[6em] leading-[0.6] font-bold" style={{ color: th.faint }}>
@@ -90,12 +126,26 @@ function Body({ s, th, variant, narrow }: { s: StudioSlide; th: Theme; variant: 
         {b.by && <figcaption className="mt-[0.8em] text-[1.1em]" style={{ color: th.body }}>— {b.by}</figcaption>}
       </figure>
     );
-  if (b?.k === 'stats')
+  }
+  if (b?.k === 'stats') {
+    // one figure: as big as the slide allows; more: cards, the figure never broken over lines
+    if (b.items.length === 1)
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center text-center">
+          <div className="text-[7em] leading-none font-black whitespace-nowrap" style={{ color: th.accent }}>
+            <T>{b.items[0].value}</T>
+          </div>
+          <div className="mt-[0.4em] max-w-[80%] text-[1.6em] leading-snug" style={{ color: th.ink }}>
+            <T>{b.items[0].label}</T>
+          </div>
+        </div>
+      );
+    const size = (v: string) => (v.length <= 4 ? 3.2 : v.length <= 7 ? 2.4 : 1.8);
     return (
-      <div className="grid flex-1 content-center gap-[1.2em]" style={{ gridTemplateColumns: `repeat(${Math.min(4, b.items.length)}, 1fr)` }}>
+      <div className="grid flex-1 content-center gap-[1.2em]" style={{ gridTemplateColumns: `repeat(${narrow ? Math.min(2, b.items.length) : Math.min(4, b.items.length)}, 1fr)` }}>
         {b.items.map((x, i) => (
           <div key={i} className="rounded-[0.8em] p-[1em]" style={{ background: th.soft }}>
-            <div className="text-[3.2em] leading-none font-extrabold" style={{ color: th.accent }}>
+            <div className="leading-none font-extrabold whitespace-nowrap" style={{ color: th.accent, fontSize: `${size(x.value)}em` }}>
               <T>{x.value}</T>
             </div>
             <div className="mt-[0.5em] text-[1.05em] leading-snug" style={{ color: th.body }}>
@@ -105,9 +155,10 @@ function Body({ s, th, variant, narrow }: { s: StudioSlide; th: Theme; variant: 
         ))}
       </div>
     );
+  }
   if (b?.k === 'columns')
     return (
-      <div className="grid flex-1 grid-cols-2 gap-[1.5em]">
+      <div className="relative grid flex-1 grid-cols-2 content-center gap-[2em]">
         {b.cols.map((c, i) => (
           <div key={i} className="rounded-[0.8em] border-t-[0.25em] p-[1em]" style={{ background: th.soft, borderColor: i ? th.faint : th.accent }}>
             <h3 className="mb-[0.6em] text-[1.4em] font-bold" style={{ color: th.ink }}>
@@ -125,33 +176,39 @@ function Body({ s, th, variant, narrow }: { s: StudioSlide; th: Theme; variant: 
             </ul>
           </div>
         ))}
+        {/* the two set side by side */}
+        <span className="absolute top-1/2 left-1/2 flex size-[2.6em] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-[0.2em] text-[0.9em] font-black" style={{ background: th.accent, color: th.onAccent, borderColor: th.bg }}>
+          VS
+        </span>
       </div>
     );
   if (b?.k === 'table')
     return (
-      <div className="flex-1 overflow-hidden rounded-[0.6em] border" style={{ borderColor: th.soft }}>
-        <table className="w-full text-left text-[1em]">
-          <thead style={{ background: th.accent, color: th.onAccent }}>
-            <tr>
-              {b.rows[0]?.map((c, i) => (
-                <th key={i} className="px-[0.8em] py-[0.5em] font-semibold">
-                  <T>{c}</T>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody style={{ color: th.ink }}>
-            {b.rows.slice(1).map((r, k) => (
-              <tr key={k} style={{ background: k % 2 ? th.soft : 'transparent' }}>
-                {r.map((c, i) => (
-                  <td key={i} className="px-[0.8em] py-[0.45em]">
+      <div className="flex flex-1 items-center">
+        <div className="w-full overflow-hidden rounded-[0.6em] border" style={{ borderColor: th.soft }}>
+          <table className="w-full text-left text-[1em]">
+            <thead style={{ background: th.accent, color: th.onAccent }}>
+              <tr>
+                {b.rows[0]?.map((c, i) => (
+                  <th key={i} className="px-[0.8em] py-[0.5em] font-semibold">
                     <T>{c}</T>
-                  </td>
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody style={{ color: th.ink }}>
+              {b.rows.slice(1).map((r, k) => (
+                <tr key={k} style={{ background: k % 2 ? th.soft : 'transparent' }}>
+                  {r.map((c, i) => (
+                    <td key={i} className="px-[0.8em] py-[0.45em]">
+                      <T>{c}</T>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     );
   if (b?.k === 'code') {
@@ -245,6 +302,40 @@ function Fit({ children }: { children: ReactNode }) {
   );
 }
 
+const LUCIDE = new Set<string>(iconNames);
+const known = (x?: string): x is IconName => !!x && LUCIDE.has(x); // a name the model made up is left out, not an error
+
+// Where the faint icons go on each kind of slide (em of the slide's font; clear of the title and most of the content).
+type Spot = { top?: string; bottom?: string; left?: string; right?: string; size: number; rot: number };
+const SPOTS: Record<'content' | 'cover' | 'question' | 'section', Spot[][]> = {
+  content: [
+    [{ top: '4%', right: '3%', size: 4.4, rot: -12 }, { bottom: '9%', right: '2.5%', size: 2.6, rot: 14 }],
+    [{ top: '5%', right: '4%', size: 3.4, rot: 10 }, { top: '6%', right: '14%', size: 2, rot: -8 }],
+    [{ top: '4%', right: '3%', size: 3.8, rot: 8 }, { bottom: '10%', right: '3%', size: 3, rot: -14 }],
+  ],
+  cover: [[{ top: '12%', right: '8%', size: 7, rot: -10 }, { bottom: '14%', right: '30%', size: 4, rot: 12 }, { top: '48%', right: '4%', size: 3.4, rot: 6 }]],
+  question: [[{ top: '10%', left: '8%', size: 4, rot: -14 }, { bottom: '12%', right: '9%', size: 4.4, rot: 12 }, { top: '14%', right: '14%', size: 2.6, rot: 8 }, { bottom: '16%', left: '16%', size: 2.4, rot: -6 }]],
+  section: [[{ top: '10%', right: '6%', size: 5, rot: 10 }, { bottom: '12%', right: '18%', size: 3, rot: -12 }]],
+};
+function Decor({ pool, n, at, color, opacity }: { pool: IconName[]; n: number; at: keyof typeof SPOTS; color: string; opacity: number }) {
+  if (!pool.length) return null;
+  const spots = SPOTS[at][n % SPOTS[at].length];
+  return (
+    <>
+      {spots.map((p, k) => (
+        <DynamicIcon
+          key={k}
+          name={pool[(n * 2 + k) % pool.length]}
+          aria-hidden
+          strokeWidth={1.6}
+          className="pointer-events-none absolute"
+          style={{ top: p.top, bottom: p.bottom, left: p.left, right: p.right, width: `${p.size}em`, height: `${p.size}em`, transform: `rotate(${p.rot}deg)`, color, opacity }}
+        />
+      ))}
+    </>
+  );
+}
+
 const frame = (th: Theme, bg: string, children: ReactNode, style?: CSSProperties) => (
   <div className="relative flex size-full flex-col overflow-hidden" style={{ background: bg, color: th.ink, ...style }}>
     {children}
@@ -260,6 +351,10 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
   const section = s && isDivider(s) ? deck.slides.slice(0, n).filter(isDivider).length : 0;
   const variant = n % 3; // where the decoration goes, so slides of one deck do not all look alike
   const picture = s?.picture && deck.pictures ? `${deck.pictures}/picture/${n - 1}` : null;
+  // the deck's own icons first, then those of its slides
+  const own = [...new Set([...(deck.icons ?? []), ...deck.slides.map((x) => x.icon)])].filter(known);
+  const pool: IconName[] = own.length ? own : ['sparkles', 'lightbulb', 'star', 'pencil-line']; // a deck made before Icons: still gets a few
+  const icon = known(s?.icon) ? s.icon : undefined;
   const img = picture && (
     <img src={picture} alt="" className="aspect-[4/3] w-[40%] shrink-0 self-center rounded-[0.8em] bg-white object-contain shadow-sm" style={{ order: variant === 1 ? -1 : 1 }} />
   );
@@ -272,6 +367,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
       <>
         <span className="absolute -top-[25%] -right-[10%] aspect-square w-[55%] rounded-full" style={{ background: th.accent, opacity: 0.9 }} />
         <span className="absolute -right-[4%] -bottom-[18%] aspect-square w-[28%] rounded-full" style={{ background: th.faint, opacity: 0.5 }} />
+        <Decor pool={pool} n={n} at="cover" color="#FFFFFF" opacity={0.28} />
         <div className="relative z-10 flex h-full max-w-[62%] flex-col justify-center px-[6%]">
           <span className="mb-[1em] h-[0.3em] w-[3em] rounded-full" style={{ background: th.accent }} />
           <h1 className="text-[3.4em] leading-[1.1] font-extrabold text-white">
@@ -293,6 +389,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
         <span className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-[22em] leading-none font-black select-none" style={{ color: th.soft }}>
           ?
         </span>
+        <Decor pool={pool} n={n} at="question" color={th.accent} opacity={0.22} />
         <div className="relative z-10 flex h-full items-center gap-[4%] px-[8%]">
           <h2 className="flex-1 text-[3.2em] leading-tight font-bold" style={{ color: th.ink, textAlign: picture ? 'left' : 'center' }}>
             <T>{s.title}</T>
@@ -314,7 +411,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
           <h2 className="text-[2.8em] leading-tight font-bold" style={{ color: th.ink }}>
             <T>{s.title}</T>
           </h2>
-          {s.icon && <DynamicIcon name={s.icon as IconName} className="mt-[0.6em] size-[2.4em]" style={{ color: th.accent }} />}
+          {icon && <DynamicIcon name={icon} className="mt-[0.6em] size-[2.4em]" style={{ color: th.accent }} />}
         </div>
       </div>,
     );
@@ -322,7 +419,8 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
     inner = frame(
       th,
       th.deep,
-      <div className="flex h-full flex-col justify-center px-[6%]" style={{ color: '#FFFFFF' }}>
+      <div className="relative flex h-full flex-col justify-center px-[6%]" style={{ color: '#FFFFFF' }}>
+        <Decor pool={pool} n={n} at="section" color={th.faint} opacity={0.3} />
         <span className="text-[6em] leading-none font-black" style={{ color: th.faint }}>
           {num(section)}
         </span>
@@ -340,11 +438,12 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
         {variant === 0 && <span className="absolute -top-[30%] -right-[12%] aspect-square w-[45%] rounded-full" style={{ background: th.soft }} />}
         {variant === 1 && <span className="absolute inset-y-0 left-0 w-[1.2%]" style={{ background: th.accent }} />}
         {variant === 2 && <span className="absolute -bottom-[35%] -left-[10%] aspect-square w-[40%] rounded-full" style={{ background: th.soft }} />}
+        <Decor pool={pool} n={n} at="content" color={th.accent} opacity={0.16} />
         <div className="relative z-10 flex h-full flex-col px-[6%] pt-[4.5%] pb-[3%]">
           <div className="mb-[1.2em] flex items-center gap-[0.7em]">
-            {s.icon && (
+            {icon && (
               <span className="flex size-[2.2em] shrink-0 items-center justify-center rounded-[0.5em]" style={{ background: th.soft, color: th.accent }}>
-                <DynamicIcon name={s.icon as IconName} className="size-[1.3em]" />
+                <DynamicIcon name={icon} className="size-[1.3em]" />
               </span>
             )}
             <div>

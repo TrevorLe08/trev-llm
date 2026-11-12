@@ -13,6 +13,7 @@ export interface Deck {
   title: string;
   subtitle?: string;
   theme?: string; // one of THEMES; none: picked from the title, so decks differ
+  icons?: string[]; // lucide icon names on its subject (Icons: line), drawn faintly around the HTML slides
   slides: DeckSlide[];
 }
 export interface DeckSlide {

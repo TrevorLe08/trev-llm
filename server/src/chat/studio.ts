@@ -301,7 +301,9 @@ const DELIVERY =
 const LAYOUTS_ASK =
   'Pick each slide\'s layout from its content, so the deck does not look the same slide after slide: a process or an order as a numbered list, two things set against each other as two ### columns, items with the same attributes as a table, ' +
   'figures from the sources as big numbers, a definition or a key sentence as a > quote, one striking idea as a big statement (one short sentence alone), a question to think about as a ## title ending with "?", code as a code block, 2 to 4 short ideas as cards, a new part as a divider; plain bullets only when none of these fits. ' +
-  'On some slides (not all) add a Tip:, Warning: or Think: box where a hint, the usual mistake or a question to think about helps the student. Keep table cells to a few words: the explanation goes in Note:. ';
+  'Big numbers are figures only (a number with its unit, like 66 or 9%); a formula is a big statement or a $$…$$ line alone. ' +
+  'On some slides (not all) add a Tip:, Warning: or Think: box where a hint, the usual mistake or a question to think about helps the student. Keep table cells to a few words: the explanation goes in Note:. ' +
+  'Before the first slide put an Icons: line, and give every content slide an Icon: that fits it. On the slides write maths in LaTeX between $…$ (Note: says it in words). ';
 // A deck's pictures, only when there is a model to draw them (the Image tab): each a scene with no text, so nothing is misspelt.
 const MAX_PICTURES = 6;
 const imageAsk = (_o: StudioOptions) =>

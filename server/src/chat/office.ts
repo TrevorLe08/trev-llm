@@ -449,7 +449,9 @@ function readDeck(md: string) {
       // before the first slide: the theme, and a line for the cover
       for (const t of plain(b.r).split('\n').map((l) => l.trim()).filter(Boolean)) {
         const theme = /^theme:\s*([\w-]+)/i.exec(t);
+        const icons = /^icons:\s*(.+)$/i.exec(t);
         if (theme) deck.theme = theme[1].toLowerCase();
+        else if (icons) deck.icons = [...new Set(icons[1].toLowerCase().split(/[,\s]+/).filter((x) => /^[a-z0-9-]{2,40}$/.test(x)))].slice(0, 8);
         else deck.subtitle = deck.subtitle ? `${deck.subtitle} ${t}` : t;
       }
   }
@@ -479,7 +481,7 @@ export async function renderFile(ext: 'docx' | 'xlsx' | 'pptx' | 'pdf', markdown
 const MAX_CREATE = 500_000; // characters per file the AI creates
 
 // How a deck is written, for create_file and for Studio's slides alike: both read it with markdownDeck.
-export const SLIDES_FORMAT = `\`# Deck title\`, then optionally a subtitle line and \`Theme: ${Object.keys(THEMES).join('|')}\`; each \`## \` starts a slide. Under a slide: \`- \` bullets (2-4 short ones show as cards), or a numbered list (steps), or \`> quote\` (last line \`— who\`), or one table, or two \`### \` headings with bullets (two columns), or \`- **95%** label\` items (big numbers), or one fenced code block (shown as written), or one short sentence alone (a big statement). A \`## \` with nothing under it is a section divider, or a big question when its title ends with "?". \`==word==\` highlights a key word or two in a title or a line. A \`Tip: …\`, \`Warning: …\` or \`Think: …\` line adds a box at the slide's foot (a hint, a common mistake, a question to think about): one short sentence, at most 2 a slide. Put a blank line before Note:, Tip: and the like after a table or a quote. \`Icon: name\` adds an icon (${ICON_NAMES.join(', ')}); \`Note: …\` is the speaker notes. A good deck: the first slide gives the goal or the problem, the last concludes (key points, next step); one idea per slide; at most 6 bullets of about 7 words each (keywords, not sentences), the details in Note:.`;
+export const SLIDES_FORMAT = `\`# Deck title\`, then optionally a subtitle line, \`Theme: ${Object.keys(THEMES).join('|')}\` and \`Icons: name, name, …\` (4 to 8 lucide icon names on the subject, drawn faintly around the slides, e.g. for counting: dice-5, shuffle, hash, grid-3x3, layers); each \`## \` starts a slide. Under a slide: \`- \` bullets (2-4 short ones show as cards), or a numbered list (steps), or \`> quote\` (last line \`— who\`), or one table, or two \`### \` headings with bullets (two columns), or \`- **95%** label\` items (big numbers), or one fenced code block (shown as written), or one short sentence alone (a big statement). A \`## \` with nothing under it is a section divider, or a big question when its title ends with "?". \`==word==\` highlights a key word or two in a title or a line. A \`Tip: …\`, \`Warning: …\` or \`Think: …\` line adds a box at the slide's foot (a hint, a common mistake, a question to think about): one short sentence, at most 2 a slide. Put a blank line before Note:, Tip: and the like after a table or a quote. \`Icon: name\` adds an icon by its title (a lucide name; PowerPoint draws only ${ICON_NAMES.join(', ')}); \`Note: …\` is the speaker notes. Maths goes in LaTeX between $…$ (never Unicode like x² or ⁄), so it is drawn properly. A good deck: the first slide gives the goal or the problem, the last concludes (key points, next step); one idea per slide; at most 6 bullets of about 7 words each (keywords, not sentences), the details in Note:.`;
 
 // For the tools' descriptions: how the AI writes each format.
 export const FORMATS =
