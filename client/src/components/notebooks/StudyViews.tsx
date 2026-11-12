@@ -837,7 +837,7 @@ export function Faq({ title, sections, onAsk }: { title: string; sections: Studi
                 className={cn('flex w-full items-start gap-3 px-4 py-3 text-left text-sm font-medium transition-colors hover:bg-accent/40', isOpen(i) && 'bg-muted/40')}
               >
                 <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-xs font-semibold text-primary">Q</span>
-                <span className="flex-1 pt-0.5">{s.heading}</span>
+                <Rich text={s.heading} className="flex-1 pt-0.5" />
                 <ChevronDown className={cn('mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform', isOpen(i) && 'rotate-180')} />
               </button>
             </h3>
@@ -1040,33 +1040,30 @@ export function DataTable({ title, columns, rows }: { title: string; columns: st
                     </th>
                   );
                 })}
-                <th className="px-3 py-2 font-medium">Source</th>
               </tr>
             </thead>
             <tbody>
               {shown.map((r, i) => (
                 <Fragment key={i}>
-                  <tr className={cn('cursor-pointer border-t align-top transition-colors hover:bg-accent/40', openRow === r && 'bg-muted/40')} onClick={() => setOpenRow(openRow === r ? null : r)}>
+                  {/* the source shows under the row when it is clicked (Enter or Space too); a row whose passage was not found is marked */}
+                  <tr
+                    tabIndex={0}
+                    aria-expanded={openRow === r}
+                    title={r.verified ? sourceLine(r) : `${sourceLine(r)}: check it against the source`}
+                    className={cn('cursor-pointer border-t align-top transition-colors outline-none hover:bg-accent/40 focus-visible:bg-accent/40', openRow === r && 'bg-muted/40')}
+                    onClick={() => setOpenRow(openRow === r ? null : r)}
+                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setOpenRow(openRow === r ? null : r))}
+                  >
                     {r.cells.map((c, k) => (
                       <td key={k} className={cn('px-3 py-2', numeric[k] && 'text-right tabular-nums')}>
+                        {k === 0 && !r.verified && <AlertTriangle className="mr-1.5 inline size-3.5 -translate-y-px text-amber-600 dark:text-amber-400" aria-label="Source not verified" />}
                         {c ? <Rich text={c} /> : '—'}
                       </td>
                     ))}
-                    <td className="px-3 py-2">
-                      <button
-                        type="button"
-                        aria-expanded={openRow === r}
-                        className={cn('inline-flex items-start gap-1 text-left text-xs', r.verified ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-400')}
-                        onClick={(e) => (e.stopPropagation(), setOpenRow(openRow === r ? null : r))}
-                      >
-                        {!r.verified && <AlertTriangle className="size-3.5 shrink-0" />}
-                        {sourceLine(r)}
-                      </button>
-                    </td>
                   </tr>
                   {openRow === r && (
                     <tr className="bg-muted/40">
-                      <td colSpan={columns.length + 1} className="px-3 pb-3">
+                      <td colSpan={columns.length} className="px-3 pb-3">
                         <Source c={r} />
                       </td>
                     </tr>
@@ -1078,7 +1075,7 @@ export function DataTable({ title, columns, rows }: { title: string; columns: st
         </div>
       )}
       {!shown.length && <p className="text-center text-sm text-muted-foreground">No row matches “{q.trim()}”.</p>}
-      {view === 'table' && shown.length > 0 && <p className="text-xs text-muted-foreground">Click a row to see the passage it was taken from.</p>}
+      {view === 'table' && shown.length > 0 && <p className="text-xs text-muted-foreground">Click a row to see the passage it was taken from. ⚠ marks a row whose passage was not found in the source: check it before trusting it.</p>}
     </div>
   );
 }

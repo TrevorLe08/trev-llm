@@ -269,7 +269,7 @@ const EXTRAS = {
   },
   table: {
     ask:
-      '"table": {"columns": [...], "rows": [{"cells": [...], "source", "quote"}]}: the key content in one table of the kind that suits it best: a comparison (one row per thing compared, one column per attribute), formulas (formula, what it is for, conditions), steps of a process, figures, or terms (term, definition, example) only when none of the others fits. 2 to 6 columns named in plain words, 8 to 30 rows about the same kind of thing, one text per column in each row. A cell is one short line, about 15 words at most, with no list or code block, and empty ("") when the sources do not say it. A column of figures holds only numbers, its unit in the column\'s name.',
+      '"table": {"columns": [...], "rows": [{"cells": [...], "source", "quote"}]}: the key content in one table of the kind that suits it best: a comparison (one row per thing compared, one column per attribute), formulas (formula, what it is for, conditions), steps of a process, figures, or terms (term, definition, example) only when none of the others fits. 2 to 6 columns named in plain words (the source is shown apart, so it takes no column; with a column to spare, end with the one a learner gains most from, such as a common mistake, a tip or when to use it), 8 to 30 rows about the same kind of thing, one text per column in each row. A cell is one short line, about 15 words at most, with no list or code block, and empty ("") when the sources do not say it. A column of figures holds only numbers, its unit in the column\'s name.',
     shape: tableShape,
   },
 };

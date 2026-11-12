@@ -47,8 +47,16 @@ export function SourcePictures({ id, start, length, name }: { id: string; start:
     queryKey: ['notebook-source-pictures', notebookId, id, start, length],
     queryFn: () => api<{ id: string }[]>(`/notebooks/${notebookId}/sources/${id}/pictures?start=${start}&length=${length}`),
   });
-  // white behind them: a diagram with a transparent background is drawn for paper
-  return pictures.map((p) => <ZoomImage key={p.id} src={`/api/uploads/${p.id}`} alt={`Picture from ${name}`} className="max-h-96 max-w-full rounded-md bg-white" />);
+  if (!pictures.length) return null;
+  // tiles of one height, each picture whole in its own (clicked: shown large); white behind them: a diagram with a
+  // transparent background is drawn for paper
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-2">
+      {pictures.map((p) => (
+        <ZoomImage key={p.id} src={`/api/uploads/${p.id}`} alt={`Picture from ${name}`} className="h-48 w-full rounded-md border bg-white object-contain p-1.5" />
+      ))}
+    </div>
+  );
 }
 
 function CiteDialog({ n, cite, onClose }: { n: number; cite: Cite; onClose: () => void }) {
