@@ -33,7 +33,8 @@ function CodeBlock({ children }: ComponentProps<'pre'> & ExtraProps) {
 // One block of code in the app's code colours (One Light, One Dark Pro), with a Copy button: an answer's code blocks,
 // and what a tool call read, ran, wrote or found (lib/tool-view.ts). `start`: the lines are numbered from it. `gutter`:
 // each line's own number instead. `marks`: per line, '+' for a line an edit added and '-' for one it removed.
-export function Code({ lang, text, start, label, gutter, marks, className }: { lang?: string; text: string; start?: number; label?: string; gutter?: string[]; marks?: string; className?: string }) {
+// `bare`: no bar with the language and Copy above the code (a tool call's blocks: the step's line already names them).
+export function Code({ lang, text, start, bare, gutter, marks, className }: { lang?: string; text: string; start?: number; bare?: boolean; gutter?: string[]; marks?: string; className?: string }) {
   const lines = text.split('\n');
   const numbered = start !== undefined || !!gutter;
   const first = start ?? 1;
@@ -80,20 +81,22 @@ export function Code({ lang, text, start, label, gutter, marks, className }: { l
 
   return (
     <div className={cn('not-prose my-3 overflow-hidden rounded-lg border bg-[#fafafa] text-[0.875rem] dark:border-white/10 dark:bg-[#282c34]', className)}>
-      <div className="flex items-center justify-between gap-3 bg-[#eaeaeb] px-3 py-1 text-xs text-[#696c77] dark:bg-[#21252b] dark:text-[#7f848e]">
-        <span className="min-w-0 truncate">{label ?? lang ?? 'text'}</span>
-        <button
-          className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 hover:bg-black/5 hover:text-[#383a42] dark:hover:bg-white/10 dark:hover:text-[#abb2bf]"
-          onClick={() => {
-            void navigator.clipboard.writeText(text);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          }}
-        >
-          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-      </div>
+      {!bare && (
+        <div className="flex items-center justify-between bg-[#eaeaeb] px-3 py-1 text-xs text-[#696c77] dark:bg-[#21252b] dark:text-[#7f848e]">
+          <span>{lang ?? 'text'}</span>
+          <button
+            className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-black/5 hover:text-[#383a42] dark:hover:bg-white/10 dark:hover:text-[#abb2bf]"
+            onClick={() => {
+              void navigator.clipboard.writeText(text);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }}
+          >
+            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+      )}
       <div
         // code-rows: each line a row of its own, so an added or removed line is coloured from edge to edge (index.css)
         className={cn(numbered && 'code-lines', marks && 'code-rows')}

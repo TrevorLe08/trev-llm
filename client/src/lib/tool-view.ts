@@ -6,7 +6,7 @@ import { argsOf, toolAction } from './tool-label.ts';
 // that file with its line numbers, a command as the command, an edit as the lines it removed and added, a search as
 // the lines found under each file.
 export interface ToolPart {
-  label: string;
+  label?: string; // a small line above the block, for what the step's own line does not say: the file of a search's hits, the part of a file a read covers
   lang: string;
   text: string;
   start?: number; // the first line's number
@@ -23,7 +23,9 @@ const lines = (s: string) => (s ? s.split(/\r?\n/) : []);
 // "12: text" lines counting up, as a read gives them, then maybe its "[lines 12-40 of 90: …]" note.
 function numbered(result: string) {
   const rows = result.split('\n');
-  const note = /^\[.*\]$/.test(rows.at(-1) ?? '') ? rows.pop()!.slice(1, -1).replace(/:.*$/, '') : '';
+  const last = /^\[lines (\d+)-(\d+) of (\d+)/.exec(rows.at(-1) ?? '');
+  if (/^\[.*\]$/.test(rows.at(-1) ?? '')) rows.pop();
+  const note = last && !(last[1] === '1' && last[2] === last[3]) ? `lines ${last[1]}-${last[2]} of ${last[3]}` : ''; // nothing to say of a whole file
   const m = rows.map((l) => /^(\d+): ?(.*)$/.exec(l));
   if (!m.length || m.some((x, i) => !x || +x[1] !== +m[0]![1] + i)) return null;
   return { text: m.map((x) => x![2]).join('\n'), start: +m[0]![1], note };
@@ -80,18 +82,18 @@ export function toolParts(c: ToolCall): ToolPart[] {
   const act = toolAction(c);
   const failed = c.status === 'error' || c.status === 'denied';
   const lang = act.noun === 'note' ? 'md' : langOf(act.target); // of the file or note the call is about
-  const result = (label = 'Result'): ToolPart[] => (c.result ? [{ label, lang: 'text', text: c.result, failed }] : []);
+  const result = (): ToolPart[] => (c.result ? [{ lang: 'text', text: c.result, failed }] : []);
   // an edit (a file's or a note's): its result repeats the lines, so it shows only when the edit failed
   if (typeof a.old_str === 'string' && typeof a.new_str === 'string') {
     const at = c.status === 'done' ? Number(/\blines? (\d+)/.exec(c.result ?? '')?.[1]) || undefined : undefined;
-    return [{ label: act.target, lang, ...diff(a.old_str, a.new_str, at) }, ...(c.status === 'done' ? [] : result())];
+    return [{ lang, ...diff(a.old_str, a.new_str, at) }, ...(c.status === 'done' ? [] : result())];
   }
-  if (act.kind === 'run') return [{ label: shell(), lang: shell(), text: act.target }, ...result('Output')];
-  if (act.kind === 'edit' && typeof a.content === 'string') return [{ label: act.target, lang, text: a.content.replace(/\r?\n$/, ''), start: 1 }, ...result()];
+  if (act.kind === 'run') return [{ lang: shell(), text: act.target }, ...result()];
+  if (act.kind === 'edit' && typeof a.content === 'string') return [{ lang, text: a.content.replace(/\r?\n$/, ''), start: 1 }, ...result()];
   const read = act.kind === 'read' && c.status === 'done' ? numbered(c.result ?? '') : null;
-  if (read) return [{ label: [act.target, read.note].filter(Boolean).join(' · '), lang, text: read.text, start: read.start }];
+  if (read) return [{ ...(read.note && { label: read.note }), lang, text: read.text, start: read.start }];
   const hits = searchHits(c);
   if (hits?.files.size) return [...hits.files].map(([file, rows]) => ({ label: file, lang: langOf(file), text: rows.map((r) => r.text).join('\n'), gutter: rows.map((r) => r.line) }));
   const json = pretty(c.args);
-  return [...(json === '{}' ? [] : [{ label: 'Arguments', lang: 'json', text: json }]), ...result()];
+  return [...(json === '{}' ? [] : [{ lang: 'json', text: json }]), ...result()];
 }

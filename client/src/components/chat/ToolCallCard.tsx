@@ -61,12 +61,11 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
             {call.ms !== undefined && ` · ${fmtDuration(call.ms)}`}
             {found?.where}
           </div>
-          {parts.map(({ failed: bad, ...p }, i) => (
-            <Code
-              key={i}
-              {...p}
-              className={cn('my-0 text-xs [&_pre]:max-h-72 [&_pre]:overflow-y-auto', bad && 'border-destructive/50 dark:border-destructive/50 [&>div:first-child]:text-destructive dark:[&>div:first-child]:text-destructive')}
-            />
+          {parts.map(({ failed: bad, label, ...p }, i) => (
+            <div key={i}>
+              {label && <div className="mb-1 truncate font-mono text-xs text-muted-foreground">{label}</div>}
+              <Code {...p} bare className={cn('my-0 text-xs [&_pre]:max-h-72 [&_pre]:overflow-y-auto [&_pre]:py-3', bad && 'border-destructive/50 dark:border-destructive/50')} />
+            </div>
           ))}
         </div>
       )}
