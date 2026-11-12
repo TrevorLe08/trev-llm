@@ -29,7 +29,9 @@ const LOADERS: Record<SpinnerKind, React.ReactNode> = {
   load: <Dots className="w-full" />,
 };
 
-// A working indicator the size of an icon (size-4 unless the class says otherwise).
+// A working indicator the size of an icon (size-4 unless the class says otherwise), in the theme's accent color
+// (Settings → Appearance). Not "busy": it mostly sits in a button whose background is that accent, so it takes the
+// button's text color instead.
 export function Spinner({ kind = 'load', className }: { kind?: SpinnerKind; className?: string }) {
-  return <span className={cn('relative inline-flex size-4 shrink-0 items-center justify-center', className)}>{LOADERS[kind]}</span>;
+  return <span className={cn('relative inline-flex size-4 shrink-0 items-center justify-center', className, kind !== 'busy' && 'text-primary')}>{LOADERS[kind]}</span>;
 }
