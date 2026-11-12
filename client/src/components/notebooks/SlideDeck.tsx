@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
+import { toPng } from 'html-to-image';
 import { ChevronLeft, ChevronRight, Download, Presentation } from 'lucide-react';
-import type { StudioSlide } from '@/types.ts';
 import { cn } from '@/lib/utils';
+import { guard } from '@/state/store.ts';
 import { Button } from '@/components/ui/button';
+import { HtmlSlide, type DeckView } from '@/components/notebooks/HtmlSlide.tsx';
 
-// A slide deck made by Studio or by the AI in a project. The server draws each slide (the same layout as the .pptx) as an image: slide 1 is the
-// title slide made from the deck's title, the others are the slides.
-export function SlideDeck({ base, pptx, title, slides }: { base: string; pptx: string; title: string; slides: StudioSlide[] }) {
+// A slide deck made by Studio or by the AI in a project, drawn as HTML (HtmlSlide: maths by KaTeX): slide 1 is the
+// title slide made from the deck's title, the others are the slides. The .pptx is the server's, with maths as text.
+export function SlideDeck({ deck, pptx }: { deck: DeckView; pptx: string }) {
   const [i, setI] = useState(0);
-  const total = slides.length + 1;
-  const image = (n: number) => `${base}/slides/${n}.png?v=2`; // v: the slide design; the images are cached for good
+  const total = deck.slides.length + 1;
   const go = (to: number) => setI(Math.min(total - 1, Math.max(0, to)));
   const strip = useRef<HTMLDivElement>(null);
+  const shown = useRef<HTMLDivElement>(null);
 
   // arrow keys turn the pages (the dialog has nothing else to type in)
   useEffect(() => {
@@ -27,10 +29,18 @@ export function SlideDeck({ base, pptx, title, slides }: { base: string; pptx: s
     strip.current?.children[i]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [i]);
 
-  const notes = i ? slides[i - 1].notes : '';
+  // the slide on screen as a 1920 px wide picture
+  const savePng = () =>
+    guard(async () => {
+      const el = shown.current!;
+      const link = Object.assign(document.createElement('a'), { href: await toPng(el, { pixelRatio: 1920 / el.offsetWidth }), download: `${deck.title} - slide ${i + 1}.png` });
+      link.click();
+    });
+
+  const notes = i ? deck.slides[i - 1].notes : '';
   return (
     <div className="space-y-3">
-      <img src={image(i + 1)} alt={`Slide ${i + 1} of ${total}: ${i ? slides[i - 1].title : title}`} className="aspect-video w-full rounded-lg border bg-white" />
+      <HtmlSlide ref={shown} deck={deck} n={i} className="w-full rounded-lg border" />
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="icon-sm" onClick={() => go(i - 1)} disabled={i === 0} aria-label="Previous slide">
           <ChevronLeft />
@@ -42,13 +52,11 @@ export function SlideDeck({ base, pptx, title, slides }: { base: string; pptx: s
           <ChevronRight />
         </Button>
         <span className="flex-1" />
-        <Button variant="outline" size="sm" asChild>
-          <a href={image(i + 1)} download={`${title} - slide ${i + 1}.png`}>
-            <Download /> This slide (PNG)
-          </a>
+        <Button variant="outline" size="sm" onClick={() => void savePng()}>
+          <Download /> This slide (PNG)
         </Button>
         <Button size="sm" asChild>
-          <a href={pptx} download>
+          <a href={pptx} download title="For PowerPoint: formulas become plain text there">
             <Presentation /> Download .pptx
           </a>
         </Button>
@@ -61,9 +69,10 @@ export function SlideDeck({ base, pptx, title, slides }: { base: string; pptx: s
             onClick={() => setI(k)}
             aria-label={`Go to slide ${k + 1}`}
             aria-current={k === i}
-            className={cn('w-28 shrink-0 overflow-hidden rounded-md border-2 bg-white', k === i ? 'border-primary' : 'border-transparent opacity-70 hover:opacity-100')}
+            className={cn('w-36 shrink-0 overflow-hidden rounded-md border-2', k === i ? 'border-primary' : 'border-transparent opacity-70 hover:opacity-100')}
           >
-            <img src={image(k + 1)} alt="" loading="lazy" className="aspect-video w-full" />
+            {/* thumbnails take no clicks or focus inside: the button is the target */}
+            <HtmlSlide deck={deck} n={k} className="pointer-events-none w-full" />
           </button>
         ))}
       </div>

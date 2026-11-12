@@ -92,7 +92,7 @@ export default function FileViewer({ projectId, file, onClose }: { projectId: st
           ) : !data ? (
             <Spinner className="mx-auto size-5 text-muted-foreground" />
           ) : data.deck ? (
-            <SlideDeck base={`/api/projects/${projectId}/files/${file.id}`} pptx={`/api/projects/${projectId}/files/${file.id}/download`} title={data.deck.title} slides={data.deck.slides} />
+            <SlideDeck deck={data.deck} pptx={`/api/projects/${projectId}/files/${file.id}/download`} />
           ) : (
             <Markdown text={md ? (data.text ?? '') : asCode(file.path, data.text ?? '')} />
           )}

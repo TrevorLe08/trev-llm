@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { createCanvas, Path2D, type SKRSContext2D } from '@napi-rs/canvas';
 import pptxgen from 'pptxgenjs';
+import { mathAsText } from './latex-text.ts';
 
 // pptxgenjs's types describe the CommonJS build (the class under .default); Node loads its ES build, where the import is the class.
 const PptxGenJS = pptxgen as unknown as typeof pptxgen.default;
@@ -83,7 +84,15 @@ export const THEMES: Record<string, Theme> = {
   forest: { bg: 'FFFFFF', ink: '052E16', body: '374151', accent: '047857', deep: '064E3B', soft: 'ECFDF5', faint: '6EE7B7', onAccent: 'FFFFFF' },
   sunset: { bg: 'FFFBF5', ink: '1C1917', body: '44403C', accent: 'C2410C', deep: '7C2D12', soft: 'FFEDD5', faint: 'FDBA74', onAccent: 'FFFFFF' },
   midnight: { bg: '0F172A', ink: 'F8FAFC', body: 'CBD5E1', accent: '38BDF8', deep: '020617', soft: '1E293B', faint: '7DD3FC', onAccent: '0F172A' },
-};
+  grape: { bg: 'FAF5FF', ink: '2E1065', body: '4B5563', accent: '7C3AED', deep: '4C1D95', soft: 'F3E8FF', faint: 'C4B5FD', onAccent: 'FFFFFF' },
+  coral: { bg: 'FFF7F5', ink: '1F2937', body: '4B5563', accent: 'BE123C', deep: '881337', soft: 'FFE4E6', faint: 'FDA4AF', onAccent: 'FFFFFF' },
+  paper: { bg: 'FAFAF9', ink: '1C1917', body: '44403C', accent: '1C1917', deep: '0C0A09', soft: 'F0EFEC', faint: 'A8A29E', onAccent: 'FAFAF9' },
+  aurora: { bg: '042F2E', ink: 'F0FDFA', body: '99F6E4', accent: '2DD4BF', deep: '022C22', soft: '134E4A', faint: '5EEAD4', onAccent: '042F2E' },
+}; // client/src/components/notebooks/HtmlSlide.tsx has the same list, in the same order
+
+// A deck keeps its maths as LaTeX ($…$) for the app's HTML slides, which draw it with KaTeX; the images and the .pptx
+// cannot, so there it becomes text (latex-text.ts).
+const deckAsText = (deck: Deck): Deck => JSON.parse(JSON.stringify(deck), (_k, v: unknown) => (typeof v === 'string' ? mathAsText(v) : v));
 
 // lucide icons (ISC), drawn as strokes on a 24 x 24 grid; client/scripts/slide-icons.mjs makes the file
 const ICONS = createRequire(import.meta.url)('./slide-icons.json') as Record<string, [string, Record<string, string>][]>;
@@ -253,6 +262,7 @@ const pick = (title: string) => {
 // The cover, then one slide for each of the deck's: its own layout, or cards for 2 to 4 short bullets, a list for more,
 // a section divider for none.
 export function layoutDeck(deck: Deck): SlideLayout[] {
+  deck = deckAsText(deck);
   const th = THEMES[deck.theme ?? ''] ?? pick(deck.title);
   let section = 0;
   const cover: SlideLayout = {
@@ -384,6 +394,7 @@ const iconPng = (name: string, color: string) => {
 // ---------- .pptx ----------
 
 export async function deckPptx(deck: Deck) {
+  deck = deckAsText(deck);
   const pptx = new PptxGenJS();
   pptx.defineLayout({ name: 'WIDE16x9', width: SLIDE_W, height: SLIDE_H });
   pptx.layout = 'WIDE16x9';

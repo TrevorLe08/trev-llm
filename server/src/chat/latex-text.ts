@@ -123,6 +123,11 @@ export function latexText(tex: string): string {
 
 // Markdown with its maths ($…$, $$…$$) as text, outside code; what replaces it is escaped so Markdown leaves it as is.
 // A dollar amount ("$5 and $10") is not maths: the inside may not start or end with a space, nor be followed by a digit.
+const DISPLAY = /\$\$([\s\S]+?)\$\$/g;
+const INLINE = /(?<![\\$\w])\$(?![\s$])([^$\n]+?)(?<![\s\\])\$(?![\d$])/g;
+// A string's maths as text, for the slide images and the .pptx (no Markdown around it to escape for).
+export const mathAsText = (s: string) => s.replace(DISPLAY, (_, t: string) => latexText(t)).replace(INLINE, (_, t: string) => latexText(t));
+
 export function mathToText(md: string) {
   const esc = (t: string) => t.replace(/[\\*_`[\]<>|~$#]/g, '\\$&');
   const prose = (p: string) =>
@@ -131,7 +136,7 @@ export function mathToText(md: string) {
       .map((q, j) =>
         j % 2
           ? q
-          : q.replace(/\$\$([\s\S]+?)\$\$/g, (_, t: string) => esc(latexText(t))).replace(/(?<![\\$\w])\$(?![\s$])([^$\n]+?)(?<![\s\\])\$(?![\d$])/g, (_, t: string) => esc(latexText(t))),
+          : q.replace(DISPLAY, (_, t: string) => esc(latexText(t))).replace(INLINE, (_, t: string) => esc(latexText(t))),
       )
       .join('');
   // fenced code blocks stay

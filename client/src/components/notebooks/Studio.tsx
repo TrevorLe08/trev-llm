@@ -2,11 +2,12 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useMatch, useNavigate } from 'react-router';
-import { AlertTriangle, ChartNoAxesCombined, ChevronDown, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, MessageSquare, Mic, MoreVertical, Network, Pencil, Podcast, Presentation, Table2, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChartNoAxesCombined, ChevronDown, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, MessageSquare, Mic, MoreVertical, Network, Pencil, Podcast, Presentation, Table2, Trash2, Clapperboard } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { conversationsQuery, queryClient, studioQuery } from '@/api/queries.ts';
 import type { Cited, InfographicContent, NotebookView, Podcast as PodcastContent, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
 import PodcastPlayer from '@/components/notebooks/PodcastPlayer.tsx';
+import VideoPlayer from '@/components/notebooks/VideoPlayer.tsx';
 import { send } from '@/state/chat.ts';
 import { chatPath } from '@/lib/paths.ts';
 import { AUTO } from '@/state/models.ts';
@@ -21,6 +22,7 @@ import { ask } from '@/components/layout/AskDialog.tsx';
 import { Infographic } from '@/components/notebooks/Infographic.tsx';
 import { MindMap } from '@/components/notebooks/MindMap.tsx';
 import { SlideDeck } from '@/components/notebooks/SlideDeck.tsx';
+import type { DeckView } from '@/components/notebooks/HtmlSlide.tsx';
 import { DataTable, Faq, Flashcards, KeyPoints, Quiz, StudyGuide, SummaryView, unverified } from '@/components/notebooks/StudyViews.tsx';
 import { CreateDialog, PromptDialog, type StudioKind } from '@/components/notebooks/StudioDialogs.tsx';
 import { onReply } from '@/components/ui-intelligent/compose.ts';
@@ -81,6 +83,17 @@ const KINDS: StudioKind[] = [
     text: 'text-indigo-500',
     count: 'slides',
     topic: { label: FOCUS, hints: ['A 10-minute talk on how memory works', 'For an audience that is new to the subject', 'One slide for each chapter'] },
+  },
+  {
+    kind: 'video',
+    label: 'Video',
+    icon: Clapperboard,
+    bg: 'bg-red-500/15',
+    text: 'text-red-500',
+    count: 'slides',
+    narrator: true,
+    reads: 30_000,
+    topic: { label: FOCUS, hints: ['A 5-minute explainer of chapter 2', 'For someone new to the subject, with everyday examples', 'Only the steps of the main process'] },
   },
   {
     kind: 'podcast',
@@ -150,7 +163,7 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
     if (o.status === 'done' && (await ask({ title: 'Delete this?', description: `"${o.title}" will be deleted.`, confirm: 'Delete', destructive: true })) === null) return;
     save(await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}`, 'DELETE')));
   };
-  // a podcast's script read aloud anew (after a failure, or with another voice model)
+  // a podcast's script or a video's narration read aloud anew (after a failure, or with another voice model)
   const record = async (o: StudioOutput) => save(await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}/record`, 'POST', {})));
   const rename = async (o: StudioOutput) => {
     const title = (await ask({ title: 'Rename', input: o.title, confirm: 'Rename' }))?.trim();
@@ -210,7 +223,7 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
                     <DropdownMenuItem onSelect={() => setPrompt(o)}>
                       <Info /> Prompt and sources
                     </DropdownMenuItem>
-                    {o.kind === 'podcast' && o.content && (
+                    {(o.kind === 'podcast' || o.kind === 'video') && o.content && (
                       <DropdownMenuItem disabled={o.status === 'running'} onSelect={() => void record(o)}>
                         <Mic /> Record again
                       </DropdownMenuItem>
@@ -223,7 +236,7 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
                 </DropdownMenu>
               </div>
               <p className="ml-6 text-xs text-muted-foreground">
-                {[o.model, o.tokens && `${fmtTokens(o.tokens)} tokens`, o.status === 'running' ? o.progress || (o.tries > 1 ? `trying again (${o.tries})…` : o.kind === 'podcast' ? 'writing the script…' : 'making…') : o.tries > 1 && `${o.tries} tries`].filter(Boolean).join(' · ')}
+                {[o.model, o.tokens && `${fmtTokens(o.tokens)} tokens`, o.status === 'running' ? o.progress || (o.tries > 1 ? `trying again (${o.tries})…` : o.kind === 'podcast' ? 'writing the script…' : o.kind === 'video' ? 'making the slides…' : 'making…') : o.tries > 1 && `${o.tries} tries`].filter(Boolean).join(' · ')}
               </p>
               {o.error && <p className="ml-6 text-xs text-destructive">{o.error}</p>}
             </li>
@@ -297,7 +310,7 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }:
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       {/* one height for every output, so moving between parts, cards or questions does not resize the dialog */}
-      <DialogContent className={cn('flex h-[85vh] flex-col gap-3', o.content?.cards || o.content?.questions ? 'sm:max-w-2xl' : o.kind === 'podcast' ? 'sm:max-w-6xl' : 'sm:max-w-7xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
+      <DialogContent className={cn('flex h-[85vh] flex-col gap-3', o.content?.cards || o.content?.questions ? 'sm:max-w-2xl' : o.kind === 'podcast' || o.kind === 'video' ? 'sm:max-w-6xl' : 'sm:max-w-7xl')} onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader className="pr-8">
           <DialogTitle className="text-base">{o.title}</DialogTitle>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -311,7 +324,9 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }:
         {/* SPLIT: a summary or study guide fills this box, its two panes scrolling apart (StudyViews.tsx: Split) */}
         {/* its text can be selected, to copy or (data-studio, not in a quiz) to Reply on: layout/RightClickMenu.tsx */}
         <div data-selectable data-studio={o.kind} className={cn('relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto', SPLIT.has(o.kind) && '@container flex flex-col')}>
-          {o.kind === 'podcast' && o.content?.lines ? (
+          {o.kind === 'video' && o.content?.slides && o.content.narration ? (
+            <VideoPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} deck={o.content as DeckView} narration={o.content.narration} />
+          ) : o.kind === 'podcast' && o.content?.lines ? (
             <PodcastPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} title={o.title} p={o.content as unknown as PodcastContent} />
           ) : o.kind === 'infographic' && o.content ? (
             <Infographic title={o.title} data={o.content as unknown as InfographicContent} />
@@ -328,7 +343,7 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }:
           ) : o.content?.root ? (
             <MindMap title={o.title} root={o.content.root} onAsk={onExplain} />
           ) : o.content?.slides ? (
-            <SlideDeck base={`/api/notebooks/${notebookId}/studio/${o.id}`} pptx={`/api/notebooks/${notebookId}/studio/${o.id}/slides.pptx`} title={o.content.title} slides={o.content.slides} />
+            <SlideDeck deck={o.content as DeckView} pptx={`/api/notebooks/${notebookId}/studio/${o.id}/slides.pptx`} />
           ) : o.content?.rows ? (
             <DataTable title={o.title} columns={o.content.columns ?? []} rows={o.content.rows} />
           ) : (

@@ -204,3 +204,34 @@ test("an agent makes a podcast with nb_studio: every choice, voices by their nam
   assert.equal(spoken.length, 4);
   assert.match(await go({ kind: 'quiz', speakers: 2 }), /for a podcast only/);
 });
+
+test('a video: slides whose notes are the narration, each read aloud in one voice; its slides and clips are served', async () => {
+  await call('PUT', '/settings/voice', { choice: { providerId: 'lm', model: 'edge-tts' } });
+  const nb = await notebook();
+  const deck = (notes: string[]) =>
+    JSON.stringify({
+      title: 'Hoán vị lặp',
+      markdown: notes.map((n, i) => `## Phần ${i + 1}\n- một ý ngắn\n- một ý nữa${n ? `\nNote: ${n}` : ''}`).join('\n\n'),
+    });
+  // a slide without its narration: told, and made again
+  replies = [deck(['Hôm nay ta học hoán vị lặp.', '']), deck(['Hôm nay ta học hoán vị lặp.', 'Vậy là hết bài.'])];
+  asked.length = 0;
+  spoken.length = 0;
+  const id = ((await call('POST', `/notebooks/${nb}/studio`, { kind: 'video', providerId: 'lm', model: 'main', options: { voices: ['vi-VN-NamMinhNeural'] } })).data as Out[])[0].id;
+  const o = (await wait(nb, id)) as unknown as { status: string; error: string | null; content: { slides: unknown[]; narration: number[]; audio: string; voice: string } };
+  assert.equal(o.status, 'done', o.error ?? '');
+  assert.match(asked[0].messages.at(-1)!.content, /one narrator reads each Note: aloud, word for word/);
+  assert.match(asked[1].messages.at(-1)!.content, /every slide needs a Note: line/);
+  assert.deepEqual(spoken.map((s) => [s.model, s.input]), [
+    ['edge-tts/vi-VN-NamMinhNeural', 'Hoán vị lặp'], // the title over the cover
+    ['edge-tts/vi-VN-NamMinhNeural', 'Hôm nay ta học hoán vị lặp.'],
+    ['edge-tts/vi-VN-NamMinhNeural', 'Vậy là hết bài.'],
+  ]);
+  assert.deepEqual(o.content.narration, [10 * 'Hoán vị lặp'.length, 10 * 'Hôm nay ta học hoán vị lặp.'.length, 10 * 'Vậy là hết bài.'.length]);
+  assert.equal(o.content.voice, 'vi-VN-NamMinhNeural');
+  const get = (u: string) => fetch(`${base}/notebooks/${nb}/studio/${id}${u}`);
+  assert.equal((await get('/slides/1.png')).headers.get('content-type'), 'image/png');
+  assert.equal((await get('/slides/3.png')).status, 200);
+  assert.equal((await get('/narration/2')).headers.get('content-type'), 'audio/wav');
+  assert.equal((await get('/narration/3')).status, 404);
+});

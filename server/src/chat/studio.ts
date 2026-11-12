@@ -16,6 +16,7 @@ import type { Entry } from '../tools/index.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { estTokens } from './context.ts';
 import { markdownDeck, SLIDES_FORMAT } from './office.ts';
+import type { Deck } from './slides.ts';
 import { notebookSources, readable, type Source } from './notebooks.ts';
 import { fileBudget, fn } from './projects.ts';
 import { Params, apiParams } from './schema.ts';
@@ -78,6 +79,7 @@ interface Kind {
   shapeFor?: (o: StudioOptions) => z.ZodType<{ title: string }>; // instead of shape, likewise
   exampleFor?: (o: StudioOptions) => string; // instead of example, likewise
   record?: boolean; // read aloud once written (recordPodcast)
+  narrate?: boolean; // a video: the title and each slide's note read aloud once written (narrateVideo)
   // after the shape is right: what the app adds or fixes before saving (the quotes checked against the sources)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   check?: (value: any, docs: Source[]) => Promise<{ title: string }>;
@@ -469,6 +471,20 @@ export const KINDS: Record<string, Kind> = {
   },
 };
 
+// A video overview: a slide deck whose notes are its narration, each slide shown while its note is read aloud by one voice
+// (the app plays them in turn, and the browser records them into a video file: client VideoPlayer.tsx).
+KINDS.video = {
+  ...KINDS.slides,
+  label: 'Video',
+  ask:
+    KINDS.slides.ask +
+    ' This deck becomes a narrated video: one narrator reads each Note: aloud, word for word, while its slide shows. So write every Note: as the narration itself, in 2 to 4 full spoken sentences that explain the slide and lead on to the next one; the Note: of the first slide opens the video with what it is about and that of the last one closes it. No stage directions and no "on this slide".',
+  counts: { fewer: '4 to 6', standard: '6 to 9', more: '10 to 14' },
+  shape: (KINDS.slides.shape as z.ZodType<Deck>).refine((d) => d.slides.every((s) => s.notes.trim()), { message: 'every slide needs a Note: line, the words the narrator says over it' }),
+  room: OVERVIEW_ROOM, // it talks about the whole of the sources
+  narrate: true,
+};
+
 // A flashcard as edited in the app: one the person adds has no passage behind it (verified false).
 export const EditedCard = z.object({
   front: z.string().trim().min(1).max(2000),
@@ -636,31 +652,65 @@ export async function recordPodcast(id: string, p: Podcast, o: StudioOptions, si
   return { ...p, speakers: p.speakers.map((s, i) => ({ ...s, voice: voices[i] })), lines, audio: mime === 'audio/wav' ? 'wav' : 'mp3', voiceModel: choice.model };
 }
 
+// ---------- a video's narration: one clip per slide in data/studio-audio/<output id>/<n>.<ext>, the cover first ----------
+export interface Video extends Deck {
+  narration?: number[]; // ms of each clip, once read aloud: the title over the cover, then each slide's note
+  audio?: 'mp3' | 'wav';
+  voiceModel?: string;
+  voice?: string;
+}
+export const narrationOf = (v: Deck) => [v.title, ...v.slides.map((s) => s.notes)];
+
+// Reads the title and every slide's note aloud with the Voice tab's model, in one voice.
+export async function narrateVideo(id: string, v: Video, o: StudioOptions, signal: AbortSignal): Promise<Video> {
+  const choice = voiceChoice();
+  if (!choice) throw new Error('no voice model is picked: pick one on the Models page, Voice tab, then press Record again');
+  await heygenVoicesOf(choice);
+  const voice = o.voices?.[0] || defaultVoices(choice.model, 1, o.language)[0] || '';
+  const row = get<{ notebook_id: string; conversation_id: string | null }>('SELECT notebook_id, conversation_id FROM studio_outputs WHERE id = ?', id);
+  const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id };
+  dropAudio(id);
+  mkdirSync(audioDir(id), { recursive: true });
+  let mime: Sound['mime'] | undefined;
+  const texts = narrationOf(v);
+  const narration: number[] = [];
+  for (const [i, text] of texts.entries()) {
+    run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Recording ${i + 1}/${texts.length}`, Date.now(), id);
+    const s = await speak(choice, voice, text, signal, use);
+    if (mime && s.mime !== mime) throw new Error('the voice model sent MP3 for some slides and WAV for others');
+    mime = s.mime;
+    writeFileSync(path.join(audioDir(id), `${i}.${mime === 'audio/wav' ? 'wav' : 'mp3'}`), s.bytes);
+    narration.push(s.ms);
+  }
+  return { ...v, narration, audio: mime === 'audio/wav' ? 'wav' : 'mp3', voiceModel: choice.model, voice };
+}
+
 // The script is kept whatever happens to the voices: Record again reads it aloud without writing it again. Never throws
 // (make's loop would take a voice failure for a bad answer and write the script again).
-async function recordInto(id: string, script: Podcast, o: StudioOptions, signal: AbortSignal) {
+async function recordInto<T extends Podcast | Video>(id: string, script: T, o: StudioOptions, signal: AbortSignal, read: (id: string, script: T, o: StudioOptions, signal: AbortSignal) => Promise<T>) {
   const { audio: _a, ...bare } = script; // until read aloud again
   run("UPDATE studio_outputs SET title = ?, content = ?, progress = 'Recording…', updated_at = ? WHERE id = ?", script.title, JSON.stringify(bare), Date.now(), id);
   try {
-    const done = await recordPodcast(id, script, o, signal);
+    const done = await read(id, script, o, signal);
     run("UPDATE studio_outputs SET status = 'done', content = ?, error = NULL, progress = '', updated_at = ? WHERE id = ?", JSON.stringify(done), Date.now(), id);
   } catch (err) {
     if (signal.aborted) return; // deleted, or stopped with its notebook
     dropAudio(id);
-    run("UPDATE studio_outputs SET status = 'error', error = ?, progress = '', updated_at = ? WHERE id = ?", `The script is written, but reading it aloud failed: ${(err as Error).message}`, Date.now(), id);
+    run("UPDATE studio_outputs SET status = 'error', error = ?, progress = '', updated_at = ? WHERE id = ?", `${'lines' in script ? 'The script is written' : 'The slides are made'}, but reading it aloud failed: ${(err as Error).message}`, Date.now(), id);
   }
 }
 
 // Record again: a podcast whose script is there, read aloud anew (after a failure, or with other voices).
 export function recordAgain(id: string, voices?: string[]) {
   const row = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', id);
-  if (row?.kind !== 'podcast' || !row.content) throw new HttpError(400, 'Only a podcast with its script can be recorded again');
+  if ((row?.kind !== 'podcast' && row?.kind !== 'video') || !row.content) throw new HttpError(400, 'Only a podcast or a video with its script can be recorded again');
   if (running.has(id)) throw new HttpError(409, 'It is being made now');
   const o = { ...(JSON.parse(row.options) as StudioOptions), ...(voices && { voices }) };
   run("UPDATE studio_outputs SET status = 'running', error = NULL, options = ?, updated_at = ? WHERE id = ?", JSON.stringify(o), Date.now(), id);
   const ac = new AbortController();
   running.set(id, ac);
-  void recordInto(id, JSON.parse(row.content) as Podcast, o, ac.signal).finally(() => running.delete(id));
+  const content = JSON.parse(row.content);
+  void (row.kind === 'video' ? recordInto(id, content as Video, o, ac.signal, narrateVideo) : recordInto(id, content as Podcast, o, ac.signal, recordPodcast)).finally(() => running.delete(id));
 }
 
 // A server stopped mid-way leaves rows marked running that nothing will finish.
@@ -706,7 +756,7 @@ export const STUDIO_PARAMS = {
   thinking: { type: 'string', enum: ['none', 'low', 'medium', 'high'], description: 'How long the model making it may think first. Leave out for low (medium for an extend quiz); medium or high only when the user asks' },
   style: { type: 'string', enum: ['talk', 'lesson'], description: 'podcast only: talk = 2 to 4 people talking it over (default), lesson = 1 or 2 teachers teaching it. count sets its length: fewer about 3 minutes, standard about 6, more about 11' },
   speakers: { type: 'number', description: 'podcast only: how many voices, 2 to 4 for a talk, 1 or 2 for a lesson' },
-  voices: { type: 'array', items: { type: 'string' }, description: "podcast only: each speaker's voice in order, by the id or name of a voice of the Voice tab's model, '' for that speaker's default; only when the user names voices (a wrong one gets the list back). Leave out for the defaults, taking turns female and male" },
+  voices: { type: 'array', items: { type: 'string' }, description: "podcast: each speaker's voice in order; video: one voice, the narrator's. Given by the id or name of a voice of the Voice tab's model, '' for that speaker's default; only when the user names voices (a wrong one gets the list back). Leave out for the defaults, taking turns female and male" },
 };
 
 export function studioTool(notebookId: string, conversationId: string, who: () => { provider: ProviderRow; model: string }, ui: boolean): [string, Entry] {
@@ -746,8 +796,10 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
         if (!o.success) return { ok: false, text: `Wrong options: ${o.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}` };
         if (o.data.extend && kind !== 'quiz') return { ok: false, text: 'extend is for a quiz only: leave it out for this kind.' };
         if (o.data.extras && kind !== 'studyguide') return { ok: false, text: 'extras is for a studyguide only: make each of those as its part of a studyguide.' };
-        if ((o.data.style || o.data.speakers || o.data.voices) && kind !== 'podcast') return { ok: false, text: 'style, speakers and voices are for a podcast only: leave them out for this kind.' };
-        if (kind === 'podcast') {
+        if ((o.data.style || o.data.speakers) && kind !== 'podcast') return { ok: false, text: 'style and speakers are for a podcast only: leave them out for this kind.' };
+        if (o.data.voices && kind !== 'podcast' && kind !== 'video') return { ok: false, text: 'voices are for a podcast or a video only: leave them out for this kind.' };
+        if (o.data.voices && kind === 'video' && o.data.voices.length > 1) return { ok: false, text: 'a video has one narrator: give one voice.' };
+        if (kind === 'podcast' || kind === 'video') {
           // said before a script is written for nothing: it is read aloud with the Voice tab's model
           const vc = voiceChoice();
           if (!vc) return { ok: false, text: 'No voice model is picked yet: ask the user to pick one on the Models page, Voice tab, then try again.' };
@@ -829,7 +881,8 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
       const p = parseShape(text, shape);
       if (p.ok) {
         const value = kind.check ? await kind.check(p.value, docs) : p.value;
-        if (kind.record) return await recordInto(id, value as Podcast, o, signal);
+        if (kind.record) return await recordInto(id, value as Podcast, o, signal, recordPodcast);
+        if (kind.narrate) return await recordInto(id, value as Video, o, signal, narrateVideo);
         run("UPDATE studio_outputs SET status = 'done', title = ?, content = ?, error = NULL, updated_at = ? WHERE id = ?", value.title, JSON.stringify(value), Date.now(), id);
         return;
       }

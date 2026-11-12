@@ -11,7 +11,7 @@ import { MAX_SOURCES, addNote, getNotebook, notebookSources, readable, saveNote,
 import { assertMayUse } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
 import { attachment, deckPptx, fileName, layoutDeck, slidePng, type Deck } from '../chat/slides.ts';
-import { audioDir, dropAudio, EditedCard, KINDS, recordAgain, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast } from '../chat/studio.ts';
+import { audioDir, dropAudio, EditedCard, KINDS, recordAgain, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
 import { joinSounds } from '../chat/speech.ts';
 import { AUTO } from '../models/auto.ts';
 import { getProvider } from '../models/providers.ts';
@@ -235,7 +235,8 @@ notebooks.post('/:id/studio', (req, res) => {
 // never changes (the previews are cached as such).
 function deckOf(notebookId: string, outputId: string) {
   const o = studioOutputs(getNotebook(notebookId).id).find((x) => x.id === outputId);
-  if (o?.kind !== 'slides' || o.status !== 'done' || !o.content) throw new HttpError(404, 'Slides not found');
+  // a video's slides show once made, also while (or after failing) to read them aloud
+  if (!((o?.kind === 'slides' && o.status === 'done') || o?.kind === 'video') || !o.content?.slides) throw new HttpError(404, 'Slides not found');
   return { title: o.title, deck: o.content as unknown as Deck };
 }
 
@@ -295,6 +296,17 @@ notebooks.get('/:id/studio/:outputId/audio', (req, res) => {
   if (!parts.length) throw new HttpError(404, 'Podcast sound not found');
   res.set({ 'Content-Type': SOUND[p.audio!], 'Content-Disposition': attachment(fileName(title, p.audio!)), 'X-Content-Type-Options': 'nosniff' });
   res.send(Buffer.from(joinSounds(parts, SOUND[p.audio!])));
+});
+
+// A video's narration of slide n (0 is the cover).
+notebooks.get('/:id/studio/:outputId/narration/:n', (req, res) => {
+  const o = studioOutputs(getNotebook(req.params.id).id).find((x) => x.id === req.params.outputId);
+  const v = o?.content as unknown as Video | null;
+  const i = Number(req.params.n);
+  const file = o && v?.audio && path.join(audioDir(o.id), `${i}.${v.audio}`);
+  if (o?.kind !== 'video' || !file || !Number.isInteger(i) || v?.narration?.[i] === undefined || !existsSync(file)) throw new HttpError(404, 'No such clip');
+  res.set({ 'Content-Type': SOUND[v.audio!], 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=3600' });
+  res.sendFile(file);
 });
 
 // Reads a podcast's script aloud again (after a failure, or with other voices).

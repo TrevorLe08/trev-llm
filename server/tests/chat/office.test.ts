@@ -163,3 +163,17 @@ test('pdf: a character Noto Sans lacks (∀, Chinese) comes from a font of the c
   const fonts = (await renderFile('pdf', '# T\n\n∀x ∃y 中文\n')).toString('latin1').match(/BaseFont \/[A-Z]+\+[\w-]+/g) ?? [];
   assert.ok(fonts.some((f) => f.includes('SegoeUISymbol')) && fonts.some((f) => f.includes('MicrosoftYaHei')), fonts.join(' '));
 });
+
+test('a deck keeps its maths as LaTeX for the HTML slides; the images and the .pptx get it as text', async () => {
+  const { layoutDeck } = await import('../../src/chat/slides.ts');
+  const d = markdownDeck('## Công thức\n- Diện tích $S = \\pi r^2$\n- Chỉ số $a_1 + a_2$, giá $5\nNote: Ta có $$\\frac{a}{b}$$');
+  // the _ of a_1 is not read as emphasis, and "$5" stays money
+  assert.deepEqual(d.slides[0].bullets, ['Diện tích $S = \\pi r^2$', 'Chỉ số $a_1 + a_2$, giá $5']);
+  assert.equal(d.slides[0].notes, 'Ta có $$\\frac{a}{b}$$');
+  const drawn = JSON.stringify(layoutDeck(d)[1]);
+  assert.match(drawn, /S = πr²/);
+  assert.match(drawn, /a₁ \+ a₂/);
+  assert.doesNotMatch(drawn, /\\\\pi|\$S/);
+  const pptx = strFromU8(unzipSync(await renderFile('pptx', '# Deck\n## Một\n- $x^{2}$ nhỏ\nNote: $\\alpha$'))['ppt/slides/slide2.xml']);
+  assert.match(pptx, /x² nhỏ/);
+});

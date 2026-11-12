@@ -412,7 +412,16 @@ function slideOf(title: string, bs: Block[]): DeckSlide {
 }
 
 // Also used to preview a created deck (its slide images), so both read the Markdown the same way.
-export function markdownDeck(md: string) {
+export function markdownDeck(md: string): Deck {
+  // the maths is kept as LaTeX (layoutDeck and deckPptx make it text): held out of the Markdown parser, whose _ and *
+  // would read parts of it as emphasis, and put back in the deck's strings after
+  const maths: string[] = [];
+  const deck = readDeck(md.replace(MATH, (m) => `${maths.push(m) - 1}`));
+  return JSON.parse(JSON.stringify(deck), (_k, v: unknown) => (typeof v === 'string' ? v.replace(/(\d+)/g, (_, i: string) => maths[Number(i)]) : v));
+}
+const MATH = /\$\$[\s\S]+?\$\$|(?<![\\$\w])\$(?![\s$])[^$\n]+?(?<![\s\\])\$(?![\d$])/g;
+
+function readDeck(md: string) {
   const deck: Deck = { title: '', slides: [] };
   const groups: { title: string; bs: Block[] }[] = [];
   for (const b of parse('pptx', md)) {

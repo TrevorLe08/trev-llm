@@ -272,8 +272,17 @@ export interface MindNode {
   label: string;
   children?: MindNode[];
 }
+// A slide's own layout (server chat/slides.ts Body); none: cards for 2 to 4 short bullets, a list for more, a divider for none
+export type SlideBody =
+  | { k: 'steps'; items: string[] }
+  | { k: 'quote'; text: string; by: string }
+  | { k: 'stats'; items: { value: string; label: string }[] }
+  | { k: 'columns'; cols: { heading: string; items: string[] }[] }
+  | { k: 'table'; rows: string[][] };
 export interface StudioSlide {
   title: string;
+  icon?: string; // a lucide icon's name
+  body?: SlideBody;
   bullets: string[];
   notes: string; // what the speaker says
 }
@@ -284,7 +293,7 @@ export interface StudioOutput {
   kind: string;
   title: string;
   status: 'running' | 'done' | 'error';
-  content: { title: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[]; summary?: { sections: StudioSection[] }; faq?: StudioSection[]; table?: { columns: string[]; rows: StudioRow[] } } & Partial<Podcast> | null; // by kind; a study guide may also have points, summary, faq, table (StudioOptions.extras)
+  content: { title: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[]; narration?: number[]; summary?: { sections: StudioSection[] }; faq?: StudioSection[]; table?: { columns: string[]; rows: StudioRow[] } } & Partial<Podcast> | null; // by kind; a study guide may also have points, summary, faq, table (StudioOptions.extras)
   error: string | null;
   progress: string; // how far a long job has got ("Recording 12/40"); '' = nothing to say
   model: string;

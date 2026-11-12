@@ -30,6 +30,7 @@ export interface StudioKind {
   extras?: boolean; // offers parts made in the same call (the study guide)
   hidden?: boolean; // no tile: now a part of the study guide, kept for what was made before
   podcast?: boolean; // asks the style, the speakers, the length in minutes and the voices
+  narrator?: boolean; // a video: asks the voice that reads it
   topic: { label: string; hints: string[] };
 }
 
@@ -131,8 +132,8 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
   const [style, setStyle] = useState<keyof typeof STYLES>('talk');
   const [speakers, setSpeakers] = useState(2);
   const [voices, setVoices] = useState<string[]>([]);
-  const { data: voice } = useQuery({ ...voiceQuery, enabled: !!k.podcast });
-  const { data: voiceList = [] } = useQuery({ ...voicesQuery(voice?.choice?.model ?? ''), enabled: !!k.podcast && !!voice?.choice });
+  const { data: voice } = useQuery({ ...voiceQuery, enabled: !!(k.podcast || k.narrator) });
+  const { data: voiceList = [] } = useQuery({ ...voicesQuery(voice?.choice?.model ?? ''), enabled: !!(k.podcast || k.narrator) && !!voice?.choice });
   const chosen = sources.filter((s) => picked.includes(s.id));
   const tokens = chosen.reduce((n, s) => n + s.tokens, 0);
   const reads = k.reads && chosen.some((s) => s.tokens > BIG && (s.summary?.status !== 'done' || s.summary.stale)) ? k.reads : READS;
@@ -147,6 +148,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
       const chosen = voices.slice(0, speakers);
       if (chosen.some(Boolean)) o.voices = Array.from({ length: speakers }, (_, i) => chosen[i] ?? ''); // '': the default voice
     }
+    if (k.narrator && voices[0]) o.voices = [voices[0]];
     if (k.difficulty) o.difficulty = difficulty;
     if (language !== 'auto') o.language = language;
     if (thinking !== 'low') o.thinking = thinking;
@@ -215,6 +217,29 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
                 <p className="text-xs text-muted-foreground">Automatic takes turns female and male, in the podcast&apos;s language. Read with {voice?.choice?.model ?? 'the Voice tab\'s model'}.</p>
               </div>
             </>
+          )}
+          {k.narrator && (
+            <div className="space-y-2 sm:col-span-2">
+              <p className="text-sm font-medium">Narrator</p>
+              {voice?.choice ? (
+                <Select value={voices[0] || AUTO_VOICE} onValueChange={(v) => setVoices([v === AUTO_VOICE ? '' : v])}>
+                  <SelectTrigger className="w-64" aria-label="Narrator voice">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={AUTO_VOICE}>Automatic</SelectItem>
+                    {voiceList.map((v) => (
+                      <SelectItem key={v.id} value={v.id}>
+                        {voiceLabel(v)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <p className="text-xs text-amber-600">No voice model yet: the slides are made, and read aloud once you pick one on Models, Voice tab (then Record again).</p>
+              )}
+              <p className="text-xs text-muted-foreground">Each slide shows while its notes are read aloud; Automatic picks a voice in the video&apos;s language. Read with {voice?.choice?.model ?? "the Voice tab's model"}.</p>
+            </div>
           )}
           {k.count && (
             <div className="space-y-2">
