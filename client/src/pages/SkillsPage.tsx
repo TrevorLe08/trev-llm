@@ -81,7 +81,7 @@ export default function SkillSettings() {
           disabled={!!busy}
           className="cursor-pointer flex items-center gap-3 rounded-xl border border-dashed bg-card p-4 text-left shadow-xs transition-colors hover:border-primary hover:bg-primary/5 disabled:opacity-60"
         >
-          {busy === 'zip' ? <Spinner className="size-6 shrink-0 text-primary" /> : <FileArchive className="size-6 shrink-0 text-primary" />}
+          {busy === 'zip' ? <Spinner kind="busy" className="size-6 shrink-0 text-primary" /> : <FileArchive className="size-6 shrink-0 text-primary" />}
           <span>
             <span className="block text-sm font-medium">Upload file .zip</span>
             <span className="block text-xs text-muted-foreground">One or more skills in a zip file, up to 50 MB</span>
@@ -92,7 +92,7 @@ export default function SkillSettings() {
           disabled={!!busy}
           className="cursor-pointer flex items-center gap-3 rounded-xl border border-dashed bg-card p-4 text-left shadow-xs transition-colors hover:border-primary hover:bg-primary/5 disabled:opacity-60"
         >
-          {busy === 'folder' ? <Spinner className="size-6 shrink-0 text-primary" /> : <FolderUp className="size-6 shrink-0 text-primary" />}
+          {busy === 'folder' ? <Spinner kind="busy" className="size-6 shrink-0 text-primary" /> : <FolderUp className="size-6 shrink-0 text-primary" />}
           <span>
             <span className="block text-sm font-medium">Upload folder</span>
             <span className="block text-xs text-muted-foreground">Pick a skill folder (or a folder of skills), up to 100 MB</span>

@@ -223,7 +223,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
         {dragging && <DropOverlay label={inProject ? 'Drop files or folders to add them to the Trev' : inNotebook ? 'Drop documents to add them as sources' : 'Drop files here to attach'} className="rounded-2xl" />}
         {adding && (
           <div className="flex items-center gap-1.5 px-3 pt-3 text-xs text-muted-foreground">
-            <Spinner className="size-3.5" /> {adding}
+            <Spinner kind="busy" className="size-3.5" /> {adding}
           </div>
         )}
         {(command || picked.length > 0) && (
@@ -322,7 +322,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
                 aria-label="Attach files"
                 title="Attach images or documents: PDF, Word, Excel, PowerPoint, text, Markdown, CSV (up to 20 MB). Code and folders go in a Trev."
               >
-                {uploading ? <Spinner /> : <Paperclip />}
+                {uploading ? <Spinner kind="busy" /> : <Paperclip />}
               </Button>
               <input
                 ref={fileInput}

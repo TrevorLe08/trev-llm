@@ -70,7 +70,7 @@ function Panel({ st, onDefaults }: { st: LlamaStatus; onDefaults: () => void }) 
             })
           }
         >
-          {busy === 'restart' ? <Spinner /> : st.router.running ? <RotateCw /> : <Play />} {st.router.running ? 'Restart' : 'Start'}
+          {busy === 'restart' ? <Spinner kind="busy" /> : st.router.running ? <RotateCw /> : <Play />} {st.router.running ? 'Restart' : 'Start'}
         </Button>
       </div>
 
@@ -145,7 +145,7 @@ function Panel({ st, onDefaults }: { st: LlamaStatus; onDefaults: () => void }) 
             </div>
           </div>
           <Button disabled={!dirty || !!busy} onClick={() => void run('save', () => saveLlamaSettings(draft))}>
-            {busy === 'save' && <Spinner />} Save settings
+            {busy === 'save' && <Spinner kind="busy" />} Save settings
           </Button>
         </div>
       </div>

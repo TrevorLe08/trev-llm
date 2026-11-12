@@ -85,7 +85,7 @@ export function ChatPage() {
           {tabs.map((c) => (
             <div key={c.id} role="tab" aria-selected={helper?.id === c.id} className={cn(tabClass, 'pr-1 pl-2.5', helper?.id === c.id && tabOn)}>
               <button className="flex min-w-0 cursor-pointer items-center gap-1.5" onClick={() => openHelper(c.id)} title={helperName(c)}>
-                {helperBusy(c) ? <Spinner className="size-3.5 shrink-0" /> : <HelperIcon call={c} className="size-3.5 shrink-0" />}
+                {helperBusy(c) ? <Spinner kind="helper" className="size-3.5 shrink-0" /> : <HelperIcon call={c} className="size-3.5 shrink-0" />}
                 <span className="max-w-48 truncate">{helperName(c)}</span>
               </button>
               <button

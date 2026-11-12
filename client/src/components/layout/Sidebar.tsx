@@ -117,7 +117,7 @@ function ChatRow({ c, projects }: { c: ConvSummary; projects: Project[] }) {
   return (
     <li className={cn('group flex items-center rounded-md hover:bg-sidebar-accent', c.id === currentId && 'bg-sidebar-accent')}>
       <Link to={chatPath(c.id, c.project_id, c.notebook_id, c.agent_dir)}className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-sm" title={c.title} aria-current={c.id === currentId ? 'page' : undefined}>
-        {(c.active || c.id === streamingId) && <span role="status" aria-label="AI is replying" className="flex shrink-0"><Spinner className="size-3.5 text-primary" /></span>}
+        {(c.active || c.id === streamingId) && <span role="status" aria-label="AI is replying" className="flex shrink-0"><Spinner kind="reply" className="size-3.5 text-primary" /></span>}
         <span className="truncate">{c.title}</span>
       </Link>
       {/* modal={false}: a modal menu closing while the ask dialog opens leaves the page unclickable */}

@@ -190,7 +190,7 @@ export default function ModelsPage() {
                   setTestingAll(false);
                 }}
               >
-                {testingAll ? <Spinner /> : <FlaskConical />}
+                {testingAll ? <Spinner kind="busy" /> : <FlaskConical />}
                 {isLlama ? 'Test loaded models' : 'Test all'} ({testable.length})
               </Button>
               {/* acts on what the filter shows: filter "gemini", hide those, then show the few you want */}

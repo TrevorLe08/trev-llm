@@ -88,7 +88,7 @@ export default function EmbeddingPanel() {
       <div className="flex flex-wrap items-center gap-2">
         <ModelPicker tab="embedding" label="Embedding" value={pick} onChange={setDraft} />
         <Button disabled={!changed || saving} onClick={() => void save({ ...pick, model: pick.model.trim() })}>
-          {saving && <Spinner />} Use this model
+          {saving && <Spinner kind="busy" />} Use this model
         </Button>
         {st?.choice && (
           <Button variant="outline" disabled={saving} onClick={() => void save(null)}>
@@ -138,7 +138,7 @@ export default function EmbeddingPanel() {
             )}
             {st.choice && (
               <Button className="ml-auto" size="sm" variant="outline" disabled={st.running} onClick={() => void build()} title="Embed every notebook source now rather than as questions reach them">
-                {st.running ? <Spinner /> : <Play />} {st.running ? 'Embedding…' : 'Embed all sources now'}
+                {st.running ? <Spinner kind="make" /> : <Play />} {st.running ? 'Embedding…' : 'Embed all sources now'}
               </Button>
             )}
           </div>
@@ -241,7 +241,7 @@ function RerankSection() {
           ))}
         </datalist>
         <Button disabled={!changed || saving} onClick={() => void save({ providerId: pick.providerId, model: pick.model.trim() })}>
-          {saving && <Spinner />} Use this model
+          {saving && <Spinner kind="busy" />} Use this model
         </Button>
         {st?.choice && (
           <Button variant="outline" disabled={saving} onClick={() => void save(null)}>

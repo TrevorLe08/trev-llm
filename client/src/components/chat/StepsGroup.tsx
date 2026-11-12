@@ -21,7 +21,7 @@ export default function StepsGroup({ rounds, live, perRound }: { rounds: Round[]
   return (
     <div className="w-full text-sm">
       <button className="flex max-w-full cursor-pointer items-center gap-1.5 py-1 text-left text-muted-foreground transition-colors hover:text-foreground" onClick={() => setUserOpen(!open)} aria-expanded={open}>
-        {live && <Spinner className="size-4 shrink-0" />}
+        {live && <Spinner kind="tool" className="size-4 shrink-0" />}
         <span className="min-w-0 truncate">{summary.text}</span>
         <LineCounts add={summary.add} del={summary.del} />
         {!live && ms > 0 && <span className="shrink-0 text-xs tabular-nums">· {fmtDuration(ms)}</span>}

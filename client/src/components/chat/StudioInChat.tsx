@@ -48,7 +48,7 @@ function Item({ id, notebookId }: { id: string; notebookId: string }) {
   return (
     <div className="rounded-xl border bg-card/40">
       <div className="flex items-center gap-2 px-4 py-2.5 text-sm">
-        {o.status === 'running' ? <Spinner className="size-4 shrink-0 text-muted-foreground" /> : o.status === 'error' ? <AlertTriangle className="size-4 shrink-0 text-destructive" /> : <Sparkles className="size-4 shrink-0 text-primary" />}
+        {o.status === 'running' ? <Spinner kind="make" className="size-4 shrink-0 text-muted-foreground" /> : o.status === 'error' ? <AlertTriangle className="size-4 shrink-0 text-destructive" /> : <Sparkles className="size-4 shrink-0 text-primary" />}
         <span className="min-w-0 flex-1 truncate font-medium">{o.title}</span>
         <span className="shrink-0 text-xs text-muted-foreground">{o.status === 'running' ? o.progress || 'Being made, it shows here when ready…' : o.status === 'error' ? 'Failed' : 'Studio'}</span>
         {opens && (

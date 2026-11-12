@@ -36,7 +36,7 @@ export default function BrowseButton({
   };
   return (
     <Button type="button" variant="outline" className="shrink-0" disabled={open} onClick={() => void browse()} title={`Pick the ${kind} in Explorer`}>
-      {open ? <Spinner /> : <FolderOpen />} {open ? 'Picking…' : label}
+      {open ? <Spinner kind="busy" /> : <FolderOpen />} {open ? 'Picking…' : label}
     </Button>
   );
 }

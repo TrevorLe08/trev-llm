@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { BobbingDots } from './bobbing-dots.tsx';
 import { BouncingDots } from './bouncing-dots.tsx';
@@ -8,30 +7,29 @@ import { TripleDotSpinner } from './triple-dot-spinner.tsx';
 import { TwinOrbit } from './twin-orbit.tsx';
 import { Typing } from './typing.tsx';
 
+// What is going on, so the same thing always looks the same:
+//   reply  the AI is writing its answer           typing
+//   think  the model is thinking or getting ready  pulsating dots
+//   tool   the AI is using its tools              twin orbit
+//   helper helpers (sub-agents) are working       triple dot spinner
+//   make   the AI makes something: Studio items, pictures, voices, summaries, embeddings   bouncing dots
+//   busy   an action you started: saving, uploading, testing, adding       bobbing dots
+//   load   the app is loading a page or a list    dots
+export type SpinnerKind = 'reply' | 'think' | 'tool' | 'helper' | 'make' | 'busy' | 'load';
+
 // loading-ui loaders (npx shadcn add @loading-ui/<name>), each fitted into the icon-sized box the Spinner takes:
 // a row of dots fills its width; the orbiting ones reach about 4x their middle dot, so that dot is a quarter of it.
-const LOADERS = [
-  <Dots className="w-full" />,
-  <BobbingDots className="w-full" />,
-  <BouncingDots className="w-full" />,
-  <Typing className="w-full" />,
-  <PulsatingDots className="w-[80%]" />, // its dots grow by half
-  <TwinOrbit className="size-[24%]" />,
-  <TripleDotSpinner className="size-[24%]" />,
-];
-const SWITCH_MS = 2400; // how long one style runs before the next takes over
+const LOADERS: Record<SpinnerKind, React.ReactNode> = {
+  reply: <Typing className="w-full" />,
+  think: <PulsatingDots className="w-[80%]" />, // its dots grow by half
+  tool: <TwinOrbit className="size-[24%]" />,
+  helper: <TripleDotSpinner className="size-[24%]" />,
+  make: <BouncingDots className="w-full" />,
+  busy: <BobbingDots className="w-full" />,
+  load: <Dots className="w-full" />,
+};
 
-// A working indicator the size of an icon (size-4 unless the class says otherwise): it starts on a random style of
-// dots and moves on to another every few seconds, for as long as the work lasts.
-export function Spinner({ className }: { className?: string }) {
-  const [pick, setPick] = useState(() => Math.floor(Math.random() * LOADERS.length));
-  useEffect(() => {
-    const t = setInterval(() => setPick((i) => (i + 1 + Math.floor(Math.random() * (LOADERS.length - 1))) % LOADERS.length), SWITCH_MS); // never the same one twice
-    return () => clearInterval(t);
-  }, []);
-  return (
-    <span key={pick} className={cn('relative inline-flex size-4 shrink-0 items-center justify-center animate-in fade-in-0 duration-300', className)}>
-      {LOADERS[pick]}
-    </span>
-  );
+// A working indicator the size of an icon (size-4 unless the class says otherwise).
+export function Spinner({ kind = 'load', className }: { kind?: SpinnerKind; className?: string }) {
+  return <span className={cn('relative inline-flex size-4 shrink-0 items-center justify-center', className)}>{LOADERS[kind]}</span>;
 }

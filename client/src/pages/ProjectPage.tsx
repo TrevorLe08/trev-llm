@@ -164,7 +164,7 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
           action={
             progress ? (
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-                <Spinner className="size-3.5" /> {progress}
+                <Spinner kind="busy" className="size-3.5" /> {progress}
               </span>
             ) : (
               <DropdownMenu modal={false}>

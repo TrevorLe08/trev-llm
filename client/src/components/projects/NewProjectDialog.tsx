@@ -155,7 +155,7 @@ export default function NewProjectDialog({ open, onOpenChange }: { open: boolean
               Cancel
             </Button>
             <Button type="submit" disabled={!name.trim() || busy}>
-              {busy && <Spinner />} {busy && files.length ? `Uploading ${done}/${files.length}…` : 'Create Trev'}
+              {busy && <Spinner kind="busy" />} {busy && files.length ? `Uploading ${done}/${files.length}…` : 'Create Trev'}
             </Button>
           </DialogFooter>
         </form>

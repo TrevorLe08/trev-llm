@@ -116,7 +116,7 @@ export default function ServerDialog({ server, onClose, onSaved }: { server: Mcp
             Cancel
           </Button>
           <Button onClick={() => void save()} disabled={busy || !name.trim() || (transport === 'stdio' ? !command.trim() : !url.trim())}>
-            {busy && <Spinner />} Save
+            {busy && <Spinner kind="busy" />} Save
           </Button>
         </DialogFooter>
       </DialogContent>

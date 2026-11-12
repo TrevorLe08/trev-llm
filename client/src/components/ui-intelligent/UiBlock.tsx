@@ -136,7 +136,7 @@ export default function UiBlock({ text, fallback }: { text: string; fallback: Re
   if ('error' in r)
     return live ? (
       <div className="not-prose my-3 flex items-center gap-2 rounded-xl border border-dashed px-4 py-6 text-sm text-muted-foreground">
-        <Spinner className="size-4" /> Building the interface…
+        <Spinner kind="reply" className="size-4" /> Building the interface…
       </div>
     ) : (
       <Failed reason={r.error} fallback={fallback} />

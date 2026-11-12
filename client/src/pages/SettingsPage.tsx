@@ -218,7 +218,7 @@ function ProviderForm({ p, onDone }: { p?: Provider; onDone?: () => void }) {
         {p ? (
           <>
             <Button variant="outline" onClick={() => void test()} disabled={status?.kind === 'busy'}>
-              {status?.kind === 'busy' && <Spinner />} Test connection
+              {status?.kind === 'busy' && <Spinner kind="busy" />} Test connection
             </Button>
             {p.hasKey && (
               <Button variant="outline" onClick={() => void save('')}>

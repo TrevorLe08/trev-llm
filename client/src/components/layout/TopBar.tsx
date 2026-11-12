@@ -121,7 +121,7 @@ export default function TopBar({ lockedProviderId, projectId, bare, children }: 
         title={test?.status === 'error' ? `Last test failed: ${test.error}` : 'Test whether the model works'}
       >
         {test?.status === 'busy' ? (
-          <Spinner />
+          <Spinner kind="busy" />
         ) : test?.status === 'ok' ? (
           <CheckCircle2 className="text-emerald-600" />
         ) : test?.status === 'error' ? (

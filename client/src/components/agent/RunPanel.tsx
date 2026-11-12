@@ -112,7 +112,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
                   const now = busy && n === next; // the item it is working on
                   return (
                     <li key={n} className={cn('flex gap-2', i.done && 'text-muted-foreground', now && 'font-medium')}>
-                      {i.done ? <CircleCheck className="mt-0.5 size-4 shrink-0" /> : now ? <Spinner className="mt-0.5 size-4 shrink-0" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+                      {i.done ? <CircleCheck className="mt-0.5 size-4 shrink-0" /> : now ? <Spinner kind="tool" className="mt-0.5 size-4 shrink-0" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
                       {String(i.text ?? '')}
                     </li>
                   );
@@ -214,7 +214,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
                       <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
                         {helperBusy(c) ? (
                           <>
-                            <Spinner className="size-3.5" />
+                            <Spinner kind="helper" className="size-3.5" />
                             {c.startedAt && <Elapsed start={c.startedAt} />}
                           </>
                         ) : (

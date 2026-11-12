@@ -66,7 +66,7 @@ export default function PriceList({ providerId, models, filterKey }: { providerI
           </Button>
         )}
         <Button size="sm" disabled={!changed.length || invalid || saving} onClick={() => void save()} title={invalid ? 'A price must be a number from 0 to 10000' : undefined}>
-          {saving ? <Spinner /> : <Save />} Save{changed.length ? ` (${changed.length})` : ''}
+          {saving ? <Spinner kind="busy" /> : <Save />} Save{changed.length ? ` (${changed.length})` : ''}
         </Button>
       </div>
       <ul className="divide-y">

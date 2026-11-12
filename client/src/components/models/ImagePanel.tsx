@@ -68,7 +68,7 @@ export default function ImagePanel() {
       <div className="flex flex-wrap items-start gap-2">
         <ModelPicker tab="image" label="Image" value={pick} onChange={setDraft} />
         <Button disabled={!changed || saving} onClick={() => void save(pick)}>
-          {saving && <Spinner />} Use this model
+          {saving && <Spinner kind="busy" />} Use this model
         </Button>
         {st?.choice && (
           <Button variant="outline" disabled={saving} onClick={() => void save(null)}>
@@ -106,7 +106,7 @@ export default function ImagePanel() {
             </SelectContent>
           </Select>
           <Button variant="outline" disabled={!pick.providerId || !pick.model.trim() || !prompt.trim() || trying} onClick={() => void tryIt()} title="Draw one picture with the model picked above (not kept)">
-            {trying ? <Spinner /> : <ImageIcon />} Try
+            {trying ? <Spinner kind="make" /> : <ImageIcon />} Try
           </Button>
         </div>
         {tried && (

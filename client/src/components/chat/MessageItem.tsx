@@ -223,16 +223,14 @@ export default memo(function MessageItem({ m, isLast, asked }: { m: Message; isL
                 live &&
                 !reasoning &&
                 !live.phase && (
-                  <span className="flex gap-1 py-2" aria-label="Replying">
-                    {[0, 150, 300].map((d) => (
-                      <span key={d} className="size-1.5 animate-bounce rounded-full bg-muted-foreground" style={{ animationDelay: `${d}ms` }} />
-                    ))}
+                  <span className="flex py-2 text-muted-foreground" aria-label="Replying">
+                    <Spinner kind="reply" className="h-4 w-6" />
                   </span>
                 )
               )}
               {live?.phase && (
                 <div className="flex items-center gap-2 py-1 text-sm text-muted-foreground" role="status">
-                  <Spinner className="size-3.5 shrink-0" />
+                  <Spinner kind="think" className="size-3.5 shrink-0" />
                   <span>{live.phase.label}</span>
                   <Elapsed start={live.phase.at} />
                 </div>

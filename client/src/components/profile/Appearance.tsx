@@ -246,7 +246,7 @@ function FontRow({ font }: { font: string }) {
         <Input className="h-8 min-w-56 flex-[2] text-sm" value={link} onChange={(e) => setLink(e.target.value)} placeholder="Google Fonts link, e.g. fonts.google.com/specimen/Inter" aria-label="Google Fonts link" spellCheck={false} />
         <Input className="h-8 min-w-32 flex-1 text-sm" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Name (optional)" aria-label="Name in the menu" />
         <Button type="submit" variant="outline" size="sm" disabled={!link.trim() || busy}>
-          {busy ? <Spinner /> : <Plus />} Add
+          {busy ? <Spinner kind="busy" /> : <Plus />} Add
         </Button>
       </form>
       {error ? (

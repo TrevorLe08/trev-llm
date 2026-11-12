@@ -67,7 +67,7 @@ export default function VoicePanel() {
       <div className="flex flex-wrap items-start gap-2">
         <ModelPicker tab="voice" label="Voice" value={pick} onChange={setDraft} />
         <Button disabled={!changed || saving} onClick={() => void save(pick)}>
-          {saving && <Spinner />} Use this model
+          {saving && <Spinner kind="busy" />} Use this model
         </Button>
         {st?.choice && (
           <Button variant="outline" disabled={saving} onClick={() => void save(null)}>
@@ -109,7 +109,7 @@ export default function VoicePanel() {
           )}
           <Input className="min-w-0 flex-1" value={text} onChange={(e) => setText(e.target.value)} aria-label="Sentence to try" />
           <Button variant="outline" disabled={!pick.providerId || !pick.model.trim() || !text.trim() || trying} onClick={() => void tryIt()} title="Read the sentence aloud with this voice (not kept)">
-            {trying ? <Spinner /> : <Volume2 />} Try
+            {trying ? <Spinner kind="make" /> : <Volume2 />} Try
           </Button>
         </div>
       </div>

@@ -184,7 +184,7 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
             <li key={o.id} className="group rounded-md px-2 py-1.5 hover:bg-accent/50">
               <div className="flex items-center gap-2">
                 {o.status === 'running' ? (
-                  <Spinner className="size-4 shrink-0 text-muted-foreground" />
+                  <Spinner kind="make" className="size-4 shrink-0 text-muted-foreground" />
                 ) : o.status === 'error' ? (
                   <AlertTriangle className="size-4 shrink-0 text-destructive" />
                 ) : (

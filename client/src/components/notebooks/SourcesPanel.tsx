@@ -66,7 +66,7 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
       </div>
       <div className="grid grid-cols-2 gap-2">
         <Button variant="outline" onClick={() => input.current?.click()} disabled={!!progress}>
-          {progress ? <Spinner /> : <Plus />} {progress || 'Add sources'}
+          {progress ? <Spinner kind="busy" /> : <Plus />} {progress || 'Add sources'}
         </Button>
         <Button variant="outline" onClick={async () => { const id = await createNote(notebook.id); if (id) onOpenNote(id); }}>
           <NotebookPen /> Create note
@@ -130,13 +130,13 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
                     <span className={cn('pointer-events-none flex items-center gap-1 text-xs text-muted-foreground transition-opacity group-hover:opacity-0 group-has-focus-visible/end:opacity-0', (o?.status === 'error' || m?.status === 'error') && 'text-destructive')}>
                       {o && scanning ? (
                         <>
-                          <Spinner className="size-3" /> Reading scan {o.done}/{o.total}
+                          <Spinner kind="make" className="size-3" /> Reading scan {o.done}/{o.total}
                         </>
                       ) : o?.status === 'error' ? (
                         'Could not read'
                       ) : m && summing ? (
                         <>
-                          <Spinner className="size-3" /> Summarizing {m.done}/{m.total}
+                          <Spinner kind="make" className="size-3" /> Summarizing {m.done}/{m.total}
                         </>
                       ) : m?.status === 'error' ? (
                         'Summaries failed'
@@ -278,7 +278,7 @@ function MeaningSearch({ st, qkey, notebookId }: { st?: EmbedState; qkey: unknow
         {done ? (
           <CircleCheck className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
         ) : st.running ? (
-          <Spinner className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <Spinner kind="make" className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
         ) : (
           <CircleDashed className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
         )}

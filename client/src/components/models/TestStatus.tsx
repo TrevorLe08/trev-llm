@@ -13,7 +13,7 @@ export default function TestStatus({ r, model }: { r?: TestResult; model: string
   if (r.status === 'busy')
     return (
       <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Spinner className="size-3.5" /> Testing…
+        <Spinner kind="busy" className="size-3.5" /> Testing…
       </span>
     );
   if (r.status === 'ok')

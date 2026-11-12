@@ -47,7 +47,7 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
         {!failed && <LineCounts add={act.add} del={act.del} />}
         {running && (
           <span className="flex shrink-0 items-center gap-1 tabular-nums">
-            <Spinner className="size-3.5" />
+            <Spinner kind="tool" className="size-3.5" />
             {call.startedAt && fmtDuration(now - call.startedAt)}
           </span>
         )}
