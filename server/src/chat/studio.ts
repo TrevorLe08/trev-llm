@@ -631,6 +631,29 @@ export async function studioSample(docs: Source[], budget: number, topic?: strin
   return { text: parts.join('\n\n'), used };
 }
 
+// JSON as models often write it: a raw line break or tab inside a string (a slide deck's Markdown written as it looks),
+// or a backslash JSON does not know (LaTeX's \( or \{), made what was meant. Outside strings nothing changes.
+export function repairJson(s: string) {
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (!inString) {
+      if (ch === '"') inString = true;
+      out += ch;
+    } else if (ch === '\\') {
+      const next = s[i + 1] ?? '';
+      out += '"\\/bfnrtu'.includes(next) && next ? `\\${next}` : `\\\\${next}`;
+      i++;
+    } else if (ch === '"') {
+      inString = false;
+      out += ch;
+    } else if (ch < ' ') out += ch === '\n' ? '\\n' : ch === '\r' ? '\\r' : ch === '\t' ? '\\t' : `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`;
+    else out += ch;
+  }
+  return out;
+}
+
 // The model's answer as the kind's JSON: fences and words around the object are ignored; anything else is an error
 // the next try is told about.
 export function parseShape<T>(raw: string, shape: z.ZodType<T>): { ok: true; value: T } | { ok: false; error: string } {
@@ -641,7 +664,11 @@ export function parseShape<T>(raw: string, shape: z.ZodType<T>): { ok: true; val
   try {
     data = JSON.parse(raw.slice(a, b + 1));
   } catch (err) {
-    return { ok: false, error: `it is not valid JSON (${(err as Error).message})` };
+    try {
+      data = JSON.parse(repairJson(raw.slice(a, b + 1))); // a slip that loses nothing: fixed here rather than paid for again
+    } catch {
+      return { ok: false, error: `it is not valid JSON (${(err as Error).message})` };
+    }
   }
   const r = shape.safeParse(data);
   if (r.success) return { ok: true, value: r.data };

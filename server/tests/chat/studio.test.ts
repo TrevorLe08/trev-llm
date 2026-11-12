@@ -91,6 +91,11 @@ test('parseShape: fences and words around the object are fine; bad JSON or shape
   assert.match((parseShape('{"title": "T", "points": ["a",', shape) as { error: string }).error, /^there is no JSON object|^it is not valid JSON/);
   assert.match((parseShape('{"title":"T","points":[}', shape) as { error: string }).error, /^it is not valid JSON/);
   assert.match((parseShape('{"title":"T","points":[]}', shape) as { error: string }).error, /^it does not have the right shape: points:/);
+  // raw line breaks and tabs in a string, and LaTeX's \( \{ : repaired, not sent back to the model
+  assert.deepEqual(parseShape('{"title":"Deck\n\tone","points":["$\\{x\\}$ and \\(y\\)", "a \\"q\\" \\n b"]}', shape), {
+    ok: true,
+    value: { title: 'Deck\n\tone', points: ['$\\{x\\}$ and \\(y\\)', 'a "q" \n b'] },
+  });
 });
 
 test('studioInput: whole sources while they fit, then one cut short, then none', () => {
