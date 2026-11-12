@@ -9,7 +9,8 @@ import { friendlyError, HttpError, outOfCredit, transient } from '../core/http.t
 import { defaultVoices, heygenVoicesOf, speak, voiceChoice, voicesFor, type Sound } from './speech.ts';
 import { imageChoice, makeImage } from './images.ts';
 import { settingsFor } from '../models/model-settings.ts';
-import { effortParams, listModels } from '../models/providers.ts';
+import { effortParams, getProvider, listModels } from '../models/providers.ts';
+import { assertMayUse } from './privacy.ts';
 import { ensureIndexed, sourceChunks, type Passage } from '../rag/chunks.ts';
 import { hybridSearch } from '../rag/embed.ts';
 import { pageStarts } from '../routes/uploads.ts';
@@ -816,6 +817,26 @@ export function recordAgain(id: string, voices?: string[]) {
   running.set(id, ac);
   const content = JSON.parse(row.content);
   void (row.kind === 'video' ? recordInto(id, content as Video, o, ac.signal, narrateVideo) : recordInto(id, content as Podcast, o, ac.signal, recordPodcast)).finally(() => running.delete(id));
+}
+
+// Try again: an output that failed is made anew in its place, with the same model and choices. A podcast or video whose
+// script was written is only read aloud again (recordAgain): the script is not paid for twice.
+export function retryStudio(id: string) {
+  const row = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', id);
+  if (!row) throw new HttpError(404, 'Not found');
+  if (running.has(id)) throw new HttpError(409, 'It is being made now');
+  if (row.status !== 'error') throw new HttpError(400, 'Only an item that failed can be tried again');
+  if ((row.kind === 'podcast' || row.kind === 'video') && row.content) return recordAgain(id);
+  const kind = KINDS[row.kind];
+  if (!kind) throw new HttpError(400, `Unknown kind "${row.kind}"`);
+  const provider = getProvider(row.provider_id); // gone: 404, and the item stays as it was
+  assertMayUse(provider);
+  dropAudio(id);
+  dropPictures(id);
+  run("UPDATE studio_outputs SET status = 'running', error = NULL, content = NULL, progress = '', tries = 0, tokens = NULL, updated_at = ? WHERE id = ?", Date.now(), id);
+  const ac = new AbortController();
+  running.set(id, ac);
+  void make(id, row.notebook_id, kind, JSON.parse(row.options) as StudioOptions, provider, row.model, ac.signal).finally(() => running.delete(id));
 }
 
 // A server stopped mid-way leaves rows marked running that nothing will finish.

@@ -2,7 +2,7 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useMatch, useNavigate } from 'react-router';
-import { AlertTriangle, ChartNoAxesCombined, ChevronDown, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, MessageSquare, Mic, MoreVertical, Network, Pencil, Podcast, Presentation, Table2, Trash2, Clapperboard } from 'lucide-react';
+import { AlertTriangle, RotateCcw, ChartNoAxesCombined, ChevronDown, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, MessageSquare, Mic, MoreVertical, Network, Pencil, Podcast, Presentation, Table2, Trash2, Clapperboard } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { conversationsQuery, queryClient, studioQuery } from '@/api/queries.ts';
 import type { Cited, InfographicContent, NotebookView, Podcast as PodcastContent, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
@@ -165,6 +165,8 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
   };
   // a podcast's script or a video's narration read aloud anew (after a failure, or with another voice model)
   const record = async (o: StudioOutput) => save(await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}/record`, 'POST', {})));
+  // a failed one made again in its place, with its model and choices (a podcast or video with its script: read aloud again)
+  const retry = async (o: StudioOutput) => save(await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}/retry`, 'POST', {})));
   const rename = async (o: StudioOutput) => {
     const title = (await ask({ title: 'Rename', input: o.title, confirm: 'Rename' }))?.trim();
     if (title && title !== o.title) save(await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}`, 'PATCH', { title })));
@@ -239,6 +241,17 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
                 {[o.model, o.tokens && `${fmtTokens(o.tokens)} tokens`, o.status === 'running' ? o.progress || (o.tries > 1 ? `trying again (${o.tries})…` : o.kind === 'podcast' ? 'writing the script…' : o.kind === 'video' ? 'making the slides…' : 'making…') : o.tries > 1 && `${o.tries} tries`].filter(Boolean).join(' · ')}
               </p>
               {o.error && <p className="ml-6 text-xs text-destructive">{o.error}</p>}
+              {o.status === 'error' && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-1.5 ml-6 h-7 text-xs"
+                  onClick={() => void retry(o)}
+                  title={(o.kind === 'podcast' || o.kind === 'video') && o.content ? 'Reads the script aloud again: it is not written again' : `Makes it again with ${o.model} and the same choices`}
+                >
+                  <RotateCcw /> Try again
+                </Button>
+              )}
             </li>
           ))}
         </ul>

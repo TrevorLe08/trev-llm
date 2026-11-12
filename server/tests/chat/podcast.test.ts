@@ -276,3 +276,18 @@ test('making stops at once on an error another try cannot fix (a refused key), w
   assert.match(o.error ?? '', /Failed after 1 tries/);
   assert.equal(writeCalls, 1);
 });
+
+test('Try again: a failed item is made anew in its place with its model; one not failed is refused', async () => {
+  const nb = await notebook();
+  [refused, writeCalls] = [1, 0];
+  const id = ((await call('POST', `/notebooks/${nb}/studio`, { kind: 'slides', providerId: 'lm', model: 'main' })).data as Out[])[0].id;
+  assert.equal((await wait(nb, id)).status, 'error');
+  replies = [JSON.stringify({ title: 'Hoán vị lặp', markdown: '## Phần 1\n- một ý\n- ý nữa\nNote: nói' })];
+  const list = (await call('POST', `/notebooks/${nb}/studio/${id}/retry`)).data as Out[];
+  assert.equal(list.length, 1); // in its place, not a new item
+  const o = await wait(nb, id);
+  assert.equal(o.status, 'done', o.error ?? '');
+  assert.equal(o.error, null);
+  assert.equal(writeCalls, 2); // the refused try, then the one that wrote it
+  assert.equal((await call('POST', `/notebooks/${nb}/studio/${id}/retry`)).status, 400);
+});

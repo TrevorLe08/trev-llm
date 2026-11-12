@@ -11,7 +11,7 @@ import { MAX_SOURCES, addNote, getNotebook, notebookSources, readable, saveNote,
 import { assertMayUse } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
 import { attachment, deckPptx, fileName, layoutDeck, slidePng, type Deck } from '../chat/slides.ts';
-import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, recordAgain, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
+import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, recordAgain, retryStudio, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
 import { joinSounds } from '../chat/speech.ts';
 import { AUTO } from '../models/auto.ts';
 import { getProvider } from '../models/providers.ts';
@@ -317,6 +317,14 @@ notebooks.get('/:id/studio/:outputId/picture/:n', (req, res) => {
   if (!file || !existsSync(file)) throw new HttpError(404, 'No such picture');
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=3600' });
   res.sendFile(file);
+});
+
+// Makes a failed output again, in its place, with the same model and choices.
+notebooks.post('/:id/studio/:outputId/retry', (req, res) => {
+  const n = getNotebook(req.params.id);
+  if (!studioOutputs(n.id).some((x) => x.id === req.params.outputId)) throw new HttpError(404, 'Not found');
+  retryStudio(req.params.outputId);
+  res.json(studioOutputs(n.id));
 });
 
 // Reads a podcast's script aloud again (after a failure, or with other voices).
