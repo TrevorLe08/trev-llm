@@ -1,14 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
-import { toPng } from 'html-to-image';
-import { ChevronLeft, ChevronRight, Download, Presentation } from 'lucide-react';
+import { toJpeg, toPng } from 'html-to-image';
+import { zipSync } from 'fflate';
+import { ChevronLeft, ChevronRight, Download, FileDown, Images } from 'lucide-react';
+import { dataUrlBytes, imagePdf } from '@/lib/image-pdf.ts';
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { cn } from '@/lib/utils';
 import { guard } from '@/state/store.ts';
 import { Button } from '@/components/ui/button';
 import { HtmlSlide, type DeckView } from '@/components/notebooks/HtmlSlide.tsx';
 
+const WIDTH = 1920; // pixels of a saved slide
+const saveAs = (blob: Blob, name: string) => {
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name.replace(/[\\/:*?"<>|]+/g, ' ').trim() });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+};
+
 // A slide deck made by Studio or by the AI in a project, drawn as HTML (HtmlSlide: maths by KaTeX): slide 1 is the
-// title slide made from the deck's title, the others are the slides. The .pptx is the server's, with maths as text.
-export function SlideDeck({ deck, pptx }: { deck: DeckView; pptx: string }) {
+// title slide made from the deck's title, the others are the slides. Saved as it is drawn: a PDF, or PNG pictures.
+export function SlideDeck({ deck }: { deck: DeckView }) {
   const [i, setI] = useState(0);
   const total = deck.slides.length + 1;
   const go = (to: number) => setI(Math.min(total - 1, Math.max(0, to)));
@@ -33,9 +43,33 @@ export function SlideDeck({ deck, pptx }: { deck: DeckView; pptx: string }) {
   const savePng = () =>
     guard(async () => {
       const el = shown.current!;
-      const link = Object.assign(document.createElement('a'), { href: await toPng(el, { pixelRatio: 1920 / el.offsetWidth }), download: `${deck.title} - slide ${i + 1}.png` });
-      link.click();
+      saveAs(await (await fetch(await toPng(el, { pixelRatio: WIDTH / el.offsetWidth }))).blob(), `${deck.title} - slide ${i + 1}.png`);
     });
+
+  // every slide drawn full size off screen, then each taken as a picture: one PDF, or a .zip of PNGs
+  const [saving, setSaving] = useState<'pdf' | 'png' | null>(null);
+  const shots = useRef<(HTMLDivElement | null)[]>([]);
+  useEffect(() => {
+    if (!saving) return;
+    void guard(async () => {
+      try {
+        await document.fonts.ready;
+        await new Promise((ok) => setTimeout(ok, 400)); // icons and pictures load on their own
+        const els = shots.current.slice(0, total);
+        if (saving === 'pdf') {
+          const pages = [];
+          for (const el of els) pages.push({ jpeg: dataUrlBytes(await toJpeg(el!, { pixelRatio: 1, quality: 0.92 })), width: el!.offsetWidth, height: el!.offsetHeight });
+          saveAs(new Blob([imagePdf(pages)], { type: 'application/pdf' }), `${deck.title}.pdf`);
+        } else {
+          const files: Record<string, Uint8Array> = {};
+          for (const [k, el] of els.entries()) files[`${String(k + 1).padStart(2, '0')}.png`] = dataUrlBytes(await toPng(el!, { pixelRatio: 1 }));
+          saveAs(new Blob([zipSync(files, { level: 0 }) as Uint8Array<ArrayBuffer>], { type: 'application/zip' }), `${deck.title} - slides.zip`);
+        }
+      } finally {
+        setSaving(null);
+      }
+    });
+  }, [saving]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const notes = i ? deck.slides[i - 1].notes : '';
   return (
@@ -52,13 +86,14 @@ export function SlideDeck({ deck, pptx }: { deck: DeckView; pptx: string }) {
           <ChevronRight />
         </Button>
         <span className="flex-1" />
-        <Button variant="outline" size="sm" onClick={() => void savePng()}>
+        <Button variant="outline" size="sm" onClick={() => void savePng()} disabled={!!saving}>
           <Download /> This slide (PNG)
         </Button>
-        <Button size="sm" asChild>
-          <a href={pptx} download title="For PowerPoint: formulas become plain text there">
-            <Presentation /> Download .pptx
-          </a>
+        <Button variant="outline" size="sm" onClick={() => setSaving('png')} disabled={!!saving} title="Every slide as a 1920 px PNG, in one .zip">
+          {saving === 'png' ? <Spinner kind="busy" className="h-4 w-6" /> : <Images />} All slides (PNG)
+        </Button>
+        <Button size="sm" onClick={() => setSaving('pdf')} disabled={!!saving} title="Every slide as it looks here, one a page">
+          {saving === 'pdf' ? <Spinner kind="busy" className="h-4 w-6" /> : <FileDown />} Download PDF
         </Button>
       </div>
       <div ref={strip} className="flex gap-2 overflow-x-auto pb-1">
@@ -76,6 +111,13 @@ export function SlideDeck({ deck, pptx }: { deck: DeckView; pptx: string }) {
           </button>
         ))}
       </div>
+      {saving && (
+        <div aria-hidden className="pointer-events-none fixed top-0 -left-[20000px]" style={{ width: WIDTH }}>
+          {Array.from({ length: total }, (_, k) => (
+            <HtmlSlide key={k} ref={(el) => void (shots.current[k] = el)} deck={deck} n={k} style={{ width: WIDTH }} />
+          ))}
+        </div>
+      )}
       <div className="rounded-lg bg-muted/50 px-3 py-2 text-sm">
         <p className="mb-1 text-xs font-medium text-muted-foreground">Speaker notes</p>
         <p className={cn('whitespace-pre-wrap', !notes && 'text-muted-foreground')}>{i === 0 ? 'The title slide has no notes.' : notes || 'No notes for this slide.'}</p>
