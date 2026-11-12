@@ -45,9 +45,11 @@ const WRITTEN = /\.(docx|xlsx|pdf)$/i;
 
 // Shows a project file: Markdown rendered, anything else as highlighted code (PDF and Office files: their text).
 export default function FileViewer({ projectId, file, onClose }: { projectId: string; file: ProjectFile; onClose: () => void }) {
+  const image = file.mime.startsWith('image/'); // shown as the picture (as in the chat), not as its text
   const { data, error } = useQuery({
     queryKey: ['project-file', projectId, file.id],
     queryFn: () => api<{ path: string; text: string | null; deck?: { title: string; slides: StudioSlide[] } }>(`/projects/${projectId}/files/${file.id}/text`),
+    enabled: !image,
   });
   const md = /\.(md|markdown)$/i.test(file.path) || (file.ai && WRITTEN.test(file.path));
   return (
@@ -83,7 +85,9 @@ export default function FileViewer({ projectId, file, onClose }: { projectId: st
           )}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {error ? (
+          {image ? (
+            <img src={`/api/uploads/${file.id}`} alt={file.path} className="mx-auto max-h-[70vh] max-w-full rounded-lg border object-contain" />
+          ) : error ? (
             <p className="text-sm text-muted-foreground">{error.message}</p>
           ) : !data ? (
             <Spinner className="mx-auto size-5 text-muted-foreground" />
