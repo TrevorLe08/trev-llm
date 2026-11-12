@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { ASPECTS, ImageChoice, imageChoice, imageModels, makeImage, setImageChoice } from '../chat/images.ts';
 import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.ts';
-import { setVoiceChoice, speak, VoiceChoice, voiceChoice, voiceModels, voicesFor } from '../chat/speech.ts';
+import { heygenVoicesOf, loadHeygenVoices, setVoiceChoice, speak, VoiceChoice, voiceChoice, voiceModels, voicesFor } from '../chat/speech.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { pickPath } from '../core/pick.ts';
 import { choiceProvider, Custom, publicChoice, withSavedKey } from '../models/endpoint.ts';
@@ -39,6 +39,7 @@ settings.post('/:tab/models', async (req, res) => {
   const tab = TABS[req.params.tab as keyof typeof TABS];
   if (!tab) throw new HttpError(404, 'Not found');
   const b = z.object({ providerId: z.string().min(1), custom: Custom.optional() }).parse(req.body);
+  if (b.custom?.api === 'heygen' && req.params.tab !== 'voice') throw new HttpError(400, 'HeyGen only reads aloud: pick it on the Voice tab');
   const c = withSavedKey({ ...b, model: '-' }, tab.saved())!;
   const p = choiceProvider(c);
   try {
@@ -106,12 +107,16 @@ settings.post('/pick', async (req, res) => {
 // The model a notebook's podcasts are read aloud with (chat/speech.ts), and its voices.
 settings.get('/voice', (_req, res) => void res.json({ choice: publicChoice(voiceChoice()) }));
 
-settings.get('/voice/voices', (req, res) => void res.json(voicesFor(String(req.query.model ?? ''))));
+settings.get('/voice/voices', async (req, res) => {
+  await heygenVoicesOf(voiceChoice()); // HeyGen's are fetched with the saved key
+  res.json(voicesFor(String(req.query.model ?? '')));
+});
 
-settings.put('/voice', (req, res) => {
+settings.put('/voice', async (req, res) => {
   const choice = withSavedKey(z.object({ choice: VoiceChoice.nullable() }).parse(req.body).choice, voiceChoice());
   if (choice) assertMayUse(choiceProvider(choice));
   setVoiceChoice(choice);
+  if (choice?.custom?.api === 'heygen') await loadHeygenVoices(choiceProvider(choice)).catch(() => undefined); // a new key may see other voices
   res.json({ choice: publicChoice(voiceChoice()) });
 });
 

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { all, DATA_DIR, get, run, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import { pageAt } from '../core/documents.ts';
 import { friendlyError, HttpError } from '../core/http.ts';
-import { defaultVoices, speak, voiceChoice, voicesFor, type Sound } from './speech.ts';
+import { defaultVoices, heygenVoicesOf, speak, voiceChoice, voicesFor, type Sound } from './speech.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { effortParams, listModels } from '../models/providers.ts';
 import { ensureIndexed, sourceChunks, type Passage } from '../rag/chunks.ts';
@@ -616,6 +616,7 @@ if (existsSync(AUDIO_DIR)) for (const d of readdirSync(AUDIO_DIR)) if (!get('SEL
 export async function recordPodcast(id: string, p: Podcast, o: StudioOptions, signal: AbortSignal): Promise<Podcast> {
   const choice = voiceChoice();
   if (!choice) throw new Error('no voice model is picked: pick one on the Models page, Voice tab, then press Record again');
+  await heygenVoicesOf(choice); // after a restart HeyGen's voices are not known yet: the speakers' defaults need them
   const auto = defaultVoices(choice.model, p.speakers.length, o.language);
   const voices = p.speakers.map((_, i) => o.voices?.[i] || auto[i]);
   const row = get<{ notebook_id: string; conversation_id: string | null }>('SELECT notebook_id, conversation_id FROM studio_outputs WHERE id = ?', id);

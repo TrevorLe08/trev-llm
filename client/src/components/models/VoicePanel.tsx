@@ -14,7 +14,7 @@ import type { Voice } from '@/types.ts';
 
 export const voiceQuery = { queryKey: ['voice-model'], queryFn: () => api<{ choice: ModelChoice | null }>('/settings/voice') };
 // The voices a speech model reads with (server chat/speech.ts voicesFor); [] when they are not known.
-export const voicesQuery = (model: string) => ({ queryKey: ['voices', model], queryFn: () => api<Voice[]>(`/settings/voice/voices?model=${encodeURIComponent(model)}`), enabled: !!model, staleTime: Infinity });
+export const voicesQuery = (model: string) => ({ queryKey: ['voices', model], queryFn: () => api<Voice[]>(`/settings/voice/voices?model=${encodeURIComponent(model)}`), enabled: !!model, staleTime: /^heygen-voice/.test(model) ? 60_000 : Infinity }); // HeyGen's come with the key, which may change
 export const voiceLabel = (v: Voice) => `${v.name}${v.lang ? ` (${v.lang === 'vi' ? 'Vietnamese' : 'English'})` : ''}${v.gender ? `, ${v.gender}` : ''}`;
 
 // The model a notebook's podcasts are read aloud with (Studio). Only notebooks speak.
@@ -61,8 +61,7 @@ export default function VoicePanel() {
     <div className="space-y-4">
       <p className="max-w-3xl text-sm text-muted-foreground">
         The model that reads a notebook&apos;s podcasts aloud (Studio, Podcast), each speaker with a voice of its own. Only notebooks speak. A gateway such as 9Router lists its speech models (free Edge voices among
-        them); Gemini and OpenAI have speech models with many voices. For a key no provider holds, pick Custom endpoint (Google&apos;s own API
-        reads with Gemini&apos;s voices).
+        them); Gemini and OpenAI have speech models with many voices. For a key no provider holds, pick Custom endpoint (Google&apos;s own API reads with Gemini&apos;s voices; HeyGen reads with its own, free with heygen-voice-1-turbo-free).
       </p>
 
       <div className="flex flex-wrap items-start gap-2">

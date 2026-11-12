@@ -12,7 +12,7 @@ import type { Provider } from '@/types.ts';
 // What the Embedding, Image and Voice tabs pick: a provider's model, or a model at an endpoint typed there (its address, its
 // own key, and whether it speaks OpenAI's API or Google's), for a key 9Router does not hold (server models/endpoint.ts).
 export interface Custom {
-  api: 'openai' | 'gemini';
+  api: 'openai' | 'gemini' | 'heygen'; // heygen: voices only
   baseUrl: string;
   apiKey: string; // '' when saving: keep the saved one
   hasKey?: boolean; // the saved one has a key (the server never sends it back)
@@ -24,7 +24,8 @@ export interface ModelChoice {
 }
 export const CUSTOM = 'custom';
 const OTHER = '\u0000other'; // the "type a name" entry of the model list
-const API_NAMES = { openai: 'OpenAI-compatible', gemini: 'Google SDK' } as const;
+const API_NAMES = { openai: 'OpenAI-compatible', gemini: 'Google SDK', heygen: 'HeyGen (voices)' } as const;
+const BASE_URLS: Partial<Record<Custom['api'], string>> = { gemini: 'https://generativelanguage.googleapis.com', heygen: 'https://api.heygen.com' };
 
 const isLocal = (u: string) => {
   try {
@@ -156,12 +157,15 @@ export default function ModelPicker({ tab, value, onChange, label }: { tab: 'emb
       {custom && (
         <div className="max-w-3xl space-y-2 rounded-lg border p-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Select value={value.custom?.api ?? 'openai'} onValueChange={(v) => setCustom({ api: v as Custom['api'] })}>
+            <Select value={value.custom?.api ?? 'openai'} onValueChange={(v) => {
+                const api = v as Custom['api'];
+                setCustom({ api, ...(BASE_URLS[api] && (api === 'heygen' || !value.custom?.baseUrl.trim() || Object.values(BASE_URLS).includes(value.custom.baseUrl.trim())) && { baseUrl: BASE_URLS[api] }) });
+              }}>
               <SelectTrigger className="w-52" aria-label="API">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(Object.keys(API_NAMES) as Custom['api'][]).map((k) => (
+                {(Object.keys(API_NAMES) as Custom['api'][]).filter((k) => k !== 'heygen' || tab === 'voice').map((k) => (
                   <SelectItem key={k} value={k}>
                     {API_NAMES[k]}
                   </SelectItem>
@@ -173,7 +177,7 @@ export default function ModelPicker({ tab, value, onChange, label }: { tab: 'emb
               value={value.custom?.baseUrl ?? ''}
               onChange={(e) => setCustom({ baseUrl: e.target.value })}
               onBlur={list}
-              placeholder={value.custom?.api === 'gemini' ? 'https://generativelanguage.googleapis.com' : 'http://localhost:20128/v1'}
+              placeholder={BASE_URLS[value.custom?.api ?? 'openai'] ?? 'http://localhost:20128/v1'}
               aria-label="Base URL"
               spellCheck={false}
             />
@@ -194,7 +198,9 @@ export default function ModelPicker({ tab, value, onChange, label }: { tab: 'emb
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            {value.custom?.api === 'gemini'
+            {value.custom?.api === 'heygen'
+              ? 'HeyGen reads aloud with its own voices, with a key from platform.heygen.com/api-keys. heygen-voice-1-turbo-free costs nothing (HeyGen says until 30 Nov 2026) and reads only its public voices; the other two models use API credits.'
+              : value.custom?.api === 'gemini'
               ? "Google's own API (models, embeddings, pictures and voices), with a key from Google AI Studio."
               : 'Any server with the OpenAI API: 9Router with a key of its own, OpenAI, or one on this computer.'}{' '}
             The key stays on this computer and is never shown again. Anthropic has no embedding, picture or voice API.

@@ -8,7 +8,7 @@ import { modelId, vendorOf } from './vendors.ts';
 // kind of API), for a key 9Router does not hold. Google's own API is not OpenAI's: it goes through Google's SDK (gemini*).
 // Anthropic has no embedding, image or speech API at all.
 export const Custom = z.object({
-  api: z.enum(['openai', 'gemini']),
+  api: z.enum(['openai', 'gemini', 'heygen']), // heygen: voices only (chat/speech.ts)
   baseUrl: z.string().trim().url().max(500),
   apiKey: z.string().trim().max(500).default(''), // '' on a save: keep the key saved for this address
 });
@@ -28,7 +28,7 @@ const isLocal = (url: string) => {
 // The provider a choice stands for: a typed endpoint becomes one (not saved with the providers), local when its address
 // is this computer, so local-only mode treats it like any other.
 export function choiceProvider(c: Pick<ModelChoice, 'providerId' | 'custom'>): ProviderRow {
-  if (c.custom) return { id: CUSTOM, name: new URL(c.custom.baseUrl).host, kind: c.custom.api, base_url: c.custom.baseUrl, api_key: c.custom.apiKey, location: isLocal(c.custom.baseUrl) ? 'local' : 'cloud', icon: '' };
+  if (c.custom) return { id: CUSTOM, name: new URL(c.custom.baseUrl).host, kind: c.custom.api === 'heygen' ? 'openai' : c.custom.api, base_url: c.custom.baseUrl, api_key: c.custom.apiKey, location: isLocal(c.custom.baseUrl) ? 'local' : 'cloud', icon: '' };
   const p = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', c.providerId);
   if (!p) throw new HttpError(400, 'That provider no longer exists: pick another');
   return p;

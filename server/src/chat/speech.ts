@@ -50,8 +50,71 @@ const GEMINI_VOICES = [
 ];
 const OPENAI_VOICES = [v('nova', 'Nova', 'female'), v('shimmer', 'Shimmer', 'female'), v('onyx', 'Onyx', 'male'), v('echo', 'Echo', 'male'), ...['alloy', 'ash', 'ballad', 'coral', 'fable', 'sage', 'verse'].map((n) => v(n, n[0].toUpperCase() + n.slice(1)))];
 
+// ---------- HeyGen (a Custom endpoint with the HeyGen API; https://developers.heygen.com/docs/voices/heygen-voice-speech) ----------
+// heygen-voice-1-turbo-free costs nothing (HeyGen says until 30 Nov 2026) but reads only its public and instant voices.
+export const HEYGEN_MODELS = ['heygen-voice-1-turbo-free', 'heygen-voice-1-turbo', 'heygen-voice-1'];
+const isHeygenModel = (model: string) => /^heygen-voice/i.test(model);
+let heygenVoices: Voice[] = []; // HeyGen's public voices, fetched with the key (voicesFor is asked without one)
+const heygenBase = (p: ProviderRow) => p.base_url.replace(/\/+(v3\/?)?$/, '');
+
+// The list may sit under data, data.voices, voices or items: the docs read so far do not show its shape.
+const rows = (x: unknown): Record<string, unknown>[] => {
+  if (Array.isArray(x)) return x as Record<string, unknown>[];
+  if (!x || typeof x !== 'object') return [];
+  const o = x as Record<string, unknown>;
+  return rows(o.voices ?? o.data ?? o.items ?? null);
+};
+// "vi", "vi-VN" or "Vietnamese" as the two-letter code the speech request takes
+const langCode = (s: unknown) => {
+  const t = String(s ?? '').trim();
+  if (/^[a-z]{2}([-_][a-z]{2,4})?$/i.test(t)) return t.slice(0, 2).toLowerCase();
+  return /viet/i.test(t) ? 'vi' : /english/i.test(t) ? 'en' : undefined;
+};
+const heygenError = async (res: Response) => {
+  const j = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: string } | string; message?: string };
+  return (typeof j.error === 'string' ? j.error : (j.error?.message ?? j.error?.code)) ?? j.message ?? res.statusText;
+};
+
+export async function loadHeygenVoices(p: ProviderRow) {
+  const res = await fetch(`${heygenBase(p)}/v3/models/audio/voices?type=public`, { headers: { 'X-Api-Key': p.api_key }, signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw Object.assign(new Error(`HeyGen refused the voice list (${res.status}): ${await heygenError(res)}`), { status: res.status });
+  const list = rows(await res.json()).map((r) => {
+    const id = String(r.voice_id ?? r.id ?? '');
+    const g = String(r.gender ?? '');
+    return v(id, String(r.name ?? r.display_name ?? id), /female|woman/i.test(g) ? 'female' : /male|man/i.test(g) ? 'male' : undefined, langCode(r.language ?? r.locale ?? (Array.isArray(r.languages) ? r.languages[0] : undefined)));
+  });
+  heygenVoices = list.filter((x) => x.id);
+  return heygenVoices;
+}
+// The saved choice's voices, when it is HeyGen and they have not been fetched yet (or the key changed).
+export async function heygenVoicesOf(c: VoiceChoice | null) {
+  if (c?.custom?.api !== 'heygen' || heygenVoices.length) return;
+  await loadHeygenVoices(choiceProvider(c)).catch(() => undefined); // offline or a bad key: the voice is typed instead
+}
+
+async function heygenSpeak(p: ProviderRow, c: VoiceChoice, voice: string, text: string, signal?: AbortSignal): Promise<Response | Uint8Array> {
+  const id = voice || heygenVoices[0]?.id || (await loadHeygenVoices(p))[0]?.id;
+  if (!id) throw new Error('HeyGen lists no voice for this key: type a voice ID');
+  const language = heygenVoices.find((x) => x.id === id)?.lang;
+  // the answer comes once the audio is made (a WAV by default), as a link to download
+  const res = await fetch(`${heygenBase(p)}/v3/models/audio/tts`, {
+    method: 'POST',
+    headers: { 'X-Api-Key': p.api_key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: c.model, voice_id: id, text, ...(language && { language }) }),
+    signal,
+  });
+  if (!res.ok) return res;
+  const j = (await res.json()) as { audio_url?: string; data?: { audio_url?: string } };
+  const url = j.data?.audio_url ?? j.audio_url;
+  if (!url) throw new Error('HeyGen answered without an audio link');
+  const file = await fetch(url, { signal });
+  if (!file.ok) throw new Error(`HeyGen's audio could not be downloaded (${file.status})`);
+  return new Uint8Array(await file.arrayBuffer());
+}
+
 // The voices a model reads with; [] when they are not known (the voice is then typed).
 export function voicesFor(model: string): Voice[] {
+  if (isHeygenModel(model)) return heygenVoices;
   if (model === EDGE || model.startsWith(`${EDGE}/`)) return EDGE_VOICES;
   if (/gemini.*tts/i.test(model)) return GEMINI_VOICES;
   if (/tts-1|gpt-4o.*tts|openai\/.*tts/i.test(model)) return OPENAI_VOICES;
@@ -77,6 +140,10 @@ export function defaultVoices(model: string, count: number, language?: string) {
 // API, else the provider's models named like one. llama.cpp and Anthropic do not speak.
 export async function voiceModels(p: ProviderRow, c?: Pick<VoiceChoice, 'custom'>): Promise<string[]> {
   if (p.kind === 'llamacpp' || vendorOf(p) === 'anthropic') return [];
+  if (apiOf(p, c) === 'heygen') {
+    await loadHeygenVoices(p); // checks the key, and the voices are then ready for the tab
+    return HEYGEN_MODELS;
+  }
   if (apiOf(p, c) === 'gemini') return geminiModels(p, 'speech');
   if (!vendorOf(p)) {
     const res = await fetch(`${p.base_url.replace(/\/$/, '')}/models/tts`, { headers: { Authorization: `Bearer ${p.api_key || 'none'}` }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
@@ -188,12 +255,22 @@ export async function speak(c: VoiceChoice, voice: string, text: string, signal?
         continue;
       }
     }
-    const res = await fetch(`${p.base_url.replace(/\/$/, '')}/audio/speech`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${p.api_key || 'none'}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal,
-    });
+    const heygen = apiOf(p, c) === 'heygen' ? await heygenSpeak(p, c, voice, text, signal) : null;
+    if (heygen instanceof Uint8Array) {
+      const mime = soundType(heygen);
+      if (!mime) throw new Error('HeyGen sent something that is not MP3 or WAV audio');
+      logUsage(use, p.id, c.model, { input: estTokens(text), output: 0 });
+      return { bytes: heygen, mime, ms: soundMs(heygen, mime) };
+    }
+    if (heygen && heygen.status !== 429) throw Object.assign(new Error(`HeyGen could not read it aloud (${heygen.status}): ${await heygenError(heygen)}`), { status: heygen.status });
+    const res =
+      heygen ??
+      (await fetch(`${p.base_url.replace(/\/$/, '')}/audio/speech`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${p.api_key || 'none'}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal,
+      }));
     if (res.status === 429 && t < 4) {
       await wait(RETRY_MS * (t + 1), signal);
       continue;

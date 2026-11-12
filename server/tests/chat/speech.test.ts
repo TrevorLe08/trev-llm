@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -7,7 +9,8 @@ import { after, test } from 'node:test';
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 const { db } = await import('../../src/core/db.ts');
-const { defaultVoices, joinSounds, soundMs, soundType, voicesFor } = await import('../../src/chat/speech.ts');
+const { defaultVoices, joinSounds, soundMs, soundType, speak, voiceModels, voicesFor } = await import('../../src/chat/speech.ts');
+const { choiceProvider } = await import('../../src/models/endpoint.ts');
 after(() => {
   db.close();
   rmSync(dataDir, { recursive: true, force: true });
@@ -66,4 +69,47 @@ test('voices: each model its own; speakers take turns female and male in the lan
   assert.deepEqual(defaultVoices('edge-tts', 2, 'English'), ['en-US-AriaNeural', 'en-US-GuyNeural']);
   assert.deepEqual(defaultVoices('gemini/gemini-2.5-flash-preview-tts', 2), ['Kore', 'Puck']);
   assert.deepEqual(defaultVoices('nvidia/fastpitch', 2), ['', '']); // unknown voices: the model's own
+});
+
+test('HeyGen: its voices are listed with the key, and a line is read through /v3/models/audio/tts and downloaded', async () => {
+  const seen: { key?: string; body?: Record<string, unknown> } = {};
+  const server = http.createServer((req, res) => {
+    if (req.url?.startsWith('/v3/models/audio/voices')) {
+      res.setHeader('Content-Type', 'application/json');
+      return res.end(JSON.stringify({ data: { voices: [{ voice_id: 'v-linh', name: 'Linh', gender: 'Female', language: 'Vietnamese' }, { voice_id: 'v-tom', name: 'Tom', gender: 'male', language: 'en-US' }] } }));
+    }
+    if (req.url === '/v3/models/audio/tts' && req.method === 'POST') {
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      return req.on('end', () => {
+        seen.key = String(req.headers['x-api-key']);
+        seen.body = JSON.parse(raw);
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ data: { audio_url: `${base}/clip.wav`, duration: 0.5 } }));
+      });
+    }
+    if (req.url === '/clip.wav') {
+      assert.equal(req.headers['x-api-key'], undefined); // the key goes to HeyGen's API only, not to the audio link
+      return res.end(wav(500));
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const choice = { providerId: 'custom', model: 'heygen-voice-1-turbo-free', custom: { api: 'heygen' as const, baseUrl: `${base}/v3/`, apiKey: 'hg-key' } };
+    assert.deepEqual(await voiceModels(choiceProvider(choice), choice), ['heygen-voice-1-turbo-free', 'heygen-voice-1-turbo', 'heygen-voice-1']);
+    assert.deepEqual(voicesFor('heygen-voice-1-turbo-free'), [
+      { id: 'v-linh', name: 'Linh', gender: 'female', lang: 'vi' },
+      { id: 'v-tom', name: 'Tom', gender: 'male', lang: 'en' },
+    ]);
+    assert.deepEqual(defaultVoices('heygen-voice-1-turbo-free', 2, 'English'), ['v-tom', 'v-tom']); // the only English voice, read again
+    const s = await speak(choice, 'v-linh', 'Xin chào');
+    assert.equal(seen.key, 'hg-key');
+    assert.deepEqual(seen.body, { model: 'heygen-voice-1-turbo-free', voice_id: 'v-linh', text: 'Xin chào', language: 'vi' });
+    assert.deepEqual([s.mime, s.ms], ['audio/wav', 500]);
+  } finally {
+    server.close();
+  }
 });
