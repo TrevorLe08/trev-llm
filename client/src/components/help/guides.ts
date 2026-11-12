@@ -798,7 +798,7 @@ Ví dụ việc giao:
 
 Bấm **Agent** ở thanh bên trái.
 
-- **Working folder** (tuỳ chọn): bấm **Browse…** để chọn folder trong cửa sổ Explorer, hoặc gõ đường dẫn đầy đủ, ví dụ \`D:\\Study\\cpp-lab\`. Agent chỉ đọc và sửa file **trong** folder này (không với ra ngoài, không đụng thư mục \`.git\`). Folder dữ liệu của app bị chặn.
+- **Workspace folder** (tuỳ chọn): bấm **Browse…** để chọn folder trong cửa sổ Explorer, hoặc gõ đường dẫn đầy đủ, ví dụ \`D:\\Study\\cpp-lab\`. Agent chỉ đọc và sửa file **trong** folder này (không với ra ngoài, không đụng thư mục \`.git\`). Folder dữ liệu của app bị chặn.
 - **My notebooks:** agent luôn **đọc** được mọi notebook của bạn (nguồn, ghi chú, chat cũ), nên cứ hỏi thẳng kiểu "tìm bài 3.9 trong file BT chương 3". Bật công tắc thì nó **sửa** được nữa: viết ghi chú, tick nguồn, làm Studio, tạo notebook; xem phần **Làm việc với notebook** bên dưới. Bỏ trống folder thì agent làm trên notebook và trong app, xem **Làm việc trong app**.
 - Gõ việc vào ô giao việc rồi nhấn **Enter**. Mỗi việc thành một lượt trong danh sách **Runs**. Mở một lượt để xem các bước, trả lời nó hoặc Undo.
 
@@ -906,7 +906,7 @@ Example tasks:
 
 Click **Agent** in the left sidebar.
 
-- **Working folder** (optional): click **Browse…** to pick the folder in an Explorer window, or type its full path, e.g. \`D:\\Study\\cpp-lab\`. The agent only reads and changes files **inside** it (nothing outside, nothing in \`.git\`). The app's own data folder is refused.
+- **Workspace folder** (optional): click **Browse…** to pick the folder in an Explorer window, or type its full path, e.g. \`D:\\Study\\cpp-lab\`. The agent only reads and changes files **inside** it (nothing outside, nothing in \`.git\`). The app's own data folder is refused.
 - **My notebooks:** the agent can always **read** all your notebooks (sources, notes, past chats), so just ask, e.g. "find exercise 3.9 in the chapter 3 exercises". Turn the switch on and it can **change** them too: write notes, tick sources, make Studio items, create notebooks; see **Working on notebooks** below. With no folder, the agent works on the notebooks and in the app, see **Working in the app**.
 - Type the task in the task box and press **Enter**. Each task becomes a run in the **Runs** list. Open a run to follow its steps, answer it, or undo it.
 

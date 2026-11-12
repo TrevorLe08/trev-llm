@@ -61,47 +61,23 @@ export function ChatPage() {
   // an agent run's right panel: its plan, files, commands and cost, with the chat's Info as one tab
   const panel = conversationId && data && data.conversation.agent_dir !== null ? <RunPanel conversationId={conversationId} data={data} /> : <InfoPanel conversationId={conversationId} />;
 
-  return (
-    <>
-      {!inNotebook && <TopBar lockedProviderId={conversationId ? data?.conversation.provider_id : null} projectId={conversationId ? data?.conversation.project_id : null} />}
-      {conversationId && project && (
-        <Link to={`/trevs/${project.id}`} className="flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground" title="Open this chat's Trev">
-          <FolderOpen className="size-3.5" /> {project.name}
-        </Link>
-      )}
-      {conversationId && notebook && !inNotebook && (
-        <Link to={`/notebooks/${notebook.id}`} className="flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground" title="Open this chat's notebook and its sources">
-          <BookOpen className="size-3.5" /> {notebook.name}
-        </Link>
-      )}
-      {conversationId && data && data.conversation.agent_dir !== null && (
-        <div className="flex items-center gap-2 border-b px-4 py-1 text-xs text-muted-foreground">
-          <Link to="/agent" className="flex min-w-0 flex-1 items-center gap-1.5 hover:text-foreground" title={data.conversation.agent_dir ? 'Agent run: the folder it works in' : 'Agent run with no folder'}>
-            <Bot className="size-3.5 shrink-0" />
-            {data.conversation.agent_dir ? (
-              <>
-                <span className="shrink-0 font-medium text-foreground">{data.conversation.agent_dir.split(/[\\/]/).filter(Boolean).at(-1)}</span>
-                <span className="truncate">{data.conversation.agent_dir}</span>
-              </>
-            ) : (
-              <span className="font-medium text-foreground">{JSON.parse(data.conversation.agent_json ?? '{}').notebooks ? 'Notebooks' : 'In the app'}</span>
-            )}
-          </Link>
-          {!busy && ['interrupted', 'stopped'].includes(last?.stats?.finishReason ?? '') && (
-            <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => void send(conversationId, CONTINUE, [])} title={last?.stats?.finishReason === 'interrupted' ? 'The app restarted during this run: carry on from its last step' : 'Carry on from where you stopped it'}>
-              <Play /> Continue
-            </Button>
-          )}
-          {lastReply && data.conversation.agent_dir && (
-            <Button variant="ghost" size="sm" className="h-7 text-xs" disabled={busy} onClick={() => void undoRun(conversationId, lastReply)} title="Put back what the last run changed (the Files tab undoes older runs and single files)">
-              <Undo2 /> Undo last run
-            </Button>
-          )}
-        </div>
-      )}
+  // an agent run's folder, helper tabs and run buttons sit in the top bar's spare room, so the chat keeps its height
+  const agentBar = conversationId && data && data.conversation.agent_dir !== null && (
+    <div className={cn('flex min-w-0 items-center gap-2 text-xs text-muted-foreground', inNotebook ? 'border-b px-4 py-1' : 'flex-1')}>
+      <Link to="/agent" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden hover:text-foreground" title={data.conversation.agent_dir ? 'Agent run: the folder it works in' : 'Agent run with no folder'}>
+        <Bot className="size-3.5 shrink-0" />
+        {data.conversation.agent_dir ? (
+          <>
+            <span className="shrink-0 font-medium text-foreground">{data.conversation.agent_dir.split(/[\\/]/).filter(Boolean).at(-1)}</span>
+            <span className="truncate">{data.conversation.agent_dir}</span>
+          </>
+        ) : (
+          <span className="font-medium text-foreground">{JSON.parse(data.conversation.agent_json ?? '{}').notebooks ? 'Notebooks' : 'In the app'}</span>
+        )}
+      </Link>
       {/* a helper's page was opened (the Helpers tab of the run panel): the agent's chat and each opened helper are tabs */}
       {tabs.length > 0 && (
-        <div role="tablist" aria-label="The agent and its helpers" className="flex items-center gap-1 overflow-x-auto border-b px-3 py-1 text-xs">
+        <div role="tablist" aria-label="The agent and its helpers" className="flex min-w-0 items-center gap-1 overflow-x-auto">
           <button role="tab" aria-selected={!helper} onClick={() => openHelper(null)} className={cn(tabClass, 'px-2.5', !helper && tabOn)}>
             <Bot className="size-3.5 shrink-0" /> Agent
           </button>
@@ -125,6 +101,37 @@ export function ChatPage() {
           ))}
         </div>
       )}
+      {!busy && ['interrupted', 'stopped'].includes(last?.stats?.finishReason ?? '') && (
+        <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => void send(conversationId, CONTINUE, [])} title={last?.stats?.finishReason === 'interrupted' ? 'The app restarted during this run: carry on from its last step' : 'Carry on from where you stopped it'}>
+          <Play /> Continue
+        </Button>
+      )}
+      {lastReply && data.conversation.agent_dir && (
+        <Button variant="ghost" size="sm" className="h-7 text-xs" disabled={busy} onClick={() => void undoRun(conversationId, lastReply)} title="Put back what the last run changed (the Files tab undoes older runs and single files)">
+          <Undo2 /> Undo last run
+        </Button>
+      )}
+    </div>
+  );
+
+  return (
+    <>
+      {!inNotebook && (
+        <TopBar lockedProviderId={conversationId ? data?.conversation.provider_id : null} projectId={conversationId ? data?.conversation.project_id : null}>
+          {agentBar}
+        </TopBar>
+      )}
+      {conversationId && project && (
+        <Link to={`/trevs/${project.id}`} className="flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground" title="Open this chat's Trev">
+          <FolderOpen className="size-3.5" /> {project.name}
+        </Link>
+      )}
+      {conversationId && notebook && !inNotebook && (
+        <Link to={`/notebooks/${notebook.id}`} className="flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground" title="Open this chat's notebook and its sources">
+          <BookOpen className="size-3.5" /> {notebook.name}
+        </Link>
+      )}
+      {inNotebook && agentBar}
       <div className="flex min-h-0 flex-1">
         {/* the chat stays mounted under a helper's page, so it keeps its place and goes on following the run */}
         <div className={helper ? 'hidden' : 'contents'}>

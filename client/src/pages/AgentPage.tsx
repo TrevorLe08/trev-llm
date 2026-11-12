@@ -58,6 +58,9 @@ const Warning =({ children }: { children: string }) => (
 export default function AgentPage() {
   const [setup, setSetup] = useState(load);
   const runs = (useQuery(conversationsQuery('')).data ?? []).filter((c) => c.agent_dir != null);
+  // runs by workspace folder; the list comes newest first, so the folder with the latest run comes first
+  const workspaces = new Map<string, typeof runs>();
+  for (const c of runs) workspaces.set(c.agent_dir ?? '', [...(workspaces.get(c.agent_dir ?? '') ?? []), c]);
   const trevs = useQuery(projectsQuery).data ?? [];
   const { models } = useModels(); // the planning model is one of the provider chosen in the top bar
   const planModel = models.some((m) => m.id === setup.planModel) ? setup.planModel : undefined;
@@ -100,7 +103,7 @@ export default function AgentPage() {
               <section aria-label="Where it works" className="divide-y rounded-xl border bg-card/40">
                 <div className="space-y-2 p-4">
                   <Label htmlFor="agent-dir">
-                    <FolderOpen className="size-4 text-muted-foreground" /> Working folder
+                    <FolderOpen className="size-4 text-muted-foreground" /> Workspace folder
                     <span className="font-normal text-muted-foreground">(optional)</span>
                   </Label>
                   <div className="flex gap-2">
@@ -271,9 +274,19 @@ export default function AgentPage() {
             <section className="min-w-0 space-y-3">
               <h2 className="font-medium">Runs {runs.length > 0 && <span className="text-sm font-normal text-muted-foreground tabular-nums">{runs.length}</span>}</h2>
               {runs.length ? (
-                <div className="overflow-hidden rounded-xl border">
-                  <ChatList chats={runs} href={(c) => chatPath(c.id, null, null, c.agent_dir)} />
-                </div>
+                [...workspaces].map(([dir, list]) => (
+                  <div key={dir} className="space-y-1.5">
+                    <h3 className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground" title={dir || undefined}>
+                      <FolderOpen className="size-3.5 shrink-0" />
+                      <span className="shrink-0 font-medium text-foreground">{dir ? dir.split(/[\\/]/).filter(Boolean).at(-1) : 'No folder'}</span>
+                      <span className="truncate text-xs">{dir || 'in the app or your notebooks'}</span>
+                      <span className="shrink-0 text-xs whitespace-nowrap tabular-nums">· {list.length}</span>
+                    </h3>
+                    <div className="overflow-hidden rounded-xl border">
+                      <ChatList chats={list} href={(c) => chatPath(c.id, null, null, c.agent_dir)} />
+                    </div>
+                  </div>
+                ))
               ) : (
                 <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-4 py-12 text-center text-sm text-muted-foreground">
                   <Bot className="size-6" />

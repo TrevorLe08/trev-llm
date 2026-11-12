@@ -22,7 +22,7 @@ import { useCloudBlock } from '@/state/privacy.ts';
 // projectId: the project of this page or chat, whose "local only" switch rules out cloud providers.
 // bare: only the controls, for the header of a notebook (components/notebooks/Workspace.tsx), which has its own side
 // panels: no bar of its own, no button for the info panel.
-export default function TopBar({ lockedProviderId, projectId, bare }: { lockedProviderId?: string | null; projectId?: string | null; bare?: boolean }) {
+export default function TopBar({ lockedProviderId, projectId, bare, children }: { lockedProviderId?: string | null; projectId?: string | null; bare?: boolean; children?: React.ReactNode }) {
   // Only the fields shown here: the stream itself changes every frame and must not re-render the bar.
   const s = useStore(
     useShallow((st) => ({ providerId: st.providerId, model: st.model, showParams: st.narrow ? st.drawer === 'info' : st.showParams, busy: !!st.streaming, test: st.tests[testKey(st.providerId, st.model)] })),
@@ -175,6 +175,7 @@ export default function TopBar({ lockedProviderId, projectId, bare }: { lockedPr
         </>
       )}
       {modelsError && <span className="truncate text-xs text-destructive">{modelsError}</span>}
+      {children}
       {!bare && (
         <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={toggleParams} aria-label={s.showParams ? "Hide info panel" : "Show info panel"} title={s.showParams ? "Hide info panel" : "Show info panel"}>
           {s.showParams ? <PanelRightClose /> : <PanelRightOpen />}
