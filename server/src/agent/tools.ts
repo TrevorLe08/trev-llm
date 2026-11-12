@@ -37,7 +37,10 @@ const MAX_WALK = 5000; // files a search or a pattern looks through
 const globbed = (file: string, glob: string) => path.matchesGlob(file, glob) || path.matchesGlob(path.posix.basename(file), glob);
 // PowerShell 5.1 -Command exits 1 whatever the failing program returned: pass its own code on (on its own line, so a
 // comment at the end of the command cannot swallow it)
-const PS_EXIT = 'if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }';
+// Windows PowerShell 5.1 reads a file without a BOM as ANSI, so Get-Content (cat, type, gc) gave a UTF-8 file's
+// Vietnamese as "Táº¡o": it reads UTF-8 unless the command names an encoding, and what programs print is taken as UTF-8.
+const PS_UTF8 = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $PSDefaultParameterValues['Get-Content:Encoding'] = 'UTF8';";
+const PS_EXIT ='if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }';
 
 // Windows PowerShell 5.1 has no "&&", and models write it anyway (Gemma and GPT 6 Luna alike): each "&&" outside quotes
 // becomes "stop here with the failing program's exit code". Left as it is when "||" is there too: their mix needs a parser.
@@ -359,7 +362,7 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
           const command = String(a.command ?? '').trim();
           if (!command) return { ok: false, text: 'command is empty' };
           held();
-          const [cmd, args] = process.platform === 'win32' ? ['powershell', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${psAnd(command)}\n${PS_EXIT}`]] : ['sh', ['-c', command]];
+          const [cmd, args] = process.platform === 'win32' ? ['powershell', ['-NoProfile', '-NonInteractive', '-Command', `${PS_UTF8} ${psAnd(command)}\n${PS_EXIT}`]] : ['sh', ['-c', command]];
           unchecked = ''; // built, run or tested: whatever its exit code, the model has seen how the code does
           const timeout = Math.min(MAX_RUN_S, Math.max(1, Number(a.timeout_s) || RUN_MS / 1000)) * 1000;
           return runProcess(cmd, args, { cwd: dir, env: { ...process.env, PYTHONIOENCODING: 'utf-8' }, timeout, max: MAX_OUT, signal });

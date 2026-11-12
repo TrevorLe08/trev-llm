@@ -251,6 +251,11 @@ test('run_command runs in the working folder, asks per program, and gives the ex
   if (process.platform !== 'win32') return; // sh has && of its own
   // Windows PowerShell 5.1 has no &&: the second command runs only when the first worked, with the failing exit code kept
   const and = async (command: string) => (await runCmd.run({ command }, new AbortController().signal)).text;
+  // a UTF-8 file without a BOM reads as written (PowerShell 5.1 alone takes it for ANSI: "Táº¡o")
+  writeFileSync(path.join(work, 'vi.txt'), 'Tạo HTTP server để test');
+  assert.match(await and('Get-Content vi.txt'), /Tạo HTTP server để test/);
+  assert.match(await and('cat vi.txt | Select-Object -First 1'), /Tạo HTTP server để test/);
+  rmSync(path.join(work, 'vi.txt'));
   assert.match(await and('node -e "console.log(1)" && node -e "console.log(2)"'), /^exit code: 0\nstdout:\n1\r?\n2/);
   const failed = await and('node -e "process.exit(3)" && node -e "console.log(\'ran\')"');
   assert.match(failed, /^exit code: 3/);
