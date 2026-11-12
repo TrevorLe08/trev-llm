@@ -26,9 +26,19 @@ function CodeBlock({ children }: ComponentProps<'pre'> & ExtraProps) {
   const raw = String(code?.props?.children ?? '').replace(/\n$/, '');
   const plain = PLAIN.has(lang ?? 'text');
   const { text, start } = plain ? { text: raw, start: 1 } : stripLineNumbers(raw);
-  const lines = text.split('\n');
   // code of 3 lines or more gets numbered lines (CSS in index.css), so the AI need not write them in nor the reader count
-  const numbered = !plain && lines.length >= 3;
+  return <Code lang={lang} text={text} start={!plain && text.split('\n').length >= 3 ? start : undefined} />;
+}
+
+// One block of code in the app's code colours (One Light, One Dark Pro), with a Copy button: an answer's code blocks,
+// and what a tool call read, ran, wrote or found (lib/tool-view.ts). `start`: the lines are numbered from it. `gutter`:
+// each line's own number instead. `marks`: per line, '+' for a line an edit added and '-' for one it removed.
+export function Code({ lang, text, start, label, gutter, marks, className }: { lang?: string; text: string; start?: number; label?: string; gutter?: string[]; marks?: string; className?: string }) {
+  const lines = text.split('\n');
+  const numbered = start !== undefined || !!gutter;
+  const first = start ?? 1;
+  const gutterKey = gutter?.join('\n'); // a new array on every render of the caller must not highlight again
+  const markOf = (i: number) => (marks?.[i] === '+' ? 'diff-add' : marks?.[i] === '-' ? 'diff-del' : '');
   const [hl, setHl] = useState<{ text: string; html: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const ran = useRef(false);
@@ -44,7 +54,18 @@ function CodeBlock({ children }: ComponentProps<'pre'> & ExtraProps) {
     const timer = setTimeout(
       () => {
         ran.current = true;
-        codeToHtml(text, { lang: known ? lang : 'text', themes: THEMES })
+        codeToHtml(text, {
+          lang: known ? lang : 'text',
+          themes: THEMES,
+          transformers: [
+            {
+              line(node, n) {
+                if (gutter) node.properties['data-n'] = gutter[n - 1] ?? '';
+                if (markOf(n - 1)) this.addClassToHast(node, markOf(n - 1));
+              },
+            },
+          ],
+        })
           .then((h) => alive && setHl({ text, html: h }))
           .catch(() => {}); // keep the plain fallback
       },
@@ -54,14 +75,15 @@ function CodeBlock({ children }: ComponentProps<'pre'> & ExtraProps) {
       alive = false;
       clearTimeout(timer);
     };
-  }, [text, lang]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- gutter by its text (gutterKey), markOf by marks
+  }, [text, lang, gutterKey, marks]);
 
   return (
-    <div className="not-prose my-3 overflow-hidden rounded-lg border bg-[#fafafa] text-[0.875rem] dark:border-white/10 dark:bg-[#282c34]">
-      <div className="flex items-center justify-between bg-[#eaeaeb] px-3 py-1 text-xs text-[#696c77] dark:bg-[#21252b] dark:text-[#7f848e]">
-        <span>{lang ?? 'text'}</span>
+    <div className={cn('not-prose my-3 overflow-hidden rounded-lg border bg-[#fafafa] text-[0.875rem] dark:border-white/10 dark:bg-[#282c34]', className)}>
+      <div className="flex items-center justify-between gap-3 bg-[#eaeaeb] px-3 py-1 text-xs text-[#696c77] dark:bg-[#21252b] dark:text-[#7f848e]">
+        <span className="min-w-0 truncate">{label ?? lang ?? 'text'}</span>
         <button
-          className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-black/5 hover:text-[#383a42] dark:hover:bg-white/10 dark:hover:text-[#abb2bf]"
+          className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 hover:bg-black/5 hover:text-[#383a42] dark:hover:bg-white/10 dark:hover:text-[#abb2bf]"
           onClick={() => {
             void navigator.clipboard.writeText(text);
             setCopied(true);
@@ -73,8 +95,9 @@ function CodeBlock({ children }: ComponentProps<'pre'> & ExtraProps) {
         </button>
       </div>
       <div
-        className={cn(numbered && 'code-lines')}
-        style={numbered ? ({ counterReset: `line ${start - 1}`, '--gutter': `${String(start + lines.length - 1).length}ch` } as CSSProperties) : undefined}
+        // code-rows: each line a row of its own, so an added or removed line is coloured from edge to edge (index.css)
+        className={cn(numbered && 'code-lines', marks && 'code-rows')}
+        style={numbered ? ({ counterReset: `line ${first - 1}`, '--gutter': `${Math.max(...(gutter ?? [String(first + lines.length - 1)]).map((g) => g.length), 1)}ch` } as CSSProperties) : undefined}
       >
         {html ? (
           // Shiki escapes the code itself, so this HTML is safe to inject.
@@ -85,7 +108,9 @@ function CodeBlock({ children }: ComponentProps<'pre'> & ExtraProps) {
               {lines.map((l, i) => (
                 <Fragment key={i}>
                   {i > 0 && '\n'}
-                  <span className="line">{l}</span>
+                  <span className={cn('line', markOf(i))} data-n={gutter ? (gutter[i] ?? '') : undefined}>
+                    {l}
+                  </span>
                 </Fragment>
               ))}
             </code>

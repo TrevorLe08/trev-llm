@@ -211,6 +211,35 @@ body[data-resizing] .panel-anim {
 .dark .code-lines .line::before {
   color: #4b5263;
 }
+/* a line with a number of its own: a search's hits, the lines of an edit (Code's gutter) */
+.code-lines .line[data-n]::before {
+  content: attr(data-n);
+}
+
+/* An edit's lines (Code's marks, lib/tool-view.ts): each line is a row as wide as the block, the added ones green and
+   the removed ones red, in both themes. The dark rule has to beat `.dark .shiki span` above. */
+.code-rows pre {
+  padding-inline: 0 !important;
+}
+.code-rows code {
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 100%;
+}
+.code-rows .line {
+  padding-inline: 1rem;
+}
+.code-rows .line.diff-add,
+.dark .code-rows .shiki span.line.diff-add {
+  background-color: rgb(46 160 67 / 0.16) !important;
+  box-shadow: inset 3px 0 0 rgb(46 160 67);
+}
+.code-rows .line.diff-del,
+.dark .code-rows .shiki span.line.diff-del {
+  background-color: rgb(248 81 73 / 0.16) !important;
+  box-shadow: inset 3px 0 0 rgb(248 81 73);
+}
 
 /* Collapsible <details> in chat (remark-br.ts): content slides open/closed, chevron turns. Browsers without
    ::details-content just open instantly. */

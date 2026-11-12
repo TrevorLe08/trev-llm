@@ -1,18 +1,12 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ChevronRight, Loader2 } from 'lucide-react';
 import type { ToolCall } from '@/types.ts';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
+import { Code } from '@/components/chat/Markdown.tsx';
 import { useNow } from '@/lib/use-now';
 import { cn, fmtDuration } from '@/lib/utils';
 import { toolAction } from '@/lib/tool-label.ts';
-
-const pretty = (args: string) => {
-  try {
-    return JSON.stringify(JSON.parse(args), null, 2);
-  } catch {
-    return args;
-  }
-};
+import { searchHits, toolParts } from '@/lib/tool-view.ts';
 
 // Lines a change adds and removes, in green and red ("+14 −2"); nothing when both are 0.
 export const LineCounts = ({ add = 0, del = 0 }: { add?: number; del?: number }) =>
@@ -24,8 +18,8 @@ export const LineCounts = ({ add = 0, del = 0 }: { add?: number; del?: number })
     </span>
   );
 
-// One tool call as a line of the reply's steps ("Edited notes.md +14 −14"), without a box: click it for the arguments
-// and the result. A call waiting for approval shows them; its Allow / Deny is on the card above the chat box (AskCard).
+// One tool call as a line of the reply's steps ("Edited notes.md +14 −14"), without a box: click it for what it read,
+// ran, changed or found, as code blocks (lib/tool-view.ts). A call waiting for approval shows them; its Allow / Deny is on the card above the chat box (AskCard).
 export default function ToolCallCard({ call, live }: { call: ToolCall; live: boolean }) {
   const act = toolAction(call);
   const waiting = live && call.status === 'pending';
@@ -34,6 +28,8 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
   const now = useNow(live && running && !!call.startedAt);
   const shown = open || waiting;
   const failed = call.status === 'error' || call.status === 'denied';
+  const parts = useMemo(() => (shown ? toolParts(call) : []), [shown, call]);
+  const found = searchHits(call); // "3 matches in 2 files", and where it looked
 
   return (
     <div className="w-full text-sm">
@@ -46,6 +42,7 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
         <span className="shrink-0">{act.verb}</span>
         {act.file && act.target && <FileIcon name={act.target} className="size-4" />}
         {act.target && <span className={cn('min-w-0 truncate', !failed && 'text-foreground/80')}>{act.target}</span>}
+        {found && <span className="shrink-0">· {found.note}</span>}
         {!failed && <LineCounts add={act.add} del={act.del} />}
         {running && (
           <span className="flex shrink-0 items-center gap-1 tabular-nums">
@@ -59,19 +56,18 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
       </button>
       {shown && (
         <div className="mt-1 mb-2 space-y-2">
-          <div>
-            <div className="mb-1 text-xs text-muted-foreground">
-              Arguments · {call.name}
-              {call.ms !== undefined && ` · ${fmtDuration(call.ms)}`}
-            </div>
-            <pre className="max-h-48 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs whitespace-pre-wrap">{pretty(call.args)}</pre>
+          <div className="text-xs text-muted-foreground">
+            {call.name}
+            {call.ms !== undefined && ` · ${fmtDuration(call.ms)}`}
+            {found?.where}
           </div>
-          {call.result !== undefined && (
-            <div>
-              <div className="mb-1 text-xs text-muted-foreground">Result</div>
-              <pre className={cn('max-h-64 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs whitespace-pre-wrap', call.status === 'error' && 'text-destructive')}>{call.result}</pre>
-            </div>
-          )}
+          {parts.map(({ failed: bad, ...p }, i) => (
+            <Code
+              key={i}
+              {...p}
+              className={cn('my-0 text-xs [&_pre]:max-h-72 [&_pre]:overflow-y-auto', bad && 'border-destructive/50 dark:border-destructive/50 [&>div:first-child]:text-destructive dark:[&>div:first-child]:text-destructive')}
+            />
+          ))}
         </div>
       )}
     </div>

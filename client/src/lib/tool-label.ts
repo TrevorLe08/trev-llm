@@ -13,7 +13,7 @@ export interface ToolAction {
   del?: number;
 }
 
-const argsOf = (c: ToolCall): Record<string, unknown> => {
+export const argsOf = (c: ToolCall): Record<string, unknown> => {
   try {
     return JSON.parse(c.args) ?? {};
   } catch {
