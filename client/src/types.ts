@@ -278,11 +278,15 @@ export type SlideBody =
   | { k: 'quote'; text: string; by: string }
   | { k: 'stats'; items: { value: string; label: string }[] }
   | { k: 'columns'; cols: { heading: string; items: string[] }[] }
-  | { k: 'table'; rows: string[][] };
+  | { k: 'table'; rows: string[][] }
+  | { k: 'code'; text: string };
 export interface StudioSlide {
   title: string;
   icon?: string; // a lucide icon's name
   body?: SlideBody;
+  image?: string; // what its picture shows (asked for when an Image model is picked)
+  picture?: string; // the picture's file extension once drawn
+  callouts?: { k: 'tip' | 'warning' | 'think'; text: string }[]; // boxes at its foot
   bullets: string[];
   notes: string; // what the speaker says
 }

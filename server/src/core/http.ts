@@ -19,6 +19,17 @@ export function friendlyError(err: unknown, where: string): string {
   return msg;
 }
 
+// No credit or quota left, or the key refused: trying again (or asking for more) fails the same way until the user acts.
+export const outOfCredit = (err: unknown) => {
+  const status = (err as { status?: number })?.status;
+  return status === 401 || status === 402 || status === 403 || /quota|RESOURCE_EXHAUSTED|billing|credit|insufficient|payment required/i.test(String((err as Error)?.message ?? err));
+};
+// An error that trying again a little later can get past: a timeout, a busy or rate-limited server, a dropped connection.
+export const transient = (err: unknown) => {
+  const status = (err as { status?: number })?.status;
+  return status ? status === 408 || status === 429 || status >= 500 : /connect|network|fetch failed|socket|ECONN|ETIMEDOUT/i.test(String((err as Error)?.message));
+};
+
 // Google's errors reach us through a gateway as JSON inside JSON: the innermost "message" is the one written for people.
 export function innermost(text: string) {
   let msg = text;

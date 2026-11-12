@@ -373,8 +373,9 @@ const firstLine = (r: Run[]) => plain(r).split('\n')[0].trim();
 // A layout of its own when the slide's content asks for one (see FORMATS); none: bullets.
 function bodyOf(bs: Block[]): Body | undefined {
   if (bs.length === 1 && bs[0].k === 'table') return { k: 'table', rows: bs[0].rows.map((r) => r.map((c) => plain(c).trim())) };
+  if (bs.length === 1 && bs[0].k === 'code') return { k: 'code', text: bs[0].t.replace(/\s+$/, '') };
   if (bs.length && bs.every((b) => b.q && (b.k === 'p' || b.k === 'li'))) {
-    const lines = bs.flatMap((b) => ('r' in b ? plain(b.r).split('\n') : [])).map((l) => l.trim()).filter(Boolean);
+    const lines = bs.flatMap((b) => ('r' in b ? plain(b.r).split('\n') : [])).map((l) => l.trim()).filter((l) => l && !META.test(l)); // a Note: under the quote joins it
     const by = lines.length > 1 ? /^[—–-]\s*(.+)$/.exec(lines.at(-1)!) : null;
     return { k: 'quote', text: (by ? lines.slice(0, -1) : lines).join(' '), by: by?.[1] ?? '' };
   }
@@ -391,18 +392,34 @@ function bodyOf(bs: Block[]): Body | undefined {
     return { k: 'stats', items: items.map((b) => ({ value: b.r[0].t.trim(), label: firstLine(b.r.slice(1)).replace(/^[:–—-]\s*/, '') })) };
 }
 
-// One slide from what follows its "## " heading: Note: and Icon: lines are taken out, every other line is a bullet.
-function slideOf(title: string, bs: Block[]): DeckSlide {
+// The lines a slide's Markdown holds for the app rather than the screen: the speaker notes, its icon and picture, and
+// boxes at its foot (a tip, a common mistake, a question to think about).
+const META = /^(notes?|icon|image|tip|warning|think):\s*(.*)$/i;
+const CALLOUTS = 3;
+
+// One slide from what follows its "## " heading: the META lines are taken out, every other line is a bullet.
+function slideOf(title: string, raw: Block[]): DeckSlide {
   const s: DeckSlide = { title, bullets: [], notes: '' };
   const keep: Block[] = [];
+  // a Note: line written right under a table, with no blank line, is read by Markdown as one more row of it
+  const bs = raw.flatMap((b): Block[] => {
+    if (b.k !== 'table') return [b];
+    const isMeta = (r: Run[][], i: number) => i > 0 && META.test(plain(r[0] ?? []).trim()) && r.slice(1).every((c) => !plain(c).trim());
+    return [{ ...b, rows: b.rows.filter((r, i) => !isMeta(r, i)) }, ...b.rows.filter(isMeta).map((r): Block => ({ lv: 0, q: false, k: 'p', r: r[0] }))];
+  });
   for (const b of bs) {
     const lines = b.k === 'h' || b.k === 'p' || b.k === 'li' ? plain(b.r).split('\n') : b.k === 'code' ? b.t.split('\n') : b.k === 'table' ? b.rows.map((r) => r.map(plain).join(' | ')) : [];
     let own = b.k === 'table';
     for (const [j, line] of lines.map((l) => l.trim()).filter(Boolean).entries()) {
       // "- Note: x" is a bullet, but a Note: line right under a bullet (no blank line) joins that item: it is still the notes
-      const meta = (b.k !== 'li' || j > 0) && /^(notes?|icon):\s*(.*)$/i.exec(line);
-      if (meta && meta[1].toLowerCase() === 'icon') s.icon = meta[2].trim().toLowerCase();
-      else if (meta) s.notes = `${s.notes}${s.notes ? '\n' : ''}${meta[2]}`;
+      const meta = b.k !== 'code' && (b.k !== 'li' || j > 0) ? META.exec(line) : null;
+      const what = meta?.[1].toLowerCase() ?? '';
+      const value = meta?.[2] ?? '';
+      if (what === 'icon') s.icon = value.trim().toLowerCase();
+      else if (what === 'image') s.image = value.trim().slice(0, 400) || undefined;
+      else if (what === 'tip' || what === 'warning' || what === 'think') {
+        if (value.trim() && (s.callouts ??= []).length < CALLOUTS) s.callouts.push({ k: what, text: value.trim().slice(0, 200) });
+      } else if (meta) s.notes = `${s.notes}${s.notes ? '\n' : ''}${value}`;
       else s.bullets.push(line), (own = true);
     }
     if (own) keep.push(b);
@@ -462,7 +479,7 @@ export async function renderFile(ext: 'docx' | 'xlsx' | 'pptx' | 'pdf', markdown
 const MAX_CREATE = 500_000; // characters per file the AI creates
 
 // How a deck is written, for create_file and for Studio's slides alike: both read it with markdownDeck.
-export const SLIDES_FORMAT = `\`# Deck title\`, then optionally a subtitle line and \`Theme: ${Object.keys(THEMES).join('|')}\`; each \`## \` starts a slide. Under a slide: \`- \` bullets (2-4 short ones show as cards), or a numbered list (steps), or \`> quote\` (last line \`— who\`), or one table, or two \`### \` headings with bullets (two columns), or \`- **95%** label\` items (big numbers). A \`## \` with nothing under it is a section divider. \`Icon: name\` adds an icon (${ICON_NAMES.join(', ')}); \`Note: …\` is the speaker notes. A good deck: the first slide gives the goal or the problem, the last concludes (key points, next step); one idea per slide; at most 6 bullets of about 7 words each (keywords, not sentences), the details in Note:.`;
+export const SLIDES_FORMAT = `\`# Deck title\`, then optionally a subtitle line and \`Theme: ${Object.keys(THEMES).join('|')}\`; each \`## \` starts a slide. Under a slide: \`- \` bullets (2-4 short ones show as cards), or a numbered list (steps), or \`> quote\` (last line \`— who\`), or one table, or two \`### \` headings with bullets (two columns), or \`- **95%** label\` items (big numbers), or one fenced code block (shown as written), or one short sentence alone (a big statement). A \`## \` with nothing under it is a section divider, or a big question when its title ends with "?". \`==word==\` highlights a key word or two in a title or a line. A \`Tip: …\`, \`Warning: …\` or \`Think: …\` line adds a box at the slide's foot (a hint, a common mistake, a question to think about): one short sentence, at most 2 a slide. Put a blank line before Note:, Tip: and the like after a table or a quote. \`Icon: name\` adds an icon (${ICON_NAMES.join(', ')}); \`Note: …\` is the speaker notes. A good deck: the first slide gives the goal or the problem, the last concludes (key points, next step); one idea per slide; at most 6 bullets of about 7 words each (keywords, not sentences), the details in Note:.`;
 
 // For the tools' descriptions: how the AI writes each format.
 export const FORMATS =

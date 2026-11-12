@@ -21,13 +21,17 @@ export interface DeckSlide {
   notes: string;
   icon?: string; // one of ICON_NAMES
   body?: Body; // a layout of its own (found in the Markdown, office.ts); none: a list or cards, or a section divider when it has no bullets
+  image?: string; // what an illustration should show (Image: line), drawn when an Image model is picked (studio.ts illustrate)
+  picture?: string; // its file extension once drawn: data/studio-pictures/<output id>/<slide index>.<ext>
+  callouts?: { k: 'tip' | 'warning' | 'think'; text: string }[]; // boxes at its foot (Tip: Warning: Think: lines)
 }
 export type Body =
   | { k: 'steps'; items: string[] }
   | { k: 'quote'; text: string; by: string }
   | { k: 'stats'; items: { value: string; label: string }[] }
   | { k: 'columns'; cols: { heading: string; items: string[] }[] }
-  | { k: 'table'; rows: string[][] };
+  | { k: 'table'; rows: string[][] }
+  | { k: 'code'; text: string }; // one code block: shown as it is written
 
 interface Box {
   x: number;
@@ -92,7 +96,7 @@ export const THEMES: Record<string, Theme> = {
 
 // A deck keeps its maths as LaTeX ($…$) for the app's HTML slides, which draw it with KaTeX; the images and the .pptx
 // cannot, so there it becomes text (latex-text.ts).
-const deckAsText = (deck: Deck): Deck => JSON.parse(JSON.stringify(deck), (_k, v: unknown) => (typeof v === 'string' ? mathAsText(v) : v));
+const deckAsText = (deck: Deck): Deck => JSON.parse(JSON.stringify(deck), (_k, v: unknown) => (typeof v === 'string' ? mathAsText(v).replace(/==([^=\n]+)==/g, '$1') : v)); // ==x== marks a highlighted word in the HTML slides
 
 // lucide icons (ISC), drawn as strokes on a 24 x 24 grid; client/scripts/slide-icons.mjs makes the file
 const ICONS = createRequire(import.meta.url)('./slide-icons.json') as Record<string, [string, Record<string, string>][]>;
@@ -299,9 +303,12 @@ export function layoutDeck(deck: Deck): SlideLayout[] {
         : b?.k === 'stats' ? stats(th, b.items)
         : b?.k === 'columns' ? columns(th, b.cols)
         : b?.k === 'table' ? table(th, b.rows)
+        : b?.k === 'code' ? [T(text(b.text.split('\n'), BODY, 18, 12, { color: th.ink }))]
         : short ? cards(th, s.bullets)
         : [T(text(s.bullets, BODY, 26, 20, { color: th.body, bullet: true }))];
-      return { bg: th.bg, notes: s.notes, els: [...frame(th, s, i + 2, deck.title), ...content] };
+      // shortcut: the callout boxes go in the .pptx's notes, not on its slide; draw them if people miss them in PowerPoint
+      const notes = [s.notes, ...(s.callouts ?? []).map((c) => `${c.k[0].toUpperCase()}${c.k.slice(1)}: ${c.text}`)].filter(Boolean).join('\n');
+      return { bg: th.bg, notes, els: [...frame(th, s, i + 2, deck.title), ...content] };
     }),
   ];
 }

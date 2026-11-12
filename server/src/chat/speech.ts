@@ -250,7 +250,7 @@ export async function speak(c: VoiceChoice, voice: string, text: string, signal?
         logUsage(use, p.id, c.model, { input: estTokens(text), output: 0 });
         return { bytes, mime: 'audio/wav', ms: soundMs(bytes, 'audio/wav') };
       } catch (err) {
-        if ((err as { status?: number }).status !== 429 || t >= 4) throw err;
+        if (![429, 503].includes((err as { status?: number }).status ?? 0) || t >= 4) throw err; // rate-limited or busy: wait and try again, then give up
         await wait(RETRY_MS * (t + 1), signal);
         continue;
       }
@@ -271,7 +271,7 @@ export async function speak(c: VoiceChoice, voice: string, text: string, signal?
         body: JSON.stringify(body),
         signal,
       }));
-    if (res.status === 429 && t < 4) {
+    if ((res.status === 429 || res.status === 503) && t < 4) {
       await wait(RETRY_MS * (t + 1), signal);
       continue;
     }

@@ -11,7 +11,7 @@ import { MAX_SOURCES, addNote, getNotebook, notebookSources, readable, saveNote,
 import { assertMayUse } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
 import { attachment, deckPptx, fileName, layoutDeck, slidePng, type Deck } from '../chat/slides.ts';
-import { audioDir, dropAudio, EditedCard, KINDS, recordAgain, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
+import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, recordAgain, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
 import { joinSounds } from '../chat/speech.ts';
 import { AUTO } from '../models/auto.ts';
 import { getProvider } from '../models/providers.ts';
@@ -309,6 +309,16 @@ notebooks.get('/:id/studio/:outputId/narration/:n', (req, res) => {
   res.sendFile(file);
 });
 
+// The picture drawn for slide n of a deck (0 is the first slide after the cover).
+notebooks.get('/:id/studio/:outputId/picture/:n', (req, res) => {
+  const o = studioOutputs(getNotebook(req.params.id).id).find((x) => x.id === req.params.outputId);
+  const s = (o?.content as unknown as Deck | null)?.slides?.[Number(req.params.n)];
+  const file = o && s?.picture && /^(png|jpeg|webp)$/.test(s.picture) && path.join(picturesDir(o.id), `${Number(req.params.n)}.${s.picture}`);
+  if (!file || !existsSync(file)) throw new HttpError(404, 'No such picture');
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=3600' });
+  res.sendFile(file);
+});
+
 // Reads a podcast's script aloud again (after a failure, or with other voices).
 notebooks.post('/:id/studio/:outputId/record', (req, res) => {
   const { voices } = z.object({ voices: z.array(z.string().trim().max(100)).max(4).optional() }).parse(req.body ?? {});
@@ -324,13 +334,14 @@ notebooks.delete('/:id/studio/:outputId', (req, res) => {
   stopStudio(req.params.outputId);
   run('DELETE FROM studio_outputs WHERE id = ? AND notebook_id = ?', req.params.outputId, n.id);
   dropAudio(req.params.outputId);
+  dropPictures(req.params.outputId);
   res.json(studioOutputs(n.id));
 });
 
 // Deletes the notebook and every chat in it (the UI asks first). Files still used elsewhere stay.
 notebooks.delete('/:id', (req, res) => {
   const n = getNotebook(req.params.id);
-  for (const o of studioOutputs(n.id)) stopStudio(o.id), dropAudio(o.id);
+  for (const o of studioOutputs(n.id)) stopStudio(o.id), dropAudio(o.id), dropPictures(o.id);
   for (const { id } of all<{ id: string }>('SELECT id FROM conversations WHERE notebook_id = ?', n.id)) activeJob(id)?.ac.abort();
   const files = [
     ...notebookSources(n.id).map((s) => s.id),

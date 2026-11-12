@@ -6,6 +6,7 @@ import { HtmlSlide, type DeckView } from '@/components/notebooks/HtmlSlide.tsx';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { cn } from '@/lib/utils';
+import { captionAt } from '@/lib/captions.ts';
 
 // A Studio video (server chat/studio.ts: KINDS.video): each slide (HtmlSlide) while its narration plays, the cover first
 // with the title. The clips play one after another; "Save video" records them in this browser into one video file.
@@ -121,7 +122,11 @@ export default function VideoPlayer({ base, deck, narration }: { base: string; d
       {/* the slide as big as the box lets it be, at 16:9 */}
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl border bg-black" style={{ containerType: 'size' }}>
         <HtmlSlide deck={deck} n={i} style={{ width: 'min(100cqw, 177.78cqh)' }} />
-        {captions && texts[i] && <p className="absolute inset-x-6 bottom-4 mx-auto w-fit max-w-[90%] rounded-md bg-black/70 px-3 py-1.5 text-center text-sm leading-relaxed text-white">{texts[i]}</p>}
+        {captions && texts[i] && (
+          <p className="absolute inset-x-6 bottom-4 z-20 mx-auto w-fit max-w-[min(90%,48rem)] rounded-md bg-black/75 px-3 py-1.5 text-center text-base leading-snug text-white" aria-live="off">
+            {captionAt(texts[i], at / (narration[i] || 1))}
+          </p>
+        )}
         {saving && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/75 text-sm text-white" role="status">
             <Spinner kind="make" className="h-5 w-8" />

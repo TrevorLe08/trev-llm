@@ -5,8 +5,9 @@ import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } 
 import { z } from 'zod';
 import { all, DATA_DIR, get, run, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import { pageAt } from '../core/documents.ts';
-import { friendlyError, HttpError } from '../core/http.ts';
+import { friendlyError, HttpError, outOfCredit, transient } from '../core/http.ts';
 import { defaultVoices, heygenVoicesOf, speak, voiceChoice, voicesFor, type Sound } from './speech.ts';
+import { imageChoice, makeImage } from './images.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { effortParams, listModels } from '../models/providers.ts';
 import { ensureIndexed, sourceChunks, type Passage } from '../rag/chunks.ts';
@@ -80,6 +81,7 @@ interface Kind {
   exampleFor?: (o: StudioOptions) => string; // instead of example, likewise
   record?: boolean; // read aloud once written (recordPodcast)
   narrate?: boolean; // a video: the title and each slide's note read aloud once written (narrateVideo)
+  illustrate?: boolean; // a deck: the slides' Image: lines drawn by the Image tab's model, when one is picked (illustrate)
   // after the shape is right: what the app adds or fixes before saving (the quotes checked against the sources)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   check?: (value: any, docs: Source[]) => Promise<{ title: string }>;
@@ -283,15 +285,39 @@ export const podcastSpeakers = (o: StudioOptions) => (o.style === 'lesson' ? Mat
 const SPOKEN =
   ' Everything is said aloud by a voice, so write only words as they are spoken: no Markdown, lists, emojis, symbols, LaTeX or code. Say formulas, numbers and code in words ' +
   '("a mũ hai cộng b mũ hai", "n giai thừa", "O của n log n"), and spell out abbreviations the first time. Short sentences, one idea each, the way people talk.';
+// How whatever is spoken should sound (podcast, lesson, a video's narration): a gifted teacher, not a summary read out.
+// Taken from NotebookLM's video overviews: a warm guide who voices the listener's doubts, gives every idea an everyday
+// picture and a worked example, warns about the trap, and keeps it lively.
+const DELIVERY =
+  ' Make it worth listening to, like a warm, lively guide who loves the subject. Open by greeting the listener and framing the topic as a journey or a puzzle to crack, and say why it matters to them. ' +
+  'Voice the doubt the listener already has ("you have probably wondered how...") and then demystify it ("in the end, it is just..."). Say the route in one sentence, and open each part with the problem it solves ("with only branches you would write the same code again and again, right?"). ' +
+  'Give every idea an everyday picture first, an analogy or a small scene (two keys that open the same door; a photocopy you can tear up while the original stays whole; a toolbox), then the precise fact; ' +
+  'walk through one small worked example step by step with real values ("take n equal to 4: step one..."). Ask "why?" and answer it. Add the practical aside a good teacher adds, the trap and what goes wrong ("one small but vital note: ... or the result comes back negative"). ' +
+  'Use vivid words and a touch of humour from the listener\'s life (nobody wants to debug at 2 a.m.), idioms of the language, short punchy sentences next to longer ones, and spoken links between ideas ("right, now...", "and this is where..."). ' +
+  'Close with a one-sentence recap of the journey, a question that looks ahead, and an invitation to try it; thank the listener. ' +
+  'No filler ("in this part we will look at", "it is important to note", "great question"), no reading out headings or lists: every sentence teaches something or moves the story on.';
+// The slide layouts a deck picks from (slides and video alike; how each is written: SLIDES_FORMAT).
+const LAYOUTS_ASK =
+  'Pick each slide\'s layout from its content, so the deck does not look the same slide after slide: a process or an order as a numbered list, two things set against each other as two ### columns, items with the same attributes as a table, ' +
+  'figures from the sources as big numbers, a definition or a key sentence as a > quote, one striking idea as a big statement (one short sentence alone), a question to think about as a ## title ending with "?", code as a code block, 2 to 4 short ideas as cards, a new part as a divider; plain bullets only when none of these fits. ' +
+  'On some slides (not all) add a Tip:, Warning: or Think: box where a hint, the usual mistake or a question to think about helps the student. Keep table cells to a few words: the explanation goes in Note:. ';
+// A deck's pictures, only when there is a model to draw them (the Image tab): each a scene with no text, so nothing is misspelt.
+const MAX_PICTURES = 6;
+const imageAsk = (_o: StudioOptions) =>
+  imageChoice()
+    ? ` Pictures: an illustration can be drawn for up to ${MAX_PICTURES} slides. On the slides a picture helps most (the hook, an idea with a concrete image or an analogy, a big statement), add a line \`Image: …\` describing in English one simple scene to draw: ` +
+      'concrete objects and what happens to them (like "two luggage tags tied to the same suitcase" or "a row of numbered boxes, one being filled"). Never words, letters, numbers or code in it, and none on tables or code slides.'
+    : '';
 const podcastAsk = (o: StudioOptions) => {
   const n = podcastSpeakers(o);
   const who =
     o.style === 'lesson'
       ? n === 1
-        ? 'a lesson by one teacher: open by saying what the lesson covers and why it matters, teach the ideas one by one in a sensible order, each with an example, ask the listener a question now and then and answer it, and end with a short summary of what to remember.'
-        : 'a lesson by two teachers who share it: one opens and teaches the first ideas, they take turns on the next ones, each picking up from the other, each idea with an example, and they end together with a short summary of what to remember.'
-      : `a conversation between ${n} people: a host who leads it and keeps it moving, and ${n - 1 === 1 ? 'a guest who knows the subject well' : `${n - 1} guests, one who knows the subject well and the ${n - 1 === 2 ? 'other who asks' : 'others who ask'} what a student would ask, gives their own take or an example`}. They react to each other, ask real questions and answer them, explain with examples, and the host closes with what to remember.`;
-  return `Write the script of a podcast about these sources, about {n}: ${who} Use only what the sources say, and cover their main ideas rather than the first pages only.${MAIN_ONLY}${SPOKEN} Give each speaker a short first name and a role${voiceGenders(o, n)}, and keep every line under ${MAX_LINE} characters (split a long turn into several lines of the same speaker).`;
+        ? 'a lesson by one teacher who loves the subject: open with a hook that makes the listener want to know, then build the ideas one on another in a sensible order, each with an example or an analogy, stop now and then to ask the listener a question, give them a moment ("think about it...") and answer it, warn about the mistake students usually make, and end with what to remember and why it will be useful to them.'
+        : 'a lesson by two teachers who share it: one opens with a hook, they take turns on the ideas, each picking up from the other, one sometimes playing the student who gets it slightly wrong so the other can put it right with an example or an analogy, and they end together with what to remember and why it will be useful.'
+      : `a real conversation between ${n} people: a host who leads it and keeps it moving, and ${n - 1 === 1 ? 'a guest who knows the subject well' : `${n - 1} guests, one who knows the subject well and the ${n - 1 === 2 ? 'other who asks' : 'others who ask'} what a student would ask, gives their own take or an example`}. ` +
+        'They do not take turns reciting facts: someone voices a doubt or a common misunderstanding and the expert clears it up with an analogy; they react briefly and naturally ("wait, so...", "oh, that is why..."), finish or challenge each other\'s point, and get excited about what is surprising. The host closes with what to remember.';
+  return `Write the script of a podcast about these sources, about {n}: ${who} Use only what the sources say, and cover their main ideas rather than the first pages only.${MAIN_ONLY}${SPOKEN}${DELIVERY} Give each speaker a short first name and a role${voiceGenders(o, n)}, and keep every line under ${MAX_LINE} characters (split a long turn into several lines of the same speaker).`;
 };
 // The voices each speaker will read with, so the names fit them (a "Minh" read by a woman's voice sounds wrong).
 function voiceGenders(o: StudioOptions, n: number) {
@@ -434,9 +460,11 @@ export const KINDS: Record<string, Kind> = {
     ask:
       'Make a slide deck from these sources, with {n} slides in a logical order for a talk. Put a short title in "title" and the slides in "markdown", written like this: ' +
       `${SLIDES_FORMAT} Leave out the \`# Deck title\` line: the app makes the cover from "title". Every slide has a short title (at most 8 words) and a Note: line, what the speaker should explain on it in 2 to 4 sentences. ` +
-      'Pick each slide\'s layout from its content, so the deck does not look the same slide after slide: a process or an order as a numbered list, two things set against each other as two ### columns, items with the same attributes as a table, figures from the sources as big numbers, a definition or a key sentence as a > quote, 2 to 4 short ideas as cards, a new part of the talk as a divider; plain bullets only when none of these fits. ' +
+      LAYOUTS_ASK +
       `A deck of ${VARIED_FROM} slides or more uses at least ${VARIED_LAYOUTS} of these layouts, and never 3 slides of plain bullets in a row.`,
+    askFor: (o) => KINDS.slides.ask + imageAsk(o),
     counts: { fewer: '5 to 7', standard: '8 to 12', more: '13 to 18' },
+    illustrate: true,
     shape: z
       .object({ title: z.string().trim().min(1).max(200), markdown: z.string().trim().min(1) })
       .transform((v, ctx) => {
@@ -473,13 +501,23 @@ export const KINDS: Record<string, Kind> = {
 
 // A video overview: a slide deck whose notes are its narration, each slide shown while its note is read aloud by one voice
 // (the app plays them in turn, and the browser records them into a video file: client VideoPlayer.tsx).
+// Made like the explainer videos people like to watch: few words on screen (a picture, a highlighted phrase), the
+// narration carrying the explanation, a hook up front, the parts announced, and a question to end on.
 KINDS.video = {
   ...KINDS.slides,
   label: 'Video',
   ask:
-    KINDS.slides.ask +
-    ' This deck becomes a narrated video: one narrator reads each Note: aloud, word for word, while its slide shows. So write every Note: as the narration itself, in 2 to 4 full spoken sentences that explain the slide and lead on to the next one; the Note: of the first slide opens the video with what it is about and that of the last one closes it. No stage directions and no "on this slide".',
-  counts: { fewer: '4 to 6', standard: '6 to 9', more: '10 to 14' },
+    'Make a narrated explainer video from these sources: a slide deck of {n} slides, each shown while one narrator reads its Note: aloud. Put a short title in "title" and the slides in "markdown", written like this: ' +
+    `${SLIDES_FORMAT} Leave out the \`# Deck title\` line: the app makes the cover from "title". ` +
+    'The screen supports the voice, it does not repeat it: every slide has one idea, a title of at most 8 words, and little text, at most 4 short keywords or one short sentence with its ==key word== highlighted, never paragraphs. ' +
+    'Shape it like a story: the first slide is a big question (a ## title ending with "?" and nothing under it) that hooks the viewer; the second announces the parts as a numbered list; each part starts with a divider; inside the parts use varied layouts (a big statement, two columns to compare, steps, a table such as a trace of a loop, big numbers, a quote, a code block when the subject is code); the last slide is the one idea to keep or a question that looks ahead. ' +
+    LAYOUTS_ASK +
+    'Every Note: is the narration itself, read aloud word for word: 3 to 6 full spoken sentences (about 40 to 90 words; a divider\'s shorter) that explain what the slide shows and lead on to the next one; the first opens the video, the last closes it. ' +
+    'It may point at what is on screen the way a presenter does ("look at the diamond in this flowchart"), never "this slide shows" or stage directions.' +
+    SPOKEN.replace('Everything is', 'Every Note: is') +
+    DELIVERY,
+  askFor: (o) => KINDS.video.ask + imageAsk(o),
+  counts: { fewer: '6 to 9', standard: '10 to 14', more: '15 to 20' },
   shape: (KINDS.slides.shape as z.ZodType<Deck>).refine((d) => d.slides.every((s) => s.notes.trim()), { message: 'every slide needs a Note: line, the words the narrator says over it' }),
   room: OVERVIEW_ROOM, // it talks about the whole of the sources
   narrate: true,
@@ -685,6 +723,46 @@ export async function narrateVideo(id: string, v: Video, o: StudioOptions, signa
   return { ...v, narration, audio: mime === 'audio/wav' ? 'wav' : 'mp3', voiceModel: choice.model, voice };
 }
 
+// ---------- a deck's pictures: data/studio-pictures/<output id>/<slide index>.<ext> ----------
+const PICTURES_DIR = path.join(DATA_DIR, 'studio-pictures');
+export const picturesDir = (id: string) => path.join(PICTURES_DIR, id);
+export const dropPictures = (id: string) => rmSync(picturesDir(id), { recursive: true, force: true });
+if (existsSync(PICTURES_DIR)) for (const d of readdirSync(PICTURES_DIR)) if (!get('SELECT 1 FROM studio_outputs WHERE id = ?', d)) dropPictures(d);
+const DRAW_STYLE =
+  'A clean hand-drawn sketch illustration: black ink lines with a few soft colour accents, on a plain white background, with plenty of empty space. ' +
+  'Absolutely no words, letters, numbers, labels or code anywhere in the picture. The scene: ';
+
+// Draws the slides' Image: lines with the Image tab's model (none picked: the deck stays as it is). A picture that fails
+// is left out, the slide shows without it: only stopping throws. One already drawn is kept. Once the model is out of
+// credit or quota (or fails twice running) there is no other model to fall back on: the rest of the deck goes without.
+export async function illustrate<T extends Deck>(id: string, deck: T, signal: AbortSignal): Promise<T> {
+  const choice = imageChoice();
+  const want = deck.slides.flatMap((s, i) => (s.image ? [i] : [])).slice(0, MAX_PICTURES);
+  if (!choice || !want.length) return deck;
+  mkdirSync(picturesDir(id), { recursive: true });
+  const slides = [...deck.slides];
+  let failed = 0; // misses in a row
+  for (const [k, i] of want.entries()) {
+    const s = slides[i];
+    if (s.picture && existsSync(path.join(picturesDir(id), `${i}.${s.picture}`))) continue;
+    run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Drawing ${k + 1}/${want.length}`, Date.now(), id);
+    try {
+      const p = await makeImage(choice, { prompt: DRAW_STYLE + s.image, aspect: '4:3' }, signal);
+      const ext = p.mime.split('/')[1]; // png, jpeg or webp: makeImage checked the bytes
+      writeFileSync(path.join(picturesDir(id), `${i}.${ext}`), p.bytes);
+      slides[i] = { ...s, picture: ext };
+      failed = 0;
+    } catch (err) {
+      if (signal.aborted) throw err;
+      if (outOfCredit(err) || ++failed >= 2) {
+        console.warn(`Studio ${id}: no more pictures for this deck (${friendlyError(err, 'the image model')})`);
+        break;
+      }
+    }
+  }
+  return { ...deck, slides };
+}
+
 // The script is kept whatever happens to the voices: Record again reads it aloud without writing it again. Never throws
 // (make's loop would take a voice failure for a bad answer and write the script again).
 async function recordInto<T extends Podcast | Video>(id: string, script: T, o: StudioOptions, signal: AbortSignal, read: (id: string, script: T, o: StudioOptions, signal: AbortSignal) => Promise<T>) {
@@ -880,7 +958,8 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
       }
       const p = parseShape(text, shape);
       if (p.ok) {
-        const value = kind.check ? await kind.check(p.value, docs) : p.value;
+        let value = kind.check ? await kind.check(p.value, docs) : p.value;
+        if (kind.illustrate) value = await illustrate(id, value as Deck, signal);
         if (kind.record) return await recordInto(id, value as Podcast, o, signal, recordPodcast);
         if (kind.narrate) return await recordInto(id, value as Video, o, signal, narrateVideo);
         run("UPDATE studio_outputs SET status = 'done', title = ?, content = ?, error = NULL, updated_at = ? WHERE id = ?", value.title, JSON.stringify(value), Date.now(), id);
@@ -893,6 +972,7 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
       if (signal.aborted) return; // deleted while being made
       error = friendlyError(err, provider.name);
       messages = base;
+      if (!transient(err)) break; // a refused key, no credit, a bad request: another try gets the same answer, so it stops here
       if (tries < MAX_TRIES) await new Promise((r) => setTimeout(r, RETRY_MS * tries)); // a busy model (503) may answer a little later
     }
   }

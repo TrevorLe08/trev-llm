@@ -2,7 +2,7 @@ import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import type { ChatCompletionContentPart, ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { all, get, run, type ConversationRow } from '../core/db.ts';
-import { HttpError, friendlyError } from '../core/http.ts';
+import { HttpError, friendlyError, transient } from '../core/http.ts';
 import { emit, endJob, startJob, watch } from '../core/jobs.ts';
 import { AUTO, MAX_AUTO_TRIES, coolDown, needOf, rankModels } from '../models/auto.ts';
 import { clearModelError, noteModelError } from '../models/model-errors.ts';
@@ -44,10 +44,6 @@ const NUDGE = 'You called no tool. Call the tool you need next, or finish if the
 // RETRY_MS, then twice that, then four times (the SDK clients themselves never retry: maxRetries 0).
 const API_RETRIES = 5; // waits 2, 4, 8, 16, 32 s: about a minute, what a "high demand" spike at Google usually takes
 const RETRY_MS = Number(process.env.AGENT_RETRY_MS ?? 2000);
-const passing = (err: unknown) => {
-  const status = (err as { status?: number })?.status;
-  return status ? status === 408 || status === 429 || status >= 500 : /connect|network|fetch failed|socket|ECONN|ETIMEDOUT/i.test(String((err as Error)?.message));
-};
 const REPEATS = 3; // the same call with the same result this many times: the model is told it goes in circles (DeepSeek Harness's repeat-tool-reminder)
 const RESUMMARIZE = 5; // steps before a long run may be summarized again: a summary that did not make it short enough is not written on every step
 // Model-facing: a tool call whose arguments stopped mid-JSON because the reply hit max_tokens.
@@ -487,7 +483,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               break;
             } catch (err) {
               // the first step has nothing to lose, and with Auto another model takes over (the catch below)
-              if (!agent || step === 1 || got || tries > API_RETRIES || ac.signal.aborted || !passing(err)) throw err;
+              if (!agent || step === 1 || got || tries > API_RETRIES || ac.signal.aborted || !transient(err)) throw err;
               stopPhase();
               const wait = RETRY_MS * 2 ** (tries - 1);
               send('phase', { label: `${friendlyError(err, provider.name)}: trying again in ${Math.ceil(wait / 1000)} s (${tries}/${API_RETRIES})…` });

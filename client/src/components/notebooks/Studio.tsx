@@ -325,7 +325,7 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }:
         {/* its text can be selected, to copy or (data-studio, not in a quiz) to Reply on: layout/RightClickMenu.tsx */}
         <div data-selectable data-studio={o.kind} className={cn('relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto', SPLIT.has(o.kind) && '@container flex flex-col')}>
           {o.kind === 'video' && o.content?.slides && o.content.narration ? (
-            <VideoPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} deck={o.content as DeckView} narration={o.content.narration} />
+            <VideoPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} deck={{ ...(o.content as DeckView), pictures: `/api/notebooks/${notebookId}/studio/${o.id}` }} narration={o.content.narration} />
           ) : o.kind === 'podcast' && o.content?.lines ? (
             <PodcastPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} title={o.title} p={o.content as unknown as PodcastContent} />
           ) : o.kind === 'infographic' && o.content ? (
@@ -343,7 +343,7 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }:
           ) : o.content?.root ? (
             <MindMap title={o.title} root={o.content.root} onAsk={onExplain} />
           ) : o.content?.slides ? (
-            <SlideDeck deck={o.content as DeckView} pptx={`/api/notebooks/${notebookId}/studio/${o.id}/slides.pptx`} />
+            <SlideDeck deck={{ ...(o.content as DeckView), pictures: `/api/notebooks/${notebookId}/studio/${o.id}` }} pptx={`/api/notebooks/${notebookId}/studio/${o.id}/slides.pptx`} />
           ) : o.content?.rows ? (
             <DataTable title={o.title} columns={o.content.columns ?? []} rows={o.content.rows} />
           ) : (

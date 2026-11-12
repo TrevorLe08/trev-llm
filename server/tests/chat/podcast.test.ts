@@ -42,6 +42,10 @@ const wav = (ms: number) => {
 // One mock for the model writing the script (scripted replies) and the speech API (a WAV as long as the words, or 429s).
 let replies: string[] = [];
 let busy = 0; // speech requests answered 429 before it reads
+let draws: number[] = []; // the image model's answers in turn (200: a picture, else that error status)
+let drawCalls = 0;
+let refused = 0; // requests to write answered 401 (a refused key)
+let writeCalls = 0;
 const asked: { messages: { role: string; content: string }[] }[] = [];
 const spoken: { model: string; input: string; voice?: string }[] = [];
 const mock = http.createServer((req, res) => {
@@ -56,6 +60,15 @@ const mock = http.createServer((req, res) => {
       spoken.push(b);
       return void res.writeHead(200, { 'Content-Type': 'audio/wav' }).end(wav(10 * b.input.length));
     }
+    if (req.url!.endsWith('/images/generations')) {
+      drawCalls++;
+      const status = draws.shift() ?? 200;
+      if (status !== 200) return void res.writeHead(status, { 'Content-Type': 'application/json' }).end('{"error":{"message":"Insufficient credit"}}');
+      const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
+      return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ created: 0, data: [{ b64_json: png.toString('base64') }] }));
+    }
+    writeCalls++;
+    if (refused > 0 && refused--) return void res.writeHead(401, { 'Content-Type': 'application/json' }).end('{"error":{"message":"Invalid API key"}}');
     asked.push(JSON.parse(raw));
     const content = replies.shift() ?? 'no more replies';
     const chunk = (c: object) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: 'main', ...c })}\n\n`;
@@ -111,7 +124,7 @@ test('the request: a talk of 2 to 4, a lesson of 1 or 2, its length in words', (
   assert.equal(podcastSpeakers({}), 2);
   assert.equal(podcastSpeakers({ style: 'lesson', speakers: 4 }), 2);
   assert.equal(podcastSpeakers({ style: 'talk', speakers: 1 }), 2);
-  assert.match(request(KINDS.podcast, { count: 'fewer', speakers: 3 }), /about 350 to 450 words in all \(about 3 minutes\): a conversation between 3 people: a host .* and 2 guests, one who knows the subject well and the other who asks/);
+  assert.match(request(KINDS.podcast, { count: 'fewer', speakers: 3 }), /about 350 to 450 words in all \(about 3 minutes\): a real conversation between 3 people: a host .* and 2 guests, one who knows the subject well and the other who asks/);
   assert.match(request(KINDS.podcast, { style: 'lesson', count: 'more' }), /1500 to 1700 words in all \(about 11 minutes\): a lesson by one teacher/);
   assert.match(request(KINDS.podcast, {}), /no Markdown, lists, emojis, symbols, LaTeX or code/);
 });
@@ -220,7 +233,7 @@ test('a video: slides whose notes are the narration, each read aloud in one voic
   const id = ((await call('POST', `/notebooks/${nb}/studio`, { kind: 'video', providerId: 'lm', model: 'main', options: { voices: ['vi-VN-NamMinhNeural'] } })).data as Out[])[0].id;
   const o = (await wait(nb, id)) as unknown as { status: string; error: string | null; content: { slides: unknown[]; narration: number[]; audio: string; voice: string } };
   assert.equal(o.status, 'done', o.error ?? '');
-  assert.match(asked[0].messages.at(-1)!.content, /one narrator reads each Note: aloud, word for word/);
+  assert.match(asked[0].messages.at(-1)!.content, /one narrator reads its Note: aloud.*read aloud word for word/);
   assert.match(asked[1].messages.at(-1)!.content, /every slide needs a Note: line/);
   assert.deepEqual(spoken.map((s) => [s.model, s.input]), [
     ['edge-tts/vi-VN-NamMinhNeural', 'Hoán vị lặp'], // the title over the cover
@@ -234,4 +247,32 @@ test('a video: slides whose notes are the narration, each read aloud in one voic
   assert.equal((await get('/slides/3.png')).status, 200);
   assert.equal((await get('/narration/2')).headers.get('content-type'), 'audio/wav');
   assert.equal((await get('/narration/3')).status, 404);
+});
+
+test("a deck's pictures: drawn for its Image: lines, and none more once the image model is out of credit", async () => {
+  await call('PUT', '/settings/image', { choice: { providerId: 'lm', model: 'flux' } });
+  const nb = await notebook();
+  replies = [JSON.stringify({ title: 'Hoán vị lặp', markdown: [1, 2, 3, 4].map((i) => `## Phần ${i}\n- một ý\n- ý nữa\nImage: scene ${i}\nNote: nói`).join('\n\n') })];
+  [draws, drawCalls] = [[200, 402], 0];
+  asked.length = 0;
+  const id = ((await call('POST', `/notebooks/${nb}/studio`, { kind: 'slides', providerId: 'lm', model: 'main' })).data as Out[])[0].id;
+  const o = (await wait(nb, id)) as unknown as { status: string; error: string | null; content: { slides: { picture?: string }[] } };
+  await call('PUT', '/settings/image', { choice: null });
+  assert.equal(o.status, 'done', o.error ?? '');
+  assert.match(asked[0].messages.at(-1)!.content, /add a line `Image: …`/);
+  assert.equal(drawCalls, 2); // the 402 ends the drawing: slides 3 and 4 are not asked for
+  assert.deepEqual(o.content.slides.map((s) => s.picture), ['png', undefined, undefined, undefined]);
+  assert.equal((await fetch(`${base}/notebooks/${nb}/studio/${id}/picture/0`)).headers.get('content-type'), 'image/png');
+  assert.equal((await fetch(`${base}/notebooks/${nb}/studio/${id}/picture/1`)).status, 404);
+});
+
+test('making stops at once on an error another try cannot fix (a refused key), with no more tries', async () => {
+  const nb = await notebook();
+  [refused, writeCalls] = [5, 0];
+  const id = ((await call('POST', `/notebooks/${nb}/studio`, { kind: 'slides', providerId: 'lm', model: 'main' })).data as Out[])[0].id;
+  const o = await wait(nb, id);
+  refused = 0;
+  assert.equal(o.status, 'error');
+  assert.match(o.error ?? '', /Failed after 1 tries/);
+  assert.equal(writeCalls, 1);
 });

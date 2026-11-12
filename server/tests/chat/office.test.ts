@@ -177,3 +177,27 @@ test('a deck keeps its maths as LaTeX for the HTML slides; the images and the .p
   const pptx = strFromU8(unzipSync(await renderFile('pptx', '# Deck\n## Một\n- $x^{2}$ nhỏ\nNote: $\\alpha$'))['ppt/slides/slide2.xml']);
   assert.match(pptx, /x² nhỏ/);
 });
+
+test('pptx: a code block is its own layout, Image: lines are kept apart, ==marks== leave no trace in the file', async () => {
+  const d = markdownDeck('## Vòng ==for==\n```cpp\nfor (int i = 0; i < n; i++)\n  sum += i;\n```\nImage: a row of boxes being filled\nNote: đọc vòng lặp\n\n## Vì sao?\n\n## Ý chính\n- Mảng gom ==1000== biến');
+  assert.deepEqual(d.slides[0].body, { k: 'code', text: 'for (int i = 0; i < n; i++)\n  sum += i;' });
+  assert.equal(d.slides[0].image, 'a row of boxes being filled');
+  assert.equal(d.slides[0].notes, 'đọc vòng lặp');
+  assert.deepEqual(d.slides[1], { title: 'Vì sao?', bullets: [], notes: '' });
+  const text = officeText(await renderFile('pptx', '## Vòng ==for==\n```cpp\nint x;\n```\n\n## Ý\n- Mảng gom ==1000== biến'), 'a.pptx');
+  assert.match(text, /Vòng for/);
+  assert.match(text, /Mảng gom 1000 biến/);
+  assert.doesNotMatch(text, /==/);
+});
+
+test('pptx: a Note: right under a table is the notes, not a row; Tip:/Warning:/Think: become boxes; code keeps its own lines', () => {
+  const d = markdownDeck('## Phép toán\n| Phép | Ký hiệu |\n|---|---|\n| Hợp | A ∪ B |\n| Giao | A ∩ B |\nNote: hợp gom, giao giữ phần chung\n\nWarning: A \ B khác B \ A\nThink: khi nào A ∪ B = A?\n\n## Trích\n> Một ô nhớ, hai cái tên\nNote: nói về tham chiếu\n\n## Mã\n```\nnote: not a note\n```');
+  const [t, q, c] = d.slides;
+  assert.deepEqual(t.body, { k: 'table', rows: [['Phép', 'Ký hiệu'], ['Hợp', 'A ∪ B'], ['Giao', 'A ∩ B']] });
+  assert.equal(t.notes, 'hợp gom, giao giữ phần chung');
+  assert.deepEqual(t.callouts, [{ k: 'warning', text: 'A \ B khác B \ A' }, { k: 'think', text: 'khi nào A ∪ B = A?' }]);
+  assert.deepEqual(q.body, { k: 'quote', text: 'Một ô nhớ, hai cái tên', by: '' });
+  assert.equal(q.notes, 'nói về tham chiếu');
+  assert.deepEqual(c.body, { k: 'code', text: 'note: not a note' });
+  assert.equal(c.notes, '');
+});
