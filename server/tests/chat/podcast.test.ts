@@ -11,6 +11,7 @@ const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 process.env.STUDIO_RETRY_MS = '10';
 process.env.SPEECH_RETRY_MS = '10';
+process.env.BROWSER_PATH = 'none'; // no headless browser: a test's video is made from the pictures it sends
 const { db, get, run, UPLOAD_DIR } = await import('../../src/core/db.ts');
 type ProviderRow = import('../../src/core/db.ts').ProviderRow;
 const { HttpError } = await import('../../src/core/http.ts');
@@ -327,6 +328,11 @@ test('a video as one MP4: a JPEG per slide and its narration, encoded by ffmpeg;
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('content-type'), 'video/mp4');
   assert.match(r.headers.get('content-disposition') ?? '', /attachment/);
+  // the pictures stop when the voice does
+  const out = path.join(mkdtempSync(path.join(tmpdir(), 'trev-mp4-')), 'v.mp4');
+  writeFileSync(out, Buffer.from(await (await fetch(file)).arrayBuffer()));
+  const probe = (s: string) => parseFloat(execFileSync((process.env.FFMPEG_PATH || 'ffmpeg').replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1'), ['-v', 'error', '-select_streams', s, '-show_entries', 'stream=duration', '-of', 'csv=p=0', out]).toString());
+  assert.ok(Math.abs(probe('v:0') - probe('a:0')) < 0.2, `video ${probe('v:0')} s, audio ${probe('a:0')} s`);
   const mp4 = Buffer.from(await r.arrayBuffer());
   assert.equal(mp4.subarray(4, 8).toString(), 'ftyp');
 });

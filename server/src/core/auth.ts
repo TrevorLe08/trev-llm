@@ -38,6 +38,13 @@ export function startSession(res: Response) {
   res.setHeader('Set-Cookie', `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/`);
 }
 
+// A session for the app's own headless browser (chat/video-render.ts), as its cookie; it ends with end().
+export function innerSession() {
+  const token = randomBytes(32).toString('hex');
+  sessions.add(token);
+  return { name: COOKIE, value: token, end: () => void sessions.delete(token) };
+}
+
 export function endSession(req: Request, res: Response) {
   sessions.delete(tokenOf(req) ?? '');
   res.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);

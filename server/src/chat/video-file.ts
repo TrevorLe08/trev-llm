@@ -20,7 +20,8 @@ export async function slidesVideo(frames: Uint8Array[], clips: string[], ms: num
     // prettier-ignore
     const args = ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', 'images.txt', '-f', 'concat', '-safe', '0', '-i', 'audio.txt',
       '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p', '-r', '15', '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage',
-      '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', 'out.mp4'];
+      // cut at the narration's end: -shortest alone lets a still picture run on for seconds after the voice stops
+      '-c:a', 'aac', '-b:a', '160k', '-t', (ms.reduce((a, b) => a + b, 0) / 1000).toFixed(3), '-shortest', '-movflags', '+faststart', 'out.mp4'];
     await new Promise<void>((ok, fail) =>
       execFile(FFMPEG, args, { cwd: dir, windowsHide: true, signal, maxBuffer: 1024 * 1024 }, (err, _out, stderr) => {
         if (!err) return ok();

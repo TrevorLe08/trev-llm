@@ -24,6 +24,8 @@ import { fileBudget, fn } from './projects.ts';
 import { Params, apiParams } from './schema.ts';
 import { MIN_SOURCE, freshSummaries, pagesLabel, type SummaryRow } from './summaries.ts';
 import { cutOff, streamRound } from './stream.ts';
+import { slidesVideo } from './video-file.ts';
+import { slideFrames } from './video-render.ts';
 import { MATH_STYLE, UI_FORMAT } from './ui-blocks.ts';
 // shortcut: read from the client's folder (the app has no shared package); move it to one if a third user appears
 import { parseUi } from '../../../client/src/components/ui-intelligent/parse.ts';
@@ -837,11 +839,31 @@ async function recordInto<T extends Podcast | Video>(id: string, script: T, o: S
   run("UPDATE studio_outputs SET title = ?, content = ?, progress = 'Recording…', updated_at = ? WHERE id = ?", script.title, JSON.stringify(bare), Date.now(), id);
   try {
     const done = await read(id, script, o, signal);
+    if ('slides' in done) await filmVideo(id, done, signal);
     run("UPDATE studio_outputs SET status = 'done', content = ?, error = NULL, progress = '', updated_at = ? WHERE id = ?", JSON.stringify(done), Date.now(), id);
   } catch (err) {
     if (signal.aborted) return; // deleted, or stopped with its notebook
     dropAudio(id);
     run("UPDATE studio_outputs SET status = 'error', error = ?, progress = '', updated_at = ? WHERE id = ?", `${'lines' in script ? 'The script is written' : 'The slides are made'}, but reading it aloud failed: ${(err as Error).message}`, Date.now(), id);
+  }
+}
+
+// A video's MP4 next to its narration (reading it aloud again drops it): each slide's picture shown while its clip plays.
+export async function saveVideo(id: string, v: Video, frames: Uint8Array[], signal?: AbortSignal) {
+  const mp4 = await slidesVideo(frames, v.narration!.map((_, i) => path.join(audioDir(id), `${i}.${v.audio}`)), v.narration!, signal);
+  writeFileSync(path.join(audioDir(id), 'video.mp4'), mp4);
+}
+
+// Once read aloud, the video is made here, so it is ready when the item is: a headless browser photographs the slides
+// (video-render.ts). Without one (or ffmpeg) it is only noted: the app then makes it the first time the video opens.
+async function filmVideo(id: string, v: Video, signal: AbortSignal) {
+  run("UPDATE studio_outputs SET content = ?, progress = 'Making the video…', updated_at = ? WHERE id = ?", JSON.stringify(v), Date.now(), id); // the page reads the slides from here
+  try {
+    const nb = get<{ notebook_id: string }>('SELECT notebook_id FROM studio_outputs WHERE id = ?', id)!.notebook_id;
+    await saveVideo(id, v, await slideFrames(nb, id, v.narration!.length, signal), signal);
+  } catch (err) {
+    if (signal.aborted) throw err;
+    console.warn(`Studio ${id}: the video is made when it opens instead (${(err as Error).message})`);
   }
 }
 

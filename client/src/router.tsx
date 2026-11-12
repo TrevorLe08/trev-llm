@@ -18,6 +18,7 @@ import SettingsPage from '@/pages/SettingsPage.tsx';
 import HelpPage from '@/pages/HelpPage.tsx';
 import HelpSectionPage from '@/pages/HelpSectionPage.tsx';
 import AgentPage from '@/pages/AgentPage.tsx';
+import VideoFramesPage from '@/pages/VideoFramesPage.tsx';
 import { chatPath } from '@/lib/paths.ts';
 
 // Loaders start fetching before the page renders; only a conversation is awaited (no empty flash, 404 -> error page).
@@ -45,6 +46,7 @@ const Page = ({ children }: { children: React.ReactNode }) => (
 );
 
 export const router = createBrowserRouter([
+  { path: '/video-frames/:notebookId/:outputId', element: <VideoFramesPage /> }, // for the server's headless browser, outside the app's frame
   {
     path: '/',
     element: <Layout />,

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { all, get, run, tx, UPLOAD_DIR, type AttachmentRow, type NotebookRow } from '../core/db.ts';
@@ -11,9 +11,8 @@ import { MAX_SOURCES, addNote, getNotebook, notebookSources, readable, saveNote,
 import { assertMayUse } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
 import { attachment, deckPptx, fileName, layoutDeck, slidePng, type Deck } from '../chat/slides.ts';
-import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, recordAgain, retryStudio, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
+import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, recordAgain, retryStudio, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
 import { joinSounds } from '../chat/speech.ts';
-import { slidesVideo } from '../chat/video-file.ts';
 import multer from 'multer';
 import { AUTO } from '../models/auto.ts';
 import { getProvider } from '../models/providers.ts';
@@ -331,8 +330,7 @@ notebooks.post('/:id/studio/:outputId/video.mp4', frames.array('frames'), async 
   const pics = ((req.files ?? []) as Express.Multer.File[]).map((f) => f.buffer);
   if (pics.length !== v.narration.length) throw new HttpError(400, `Send one picture for each of the ${v.narration.length} slides`);
   if (pics.some((b) => b[0] !== 0xff || b[1] !== 0xd8)) throw new HttpError(400, 'The slides must be JPEG pictures');
-  const mp4 = await slidesVideo(pics, v.narration.map((_, i) => path.join(audioDir(o.id), `${i}.${v.audio}`)), v.narration);
-  writeFileSync(path.join(audioDir(o.id), 'video.mp4'), mp4);
+  await saveVideo(o.id, v, pics);
   res.status(204).end();
 });
 

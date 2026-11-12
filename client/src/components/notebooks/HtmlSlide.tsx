@@ -205,7 +205,8 @@ function Body({ s, th, variant, narrow }: { s: StudioSlide; th: Theme; variant: 
   }
   if (b?.k === 'columns')
     return (
-      <div className="relative grid flex-1 grid-cols-2 content-center gap-[2em]">
+      // the gap wider than the VS badge, so it sits between the cards, not on them
+      <div className="relative grid flex-1 grid-cols-2 content-center gap-[4em]">
         {b.cols.map((c, i) => (
           <div key={i} className="slide-card rounded-[0.8em] border-t-[0.25em] p-[1em]" style={{ background: th.soft, borderColor: i ? th.faint : th.accent }}>
             <h3 className="slide-head mb-[0.6em] text-[1.4em] font-bold" style={{ color: th.ink }}>
@@ -232,7 +233,8 @@ function Body({ s, th, variant, narrow }: { s: StudioSlide; th: Theme; variant: 
   if (b?.k === 'table')
     return (
       <div className="flex flex-1 items-center">
-        <div className="slide-card w-full overflow-hidden rounded-[0.6em] border" style={{ borderColor: th.soft }}>
+        {/* solid: the look's dots or grid behind would run through the rows' text */}
+        <div className="slide-card w-full overflow-hidden rounded-[0.6em] border" style={{ borderColor: th.soft, background: th.bg }}>
           <table className="w-full text-left text-[1em]">
             <thead style={{ background: th.accent, color: th.onAccent }}>
               <tr>
