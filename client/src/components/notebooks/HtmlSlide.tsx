@@ -448,12 +448,12 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
       </>,
     );
   else if (section && section % 2)
-    // a big outlined number on the accent, the title on a card
+    // a big solid number on the accent, the title on a card (an outline showed the font's overlapping strokes)
     inner = frame(
       th,
       th.accent,
       <div className="flex h-full items-center gap-[3%] pl-[5%]">
-        <span className="text-[13em] leading-none font-black" style={{ color: 'transparent', WebkitTextStroke: `0.06em ${th.onAccent}` }}>
+        <span className="text-[13em] leading-none font-black" style={{ color: th.onAccent }}>
           {section}
         </span>
         <div className="flex h-[58%] flex-1 flex-col justify-center rounded-l-[2em] px-[5%]" style={{ background: th.bg }}>

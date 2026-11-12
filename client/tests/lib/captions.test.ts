@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captionsOf, captionsVtt } from '../../src/lib/captions.ts';
+import { captionCues, captionsOf } from '../../src/lib/captions.ts';
 
 test('subtitles: one sentence at a time, a long one cut at word breaks, decimals kept whole', () => {
   const long = 'An image collects every output whose source lies in a chosen set of inputs, while a preimage goes backward and collects every input whose output lies in a chosen set.';
@@ -10,8 +10,9 @@ test('subtitles: one sentence at a time, a long one cut at word breaks, decimals
   assert.equal(pieces.slice(1, -1).join(' '), long);
   assert.equal(pieces.at(-1), 'Done!');
   // two clips back to back: the second's cues start where the first ends; an empty text has none
-  assert.equal(
-    captionsVtt(['Một. Hai.', '', 'Ba.'], [2000, 500, 1000]),
-    'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nMột.\n\n00:00:01.000 --> 00:00:02.000\nHai.\n\n00:00:02.500 --> 00:00:03.500\nBa.\n',
-  );
+  assert.deepEqual(captionCues(['Một. Hai.', '', 'Ba.'], [2000, 500, 1000]), [
+    { start: 0, end: 1000, text: 'Một.' },
+    { start: 1000, end: 2000, text: 'Hai.' },
+    { start: 2500, end: 3500, text: 'Ba.' },
+  ]);
 });

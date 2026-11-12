@@ -14,17 +14,16 @@ export function captionsOf(text: string) {
   return pieces;
 }
 
-// Clips played one after another (their texts and ms) as WebVTT subtitles: each piece shown for its share of its clip, by length.
-export function captionsVtt(texts: string[], ms: number[]) {
-  const time = (t: number) => new Date(Math.round(t)).toISOString().slice(11, 23);
-  const cues: string[] = [];
+// Clips played one after another (their texts and ms) as subtitles, in ms: each piece shown for its share of its clip, by length.
+export function captionCues(texts: string[], ms: number[]) {
+  const cues: { start: number; end: number; text: string }[] = [];
   let start = 0;
   texts.forEach((text, n) => {
     const pieces = captionsOf(text);
     const total = pieces.reduce((a, p) => a + p.length, 0);
     let seen = 0;
-    for (const p of pieces) cues.push(`${time(start + (seen / total) * ms[n])} --> ${time(start + ((seen += p.length) / total) * ms[n])}\n${p}`);
+    for (const p of pieces) cues.push({ start: start + (seen / total) * ms[n], end: start + ((seen += p.length) / total) * ms[n], text: p });
     start += ms[n] ?? 0;
   });
-  return `WEBVTT\n\n${cues.join('\n\n')}\n`;
+  return cues;
 }
