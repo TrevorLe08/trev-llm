@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 // Isolated data dir; must be set before db.ts is loaded.
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
-const { LoadConfig, embedPreset, presetText, scanModels } = await import('../../src/models/llama.ts');
+const { LoadConfig, embedPreset, findBinary, moved, presetText, saveSettings, scanModels, settings } = await import('../../src/models/llama.ts');
 const { db } = await import('../../src/core/db.ts');
 after(() => {
   db.close();
@@ -57,4 +57,27 @@ test('embedding preset: only the picked model, with embeddings on, big batches a
   assert.doesNotMatch(embedPreset(null, models), /\[chat\]/);
   // a reranker's lane: the same, with reranking on instead
   assert.match(embedPreset('bge-m3-Q8_0', models, {}, { binary: '', modelDirs: [], modelsMax: 1, device: '' }, true), /^\[\*\]\nreranking = true\n/m);
+});
+
+test('a saved folder from before the app folder was renamed is found in the new one', () => {
+  const app = path.join(dataDir, 'Trev-LLM');
+  mkdirSync(path.join(app, 'models'), { recursive: true });
+  assert.equal(moved(String.raw`E:\Code\Web-GenAI\models`, app), path.join(app, 'models'));
+  assert.equal(moved('E:/Code/Gone/elsewhere', app), 'E:/Code/Gone/elsewhere'); // nothing to find: kept
+  assert.equal(moved(app, path.join(dataDir, 'x')), app); // still there: kept
+  assert.equal(moved(''), '');
+  // the data folder moved (Settings → Storage): a path into the old one is found in the new one
+  mkdirSync(path.join(dataDir, 'llama', 'bin', 'b1'), { recursive: true });
+  writeFileSync(path.join(dataDir, 'llama', 'bin', 'b1', 'llama-server.exe'), '');
+  assert.equal(moved('E:/Old/Trev-LLM/server/data/llama/bin/b1/llama-server.exe', app), path.join(dataDir, 'llama', 'bin', 'b1', 'llama-server.exe'));
+  // a build saved in another llama folder that is still on disk (the data copied, not moved) is used from this one
+  const own = path.join(dataDir, 'llama', 'bin', 'b1', 'llama-server.exe');
+  const elsewhere = path.join(dataDir, 'old copy', 'llama', 'bin', 'b1', 'llama-server.exe');
+  mkdirSync(path.dirname(elsewhere), { recursive: true });
+  writeFileSync(elsewhere, '');
+  saveSettings({ binary: elsewhere, modelDirs: [], modelsMax: 1, device: '' });
+  assert.equal(settings().binary, own);
+  // nothing saved: a build put in the llama folder is found
+  saveSettings({ binary: '', modelDirs: [], modelsMax: 1, device: '' });
+  if (process.platform === 'win32') assert.equal(findBinary(), own);
 });

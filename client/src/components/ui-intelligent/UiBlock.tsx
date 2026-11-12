@@ -14,6 +14,9 @@ import { Cards, Checklist, Compare, DataTable, Exercises, MindMap, Places, Stats
 
 // True while the reply holding the block is still being written: a half-written block is waited for, not refused.
 export const UiLive = createContext(false);
+// The text of the ```ui block a reply is still writing (lib/math.ts: openUi). It is drawn only once whole: drawn as it
+// grew, its brackets closed by parseUi, it came and went token by token, rebuilt each time, and the chat jumped.
+export const UiOpen = createContext<string | null>(null);
 
 function Body({ b }: { b: Block }) {
   switch (b.type) {
@@ -132,7 +135,8 @@ class Guard extends Component<{ fallback: ReactNode; children: ReactNode }, { fa
 // A ```ui block in a reply. fallback: the plain code block, shown under the reason when the block can't be drawn.
 export default function UiBlock({ text, fallback }: { text: string; fallback: ReactNode }) {
   const live = useContext(UiLive);
-  const r = useMemo(() => parseUi(text), [text]);
+  const writing = useContext(UiOpen)?.trim() === text.trim();
+  const r = useMemo(() => (writing ? { error: 'still being written' } : parseUi(text)), [text, writing]);
   if ('error' in r)
     return live ? (
       <div className="not-prose my-3 flex items-center gap-2 rounded-xl border border-dashed px-4 py-6 text-sm text-muted-foreground">

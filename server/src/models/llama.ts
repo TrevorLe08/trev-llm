@@ -8,11 +8,11 @@ import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { DATA_DIR, all, get, run } from '../core/db.ts';
+import { DATA_DIR, LLAMA_DIR, all, get, run } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { getSetting as appSetting } from '../core/settings.ts';
 
-const DIR = path.join(DATA_DIR, 'llama');
+const DIR = LLAMA_DIR;
 const PRESET = path.join(DIR, 'models.ini');
 
 // ---------- settings (binary, model folders, how many models may be loaded, GPU) ----------
@@ -25,7 +25,31 @@ export const Settings = z.object({
 export type Settings = z.infer<typeof Settings>;
 
 const getSetting = (key: string) => get<{ value: string }>('SELECT value FROM llama_settings WHERE key = ?', key)?.value;
-export const settings = (): Settings => Settings.parse(JSON.parse(getSetting('settings') ?? '{}'));
+export const settings = (): Settings => {
+  const s = Settings.parse(JSON.parse(getSetting('settings') ?? '{}'));
+  return { ...s, binary: ownBuild(s.binary) ?? moved(s.binary), modelDirs: s.modelDirs.map((d) => moved(d)) };
+};
+// A build saved inside some llama folder's bin/ (the one before a move, or the old data folder still on disk) is used
+// from this app's llama folder when it is there too.
+function ownBuild(p: string): string | null {
+  const tail = p.match(/[\\/]llama[\\/](bin[\\/].+)$/i)?.[1];
+  const q = tail && path.join(DIR, tail);
+  return q && existsSync(q) ? q : null;
+}
+// A saved path that is gone because the app's folder was moved or renamed (Web-GenAI → Trev-LLM), or its data folder
+// moved (Settings → Storage): the same path's tail under the app's folder or the data folder now, longest first
+// ("…/Web-GenAI/models" → "<app>/models", "…/server/data/llama/bin/…" → "<data>/llama/bin/…").
+const APP_ROOT = path.resolve(import.meta.dirname, '../../..');
+export function moved(p: string, root = APP_ROOT): string {
+  if (!p || existsSync(p)) return p;
+  const parts = p.split(/[\\/]+/).filter(Boolean);
+  for (let i = 1; i < parts.length; i++)
+    for (const r of [root, DATA_DIR]) {
+      const q = path.join(r, ...parts.slice(i));
+      if (existsSync(q)) return q;
+    }
+  return p;
+}
 export function saveSettings(s: Settings) {
   run('INSERT INTO llama_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', 'settings', JSON.stringify(s));
 }
@@ -128,9 +152,20 @@ const CANDIDATES = () => {
   return [path.join(local, 'Microsoft', 'WinGet', 'Links', 'llama-server.exe'), ...pkgs];
 };
 
+// Builds put in this app's llama folder (bin/<any name>/llama-server.exe), newest first.
+const EXE = process.platform === 'win32' ? 'llama-server.exe' : 'llama-server';
+function ownBuilds(): string[] {
+  const bin = path.join(DIR, 'bin');
+  if (!existsSync(bin)) return [];
+  return readdirSync(bin)
+    .map((d) => path.join(bin, d, EXE))
+    .filter((p) => existsSync(p))
+    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+}
+
 export function findBinary(s = settings()): string | null {
   if (s.binary) return existsSync(s.binary) ? s.binary : null;
-  const hit = CANDIDATES().find((p) => existsSync(p));
+  const hit = [...ownBuilds(), ...CANDIDATES()].find((p) => existsSync(p));
   if (hit) return hit;
   try {
     return execFileSync(process.platform === 'win32' ? 'where.exe' : 'which', ['llama-server'], { encoding: 'utf8' }).split(/\r?\n/)[0].trim() || null;

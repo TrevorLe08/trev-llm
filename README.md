@@ -123,6 +123,10 @@ Double-click **`Trev LLM.bat`**, or run `pnpm app`. It rebuilds the page when it
 
 For a Desktop icon: right-click `Trev LLM.bat` → Send to → Desktop (create shortcut).
 
+### Desktop app (installer)
+
+`pnpm desktop` builds a Windows installer (Tauri, NSIS) in `desktop/src-tauri/target/release/bundle/nsis/`. It needs Rust (`rustup`) besides Node. The installer carries Node, the server and the built page, and installs for the current user without admin rights. On its first start the app asks where to keep your data and llama.cpp, then runs on http://localhost:7333, so it can run beside `pnpm dev` and `pnpm app`. To run models on the computer, put a llama.cpp build in the llama folder's `bin\<any name>\`. Making videos needs ffmpeg on PATH, as in the other ways of running the app.
+
 ### First steps
 
 1. **Settings → Providers → Add provider**, pick a service, paste the API key, **Add**, then **Test connection**.
@@ -244,6 +248,7 @@ A **Trev** (a project) has **instructions** and **sources**: single files or who
 │       ├── tools/          MCP and skills
 │       ├── routes/         Express routers
 │       └── core/           database, HTTP errors, background jobs, network
+├── desktop/                the Tauri desktop app: first-start setup page, Rust shell, staging for the installer
 ├── scripts/                pnpm dev and pnpm app launchers
 └── Trev LLM.bat            everyday launcher
 ```
@@ -254,6 +259,7 @@ Tests live in `server/tests/` and `client/tests/`, mirroring `src/`.
 |---|---|
 | `pnpm dev` | Runs the server and the page with hot reload |
 | `pnpm app` | Builds if needed and opens the app in its own window |
+| `pnpm desktop` | Builds the Windows installer (needs Rust) |
 | `pnpm test` | Runs the server and client tests |
 | `pnpm build` | Type-checks the server, builds the client |
 | `pnpm --filter server rag-eval data/rag-eval/<set>.json [--show]` | Scores a notebook's passage search on a set of questions with known answers |

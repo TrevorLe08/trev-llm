@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { normalizeMath } from '../../src/lib/math.ts';
+import { normalizeMath, openUi } from '../../src/lib/math.ts';
+
+test('openUi: the ```ui block a reply is still writing; not one closed, another language, or a fence inside its JSON', () => {
+  assert.equal(openUi('Hi\n```ui\n{"type":"card","title":"A'), '{"type":"card","title":"A');
+  assert.equal(openUi('```ui\n{"a":"x\n```cpp\nint y;'), '{"a":"x\n```cpp\nint y;'); // ```cpp does not close it
+  assert.equal(openUi('```ui\n{"a":"x\n```cpp\nint y;\n```\nAfter'), null); // the bare ``` does
+  assert.equal(openUi('```ui\n{"text":"a ```cpp b'), '{"text":"a ```cpp b'); // not at a line's start
+  assert.equal(openUi('```python\nx = 1'), null);
+  assert.equal(openUi('```uix\n{'), null);
+  assert.equal(openUi('```ui'), '');
+});
 
 test('one-line $$..$$ and \\[..\\] become display blocks', () => {
   assert.equal(normalizeMath('ta có:\n$$\\int f$$\nsau'), 'ta có:\n\n$$\n\\int f\n$$\n\nsau');

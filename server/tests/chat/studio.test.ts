@@ -315,10 +315,14 @@ test('the study guide: sections carry checked quotes; the parts picked are made 
     [o.tries, o.content?.summary?.sections.map((x) => x.verified), o.content?.points.map((x) => x.verified), o.content?.faq?.map((x) => x.verified), o.content?.table?.rows.map((x) => x.verified)],
     [1, [true, false], [true], [true, false], [true, true]],
   );
-  // a ragged table is dropped, the rest kept, nothing paid for again
+  // a part missing or ragged is asked for once more on its own (the guide is kept), then checked like the rest
   const ragged = { ...table, rows: [row(['Cache'], 'cache nằm giữa CPU và RAM'), table.rows[1]] };
-  o = await make(id, [{ content: JSON.stringify({ ...rep, points, table: ragged }) }], 'studyguide', { extras: ['keypoints', 'table'] });
-  assert.deepEqual([o.tries, o.content?.table, o.content?.points.length], [1, undefined, 1]);
+  o = await make(id, [{ content: JSON.stringify({ ...rep, table: ragged }) }, { content: JSON.stringify({ points, table }) }], 'studyguide', { extras: ['keypoints', 'table'] });
+  assert.deepEqual([o.tries, seen.length, o.content?.points.length, o.content?.table?.rows.map((x) => x.verified)], [1, 2, 1, [true, true]]);
+  assert.match(seen[1].messages.at(-1)!.content, /only "points", "table"/);
+  // still wrong the second time: left out, the guide done
+  o = await make(id, [{ content: JSON.stringify({ ...rep, points }) }, { content: JSON.stringify({ table: ragged }) }], 'studyguide', { extras: ['keypoints', 'table'] });
+  assert.deepEqual([o.status, o.tries, seen.length, o.content?.table, o.content?.points.length], ['done', 1, 2, undefined, 1]);
 });
 
 test('the dialog options: how many, how hard, the language, the topic and which sources; kept to show later; rename', async () => {

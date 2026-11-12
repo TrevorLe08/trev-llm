@@ -7,6 +7,7 @@
     "app": "node scripts/start.mjs",
     "dev": "node scripts/dev.mjs",
     "build": "pnpm -r build",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "desktop": "pnpm --filter desktop installer"
   }
 }

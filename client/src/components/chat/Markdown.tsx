@@ -5,7 +5,7 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { bundledLanguages, bundledLanguagesAlias, codeToHtml } from 'shiki';
 import { Check, Copy, ImageOff } from 'lucide-react';
-import { normalizeMath } from '@/lib/math';
+import { normalizeMath, openUi } from '@/lib/math';
 import remarkBr from '@/lib/remark-br';
 import remarkCite from '@/lib/remark-cite';
 import type { Stats } from '@/types.ts';
@@ -13,7 +13,7 @@ import { CiteContext, CiteRef } from '@/components/chat/Citations.tsx';
 import ZoomImage from '@/components/chat/ZoomImage.tsx';
 import { hostOf, isOwnImage } from '@/lib/images';
 import { PLAIN, stripLineNumbers } from '@/lib/code-lines';
-import UiBlock, { UiLive } from '@/components/ui-intelligent/UiBlock.tsx';
+import UiBlock, { UiLive, UiOpen } from '@/components/ui-intelligent/UiBlock.tsx';
 import { cn } from '@/lib/utils';
 
 // Light colours are inlined; index.css swaps in the --shiki-dark ones under .dark.
@@ -178,9 +178,11 @@ export default memo(function Markdown({ text, cites, live = false, className }: 
     <div className={cn('prose prose-neutral dark:prose-invert max-w-none leading-relaxed prose-headings:mt-5 prose-headings:mb-2 prose-h1:text-[1.5em] prose-h1:font-bold prose-h2:text-[1.3em] prose-h3:text-[1.15em] prose-p:my-2 prose-blockquote:my-3 prose-ol:my-2 prose-ul:my-2 prose-li:my-0.5 prose-table:my-0 prose-th:bg-muted/60 prose-th:px-3 prose-th:py-2 prose-td:px-3 prose-td:py-2 prose-td:align-top prose-tr:border-border prose-thead:border-border prose-code:rounded prose-code:bg-muted prose-code:px-1.5 prose-code:py-0.5 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none [&_.katex-display]:my-3 [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_blockquote_p]:before:content-none [&_blockquote_p]:after:content-none [&_li>p]:my-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0', className)}>
       <CiteContext.Provider value={cites}>
         <UiLive.Provider value={live}>
-          <ReactMarkdown remarkPlugins={cites ? [remarkGfm, remarkMath, remarkBr, remarkCite] : [remarkGfm, remarkMath, remarkBr]} rehypePlugins={[rehypeKatex]} components={{ pre: Pre, table: Table, a: Link, img: Img }}>
-            {normalizeMath(text)}
-          </ReactMarkdown>
+          <UiOpen.Provider value={live ? openUi(text) : null}>
+            <ReactMarkdown remarkPlugins={cites ? [remarkGfm, remarkMath, remarkBr, remarkCite] : [remarkGfm, remarkMath, remarkBr]} rehypePlugins={[rehypeKatex]} components={{ pre: Pre, table: Table, a: Link, img: Img }}>
+              {normalizeMath(text)}
+            </ReactMarkdown>
+          </UiOpen.Provider>
         </UiLive.Provider>
       </CiteContext.Provider>
     </div>

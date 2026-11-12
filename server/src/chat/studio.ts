@@ -274,6 +274,7 @@ const EXTRAS = {
   },
 };
 type Extra = keyof typeof EXTRAS;
+const EXTRA_KEY: Record<Extra, string> = { summary: 'summary', keypoints: 'points', faq: 'faq', table: 'table' }; // its key in the answer
 const extrasRequest = (extras: Extra[]) => `Also put these in the same JSON object, every quote copied exactly from its source like the sections':\n${extras.map((e) => `- ${EXTRAS[e].ask}`).join('\n')}`;
 const guide = report(
   'Study guide',
@@ -324,8 +325,10 @@ const LAYOUTS_ASK =
 const picturesMax = (o: StudioOptions) => (o.pictures === 'more' ? 12 : 6);
 const imageAsk = (o: StudioOptions) =>
   imageChoice()
-    ? ` Pictures: an illustration can be drawn for up to ${picturesMax(o)} slides. ${o.pictures === 'more' ? 'Use them generously: most slides that are not tables or code can have one' : 'On the slides a picture helps most (the hook, an idea with a concrete image or an analogy, a big statement)'}, add a line \`Image: …\` describing in English one simple scene to draw: ` +
-      'concrete objects and what happens to them (like "two luggage tags tied to the same suitcase" or "a row of numbered boxes, one being filled"). Never words, letters, numbers or code in it, and none on tables or code slides.'
+    ? ` Pictures: an illustration can be drawn for up to ${picturesMax(o)} slides. ${o.pictures === 'more' ? 'Use them on most slides where a picture shows the idea' : 'On the slides a picture helps most (the hook, an idea that can be shown, a big statement)'}, add a line \`Image: …\` describing in English one picture that shows what that slide teaches, so a learner who looks at it sees the idea: ` +
+      'the real thing it is about when it can be seen (a pharmacist checking a pill bottle against a prescription, the four chambers of a heart, a laptop running a program next to its output), or else a simple diagram of it made of shapes, arrows and colours (memory as a row of boxes with the last one marked red as the end; a tree of circles; two stacks side by side, one taller). ' +
+      'Never a metaphor from another world (beads, ribbons, paths, doors, toolboxes, suitcases): it reads as decoration and teaches nothing. Draw an idea the same way each time it comes back in the deck (memory is always that row of boxes). ' +
+      'Never words, letters, numbers or code in it (they come out misspelled), and none on tables or code slides: leave a slide without a picture rather than give it a vague one.'
     : '';
 // How the slides look: picked in Studio, or left to the model, who knows the subject (the deck's Style: line).
 const lookAsk = (o: StudioOptions) =>
@@ -849,8 +852,8 @@ async function recordInto<T extends Podcast | Video>(id: string, script: T, o: S
 }
 
 // A video's MP4 next to its narration (reading it aloud again drops it): each slide's picture shown while its clip plays.
-export async function saveVideo(id: string, v: Video, frames: Uint8Array[], signal?: AbortSignal) {
-  const mp4 = await slidesVideo(frames, v.narration!.map((_, i) => path.join(audioDir(id), `${i}.${v.audio}`)), v.narration!, signal);
+export async function saveVideo(id: string, v: Video, frames: Uint8Array[], signal?: AbortSignal, outro?: Uint8Array[]) {
+  const mp4 = await slidesVideo(frames, v.narration!.map((_, i) => path.join(audioDir(id), `${i}.${v.audio}`)), v.narration!, signal, outro);
   writeFileSync(path.join(audioDir(id), 'video.mp4'), mp4);
 }
 
@@ -860,7 +863,8 @@ async function filmVideo(id: string, v: Video, signal: AbortSignal) {
   run("UPDATE studio_outputs SET content = ?, progress = 'Making the video…', updated_at = ? WHERE id = ?", JSON.stringify(v), Date.now(), id); // the page reads the slides from here
   try {
     const nb = get<{ notebook_id: string }>('SELECT notebook_id FROM studio_outputs WHERE id = ?', id)!.notebook_id;
-    await saveVideo(id, v, await slideFrames(nb, id, v.narration!.length, signal), signal);
+    const { slides, outro } = await slideFrames(nb, id, v.narration!.length, signal);
+    await saveVideo(id, v, slides, signal, outro);
   } catch (err) {
     if (signal.aborted) throw err;
     console.warn(`Studio ${id}: the video is made when it opens instead (${(err as Error).message})`);
@@ -1055,6 +1059,29 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
   let error = '';
   let paid = 0;
   let used = 0;
+  // A study guide's parts (StudioOptions.extras) its answer left out or got wrong (each is dropped rather than the
+  // guide): asked for once more on their own, after the same sources, which a prompt cache reuses. Still wrong: left out.
+  const missingExtras = async (value: Record<string, unknown>, answer: string): Promise<Record<string, unknown>> => {
+    const missing = (o.extras ?? []).filter((e) => !value[EXTRA_KEY[e]]);
+    if (!missing.length) return {};
+    run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Adding ${missing.join(', ')}`, Date.now(), id);
+    const ask = `${extrasRequest(missing)}\nThey were missing from your answer or not in the shape asked. Reply with one JSON object holding only ${missing.map((e) => `"${EXTRA_KEY[e]}"`).join(', ')}, and nothing else.`;
+    try {
+      const splitter = new ThinkSplitter();
+      let more = '';
+      const body = { model, messages: [...base, { role: 'assistant', content: answer }, { role: 'user', content: ask }], stream: true, stream_options: { include_usage: true }, ...params } as ChatCompletionCreateParamsStreaming;
+      const r = await streamRound(provider, body, signal, () => {}, (c) => (more += splitter.push(c).content), use);
+      more += splitter.flush().content;
+      tokens += (r.usage?.prompt_tokens ?? 0) + (r.usage?.completion_tokens ?? 0);
+      run("UPDATE studio_outputs SET tokens = ?, progress = '' WHERE id = ?", tokens || null, id);
+      const p = parseShape(more, z.object(Object.fromEntries(missing.map((e) => [EXTRA_KEY[e], (EXTRAS[e].shape as z.ZodType).optional().catch(undefined)]))));
+      return p.ok ? (p.value as Record<string, unknown>) : {};
+    } catch (err) {
+      if (signal.aborted) throw err;
+      console.warn(`Studio ${id}: the study guide goes without ${missing.join(', ')} (${friendlyError(err, provider.name)})`);
+      return {};
+    }
+  };
   for (let tries = 1; tries <= MAX_TRIES; tries++) {
     used = tries;
     run('UPDATE studio_outputs SET tries = ?, updated_at = ? WHERE id = ?', tries, Date.now(), id);
@@ -1076,7 +1103,8 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
       }
       const p = parseShape(text, shape);
       if (p.ok) {
-        let value = kind.check ? await kind.check(p.value, docs) : p.value;
+        const raw = kind.extras && o.extras?.length ? { ...p.value, ...(await missingExtras(p.value, text)) } : p.value;
+        let value = kind.check ? await kind.check(raw, docs) : raw;
         if (kind.illustrate && o.look && o.look !== 'auto') (value as Deck).style = o.look; // picked in Studio: whatever the model wrote
         if (kind.illustrate) value = await illustrate(id, value as Deck, o, signal);
         if (kind.record) return await recordInto(id, value as Podcast, o, signal, recordPodcast);

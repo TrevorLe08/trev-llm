@@ -11,3 +11,7 @@ beta/
 server/tests/
 client/tests/
 *.bat
+# the desktop build (desktop/): what stage.mjs puts together, and Rust's output
+desktop/src-tauri/app
+desktop/src-tauri/target
+desktop/src-tauri/gen

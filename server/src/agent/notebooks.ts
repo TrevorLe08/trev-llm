@@ -3,9 +3,15 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { all, DATA_DIR, get, run, type NotebookRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import type { Entry } from '../tools/index.ts';
-import { fn } from '../chat/projects.ts';
+import { fileBudget, fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
-import { MAX_SOURCES, addNote, notebookSources, saveNote, type Source } from '../chat/notebooks.ts';
+import { MAX_SOURCES, addNote, checkCites, notebookContext, notebookSources, readable, saveNote, type Cite, type Source } from '../chat/notebooks.ts';
+import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions';
+import { streamRound } from '../chat/stream.ts';
+import { Params, apiParams } from '../chat/schema.ts';
+import { ThinkSplitter } from '../models/reasoning.ts';
+import { settingsFor } from '../models/model-settings.ts';
+import { effortParams, listModels } from '../models/providers.ts';
 import { KINDS, STUDIO_PARAMS, studioTool } from '../chat/studio.ts';
 import type { SelfCheck } from './tools.ts';
 import { ensureIndexed, listPassages } from '../rag/chunks.ts';
@@ -34,9 +40,17 @@ const READ_PROMPT = [
   "The user's notebooks are open to you with the nb_ tools. Each notebook is a subject they study: its sources (documents), notes, Studio items (quizzes, flashcards, summaries…) and the chats where they asked about it.",
   'To understand what they study and how far they are, start with nb_overview, then read what matters: chats with nb_chat (what they asked and were answered), notes and sources with nb_read and nb_search. Name notebooks, sources and chats exactly as nb_overview lists them.',
   'A long source (over about 15k tokens, a book or a long course) is not read whole: nb_outline gives its parts with their pages (from its summaries), nb_search with that source finds the passages a task needs, by meaning and by words; then nb_read only those parts, by page or offset.',
+  // the user asks here what their documents say: the notebook answers, not what the model knows
+  'When the user asks about what they study (a definition, a rule, an exercise, what a course says), and a notebook holds it, ask that notebook with nb_ask rather than answering from what you know: it answers from the ticked sources only, with each claim cited to a source and page. Give the user its answer with those sources, and add no facts it does not give; when it says the sources do not cover something, say so too.',
+  'To see what a Studio item holds (the questions of a quiz, the cards, a summary, the slides), read it with nb_studio_read.',
 ];
 const READ_ONLY = 'You can only read the notebooks in this run: to write notes, tick sources or make Studio items, the user turns on "My notebooks" on the Agent page for a new run. Say so when a task needs it.';
-const READS = new Set(['nb_overview', 'nb_chat', 'nb_read', 'nb_outline', 'nb_search']);
+const READS = new Set(['nb_overview', 'nb_chat', 'nb_read', 'nb_outline', 'nb_search', 'nb_ask', 'nb_studio_read']);
+// Model-facing, for nb_ask's own call: it has no tools, and unlike the notebook chat no general knowledge to fall back on.
+const ASK_RULES =
+  'This answer goes to an assistant that passes it on to the user, so it must hold only what the passages below say. You have no tools in it: use only these passages. ' +
+  'Where they do not answer the question, or only part of it, say plainly which part the sources do not cover, and do not answer that part from general knowledge (this overrides what is said above about it). ' +
+  'Cite each claim with its passage number, like [2]. Answer in the language of the question, briefly and exactly, keeping formulas, figures and terms as the sources write them.';
 export const notebooksPrompt =(write: boolean) => [...READ_PROMPT, ...(write ? WRITE_PROMPT : [READ_ONLY])].join('\n');
 const WRITE_PROMPT = [
   'A note you write is added unticked: the notebook chats do not read it until the user ticks it (nb_tick, when they ask). What you change in notebooks cannot be undone with Undo.',
@@ -280,6 +294,77 @@ export function notebookAgentTools(o: { dir: string | null; approval: AgentOptio
             RANKED,
           );
           return ok(hits.length ? listPassages(hits, new Map(docs.map((s) => [s.id, s.name])), 'nb_read').join('\n\n') : 'No matches.');
+        },
+      },
+    ],
+    [
+      'nb_ask',
+      {
+        def: fn(
+          'nb_ask',
+          "Ask a notebook a question and get its answer from its ticked sources only, as its own chat would answer: the passages that match best are found, a separate call answers from them alone, and each claim is cited [n] to a source and page (listed after the answer, the numbers checked). Use it for what the user asks about their documents, so the answer comes from them and not from what you know.",
+          { notebook: nbArg, question: { type: 'string', description: "The question whole and on its own (it does not see this chat), in the user's language" } },
+          ['notebook', 'question'],
+        ),
+        approvalKey: () => null,
+        run: async (a, signal) => {
+          const question = String(a.question ?? '').trim();
+          if (!question) return { ok: false, text: 'Empty question' };
+          const nb = notebookOf(a.notebook);
+          if (!readable(nb.id).length) return ok(`No source of "${nb.name}" is ticked, so it has nothing to answer from. Search its sources with nb_search instead, or tick some with nb_tick when the user asks.`);
+          const { provider, model } = o.who();
+          const info = (await listModels(provider).catch(() => [])).find((i) => i.id === model);
+          const cites: Cite[] = [];
+          const plan = await notebookContext(nb.id, fileBudget(info), [question], cites);
+          const body = {
+            model,
+            messages: [
+              { role: 'system', content: `${plan.lead ?? plan.text}\n\n${ASK_RULES}` },
+              { role: 'user', content: `[Found in the notebook's sources for the question below]\n${plan.found ?? ''}\n\n[The question]\n${question}` },
+            ],
+            stream: true,
+            stream_options: { include_usage: true },
+            ...apiParams(Params.parse(settingsFor(provider.id, model).params), provider),
+            ...effortParams(info, 'low', provider.kind),
+          } as ChatCompletionCreateParamsStreaming;
+          const splitter = new ThinkSplitter();
+          let text = '';
+          await streamRound(provider, body, signal ?? new AbortController().signal, () => {}, (c) => (text += splitter.push(c).content), { kind: 'chat', conversationId: o.conversationId, notebookId: nb.id });
+          text = (text + splitter.flush().content).trim();
+          if (!text) return { ok: false, text: `${model} sent no answer: try again, or use nb_search.` };
+          const { cites: used, bad } = checkCites(text, cites);
+          const list = Object.entries(used).map(([n, c]) => `[${n}] ${c.name}${c.page ? `, page ${c.page}` : ''}${c.heading ? ` · ${c.heading}` : ''}`);
+          return ok(
+            [
+              `"${nb.name}" answers, from its ticked sources:`,
+              text,
+              list.length ? `Sources:\n${list.join('\n')}` : 'It cited no passage: treat the answer as not from the sources.',
+              bad.length ? `Cited but not among its passages, so unchecked: [${bad.join('], [')}]` : '',
+            ].filter(Boolean).join('\n\n'),
+          );
+        },
+      },
+    ],
+    [
+      'nb_studio_read',
+      {
+        def: fn(
+          'nb_studio_read',
+          "Read a Studio item of a notebook (a quiz's questions and answers, flashcards, a summary or study guide, a mind map, slides and their notes, a podcast's script, a table), as data. Name it by its title as nb_overview lists it.",
+          { notebook: nbArg, item: { type: 'string', description: 'Its title (or the start of its id)' }, offset: { type: 'number', description: 'Characters to skip, to read on (optional)' } },
+          ['notebook', 'item'],
+        ),
+        approvalKey: () => null,
+        run: async (a) => {
+          const nb = notebookOf(a.notebook);
+          const rows = all<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ? ORDER BY created_at DESC', nb.id);
+          const it = byName(rows.map((r) => ({ ...r, name: r.title })), a.item, 'Studio item');
+          if (!it.content) return ok(`"${it.title}" (${KINDS[it.kind]?.label ?? it.kind}) has no content: it is ${it.status}${it.error ? `, ${it.error}` : ''}.`);
+          // the passages each item quotes are left out: long, and nb_read opens the source itself
+          const data = JSON.stringify(JSON.parse(it.content), (k, v) => (k === 'quote' ? undefined : v));
+          const from = Math.max(0, Math.floor(Number(a.offset) || 0));
+          const end = from + READ_CHUNK;
+          return ok(`${KINDS[it.kind]?.label ?? it.kind} "${it.title}" (${it.status}, ${day(it.created_at)}), characters ${from}-${Math.min(end, data.length)} of ${data.length}:\n${data.slice(from, end)}${end < data.length ? `\n…[more: nb_studio_read with offset ${end}]` : ''}`);
         },
       },
     ],

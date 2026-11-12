@@ -6,8 +6,13 @@ import { heygenVoicesOf, loadHeygenVoices, setVoiceChoice, speak, VoiceChoice, v
 import { HttpError, friendlyError } from '../core/http.ts';
 import { pickPath } from '../core/pick.ts';
 import { choiceProvider, Custom, CUSTOM, Endpoint, endpoints, EP, publicChoice, publicEndpoints, saveEndpoints, withSavedKey } from '../models/endpoint.ts';
-import { run } from '../core/db.ts';
+import { DATA_DIR, LLAMA_DIR, db, run } from '../core/db.ts';
+import { cleanUp, findJunk } from '../core/cleanup.ts';
+import { CONFIG_FILE, DEFAULT_DATA_DIR, readConfig, writeConfig } from '../core/config.ts';
 import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { stopEmbedRouter, stopRerankRouter } from '../models/llama.ts';
 import { getProvider } from '../models/providers.ts';
 import { EmbedChoice, deleteVectors, embed, embedAllSources, embedChoice, embedStatus, embeddingModels, job, setEmbedChoice } from '../rag/embed.ts';
@@ -23,6 +28,92 @@ settings.put('/privacy', (req, res) => {
   const { localOnly } = z.object({ localOnly: z.boolean() }).parse(req.body);
   setLocalOnlyMode(localOnly);
   res.json({ localOnly: localOnlyMode() });
+});
+
+// The server starts again by itself: under scripts/start.mjs (Trev LLM.bat), which gives it a flag file to write before
+// it stops and then starts it again; under pnpm dev, where tsx watch starts it again when its entry file is touched.
+// Run any other way, the user stops and starts it.
+const restartFlag = process.env.TREV_RESTART_FLAG;
+const underWatch = process.env.npm_lifecycle_event === 'dev';
+
+// Where the data and llama.cpp's folder are (core/config.ts): in use now, chosen for the next start, and whether
+// DATA_DIR overrides both.
+const storage = () => {
+  const c = readConfig();
+  const next = path.resolve(c.dataDir || DEFAULT_DATA_DIR);
+  const llamaNext = path.resolve(c.llamaDir || path.join(next, 'llama'));
+  return {
+    current: DATA_DIR,
+    next,
+    default: DEFAULT_DATA_DIR,
+    move: !!c.moveFrom,
+    llama: { current: LLAMA_DIR, next: llamaNext, own: !!c.llamaDir, move: !!c.llamaMoveFrom },
+    restart: next !== DATA_DIR || llamaNext !== LLAMA_DIR,
+    fixed: !!process.env.DATA_DIR,
+    config: CONFIG_FILE,
+    canRestart: !!restartFlag || underWatch,
+  };
+};
+settings.get('/storage', (_req, res) => void res.json(storage()));
+
+// Start the server again, so a new data folder (and a move to it) takes effect; the page waits for it to answer again.
+settings.post('/restart', (_req, res) => {
+  if (!restartFlag && !underWatch) throw new HttpError(409, 'This server cannot start itself again: stop it and start it again.');
+  res.json({ restarting: true });
+  setTimeout(() => {
+    if (restartFlag) {
+      writeFileSync(restartFlag, '');
+      db.close(); // the data written out before the move copies it
+      process.exit(0);
+    }
+    const now = new Date();
+    utimesSync(fileURLToPath(new URL('../index.ts', import.meta.url)), now, now);
+  }, 200);
+});
+
+const inside = (a: string, b: string) => !path.relative(b, a).startsWith('..') && !path.isAbsolute(path.relative(b, a));
+function writable(target: string) {
+  try {
+    mkdirSync(target, { recursive: true });
+    const probe = path.join(target, `.trev-${randomUUID()}`);
+    writeFileSync(probe, '');
+    rmSync(probe);
+  } catch (err) {
+    throw new HttpError(400, `The app cannot write in ${target}: ${(err as Error).message}`);
+  }
+}
+
+// Choose a folder for the next start (null: the default), for the data or llama.cpp (its build and preset files).
+// move: copy what is in use now there, at that start; else the folder is used as it is (a fresh start, or data
+// already there).
+settings.put('/storage', (req, res) => {
+  const { dir, move, what } = z.object({ dir: z.string().trim().max(1000).nullable(), move: z.boolean(), what: z.enum(['data', 'llama']).default('data') }).parse(req.body);
+  if (process.env.DATA_DIR) throw new HttpError(400, 'The DATA_DIR variable sets the data folder of this server: change it there.');
+  if (dir && !path.isAbsolute(dir)) throw new HttpError(400, 'Give the whole path of the folder, e.g. D:\\Trev LLM data');
+  const c = readConfig();
+  if (what === 'llama') {
+    const target = dir ? path.resolve(dir) : path.join(path.resolve(c.dataDir || DEFAULT_DATA_DIR), 'llama');
+    if (target !== LLAMA_DIR && (inside(target, LLAMA_DIR) || inside(LLAMA_DIR, target))) throw new HttpError(400, "Pick a folder that is neither inside llama.cpp's folder nor holds it.");
+    writable(target);
+    const holds = existsSync(path.join(target, 'bin'));
+    if (move && target !== LLAMA_DIR && holds) throw new HttpError(409, `${target} already holds a llama.cpp build: use it as it is, or pick an empty folder.`);
+    writeConfig({ ...c, llamaDir: dir ? target : undefined, llamaMoveFrom: move && target !== LLAMA_DIR ? LLAMA_DIR : undefined });
+    return void res.json({ ...storage(), holdsData: holds });
+  }
+  const target = dir ? path.resolve(dir) : DEFAULT_DATA_DIR;
+  if (target !== DATA_DIR && (inside(target, DATA_DIR) || inside(DATA_DIR, target))) throw new HttpError(400, 'Pick a folder that is neither inside the data folder nor holds it.');
+  writable(target);
+  const holdsData = existsSync(path.join(target, 'app.db'));
+  if (move && target !== DATA_DIR && holdsData) throw new HttpError(409, `${target} already holds the app's data: use it as it is, or pick an empty folder to move this data to.`);
+  writeConfig({ ...c, dataDir: dir ? target : undefined, moveFrom: move && target !== DATA_DIR ? DATA_DIR : undefined });
+  res.json({ ...storage(), holdsData });
+});
+
+// Clean up (core/cleanup.ts): what the app keeps that nothing uses, and deleting the kinds picked.
+settings.get('/cleanup', (_req, res) => void res.json(findJunk()));
+settings.post('/cleanup', (req, res) => {
+  const { keys } = z.object({ keys: z.array(z.string().max(40)).max(20) }).parse(req.body);
+  res.json({ ...cleanUp(keys), junk: findJunk() });
 });
 
 // The embedding model for notebook search (rag/embed.ts). Books are sent to a cloud one only after the user confirmed it.

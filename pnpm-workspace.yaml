@@ -1,8 +1,9 @@
 packages:
   - client
   - server
+  - desktop
 allowBuilds:
-  '@google/genai': set this to true or false
+  '@google/genai': false # its scripts only build its own sources
   esbuild: true
-  protobufjs: set this to true or false
+  protobufjs: false # its postinstall only checks versions
   tesseract.js: false # its postinstall only prints a donation notice

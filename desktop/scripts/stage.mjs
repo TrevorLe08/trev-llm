@@ -1,0 +1,24 @@
+// Puts together what the installer carries (src-tauri/app, a resource of the Tauri build): Node itself, the server
+// with only the packages it runs on, the built page, and the client files the server imports. The desktop app runs
+// `node --experimental-transform-types server/src/index.ts` from there (src-tauri/src/main.rs).
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, cpSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const APP = fileURLToPath(new URL('../src-tauri/app', import.meta.url));
+const sh = (cmd) => {
+  console.log(`> ${cmd}`);
+  if (spawnSync(cmd, { cwd: ROOT, stdio: 'inherit', shell: true }).status !== 0) process.exit(1);
+};
+
+rmSync(APP, { recursive: true, force: true });
+mkdirSync(APP, { recursive: true });
+sh('pnpm --filter client build');
+// a flat node_modules of real folders: the installer copies files, not pnpm's links
+sh(`pnpm --filter server deploy --prod --legacy --config.node-linker=hoisted "${join(APP, 'server')}"`);
+cpSync(join(ROOT, 'client', 'dist'), join(APP, 'client', 'dist'), { recursive: true });
+cpSync(join(ROOT, 'client', 'src'), join(APP, 'client', 'src'), { recursive: true }); // parse.ts, guides.ts: shared with the server
+copyFileSync(process.execPath, join(APP, 'node.exe')); // the Node this was built with (22.18 or newer: node:sqlite, type stripping)
+console.log(`Staged in ${APP}`);

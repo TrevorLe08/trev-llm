@@ -24,7 +24,8 @@ import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
 import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
-import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults } from '../agent/tools.ts';
+import { screenshotTool } from '../agent/screenshot.ts';
+import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, today } from '../agent/tools.ts';
 import { notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { APP_PROMPT, appAgentTools } from '../agent/app.ts';
 import { callFromText } from '../agent/repair.ts';
@@ -212,6 +213,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       : agent
         ? [
             ...agentTools(folder, agent.approval, agent.planFirst && !planShown, check),
+            screenshotTool(folder, () => info?.vision !== false), // to see the pages it made
             // a helper reads the folder in a context of its own; a run in the app only has nothing for one to read
             ...(folder ? [subAgentTool({ dir: folder, toolset: () => toolset!, round: (m, t) => subRound(m, t), model: () => agent.subModel ?? model, context: () => info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined, note: (label) => send('phase', { label }) })] : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
@@ -267,7 +269,9 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const systemMessages = (): ChatCompletionMessageParam[] => {
       // The app's guidance first, then the user's own (which wins where they disagree), then what changes with the files,
       // sources or summary, so the start stays the same and providers can cache it.
-      const text = [useTools ? TOOL_RULE : '', agentText, useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), project.lead ?? project.text, earlier].filter(Boolean).join('\n\n');
+      // the date (an agent's prompt has it): after what stays the same, so a new day keeps that cached
+      const date = agent ? '' : `Today is ${today()}.`;
+      const text = [useTools ? TOOL_RULE : '', agentText, useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), date, project.lead ?? project.text, earlier].filter(Boolean).join('\n\n');
       return text ? [{ role: 'system', content: text }] : [];
     };
     const parts: ContextParts = {

@@ -17,7 +17,8 @@ type ProviderRow = import('../../src/core/db.ts').ProviderRow;
 const { HttpError } = await import('../../src/core/http.ts');
 const { notebooks } = await import('../../src/routes/notebooks.ts');
 const { settings } = await import('../../src/routes/settings.ts');
-const { audioDir, podcastSpeakers, request, KINDS } = await import('../../src/chat/studio.ts');
+const { audioDir, podcastSpeakers, request, KINDS, saveVideo } = await import('../../src/chat/studio.ts');
+type Video = import('../../src/chat/studio.ts').Video;
 const { soundMs } = await import('../../src/chat/speech.ts');
 const { setLocalOnlyMode } = await import('../../src/chat/privacy.ts');
 
@@ -335,4 +336,22 @@ test('a video as one MP4: a JPEG per slide and its narration, encoded by ffmpeg;
   assert.ok(Math.abs(probe('v:0') - probe('a:0')) < 0.2, `video ${probe('v:0')} s, audio ${probe('a:0')} s`);
   const mp4 = Buffer.from(await r.arrayBuffer());
   assert.equal(mp4.subarray(4, 8).toString(), 'ftyp');
+  // with the last scene: the last slide fades into it, its chime over it; it runs on past the voice by the scene less the fade
+  const { OUTRO } = await import('../../src/chat/video-file.ts');
+  const v = ((await call('GET', `/notebooks/${nb}/studio`)).data as Out[]).find((x) => x.id === id)!.content as unknown as Video;
+  await saveVideo(id, v, [jpeg(), jpeg(), jpeg()], undefined, Array.from({ length: OUTRO.fps * OUTRO.seconds }, jpeg));
+  writeFileSync(out, Buffer.from(await (await fetch(file)).arrayBuffer()));
+  const talk = v.narration!.reduce((a, b) => a + b, 0) / 1000;
+  for (const s of ['v:0', 'a:0']) assert.ok(Math.abs(probe(s) - (Math.max(0, talk - OUTRO.fade) + OUTRO.seconds)) < 0.2, `${s}: ${probe(s)} s`);
+});
+
+test('the chime: a 16-bit mono WAV as long as the last scene, loud but never clipped', async () => {
+  const { chime, OUTRO } = await import('../../src/chat/video-file.ts');
+  const w = chime();
+  assert.deepEqual([w.subarray(0, 4).toString(), w.subarray(8, 16).toString(), w.readUInt16LE(22), w.readUInt32LE(24), w.readUInt16LE(34)], ['RIFF', 'WAVEfmt ', 1, 44100, 16]);
+  assert.equal(w.readUInt32LE(40), OUTRO.seconds * 44100 * 2);
+  let peak = 0;
+  for (let i = 44; i < w.length; i += 2) peak = Math.max(peak, Math.abs(w.readInt16LE(i)));
+  assert.ok(peak > 8000 && peak < 32767, `peak ${peak}`);
+  assert.equal(w.readInt16LE(44), 0); // silent until the logo lands
 });

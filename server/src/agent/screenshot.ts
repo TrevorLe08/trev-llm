@@ -1,0 +1,65 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { Entry } from '../tools/index.ts';
+import { fn } from '../chat/projects.ts';
+import { pagePicture } from '../chat/video-render.ts';
+import { inDir } from './tools.ts';
+
+const PICTURES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
+const PAGES = new Set(['.html', '.htm', '.svg']);
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/i;
+const MAX_PICTURE = 5 * 1024 * 1024;
+
+// The agent's look at what it made: a page on this computer (a dev server, an HTML or SVG file of its folder) as a
+// headless browser shows it (chat/video-render.ts), or a picture file of its folder, sent to the model to see. Only
+// this computer's pages: it does not browse the web. `vision`: the model can see images.
+export function screenshotTool(dir: string | null, vision: () => boolean): [string, Entry] {
+  return [
+    'screenshot',
+    {
+      def: fn(
+        'screenshot',
+        'See what you made: a picture of a page on this computer (a dev server at http://localhost:…, or an .html or .svg file of the working folder) as a browser shows it, with its script errors and failed loads; or a picture file of the folder (.png, .jpg, .gif, .webp). The image comes in the next message. Use it after changing a page, a layout or a chart, to check how it looks; start the dev server first if the page needs one.',
+        {
+          target: { type: 'string', description: 'A local URL (e.g. http://localhost:5173/about) or a file path in the working folder' },
+          width: { type: 'number', description: 'Window width in pixels (default 1280; 390 to see it as on a phone)' },
+          height: { type: 'number', description: 'Window height in pixels (default 800)' },
+          whole_page: { type: 'boolean', description: 'The whole page down to 4000 px, not only the window (default false)' },
+        },
+        ['target'],
+      ),
+      approvalKey: () => null, // it only looks, and only at this computer
+      run: async (a, signal) => {
+        if (!vision()) return { ok: false, text: 'This model cannot see images: check the page with run_command (a test, curl) or by reading its files.' };
+        const target = String(a.target ?? '').trim();
+        if (!target) return { ok: false, text: 'target is empty' };
+        let url: string;
+        if (/^https?:\/\//i.test(target)) {
+          if (!LOCAL.test(new URL(target).hostname)) return { ok: false, text: 'Only pages on this computer (localhost, 127.0.0.1) can be photographed, not the web.' };
+          url = target;
+        } else {
+          if (!dir) return { ok: false, text: 'This run has no working folder: give a local URL (http://localhost:…).' };
+          const file = inDir(dir, target);
+          if (!existsSync(file) || statSync(file).isDirectory()) return { ok: false, text: `No file ${target}` };
+          const ext = path.extname(file).toLowerCase();
+          if (PICTURES[ext]) {
+            if (statSync(file).size > MAX_PICTURE) return { ok: false, text: `${target} is over 5 MB: too big to show.` };
+            return { ok: true, text: `${target} is shown in the next message.`, image: { type: 'image_url', image_url: { url: `data:${PICTURES[ext]};base64,${readFileSync(file).toString('base64')}` } } };
+          }
+          if (!PAGES.has(ext)) return { ok: false, text: `${target} is not a page (.html, .svg) or a picture: read it with ws_read.` };
+          url = pathToFileURL(file).href;
+        }
+        const width = Math.min(2560, Math.max(320, Number(a.width) || 1280));
+        const height = Math.min(2000, Math.max(240, Number(a.height) || 800));
+        const shot = await pagePicture(url, { width, height, whole: a.whole_page === true || a.whole_page === 'true' }, signal);
+        const problems = shot.problems.length ? `\nWhat went wrong on the page:\n${shot.problems.map((p) => `- ${p}`).join('\n')}` : '\nNo script errors or failed loads.';
+        return {
+          ok: true,
+          text: `${target} at ${width}×${shot.height} is shown in the next message.${problems}`,
+          image: { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${Buffer.from(shot.jpeg).toString('base64')}` } },
+        };
+      },
+    },
+  ];
+}

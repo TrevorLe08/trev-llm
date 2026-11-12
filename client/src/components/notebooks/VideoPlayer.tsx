@@ -58,7 +58,7 @@ export default function VideoPlayer({ base, deck, narration }: { base: string; d
       {state === 'making' && (
         <div aria-hidden className="pointer-events-none fixed top-0 -left-[20000px] w-[1920px]">
           {narration.map((_, n) => (
-            <HtmlSlide key={n} ref={(el) => void (shots.current[n] = el)} deck={deck} n={n} className="w-[1920px]" />
+            <HtmlSlide key={n} ref={(el) => void (shots.current[n] = el)} deck={deck} n={n} className="w-[1920px]" brand />
           ))}
         </div>
       )}

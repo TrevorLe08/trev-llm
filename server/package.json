@@ -3,6 +3,9 @@
   "license": "MIT",
   "private": true,
   "type": "module",
+  "files": [
+    "src"
+  ],
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc --noEmit",

@@ -2,8 +2,10 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { defaultLocation } from './location.ts';
+import { dataDir, llamaDir } from './config.ts';
 
-export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? path.join(import.meta.dirname, '../../data')); // DATA_DIR: run a test instance on separate data
+export const DATA_DIR = dataDir(); // chosen in Settings → Storage (core/config.ts); the DATA_DIR variable runs a test instance on separate data
+export const LLAMA_DIR = llamaDir(DATA_DIR); // llama.cpp's build and preset files: inside the data, or a folder of its own
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 export const SKILLS_DIR = path.join(DATA_DIR, 'skills'); // skills uploaded as .zip
 mkdirSync(UPLOAD_DIR, { recursive: true });

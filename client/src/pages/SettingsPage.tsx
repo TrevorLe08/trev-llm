@@ -19,6 +19,7 @@ import { ToolPermissions } from '@/components/skills/ToolPermissions.tsx';
 import { ProfileSettings } from '@/components/profile/Profile.tsx';
 import { PersonalizationSettings } from '@/components/profile/Personalization.tsx';
 import { AppearanceSettings } from '@/components/profile/Appearance.tsx';
+import { StorageSettings } from '@/components/profile/StorageSettings.tsx';
 import { cn } from '@/lib/utils';
 import { guessLocation, isPlainRemote } from '@/lib/location';
 import { PrivacySettings } from '@/components/privacy/PrivacySettings.tsx';
@@ -251,6 +252,7 @@ const TABS = [
   ['profile', 'Profile'],
   ['personalization', 'Personalization'],
   ['appearance', 'Appearance'],
+  ['storage', 'Storage'],
 ] as const;
 
 export default function SettingsPage() {
@@ -266,7 +268,7 @@ export default function SettingsPage() {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-xl font-semibold">Settings</h1>
-            <p className="text-sm text-muted-foreground">Model connections, tool permissions and appearance.</p>
+            <p className="text-sm text-muted-foreground">Model connections, tool permissions, appearance and where your data is kept.</p>
           </div>
           <Button variant="outline" onClick={() => setTheme(dark ? 'light' : 'dark')}>
             {dark ? <Sun /> : <Moon />} {dark ? 'Light mode' : 'Dark mode'}
@@ -290,6 +292,7 @@ export default function SettingsPage() {
         {tab === 'profile' && <ProfileSettings />}
         {tab === 'personalization' && <PersonalizationSettings />}
         {tab === 'appearance' && <AppearanceSettings />}
+        {tab === 'storage' && <StorageSettings />}
         {tab === 'providers' && <section className="space-y-3">
           <h2 className="font-medium">Providers</h2>
           {providers.map((p) => (

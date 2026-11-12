@@ -2,7 +2,8 @@
 // server on the address the dev setup uses (the browser keeps its settings per address), and opens it in an app window.
 // Already running (this or pnpm dev): just opens the window. Closing this console stops the app.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -43,8 +44,19 @@ if (!existsSync(built) || Math.max(...sources.map(newest)) > statSync(built).mti
   }
 }
 
-const server = spawn('pnpm --filter server start', { cwd: ROOT, stdio: 'inherit', shell: true, env: { ...process.env, API_PORT: String(PORT) } });
-server.on('exit', (code) => process.exit(code ?? 0));
+// The server starts itself again (Settings → Storage, a new data folder) by writing this file before it stops: pnpm
+// turns its exit code into 1, so the file says it, not the code.
+const RESTART = join(tmpdir(), `trev-llm-restart-${process.pid}`);
+function serve() {
+  const server = spawn('pnpm --filter server start', { cwd: ROOT, stdio: 'inherit', shell: true, env: { ...process.env, API_PORT: String(PORT), TREV_RESTART_FLAG: RESTART } });
+  server.on('exit', (code) => {
+    if (!existsSync(RESTART)) process.exit(code ?? 0);
+    rmSync(RESTART);
+    console.log('Starting again…');
+    serve();
+  });
+}
+serve();
 for (let i = 0; i < 120 && !(await up()); i++) await new Promise((r) => setTimeout(r, 500));
 console.log(`Trev LLM: ${ADDRESS} (close this window to stop it)`);
 open();

@@ -1,0 +1,14 @@
+{
+  "name": "desktop",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "stage": "node scripts/stage.mjs",
+    "installer": "node scripts/stage.mjs && tauri build",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.4"
+  }
+}

@@ -2,10 +2,11 @@ import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import { studioQuery } from '@/api/queries.ts';
-import { HtmlSlide, type DeckView } from '@/components/notebooks/HtmlSlide.tsx';
+import { HtmlSlide, VideoOutro, type DeckView } from '@/components/notebooks/HtmlSlide.tsx';
 
 // What the server's headless browser photographs to make a video's MP4 (server chat/video-render.ts): the slides at
-// 1920 px, the cover first, one under another, each in a [data-slide]; <html data-frames-ready> once fonts and pictures are in.
+// 1920 px, the cover first, one under another, each in a [data-slide], then the animated last scene in [data-outro];
+// <html data-frames-ready> once fonts and pictures are in.
 export default function VideoFramesPage() {
   const { notebookId, outputId } = useParams();
   const { data } = useQuery(studioQuery(notebookId!));
@@ -25,9 +26,12 @@ export default function VideoFramesPage() {
     <div className="w-[1920px]">
       {Array.from({ length: count }, (_, n) => (
         <div key={n} data-slide>
-          <HtmlSlide deck={deck} n={n} className="w-[1920px]" />
+          <HtmlSlide deck={deck} n={n} className="w-[1920px]" brand />
         </div>
       ))}
+      <div data-outro className="w-[1920px]">
+        <VideoOutro deck={deck} />
+      </div>
     </div>
   );
 }

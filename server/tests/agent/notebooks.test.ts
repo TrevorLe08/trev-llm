@@ -9,7 +9,7 @@ import express, { type ErrorRequestHandler } from 'express';
 
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
-const { db, run } = await import('../../src/core/db.ts');
+const { db, get, run } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { conversations } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
@@ -21,7 +21,8 @@ writeFileSync(path.join(work, 'chapter1.md'), '# Pointers\nA pointer holds an ad
 
 // OpenAI-compatible mock: answers each request with `reply`'s tool call; every request is kept in `seen`.
 type Body = { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] };
-let reply: (b: Body) => { name: string; args: unknown } = () => ({ name: 'finish', args: { summary: 'ok' } });
+// (or, with `text`, a plain answer, as nb_ask's own call gets)
+let reply: (b: Body) => { name: string; args: unknown } | { text: string } = () => ({ name: 'finish', args: { summary: 'ok' } });
 const seen: Body[] = [];
 const mock = http.createServer((req, res) => {
   if (req.url!.endsWith('/models')) return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'small', object: 'model' }] }));
@@ -33,6 +34,11 @@ const mock = http.createServer((req, res) => {
     const c = reply(b);
     const chunk = (x: object) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: 'm', ...x })}\n\n`;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    if ('text' in c) {
+      res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: c.text } }] }));
+      res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }));
+      return void res.end('data: [DONE]\n\n');
+    }
     res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: `c${seen.length}`, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } }] } }] }));
     res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }));
     res.end('data: [DONE]\n\n');
@@ -194,4 +200,35 @@ test('a note the agent wrote is checked against the sources before finish, once;
   assert.equal(check.note, '');
   await use('nb_note_edit', { notebook: 'Learning Cpp', note: 'Pointers', old_str: 'a value', new_str: 'an address' });
   assert.equal((await use('finish', { summary: 'Done.' })).ok, true); // sent back once only
+});
+
+test('nb_ask: the notebook answers from its ticked sources alone, its citations checked and listed; nb_studio_read', async () => {
+  addNote('nb1aaaaa-0000', 'Pointer basics', 'A pointer holds the address of another variable. Dereferencing it with * reads that variable.', true);
+  const lm = get<import('../../src/core/db.ts').ProviderRow>("SELECT * FROM providers WHERE id = 'lm'")!;
+  const who = () => ({ provider: lm, model: 'small' });
+  reply = () => ({ text: 'A pointer holds the address of another variable [1]. Smart pointers are not covered [9].' });
+  const r = await call('nb_ask', { notebook: 'Learning Cpp', question: 'What does a pointer hold?' }, { who });
+  assert.equal(r.ok, true, r.text);
+  assert.match(r.text, /"Learning Cpp" answers[\s\S]*address of another variable \[1\][\s\S]*Sources:\n\[1\] \S+/); // passage 1 named, with its page
+  assert.match(r.text, /unchecked: \[9\]/); // a number that was not one of its passages
+  // its own call: the passages with the question, and no general knowledge to fall back on
+  const asked = seen.at(-1)!;
+  assert.equal(asked.tools, undefined);
+  assert.match(String(asked.messages[0].content), /You have no tools in it[\s\S]*do not answer that part from general knowledge/);
+  assert.match(String(asked.messages[1].content), /Found in the notebook's sources[\s\S]*\[1\] \S+[^\n]*\n[^\n]*[Pp]ointer[\s\S]*\[The question\]\nWhat does a pointer hold\?/);
+  // nothing ticked: nothing to answer from, and no call made
+  run("INSERT INTO notebooks (id, name, created_at, updated_at) VALUES ('nb2bbbbb-0000', 'Empty one', 1, 1)");
+  const before = seen.length;
+  assert.match((await call('nb_ask', { notebook: 'Empty one', question: 'x?' }, { who })).text, /No source of "Empty one" is ticked/);
+  assert.equal(seen.length, before);
+  // a Studio item read whole, its quotes left out; one still being made says so
+  const quiz = { title: 'Pointers quiz', questions: [{ question: 'What does * do?', options: ['reads', 'adds'], answer: 0, source: 'Pointer basics', quote: 'Dereferencing it with * reads that variable', verified: true }] };
+  run("INSERT INTO studio_outputs (id, notebook_id, kind, title, status, content, provider_id, model, created_at, updated_at) VALUES ('q1', 'nb1aaaaa-0000', 'quiz', 'Pointers quiz', 'done', ?, 'lm', 'small', 1, 1)", JSON.stringify(quiz));
+  run("INSERT INTO studio_outputs (id, notebook_id, kind, title, status, provider_id, model, created_at, updated_at) VALUES ('q2', 'nb1aaaaa-0000', 'summary', 'Summary', 'running', 'lm', 'small', 2, 2)");
+  const read = await call('nb_studio_read', { notebook: 'Learning Cpp', item: 'pointers quiz' });
+  assert.match(read.text, /Quiz "Pointers quiz"[\s\S]*"question":"What does \* do\?"[\s\S]*"answer":0/);
+  assert.doesNotMatch(read.text, /"quote"/);
+  assert.match((await call('nb_studio_read', { notebook: 'Learning Cpp', item: 'Summary' })).text, /has no content: it is running/);
+  // both only read, so a run without the My notebooks switch has them
+  assert.ok(tools({ write: false }).has('nb_ask') && tools({ write: false }).has('nb_studio_read'));
 });

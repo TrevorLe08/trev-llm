@@ -23,3 +23,14 @@ function fixMath(s: string): string {
       .replace(/\$\$[\s\S]+?\$\$|\$[^$\n]+?\$/g, (m) => m.replace(/(?<!\\)\|/g, '\\vert '))
   );
 }
+
+// The text of a ```ui block the reply ends inside (its fence not closed yet), else null. As in normalizeMath, a fence
+// counts only at a line's start (the JSON may hold "```cpp" inside a string), and only a bare ``` closes one.
+export function openUi(md: string): string | null {
+  let open: { info: string; end: number } | null = null;
+  for (const m of md.matchAll(/^[ \t]*```(.*)$/gm)) {
+    if (!open) open = { info: m[1].trim(), end: m.index + m[0].length };
+    else if (!m[1].trim()) open = null;
+  }
+  return open && /^ui\b/.test(open.info) ? md.slice(open.end + 1) : null;
+}

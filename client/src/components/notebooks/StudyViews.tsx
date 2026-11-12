@@ -878,17 +878,16 @@ export function StudyGuide({ id, title, sections, onAsk }: { id: string; title: 
       nav={
         <>
           <Progress done={ticked.size} total={sections.length} label="Learned" />
+          {/* by the progress, not under a long list: back to part 1 with nothing learned */}
+          <Button variant="outline" size="sm" className="w-fit rounded-full" disabled={!ticked.size && at === 0} onClick={() => (reset(), setAt(0))}>
+            <RotateCcw /> Start over
+          </Button>
           {ticked.size === sections.length && (
             <p className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
               <CircleCheck className="size-3.5 shrink-0" /> All learned. Quiz yourself to be sure.
             </p>
           )}
           <PartList sections={sections} at={at} onPick={setAt} done={ticked} />
-          {ticked.size > 0 && (
-            <Button variant="ghost" size="sm" onClick={reset}>
-              <RotateCcw /> Start over
-            </Button>
-          )}
         </>
       }
     >

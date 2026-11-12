@@ -49,15 +49,16 @@ export const attachmentsOf = (m: Pick<MessageRow, 'attachments_json'>): { id: st
 export const attachmentIdsOf = (rows: Pick<MessageRow, 'attachments_json'>[]) => [...new Set(rows.flatMap((r) => attachmentsOf(r).map((a) => a.id)))];
 
 // Deletes uploads that no message or project uses any more: the row (with the text read from the file) and the file.
+export const attachmentUsed = (id: string) =>
+  !!(
+    get('SELECT 1 FROM messages WHERE attachments_json LIKE ?', `%"${id}"%`) ||
+    get('SELECT 1 FROM project_files WHERE attachment_id = ?', id) ||
+    get('SELECT 1 FROM notebook_sources WHERE attachment_id = ?', id) ||
+    get('SELECT 1 FROM source_images WHERE image_id = ?', id)
+  );
 export function dropUnusedAttachments(ids: string[]) {
   for (const id of ids) {
-    if (
-      get('SELECT 1 FROM messages WHERE attachments_json LIKE ?', `%"${id}"%`) ||
-      get('SELECT 1 FROM project_files WHERE attachment_id = ?', id) ||
-      get('SELECT 1 FROM notebook_sources WHERE attachment_id = ?', id) ||
-      get('SELECT 1 FROM source_images WHERE image_id = ?', id)
-    )
-      continue;
+    if (attachmentUsed(id)) continue;
     const pictures = all<{ image_id: string }>('SELECT image_id FROM source_images WHERE attachment_id = ?', id).map((p) => p.image_id); // go with their document
     for (const gone of [id, ...pictures]) {
       run('DELETE FROM attachments WHERE id = ?', gone);
@@ -82,8 +83,8 @@ export function keepOnlySummary(conversationId: string, summaryId: string) {
 export const flushDeleted = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
 
 // Uploads picked in the chat box but never sent are dropped after a day.
-export const sweepUnsentUploads = () =>
-  dropUnusedAttachments(all<{ id: string }>('SELECT id FROM attachments WHERE created_at < ?', Date.now() - 24 * 3600_000).map((a) => a.id));
+export const unsentUploads = () => all<{ id: string }>('SELECT id FROM attachments WHERE created_at < ?', Date.now() - 24 * 3600_000).map((a) => a.id);
+export const sweepUnsentUploads = () => dropUnusedAttachments(unsentUploads());
 
 export function loadAttachments(ids: string[]) {
   if (!ids.length) return [];

@@ -340,6 +340,36 @@ body[data-resizing] .panel-anim {
   border-radius: 9999px;
 }
 
+/* A video's last scene (HtmlSlide.tsx: VideoOutro): an entrance like a slide show's Zoom with a bounce, letters that
+   rise, a line wiped open, sparks and rings. */
+@keyframes outro-pop {
+  0% { transform: scale(0) rotate(-25deg); opacity: 0; }
+  55% { transform: scale(1.18) rotate(6deg); opacity: 1; }
+  75% { transform: scale(0.94) rotate(-3deg); }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes outro-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-0.3em); }
+}
+@keyframes outro-rise {
+  0% { transform: translateY(0.9em) scale(0.8); opacity: 0; filter: blur(0.12em); }
+  100% { transform: none; opacity: 1; filter: none; }
+}
+@keyframes outro-wipe {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes outro-spark {
+  0% { transform: translate(-50%, -50%) scale(0) rotate(0); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1) rotate(180deg); opacity: 0; }
+}
+@keyframes outro-ring {
+  0% { transform: translate(-50%, -50%) scale(0.4); opacity: 0.7; }
+  100% { transform: translate(-50%, -50%) scale(2.4); opacity: 0; }
+}
+
 /* Studio slides' looks (components/notebooks/HtmlSlide.tsx LOOKS): what colours and type cannot say. Sizes in em of the slide. */
 .slide-head {
   font-family: var(--slide-head, inherit);

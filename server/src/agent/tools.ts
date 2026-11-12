@@ -146,7 +146,7 @@ function folderRules(dir: string) {
 // has one to read from (the notebooks' lines when it has them all). `planFirst`: the user wants to see the plan before
 // anything is changed.
 // The user's local date, for plans and "since": e.g. Wednesday 11 November 2026.
-const today = () => new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+export const today = () => new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
 export function agentPrompt(dir: string | null, attached = '', planFirst = false) {
   const files = dir ? walk(dir, dir, 100) : [];

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Trev LLM</title>
+    <!-- Shown by the desktop app (src-tauri/src/main.rs) before the app's own pages: the first start's folder choice,
+         then "Starting…" until the server answers. -->
+    <style>
+      :root {
+        --bg: #f7f7f8;
+        --card: #ffffff;
+        --fg: #18181b;
+        --muted: #71717a;
+        --border: #e4e4e7;
+        --primary: #6d5dfc;
+        --primary-fg: #ffffff;
+        --danger: #dc2626;
+        color-scheme: light;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f0f12;
+          --card: #18181c;
+          --fg: #f4f4f5;
+          --muted: #a1a1aa;
+          --border: #2c2c33;
+          --primary: #8b7dff;
+          --danger: #f87171;
+          color-scheme: dark;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: var(--bg);
+        color: var(--fg);
+        font: 14px/1.5 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+      }
+      main {
+        width: min(560px, calc(100vw - 32px));
+      }
+      .brand {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 24px;
+      }
+      .brand img {
+        width: 88px;
+        height: 88px;
+      }
+      .brand h1 {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 600;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 24px;
+      }
+      h2 {
+        margin: 0 0 4px;
+        font-size: 16px;
+        font-weight: 600;
+      }
+      p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      label {
+        display: block;
+        margin: 18px 0 6px;
+        font-weight: 500;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+      }
+      input {
+        flex: 1;
+        min-width: 0;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: transparent;
+        color: inherit;
+        font: 13px Consolas, 'Cascadia Mono', monospace;
+      }
+      input:focus-visible,
+      button:focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 1px;
+      }
+      button {
+        padding: 8px 14px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      button.primary {
+        width: 100%;
+        margin-top: 22px;
+        border: 0;
+        background: var(--primary);
+        color: var(--primary-fg);
+        font-weight: 600;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .hint {
+        margin-top: 6px;
+        font-size: 12px;
+      }
+      .error {
+        margin-top: 14px;
+        color: var(--danger);
+        white-space: pre-wrap;
+      }
+      .starting {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        color: var(--muted);
+      }
+      .spinner {
+        width: 18px;
+        height: 18px;
+        border: 2px solid var(--border);
+        border-top-color: var(--primary);
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="brand">
+        <img src="logo.png" alt="" />
+        <h1>Trev LLM</h1>
+      </div>
+
+      <form id="setup" class="card" hidden>
+        <h2>Where should Trev LLM keep things?</h2>
+        <p>You can move them later in Settings → Storage.</p>
+
+        <label for="data">Your data</label>
+        <div class="row">
+          <input id="data" spellcheck="false" required />
+          <button type="button" data-browse="data">Browse…</button>
+        </div>
+        <p class="hint">Chats, notebooks with their files, Studio's sounds and pictures, settings. A folder that already holds Trev LLM's data is opened as it is.</p>
+
+        <label for="llama">llama.cpp</label>
+        <div class="row">
+          <input id="llama" spellcheck="false" required />
+          <button type="button" data-browse="llama">Browse…</button>
+        </div>
+        <p class="hint">To run models on this computer, put a llama.cpp build in its bin folder (bin\&lt;any name&gt;\llama-server.exe): the app finds it there.</p>
+
+        <button class="primary" type="submit">Start</button>
+        <p id="error" class="error" role="alert"></p>
+      </form>
+
+      <div id="starting" class="starting" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Starting…</span>
+      </div>
+      <p id="fatal" class="error" role="alert" hidden></p>
+    </main>
+
+    <script>
+      const { invoke } = window.__TAURI__.core;
+      const { open } = window.__TAURI__.dialog;
+      const $ = (id) => document.getElementById(id);
+
+      async function start() {
+        $('setup').hidden = true;
+        $('starting').hidden = false;
+        try {
+          await invoke('start');
+        } catch (e) {
+          $('starting').hidden = true;
+          $('fatal').hidden = false;
+          $('fatal').textContent = String(e);
+        }
+      }
+
+      document.querySelectorAll('[data-browse]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          const input = $(b.dataset.browse);
+          const picked = await open({ directory: true, defaultPath: input.value || undefined, title: b.dataset.browse === 'data' ? 'Folder for your data' : 'Folder for llama.cpp' });
+          if (picked) input.value = picked;
+        }),
+      );
+
+      $('setup').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const button = e.submitter;
+        button.disabled = true;
+        $('error').textContent = '';
+        try {
+          await invoke('choose', { data: $('data').value, llama: $('llama').value });
+          await start();
+        } catch (err) {
+          $('error').textContent = String(err);
+          button.disabled = false;
+        }
+      });
+
+      invoke('first_run').then((suggest) => {
+        if (!suggest) return start();
+        $('data').value = suggest.data;
+        $('llama').value = suggest.llama;
+        $('starting').hidden = true;
+        $('setup').hidden = false;
+        $('data').focus();
+      }, (e) => {
+        $('starting').hidden = true;
+        $('fatal').hidden = false;
+        $('fatal').textContent = String(e);
+      });
+    </script>
+  </body>
+</html>

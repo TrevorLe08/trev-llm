@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import puppeteer from 'puppeteer-core';
 import { innerSession } from '../core/auth.ts';
+import { OUTRO } from './video-file.ts';
 
 // Edge or Chrome on this computer (BROWSER_PATH, when set, is the only one tried), run headless to photograph slides.
 const BROWSERS = process.env.BROWSER_PATH
@@ -19,12 +20,43 @@ const BROWSERS = process.env.BROWSER_PATH
 // The page's address: the built page and Vite in dev both answer here (scripts/start.mjs, client/vite.config.ts).
 const PAGE = process.env.PAGE_URL ?? 'http://localhost:7331';
 
-// A video's slides as JPEGs, the cover first, as the app draws them (client pages/VideoFramesPage.tsx): only a browser
-// draws them (HTML, KaTeX, icons, the look's fonts), so a headless one opens the page and photographs each slide.
-export async function slideFrames(notebookId: string, outputId: string, count: number, signal: AbortSignal): Promise<Uint8Array[]> {
+const headless = () => {
   const exe = BROWSERS.find((p) => existsSync(p));
   if (!exe) throw new Error('no Edge or Chrome found (or set BROWSER_PATH)');
-  const browser = await puppeteer.launch({ executablePath: exe, headless: true, args: ['--hide-scrollbars', '--mute-audio'] });
+  return puppeteer.launch({ executablePath: exe, headless: true, args: ['--hide-scrollbars', '--mute-audio'] });
+};
+
+// A page as a JPEG, as a browser shows it at that size (the agent's screenshot tool): the window only, or with
+// `whole` the page down to at most 4000 px; with what went wrong on it (script errors, failed requests, console errors).
+export async function pagePicture(url: string, size: { width: number; height: number; whole: boolean }, signal: AbortSignal) {
+  const browser = await headless();
+  const stop = () => void browser.close().catch(() => undefined);
+  signal.addEventListener('abort', stop);
+  try {
+    const page = await browser.newPage();
+    const problems: string[] = [];
+    page.on('pageerror', (e) => problems.push(`script error: ${(e as Error).message}`));
+    page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text()}`));
+    page.on('requestfailed', (r) => problems.push(`failed to load ${r.url()}: ${r.failure()?.errorText ?? ''}`));
+    await page.setViewport({ width: size.width, height: size.height, deviceScaleFactor: 1 });
+    const res = await page.goto(url, { waitUntil: 'networkidle0', timeout: 30_000 });
+    if (res && !res.ok()) problems.unshift(`the page answered ${res.status()} ${res.statusText()}`);
+    if (size.whole) {
+      const tall = await page.evaluate(() => document.documentElement.scrollHeight);
+      await page.setViewport({ width: size.width, height: Math.min(4000, Math.max(size.height, tall)), deviceScaleFactor: 1 });
+    }
+    const jpeg = await page.screenshot({ type: 'jpeg', quality: 80 });
+    return { jpeg, problems: problems.slice(0, 20), height: page.viewport()!.height };
+  } finally {
+    signal.removeEventListener('abort', stop);
+    await browser.close().catch(() => undefined);
+  }
+}
+
+// A video's slides as JPEGs, the cover first, as the app draws them (client pages/VideoFramesPage.tsx): only a browser
+// draws them (HTML, KaTeX, icons, the look's fonts), so a headless one opens the page and photographs each slide.
+export async function slideFrames(notebookId: string, outputId: string, count: number, signal: AbortSignal): Promise<{ slides: Uint8Array[]; outro: Uint8Array[] }> {
+  const browser = await headless();
   const stop = () => void browser.close().catch(() => undefined);
   signal.addEventListener('abort', stop);
   const session = innerSession(); // the app may be locked with a password
@@ -39,7 +71,17 @@ export async function slideFrames(notebookId: string, outputId: string, count: n
     if (slides.length !== count) throw new Error(`the page showed ${slides.length} slides, not ${count}`);
     const frames: Uint8Array[] = [];
     for (const s of slides) frames.push(await s.screenshot({ type: 'jpeg', quality: 90 }));
-    return frames;
+    // the last scene, frame by frame: its animations held, then set to each frame's time (a recording would skip frames)
+    const scene = await page.$('[data-outro]');
+    const outro: Uint8Array[] = [];
+    if (scene) {
+      await page.evaluate(() => document.getAnimations().forEach((a) => a.pause()));
+      for (let i = 0; i < OUTRO.fps * OUTRO.seconds; i++) {
+        await page.evaluate((ms) => document.getAnimations().forEach((a) => (a.currentTime = ms)), (i * 1000) / OUTRO.fps);
+        outro.push(await scene.screenshot({ type: 'jpeg', quality: 90 }));
+      }
+    }
+    return { slides: frames, outro };
   } finally {
     signal.removeEventListener('abort', stop);
     session.end();

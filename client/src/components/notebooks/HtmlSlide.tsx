@@ -89,10 +89,12 @@ export interface DeckView {
   icons?: string[]; // lucide icons on its subject (the Markdown's Icons: line), drawn faintly around the slides
 }
 
-// Text with its maths, and ==key words== marked like a highlighter (the colour: --mark, set by the slide).
+// Text with its maths, and ==key words== marked like a highlighter (the colour: --mark, set by the slide). A mark hugs
+// its words: the == operator of code ("use == for C strings? No: strcmp == 0") has spaces round it and is left as text.
+const MARK = /(?<![=!<>])==(?=[^\s=])([^=\n]*?[^\s=])==(?!=)/;
 const T = ({ children }: { children: string }) => (
   <>
-    {children.split(/==([^=\n]+)==/).map((part, i) =>
+    {children.split(MARK).map((part, i) =>
       i % 2 ? (
         <mark key={i} className="rounded-[0.15em] px-[0.12em] [box-decoration-break:clone]" style={{ background: 'var(--mark)', color: 'inherit' }}>
           <Tex text={part} />
@@ -392,7 +394,8 @@ const frame = (th: Theme, bg: string, children: ReactNode, style?: CSSProperties
 );
 
 // Slide n of the deck: 0 is the cover, made from the deck's title. The ref is the slide's own box (for a picture of it).
-export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number; className?: string; style?: CSSProperties }>(function HtmlSlide({ deck, n, className, style }, ref) {
+// brand: a video's slide, marked Trev LLM in its bottom corner (not the cover), where a content slide has its number.
+export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number; className?: string; style?: CSSProperties; brand?: boolean }>(function HtmlSlide({ deck, n, className, style, brand }, ref) {
   const look = lookOf(deck);
   const th = look.theme ?? themeOf(deck.theme, deck.title);
   if (look.font) loadFonts();
@@ -449,7 +452,8 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
         </div>
       </>,
     );
-  else if (section && section % 2)
+  // one kind of divider for the whole deck, picked by its title (not the theme's pick): the same each time it is drawn
+  else if (section && [...deck.title].reduce((h, ch, i) => h + ch.charCodeAt(0) * (i + 1), 0) % 2)
     // a big solid number on the accent, the title on a card (an outline showed the font's overlapping strokes)
     inner = frame(
       th,
@@ -519,7 +523,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
           </div>
           <div className="mt-[1em] flex justify-between text-[0.75em]" style={{ color: th.body }}>
             <span className="truncate">{deck.title}</span>
-            <span>{n + 1}</span>
+            {!brand && <span>{n + 1}</span>}
           </div>
         </div>
       </>,
@@ -529,9 +533,56 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
     <div ref={ref} className={cn('select-none', className)} data-look={deck.style ?? 'classic'}
       style={{ containerType: 'inline-size', aspectRatio: '16 / 9', overflow: 'hidden', ['--mark' as string]: look.mark || markOf(th), ['--accent' as string]: th.accent, ['--ink' as string]: th.ink, ['--slide-head' as string]: look.head || 'inherit', ...style }}
     >
-      <div className="size-full" style={{ fontSize: '1.9cqw', fontFamily: look.font || undefined }}>
+      <div className="relative size-full" style={{ fontSize: '1.9cqw', fontFamily: look.font || undefined }}>
         {inner}
+        {brand && n > 0 && (
+          // a light pill, to read on any slide's colours
+          <span className="absolute right-[5.5%] bottom-[2.4%] z-30 flex items-center gap-[0.35em] rounded-full bg-white/85 py-[0.2em] pr-[0.7em] pl-[0.25em] text-[0.7em] font-semibold text-[#1f2937] shadow-sm">
+            <img src="/logo/logo.png" alt="" className="size-[1.7em]" />
+            Trev LLM
+          </span>
+        )}
       </div>
     </div>
   );
 });
+
+// A video's last scene (client pages/VideoFramesPage.tsx), in the deck's colours: the logo pops in, "Trev LLM" rises
+// letter by letter under it, sparks fly. Its CSS animations (index.css: outro-*) run on one clock from 0, which the
+// server's headless browser steps through frame by frame (server chat/video-render.ts), so it is made, not recorded.
+export function VideoOutro({ deck }: { deck: DeckView }) {
+  const look = lookOf(deck);
+  const th = look.theme ?? themeOf(deck.theme, deck.title);
+  const word = 'Trev LLM';
+  const sparks = Array.from({ length: 10 }, (_, i) => {
+    const a = (i / 10) * 2 * Math.PI;
+    return { dx: `${Math.cos(a) * 9}em`, dy: `${Math.sin(a) * 7}em`, delay: 0.55 + (i % 3) * 0.05 };
+  });
+  const anim = (name: string, s: number, d: number, extra = '') => ({ animation: `${name} ${s}s cubic-bezier(.2,.8,.2,1) ${d}s both ${extra}` });
+  return (
+    <div className="select-none" style={{ containerType: 'inline-size', aspectRatio: '16 / 9', overflow: 'hidden' }}>
+      <div className="relative flex size-full flex-col items-center justify-center" style={{ fontSize: '1.9cqw', background: `radial-gradient(circle at 50% 42%, ${th.soft}, ${th.bg} 70%)`, fontFamily: look.head || look.font || undefined }}>
+        {/* rings that spread from the logo as it lands */}
+        {[0.5, 0.75].map((d) => (
+          <span key={d} className="absolute top-[38%] left-1/2 size-[12em] rounded-full border-[0.25em]" style={{ borderColor: th.accent, ...anim('outro-ring', 1.3, d) }} />
+        ))}
+        {sparks.map((p, i) => (
+          <span key={i} className="absolute top-[38%] left-1/2 text-[1.6em]" style={{ color: i % 2 ? th.accent : '#F5B800', ['--dx' as string]: p.dx, ['--dy' as string]: p.dy, ...anim('outro-spark', 1.1, p.delay) }}>
+            ✦
+          </span>
+        ))}
+        <div style={anim('outro-pop', 0.75, 0.45)}>
+          <img src="/logo/logo.png" alt="" className="size-[12em]" style={anim('outro-float', 2.4, 1.3, 'infinite')} />
+        </div>
+        <p className="mt-[0.4em] flex text-[4.6em] leading-none font-black tracking-tight" style={{ color: th.ink }}>
+          {[...word].map((ch, i) => (
+            <span key={i} className="inline-block whitespace-pre" style={{ ...anim('outro-rise', 0.55, 1.15 + i * 0.07), color: i >= 5 ? th.accent : undefined }}>
+              {ch}
+            </span>
+          ))}
+        </p>
+        <span className="mt-[0.7em] h-[0.3em] w-[9em] origin-center rounded-full" style={{ background: th.accent, ...anim('outro-wipe', 0.6, 1.85) }} />
+      </div>
+    </div>
+  );
+}
