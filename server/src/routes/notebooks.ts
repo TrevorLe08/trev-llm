@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { all, get, run, tx, UPLOAD_DIR, type AttachmentRow, type NotebookRow } from '../core/db.ts';
@@ -321,7 +321,8 @@ notebooks.get('/:id/studio/:outputId/picture/:n', (req, res) => {
   res.sendFile(file);
 });
 
-// A video as one MP4: the browser sends a JPEG of each slide (it alone draws them as shown), ffmpeg adds the narration.
+// A video as one MP4, made once and kept with its narration (so reading it aloud again drops it): the browser sends a
+// JPEG of each slide (it alone draws them as shown), ffmpeg adds the narration.
 const frames = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 200 } });
 notebooks.post('/:id/studio/:outputId/video.mp4', frames.array('frames'), async (req, res) => {
   const o = studioOutputs(getNotebook(String(req.params.id)).id).find((x) => x.id === String(req.params.outputId));
@@ -331,8 +332,17 @@ notebooks.post('/:id/studio/:outputId/video.mp4', frames.array('frames'), async 
   if (pics.length !== v.narration.length) throw new HttpError(400, `Send one picture for each of the ${v.narration.length} slides`);
   if (pics.some((b) => b[0] !== 0xff || b[1] !== 0xd8)) throw new HttpError(400, 'The slides must be JPEG pictures');
   const mp4 = await slidesVideo(pics, v.narration.map((_, i) => path.join(audioDir(o.id), `${i}.${v.audio}`)), v.narration);
-  res.set({ 'Content-Type': 'video/mp4', 'Content-Disposition': attachment(fileName(o.title, 'mp4')), 'X-Content-Type-Options': 'nosniff' });
-  res.send(mp4);
+  writeFileSync(path.join(audioDir(o.id), 'video.mp4'), mp4);
+  res.status(204).end();
+});
+
+// The video's MP4 once made (404 before): played in place (sendFile answers range requests, so it seeks), or ?download.
+notebooks.get('/:id/studio/:outputId/video.mp4', (req, res) => {
+  const o = studioOutputs(getNotebook(req.params.id).id).find((x) => x.id === req.params.outputId);
+  const file = o?.kind === 'video' && path.join(audioDir(o.id), 'video.mp4');
+  if (!o || !file || !existsSync(file)) throw new HttpError(404, 'The video is not made yet');
+  res.set({ 'Content-Type': 'video/mp4', 'X-Content-Type-Options': 'nosniff', ...('download' in req.query && { 'Content-Disposition': attachment(fileName(o.title, 'mp4')) }) });
+  res.sendFile(file);
 });
 
 // Makes a failed output again, in its place, with the same model and choices.

@@ -319,9 +319,14 @@ test('a video as one MP4: a JPEG per slide and its narration, encoded by ffmpeg;
     return fetch(`${base}/notebooks/${nb}/studio/${id}/video.mp4`, { method: 'POST', body: form });
   };
   assert.equal((await send([jpeg()])).status, 400); // 3 clips: the cover and 2 slides
-  const r = await send([jpeg(), jpeg(), jpeg()]);
-  assert.equal(r.status, 200, await r.clone().text());
+  const file = `${base}/notebooks/${nb}/studio/${id}/video.mp4`;
+  assert.equal((await fetch(file)).status, 404); // not made yet
+  const made = await send([jpeg(), jpeg(), jpeg()]);
+  assert.equal(made.status, 204, await made.clone().text());
+  const r = await fetch(`${file}?download`);
+  assert.equal(r.status, 200);
   assert.equal(r.headers.get('content-type'), 'video/mp4');
+  assert.match(r.headers.get('content-disposition') ?? '', /attachment/);
   const mp4 = Buffer.from(await r.arrayBuffer());
   assert.equal(mp4.subarray(4, 8).toString(), 'ftyp');
 });

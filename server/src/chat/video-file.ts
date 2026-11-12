@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { HttpError } from '../core/http.ts';
 
-// ffmpeg, found on PATH (or named by FFMPEG_PATH): without it the browser records the video in real time instead.
+// ffmpeg, found on PATH (or named by FFMPEG_PATH): without it a video cannot be made.
 const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
 
 // A video's slides (pictures the browser took of them) and their narration clips made into one MP4, each picture shown
@@ -24,7 +24,7 @@ export async function slidesVideo(frames: Uint8Array[], clips: string[], ms: num
     await new Promise<void>((ok, fail) =>
       execFile(FFMPEG, args, { cwd: dir, windowsHide: true, signal, maxBuffer: 1024 * 1024 }, (err, _out, stderr) => {
         if (!err) return ok();
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return fail(new HttpError(501, 'ffmpeg is not installed (or set FFMPEG_PATH): the video is recorded in the browser instead'));
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return fail(new HttpError(501, 'ffmpeg is not installed (or set FFMPEG_PATH to it): it makes the video'));
         fail(new Error(`ffmpeg could not make the video: ${String(stderr).trim().split('\n').slice(-3).join(' ') || err.message}`));
       }),
     );
