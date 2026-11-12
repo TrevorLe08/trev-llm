@@ -42,7 +42,7 @@ const MAX_NUDGES = 2; // agent rounds in a row with no tool call that get a remi
 const NUDGE = 'You called no tool. Call the tool you need next, or finish if the task is done, or ask_user if you need the user.';
 // An agent run that has done steps does not end on a provider's passing failure: the request is sent again, waiting
 // RETRY_MS, then twice that, then four times (the SDK clients themselves never retry: maxRetries 0).
-const API_RETRIES = 3;
+const API_RETRIES = 5; // waits 2, 4, 8, 16, 32 s: about a minute, what a "high demand" spike at Google usually takes
 const RETRY_MS = Number(process.env.AGENT_RETRY_MS ?? 2000);
 const passing = (err: unknown) => {
   const status = (err as { status?: number })?.status;
