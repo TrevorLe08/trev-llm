@@ -292,7 +292,7 @@ export default function Sidebar() {
   const rail = (
       <aside style={{ width: 56 }} className="flex h-full flex-col items-center gap-1 border-r border-sidebar-border bg-sidebar py-3 text-sidebar-foreground">
         <Link to="/" className="mb-1 text-xl leading-none" aria-label="Trev LLM" title="Trev LLM">
-          <img src="../../public/logo/logo.png" alt="logo"  width="24"/>
+          <img src="/logo/logo.png" alt="logo"  width="24"/>
         </Link>
         <Button variant="ghost" size="icon" onClick={toggleSidebar} aria-label="Open sidebar" title="Open sidebar">
           <PanelLeftOpen />
@@ -329,7 +329,7 @@ export default function Sidebar() {
       <div className="space-y-2 p-3">
         <Link to="/" className="flex items-center gap-2 px-1 pb-1 font-semibold">
           <span className="text-xl leading-none" aria-hidden>
-            <img src="../../public/logo/logo.png" alt="logo"  width="24"/>
+            <img src="/logo/logo.png" alt="logo"  width="24"/>
           </span>
           Trev LLM
         </Link>

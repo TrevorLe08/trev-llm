@@ -2,5 +2,7 @@ packages:
   - client
   - server
 allowBuilds:
+  '@google/genai': set this to true or false
   esbuild: true
+  protobufjs: set this to true or false
   tesseract.js: false # its postinstall only prints a donation notice

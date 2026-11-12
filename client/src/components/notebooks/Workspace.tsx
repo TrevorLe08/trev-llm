@@ -57,7 +57,7 @@ export function NotebookWorkspace() {
     <div className="flex h-full min-w-0 flex-1 flex-col">
       <header className="flex items-center gap-2 border-b px-4 py-2">
         <Link to="/" className="mr-1 text-xl leading-none" aria-label="Trev LLM" title="Trev LLM: back to chat">
-          <img src="../../public/logo/logo.png" alt="logo"  width="24"/>
+          <img src="/logo/logo.png" alt="logo"  width="24"/>
         </Link>
         {/* one step out: from a chat to the notebook, from the notebook to all notebooks */}
         <Button variant="ghost" size="icon-sm" asChild>
