@@ -20,6 +20,10 @@ test('toolAction: verbs, targets and line counts', () => {
   assert.deepEqual([toolAction(call('nb_note', { name: 'N', content: 'x' }, 'done', 'Replaced the text of the note "N" in B (+1 −4 lines).'))].map((a) => [a.add, a.del]), [[1, 4]]);
   assert.equal(toolAction(call('ws_search', { query: 'KEY' })).target, '"KEY"');
   assert.equal(toolAction(call('mcp__github__get_issue', {})).verb, 'github › get_issue');
+  // a command left running, and the web
+  assert.deepEqual([call('run_command', { command: 'npm run dev', background: true }), call('command_stop', { id: 'bg1' })].map((c) => toolAction(c).verb), ['Started', 'Stopped']);
+  assert.deepEqual(toolAction(call('web_fetch', { url: 'https://e.com/a' })), { kind: 'read', verb: 'Read page', target: 'https://e.com/a', noun: 'page' });
+  assert.equal(stepsSummary([call('web_fetch', { url: 'https://e.com/a' }), call('web_search', { query: 'x' })]).text, 'Read a web page, searched once');
   assert.equal(toolAction({ ...call('ws_read', {}), args: '{broken' }).target, '');
   assert.deepEqual(toolAction(call('nb_note_edit', { note: 'Plan', old_str: 'a', new_str: 'a\nb' })), { kind: 'edit', verb: 'Edited note', target: 'Plan', noun: 'note', add: 1, del: 0 });
   assert.equal(toolAction(call('nb_tick', { sources: ['x.pdf', 'y.pdf'], ticked: false })).target, 'x.pdf, y.pdf');

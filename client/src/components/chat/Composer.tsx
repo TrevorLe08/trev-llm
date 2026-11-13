@@ -214,7 +214,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       <div
         ref={box}
         className={cn(
-          'relative mx-auto max-w-5xl rounded-2xl border bg-card shadow-sm transition-[color,box-shadow,border-color] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 dark:bg-input/20',
+          'relative mx-auto max-w-4xl rounded-2xl border bg-card shadow-[0_1px_2px_oklch(0.2_0.01_260/0.06),0_8px_24px_-12px_oklch(0.2_0.01_260/0.12)] transition-[color,box-shadow,border-color] focus-within:border-ring/60 focus-within:ring-[3px] focus-within:ring-ring/15 dark:shadow-[0_1px_2px_oklch(0_0_0/0.3),0_10px_30px_-14px_oklch(0_0_0/0.6)]',
           dragging && `${DROP_RING} focus-within:border-primary`,
         )}
         {...dropProps}
@@ -274,9 +274,10 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           aria-controls={menuOpen ? 'skill-menu' : undefined}
           aria-activedescendant={menuOpen && options.length ? `slash-opt-${active}` : undefined}
           value={text}
-          placeholder={runBusy ? 'Tell the agent something while it works (it reads it before its next step)…' : quote ? 'Reply…' : (placeholder ?? 'Message… (Enter to send, Shift+Enter for a new line, / for commands and skills, drop files here)')}
+          placeholder={runBusy ? 'Tell the agent something while it works (it reads it before its next step)…' : quote ? 'Reply…' : (placeholder ?? 'Message…  / for commands and skills')}
           aria-label="Message"
-          className="field-sizing-content block max-h-60 min-h-12 w-full resize-none bg-transparent px-4 py-3 text-sm outline-none placeholder:text-muted-foreground"
+          title="Enter to send, Shift+Enter for a new line, / for commands and skills; drop or paste files"
+          className="field-sizing-content block max-h-60 min-h-13 w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[0.9375rem] outline-none placeholder:text-muted-foreground/80"
           onChange={(e) => {
             setText(e.target.value);
             setCaret(e.target.selectionStart);
@@ -412,7 +413,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       {provider && (
         <p
           className={cn(
-            'mx-auto mt-1.5 flex max-w-5xl items-center gap-1.5 px-2 text-xs',
+            'mx-auto mt-2 flex max-w-4xl items-center gap-1.5 px-3 text-xs',
             blocked ? 'text-destructive' : cloud ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground',
           )}
         >

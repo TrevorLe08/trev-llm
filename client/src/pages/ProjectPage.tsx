@@ -48,13 +48,13 @@ export default function ProjectPage() {
 
 // One row of the right-hand panel: title, an action, and what is set below it.
 export const Panel = ({ icon, title, action, children }: { icon: ReactNode; title: string; action: ReactNode; children?: ReactNode }) => (
-  <section className="border-b py-4 first:pt-0">
-    <div className="flex items-center gap-3">
-      <span className="text-muted-foreground [&_svg]:size-5">{icon}</span>
-      <h2 className="flex-1 font-medium">{title}</h2>
+  <section className="border-b py-4 first:pt-0 last:border-b-0 last:pb-0">
+    <div className="flex min-h-7 items-center gap-2.5">
+      <span className="text-muted-foreground [&_svg]:size-4">{icon}</span>
+      <h2 className="flex-1 text-sm font-medium">{title}</h2>
       {action}
     </div>
-    {children && <div className="mt-3 pl-8">{children}</div>}
+    {children && <div className="mt-2 pl-6.5">{children}</div>}
   </section>
 );
 
@@ -87,8 +87,8 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
             <FolderOpen className="size-7 text-muted-foreground" />
           </EmojiButton>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-3xl font-semibold tracking-tight">{project.name}</h1>
-            {project.description && <p className="mt-1 text-sm text-muted-foreground">{project.description}</p>}
+            <h1 className="truncate text-[1.75rem] leading-tight font-semibold tracking-[-0.02em]">{project.name}</h1>
+            {project.description && <p className="mt-1 max-w-prose text-sm text-muted-foreground">{project.description}</p>}
           </div>
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
@@ -121,20 +121,30 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
           </DropdownMenu>
         </div>
 
-        <Composer projectId={project.id} placeholder={`New chat in ${project.name}`} />
+        {/* the composer brings its own side padding for the chat page; here it lines up with the header */}
+        <div className="-mx-4">
+          <Composer projectId={project.id} placeholder={`New chat in ${project.name}`} />
+        </div>
 
-        {chats.length ? (
-          <ChatList chats={chats} href={(c) => chatPath(c.id, project.id)} />
-        ) : (
-          <div className="flex flex-col items-center gap-3 py-16 text-center text-sm text-muted-foreground">
-            <MessagesSquare className="size-6" />
-            The AI uses the same instructions and files every time you chat in this Trev.
-          </div>
-        )}
+        <section className="space-y-2">
+          <h2 className="text-sm font-medium">
+            Chats {chats.length > 0 && <span className="font-normal text-muted-foreground tabular-nums">{chats.length}</span>}
+          </h2>
+          {chats.length ? (
+            <div className="overflow-hidden rounded-xl border bg-card">
+              <ChatList chats={chats} href={(c) => chatPath(c.id, project.id)} />
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-4 py-12 text-center text-sm text-muted-foreground">
+              <MessagesSquare className="size-6" />
+              The AI uses the same instructions and files every time you chat in this Trev.
+            </div>
+          )}
+        </section>
       </div>
 
       {/* drop files anywhere on this column to add them to the project's sources */}
-      <aside className={cn('relative -m-3 rounded-xl border border-transparent p-3 transition-[box-shadow,border-color] xl:pt-5', dragging && DROP_RING)} {...dropProps}>
+      <aside className={cn('relative rounded-xl border bg-card p-5 transition-[box-shadow,border-color] xl:self-start', dragging && DROP_RING)} {...dropProps}>
         {dragging && <DropOverlay label="Drop files or folders to add to sources" className="rounded-xl" />}
         <Panel
           icon={<ShieldCheck />}

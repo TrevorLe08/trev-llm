@@ -119,7 +119,7 @@ function Questions({ card, cloud, onDone }: { card: Card; cloud: string; onDone:
       tabIndex={-1}
       role="group"
       aria-label={card.kind === 'approve' ? 'Approval needed' : 'The agent asks you'}
-      className="mx-auto mb-2 max-w-5xl rounded-2xl border bg-card shadow-sm outline-none dark:bg-input/20"
+      className="mx-auto mb-2 max-w-4xl rounded-2xl border bg-card shadow-sm outline-none dark:bg-input/20"
       onKeyDown={(e) => {
         if (e.target instanceof HTMLInputElement) return;
         const k = Number(e.key);

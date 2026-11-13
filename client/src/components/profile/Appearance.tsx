@@ -20,6 +20,7 @@ import {
   setColor,
   setFont,
   setImage,
+  setImageOn,
   setVeil,
   useAppearance,
   type Mode,
@@ -27,6 +28,7 @@ import {
 } from '@/state/appearance.ts';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -139,7 +141,8 @@ function PaletteCard({ mode }: { mode: Mode }) {
 }
 
 function BackgroundCard() {
-  const { hasImage, blur, veil } = useAppearance();
+  const { hasImage, imageOn, blur, veil } = useAppearance();
+  const shown = hasImage && imageOn;
   const file = useRef<HTMLInputElement>(null);
   return (
     <div className="space-y-2">
@@ -173,11 +176,14 @@ function BackgroundCard() {
             />
           </div>
         </Row>
+        <Row label="Show the picture" help={hasImage ? (imageOn ? 'On: the picture is behind the app.' : 'Off: the theme’s own background. The picture is kept, so switching back needs no new upload.') : 'Choose a picture first.'}>
+          <Switch className="shrink-0" checked={shown} onCheckedChange={setImageOn} disabled={!hasImage} aria-label="Show the background picture" />
+        </Row>
         <Row label="Blur" help={`${blur}px: a softer picture keeps text easier to read`}>
-          <Slider className="w-44 shrink-0" min={0} max={30} step={1} value={[blur]} onValueChange={([v]) => setBlur(v)} disabled={!hasImage} aria-label="Blur" />
+          <Slider className="w-44 shrink-0" min={0} max={30} step={1} value={[blur]} onValueChange={([v]) => setBlur(v)} disabled={!shown} aria-label="Blur" />
         </Row>
         <Row label="Dimming" help={`${veil}%: the theme's background color over the picture; raise it if text gets hard to read`}>
-          <Slider className="w-44 shrink-0" min={0} max={95} step={1} value={[veil]} onValueChange={([v]) => setVeil(v)} disabled={!hasImage} aria-label="Dimming" />
+          <Slider className="w-44 shrink-0" min={0} max={95} step={1} value={[veil]} onValueChange={([v]) => setVeil(v)} disabled={!shown} aria-label="Dimming" />
         </Row>
       </div>
     </div>

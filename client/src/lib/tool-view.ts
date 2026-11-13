@@ -15,7 +15,7 @@ export interface ToolPart {
   failed?: boolean;
 }
 
-const langOf = (path: string) => /\.([^./\\]+)$/.exec(path)?.[1]?.toLowerCase() ?? 'text';
+export const langOf = (path: string) => /\.([^./\\]+)$/.exec(path)?.[1]?.toLowerCase() ?? 'text';
 // shortcut: the app runs on the computer its page is opened on, so the browser's system tells the shell of run_command; send the shell with the call if it is ever served to another machine
 const shell = () => (typeof navigator !== 'undefined' && /Win/i.test(navigator.userAgent) ? 'powershell' : 'bash');
 const lines = (s: string) => (s ? s.split(/\r?\n/) : []);

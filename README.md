@@ -119,7 +119,7 @@ Open http://localhost:7331. The API listens on `127.0.0.1:7332` (change it with 
 
 ### Everyday use
 
-Double-click **`Trev LLM.bat`**, or run `pnpm app`. It rebuilds the page when its code changed (about 10 seconds), starts the server on the same address http://localhost:7331 (so the browser keeps your settings and profile), and opens the app in its own Edge window. If the app is already running it only opens the window. Closing the console window stops the app. Do not run it at the same time as `pnpm dev`, as they use the same port.
+Double-click **`Trev LLM.bat`**, or run `pnpm app`. It rebuilds the page when its code changed (about 10 seconds), starts the server on the same address http://localhost:7331 (so the browser keeps your settings and profile), and opens the app in its own Edge window. If the app is already running it only opens the window. Closing the console window stops the app. Do not run it at the same time as `pnpm dev`, as they use the same port. When another program holds 7331, it moves to a free port and keeps it (`appPort` in `%APPDATA%\trev-llm\config.json`); the desktop app does the same from 7333.
 
 For a Desktop icon: right-click `Trev LLM.bat` → Send to → Desktop (create shortcut).
 

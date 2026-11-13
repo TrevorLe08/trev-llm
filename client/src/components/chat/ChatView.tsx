@@ -108,14 +108,10 @@ export default function ChatView({ conversationId }: { conversationId?: string }
   // New chat: greeting with the composer centred under it; it moves to the bottom once the chat starts.
   if (!conversationId)
     return (
-      <div className="relative isolate flex min-w-0 flex-1 flex-col items-center justify-center gap-6 overflow-hidden pb-[12vh]">
-        {/* Soft blurred glow behind the greeting. */}
-        <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
-          <div className="absolute top-[42%] left-1/2 h-[38%] w-[55%] max-w-2xl -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/20 blur-[80px] dark:bg-primary/25" />
-        </div>
-        <div className="flex animate-in flex-col items-center gap-2 px-4 text-center duration-700 fade-in slide-in-from-bottom-2">
-          {name && <p className="bg-linear-to-r from-primary to-violet-500 bg-clip-text text-xl font-medium text-transparent">Hi {name}</p>}
-          <h1 className="text-3xl font-medium tracking-tight sm:text-4xl">{greeting}</h1>
+      <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-7 pb-[14vh]">
+        <div className="flex animate-in flex-col items-center gap-1.5 px-4 text-center duration-500 fade-in slide-in-from-bottom-1">
+          {name && <p className="text-lg text-muted-foreground">Hi {name}</p>}
+          <h1 className="text-3xl font-semibold tracking-[-0.025em] text-balance sm:text-[2.5rem]">{greeting}</h1>
         </div>
         <div className="w-full max-w-3xl">
           <Composer />
@@ -137,7 +133,7 @@ export default function ChatView({ conversationId }: { conversationId?: string }
           stick.current = end === messages.length && fromBottom.current - el.clientHeight < 80;
         }}
       >
-        <div className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-6">
+        <div className="mx-auto flex max-w-4xl flex-col gap-8 px-6 py-8">
           <div ref={top} aria-hidden />
           {messages.map((m, i) =>
             i < start || i >= end ? null : // messages before the latest /compact summary are only shown, no longer sent to the model

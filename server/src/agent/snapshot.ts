@@ -55,8 +55,17 @@ function bigFiles(dir: string) {
 // git exclude lines for exactly these files: anchored at the folder, with git's pattern characters escaped
 const literal = (files: string[]) => files.map((f) => `/${f.replace(/([\\*?[\]!#])/g, '\\$1')}`);
 
+// One git job at a time per conversation: a review reading the folder must not meet a snapshot's index lock.
+const queues = new Map<string, Promise<unknown>>();
+function locked<T>(conversationId: string, job: () => Promise<T>): Promise<T> {
+  const next = (queues.get(conversationId) ?? Promise.resolve()).then(job, job);
+  queues.set(conversationId, next.catch(() => {}));
+  return next;
+}
+
 // Commits the folder as it is now under `tag`. Throws when it cannot (no git, folder too big): the run goes on without undo.
-export async function snapshot(conversationId: string, dir: string, tag: string) {
+export const snapshot = (conversationId: string, dir: string, tag: string) => locked(conversationId, () => commit(conversationId, dir, tag));
+async function commit(conversationId: string, dir: string, tag: string) {
   const big = bigFiles(dir);
   if (!big) throw new Error(`the folder has more than ${MAX_FILES} files or ${MAX_BYTES / 1024 / 1024} MB`);
   if (!existsSync(gitDir(conversationId))) await run('git', ['init', '-q', '--bare', gitDir(conversationId)], { windowsHide: true });
@@ -70,19 +79,52 @@ export async function snapshot(conversationId: string, dir: string, tag: string)
 const END = 'last-run-end';
 export const markEnd = (conversationId: string, dir: string) => snapshot(conversationId, dir, END);
 
-// Path -> git status letter (A, M, D…) of the files that differ between two commits.
-async function changes(conversationId: string, dir: string, from: string, to: string) {
-  const { stdout } = await git(conversationId, dir, ['diff', '--name-status', '-z', '--no-renames', from, to]);
+// Path -> git status letter (A, M, D…) of the files that differ between two commits (`to` undefined: between `from`
+// and what `git add -A` last put in the index, which is the folder as it is).
+async function changes(conversationId: string, dir: string, from: string, to?: string) {
+  const { stdout } = await git(conversationId, dir, ['diff', '--name-status', '-z', '--no-renames', ...(to ? [from, to] : ['--cached', from])]);
   const parts = stdout.split('\0').filter(Boolean);
   const out = new Map<string, string>();
   for (let i = 0; i + 1 < parts.length; i += 2) out.set(parts[i + 1], parts[i]);
   return out;
 }
 
+const MAX_PATCH = 400_000; // characters of one file's diff sent to the page
+export interface Changed {
+  path: string;
+  status: string; // git's letter: A added, M changed, D deleted
+  add?: number; // lines; none for a binary file
+  del?: number;
+}
+
+// Review: the replies of `tags` that have a snapshot, and what differs in the folder now from how it was before the
+// reply `from` (default: the first of them). It is exactly what Undo of that reply would take back, plus the user's own
+// later changes. `file`: also that file's diff, as git writes it.
+export const review = (conversationId: string, dir: string, tags: string[], from?: string, file?: string) =>
+  locked(conversationId, async () => {
+    if (!existsSync(gitDir(conversationId))) return { runs: [] as string[], from: null, files: [] as Changed[] };
+    const have = new Set((await git(conversationId, dir, ['tag', '-l'])).stdout.split(/\r?\n/));
+    const runs = tags.filter((t) => have.has(t));
+    const base = from && runs.includes(from) ? from : runs[0];
+    if (!base) return { runs, from: null, files: [] as Changed[] };
+    await git(conversationId, dir, ['add', '-A']); // the index is this repository's own: the user's git never sees it
+    const status = await changes(conversationId, dir, base);
+    const lines = new Map<string, [number, number]>();
+    for (const row of (await git(conversationId, dir, ['diff', '--numstat', '-z', '--no-renames', '--cached', base])).stdout.split('\0')) {
+      const m = /^(\d+)\t(\d+)\t([\s\S]+)$/.exec(row); // a binary file has "-" for both
+      if (m) lines.set(m[3], [+m[1], +m[2]]);
+    }
+    const files = [...status].map(([p, s]): Changed => ({ path: p, status: s, add: lines.get(p)?.[0], del: lines.get(p)?.[1] })).sort((a, b) => a.path.localeCompare(b.path));
+    if (!file) return { runs, from: base, files };
+    const { stdout } = await git(conversationId, dir, ['--literal-pathspecs', 'diff', '--no-renames', '--no-color', '--cached', base, '--', file]);
+    return { runs, from: base, files, patch: stdout.length > MAX_PATCH ? `${stdout.slice(0, MAX_PATCH)}\n…[the diff is longer: only its start is shown]` : stdout };
+  });
+
 // Undoes what the runs since `tag` did: files they changed or deleted come back, files they added are deleted.
 // A file the user changed after the last run is kept as it is (`kept`), so Undo never throws away the user's work.
 // Files the folder's .gitignore leaves out, and the skipped folders, are not touched. `only`: just these files.
-export async function undo(conversationId: string, dir: string, tag: string, only?: string[]) {
+export const undo = (conversationId: string, dir: string, tag: string, only?: string[]) => locked(conversationId, () => goBack(conversationId, dir, tag, only));
+async function goBack(conversationId: string, dir: string, tag: string, only?: string[]) {
   if (!existsSync(gitDir(conversationId))) throw new Error('This run has no snapshot to go back to');
   await git(conversationId, dir, ['rev-parse', '-q', '--verify', `refs/tags/${tag}`]).catch(() => {
     throw new Error('This reply has no snapshot to go back to');

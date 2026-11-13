@@ -118,7 +118,7 @@ Mở http://localhost:7331. API chạy ở `127.0.0.1:7332` (đổi bằng biế
 
 ### Dùng hằng ngày
 
-Bấm đúp **`Trev LLM.bat`**, hoặc chạy `pnpm app`. Lệnh này build lại trang nếu code của nó đã đổi (khoảng 10 giây), chạy server ở cùng địa chỉ http://localhost:7331 (nên trình duyệt giữ nguyên cài đặt, hồ sơ), rồi mở app trong một cửa sổ Edge riêng. App đang chạy rồi thì chỉ mở cửa sổ. Đóng cửa sổ console là tắt app. Không chạy cùng lúc với `pnpm dev`, vì cùng cổng.
+Bấm đúp **`Trev LLM.bat`**, hoặc chạy `pnpm app`. Lệnh này build lại trang nếu code của nó đã đổi (khoảng 10 giây), chạy server ở cùng địa chỉ http://localhost:7331 (nên trình duyệt giữ nguyên cài đặt, hồ sơ), rồi mở app trong một cửa sổ Edge riêng. App đang chạy rồi thì chỉ mở cửa sổ. Đóng cửa sổ console là tắt app. Không chạy cùng lúc với `pnpm dev`, vì cùng cổng. Chương trình khác đang giữ 7331 thì app tự chuyển sang một cổng trống và giữ nó (`appPort` trong `%APPDATA%\trev-llm\config.json`); app desktop cũng vậy, bắt đầu từ 7333.
 
 Muốn có icon ngoài Desktop: chuột phải `Trev LLM.bat` → Send to → Desktop (create shortcut).
 

@@ -22,6 +22,7 @@ import { allMessages, attachmentsOf, keepOnlySummary, loadAttachments, setLeaf, 
 import { cutOff, streamRound, type StreamedRound } from './stream.ts';
 import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
+import { nameChat } from './titles.ts';
 import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 import { screenshotTool } from '../agent/screenshot.ts';
@@ -31,6 +32,8 @@ import { APP_PROMPT, appAgentTools } from '../agent/app.ts';
 import { callFromText } from '../agent/repair.ts';
 import { markEnd, snapshot } from '../agent/snapshot.ts';
 import { subAgentTool, type SubRound } from '../agent/sub.ts';
+import { WEB_PROMPT, webTools } from '../agent/web.ts';
+import { localOnlyMode } from './privacy.ts';
 
 const AUTO_COMPACT = 0.5; // an agent task compacts the runs before it once they fill this share of its context budget
 const earlierText = (summary: string) => summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;
@@ -85,6 +88,7 @@ const created = (rounds: Round[]) =>
 export async function generate(res: Response, conv: ConversationRow, parentId: string, s: Settings, compact?: { instructions: string }) {
   const provider = getProvider(s.providerId);
   let history = pathTo(allMessages(conv.id), parentId); // an agent task may first compact the runs before it (compactBefore)
+  const first = !compact && history.length === 1 ? history[0] : null; // the chat's first exchange: named after it (titles.ts)
 
   // The settings a reply with model `m` uses (for "auto", until a model is picked: the defaults for every model).
   const cfgFor = (m: string) => {
@@ -122,6 +126,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     setLeaf(conv.id, parentId);
     send('error', { message: friendlyError(err, provider.name) });
   }
+  // before `done`, so the chat list it refreshes shows the new title; Stop, or 30 s, gives up on it
+  if (first) await nameChat(conv, first, assistantId, AbortSignal.any([ac.signal, AbortSignal.timeout(30_000)]));
   if (snapped) await markEnd(conv.id, conv.agent_dir!).catch(() => {}); // without it Undo treats later changes as the run's (snapshot.ts)
   // said too late for any step (no await from here to endJob, after which /say answers 409)
   for (const text of job.inbox.splice(0)) send('error', { message: `The run ended before it read your message "${text.slice(0, 80)}": send it again as a new message.` });
@@ -205,6 +211,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false), ...(agent ? [] : imageTool(trevPictures(conv.project_id), conv))]
       : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites, () => info?.vision !== false), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui)]
       : [];
+    // an agent reads the web, unless nothing may leave this computer (local-only mode, or a local-only Trev attached)
+    const web = !!agent && !localOnlyMode() && !(conv.project_id && getProject(conv.project_id).local_only);
     const check = { note: '' }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
     let subRound!: SubRound; // a helper's model request (agent/sub.ts): set below, once the model and its price are known
     const toolset = withEntries(
@@ -219,6 +227,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             // every run reads the notebooks; the My notebooks switch lets it change them
             ...notebookAgentTools({ dir: folder, approval: agent.approval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks }),
             ...appAgentTools({ approval: agent.approval, mustPlan: agent.planFirst && !planShown }),
+            ...(web ? webTools(agent.approval) : []),
             ...attachedTools(),
             // pictures go to its folder, else they are kept with the reply; asked for like a change to the folder
             ...imageTool(folder ? folderPictures(folder) : chatPictures(conv.id), conv, {
@@ -247,7 +256,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       const p = getProject(conv.project_id);
       return `The user's Trev (project) "${p.name}" is attached: read its files with project_list, project_search and project_read.${p.instructions.trim() ? `\nIts instructions:\n${p.instructions.trim()}` : ''}`;
     };
-    const agentText = agent ? agentPrompt(folder, [attached(), APP_PROMPT, notebooksPrompt(agent.notebooks)].filter(Boolean).join('\n'), agent.planFirst) : '';
+    const agentText = agent ? agentPrompt(folder, [attached(), APP_PROMPT, web && WEB_PROMPT, notebooksPrompt(agent.notebooks)].filter(Boolean).join('\n'), agent.planFirst) : '';
     const about = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : '', aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
     // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
     // may send only the passages matching the latest two questions instead).

@@ -6,7 +6,7 @@ import { getSetting, setSetting } from '../core/settings.ts';
 import { googleClient } from './gemini.ts';
 import { modelId, vendorOf } from './vendors.ts';
 
-// The model an Embedding, Image or Voice tab uses: one of the providers, or an endpoint typed there (its address, key and
+// The model an Embedding, Image, Voice or Title tab uses: one of the providers, or an endpoint typed there (its address, key and
 // kind of API), for a key 9Router does not hold. Google's own API is not OpenAI's: it goes through Google's SDK (gemini*).
 // Anthropic has no embedding, image or speech API at all.
 export const Custom = z.object({
@@ -28,7 +28,7 @@ const isLocal = (url: string) => {
 };
 
 // ---------- sub providers: an endpoint saved once (its name, kind of API, address and key) and picked on any of the
-// Embedding, Image and Voice tabs, so switching between them never means typing a key again. A choice of one has the
+// Embedding, Image, Voice and Title tabs, so switching between them never means typing a key again. A choice of one has the
 // providerId EP + its id (no ":", which a vector's model tag splits on: rag/embed.ts) and gets its fields on reading.
 export const EP = 'ep-';
 export const Endpoint = Custom.extend({ name: z.string().trim().min(1).max(60) });

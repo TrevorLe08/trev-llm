@@ -8,7 +8,7 @@ import { inDir } from './tools.ts';
 
 const PICTURES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 const PAGES = new Set(['.html', '.htm', '.svg']);
-const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/i;
+export const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/i;
 const MAX_PICTURE = 5 * 1024 * 1024;
 
 // The agent's look at what it made: a page on this computer (a dev server, an HTML or SVG file of its folder) as a

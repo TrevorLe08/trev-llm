@@ -8,7 +8,7 @@ export interface ToolAction {
   verb: string;
   target: string;
   file?: boolean;
-  noun?: 'chat' | 'note' | 'guide'; // what the summary counts it as, instead of a file
+  noun?: 'chat' | 'note' | 'guide' | 'page'; // what the summary counts it as, instead of a file
   add?: number;
   del?: number;
 }
@@ -84,8 +84,17 @@ export function toolAction(c: ToolCall): ToolAction {
       return { kind: 'edit', verb: Array.isArray(a.from) && a.from.length ? 'Edited picture' : 'Drew', target: c.file?.path ?? str(a.name), file: true };
     case 'notebook_create_note':
       return { kind: 'edit', verb: 'Created note', target: str(a.name ?? a.title), add: lineCount(str(a.content)) };
-    case 'run_command':
-      return { kind: 'run', verb: 'Ran', target: str(a.command) };
+    case 'run_command': // background: it was started and left running (server agent/background.ts)
+      return { kind: 'run', verb: a.background === true || a.background === 'true' ? 'Started' : 'Ran', target: str(a.command) };
+    case 'command_output':
+      return { kind: 'other', verb: 'Read the output of', target: str(a.id) || 'the background commands' };
+    case 'command_stop':
+      return { kind: 'other', verb: 'Stopped', target: str(a.id) };
+    // an agent's way to the web (server agent/web.ts)
+    case 'web_fetch':
+      return { kind: 'read', verb: 'Read page', target: str(a.url), noun: 'page' };
+    case 'web_search':
+      return { kind: 'search', verb: 'Searched the web for', target: `"${str(a.query)}"` };
     case 'sub_agent': // a helper with its own context (server agent/sub.ts)
       return { kind: 'search', verb: 'Asked a helper', target: str(a.task) };
     case 'skill_run':
@@ -158,6 +167,7 @@ export function stepsSummary(calls: ToolCall[]) {
     count('read') && `read ${some(count('read'), 'file')}`,
     count('read', 'chat') && `read ${some(count('read', 'chat'), 'chat')}`,
     count('read', 'guide') && `read ${some(count('read', 'guide'), 'help guide')}`,
+    count('read', 'page') && `read ${some(count('read', 'page'), 'web page')}`,
     searches && (searches === 1 ? 'searched once' : `searched ${searches} times`),
     of('list').some((x) => x.c.name === 'nb_overview') && 'looked over the notebooks',
     of('list').some((x) => x.c.name === 'app_overview') && 'looked over the app',

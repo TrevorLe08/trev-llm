@@ -2,7 +2,7 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
-import { Activity, BookOpen, BookOpenText, BookPlus, Bot, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Lock, Folder, FolderInput, FolderOpen, FolderPlus, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
+import { Activity, BookOpen, ImageIcon, BookOpenText, BookPlus, Bot, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Lock, Folder, FolderInput, FolderOpen, FolderPlus, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
 import { closeDrawer, setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { deleteConversation, renameConversation } from '@/state/chat.ts';
@@ -16,6 +16,7 @@ import NewProjectDialog from '@/components/projects/NewProjectDialog.tsx';
 import SearchDialog from '@/components/layout/SearchDialog.tsx';
 import { authQuery, conversationsQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
 import { lockApp } from '@/state/privacy.ts';
+import { setImageOn, useAppearance } from '@/state/appearance.ts';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -51,7 +52,7 @@ const GitHubMark = () => (
 const MAX_NESTED = 5; // chats shown under a project or notebook in the sidebar; the rest are on its page
 
 const navClass = ({ isActive }: { isActive: boolean }, extra = '') =>
-  cn(buttonVariants({ variant: 'ghost', size: extra ? 'default' : 'icon' }), 'hover:bg-sidebar-accent', isActive && 'bg-sidebar-accent text-sidebar-accent-foreground', extra);
+  cn(buttonVariants({ variant: 'ghost', size: extra ? 'default' : 'icon' }), 'rounded-lg font-normal text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground dark:hover:bg-sidebar-accent', isActive && 'bg-sidebar-accent font-medium text-sidebar-accent-foreground', extra);
 
 const THEMES = [
   ['light', Sun, 'Light'],
@@ -66,6 +67,7 @@ function ManageMenu({ rail }: { rail?: boolean }) {
   const theme = useStore((s) => s.theme);
   const dark = useStore((s) => s.dark);
   const lockOn = useQuery(authQuery).data?.enabled;
+  const { hasImage, imageOn } = useAppearance();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className={cn(navClass({ isActive: active }, rail ? '' : 'w-full justify-start'), 'data-[state=open]:bg-sidebar-accent')} aria-label="Manage" title="Models, Usage, MCP, Skills, Settings">
@@ -103,6 +105,13 @@ function ManageMenu({ rail }: { rail?: boolean }) {
             ))}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+        {hasImage && (
+          // the picture stays saved: this only switches between it and the theme's own background
+          <DropdownMenuItem onSelect={(e) => (e.preventDefault(), setImageOn(!imageOn))}>
+            <ImageIcon /> Background picture
+            <Check className={cn('ml-auto', !imageOn && 'invisible')} />
+          </DropdownMenuItem>
+        )}
         {lockOn && (
           <DropdownMenuItem onSelect={() => void lockApp()}>
             <Lock /> Lock app
@@ -128,7 +137,7 @@ function ChatRow({ c, projects }: { c: ConvSummary; projects: Project[] }) {
   const streamingId = useStore((s) => s.streaming?.conversationId);
   const navigate = useNavigate();
   return (
-    <li className={cn('group flex items-center rounded-md hover:bg-sidebar-accent', c.id === currentId && 'bg-sidebar-accent')}>
+    <li className={cn('group flex items-center rounded-lg text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground', c.id === currentId && 'bg-sidebar-accent font-medium text-sidebar-foreground')}>
       <Link to={chatPath(c.id, c.project_id, c.notebook_id, c.agent_dir)}className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-sm" title={c.title} aria-current={c.id === currentId ? 'page' : undefined}>
         {(c.active || c.id === streamingId) && <span role="status" aria-label="AI is replying" className="flex shrink-0"><Spinner kind="reply" className="size-3.5 text-primary" /></span>}
         <span className="truncate">{c.title}</span>
@@ -218,7 +227,7 @@ function GroupRow({ fold, name, emoji, to, current, chats, projects, icons: [Clo
   const open = !useStore((s) => s.folded.includes(fold));
   return (
     <li>
-      <div className={cn('flex items-center rounded-md hover:bg-sidebar-accent', current && 'bg-sidebar-accent')}>
+      <div className={cn('flex items-center rounded-lg transition-colors hover:bg-sidebar-accent', current && 'bg-sidebar-accent font-medium')}>
         {chats.length > 0 ? (
           <button
             className="ml-1 flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
@@ -237,7 +246,7 @@ function GroupRow({ fold, name, emoji, to, current, chats, projects, icons: [Clo
         </Link>
       </div>
       {chats.length > 0 && open && (
-        <ul className="ml-4 space-y-0.5 border-l border-sidebar-border pl-2">
+        <ul className="ml-[1.1rem] space-y-0.5 border-l border-sidebar-border py-0.5 pl-1.5">
           {chats.slice(0, MAX_NESTED).map((c) => (
             <ChatRow key={c.id} c={c} projects={projects} />
           ))}
@@ -339,37 +348,35 @@ export default function Sidebar() {
 
   const panel = (
     <aside style={{ width: narrow ? '100%' : width }} className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      <div className="space-y-2 p-3">
-        <Link to="/" className="flex items-center gap-2 px-1 pb-1 font-semibold">
-          <span className="text-xl leading-none" aria-hidden>
-            <img src="/logo/logo.png" alt="logo"  width="24"/>
-          </span>
-          Trev LLM
-        </Link>
-        <div className="flex gap-1">
-          <Button asChild className="min-w-0 flex-1">
-            <Link to="/">
-              <Plus /> New chat
-            </Link>
-          </Button>
-          <Button variant="ghost" size="icon" onClick={toggleSidebar} aria-label="Collapse sidebar" title="Collapse sidebar">
+      <div className="space-y-0.5 p-2 pt-3">
+        <div className="flex items-center gap-1 pb-2 pl-2">
+          <Link to="/" className="flex min-w-0 flex-1 items-center gap-2 text-[0.9375rem] font-semibold tracking-[-0.01em]">
+            <img src="/logo/logo.png" alt="" width="22" height="22" />
+            Trev LLM
+          </Link>
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:bg-sidebar-accent" onClick={toggleSidebar} aria-label="Collapse sidebar" title="Collapse sidebar">
             <PanelLeftClose />
           </Button>
         </div>
+        <Button asChild className="mb-1.5 w-full rounded-lg">
+          <Link to="/">
+            <Plus /> New chat
+          </Link>
+        </Button>
         <button
           onClick={() => setSearching(true)}
-          className="group flex h-9 w-full cursor-pointer items-center gap-2 rounded-md border border-input px-2.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent"
+          className="group flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
           aria-label="Search"
           title="Search (Ctrl+K)"
         >
-          <Search className="size-4" />
-          <span className="flex-1 text-left">Search…</span>
-          <kbd className="text-xs opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">Ctrl K</kbd>
+          <Search className="size-4 mx-0.5" />
+          <span className="flex-1 text-left">Search</span>
+          <kbd className="rounded border border-sidebar-border px-1 font-sans text-[0.6875rem] text-muted-foreground">Ctrl K</kbd>
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <>
-          <div className="flex items-center justify-between pr-2 pl-2 pb-1 text-xs font-medium text-muted-foreground">
+          <div className="flex items-center justify-between px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground">
             <span className="flex min-w-0 items-center gap-0.5">
               <FoldToggle id="projects" label="Trevs" open={projectsOpen} />
               <Link to="/trevs" className="hover:text-foreground" title="All Trevs">
@@ -405,7 +412,7 @@ export default function Sidebar() {
           </ul>
           )}
         </>
-      <div className="flex items-center justify-between pr-2 pl-2 pb-1 text-xs font-medium text-muted-foreground">
+      <div className="flex items-center justify-between px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground">
         <span className="flex min-w-0 items-center gap-0.5">
           <FoldToggle id="notebooks" label="notebooks" open={notebooksOpen} />
           <Link to="/notebooks" className="hover:text-foreground" title="All notebooks">
@@ -440,7 +447,7 @@ export default function Sidebar() {
           )}
         </ul>
       )}
-      <div className="flex items-center pr-2 pl-2 pb-1 text-xs font-medium text-muted-foreground">
+      <div className="flex items-center px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground">
         <FoldToggle id="chats" label="chats" open={chatsOpen} />
         Chats
       </div>
@@ -453,7 +460,7 @@ export default function Sidebar() {
       </ul>
       )}
       </div>
-      <nav className="space-y-0.5 border-t border-sidebar-border p-2">
+      <nav className="space-y-0.5 border-t border-sidebar-border p-2 [&>a]:h-9 [&>button]:h-9">
         <NavLink to="/" className={() => navClass({ isActive: onChat }, 'w-full justify-start')}>
           <MessageSquare /> Chat
         </NavLink>

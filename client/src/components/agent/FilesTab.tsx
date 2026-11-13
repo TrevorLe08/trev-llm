@@ -1,0 +1,282 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronRight, FileDiff, Undo2 } from 'lucide-react';
+import { api } from '@/api/client.ts';
+import { folderKey } from '@/state/chat.ts';
+import { folderIconUrl } from '@/lib/file-icons.ts';
+import { folderTree, patchView, type Changed, type Dir } from '@/lib/patch.ts';
+import { langOf } from '@/lib/tool-view.ts';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { FileIcon } from '@/components/chat/FileChip.tsx';
+import Markdown, { Code } from '@/components/chat/Markdown.tsx';
+import { LineCounts } from '@/components/chat/ToolCallCard.tsx';
+import { Spinner } from '@/components/loaders/Spinner.tsx';
+
+interface Review {
+  runs: string[]; // the replies that have a snapshot to compare with
+  from: string | null;
+  files: Changed[];
+  patch?: string;
+}
+
+const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
+const PICTURE = /\.(png|jpe?g|gif|webp|bmp|ico)$/i;
+// git's letters as the editor shows them: U for a file that was not there before
+const STATUS: Record<string, [letter: string, label: string, color: string]> = {
+  A: ['U', 'New file', 'text-green-600 dark:text-green-500'],
+  M: ['M', 'Changed', 'text-amber-600 dark:text-amber-400'],
+  D: ['D', 'Deleted', 'text-red-600 dark:text-red-400'],
+};
+const statusOf = (c: Changed) => STATUS[c.status] ?? STATUS.M;
+const Letter = ({ c }: { c: Changed }) => (
+  <span className={cn('w-3 shrink-0 text-center text-xs font-semibold', statusOf(c)[2])} title={statusOf(c)[1]}>
+    {statusOf(c)[0]}
+  </span>
+);
+const ROW = 'group flex h-7 w-full items-center gap-1.5 rounded-md px-1 text-left hover:bg-accent/60';
+
+// An agent run's Files tab, as a code editor's review of a session: the files that differ from how the folder was
+// before a run (each opens as a diff, each can be undone), and the folder's tree with those files marked. What the
+// list shows is what Undo takes back.
+export default function FilesTab({ conversationId, replies, busy, touched, onUndo }: { conversationId: string; replies: string[]; busy: boolean; touched: string[]; onUndo: (replyId: string, paths?: string[]) => void }) {
+  const [picked, setPicked] = useState<string>(); // the reply to compare with; none: the first
+  const [filter, setFilter] = useState('');
+  const [open, setOpen] = useState<string | null>(null); // the file shown
+  const live = { refetchInterval: busy ? 5000 : (false as const), placeholderData: <T,>(p: T) => p }; // a run changes the folder as it goes
+  const changes = useQuery({
+    queryKey: [...folderKey(conversationId), 'changes', picked ?? '', replies.length, busy],
+    queryFn: () => api<Review>(`/conversations/${conversationId}/changes${picked ? `?from=${picked}` : ''}`),
+    ...live,
+  });
+  const tree = useQuery({
+    queryKey: [...folderKey(conversationId), 'files', replies.length, busy],
+    queryFn: () => api<{ files: string[]; more: boolean }>(`/conversations/${conversationId}/files`),
+    ...live,
+  });
+  const review = changes.data;
+  const files = review?.files ?? [];
+  const byPath = new Map(files.map((c) => [c.path, c]));
+  const from = review?.from;
+  const add = files.reduce((n, c) => n + (c.add ?? 0), 0);
+  const del = files.reduce((n, c) => n + (c.del ?? 0), 0);
+  const q = filter.trim().toLowerCase();
+  const found = q ? (tree.data?.files ?? []).filter((p) => !p.endsWith('/') && p.toLowerCase().includes(q)).slice(0, 200) : null;
+
+  const fileRow = (path: string, depth = 0, whole = false) => {
+    const c = byPath.get(path);
+    return (
+      <li key={path}>
+        <button type="button" className={ROW} style={{ paddingLeft: `${0.25 + depth * 0.875}rem` }} onClick={() => setOpen(path)} title={path}>
+          <FileIcon name={path} className="size-4" />
+          <span className={cn('min-w-0 truncate', c && statusOf(c)[2], c?.status === 'D' && 'line-through')}>{base(path)}</span>
+          {whole && path.includes('/') && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{path.slice(0, path.lastIndexOf('/'))}</span>}
+          <span className="flex-1" />
+          {c && <Letter c={c} />}
+        </button>
+      </li>
+    );
+  };
+
+  return (
+    <>
+      <section className="space-y-2" aria-label="Changed files">
+        {review && review.runs.length > 0 && from ? (
+          <>
+            <div className="flex items-center gap-2">
+              <Select value={from} onValueChange={setPicked}>
+                <SelectTrigger size="sm" aria-label="Changes since" className="min-w-0 flex-1">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {review.runs.map((id, n) => (
+                    <SelectItem key={id} value={id}>
+                      {n === 0 ? 'All runs' : `Since run ${replies.indexOf(id) + 1}`}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button variant="ghost" size="sm" className="h-8 text-xs" disabled={busy || !files.length} onClick={() => onUndo(from)} title="Put the folder back as it was then: every file in this list">
+                <Undo2 /> Undo all
+              </Button>
+            </div>
+            <p className="flex items-center gap-2 text-xs text-muted-foreground">
+              {files.length} file{files.length === 1 ? '' : 's'} changed <LineCounts add={add} del={del} />
+            </p>
+            <ul>
+              {files.map((c) => (
+                <li key={c.path} className="group flex items-center rounded-md hover:bg-accent/60">
+                  <button type="button" className="flex h-7 min-w-0 flex-1 items-center gap-1.5 px-1 text-left" onClick={() => setOpen(c.path)} title={`${c.path} · ${statusOf(c)[1]}: open the diff`}>
+                    <Letter c={c} />
+                    <FileIcon name={c.path} className="size-4" />
+                    <span className={cn('shrink-0', c.status === 'D' && 'line-through')}>{base(c.path)}</span>
+                    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{c.path.includes('/') ? c.path.slice(0, c.path.lastIndexOf('/')) : ''}</span>
+                    <span className="text-xs">
+                      <LineCounts add={c.add} del={c.del} />
+                    </span>
+                  </button>
+                  <Button variant="ghost" size="icon-sm" className="pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 focus-visible:opacity-100" disabled={busy} onClick={() => onUndo(from, [c.path])} aria-label={`Undo the changes to ${c.path}`} title="Undo this file">
+                    <Undo2 />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            {!files.length && <p className="text-muted-foreground">The folder is as it was then.</p>}
+          </>
+        ) : changes.isPending ? (
+          <Spinner className="mx-auto size-5 text-muted-foreground" />
+        ) : changes.error ? (
+          <p className="text-muted-foreground">{changes.error.message}</p>
+        ) : touched.length ? (
+          // no snapshot (Git is missing, or the folder is too big): only what the agent's own steps say
+          <>
+            <p className="text-xs text-muted-foreground">No snapshot of the folder, so nothing to compare with or undo. Files the agent wrote:</p>
+            <ul>{touched.map((p) => fileRow(p, 0, true))}</ul>
+          </>
+        ) : (
+          <div className="flex flex-col items-center gap-3 px-4 py-8 text-center text-muted-foreground">
+            <FileDiff className="size-6" />
+            No file changed yet. Files the run changes show here, each with its diff and its own Undo.
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-2 border-t pt-3" aria-label="Folder">
+        <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter files…" aria-label="Filter files" className="h-8 text-sm" />
+        {tree.error ? (
+          <p className="text-muted-foreground">{tree.error.message}</p>
+        ) : !tree.data ? (
+          <Spinner className="mx-auto size-5 text-muted-foreground" />
+        ) : found ? (
+          <ul>{found.length ? found.map((p) => fileRow(p, 0, true)) : <li className="px-1 text-muted-foreground">No file matches.</li>}</ul>
+        ) : (
+          <ul>
+            <Folder dir={folderTree(tree.data.files, files)} depth={0} fileRow={fileRow} />
+          </ul>
+        )}
+        {tree.data?.more && <p className="text-xs text-muted-foreground">A big folder: only its first 5,000 entries are listed.</p>}
+      </section>
+
+      {open && <FileReview conversationId={conversationId} path={open} change={byPath.get(open)} from={from ?? undefined} busy={busy} onUndo={onUndo} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+
+// A folder's contents: folders first (folded until opened; a dot marks one with changed files inside), then files.
+function Folder({ dir, depth, fileRow }: { dir: Dir; depth: number; fileRow: (path: string, depth: number) => React.ReactNode }) {
+  return (
+    <>
+      {dir.dirs.map((d) => (
+        <FolderRow key={d.path} dir={d} depth={depth} fileRow={fileRow} />
+      ))}
+      {dir.files.map((p) => fileRow(p, depth))}
+    </>
+  );
+}
+
+function FolderRow({ dir, depth, fileRow }: { dir: Dir; depth: number; fileRow: (path: string, depth: number) => React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li>
+      <button type="button" className={ROW} style={{ paddingLeft: `${0.25 + depth * 0.875}rem` }} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
+        <img src={folderIconUrl(open)} alt="" draggable={false} className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1 truncate">{dir.name}</span>
+        {dir.changed && <span className="mr-1 size-1.5 shrink-0 rounded-full bg-amber-500" title="Changed files inside" />}
+      </button>
+      {open && (
+        <ul>
+          <Folder dir={dir} depth={depth + 1} fileRow={fileRow} />
+        </ul>
+      )}
+    </li>
+  );
+}
+
+// One file of the folder: its path, what changed in it since `from` (red and green lines), and the file as it is now.
+function FileReview({ conversationId, path, change, from, busy, onUndo, onClose }: { conversationId: string; path: string; change?: Changed; from?: string; busy: boolean; onUndo: (replyId: string, paths?: string[]) => void; onClose: () => void }) {
+  const gone = change?.status === 'D';
+  const [tab, setTab] = useState<'diff' | 'file'>(change ? 'diff' : 'file');
+  const picture = PICTURE.test(path);
+  const url = `/conversations/${conversationId}/file?path=${encodeURIComponent(path)}`;
+  const diff = useQuery({
+    queryKey: [...folderKey(conversationId), 'diff', from ?? '', path, change?.add, change?.del],
+    queryFn: () => api<Review>(`/conversations/${conversationId}/changes?path=${encodeURIComponent(path)}${from ? `&from=${from}` : ''}`),
+    enabled: !!change && tab === 'diff',
+  });
+  const file = useQuery({ queryKey: [...folderKey(conversationId), 'file', path, change?.add, change?.del], queryFn: () => api<{ text: string }>(url), enabled: tab === 'file' && !picture && !gone });
+  const lines = diff.data?.patch !== undefined ? patchView(diff.data.patch) : undefined;
+  const parts = path.split('/');
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="flex max-h-[90vh] flex-col gap-3 sm:max-w-4xl">
+        <DialogHeader className="pr-8">
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <FileIcon name={path} className="size-4" />
+            <span className="truncate">{base(path)}</span>
+            {change && <span className={cn('shrink-0 text-xs font-medium', statusOf(change)[2])}>{statusOf(change)[1]}</span>}
+            {change && (
+              <span className="text-xs font-normal">
+                <LineCounts add={change.add} del={change.del} />
+              </span>
+            )}
+          </DialogTitle>
+          {/* the path, folder by folder */}
+          <DialogDescription className="truncate font-mono text-xs" title={path}>
+            {parts.map((p, i) => (
+              <span key={i}>
+                {i > 0 && <span className="mx-1 opacity-60">›</span>}
+                <span className={cn(i === parts.length - 1 && 'text-foreground')}>{p}</span>
+              </span>
+            ))}
+          </DialogDescription>
+        </DialogHeader>
+        {change && (
+          <div className="flex items-center gap-1">
+            <div className="flex flex-1 gap-1" role="tablist" aria-label="What to show">
+              {(['diff', 'file'] as const).map(
+                (t) =>
+                  !(t === 'file' && gone) && (
+                    <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cn('cursor-pointer rounded-md px-2.5 py-1 text-sm text-muted-foreground hover:text-foreground', tab === t && 'bg-muted font-medium text-foreground')}>
+                      {t === 'diff' ? 'Changes' : 'File'}
+                    </button>
+                  ),
+              )}
+            </div>
+            {from && (
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => (onUndo(from, [path]), onClose())}>
+                <Undo2 /> Undo this file
+              </Button>
+            )}
+          </div>
+        )}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {tab === 'diff' ? (
+            diff.error ? (
+              <p className="text-sm text-muted-foreground">{diff.error.message}</p>
+            ) : lines === undefined ? (
+              <Spinner className="mx-auto size-5 text-muted-foreground" />
+            ) : lines ? (
+              <Code lang={langOf(path)} text={lines.text} gutter={lines.gutter} marks={lines.marks} bare className="my-0 text-xs" />
+            ) : (
+              <p className="text-sm text-muted-foreground">{diff.data?.patch ? 'Not a text file: there are no lines to compare.' : 'Nothing differs in this file now.'}</p>
+            )
+          ) : picture ? (
+            <img src={`/api${url}&raw=1`} alt={path} className="mx-auto max-h-[70vh] max-w-full rounded-lg border object-contain" />
+          ) : file.error ? (
+            <p className="text-sm text-muted-foreground">{file.error.message}</p>
+          ) : !file.data ? (
+            <Spinner className="mx-auto size-5 text-muted-foreground" />
+          ) : /\.(md|markdown)$/i.test(path) ? (
+            <Markdown text={file.data.text} />
+          ) : (
+            <Code lang={langOf(path)} text={file.data.text.replace(/\r\n/g, '\n').replace(/\n$/, '')} start={1} bare className="my-0 text-xs" />
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

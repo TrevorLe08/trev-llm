@@ -8,9 +8,11 @@ import { allMessages, attachmentIdsOf, dropUnusedAttachments, flushDeleted, getC
 import { getNotebook } from '../chat/notebooks.ts';
 import { getProject } from '../chat/projects.ts';
 import { children, descend } from '../chat/tree.ts';
-import { AgentOptions, agentFolder } from '../agent/tools.ts';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { AgentOptions, agentFolder, inDir, readText, walk } from '../agent/tools.ts';
 import { awaitsDecision } from '../tools/index.ts';
-import { dropSnapshots, hasGit, undo } from '../agent/snapshot.ts';
+import { dropSnapshots, hasGit, review, undo } from '../agent/snapshot.ts';
 
 export const conversations = Router();
 export const messages = Router();
@@ -103,6 +105,49 @@ conversations.post('/:id/undo', async (req, res) => {
   res.json(await undo(c.id, c.agent_dir, messageId, paths));
 });
 
+// An agent run's folder, or a 400: the routes below are only for a run that has one.
+function folderOf(id: string) {
+  const c = getConversation(id);
+  if (!c.agent_dir) throw new HttpError(400, 'Only an agent run with a folder has files');
+  return { c, dir: c.agent_dir };
+}
+const MAX_TREE = 5000; // entries of the folder's tree sent to the page
+const PICTURE: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.ico': 'image/x-icon' };
+
+// Review: what differs in the folder now from before reply `from` (default: the first one with a snapshot), which is
+// what Undo of that reply takes back; with `path`, that file's diff too.
+conversations.get('/:id/changes', async (req, res) => {
+  const { c, dir } = folderOf(req.params.id);
+  const q = z.object({ from: z.string().min(1).optional(), path: z.string().min(1).max(1000).optional() }).parse(req.query);
+  const replies = view(c.id).messages.filter((m) => m.role === 'assistant').map((m) => m.id);
+  res.json(await review(c.id, dir, replies, q.from, q.path));
+});
+
+// The folder's files and folders (folders end with /), without what is inside dependency and build folders.
+conversations.get('/:id/files', (req, res) => {
+  const { dir } = folderOf(req.params.id);
+  if (!existsSync(dir)) throw new HttpError(404, `The folder ${dir} is no longer there`);
+  const files = walk(dir, dir, MAX_TREE);
+  res.json({ files, more: files.length >= MAX_TREE });
+});
+
+// One file of the folder: its text, or with `raw` the picture itself (only pictures: a page or an SVG served from here
+// would run its scripts as the app).
+conversations.get('/:id/file', (req, res) => {
+  const { dir } = folderOf(req.params.id);
+  const q = z.object({ path: z.string().min(1).max(1000), raw: z.string().optional() }).parse(req.query);
+  try {
+    const file = inDir(dir, q.path);
+    if (q.raw === undefined) return void res.json({ text: readText(file) });
+    const type = PICTURE[path.extname(file).toLowerCase()];
+    if (!type || !existsSync(file)) throw new Error('Not a picture of the folder');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.type(type).sendFile(file, { dotfiles: 'allow' });
+  } catch (err) {
+    throw new HttpError(400, (err as Error).message.replace(/: call ws_list$/, '')); // readText's hint to the model
+  }
+});
+
 // Switch branch: show `messageId` and follow its newest descendants.
 conversations.put('/:id/leaf', (req, res) => {
   const { messageId } = z.object({ messageId: z.string() }).parse(req.body);
@@ -121,10 +166,22 @@ messages.patch('/:id', (req, res) => {
   res.json(view(m.conversation_id));
 });
 
-// Deletes the message and everything below it.
-messages.delete('/:id', (req, res) => {
+// Deletes the message and everything below it. In an agent run with a folder the folder goes back too, to how it was
+// before the first reply deleted (files=keep: the folder is left as it is). `undone` says what happened to the files.
+messages.delete('/:id', async (req, res) => {
   const m = getMessage(req.params.id);
   const below = `WITH RECURSIVE sub(id) AS (SELECT ? UNION ALL SELECT messages.id FROM messages JOIN sub ON messages.parent_id = sub.id)`;
+  const c = getConversation(m.conversation_id);
+  let undone: { restored: string[]; removed: string[]; kept: string[] } | { skipped: string } | undefined;
+  if (c.agent_dir && req.query.files !== 'keep') {
+    if (activeJob(c.id)) throw new HttpError(409, 'Stop the run first');
+    const gone = all<Pick<MessageRow, 'id' | 'role' | 'created_at'>>(`${below} SELECT id, role, created_at FROM messages WHERE id IN (SELECT id FROM sub)`, m.id);
+    const first = gone.filter((x) => x.role === 'assistant').sort((a, b) => a.created_at - b.created_at)[0]; // its snapshot is the folder before all of them
+    // a reply kept in another branch that ran later: going back would take its work away too
+    const later = first && allMessages(c.id).some((x) => x.role === 'assistant' && x.created_at > first.created_at && !gone.some((g) => g.id === x.id));
+    if (later) undone = { skipped: 'a later run in another branch of this chat is kept, so the folder was left as it is (the Files tab can still undo)' };
+    else if (first) undone = await undo(c.id, c.agent_dir, first.id).catch((err: Error) => ({ skipped: err.message }));
+  }
   const files = attachmentIdsOf(all<MessageRow>(`${below} SELECT attachments_json FROM messages WHERE id IN (SELECT id FROM sub)`, m.id));
   run(`${below} DELETE FROM messages WHERE id IN (SELECT id FROM sub)`, m.id);
   dropUnusedAttachments(files);
@@ -132,5 +189,5 @@ messages.delete('/:id', (req, res) => {
   const msgs = allMessages(m.conversation_id);
   const sibling = children(msgs, m.parent_id).at(-1);
   setLeaf(m.conversation_id, sibling ? descend(msgs, sibling.id) : m.parent_id);
-  res.json(view(m.conversation_id));
+  res.json({ ...view(m.conversation_id), undone });
 });

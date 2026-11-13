@@ -1,13 +1,15 @@
 import { useState, type ReactNode } from 'react';
-import { Bot, Circle, CircleCheck, FileDiff, ListChecks, SquareTerminal, Undo2 } from 'lucide-react';
+import { Bot, Circle, CircleCheck, ListChecks, SquareTerminal } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
+import { queryClient } from '@/api/queries.ts';
+import { folderKey, undoneText, type Undone } from '@/state/chat.ts';
+import FilesTab from '@/components/agent/FilesTab.tsx';
 import { useSearchParams } from 'react-router';
 import { closeDrawer, guard, useStore } from '@/state/store.ts';
 import { usePrices } from '@/state/models.ts';
 import { fmtUsd, replyCost } from '@/lib/cost.ts';
 import { cn, fmtDuration } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import { Elapsed } from '@/components/chat/Thinking.tsx';
@@ -24,9 +26,10 @@ export async function undoRun(conversationId: string, messageId: string, paths?:
     destructive: true,
   });
   if (ok === null) return;
-  const r = await guard(() => api<{ restored: string[]; removed: string[]; kept: string[] }>(`/conversations/${conversationId}/undo`, 'POST', { messageId, paths }));
-  const kept = r?.kept.length ? `. Kept as you changed them: ${r.kept.join(', ')}` : '';
-  if (r) toast.success((r.restored.length + r.removed.length ? `Undone: ${r.restored.length} file(s) put back, ${r.removed.length} new file(s) deleted` : 'Nothing to undo') + kept);
+  const r = await guard(() => api<Undone>(`/conversations/${conversationId}/undo`, 'POST', { messageId, paths }));
+  if (!r) return;
+  toast.success(`Undone: ${undoneText(r)}`);
+  void queryClient.invalidateQueries({ queryKey: folderKey(conversationId) });
 }
 
 const TABS = [
@@ -72,7 +75,8 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
   const plan = calls.findLast((c) => c.name === 'todo_write');
   const items = ((plan && (argsOf(plan).todos ?? argsOf(plan).items)) ?? []) as { text?: string; done?: boolean }[]; // items: the name before
   const next = items.findIndex((i) => !i.done);
-  const changed = replies.map((r) => ({ id: r.id, files: [...new Set(r.calls.filter((c) => (c.name === 'ws_write' || c.name === 'ws_edit') && c.status === 'done').map((c) => String(argsOf(c).path ?? '').replace(/\\/g, '/')))] }));
+  // the files its own steps wrote: all the Files tab has to show when the folder has no snapshot
+  const touched = [...new Set(calls.filter((c) => (c.name === 'ws_write' || c.name === 'ws_edit') && c.status === 'done').map((c) => String(argsOf(c).path ?? '').replace(/\\/g, '/')))];
   const commands = calls.filter((c) => c.name === 'run_command');
   const helpers = calls.filter((c) => c.name === 'sub_agent');
   const costs = replies.map((r) => replyCost(r.stats, r.model, prices));
@@ -87,14 +91,14 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
 
   return (
     <div className="flex h-full flex-col bg-sidebar/50">
-      <div className="flex flex-wrap gap-1 border-b px-3 py-2" role="tablist" aria-label="Run">
+      <div className="m-3 mb-0 grid grid-cols-3 gap-0.5 rounded-lg bg-muted p-0.5" role="tablist" aria-label="Run">
         {TABS.map(([id, label]) => (
           <button
             key={id}
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={cn('cursor-pointer rounded-md px-2.5 py-1 text-sm text-muted-foreground transition-colors hover:text-foreground', tab === id && 'bg-muted font-medium text-foreground')}
+            className={cn('cursor-pointer truncate rounded-md px-2 py-1 text-[0.8125rem] text-muted-foreground transition-colors hover:text-foreground', tab === id && 'bg-background font-medium text-foreground shadow-xs')}
           >
             {label}
           </button>
@@ -123,46 +127,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
             <Empty icon={<ListChecks />}>No plan yet: the agent writes one for tasks of several steps.</Empty>
           ))}
 
-        {tab === 'files' &&
-          (changed.some((r) => r.files.length) ? (
-            changed.map(
-              (r, n) =>
-                r.files.length > 0 && (
-                  <section key={r.id} className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <h3 className="flex-1 text-xs font-medium text-muted-foreground">
-                        Run {n + 1} · {r.files.length} file{r.files.length === 1 ? '' : 's'}
-                      </h3>
-                      <Button variant="ghost" size="sm" className="h-7 text-xs" disabled={busy} onClick={() => void undoRun(conversationId, r.id)} title="Put back every file this run and the later ones changed">
-                        <Undo2 /> Undo run{n < changed.length - 1 ? ' and later' : ''}
-                      </Button>
-                    </div>
-                    <ul>
-                      {r.files.map((f) => (
-                        <li key={f} className="group flex items-center gap-1 rounded-md px-1 hover:bg-accent/50">
-                          <span className="min-w-0 flex-1 truncate font-mono text-xs" title={f}>
-                            {f}
-                          </span>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 focus-visible:opacity-100"
-                            disabled={busy}
-                            onClick={() => void undoRun(conversationId, r.id, [f])}
-                            aria-label={`Undo the changes to ${f}`}
-                            title="Undo this file"
-                          >
-                            <Undo2 />
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                ),
-            )
-          ) : (
-            <Empty icon={<FileDiff />}>No file changed yet. Files it writes show here, each with its own Undo.</Empty>
-          ))}
+        {tab === 'files' && <FilesTab conversationId={conversationId} replies={replies.map((r) => r.id)} busy={busy} touched={touched} onUndo={(id, paths) => void undoRun(conversationId, id, paths)} />}
 
         {tab === 'commands' &&
           (commands.length ? (

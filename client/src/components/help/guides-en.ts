@@ -1,0 +1,955 @@
+// The Help guides in English (guides.ts puts them with the Vietnamese ones). Same sections, links and screenshots in the
+// same order as guides-vi.ts. ![alt](help:name) is a screenshot: HelpSectionPage picks its light or dark copy.
+export const EN: Record<string, string> = {
+  'quick-start': `**Trev LLM is a study app that uses AI.** Put in your textbooks, slides and course outlines, then:
+
+- **Ask questions with citations** from the documents themselves, with page numbers to check ([Notebooks](/help/notebooks)).
+- **Make study material:** study guides, flashcards, quizzes, mind maps, slides, infographics, podcasts and narrated videos.
+- **Give the Agent multi-step jobs:** solve exercises from a book, write and run code, plan your study ([Agent](/help/agent)).
+- **Run entirely on your computer** with local models, so documents never leave it ([Privacy](/help/privacy)).
+
+AI can be wrong. Use the citations to check, especially before an exam.
+
+## 1. Add a provider
+
+The app brings no model of its own. You connect it to a **provider** (where models run):
+
+- **A company's API key:** OpenAI, Google Gemini, Anthropic Claude, OpenRouter. Quickest; pay for what you use.
+- **Models on your computer:** llama.cpp (the app starts it when needed) or a running server like Ollama. Works offline.
+- **A gateway** like 9Router: one address for many models.
+
+Go to **Settings → Providers → Add provider** and pick from **Service**:
+
+![The Service list when adding a provider](help:provider-service)
+
+Pick a company and the app fills in the name, API type and address; you only paste the key:
+
+![Adding a Google Gemini provider](help:provider-add)
+
+| Field | What goes in |
+|---|---|
+| **Service** | OpenAI, Google Gemini, Anthropic Claude, OpenRouter, or **Other** for 9Router, Ollama, other servers |
+| **Name** | The display name. Click the icon on its left to change the icon |
+| **Type** | **OpenAI-compatible** (OpenAI, OpenRouter, 9Router, Ollama…), **Anthropic-compatible** (Claude, with prompt caching), **Google SDK (Gemini)** (Google's own API) |
+| **API key** | **Get an API key** links to the company's key page. The key is stored on this computer only |
+| **Where it runs** | *Internet (cloud)* or *This computer (local)*. This decides privacy |
+
+Click **Add**, then **Test connection**.
+
+> Ollama: pick **Other**, Base URL \`http://localhost:11434/v1\`. For \`.gguf\` files you need no new provider: pick the **llama.cpp** provider, see [Models and icons](/help/models).
+
+## 2. Pick a model
+
+In the top bar, the left box is the **provider**, the right box the **model**.
+
+![The model list in the top bar](help:model-picker)
+
+- **Auto** picks a model for each message: starred ⭐ models first; strong models first for hard work, cheaper ones for everyday work.
+- The green **Online** dot: the computer is connected. Offline, cloud providers are locked.
+- **The flask** sends a short test message to see whether the model answers.
+- **The sliders** open the model's own settings (system prompt, parameters).
+- The button at the right shows or hides the **right panel**.
+
+> A chat always uses one provider. A lock in the provider box means this chat is tied to it; start a new chat to switch.
+
+## 3. Chat
+
+![A chat](help:chat)
+
+Type in the box at the bottom, **Enter** to send, **Shift + Enter** for a new line. The small line under the box says where your message goes (Local or Cloud, to which provider).
+
+## The sidebar
+
+![The sidebar](help:sidebar)
+
+- Top row: the logo and the **collapse** button (the sidebar becomes a strip of icons).
+- **New chat** opens a new chat. **Search** (or **Ctrl + K**) finds chats, agent runs, Trevs, notebooks, Help guides and pages.
+- **Trevs** and **Notebooks**: each shows its 5 newest chats; click the icon to fold or unfold. The button beside the heading makes a new one.
+- **Chats**: ordinary chats. Each row's **…** menu has **Rename**, **Move to Trev**, **Delete**.
+- At the bottom: **Chat**, **Agent** (a yellow dot when a run is waiting for you), **Help**, **Manage** (Models, Usage, MCP, Skills, Settings, Theme) and your profile.
+- **Narrow windows** (1024 px or less): the sidebar slides over the page. Click outside, press **Esc** or open a chat to close it. The right panel does the same.
+
+## Next
+
+- Study from your documents: [Notebooks](/help/notebooks).
+- Chat better: [Chatting well](/help/chat).
+- Spend fewer tokens: [Tokens and context](/help/context).
+- Long work on the same documents: [Trevs](/help/projects).
+`,
+
+  chat: `What you use every day around the message box.
+
+![The message box](help:composer)
+
+## Sending and attaching
+
+- **Enter** sends, **Shift + Enter** adds a line. Hover the box for the key hints.
+- **The paperclip**, drag and drop, or paste (Ctrl + V) attaches pictures and documents (PDF, Word, Excel, PowerPoint, txt, md, csv), up to 20 MB each.
+- Pictures are only read by **vision** models; with another model the app says so when you send.
+- Code or whole folders go in a **Trev** ([Trevs](/help/projects)).
+- Sending files to a **cloud** model asks first.
+
+## The buttons under the box
+
+| Button | What it does |
+|---|---|
+| **Tools on/off** | Lets the model use MCP and skills. Each command or MCP call asks **Allow / Always allow / Deny**. The model must support tool calling |
+| **Profile on/off** | Sends your name and bio, or not. Cloud models only get them when allowed in Settings → Privacy |
+| **Thinking** | How much the model thinks: **Off / Low / Medium / High** or **Default**. Only shown for models that think |
+
+Keep Thinking low for simple jobs (translation, spelling) to be quick and cheap; use Medium or High for maths and hard code. Thinking counts as tokens too.
+
+## Type / for commands and skills
+
+Type \`/\` at the start of the box or after a space to open the list; **Tab** or **Enter** picks.
+
+![The list of commands and skills after typing /](help:slash)
+
+- **/compact** summarises the chat to free context, optionally with a request: \`/compact keep the code decisions\`. See [Tokens and context](/help/context).
+- **/skill-name** calls a skill, see [Skills](/help/skills).
+
+## Edit, branch, regenerate, delete
+
+- **Editing a message** makes a new **branch** rather than overwriting. The **‹ ›** arrows under it switch branches.
+- **Regenerate** asks for a new answer, also as a new branch.
+- **Stop** ends the answer; what was written stays.
+- **Delete** removes that message and every later one. In an agent run with a folder, the app asks whether to put the folder back too, see [Agent](/help/agent).
+
+## Search
+
+Click **Search** in the sidebar or press **Ctrl + K** anywhere.
+
+![The search box](help:search)
+
+- Before typing: **Recents** and **Actions** (New chat, New agent task, New Trev, New notebook).
+- While typing: chat and agent run titles **and contents**, Trev and notebook names, the text of every Help guide (both languages) and the pages.
+- The **All / Chats / Trevs / Notebooks / Help / Pages** tabs filter by kind. **Tab** switches tabs, **↑ ↓** move, **Enter** opens, **Esc** closes.
+
+## Reading an answer
+
+- **Thinking…** shows what the model is thinking about; when done it folds into **Thought for …**, click to open.
+- Tool steps sit under one summary line, like "Read 2 files, changed a file, ran a command **+20 −3**" (green: lines added, red: removed). Click to open the steps, click a step to see its arguments and result.
+- Your own messages longer than about 12 lines are folded: **Show more** / **Show less**.
+- Hover an answer for copy, edit, regenerate, delete, and its tokens, time and cost.
+- Files the AI makes appear under the answer ([AI-made files](/help/files)); charts, quizzes and checklists work in place ([Interactive answers](/help/interactive)).
+
+## The right panel
+
+The top-right button shows or hides it: **Context** (tokens used), **Skills used**, **Tools used** and **Files sent** (**Sources** in a Trev chat). See [Tokens and context](/help/context).
+
+## Making pictures
+
+1. Pick a drawing model under **Models → Image** (9Router, Google Gemini, or an OpenAI-style picture server on your computer) and click **Use this model**. **Try** draws a test picture that is not kept.
+2. Ask in the chat: "draw a fox in the snow". The AI calls \`image_create\`; the first time the app asks, as each picture may cost money.
+3. To edit, say which picture and what to change ("make the background of fox.png blue"). Only models that take a picture as input (like Gemini Nano Banana) edit the same picture; text-only models draw a new one.
+
+Pictures appear under the answer (ordinary chats), in **Created by AI** (Trevs), or in the folder (agent runs; Undo removes them). **Notebooks don't draw.** See the cost on **Usage**, under **Pictures**.
+
+## Tips
+
+- One topic per chat: long, mixed chats make the model slower, costlier and more confused.
+- Say the role, format and length in the first message. To always get them, use [Personalization](/help/personalization) or a Trev's Instructions.
+- Not happy with an answer? Make the question more precise instead of sending many corrections.
+`,
+
+  context: `Every time you send a message, the model receives the **whole** chat again, plus system instructions, files and the tool list. The longer a chat gets, the costlier and slower each message is, until it hits the model's limit. The **Context** section of the right panel shows this.
+
+![The Context panel](help:context)
+
+## Reading Context
+
+- Top line: the percentage used and **used / limit** (e.g. \`2k / 1M\`).
+- The bar and list split it into **Messages**, **Summary (/compact)**, **System prompt**, **Trev files**, **MCP tools**, **Skills**, **Attachments**, **Images**, **Last reply**, **Free**.
+- *Total from the provider; the breakdown is estimated*: the total is the provider's, the split is an estimate.
+
+| Provider | The context limit comes from |
+|---|---|
+| Google Gemini | Google's model list |
+| Anthropic Claude | \`max_input_tokens\` |
+| OpenRouter | The provider's own figure |
+| llama.cpp | The model's load settings |
+| OpenAI | **Not published**, so only tokens used are shown |
+
+## /compact for long chats
+
+Type **/compact** (optionally with a request). The model summarises the chat; from the next message it only receives **the summary + new messages**.
+
+- The summary shows as a *Conversation compacted* strip; click to read it.
+- **The earlier messages are deleted** (every branch). Files the AI made in them can still be downloaded under the strip.
+- Agent runs compact differently (old messages only fade, they are not deleted), see [Agent](/help/agent).
+
+## The Usage page
+
+**Manage → Usage** lists every model call the app makes (chat, question rewrites for notebook search, /compact, Studio, source summaries, embedding, chat titles, pictures, voices) with the tokens the provider counted, over **Today / 24h / 7 days / 30 days / All**.
+
+![The Usage page over 7 days](help:usage)
+
+- Totals, a chart by hour or day, by provider, by use, by model, and **Latest calls** (10 per page).
+- Costs show only for models with a price (the **Prices** list on the Models page, or listed by the provider like OpenRouter). They are estimates, not the bill.
+- Token counts are written in full (1,412,345) to match the provider's page. Deleting a chat keeps its usage.
+- **The search box** narrows to a model, provider or chat title. **Show filters** opens *What for*, *Provider* and *Model* tags: click once to include only it (blue), again to exclude it (red), once more to clear. Within a group it means "any of these"; across groups, "all of them".
+
+![Filters: only Chat replies and Question rewrites](help:usage-filters)
+
+## Saving tokens
+
+1. **One topic per chat.** The most effective habit.
+2. **Easy jobs on small or local models**; star ⭐ the models you trust so Auto prefers them.
+3. **Low Thinking** for simple questions.
+4. **Documents you reuse** go in a [Trev](/help/projects) rather than being attached again.
+5. **Turn Tools off** when not needed: the MCP and skill lists take context too.
+6. **Don't paste a whole large file** when a few paragraphs will do.
+7. **Studio:** pick a cheap model before making something, see [Notebooks](/help/notebooks).
+8. See where money goes on **Usage**, filtered by use or model.
+`,
+
+  projects: `A **Trev** is for long work on the same documents and the same way of working: a course, a thesis, a codebase. It gathers **Instructions** (shared directions), **Sources** (files) and the related chats. Like ChatGPT's GPTs or Gemini's Gems.
+
+![A Trev's page](help:project)
+
+Make one with the button beside **Trevs** in the sidebar, or **New Trev** on the **Trevs** page (click the word Trevs). That page can search and sort; click a card's icon to pick an emoji.
+
+## A Trev's page
+
+- **Left:** the Trev's name (the **…** menu edits its name and description or deletes it), a message box that opens a new chat in the Trev, and the **Chats** list. Hover a chat to rename or delete it, or tick several to delete them together.
+- **Right:** **Local only**, **Instructions**, **Sources**, **Created by AI**.
+
+![The right column of a Trev's page](help:project-side)
+
+## Instructions
+
+Click **Add** (or **Edit**) on **Instructions** to tell the AI how to work in **every chat of the Trev**: role, tone, language, what to avoid, how to cite.
+
+> Example: "You are my thesis advisor. Answer in academic English, name the source file you use, and say so when the sources don't have the answer."
+
+## Sources
+
+Click **Add** for files or whole **folders**, or drop them on the right column.
+
+- PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), text, Markdown, CSV, code, LaTeX and pictures. Scans are not read (they are in [Notebooks](/help/notebooks)); old .doc/.xls/.ppt are not supported.
+- Up to 1000 files, 200 MB per Trev. Folders keep their structure. \`node_modules\`, \`.git\`, \`dist\`, \`build\`, \`.venv\`… are skipped.
+- Hover a file or folder to rename it (type a path with a folder to move it). **New folder** makes a folder.
+- The last line gives the number of files and tokens.
+
+**How the model reads them:** sources that fit in **half the model's context** (about 100k tokens at most) are sent in full with each message. Beyond that the model only sees the file list and searches and opens files itself with \`project_search\`, \`project_read\`, \`project_list\` (needs tool calling; always on in Trev chats). Pictures: up to 10 with a vision model are sent along; more, and the model opens them when needed.
+
+## Created by AI
+
+In a Trev chat the AI can **save new files**: scripts, Markdown, CSV, Word, Excel, PowerPoint, PDF ([AI-made files](/help/files)).
+
+- It **only creates**, never changes or deletes your files. A clash of names gives \`a (2).py\`. Asked for changes, it makes an edited copy beside the original.
+- Click a file to **view** it (Word, Excel and PDF show their content; PowerPoint each slide), **download** it, or **Use as a source**.
+- Downloading an AI-written script (.bat, .ps1, .sh, .py, .js, .html…) asks first. **Read the code before running it.**
+
+## Chats in a Trev
+
+- A Trev chat has its own address \`/trevs/…/chat/…\` and a strip with the Trev's name at the top that leads back to its page.
+- Trev chats take **no attachments**: dropping a file on the box adds it to Sources.
+- An ordinary chat can move into a Trev (**…** → **Move to Trev**), but **not out again** or to another Trev.
+- **Deleting a Trev deletes its chats.**
+
+## Local only
+
+With **Local only** on, the Trev's chats can only use local models, and an agent reading this Trev gets no web tools. Use it for private documents, see [Privacy](/help/privacy).
+
+## Tips
+
+- One Trev per subject; a new chat for each big question.
+- Name files clearly (\`chapter-2-solar.md\` beats \`final2.md\`): the AI picks files by name.
+`,
+
+  notebooks: `A **notebook** is where you study from your own documents, like NotebookLM: add sources, ask questions with citations, and let **Studio** make flashcards, quizzes, slides, podcasts… from those sources. Notebooks are separate from Trevs.
+
+Make one with the button beside **Notebooks** in the sidebar. The **Notebooks** page lists them as cards (the **⋮** menu renames or deletes; click the icon for an emoji).
+
+## The notebook screen
+
+Opening a notebook swaps the app's sidebar for three columns:
+
+- **Left, Sources:** sources and notes. In a chat, the chat's Context, Skills used and Tools used sit below.
+- **Middle:** the notebook's chat.
+- **Right, Studio** (or the note editor when you open a note).
+
+Drag a column's edge to resize it (double-click to reset); the top bar's buttons hide or show each column; the logo at the top left leads back to ordinary chats. In narrow windows Sources and Studio slide over the chat.
+
+## Sources
+
+- **Add sources**, or drop files on the column or the message box: PDF, Word, PowerPoint, Excel, text, Markdown, pictures… Up to 300 sources. Notebook chats take no attachments: a file dropped on the box becomes a source.
+- **Tick** a source for the chat and Studio to read it; **Select all sources** ticks or unticks all. The number on the right is its tokens.
+- **Size limits:** PDFs 500 MB and 3,000 pages, other files 50 MB. Files are read one at a time (the row shows *Reading*), so adding many large files at once is safe.
+- **Pictures** as sources: text in them is read by OCR; pictures without text stay pictures. Vision models can open a PDF page, slide or picture to look at drawings and formulas.
+- **Pictures inside documents** are pulled out in advance: clicking a citation shows that page's pictures, and the AI can put them in its answer.
+- **Scanned PDFs** and **PDFs with broken fonts** are read by OCR on this computer, for free. The row shows *Reading scan 12/300* (about 5 seconds per dense page); closing the app resumes later. **A yellow triangle** means some pages read poorly: check before quoting.
+- **Create note** writes a Markdown note, saved as you type. A note is a source too: tick it for the chat to read it.
+- Asked to "save this as a note", the AI makes an **unticked note** (so the chat doesn't read the AI's words back as a document), ending with a **Sources** list of its citations. Tick it once you've read it.
+
+## Answers with citations
+
+- Each question sends only **the matching passages** of ticked sources, far cheaper than whole documents. When needed, the AI searches (\`source_search\`) and reads (\`source_read\`) more itself.
+- Passages are matched by **keywords**; turn on [Embedding](/help/embedding) to match by **meaning** too (a Vietnamese question finds an English book).
+- The AI writes **[n]** after each point from a source. Click **[n]** for the passage, source name and page; PDFs open at that page. A number that matches no passage is marked unverified. An answer citing no source gets a yellow note.
+- **Search first on:** no passages are sent; the AI must search first. Fewer tokens, one more step; exact names ("exercise 3.16", "Bayes' theorem") search best.
+
+## Summaries and Overview
+
+Questions about a whole book are hard to answer from a few passages. For large sources:
+
+1. Pick a model in the top bar (not **Auto**) and click **Prepare summaries** under the sources. The app summarises each part **once** and keeps it (the row shows *Summarizing 3/12*).
+2. Turn **Overview on** under the message box: answers come from the summaries. Turn it off for detailed questions.
+3. The book button beside a source opens its summary. Editing the source marks the summary as old.
+
+Studio and the Agent use these summaries too.
+
+## Studio
+
+Studio makes study material from the ticked sources, with the model picked in the top bar.
+
+| Kind | What you get |
+|---|---|
+| **Study guide** | A lesson in parts: what to know, examples, common mix-ups, **Test yourself** questions. **Got it** marks a part learned, **Quiz me in the chat** asks for more questions. Can add a Summary, Key points, FAQ and Data table |
+| **Flashcards** | Cards to flip, mark known or not, scored; edit, add, delete, shuffle |
+| **Quiz** | One question at a time with hints and explanations; **Explain** asks more in the chat. Leave and come back to carry on. **Extend mode**: new questions grown from the sources |
+| **Mind map** | Fold and unfold branches, drag, **Ctrl + scroll** to zoom; SVG/PNG; the **?** beside an idea asks about it |
+| **Slides** | Page by page; PDF, PNG or .zip. Each slide gets a layout that fits it; LaTeX renders properly |
+| **Infographic** | A poster of figures and key ideas, layout switchable on the poster; SVG/PNG |
+| **Podcast** | **Conversation** (2–4 people) or **Lesson** (1–2 teachers); short ~3 min, medium ~6, long ~11. A waveform to seek, speed 0.5×–2×, the script highlighting the line being read |
+| **Video** | Narrated slides as an **MP4** ending on the logo scene. Pick a **Visual style** and the number of illustrations (needs an **Image** model). Keys Space/K, ←/→, F, C |
+
+Click a kind for its options: amount (**Fewer / Standard / More**), difficulty, language, sources, a **Focus** box ("only the memory chapter"), **Also add** (Study guide only). It runs in the background.
+
+**Or ask in the chat:** "make 20 hard flashcards on chapter 2", "an extend-mode quiz on chapter 3". The AI sends the request to Studio with all those options; the result appears **in the chat** (quizzes and flashcards work in place, podcasts play in place) and in the Studio column.
+
+- Each card, question and report line carries a **quote** checked against the sources; a yellow warning shows when it isn't found.
+- The **⋮** menu: **Rename**, **Prompt and sources**, **Delete**, and **Record again** for podcasts and videos.
+- **Exports** cost no tokens: Markdown, Word, PDF, Excel, CSV, PNG or MP4 depending on the kind ([AI-made files](/help/files)).
+
+### Podcasts, videos and voices
+
+- Pick a voice model under **Models → Voice**. 9Router's **edge-tts** is free, with Vietnamese voices Hoài My (female) and Nam Minh (male). Gemini TTS has 30 voices. **Try** plays a sample.
+- Need your own key? On the Embedding, Image and Voice tabs pick **Add a sub provider…**: a name, **OpenAI-compatible** or **Google SDK**, the address and key.
+- The AI writes the script first, then reads it line by line (*Recording 12/40*). If it fails midway or no voice is picked, the script is kept: **⋮** → **Record again**.
+- Videos: once read, the app makes the MP4 (*Making the video…*, about 10–20 seconds) with Edge or Chrome running unseen. Without Edge or Chrome the video has no closing logo scene.
+- Only notebooks have voices. A cloud voice model receives each line of the script; Local only blocks it.
+
+### Extras in a Study guide
+
+**Also add** has 4 boxes (off by default). Each one ticked is made **in the same call** and becomes a tab:
+
+| Tab | Content |
+|---|---|
+| **Summary** | 3–5 parts, read with **Previous / Next** |
+| **Key points** | 5–12 points to remember; tick the ones you know, **Review one by one** |
+| **FAQ** | 6–10 questions to open, a search box, **Ask more** |
+| **Data table** | One table that fits the content; **Table / Cards / Chart** views |
+
+The sources are sent once, so extras cost far less than separate items. Try the real interfaces in the [Interactive UI gallery](/help/ui-gallery).
+
+### What Studio costs
+
+Each result sends up to about **12,000 tokens** of sources plus what the model writes; a malformed answer is retried up to 3 times. A Study guide sends up to **30,000 tokens** for large unsummarised sources; with summaries it is back to 12,000.
+
+- Pick a **cheap model** (flash-lite, haiku…): Studio rearranges what is there, small models do it well.
+- **Tick only the sources needed** and fill in **Focus**; choose **Fewer** when you don't need many.
+- The Studio button is cheaper than asking in the chat (which costs a chat turn too).
+- Several kinds in a row from the same sources get **cache** prices at OpenAI, Gemini, DeepSeek.
+- Filter *What for = Studio* on **Usage** to spot a model that costs too much.
+
+## Tips
+
+- One notebook per subject; name sources clearly, as citations use the names.
+- Detailed questions: Overview off. Whole-book questions: prepare summaries, then Overview on.
+- Always click **[n]** to check an important point.
+`,
+
+  agent: `The **Agent** does a job over many steps, then says what it did. It reads and searches files, changes or creates files in a folder, runs commands to build and test, reads the web, works on your notebooks, or works in the app itself (icons, Help, MCP and skills).
+
+Examples:
+
+- "Read main.cpp, find the bug, fix it, then build and run it."
+- "Start the dev server, screenshot the home page and fix the broken layout."
+- "See how far I've got in my notebooks and write what to study next."
+- "Add the PDFs in this folder to my Computer architecture notebook and make a chapter 2 quiz."
+
+## Giving a job
+
+Click **Agent** in the sidebar.
+
+1. **Workspace folder** (optional): **Browse…** or type a path, e.g. \`D:\\Study\\cpp-lab\`. The agent only reads and changes files **inside** it (never \`.git\`, never the app's data folder).
+2. **My notebooks:** the agent can always **read** every notebook. Turn this on and it can **change** them too (notes, ticks, Studio, new notebooks).
+3. Type the job in the box and press **Enter**. Each job becomes a run under **Runs**, grouped by folder. Open a run to follow, answer or undo it.
+
+The page remembers the last folder and choices. The three **Study** buttons fill in study jobs (see below).
+
+## Settings (right column)
+
+| Setting | Meaning |
+|---|---|
+| **Approval** | **Ask before each change**: asks before every change and every command. **Ask only for commands**: changes files and notes itself; asks for commands and Studio items. **Never ask**: asks nothing (the box turns red) |
+| **Also reads a Trev** | Lets the agent read a Trev's files and Instructions |
+| **Plan first** | The agent shows its plan and waits for your go; the app blocks every change until then. **Plan with**: a model for planning. **Helpers read with**: the model of its read-only helpers |
+| **Limits** | **Steps** (up to 100), **Tokens** (10,000 or more, cache not counted), **Money** ($). Empty or 0 means **no limit**. At a limit the agent stops and sums up |
+| **Undo** | Whether runs can be undone (needs Git on the computer) |
+
+## While it runs
+
+- Each step is a line ("Read main.cpp", "Edited main.cpp **+3 −1**", "Ran g++ …"); click it for arguments and result.
+- **Approval:** a card above the message box with **Allow** (this time), **Always allow** (remember that kind of action), **Deny**, or type in its last line to ask for another way. Click or press a number key, then **Confirm**.
+- **Questions:** a question card (up to 4 questions with choices and an **Other** line). **Skip** passes one, **Continue** sends them all.
+- While a run waits for you, the Agent icon has a **yellow dot** and Runs says "Waiting for your approval" or "Asked you a question".
+- **Type while it runs:** the agent reads your message before its next step.
+- **Stop** ends the run. **Continue** (top bar) carries on, also after the app restarted mid-run.
+- The agent checks itself: after changing code it must run something before it says it's done; after writing a notebook note it must check it against the sources.
+- **Auto-compact:** a long run drops old results, then summarises if still too long; the chat shows **Agent compacted the conversation**. Old messages only fade, they are not deleted.
+
+The run's top bar shows its folder, **Undo last run**, and **Continue** when needed. The right panel has six tabs:
+
+| Tab | Content |
+|---|---|
+| **Plan** | The agent's to-do list, ticked as it goes |
+| **Files** | Changed files, diffs, Undo, the folder tree |
+| **Commands** | Commands run, exit codes, output |
+| **Helpers** | The read-only helpers it gave searches to; each opens as a tab in the top bar |
+| **Cost** | Tokens and money per run, and the limits |
+| **Info** | Like an ordinary chat's panel |
+
+## Reviewing changes: the Files tab
+
+- The files that differ from before a run: **U** (new), **M** (changed), **D** (deleted), with lines added and removed. The first line sums up, e.g. "4 files changed +8 −4".
+- The menu picks what to compare with: **All runs**, **Since run 2**… The list shown is what **Undo all** undoes, except files you changed yourself, which Undo keeps.
+- It comes from Git snapshots, so it includes files that **commands** created, changed or deleted. It refreshes every 5 seconds while a run is going.
+- **Click a file** for the review box: its path folder by folder, a **Changes** tab (red/green diff with line numbers), a **File** tab (the file as it is now; Markdown rendered, pictures shown), and **Undo this file**.
+- **The folder tree** below has a name filter: changed files are coloured with U/M/D, deleted ones struck through, folders holding changes get a dot. Folders like \`node_modules\` show but don't open.
+
+## Undo
+
+- Before each run the app snapshots the folder with Git, in **the app's own repository**; your \`.git\` is never touched.
+- **Undo last run** undoes the last run. The **Files** tab undoes from an older run (and every run after it) or **one file**.
+- **Deleting a message puts the folder back too:** deleting a message in an agent run removes it and everything after it. The dialog has three buttons: **Cancel**, **Delete, keep files** (messages only), **Delete and restore files** (the folder returns to how it was before that message: changed and deleted files come back, new files are removed). Stop a running run first.
+- **Files you changed yourself after a run are kept**, and the app names them.
+- If another branch of the chat still holds a run **after** the deleted message, the app leaves the files alone and says why; use the Files tab then.
+- **Not undone:** what commands did outside the folder (installs, files elsewhere), notebook changes, icons.
+- Folders over 20,000 files or 500 MB can't be snapshotted (the run goes on, without Undo). Files over 20 MB and folders like \`node_modules\`, \`dist\`, \`build\` are left out.
+
+## Background commands, web and documents
+
+- **Background commands:** programs that keep running (\`npm run dev\`, file watchers) start in the background while the agent goes on: it reads new output, screenshots the running page to check it, and stops it when done. Up to 5 per folder. They stop when the agent stops them, when you click **Stop** in the run that started them, or when the app closes. The final answer lists any still running.
+- **Web:** \`web_search\` searches DuckDuckGo, \`web_fetch\` reads a page (HTML, text, JSON, PDF). Except under **Never ask**, each search and each page asks first; **Always allow** remembers searching, or that one **domain**. A redirect to another domain must be asked again. \`localhost\` pages don't ask. **Local only mode** or a local-only Trev means no web.
+- **Documents in the folder:** the agent reads the text of **PDF, Word, PowerPoint, Excel** files (up to 50 MB), part by part; for scans, add them to a notebook for OCR.
+- **Search with context:** searching files, the agent can take a few lines before and after each hit.
+
+## Notebooks, study plans and quizzes
+
+Always (no switch needed): an overview of every notebook (sources, notes, Studio, your recent questions), reading old chats, sources and notes, and searching sources. For long books the agent looks at the file's **map** (from **Prepare summaries**), searches by meaning within that file, then reads only the pages needed, citing page numbers.
+
+With **My notebooks** on, also: writing or editing notes, adding folder files as sources, ticking sources, making Studio items, making notebooks. Notes the agent writes start **unticked**. Studio items cost tokens, so "Ask only for commands" still asks. Undo does **not** cover notebooks; old versions of notes are kept in \`data/note-history\`.
+
+The three **Study** buttons under the box (each turns **My notebooks** on and fills in the job):
+
+- **Plan my study:** the agent asks for your goal, deadline and daily time, then writes a **Study plan** note as a checklist by day.
+- **Follow up my plan:** ticks days done, moves missed work later, adds reviews of weak spots (the **Mistakes** note), then tells you where you stand.
+- **Quiz me:** makes a Studio **Quiz** on what you studied last, taken right in the chat. **Send my results to the chat** puts the score in the box; wrong answers go into **Mistakes**.
+
+## In the app
+
+Any run can: look at Trevs, notebooks, MCP servers and skills (on, off, failing); **read Help** (these guides) when you ask how the app works; **change the icon** of a Trev or notebook. The agent only looks at MCP and skills; it doesn't add or switch them. For it to use MCP tools or skills, turn **Tools** on.
+
+## AGENTS.md: a folder's rules and memory
+
+Put **AGENTS.md** (or **AGENT.md**, **CLAUDE.md**) at the folder's root to say how to work there: how to build, files not to touch, naming rules. The agent reads it at the start of each run (up to 8,000 characters).
+
+It is also the agent's **memory**: say "remember we build with \`make test\`" and it writes that into the file for later runs. The agent's prompt also has the OS, the shell and the folder's git branch.
+
+## Picking a model
+
+- The model must support **tool calling**. Tested well: Gemma 4 E4B locally, GPT 6 Luna in the cloud.
+- Small models do short jobs in one folder well; long jobs over many files want a bigger model.
+- A run takes 5–15 requests, so free models run out fast.
+
+## Safety
+
+- Everything the agent reads (files, sources, web pages) goes to the provider; with a **cloud** model it leaves the computer.
+- Use **Never ask** only with folders you trust, after trying the job with approvals. Files and web pages can hold text meant to trick the AI; the approval card is the main safeguard.
+- Try a copy of a folder the first time.
+`,
+
+  embedding: `**Embedding** lets a notebook find passages **by meaning**, not only by their words. A Vietnamese question still finds the English passage that says the same ("con trỏ hàm" ↔ "function pointers"), so the AI answers right away, searches less, and spends fewer tokens.
+
+## How it works
+
+- Sources are cut into passages of about 400–500 tokens. An embedding model turns each into a **vector** (numbers describing its meaning).
+- The question becomes a vector too; the app takes the passages whose vectors are **closest**.
+- Search by meaning runs **alongside** keyword search and the results are merged. Keywords still win on exact names (\`std::vector\`, error codes, page numbers).
+- Near-identical passages across books are kept once; passages that are only "closest" without being relevant are dropped.
+
+## Turning it on
+
+1. **Manage → Models**, the **Embedding** tab.
+2. Pick a **provider**, then a **model** (suggestions below). Not listed? Pick **Another model** and type its name.
+3. **Use this model**. The app tries it at once; a failing model is reported and not saved. **Cloud** providers ask first, as **the text of every source** is sent once, and every question too.
+
+![Confirming before sending sources to the cloud](help:embedding-confirm)
+
+Once on, the box below shows **In use: <model>**, **Embed all sources now** and a progress bar:
+
+![The Embedding tab while making vectors](help:embedding-tab)
+
+## Making vectors
+
+- **Embed this notebook** (Sources column, *Search by meaning* line): that notebook only.
+- **Embed all sources now** (Embedding tab): every source of every notebook, in the background.
+- **Nothing:** each question gradually embeds the ticked sources.
+
+The bar: **x of y passages embedded (z%)**; **n sources not read yet** are sources not yet cut into passages (Embed all sources now does them). Passages without vectors are still found by keywords.
+
+The mark beside each source: **green tick** done; **yellow with %** partly; **dashed circle** not yet.
+
+About 24 books (15 million tokens): cloud takes minutes to tens of minutes (paid gemini-embedding-001 is about USD 0.15 per million tokens; the free tier is rate-limited and the app waits); local GPU 15–30 minutes; local CPU hours.
+
+## In a notebook
+
+There is no switch: just ask. The passages sent with a question and the \`source_search\` tool both search by meaning and keywords; citations \`[1]\`, \`[2]\` stay the same. The AI calling \`source_read\` doesn't mean a source isn't embedded: that tool reads text directly, without vectors.
+
+## Which model
+
+| Model | Where | Notes |
+|---|---|---|
+| \`gemini-embedding-001\`, \`gemini-embedding-2\` | **Google Gemini** | Cloud, multilingual, fast |
+| \`gemini/gemini-embedding-001\`… | **9Router** | The same, through 9Router |
+| \`bge-m3\` | .gguf file (llama.cpp) | Local, very good across languages |
+| \`Qwen3-Embedding-0.6B\` | .gguf file | Local, strong multilingual |
+| \`embeddinggemma-2\` | .gguf file | Local, light (~300 MB), good at code |
+
+**English-only** models are nearly useless for Vietnamese questions.
+
+## On your computer (llama.cpp)
+
+![Embedding .gguf files in the model list](help:embedding-local)
+
+- Put embedding .gguf files in **the same folder** as chat models. The app recognises them, so the Embedding tab lists only them; on the Text tab they carry an \`embedding\` label.
+- The embedding model runs in **its own llama-server**, without pushing the chat model out of memory.
+- To keep the GPU for chat: the embedding model's **Load settings** → **GPU offload** → **Layer count…** = **0** → **Save**. Or keep the GPU, run **Embed all sources now** when idle, then set 0.
+
+## Switching, turning off, deleting vectors
+
+- **Switching model** remakes every vector (two models' vectors don't compare). The same model through another provider counts as another model.
+- **Turn off:** back to keywords; vectors are kept, so turning the same model on again needs no remaking.
+- **Stored** shows the space used; **Delete unused vectors** or **Delete all vectors** free it. About 4 KB per passage, ~150 MB for 24 books.
+
+## Reranker and follow-up questions
+
+- **Reranker** (optional, end of the tab): reorders the ~20 best passages for better accuracy, a little slower. E.g. bge-reranker-v2-m3 (GGUF) or a provider with \`/rerank\` (Jina, Cohere, vLLM…).
+- **Follow-up questions** ("what is it used for?"): the model rewrites them into a few clear queries before searching (8 seconds at most). They show on the **Last reply got … passages** line in Context.
+
+## When something fails
+
+A failing model, no internet, no quota, or **Local only** blocking the cloud: the notebook **falls back to keywords** and answers still work. The error shows on **Last error**. A stuck bar: click **Embed all sources now** again.
+
+Only notebook chats (and the agent searching notebooks) use embedding; Trevs and Studio search by keywords. Whole-book questions still want **Prepare summaries** and **Overview**.
+`,
+
+  files: `The AI can make **Word (.docx)**, **Excel (.xlsx)**, **PowerPoint (.pptx)**, **PDF** and text or code files, in ordinary and Trev chats. Just ask: "make a Word report on…", "export this table to Excel", "write 8 slides introducing…". Notebook chats make no files: the AI saves a **note** instead.
+
+The AI runs no code to make files. It writes the content in Markdown and the app builds the file, so accents always come out right and no Office is needed.
+
+## Where files go
+
+- **Ordinary chats:** under the answer, click to download. Deleting the chat deletes them.
+- **Trev chats:** in the Trev's **Created by AI**: preview, download, or **Use as a source** ([Trevs](/help/projects)).
+- **Agent runs with a folder:** written straight into the folder; Undo removes them.
+
+## What each kind looks like
+
+| Kind | Style |
+|---|---|
+| **Word** | A formal document: Times New Roman 12pt, justified, bold headings, plain tables, A4 |
+| **PDF** | Like Word, in Noto Sans; missing characters (∀ →, Chinese, Japanese, Korean) come from the computer's fonts |
+| **Excel** | One table per sheet; numbers, percentages and dates typed properly; a cell starting with \`=\` is a formula (\`\\=\` is text). Numbers with a leading 0 stay text |
+| **PowerPoint** | A layout per slide from its content (cover, section, cards, list, steps, quote, big numbers, two columns, table); 4 themes **ocean**, **forest**, **sunset**, **midnight**; icons and speaker notes |
+
+**Maths** (\`$…$\`) is written as text in Word, PDF, Excel and slides: \`\\forall x\` → ∀x, \`x^2\` → x², \`\\dfrac{a+b}{2}\` → (a+b)/2. Stacked fractions and matrices come out roughly.
+
+## Slide conventions
+
+- Titles 28pt or more, body about 24pt (lists never below 20pt), one font for the deck.
+- One idea per slide, about 6 lines at most; long lists split into "(1/2)", "(2/2)".
+- Enough text contrast (WCAG AA); the first slide states the goal, the last one concludes, details go in the speaker notes.
+
+Want something else? Say so: "use the midnight theme", "add a two-column comparison slide", "less text".
+
+## Studio exports
+
+Studio results have download buttons that cost no tokens: Study guide, Summary, FAQ, Key points to Markdown, Word, PDF; tables to Excel, Word, PDF, CSV; flashcards to Excel, CSV; slides to PDF, PNG; videos to MP4. Charts and stat cards become tables or lists; forms and calculators are left out. See [Notebooks](/help/notebooks).
+
+## Limits
+
+- Only new files; asked for changes, the AI writes a new version.
+- No pictures or charts in Word, PDF or slides yet; maths is text, not Word equations.
+- Up to 500,000 characters per file, 50,000 Excel cells, 60 slides. In a PDF, a table row taller than a page is not split.
+- Files the AI makes never run by themselves. For scripts (.bat, .ps1, .py…), read the code first.
+`,
+
+  interactive: `With **Interactive answers**, the AI can answer with an interface you click right in the chat: charts, calculators, checklists, quizzes… It works in ordinary, Trev and notebook chats. In notebooks and Trevs the AI is nudged to draw one when the documents hold figures, steps, dates or things to compare.
+
+See and try each kind in the [Interactive UI gallery](/help/ui-gallery).
+
+The AI picks one when it helps more than text. To be sure, ask: "chart the revenue", "make a monthly budget calculator".
+
+## The kinds
+
+| Kind | For |
+|---|---|
+| **Stat cards** | A few key figures, progress bars, up and down arrows |
+| **Chart** | Bar, line, pie; hover for values |
+| **Table** | Click a header to sort; long tables get a filter |
+| **Calculator** | Sliders or number boxes, recomputed at once |
+| **Checklist** | Tick, add, remove items |
+| **Cards** | A grid of cards with icons; click one to put a question in the box |
+| **Timeline** | Roadmaps, weekly plans, steps |
+| **Comparison** | 2–4 options with pros and cons |
+| **Places** | A list of places; **Map** opens OpenStreetMap |
+| **Form** | The AI asks several things at once; sending puts the answers in the box |
+| **Study set** | Levelled flashcards and quizzes, scored |
+| **Mind map** | Ideas and branches; drag, Ctrl + scroll to zoom |
+| **Tabs**, **Stack** | Several blocks in one frame |
+
+## Buttons in an interface
+
+Buttons like "Make flashcards", a form's send button or **Explain** **send nothing themselves**: they put a question in the box for you to read and send. Only the **latest** answer's buttons work (ticking, flipping and sorting work in any answer).
+
+## In Studio
+
+When on, **Summary**, **Study guide** and **FAQ** can carry interfaces inside each part, using only figures from the sources, checked before saving.
+
+## Turn it off to save tokens
+
+Each message carries about 1,000 tokens of drawing instructions. Not needed? Turn it off in **Settings → Personalization → Interactive answers**. Interfaces in older answers still show.
+
+## Good to know
+
+- The app draws with its own components and **runs no AI code**.
+- LaTeX renders properly, quizzes included.
+- Ticks, typed numbers and progress last only while the page is open.
+- A malformed interface shows *This interface could not be drawn* with the reason; ask the AI to "draw it again". Stronger models are steadier.
+- Figures from the AI may be examples only: check before using them.
+`,
+
+  models: `The **Models** page (**Manage → Models**) is where you view, test and tune each provider's models.
+
+![The Models page](help:models)
+
+| Tab | For |
+|---|---|
+| **Text** | Chat and writing models |
+| **Embedding** | Notebook search by meaning, see [Embedding](/help/embedding) |
+| **Image** | Drawing when you ask in a chat, Trev or agent run |
+| **Voice** | Reading notebook podcasts and videos |
+| **Title** | Naming a chat after its first answer, in the chat's language. None picked (or **Turn off**): a chat is named after its first line. Chats you renamed keep their name |
+
+On the Embedding, Image, Voice and Title tabs the provider box also has **sub providers**: a saved address and key of their own (**OpenAI-compatible** or **Google SDK**).
+
+## Each row's buttons (Text tab)
+
+- **⭐** marks a model you trust: it goes to the top and **Auto** picks it first.
+- **Max context:** the context limit ([Tokens and context](/help/context)).
+- **The eye** hides it from the model picker and Auto (not deleted). Hidden models sit at the bottom, labelled **hidden**.
+- **Test** sends a short message; the result shows in the Test column. **Test all** tests the list (llama.cpp: loaded models only).
+- **Settings:** its own system prompt and parameters (temperature, top_p, max length…). **Defaults for all models** applies to the rest.
+- **Chat** opens a new chat with it. **Reload** refreshes the list. **The bin** removes it.
+
+## Search, filter and remove
+
+- **The filter box:** several words in any order (\`gemini flash\`), \`-word\` to exclude (\`openrouter -free\`).
+- **Quick filters:** **Starred**, **Not hidden**, **Hidden**, **Vision**, **Free**, **Customized**, **Failed**, each with a count.
+- **Hide**, **Show hidden**, **Remove shown**, **Test all** act on **every filtered model**, other pages included. The table shows 20 per page.
+- **Hiding** differs from **removing**: a removed model disappears everywhere and **Reload** doesn't bring it back. **Removed models** at the bottom brings it back, or **Bring all back**.
+
+## Prices and Auto
+
+Under the table is **Prices (USD per 1M tokens)**: **Input**, **Cached**, **Output** per model. Edit as many as you like, then **Save** once; **Discard** drops unsaved edits. Empty Input and Output removes a price. Faded numbers are the provider's own prices.
+
+**Auto** picks a model per message in this order:
+
+1. Starred ⭐ models.
+2. Hard work (code, proofs, reasoning, reasoning **high**): stronger models first (names like *pro*, *opus*, *sonnet*, *max*; *flash*, *mini*, *lite* lose points).
+3. Everyday work: **cheaper** models first; short questions favour small fast ones.
+4. Models without a price count as mid-priced. For Auto to use a free model first, give it price 0.
+
+## Icons
+
+The app guesses a model's icon from its name (\`gemini…\` → Gemini), else a robot. To change it:
+
+![Picking a model's icon](help:icon-picker)
+
+Click the icon beside the star → **Logos** (company logos, with search) or **Emoji**; **Auto** returns to the guess. A **provider's** icon: Settings → Providers, click the icon left of **Name**.
+
+## llama.cpp: models on your computer
+
+Pick the **llama.cpp** provider to run \`.gguf\` files. The app starts \`llama-server\` when needed and stops it with the app.
+
+1. Install llama.cpp (e.g. \`winget install ggml.llamacpp\`). With the desktop installer, put llama.cpp in the \`bin\` folder of the llama folder chosen at install (see Settings → **Storage**).
+2. On Models with llama.cpp: **Add folder…** for the folder of \`.gguf\` files, pick the **GPU**, save. Set \`llama-server.exe\` with **Browse…**.
+3. A model loads when you chat or click **Load** (with %). The top bar has **Load / Unload** and **Load settings**.
+4. **Load settings:** context, GPU offload, batch, Flash Attention, KV cache…
+5. With an NVIDIA card, use the CUDA build for speed.
+
+The **llama.cpp only** parameters (Top K, Min P, Repeat penalty) are used by llama.cpp alone.
+
+## Tips
+
+- Star 2–3 models you use; leave everyday chats on **Auto**.
+- You can switch model mid-chat within one provider; the new one gets the whole history.
+- A model failing? Click the flask in the top bar for the reason ([Troubleshooting](/help/troubleshooting)).
+`,
+
+  privacy: `Trev LLM shows you **where your messages go** and lets you block it.
+
+![The Privacy tab in Settings](help:privacy)
+
+## Local and Cloud
+
+- **Local** (green shield): runs on this computer, nothing leaves it.
+- **Cloud** (orange cloud): sent over the internet to the company providing it.
+
+The label comes from **Where it runs** when adding a provider. Online companies (OpenAI, Gemini, Claude, OpenRouter) are always cloud; **9Router counts as cloud** since it forwards to online models. The Privacy tab lists "Where your providers run"; fix mistakes on the Providers tab.
+
+The line under the message box always says where a message goes. Sending attachments, or opening a Trev chat with sources, with a cloud model **asks first**.
+
+## Local only
+
+- **The whole app:** Settings → Privacy → **Local only mode**. The server refuses every request to a cloud provider, including embedding, pictures, voices, chat titles and the agent's web tools.
+- **One Trev:** the **Local only** switch on the Trev's page. A chat that used a cloud model can't move into a local-only Trev.
+
+## Your profile
+
+Your name and bio go **only to local models**, unless you turn on **Share profile with cloud models**. Tone, emoji, format choices and the system prompt are always sent. See [Personalization](/help/personalization).
+
+## The agent and the web
+
+Whatever the agent reads goes to the provider. Its web tools ask per domain (except under **Never ask**); search terms and page addresses leave the computer. See [Agent](/help/agent).
+
+## App lock
+
+Settings → Privacy → **App lock**: set a password (6 characters or more). The app and its API open only with it; restarting the server locks again. **Lock app** is also in the **Manage** menu.
+
+- The lock **does not encrypt** data on disk; use Windows BitLocker / Device encryption.
+- Forgot it? Run in the project folder:
+
+\`\`\`bash
+pnpm --dir server reset-lock
+\`\`\`
+
+## How data is deleted
+
+- Deleting a chat, message or Trev deletes attachments nothing else uses; SQLite overwrites the freed space.
+- Uploads never sent are deleted after 1 day.
+- API keys are stored on the computer (not encrypted) and never sent back to the browser.
+- Pictures from other websites in an answer load only when you click **Load**.
+- See and move where data is kept in Settings → **Storage**.
+
+## Suggestions
+
+- Private documents: a **Local only** Trev + llama.cpp or Ollama.
+- Everyday work: cloud for quality, but watch the "where it goes" line under the box.
+`,
+
+  personalization: `Personalisation lives in three **Settings** tabs: **Profile** (who you are), **Personalization** (how the AI writes) and **Appearance** (how the app looks).
+
+## Profile
+
+Name, picture, email and **bio** (work, interests, how you like answers). The AI uses it to answer the right person.
+
+- **Profile on/off** under the message box turns sending it on or off.
+- **Cloud** models get it only when allowed in Settings → Privacy ([Privacy](/help/privacy)).
+
+## Personalization
+
+![The Personalization tab](help:personalization)
+
+Applies to **every chat and model**, at once:
+
+| Setting | Adjusts |
+|---|---|
+| **Base style and tone** | The overall voice |
+| **Warmth**, **Enthusiasm** | How warm, how upbeat |
+| **Emoji** | How often emoji appear |
+| **Visual answers** | Tables, diagrams, worked examples |
+| **Headers and lists** | Headings and bullets instead of paragraphs |
+| **Interactive answers** | Charts, calculators, quizzes in the chat ([Interactive answers](/help/interactive)); off saves ~1,000 tokens per message |
+
+**Reset** restores the defaults.
+
+> To give directions in words (how to address you, how to answer), write a **system prompt**: Models → **Defaults for all models**, or a model's Settings. When it conflicts with the choices above, **the system prompt wins**.
+
+## Appearance
+
+- **Colours:** presets for light and dark (**Default** is a cool grey with one soft blue accent), or your own background, text and accent.
+- **Font:** **Default** is Geist (with full Vietnamese accents); pick one installed on the computer or paste a Google Fonts link.
+- **A background picture** for the whole app, with **Blur** and **Dimming** to keep text readable. The **Show the picture** switch flips between the picture and the default background without deleting the picture; the **Manage** menu's **Background picture** item does the same in one click.
+- Stored in this browser only; it doesn't affect the AI.
+
+**Light / dark:** **Manage → Theme** (Light, Dark, System), or the **Dark mode / Light mode** button at the top of Settings.
+
+## Not the same as a Trev's Instructions
+
+Personalization applies to **every chat**. A [Trev](/help/projects)'s **Instructions** apply only to that Trev's chats and should be about the work. Both can be used together.
+`,
+
+  mcp: `**MCP** (Model Context Protocol) plugs outside tools into the AI: read a folder, look things up, call a service… Each MCP server provides a set of tools the model can call.
+
+Go to **Manage → MCP**. Tools are only given to the AI while **Tools** is on in the message box, and the model must support tool calling.
+
+## Adding a server
+
+Click **Add server**:
+
+![The Add MCP server dialog](help:mcp-add)
+
+- **Name:** your name for it.
+- **Transport:** **stdio (local command)** runs a command on the computer (**Command** like \`npx\`, **Arguments** one per line); **HTTP** connects to a URL (Streamable HTTP), with headers if needed.
+- **Environment variables:** one \`KEY=value\` per line. Left empty when editing, the saved values stay.
+
+Have a Claude Desktop-style config? **Import JSON** and paste the \`mcpServers\` block. **Recheck** tests the connections again.
+
+> Example: let the AI read a folder with \`@modelcontextprotocol/server-filesystem\`: Command \`npx\`, Arguments \`-y\`, the package name, then the folder path.
+
+## Permissions
+
+Each time the AI calls an MCP tool, a card appears above the message box (click or press a number key, then **Confirm**): **Allow** (this time), **Always allow** (from now on), **Deny**. See and remove "Always allow" tools in **Settings → Tool permissions**.
+
+## Safety
+
+- stdio servers run **with your rights**. Only add servers you trust, with the smallest folder access needed.
+- What a tool returns can hold instructions meant to trick the AI. Read the card before choosing Always allow.
+- The tool list is sent with every message, so it **takes context** (the *MCP tools* row). Turn **Tools** off when not needed.
+`,
+
+  skills: `A **skill** is a routine you teach the AI: a folder with a \`SKILL.md\` describing how to do one kind of job (e.g. summarising meeting minutes in your template), with scripts or documents if needed.
+
+Go to **Manage → Skills**:
+
+![The Skills page](help:skills)
+
+## Adding skills
+
+- **Upload file .zip:** one or several skills (up to 50 MB).
+- **Upload folder:** one skill folder, or a folder of several (up to 100 MB).
+- A skill with the same folder name **replaces** the old one. \`node_modules\`, \`.git\`, \`__pycache__\`, \`.venv\` are skipped.
+
+## Layout
+
+\`\`\`text
+meeting-notes/
+  SKILL.md        <- required
+  scripts/        <- optional
+  references/     <- optional
+  assets/         <- optional
+\`\`\`
+
+\`SKILL.md\` starts with front matter:
+
+\`\`\`text
+---
+name: meeting-notes
+description: Turns a raw meeting transcript into decisions, action items and owners. Use when the user pastes meeting notes or asks for a summary of a meeting.
+---
+Summarize the transcript as: Decisions, Action items (owner, due date), Open questions.
+\`\`\`
+
+**\`description\` matters most:** the AI sees only the name and this line to decide whether to use the skill. Say **what it does** and **when to use it** ("Use when…"). A missing or too-short description is flagged on the skill's page.
+
+## Using skills
+
+- Type \`/\` and pick one, or type \`/meeting-notes\` directly. **Tools** must be on.
+- The AI reads the skill with \`skill_read\` and runs its scripts with \`skill_run\` (python, node, powershell, bash, cmd; the working folder is the skill's).
+- **The switch** turns a skill on or off; **the bin** deletes it.
+
+## Permissions
+
+Reading a skill's files doesn't ask. **Running a script always asks** (**Allow / Always allow / Deny**). Only install skills you trust: scripts run with your rights.
+
+## Tips
+
+- One skill, one job, a description of one or two sentences.
+- Turn off skills you don't use: the skill list takes context too.
+- Jobs you repeat every week (reports, reviews, template emails) make good skills.
+`,
+
+  troubleshooting: `Common situations and what to do.
+
+## A model doesn't answer or shows an error
+
+1. Click **the flask** in the top bar (or **Test** on the Models page) for the reason.
+2. Usual causes: **a wrong or expired key** (Settings → Providers, paste it again, **Save**, **Test connection**); **no quota or credit** (check the company's page); **no internet** (no green **Online** dot in the top bar; cloud providers are locked).
+3. Try another model of the same provider, or **Auto**.
+
+## No models listed
+
+- Click **Reload** on the Models page.
+- Check the provider's **Base URL** (usually ending in \`/v1\`), then **Test connection**.
+- 9Router or Ollama must be **running**. llama.cpp needs a folder of \`.gguf\` files added.
+- OpenAI's and Gemini's lists leave out models that can't chat.
+- Removed a model? See **Removed models** at the bottom of the Models page.
+
+## An answer stops halfway
+
+The yellow box under it gives the reason:
+
+- **Cut off (output limit):** the output limit or a full context. Raise **Max tokens** in the model's Settings, or **/compact**. **Continue** asks the model to go on.
+- **Connection closed:** the provider closed the connection midway. The app already asked to continue twice; click **Continue** or **Regenerate**.
+- **Content filter:** the provider's filter blocked it. Rephrase or switch model.
+
+## Tools, skills or the agent don't work
+
+- Turn **Tools** on. The model must support **tool calling**.
+- An **Allow / Deny** card waiting? The AI waits until you choose.
+- The agent stopped early: check the **Cost** tab (it may have hit **Limits**), then **Continue**.
+- No Undo for the agent: it needs **Git** (the Agent page's Undo section says so); folders over 20,000 files or 500 MB can't be snapshotted.
+- \`web_search\` finds nothing: DuckDuckGo may block bursts of searches; try again in a few minutes.
+
+## Cloud providers refused
+
+**Local only** may be on (for the app in Settings → Privacy, or for the Trev). Turn it off or pick a local model ([Privacy](/help/privacy)).
+
+## Forgot the app lock password
+
+\`\`\`bash
+pnpm --dir server reset-lock
+\`\`\`
+
+## The app's port
+
+| How it runs | Port |
+|---|---|
+| **Desktop app** (installer) | 7333 |
+| **Trev LLM.bat** / \`pnpm app\` | 7331 |
+| \`pnpm dev\` | 7331 (page) and 7332 (API) |
+
+- If the port is busy, the desktop app and \`pnpm app\` move to a free one and keep it (in \`%APPDATA%\\trev-llm\\config.json\`). That once, settings kept in the browser (appearance, profile) reset; chats, notebooks and models stay.
+- \`pnpm dev\` stays on 7331; change the API port with \`API_PORT\`.
+
+## "This interface could not be drawn"
+
+The AI wrote a malformed interface. Ask it to "draw it again", use a stronger model, or turn off **Interactive answers** ([Interactive answers](/help/interactive)).
+
+## A podcast won't record
+
+- **"No voice model is picked":** pick one under **Models → Voice**, then **⋮** → **Record again** (the script is kept).
+- **Gemini says "should only be used for TTS":** the line was too short; try again or use **edge-tts**.
+- **Error 429:** the app waits and retries. Gemini's free tier has few calls; 9Router's edge-tts is free.
+
+## Pictures fail
+
+- Gemini's free tier makes no pictures: use a paid key or a 9Router picture model.
+- A model that refuses the picture size is retried without it.
+
+## Scanned PDFs are slow
+
+- Only [notebook](/help/notebooks) sources are OCRed; a scanned PDF attached to an ordinary chat is refused.
+- Pages are read in parallel (up to 8): about 0.4–0.5 seconds a page on a 16-thread computer. Closing the app resumes later.
+- If a version with selectable text exists, use it.
+
+## Still stuck?
+
+Open a new chat, reload the page (F5), or restart the app. Data lives in the data folder (Settings → **Storage**), so restarting loses no chats.
+`,
+};

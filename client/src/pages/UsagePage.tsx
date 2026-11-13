@@ -31,6 +31,7 @@ const KINDS: Record<UsageKind, string> = {
   embed: 'Embedding',
   image: 'Pictures',
   speech: 'Voices (podcasts)',
+  title: 'Chat titles',
 };
 
 // A tag of the filters: included (only calls with it, or another included tag of its group) or excluded.

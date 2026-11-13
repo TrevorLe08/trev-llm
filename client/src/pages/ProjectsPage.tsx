@@ -34,9 +34,12 @@ export default function ProjectsPage() {
 
   return (
     <div className="flex-1 overflow-y-auto p-6 sm:p-10">
-      <div className="mx-auto max-w-7xl space-y-8">
+      <div className="mx-auto max-w-6xl space-y-8">
         <div className="flex items-center gap-2">
-          <h1 className="mr-auto text-3xl font-semibold tracking-tight">Trevs</h1>
+          <div className="mr-auto">
+            <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.02em]">Trevs</h1>
+            <p className="mt-1 text-sm text-muted-foreground">Chats that share the same instructions and files.</p>
+          </div>
           {searching ? (
             <div className="relative w-56">
               <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -73,7 +76,7 @@ export default function ProjectsPage() {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button className="rounded-full" onClick={() => setCreating(true)}>
+          <Button onClick={() => setCreating(true)}>
             <Plus /> New Trev
           </Button>
         </div>

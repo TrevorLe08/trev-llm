@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { Provider } from '@/types.ts';
 
-// What the Embedding, Image and Voice tabs pick: a provider's model, or one at a sub provider (an endpoint saved with its
+// What the Embedding, Image, Voice and Title tabs pick: a provider's model, or one at a sub provider (an endpoint saved with its
 // own key and kind of API, for a key 9Router does not hold: server models/endpoint.ts). A choice of a sub provider carries
 // its fields (custom) as the server sends them back, without the key.
 export interface Custom {
@@ -59,7 +59,7 @@ export const changedFrom = (a: ModelChoice, b: ModelChoice | null | undefined) =
   (a.providerId !== b?.providerId || a.model.trim() !== b?.model || !!a.custom?.apiKey || (!!a.custom && (a.custom.api !== b?.custom?.api || a.custom.baseUrl.trim() !== b?.custom?.baseUrl)));
 const validUrl = (u: string) => /^https?:\/\/[^/\s]+/.test(u.trim());
 
-// A sub provider: an endpoint saved once with its key (server models/endpoint.ts), picked on any of the three tabs.
+// A sub provider: an endpoint saved once with its key (server models/endpoint.ts), picked on any of those tabs.
 export interface SubProvider extends Custom {
   id: string; // without the EP prefix
   name: string;
@@ -71,7 +71,7 @@ const ADD = '\u0000add'; // the "Add a sub provider" entry of the provider list
 const subChoice = (e: SubProvider): ModelChoice => ({ providerId: EP + e.id, model: '', custom: { api: e.api, baseUrl: e.baseUrl, apiKey: '', hasKey: e.hasKey } });
 
 // Every provider; the cloud ones cannot be picked in local-only mode. With `tab`: the sub providers too, and a way to add one.
-export function ProviderSelect({ value, label, onChange, tab }: { value: string; label: string; onChange: (id: string) => void; tab?: 'embedding' | 'image' | 'voice' }) {
+export function ProviderSelect({ value, label, onChange, tab }: { value: string; label: string; onChange: (id: string) => void; tab?: 'embedding' | 'image' | 'voice' | 'title' }) {
   const { data: providers = [] } = useQuery(providersQuery);
   const { data: privacy } = useQuery(privacyQuery);
   const { data: subs = [] } = useQuery({ ...subProvidersQuery, enabled: !!tab });
@@ -110,7 +110,7 @@ export function ProviderSelect({ value, label, onChange, tab }: { value: string;
 }
 
 // Adds or edits a sub provider: its name, the API it speaks, its address and key (left blank: the saved key stays).
-function SubProviderDialog({ tab, editing, onClose, onSaved }: { tab: 'embedding' | 'image' | 'voice'; editing: SubProvider | null; onClose: () => void; onSaved: (e: SubProvider) => void }) {
+function SubProviderDialog({ tab, editing, onClose, onSaved }: { tab: 'embedding' | 'image' | 'voice' | 'title'; editing: SubProvider | null; onClose: () => void; onSaved: (e: SubProvider) => void }) {
   const [f, setF] = useState<Omit<SubProvider, 'id'>>(editing ?? { name: '', api: 'openai', baseUrl: '', apiKey: '' });
   const set = (c: Partial<SubProvider>) => setF((v) => ({ ...v, ...c }));
   const [busy, setBusy] = useState(false);
@@ -132,7 +132,7 @@ function SubProviderDialog({ tab, editing, onClose, onSaved }: { tab: 'embedding
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{editing ? `Edit ${editing.name}` : 'Add a sub provider'}</DialogTitle>
-          <DialogDescription>An address and key saved once, to pick on the Embedding, Image and Voice tabs without typing the key again.</DialogDescription>
+          <DialogDescription>An address and key saved once, to pick on the Embedding, Image, Voice and Title tabs without typing the key again.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <Input value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Name (e.g. Google AI Studio)" aria-label="Name" maxLength={60} />
@@ -186,7 +186,7 @@ const hostOf = (u: string) => {
 };
 
 // The provider or sub provider, then the model from its list or typed. A sub provider can be edited or removed here.
-export default function ModelPicker({ tab, value, onChange, label }: { tab: 'embedding' | 'image' | 'voice'; value: ModelChoice; onChange: (c: ModelChoice) => void; label: string }) {
+export default function ModelPicker({ tab, value, onChange, label }: { tab: 'embedding' | 'image' | 'voice' | 'title'; value: ModelChoice; onChange: (c: ModelChoice) => void; label: string }) {
   const { data: subs = [] } = useQuery(subProvidersQuery);
   const [typing, setTyping] = useState(false);
   const [dialog, setDialog] = useState<{ editing: SubProvider | null } | null>(null);

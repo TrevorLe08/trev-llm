@@ -88,7 +88,7 @@ export default function AgentPage() {
       <div className="flex-1 overflow-y-auto p-6 sm:p-10">
         <div className="mx-auto max-w-6xl space-y-8">
           <header>
-            <h1 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight">
+            <h1 className="flex items-center gap-2.5 text-[1.75rem] leading-tight font-semibold tracking-[-0.02em]">
               <Bot className="size-6 text-muted-foreground" /> Agent
             </h1>
             <p className="mt-1.5 max-w-prose text-sm text-muted-foreground">
@@ -100,7 +100,7 @@ export default function AgentPage() {
           <div className="grid grid-cols-1 gap-x-8 gap-y-8 xl:grid-cols-[minmax(0,1fr)_20rem] xl:grid-rows-[auto_1fr]">
             <div className="min-w-0 space-y-4">
               {/* where it works: one card, so the folder and the notebooks read as the two places to pick from */}
-              <section aria-label="Where it works" className="divide-y rounded-xl border bg-card/40">
+              <section aria-label="Where it works" className="divide-y rounded-xl border bg-card">
                 <div className="space-y-2 p-4">
                   <Label htmlFor="agent-dir">
                     <FolderOpen className="size-4 text-muted-foreground" /> Workspace folder
@@ -163,7 +163,7 @@ export default function AgentPage() {
               </div>
             </div>
 
-            <aside aria-label="How runs behave" className="rounded-xl border bg-card/40 p-5 xl:row-span-2 xl:self-start [&>section:last-child]:border-b-0 [&>section:last-child]:pb-0">
+            <aside aria-label="How runs behave" className="rounded-xl border bg-card p-5 xl:row-span-2 xl:self-start">
               <Panel icon={<ShieldCheck />} title="Approval" action={null}>
                 <Select value={setup.approval} onValueChange={(v) => pick({ approval: v as AgentOptions['approval'] })}>
                   <SelectTrigger aria-label="Approval" className={setup.approval === 'all' ? 'w-full border-destructive text-destructive' : 'w-full'}>
@@ -272,7 +272,7 @@ export default function AgentPage() {
             </aside>
 
             <section className="min-w-0 space-y-3">
-              <h2 className="font-medium">Runs {runs.length > 0 && <span className="text-sm font-normal text-muted-foreground tabular-nums">{runs.length}</span>}</h2>
+              <h2 className="text-sm font-medium">Runs {runs.length > 0 && <span className="font-normal text-muted-foreground tabular-nums">{runs.length}</span>}</h2>
               {runs.length ? (
                 [...workspaces].map(([dir, list]) => (
                   <div key={dir} className="space-y-1.5">
@@ -282,7 +282,7 @@ export default function AgentPage() {
                       <span className="truncate text-xs">{dir || 'in the app or your notebooks'}</span>
                       <span className="shrink-0 text-xs whitespace-nowrap tabular-nums">· {list.length}</span>
                     </h3>
-                    <div className="overflow-hidden rounded-xl border">
+                    <div className="overflow-hidden rounded-xl border bg-card">
                       <ChatList chats={list} href={(c) => chatPath(c.id, null, null, c.agent_dir)} />
                     </div>
                   </div>

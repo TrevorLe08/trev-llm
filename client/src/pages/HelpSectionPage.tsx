@@ -33,8 +33,8 @@ export default function HelpSectionPage() {
 
   return (
     <div className="flex-1 overflow-y-auto" key={s.id}>
-      <div className="mx-auto flex max-w-5xl gap-8 p-6">
-        <nav className="sticky top-6 hidden max-h-[calc(100dvh-3rem)] w-48 shrink-0 space-y-0.5 self-start overflow-y-auto lg:block" aria-label={vi ? 'Các phần hướng dẫn' : 'Guides'}>
+      <div className="mx-auto flex max-w-5xl gap-10 px-6 py-10">
+        <nav className="sticky top-10 hidden max-h-[calc(100dvh-3rem)] w-48 shrink-0 space-y-0.5 self-start overflow-y-auto lg:block" aria-label={vi ? 'Các phần hướng dẫn' : 'Guides'}>
           <Link to="/help" className="mb-2 flex items-center gap-1.5 px-2 text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft className="size-3.5" /> {vi ? 'Tất cả hướng dẫn' : 'All guides'}
           </Link>
@@ -56,8 +56,8 @@ export default function HelpSectionPage() {
           </Link>
           <div className="mb-5 flex flex-wrap items-start gap-3">
             <div>
-              <h1 className="flex items-center gap-2 text-2xl font-semibold">
-                <s.icon className="size-6 text-primary" /> {s.title[lang]}
+              <h1 className="flex items-center gap-2.5 text-[1.75rem] leading-tight font-semibold tracking-[-0.02em]">
+                <s.icon className="size-6 text-muted-foreground" /> {s.title[lang]}
               </h1>
               <p className="mt-1 text-sm text-muted-foreground">{s.summary[lang]}</p>
             </div>

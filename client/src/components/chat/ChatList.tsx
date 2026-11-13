@@ -54,14 +54,14 @@ export function ChatList({ chats, href }: { chats: ConvSummary[]; href: (c: Conv
           // the tick box and the buttons show on hover or focus, and stay once a chat is ticked
           const reveal = cn('opacity-0 group-hover:opacity-100 focus-visible:opacity-100', ticked.length > 0 && 'opacity-100');
           return (
-            <li key={c.id} className={cn('group flex items-center gap-1 pl-3 hover:bg-accent/50', on && 'bg-accent/50')}>
+            <li key={c.id} className={cn('group flex items-center gap-1 pl-3 transition-colors hover:bg-accent/60', on && 'bg-accent/60')}>
               <Checkbox className={reveal} checked={on} onCheckedChange={(v) => toggle(c.id, v === true)} aria-label={`Select ${c.title}`} />
-              <Link to={href(c)} className="flex min-w-0 flex-1 flex-col gap-0.5 px-3 py-3">
+              <Link to={href(c)} className="flex min-w-0 flex-1 flex-col gap-0.5 px-3 py-2.5">
                 <span className="truncate text-sm font-medium">{c.title}</span>
                 <span className="text-xs text-muted-foreground">
                   {c.waiting && <span className="mr-1.5 font-medium text-amber-600 dark:text-amber-400">{c.waiting === 'approval' ? 'Waiting for your approval ·' : 'Asked you a question ·'}</span>}
                   {c.active && !c.waiting && <span className="mr-1.5 font-medium text-foreground">Running ·</span>}
-                  Last message {new Date(c.updated_at).toLocaleString()}
+                  {new Date(c.updated_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
                 </span>
               </Link>
               <Button variant="ghost" size="icon-sm" className={cn('text-muted-foreground', reveal)} onClick={() => void rename(c)} aria-label={`Rename ${c.title}`} title="Rename chat">

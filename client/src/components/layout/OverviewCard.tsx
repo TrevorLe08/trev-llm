@@ -26,7 +26,7 @@ const tint = (id: string) => TINTS[[...id].reduce((n, c) => n + c.charCodeAt(0),
 // Its icon is the emoji the user picked (click it), else `icon`.
 export function OverviewCard({ id, to, icon: Icon, emoji, title, note, meta, onRename, onDelete, onEmoji }: { id: string; to: string; icon: LucideIcon; emoji: string; title: string; note?: string; meta: string; onRename: () => void; onDelete: () => void; onEmoji: (emoji: string) => void }) {
   return (
-    <li className="group relative flex min-h-44 flex-col gap-2 rounded-2xl border bg-card p-5 transition-colors focus-within:border-primary/50 hover:bg-accent/40">
+    <li className="group relative flex min-h-40 flex-col gap-1.5 rounded-xl border bg-card p-5 transition-[background-color,border-color,box-shadow] focus-within:border-ring/60 hover:border-foreground/15 hover:shadow-[0_6px_20px_-12px_oklch(0.2_0.01_260/0.35)]">
       <div className="mb-2 flex items-start">
         <EmojiButton emoji={emoji} onPick={onEmoji} label="Change the icon" className={cn('relative z-10 flex size-11 items-center justify-center rounded-xl text-2xl', emoji ? 'bg-muted' : tint(id))}>
           <Icon className="size-6" />
@@ -48,7 +48,7 @@ export function OverviewCard({ id, to, icon: Icon, emoji, title, note, meta, onR
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <Link to={to} className="line-clamp-2 font-semibold outline-none after:absolute after:inset-0 after:rounded-2xl" title={title}>
+      <Link to={to} className="line-clamp-2 font-semibold outline-none after:absolute after:inset-0 after:rounded-xl" title={title}>
         {title}
       </Link>
       {note && <p className="line-clamp-2 text-sm text-muted-foreground">{note}</p>}

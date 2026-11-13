@@ -93,6 +93,9 @@ export function loadAttachments(ids: string[]) {
   return rows;
 }
 
+// The title a chat gets from its first message; one still equal to it was not renamed by hand (chat/titles.ts).
+export const defaultTitle = (content: string, files: { name: string }[]) => (content.trim().split('\n')[0] || files[0]?.name || '').slice(0, 50);
+
 export function insertUser(conv: ConversationRow, parentId: string | null, content: string, attachmentIds: string[]) {
   const files = loadAttachments(attachmentIds).map(({ id, name, mime }) => ({ id, name, mime }));
   if (!content.trim() && !files.length) throw new HttpError(400, 'Empty message');
@@ -101,6 +104,6 @@ export function insertUser(conv: ConversationRow, parentId: string | null, conte
     'INSERT INTO messages (id, conversation_id, parent_id, role, content, attachments_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     id, conv.id, parentId, 'user', content, JSON.stringify(files), Date.now(),
   );
-  if (!parentId) run('UPDATE conversations SET title = ? WHERE id = ?', (content.trim().split('\n')[0] || files[0].name).slice(0, 50), conv.id);
+  if (!parentId) run('UPDATE conversations SET title = ? WHERE id = ?', defaultTitle(content, files), conv.id);
   return id;
 }

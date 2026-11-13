@@ -14,14 +14,14 @@ export type Mode = 'light' | 'dark';
 
 export const PRESETS: Record<Mode, Record<string, Palette>> = {
   light: {
-    'Default Light': { bg: '#ffffff', fg: '#0a0a0a', accent: '#2563eb' },
+    'Default Light': { bg: '#fbfcfd', fg: '#181b1f', accent: '#316cb5' },
     'GitHub Light': { bg: '#ffffff', fg: '#1f2328', accent: '#0969da' },
     'Solarized Light': { bg: '#fdf6e3', fg: '#586e75', accent: '#268bd2' },
     'Catppuccin Latte': { bg: '#eff1f5', fg: '#4c4f69', accent: '#8839ef' },
     'Rosé Pine Dawn': { bg: '#faf4ed', fg: '#575279', accent: '#907aa9' },
   },
   dark: {
-    'Default Dark': { bg: '#0a0a0a', fg: '#fafafa', accent: '#3b82f6' },
+    'Default Dark': { bg: '#16171a', fg: '#edeef1', accent: '#73a9e1' },
     'Tokyo Night': { bg: '#1a1b26', fg: '#c0caf5', accent: '#7aa2f7' },
     'GitHub Dark': { bg: '#0d1117', fg: '#e6edf3', accent: '#2f81f7' },
     Nord: { bg: '#2e3440', fg: '#d8dee9', accent: '#88c0d0' },
@@ -133,6 +133,7 @@ interface Appearance {
   preset: Record<Mode, string>;
   colors: Record<Mode, Palette>;
   hasImage: boolean; // the picture itself is in localStorage under IMAGE_KEY: too big to rewrite with every change here
+  imageOn: boolean; // off: the theme's own background, the picture kept to switch back to
   blur: number; // px
   veil: number; // % of the background color laid over the picture, so text stays readable
 }
@@ -146,10 +147,20 @@ export const useAppearance = create<Appearance>()(
       preset: { ...DEFAULT_PRESET },
       colors: { light: PRESETS.light[DEFAULT_PRESET.light], dark: PRESETS.dark[DEFAULT_PRESET.dark] },
       hasImage: false,
+      imageOn: true,
       blur: 8,
       veil: 60,
     }),
-    { name: 'appearance' },
+    {
+      name: 'appearance',
+      version: 1,
+      // v1: the Default presets became graphite; a saved Default palette takes the new colours (Custom ones are kept)
+      migrate: (old) => {
+        const a = old as Appearance;
+        for (const m of ['light', 'dark'] as const) if (a?.preset?.[m] === DEFAULT_PRESET[m]) a.colors = { ...a.colors, [m]: PRESETS[m][DEFAULT_PRESET[m]] };
+        return a;
+      },
+    },
   ),
 );
 const set = useAppearance.setState;
@@ -158,6 +169,7 @@ export const setFont = (font: string) => set({ font });
 // Adds a Google font (or renames one already added) and switches to it.
 export const addWebFont = (f: WebFont) => set((s) => ({ webFonts: [...s.webFonts.filter((w) => w.label !== f.label && w.url !== f.url), f], font: f.label }));
 export const removeWebFont = (label: string) => set((s) => ({ webFonts: s.webFonts.filter((w) => w.label !== label), font: s.font === label ? DEFAULT_FONT : s.font }));
+export const setImageOn = (imageOn: boolean) => set({ imageOn });
 export const setBlur = (blur: number) => set({ blur });
 export const setVeil = (veil: number) => set({ veil });
 export const pickPreset = (mode: Mode, name: string) => set((s) => ({ preset: { ...s.preset, [mode]: name }, colors: { ...s.colors, [mode]: PRESETS[mode][name] } }));
@@ -179,7 +191,7 @@ export async function setImage(file: File) {
   localStorage.setItem(IMAGE_KEY, canvas.toDataURL('image/jpeg', 0.85)); // throws when it does not fit: the caller says so
   if (imageUrl) URL.revokeObjectURL(imageUrl);
   imageUrl = null;
-  set({ hasImage: true });
+  set({ hasImage: true, imageOn: true });
 }
 export function removeImage() {
   try {
@@ -230,7 +242,7 @@ async function apply() {
   if (!web) link?.remove();
 
   const run = ++applied;
-  const url = a.hasImage ? await imageCss() : null;
+  const url = a.hasImage && a.imageOn ? await imageCss() : null;
   if (run !== applied) return; // a later change is being applied: this one would put back older settings
   root.setProperty('--app-image', url ? `url("${url}")` : 'none');
   root.setProperty('--app-image-blur', `${a.blur}px`);

@@ -2,7 +2,7 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useShallow } from 'zustand/react/shallow';
-import { CheckCircle2, Cpu, Eye, FlaskConical, Lock, SlidersHorizontal, Sparkles, Star, PanelRightClose, PanelRightOpen, RefreshCw, Wifi, WifiOff, XCircle } from 'lucide-react';
+import { CheckCircle2, Cpu, Eye, FlaskConical, Lock, SlidersHorizontal, Sparkles, Star, PanelRightClose, PanelRightOpen, RefreshCw, WifiOff, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { toggleParams, useStore } from '@/state/store.ts';
 import { AUTO, loadModel, loadModels, setModel, pickable, setProvider, testKey, testModel, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
@@ -46,7 +46,7 @@ export default function TopBar({ lockedProviderId, projectId, bare, children }: 
 
   const Root = bare ? 'div' : 'header';
   return (
-    <Root className={bare ? 'flex min-w-0 items-center gap-2' : 'flex flex-wrap items-center gap-2 border-b px-4 py-2'}>
+    <Root className={bare ? 'flex min-w-0 items-center gap-2' : 'flex min-h-13 flex-wrap items-center gap-1.5 border-b px-3 py-2 [&_[data-slot=select-trigger]]:h-8'}>
       <Select value={s.providerId} onValueChange={(v) => void setProvider(v)} disabled={busy || !!locked}>
         <SelectTrigger className="w-44" aria-label="Provider" title={locked ? `This chat uses ${locked.name}. Start a new chat to switch providers.` : undefined}>
           {locked && <Lock className="size-3.5 text-muted-foreground" />}
@@ -68,8 +68,8 @@ export default function TopBar({ lockedProviderId, projectId, bare, children }: 
         </SelectContent>
       </Select>
       {checked && online && (
-        <span role="status" className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-emerald-600 dark:text-emerald-500" title="Connected to the internet">
-          <Wifi className="size-3.5" /> Online
+        <span role="status" className="flex items-center gap-1.5 px-1.5 text-xs text-muted-foreground" title="Connected to the internet">
+          <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden /> Online
         </span>
       )}
       {!online && (

@@ -8,17 +8,18 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
-// Not 7331 (pnpm app, pnpm dev) or 7332 (the dev server's API): the desktop app runs beside them.
+// Not 7331 (pnpm app, pnpm dev) or 7332 (the dev server's API): the desktop app runs beside them. Another program
+// holding it moves the app to a free port, kept in the config file (pick_port).
 const PORT: u16 = 7333;
 #[cfg(windows)]
 const NO_WINDOW: u32 = 0x0800_0000;
@@ -28,6 +29,7 @@ struct Server {
     child: Mutex<Option<Child>>,
     started: AtomicBool,
     quitting: AtomicBool,
+    port: AtomicU16,
 }
 
 fn fail<E: std::fmt::Display>(e: E) -> String {
@@ -42,9 +44,9 @@ fn config_file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().config_dir().map_err(fail)?.join("trev-llm").join("config.json"))
 }
 
-// Whether the server answers (any reply but a server error: a locked app answers 401).
-fn up() -> bool {
-    let Ok(mut s) = TcpStream::connect_timeout(&([127, 0, 0, 1], PORT).into(), Duration::from_millis(500)) else {
+// Whether this app's server answers there: 200, or 401 when it is locked (another program's page answers 404).
+fn up(port: u16) -> bool {
+    let Ok(mut s) = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(500)) else {
         return false;
     };
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
@@ -52,7 +54,28 @@ fn up() -> bool {
         return false;
     }
     let mut buf = [0u8; 12];
-    matches!(s.read(&mut buf), Ok(n) if n >= 10 && buf.starts_with(b"HTTP/1.") && buf[9] != b'5')
+    matches!(s.read(&mut buf), Ok(12) if buf.starts_with(b"HTTP/1.") && (&buf[9..12] == b"200" || &buf[9..12] == b"401"))
+}
+
+// Nothing answers on the port and it can be taken.
+fn free(port: u16) -> bool {
+    TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(300)).is_err() && TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
+
+// The port kept in the config file (7333 at first), or, when another program holds it, a free one the system gives,
+// kept from then on: the window's settings (look, profile) belong to its address, so it must not change each start.
+fn pick_port(app: &AppHandle) -> Result<u16, String> {
+    let file = config_file(app)?;
+    let mut c: Map<String, Value> = fs::read_to_string(&file).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let port = c.get("port").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).unwrap_or(PORT);
+    if up(port) || free(port) {
+        return Ok(port);
+    }
+    let port = TcpListener::bind(("127.0.0.1", 0)).and_then(|l| l.local_addr()).map_err(fail)?.port();
+    c.insert("port".into(), port.into());
+    fs::create_dir_all(file.parent().unwrap()).map_err(fail)?;
+    fs::write(&file, serde_json::to_string_pretty(&Value::Object(c)).map_err(fail)?).map_err(fail)?;
+    Ok(port)
 }
 
 #[derive(Serialize)]
@@ -100,12 +123,12 @@ fn choose(app: AppHandle, data: String, llama: String) -> Result<(), String> {
     fs::write(&file, serde_json::to_string_pretty(&Value::Object(c)).map_err(fail)?).map_err(fail)
 }
 
-fn spawn(app_dir: &Path, default_data: &Path, flag: &Path, log: &Path, append: bool) -> std::io::Result<Child> {
+fn spawn(app_dir: &Path, default_data: &Path, flag: &Path, log: &Path, append: bool, port: u16) -> std::io::Result<Child> {
     let out = OpenOptions::new().create(true).write(true).append(append).truncate(!append).open(log)?;
     let mut cmd = Command::new(app_dir.join("node.exe"));
     cmd.args(["--experimental-transform-types", "--no-warnings", "src/index.ts"])
         .current_dir(app_dir.join("server"))
-        .env("API_PORT", PORT.to_string())
+        .env("API_PORT", port.to_string())
         .env("TREV_RESTART_FLAG", flag)
         .env("TREV_DEFAULT_DATA", default_data)
         .stdin(Stdio::null())
@@ -121,14 +144,14 @@ fn spawn(app_dir: &Path, default_data: &Path, flag: &Path, log: &Path, append: b
 
 // Runs the server, and again when it stops to start again (Settings → Storage writes the flag file first); stopping
 // any other way is an error the user is told about, with the log.
-fn supervise(app: AppHandle, app_dir: PathBuf, log: PathBuf) -> Result<(), String> {
+fn supervise(app: AppHandle, app_dir: PathBuf, log: PathBuf, port: u16) -> Result<(), String> {
     let flag = std::env::temp_dir().join(format!("trev-llm-restart-{}", std::process::id()));
     let default_data = home(&app)?.join("data");
     std::thread::spawn(move || {
         let server = app.state::<Server>();
         let mut append = false;
         loop {
-            match spawn(&app_dir, &default_data, &flag, &log, append) {
+            match spawn(&app_dir, &default_data, &flag, &log, append, port) {
                 Ok(c) => *server.child.lock().unwrap() = Some(c),
                 Err(e) => return stopped(&app, &format!("The app's server could not start: {e}")),
             }
@@ -163,19 +186,25 @@ fn stopped(app: &AppHandle, text: &str) {
 #[tauri::command]
 async fn start(app: AppHandle) -> Result<(), String> {
     let log = config_file(&app)?.with_file_name("server.log");
-    if !up() && !app.state::<Server>().started.swap(true, Ordering::SeqCst) {
-        let app_dir = app.path().resource_dir().map_err(fail)?.join("app");
-        supervise(app.clone(), app_dir, log.clone())?;
+    let server = app.state::<Server>();
+    if !server.started.swap(true, Ordering::SeqCst) {
+        let port = pick_port(&app)?;
+        server.port.store(port, Ordering::SeqCst);
+        if !up(port) {
+            let app_dir = app.path().resource_dir().map_err(fail)?.join("app");
+            supervise(app.clone(), app_dir, log.clone(), port)?;
+        }
     }
+    let port = server.port.load(Ordering::SeqCst);
     let t = Instant::now();
-    while !up() {
+    while !up(port) {
         if t.elapsed() > Duration::from_secs(300) {
             return Err(format!("The app's server did not answer in 5 minutes. What it wrote is in {}", log.display()));
         }
         std::thread::sleep(Duration::from_millis(400));
     }
     let w = app.get_webview_window("main").ok_or("The window is gone")?;
-    w.navigate(Url::parse(&format!("http://localhost:{PORT}/")).map_err(fail)?).map_err(fail)
+    w.navigate(Url::parse(&format!("http://localhost:{port}/")).map_err(fail)?).map_err(fail)
 }
 
 // The server and what it started (llama.cpp's routers), so no model stays in the GPU's memory.

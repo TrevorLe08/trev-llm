@@ -25,7 +25,7 @@ function Section({ id, title, extra, children }: { id: string; title: string; ex
           type="button"
           onClick={() => toggleFold(key)}
           aria-expanded={open}
-          className="flex w-full items-center gap-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase hover:text-foreground"
+          className="flex w-full items-center gap-1.5 text-[0.8125rem] font-medium text-foreground/80 hover:text-foreground"
         >
           <ChevronDown className={cn('size-3.5 shrink-0 transition-transform', !open && '-rotate-90')} />
           <span className="flex-1 text-left">{title}</span>

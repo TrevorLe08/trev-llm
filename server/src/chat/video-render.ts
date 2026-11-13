@@ -17,8 +17,9 @@ const BROWSERS = process.env.BROWSER_PATH
       '/usr/bin/google-chrome',
       '/usr/bin/chromium',
     ];
-// The page's address: the built page and Vite in dev both answer here (scripts/start.mjs, client/vite.config.ts).
-const PAGE = process.env.PAGE_URL ?? 'http://localhost:7331';
+// The page's address: this server's own port when it serves the built page (pnpm app, the desktop app, which set
+// API_PORT), else Vite in dev on 7331 (client/vite.config.ts).
+const PAGE = process.env.PAGE_URL ?? `http://localhost:${process.env.API_PORT ?? 7331}`;
 
 const headless = () => {
   const exe = BROWSERS.find((p) => existsSync(p));

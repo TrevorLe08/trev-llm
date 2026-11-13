@@ -5,6 +5,8 @@ import type { AgentOptions, ConvView, Round, ToolCall } from '@/types.ts';
 import { get, guard, set, showError } from '@/state/store.ts';
 import { AUTO, currentProvider, loadModels, selectedModel } from '@/state/models.ts';
 import { askToNotify, notifyAgent } from '@/lib/notify.ts';
+import { toast } from 'sonner';
+import { ask } from '@/components/layout/AskDialog.tsx';
 
 export const roundsText = (rounds: Round[]) =>
   rounds
@@ -249,8 +251,34 @@ export async function editInPlace(messageId: string, content: string) {
   await guard(async () => setConversation(await api<ConvView>(`/messages/${messageId}`, 'PATCH', { content })));
 }
 
-export async function deleteMessage(messageId: string) {
-  await guard(async () => setConversation(await api<ConvView>(`/messages/${messageId}`, 'DELETE')));
+// What an Undo did to the folder, for a toast: "2 file(s) put back, 1 new file(s) deleted. Kept as you changed them: a.txt".
+export type Undone = { restored: string[]; removed: string[]; kept: string[] };
+export const undoneText = (r: Undone) =>
+  (r.restored.length + r.removed.length ? `${r.restored.length} file(s) put back, ${r.removed.length} new file(s) deleted` : 'No file had to change') + (r.kept.length ? `. Kept as you changed them: ${r.kept.join(', ')}` : '');
+// The queries about an agent run's folder (its changed files, its tree, a file's diff): asked again after anything that changes it.
+export const folderKey = (conversationId: string) => ['agent-folder', conversationId] as const;
+
+const KEEP_FILES = 'Delete, keep files';
+// Asks, then deletes the message and everything after it. In an agent run with a folder the folder goes back to how it
+// was before the message (the server undoes the deleted runs), unless the user keeps the files.
+export async function deleteMessage(m: { id: string; conversation_id: string }, what = 'message') {
+  const folder = queryClient.getQueryData(conversationQuery(m.conversation_id).queryKey)?.conversation.agent_dir;
+  const ok = await ask({
+    title: `Delete ${what}?`,
+    description: `This ${what} and everything after it will be deleted.${folder ? ' The folder goes back to how it was before it: files those runs changed or deleted come back, and files they created are deleted. Files you changed yourself since are kept; what commands did outside the folder stays.' : ''}`,
+    confirm: folder ? 'Delete and restore files' : 'Delete',
+    alt: folder ? KEEP_FILES : undefined,
+    destructive: true,
+  });
+  if (ok === null) return;
+  await guard(async () => {
+    const { undone, ...v } = await api<ConvView & { undone?: Undone | { skipped: string } }>(`/messages/${m.id}${ok === KEEP_FILES ? '?files=keep' : ''}`, 'DELETE');
+    setConversation(v);
+    void queryClient.invalidateQueries({ queryKey: folderKey(m.conversation_id) });
+    if (!undone) return;
+    if ('skipped' in undone) toast.warning(`Deleted, but the files were not restored: ${undone.skipped}`);
+    else toast.success(`Deleted. Folder restored: ${undoneText(undone)}`);
+  });
 }
 
 export async function switchBranch(conversationId: string, messageId: string) {

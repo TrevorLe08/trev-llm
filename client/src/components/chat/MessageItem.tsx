@@ -9,7 +9,6 @@ import type { Message } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn, fmtDuration } from '@/lib/utils';
-import { ask } from '@/components/layout/AskDialog.tsx';
 import { FileChip } from '@/components/chat/FileChip.tsx';
 import ZoomImage from '@/components/chat/ZoomImage.tsx';
 import Markdown from '@/components/chat/Markdown.tsx';
@@ -129,10 +128,10 @@ export default memo(function MessageItem({ m, isLast, asked }: { m: Message; isL
 
   return (
     <div data-msg={m.id} className={cn('group flex scroll-mt-4 gap-3', isUser && 'flex-row-reverse')}>
-      {isUser && <UserAvatar className="size-9 text-sm" />}
+      {isUser && <UserAvatar className="size-8 text-xs" />}
       {!isUser && (
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-full border bg-muted">
-          <ModelIcon model={model && model !== AUTO ? model : ''} icon={icon} className="size-5" />
+        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-card">
+          <ModelIcon model={model && model !== AUTO ? model : ''} icon={icon} className="size-[1.125rem]" />
         </div>
       )}
       <div className={cn('flex min-w-0 flex-1 flex-col gap-1.5', isUser && 'items-end')}>
@@ -186,7 +185,7 @@ export default memo(function MessageItem({ m, isLast, asked }: { m: Message; isL
           <AskAnswers questions={asked} text={content} />
         ) : isUser ? (
           content && (
-            <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-primary px-4 py-2 whitespace-pre-wrap text-primary-foreground">
+            <div className="max-w-[85%] rounded-2xl rounded-tr-md bg-primary px-4 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-wrap text-primary-foreground">
               {/* a long message shows its first lines, fading out, until Show more */}
               <div ref={bubble} className={cn(!full && 'max-h-72 overflow-hidden', !full && long && '[mask-image:linear-gradient(to_bottom,#000_65%,transparent)]')}>
                 {quoted && <p className="mb-2 border-l-2 border-primary-foreground/50 pl-2.5 text-primary-foreground/75">{quoted[1].replace(/^> ?/gm, '').trimEnd()}</p>}
@@ -312,10 +311,7 @@ export default memo(function MessageItem({ m, isLast, asked }: { m: Message; isL
               variant="ghost"
               size="icon-xs"
               disabled={busy}
-              onClick={async () => {
-                const ok = await ask({ title: 'Delete message?', description: 'This message and everything after it will be deleted.', confirm: 'Delete', destructive: true });
-                if (ok !== null) void deleteMessage(m.id);
-              }}
+              onClick={() => void deleteMessage(m)}
               aria-label="Delete"
               title="Delete"
             >

@@ -2,17 +2,52 @@
 // server on the address the dev setup uses (the browser keeps its settings per address), and opens it in an app window.
 // Already running (this or pnpm dev): just opens the window. Closing this console stops the app.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CLIENT = join(ROOT, 'client');
-const PORT = 7331;
-const ADDRESS = `http://localhost:${PORT}`;
 
-const up = () => fetch(`http://127.0.0.1:${PORT}/api/network`, { signal: AbortSignal.timeout(2000) }).then((r) => r.status < 500, () => false);
+// This app's server answers there: 200, or 401 when it is locked (another program's page answers 404, or nothing does).
+const up = (port) => fetch(`http://127.0.0.1:${port}/api/settings/privacy`, { signal: AbortSignal.timeout(2000) }).then((r) => r.status === 200 || r.status === 401, () => false);
+// The port taken for a moment: the number the system gave (0 asks for any free one), or null when it is held (a
+// program answers there, or it cannot be taken).
+const answers = (port) =>
+  new Promise((done) => {
+    const c = connect(port, '127.0.0.1', () => (c.destroy(), done(true))).once('error', () => done(false));
+  });
+const take = async (port) =>
+  port && (await answers(port))
+    ? null
+    : new Promise((done) => {
+        const s = createServer().once('error', () => done(null));
+        s.listen(port, '127.0.0.1', () => {
+          const got = s.address().port;
+          s.close(() => done(got));
+        });
+      });
+
+// 7331 (the dev setup's address, so the browser keeps its settings), or, when another program holds it, a free port
+// kept in the server's config file (appPort) from then on: the settings belong to the address, so it stays the same.
+const CONFIG = process.env.TREV_CONFIG ?? join(process.env.APPDATA ?? join(homedir(), process.platform === 'darwin' ? 'Library/Application Support' : '.config'), 'trev-llm', 'config.json');
+const config = (() => {
+  try {
+    return JSON.parse(readFileSync(CONFIG, 'utf8'));
+  } catch {
+    return {};
+  }
+})();
+let PORT = config.appPort ?? 7331;
+if (!(await up(PORT)) && !(await take(PORT))) {
+  PORT = await take(0);
+  console.log(`Another program holds port ${config.appPort ?? 7331}: Trev LLM moves to ${PORT} (kept from now on).`);
+  mkdirSync(dirname(CONFIG), { recursive: true });
+  writeFileSync(CONFIG, JSON.stringify({ ...config, appPort: PORT }, null, 2));
+}
+const ADDRESS = `http://localhost:${PORT}`;
 
 // The newest change among the files the page is built from.
 const newest = (p) => {
@@ -28,7 +63,7 @@ function open() {
   spawn(cmd, { shell: true, stdio: 'ignore', detached: true }).unref();
 }
 
-if (await up()) {
+if (await up(PORT)) {
   console.log(`Trev LLM is already running: opening ${ADDRESS}`);
   open();
   process.exit(0);
@@ -57,6 +92,6 @@ function serve() {
   });
 }
 serve();
-for (let i = 0; i < 120 && !(await up()); i++) await new Promise((r) => setTimeout(r, 500));
+for (let i = 0; i < 120 && !(await up(PORT)); i++) await new Promise((r) => setTimeout(r, 500));
 console.log(`Trev LLM: ${ADDRESS} (close this window to stop it)`);
 open();

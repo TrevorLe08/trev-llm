@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ASPECTS, ImageChoice, imageChoice, imageModels, makeImage, setImageChoice } from '../chat/images.ts';
 import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.ts';
 import { heygenVoicesOf, loadHeygenVoices, setVoiceChoice, speak, VoiceChoice, voiceChoice, voiceModels, voicesFor } from '../chat/speech.ts';
+import { TitleChoice, setTitleChoice, titleChoice, titleModels, writeTitle } from '../chat/titles.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { pickPath } from '../core/pick.ts';
 import { choiceProvider, Custom, CUSTOM, Endpoint, endpoints, EP, publicChoice, publicEndpoints, saveEndpoints, withSavedKey } from '../models/endpoint.ts';
@@ -127,6 +128,7 @@ const TABS = {
   embedding: { list: embeddingModels, saved: embedChoice },
   image: { list: imageModels, saved: imageChoice },
   voice: { list: voiceModels, saved: voiceChoice },
+  title: { list: titleModels, saved: titleChoice },
 };
 settings.post('/:tab/models', async (req, res) => {
   const tab = TABS[req.params.tab as keyof typeof TABS];
@@ -197,7 +199,7 @@ settings.post('/pick', async (req, res) => {
   res.json({ path: await pickPath(o) });
 });
 
-// Sub providers (models/endpoint.ts): endpoints saved once and picked on the Embedding, Image and Voice tabs.
+// Sub providers (models/endpoint.ts): endpoints saved once and picked on the Embedding, Image, Voice and Title tabs.
 settings.get('/endpoints', (_req, res) => void res.json(publicEndpoints()));
 
 settings.post('/endpoints', (req, res) => {
@@ -265,6 +267,23 @@ settings.post('/voice/test', async (req, res) => {
   } catch (err) {
     throw new HttpError(400, friendlyError(err, b.choice.model));
   }
+});
+
+// The model that names chats after their first exchange (chat/titles.ts). Checked when saved, on a sample exchange: one
+// that cannot answer is refused now rather than leaving every chat with its first line as the title, unnoticed.
+settings.get('/title', (_req, res) => void res.json({ choice: publicChoice(titleChoice()) }));
+
+settings.put('/title', async (req, res) => {
+  const choice = withSavedKey(z.object({ choice: TitleChoice.nullable() }).parse(req.body).choice, titleChoice());
+  let sample = '';
+  if (choice)
+    try {
+      sample = await writeTitle(choice, 'Giải thích giúp mình định luật 2 Newton với một ví dụ.', 'Định luật 2 Newton: F = m·a. Ví dụ: đẩy xe 10 kg với lực 20 N thì xe tăng tốc 2 m/s².', { kind: 'title' }, AbortSignal.timeout(60_000));
+    } catch (err) {
+      throw new HttpError(400, friendlyError(err, choice.model));
+    }
+  setTitleChoice(choice);
+  res.json({ choice: publicChoice(titleChoice()), sample });
 });
 
 // The model image_create draws with (chat/images.ts). Checked only when tried: each picture may cost money.

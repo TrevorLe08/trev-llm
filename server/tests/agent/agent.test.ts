@@ -12,7 +12,7 @@ process.env.DATA_DIR = dataDir;
 process.env.AGENT_RETRY_MS = '10'; // a retried request does not wait seconds here
 const { db, run } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
-const { conversations } = await import('../../src/routes/conversations.ts');
+const { conversations, messages } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
 const { agentOptions, agentTools, dropOldResults, editText, inDir, psAnd } = await import('../../src/agent/tools.ts');
 const { appAgentTools } = await import('../../src/agent/app.ts');
@@ -52,7 +52,7 @@ const mock = http.createServer((req, res) => {
 mock.listen(0);
 run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'lm', 'LM', 'openai', `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`, '', 'local');
 
-const app = express().use(express.json()).use('/conversations', conversations).use('/', chat);
+const app = express().use(express.json()).use('/conversations', conversations).use('/messages', messages).use('/', chat);
 app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
 const server = app.listen(0);
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -326,6 +326,68 @@ test('Undo undoes what the run did (CRLF byte for byte, new files gone) and keep
 const newRun = async (body: object = {}) => JSON.parse((await post('/conversations', { agentDir: work, ...body })).text).conversation as { id: string; notebook_id: string | null };
 const ask = (id: string, content = 'go') => post(`/conversations/${id}/messages`, { providerId: 'lm', model: 'small', content });
 const lastReply = async (id: string) => (await (await fetch(`${base}/conversations/${id}`)).json()).messages.at(-1);
+
+test('review lists what the runs changed with a diff; deleting a message puts the folder back to before it', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-review-'));
+  mkdirSync(path.join(dir, 'src'));
+  writeFileSync(path.join(dir, 'src', 'a.txt'), 'one\ntwo\nthree\n');
+  writeFileSync(path.join(dir, 'b.txt'), 'gone soon');
+  const conv = JSON.parse((await post('/conversations', { agentDir: dir })).text).conversation;
+  const json = async (url: string) => (await fetch(base + url)).json();
+  const task = async (content: string, work: () => void) => {
+    reply = () => (work(), { call: { name: 'finish', args: { summary: 'Done.' } } });
+    await post(`/conversations/${conv.id}/messages`, { providerId: 'lm', model: 'small', content });
+    return (await json(`/conversations/${conv.id}`)).messages.slice(-2) as { id: string }[]; // the task and its reply
+  };
+  const [ask1, run1] = await task('first', () => {
+    writeFileSync(path.join(dir, 'src', 'a.txt'), 'one\n2\nthree\nfour\n');
+    rmSync(path.join(dir, 'b.txt'));
+    writeFileSync(path.join(dir, 'new.txt'), 'new\n');
+  });
+  const [ask2, run2] = await task('second', () => writeFileSync(path.join(dir, 'second.txt'), 'x\n'));
+
+  // since the first run: all of it, with lines counted; since the second: only its file
+  const all = await json(`/conversations/${conv.id}/changes`);
+  assert.deepEqual(all.runs, [run1.id, run2.id]);
+  assert.equal(all.from, run1.id);
+  assert.deepEqual(all.files, [
+    { path: 'b.txt', status: 'D', add: 0, del: 1 },
+    { path: 'new.txt', status: 'A', add: 1, del: 0 },
+    { path: 'second.txt', status: 'A', add: 1, del: 0 },
+    { path: 'src/a.txt', status: 'M', add: 2, del: 1 },
+  ]);
+  assert.deepEqual((await json(`/conversations/${conv.id}/changes?from=${run2.id}`)).files, [{ path: 'second.txt', status: 'A', add: 1, del: 0 }]);
+  const one = await json(`/conversations/${conv.id}/changes?path=${encodeURIComponent('src/a.txt')}`);
+  assert.match(one.patch, /@@ -1,3 \+1,4 @@\n one\n-two\n\+2\n three\n\+four/);
+  // the folder's tree and a file of it; nothing outside it, and only pictures as they are
+  assert.deepEqual((await json(`/conversations/${conv.id}/files`)).files, ['new.txt', 'second.txt', 'src/', 'src/a.txt']);
+  assert.deepEqual(await json(`/conversations/${conv.id}/file?path=new.txt`), { text: 'new\n' });
+  assert.equal((await fetch(`${base}/conversations/${conv.id}/file?path=${encodeURIComponent('../x.txt')}`)).status, 400);
+  assert.equal((await fetch(`${base}/conversations/${conv.id}/file?path=new.txt&raw=1`)).status, 400);
+
+  // deleting the second task takes back its run only; what the user changed since is kept
+  writeFileSync(path.join(dir, 'new.txt'), 'mine\n');
+  const del = async (id: string, query = '') => (await fetch(`${base}/messages/${id}${query}`, { method: 'DELETE' })).json();
+  const d2 = await del(ask2.id);
+  assert.deepEqual(d2.undone, { restored: [], removed: ['second.txt'], kept: [] });
+  assert.deepEqual(d2.messages.map((m: { id: string }) => m.id), [ask1.id, run1.id]);
+  assert.ok(!existsSync(path.join(dir, 'second.txt')));
+  // deleting the first reply puts the folder back as it was before the chat, but for the user's own file
+  const d1 = await del(run1.id);
+  assert.deepEqual(d1.undone, { restored: ['b.txt', 'src/a.txt'], removed: [], kept: ['new.txt'] });
+  assert.equal(readFileSync(path.join(dir, 'src', 'a.txt'), 'utf8'), 'one\ntwo\nthree\n');
+  assert.equal(readFileSync(path.join(dir, 'b.txt'), 'utf8'), 'gone soon');
+  assert.equal(readFileSync(path.join(dir, 'new.txt'), 'utf8'), 'mine\n');
+  assert.deepEqual((await json(`/conversations/${conv.id}/changes`)).runs, []); // no reply left to review
+
+  // files=keep deletes the messages only
+  const [ask3] = await task('third', () => writeFileSync(path.join(dir, 'third.txt'), 'x\n'));
+  const d3 = await del(ask3.id, '?files=keep');
+  assert.equal(d3.undone, undefined);
+  assert.ok(existsSync(path.join(dir, 'third.txt')));
+  await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
+  rmSync(dir, { recursive: true, force: true });
+});
 
 test('a call written as text runs, a round without a call gets a reminder, and the run stops after two in a row', async () => {
   const conv = await newRun();

@@ -1,62 +1,68 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @plugin '@tailwindcss/typography';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
 @custom-variant dark (&:is(.dark *));
 
+/* Graphite: one cool-tinted gray family (hue 260, barely any chroma) and one muted blue accent, used only for primary
+   actions, the current selection and state. The sidebar is a second, slightly darker neutral layer. */
 :root {
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  --background: oklch(0.99 0.002 260);
+  --foreground: oklch(0.22 0.01 260);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.22 0.01 260);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.546 0.245 262.881);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.637 0.237 25.331); /* red-500 */
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.623 0.214 259.815);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-accent: oklch(0.94 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
+  --popover-foreground: oklch(0.22 0.01 260);
+  --primary: oklch(0.53 0.13 255);
+  --primary-foreground: oklch(0.99 0.002 260);
+  --secondary: oklch(0.955 0.004 260);
+  --secondary-foreground: oklch(0.26 0.01 260);
+  --muted: oklch(0.955 0.004 260);
+  --muted-foreground: oklch(0.5 0.012 260);
+  --accent: oklch(0.945 0.005 260);
+  --accent-foreground: oklch(0.22 0.01 260);
+  --destructive: oklch(0.58 0.2 25);
+  --border: oklch(0.91 0.005 260);
+  --input: oklch(0.88 0.006 260);
+  --ring: oklch(0.53 0.13 255);
+  --sidebar: oklch(0.97 0.004 260);
+  --sidebar-foreground: oklch(0.22 0.01 260);
+  --sidebar-accent: oklch(0.925 0.006 260);
+  --sidebar-accent-foreground: oklch(0.2 0.01 260);
+  --sidebar-border: oklch(0.91 0.005 260);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.623 0.214 259.815);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.637 0.237 25.331);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.623 0.214 259.815);
-  --sidebar: oklch(0.18 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
+  --background: oklch(0.205 0.006 260);
+  --foreground: oklch(0.95 0.004 260);
+  --card: oklch(0.235 0.007 260);
+  --card-foreground: oklch(0.95 0.004 260);
+  --popover: oklch(0.245 0.008 260);
+  --popover-foreground: oklch(0.95 0.004 260);
+  --primary: oklch(0.72 0.1 250);
+  --primary-foreground: oklch(0.2 0.02 255);
+  --secondary: oklch(0.27 0.008 260);
+  --secondary-foreground: oklch(0.95 0.004 260);
+  --muted: oklch(0.27 0.008 260);
+  --muted-foreground: oklch(0.72 0.012 260);
+  --accent: oklch(0.275 0.008 260);
+  --accent-foreground: oklch(0.95 0.004 260);
+  --destructive: oklch(0.66 0.18 25);
+  --border: oklch(0.92 0.01 260 / 9%);
+  --input: oklch(0.92 0.01 260 / 14%);
+  --ring: oklch(0.72 0.1 250);
+  --sidebar: oklch(0.185 0.006 260);
+  --sidebar-foreground: oklch(0.95 0.004 260);
+  --sidebar-accent: oklch(0.255 0.008 260);
+  --sidebar-accent-foreground: oklch(0.97 0.004 260);
+  --sidebar-border: oklch(0.92 0.01 260 / 7%);
 }
 
 @theme inline {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, 'Cascadia Code', Consolas, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -98,6 +104,7 @@
   /* 18px instead of the browser's 16px: easier to read on a laptop. Text and spacing set in rem grow with it. */
   html {
     font-size: 112.5%;
+    font-family: var(--font-sans); /* on <html>, so a font picked in Settings → Appearance (an inline style there) wins */
   }
   /* KaTeX's hidden copy of each formula for screen readers is absolutely positioned: without this it is placed against the
      page, and formulas far down a chat made the whole page scroll. */
@@ -122,8 +129,15 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
+    caret-color: var(--primary);
     overflow: hidden; /* every page scrolls inside its own panels; the page itself never does */
     user-select: none; /* only chat messages and inputs are selectable */
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 28%, transparent);
+  }
+  :focus-visible {
+    outline-offset: 2px;
   }
   input,
   textarea,

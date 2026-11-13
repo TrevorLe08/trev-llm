@@ -1,0 +1,955 @@
+// The Help guides in Vietnamese (guides.ts puts them with the English ones). Button and menu names are written as they
+// appear in the app, in English. ![alt](help:name) is a screenshot: HelpSectionPage picks its light or dark copy.
+export const VI: Record<string, string> = {
+  'quick-start': `**Trev LLM là app học tập dùng AI.** Bạn đưa giáo trình, slide, đề cương vào, rồi:
+
+- **Hỏi đáp có trích dẫn** từ chính tài liệu, kèm số trang để mở ra kiểm lại ([Notebooks](/help/notebooks)).
+- **Tạo đồ ôn tập:** study guide, flashcard, quiz, mind map, slide, infographic, podcast và video có giọng đọc.
+- **Giao việc nhiều bước cho Agent:** giải bài trong sách, viết và chạy code, lập kế hoạch học ([Agent](/help/agent)).
+- **Chạy hoàn toàn trên máy** bằng model local, để tài liệu không ra khỏi máy ([Riêng tư](/help/privacy)).
+
+AI có thể sai. Dùng trích dẫn để kiểm lại, nhất là trước khi thi.
+
+## 1. Thêm provider
+
+App không tự mang model. Bạn nối nó với một **provider** (nơi model chạy):
+
+- **API key của hãng:** OpenAI, Google Gemini, Anthropic Claude, OpenRouter. Nhanh nhất, trả theo lượng dùng.
+- **Model trên máy:** llama.cpp (app tự bật khi cần) hoặc server có sẵn như Ollama. Chạy offline.
+- **Cổng trung gian** như 9Router: một địa chỉ gom nhiều model.
+
+Vào **Settings → Providers → Add provider** và chọn ở ô **Service**:
+
+![Danh sách Service khi thêm provider](help:provider-service)
+
+Chọn một hãng thì app tự điền tên, loại API và địa chỉ; bạn chỉ dán API key:
+
+![Form thêm provider Google Gemini](help:provider-add)
+
+| Ô | Điền gì |
+|---|---|
+| **Service** | OpenAI, Google Gemini, Anthropic Claude, OpenRouter, hoặc **Other** cho 9Router, Ollama, server khác |
+| **Name** | Tên hiển thị. Bấm icon bên trái để đổi icon |
+| **Type** | **OpenAI-compatible** (OpenAI, OpenRouter, 9Router, Ollama…), **Anthropic-compatible** (Claude, có prompt caching), **Google SDK (Gemini)** (API riêng của Google) |
+| **API key** | Link **Get an API key** dẫn tới trang lấy key. Key chỉ lưu trên máy này |
+| **Where it runs** | *Internet (cloud)* hay *This computer (local)*. Quyết định quyền riêng tư |
+
+Bấm **Add**, rồi **Test connection**.
+
+> Ollama: chọn **Other**, Base URL \`http://localhost:11434/v1\`. File \`.gguf\` thì không cần provider mới: chọn provider **llama.cpp**, xem [Models và icon](/help/models).
+
+## 2. Chọn model
+
+Thanh trên cùng: ô trái là **provider**, ô phải là **model**.
+
+![Danh sách model ở thanh trên](help:model-picker)
+
+- **Auto** tự chọn model cho từng tin nhắn: model gắn sao ⭐ trước; việc khó thì model mạnh trước, việc thường thì model rẻ trước.
+- Chấm xanh **Online**: máy đang có internet. Mất mạng thì provider cloud bị khóa.
+- **Bình thí nghiệm:** gửi thử một tin ngắn để biết model có trả lời được không.
+- **Thanh trượt:** cài đặt riêng của model (system prompt, tham số).
+- Nút ở góc phải: bật tắt **panel bên phải**.
+
+> Một chat luôn dùng một provider. Ô provider có ổ khóa nghĩa là chat đã gắn với provider đó; muốn đổi thì mở chat mới.
+
+## 3. Chat
+
+![Một cuộc chat](help:chat)
+
+Gõ ở ô dưới cùng, **Enter** để gửi, **Shift + Enter** để xuống dòng. Dòng nhỏ dưới ô cho biết tin nhắn đi đâu (Local hay Cloud, tới provider nào).
+
+## Thanh bên
+
+![Thanh bên](help:sidebar)
+
+- Dòng trên cùng: logo và nút **thu gọn** thanh bên (thu thành dải icon).
+- **New chat** mở chat mới. **Search** (hoặc **Ctrl + K**) tìm chat, lượt agent, Trev, notebook, bài Help và trang.
+- **Trevs** và **Notebooks**: mỗi mục hiện 5 chat mới nhất; bấm icon để gập hoặc mở. Nút bên phải tiêu đề tạo mục mới.
+- **Chats**: chat thường. Menu **…** của mỗi dòng có **Rename**, **Move to Trev**, **Delete**.
+- Dưới cùng: **Chat**, **Agent** (chấm vàng khi một lượt đang chờ bạn), **Help**, **Manage** (Models, Usage, MCP, Skills, Settings, Theme) và hồ sơ của bạn.
+- **Cửa sổ hẹp** (từ 1024 px trở xuống): thanh bên trượt đè lên trang. Bấm ra ngoài, nhấn **Esc** hoặc mở một chat để đóng. Panel bên phải cũng vậy.
+
+## Tiếp theo
+
+- Học từ tài liệu: [Notebooks](/help/notebooks).
+- Chat tốt hơn: [Chat hiệu quả](/help/chat).
+- Đỡ tốn token: [Token và context](/help/context).
+- Việc dài với cùng tài liệu: [Trevs](/help/projects).
+`,
+
+  chat: `Những gì bạn dùng hằng ngày quanh ô nhập tin nhắn.
+
+![Ô nhập tin nhắn](help:composer)
+
+## Gửi và đính kèm
+
+- **Enter** gửi, **Shift + Enter** xuống dòng. Rê chuột vào ô để xem nhắc phím.
+- **Kẹp giấy**, kéo thả hoặc dán (Ctrl + V) để đính kèm ảnh và tài liệu (PDF, Word, Excel, PowerPoint, txt, md, csv), tối đa 20 MB mỗi file.
+- Ảnh chỉ đọc được với model có **vision**; model không có vision thì app báo khi gửi.
+- Code hay cả thư mục thì đưa vào **Trev** ([Trevs](/help/projects)).
+- Gửi file bằng model **cloud** thì app hỏi lại trước.
+
+## Các nút dưới ô
+
+| Nút | Làm gì |
+|---|---|
+| **Tools on/off** | Cho model dùng MCP và skill. Mỗi lệnh hay lần gọi MCP đều hỏi **Allow / Always allow / Deny**. Model phải hỗ trợ tool calling |
+| **Profile on/off** | Gửi hay không tên và bio của bạn. Với model cloud, chỉ gửi khi bật ở Settings → Privacy |
+| **Thinking** | Mức suy nghĩ: **Off / Low / Medium / High** hoặc **Default**. Chỉ hiện với model biết suy nghĩ |
+
+Câu đơn giản (dịch, sửa chính tả) để Thinking thấp cho nhanh và rẻ; toán, code khó để Medium hoặc High. Phần suy nghĩ cũng tính token.
+
+## Gõ / cho lệnh và skill
+
+Gõ \`/\` ở đầu ô hoặc sau dấu cách để mở danh sách; **Tab** hoặc **Enter** chọn.
+
+![Danh sách lệnh và skill khi gõ /](help:slash)
+
+- **/compact** tóm tắt chat để giải phóng context, có thể thêm yêu cầu: \`/compact giữ lại các quyết định về code\`. Xem [Token và context](/help/context).
+- **/tên-skill** gọi một skill, xem [Skills](/help/skills).
+
+## Sửa, nhánh, trả lời lại, xoá
+
+- **Sửa tin nhắn** tạo một **nhánh** mới, không ghi đè. Mũi tên **‹ ›** dưới tin để chuyển nhánh.
+- **Regenerate** bắt model trả lời lại, cũng thành nhánh mới.
+- **Stop** dừng câu trả lời; phần đã viết được giữ.
+- **Delete** xoá tin đó và mọi tin sau nó. Trong lượt agent có folder, app hỏi có đưa folder về như trước không, xem [Agent](/help/agent).
+
+## Tìm kiếm
+
+Bấm **Search** trên thanh bên hoặc nhấn **Ctrl + K** ở bất kỳ đâu.
+
+![Hộp tìm kiếm](help:search)
+
+- Chưa gõ: **Recents** và **Actions** (New chat, New agent task, New Trev, New notebook).
+- Khi gõ: tìm trong tiêu đề **và nội dung** chat, lượt agent, tên Trev, notebook, nội dung các bài Help (cả hai ngôn ngữ) và các trang.
+- Tab **All / Chats / Trevs / Notebooks / Help / Pages** lọc theo loại. **Tab** đổi tab, **↑ ↓** di chuyển, **Enter** mở, **Esc** đóng.
+
+## Đọc một câu trả lời
+
+- **Thinking…** cho biết model đang nghĩ gì; xong thì gập lại thành **Thought for …**, bấm để mở.
+- Các bước dùng công cụ gom dưới một dòng tóm tắt, ví dụ "Read 2 files, changed a file, ran a command **+20 −3**" (xanh: dòng thêm, đỏ: dòng xoá). Bấm để mở từng bước, bấm bước để xem tham số và kết quả.
+- Tin bạn gửi dài hơn khoảng 12 dòng được thu gọn: **Show more** / **Show less**.
+- Rê chuột vào câu trả lời để thấy nút chép, sửa, trả lời lại, xoá và số token, thời gian, tiền.
+- File AI làm hiện dưới câu trả lời ([AI tạo file](/help/files)); biểu đồ, quiz, checklist bấm được ngay ([Giao diện thông minh](/help/interactive)).
+
+## Panel bên phải
+
+Nút góc trên phải bật tắt panel: **Context** (token đã dùng), **Skills used**, **Tools used** và **Files sent** (chat Trev thì là **Sources**). Xem [Token và context](/help/context).
+
+## Tạo ảnh
+
+1. Chọn model vẽ ở **Models → Image** (9Router, Google Gemini, hoặc server ảnh kiểu OpenAI trên máy), bấm **Use this model**. **Try** vẽ thử một ảnh, không lưu.
+2. Nhờ trong chat: "vẽ con cáo trong tuyết". AI gọi \`image_create\`; lần đầu app hỏi vì mỗi ảnh có thể tốn tiền.
+3. Sửa ảnh: nói ảnh nào và sửa gì ("đổi nền ảnh fox.png thành màu xanh"). Chỉ model nhận ảnh đầu vào (như Gemini Nano Banana) sửa đúng ảnh cũ; model chỉ vẽ từ chữ sẽ vẽ ảnh mới.
+
+Ảnh nằm dưới câu trả lời (chat thường), trong **Created by AI** (Trev), hoặc trong folder (agent, Undo xoá được). **Notebook không vẽ ảnh.** Chi phí xem ở **Usage**, mục **Pictures**.
+
+## Mẹo
+
+- Mỗi chủ đề một chat: chat dài và lẫn lộn làm model chậm, tốn token, dễ nhầm.
+- Nói rõ vai trò, định dạng, độ dài ở tin đầu. Muốn luôn như vậy thì dùng [Cá nhân hóa](/help/personalization) hoặc Instructions của Trev.
+- Câu trả lời chưa ổn: sửa câu hỏi cho cụ thể hơn thay vì nhắn sửa nhiều lượt.
+`,
+
+  context: `Mỗi lần bạn gửi tin, model nhận lại **toàn bộ** cuộc chat, cộng hướng dẫn hệ thống, file và danh sách công cụ. Chat càng dài thì mỗi tin càng tốn, càng chậm, và cuối cùng chạm giới hạn của model. Mục **Context** ở panel bên phải cho bạn thấy điều đó.
+
+![Panel Context](help:context)
+
+## Đọc mục Context
+
+- Dòng đầu: phần trăm đã dùng và **đã dùng / giới hạn** (ví dụ \`2k / 1M\`).
+- Thanh màu và danh sách chia ra: **Messages**, **Summary (/compact)**, **System prompt**, **Trev files**, **MCP tools**, **Skills**, **Attachments**, **Images**, **Last reply**, **Free**.
+- *Total from the provider; the breakdown is estimated*: tổng do provider báo, cách chia là ước lượng.
+
+| Provider | Giới hạn context lấy từ |
+|---|---|
+| Google Gemini | Danh sách model của Google |
+| Anthropic Claude | \`max_input_tokens\` |
+| OpenRouter | Provider báo sẵn |
+| llama.cpp | Cấu hình nạp model |
+| OpenAI | **Không công bố**, nên chỉ hiện số đã dùng |
+
+## /compact khi chat dài
+
+Gõ **/compact** (có thể thêm yêu cầu). Model tóm tắt cuộc chat; từ tin sau nó chỉ nhận **bản tóm tắt + tin mới**.
+
+- Bản tóm tắt hiện thành dải *Conversation compacted*, bấm để đọc.
+- **Các tin trước đó bị xoá hẳn** (cả các nhánh). File AI đã tạo trong đó vẫn tải được dưới dải tóm tắt.
+- Lượt agent tự compact theo cách khác (tin cũ chỉ mờ đi, không bị xoá), xem [Agent](/help/agent).
+
+## Trang Usage
+
+**Manage → Usage** liệt kê mọi lần app gọi model (chat, viết lại câu hỏi khi tìm trong notebook, /compact, Studio, tóm tắt nguồn, embedding, đặt tên chat, ảnh, giọng đọc) với số token provider đếm, theo **Today / 24h / 7 days / 30 days / All**.
+
+![Trang Usage trong 7 ngày](help:usage)
+
+- Tổng, biểu đồ theo giờ hoặc ngày, theo provider, theo việc, theo model, và **Latest calls** (10 lần mỗi trang).
+- Tiền chỉ có khi model có giá (danh sách **Prices** ở trang Models, hoặc provider tự báo như OpenRouter). Đây là ước tính, không phải hoá đơn.
+- Số token ghi đủ (1,412,345) để so với trang của hãng. Xoá chat thì số liệu vẫn còn.
+- **Ô tìm** lọc theo model, provider hoặc tên chat. **Show filters** mở các tag *What for*, *Provider*, *Model*: bấm một lần để chỉ lấy (xanh), lần hai để loại (đỏ), lần ba để bỏ. Cùng nhóm là "một trong số đó", khác nhóm là "khớp tất cả".
+
+![Bộ lọc: chỉ lấy Chat replies và Question rewrites](help:usage-filters)
+
+## Tiết kiệm token
+
+1. **Mỗi chủ đề một chat.** Hiệu quả nhất.
+2. **Việc dễ dùng model nhỏ hoặc local**; gắn sao ⭐ model tin dùng để Auto ưu tiên.
+3. **Thinking thấp** cho câu đơn giản.
+4. **Tài liệu dùng nhiều lần** đưa vào [Trev](/help/projects) thay vì đính kèm lại.
+5. **Tắt Tools** khi không cần: danh sách MCP và skill cũng chiếm context.
+6. **Không dán cả file lớn** khi chỉ cần vài đoạn.
+7. **Studio:** chọn model rẻ trước khi tạo, xem [Notebooks](/help/notebooks).
+8. Xem tiền đi đâu ở **Usage**, lọc theo việc hoặc model.
+`,
+
+  projects: `**Trev** dành cho việc dài với cùng tài liệu và cùng cách làm: một môn học, luận văn, một codebase. Trev gom **Instructions** (lời dặn chung), **Sources** (file nguồn) và các chat liên quan. Giống GPTs của ChatGPT hay Gem của Gemini.
+
+![Trang Trev](help:project)
+
+Tạo Trev bằng nút cạnh chữ **Trevs** trên thanh bên, hoặc **New Trev** ở trang **Trevs** (bấm chữ Trevs). Trang Trevs có ô tìm và sắp xếp; bấm icon trên thẻ để chọn emoji.
+
+## Trang của một Trev
+
+- **Bên trái:** tên Trev (menu **…** để sửa tên, mô tả hoặc xoá), ô chat để mở chat mới ngay trong Trev, và danh sách **Chats**. Rê chuột vào một chat để đổi tên, xoá, hoặc tick nhiều chat để xoá cùng lúc.
+- **Bên phải:** **Local only**, **Instructions**, **Sources**, **Created by AI**.
+
+![Cột bên phải của trang Trev](help:project-side)
+
+## Instructions
+
+Bấm **Add** (hoặc **Edit**) ở **Instructions** để dặn AI cách làm việc trong **mọi chat của Trev**: vai trò, giọng văn, ngôn ngữ, điều cần tránh, cách trích nguồn.
+
+> Ví dụ: "Bạn là cố vấn luận văn của tôi. Trả lời bằng tiếng Việt học thuật, nêu tên file nguồn khi dùng, nói rõ nếu nguồn không có thông tin."
+
+## Sources
+
+Bấm **Add** để thêm file hoặc cả **folder**, hoặc kéo thả vào cột phải.
+
+- Nhận PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), text, Markdown, CSV, code, LaTeX và ảnh. Không đọc chữ trong bản scan (scan đọc được trong [Notebooks](/help/notebooks)); không nhận .doc/.xls/.ppt đời cũ.
+- Tối đa 1000 file, 200 MB mỗi Trev. Folder giữ nguyên cấu trúc. Tự bỏ qua \`node_modules\`, \`.git\`, \`dist\`, \`build\`, \`.venv\`…
+- Rê chuột vào file hay folder để đổi tên (gõ đường dẫn có folder để chuyển file). **New folder** tạo folder.
+- Dòng cuối cho biết số file và số token.
+
+**Model đọc nguồn thế nào:** nguồn vừa trong **nửa context** của model (tối đa khoảng 100k token) thì được gửi nguyên văn kèm mỗi tin. Nhiều hơn thì model chỉ thấy danh sách file và tự tìm, tự mở bằng \`project_search\`, \`project_read\`, \`project_list\` (cần tool calling; luôn bật trong chat Trev). Ảnh: tối đa 10 ảnh với model có vision thì gửi kèm, nhiều hơn thì model tự mở khi cần.
+
+## Created by AI
+
+AI trong chat Trev có thể **lưu file mới**: script, Markdown, CSV, Word, Excel, PowerPoint, PDF ([AI tạo file](/help/files)).
+
+- AI **chỉ tạo mới**, không sửa hay xoá file của bạn. Trùng tên thì thành \`a (2).py\`. Nhờ sửa thì AI tạo bản sao đã sửa cạnh bản gốc.
+- Bấm file để **xem** (Word, Excel, PDF hiện nội dung; PowerPoint hiện từng slide), **tải về**, hoặc **Use as a source**.
+- Tải script do AI viết (.bat, .ps1, .sh, .py, .js, .html…) thì app hỏi lại. **Đọc code trước khi chạy.**
+
+## Chat trong Trev
+
+- Chat Trev có địa chỉ riêng \`/trevs/…/chat/…\`, và dải tên Trev ở đầu chat để quay về trang Trev.
+- Chat Trev **không đính kèm file**: kéo file vào ô chat là thêm vào Sources.
+- Chat thường chuyển vào Trev được (menu **…** → **Move to Trev**), nhưng **không chuyển ra** hay sang Trev khác.
+- **Xoá Trev là xoá luôn các chat bên trong.**
+
+## Local only
+
+Bật **Local only** thì chat của Trev chỉ dùng model local, và agent đọc Trev này cũng không được ra web. Dùng cho tài liệu riêng tư, xem [Riêng tư](/help/privacy).
+
+## Mẹo
+
+- Một Trev cho một đề tài; mỗi câu hỏi lớn một chat mới.
+- Đặt tên file rõ ràng (\`chuong-2-solar.md\` hơn \`final2.md\`): AI chọn file theo tên.
+`,
+
+  notebooks: `**Notebook** là nơi học từ tài liệu của bạn, giống NotebookLM: thêm nguồn, hỏi đáp có trích dẫn, và để **Studio** làm flashcard, quiz, slide, podcast… từ chính các nguồn đó. Notebook tách riêng khỏi Trev.
+
+Tạo notebook bằng nút cạnh chữ **Notebooks** trên thanh bên. Trang **Notebooks** liệt kê mọi notebook dạng thẻ (menu **⋮** để đổi tên, xoá; bấm icon để chọn emoji).
+
+## Màn hình notebook
+
+Mở một notebook thì thanh bên của app nhường chỗ cho ba cột:
+
+- **Trái, Sources:** nguồn và ghi chú. Khi đang trong một chat, bên dưới có Context, Skills used, Tools used của chat đó.
+- **Giữa:** chat của notebook.
+- **Phải, Studio** (hoặc trình soạn ghi chú khi bạn mở một ghi chú).
+
+Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định); nút trên thanh trên ẩn hiện từng cột; logo ở góc trái đưa về chat thường. Cửa sổ hẹp thì Sources và Studio trượt đè lên chat.
+
+## Sources
+
+- **Add sources**, hoặc kéo thả vào cột hay vào ô chat: PDF, Word, PowerPoint, Excel, text, Markdown, ảnh… Tối đa 300 nguồn. Chat notebook không nhận đính kèm: thả file vào ô chat là thêm nguồn.
+- **Tick** nguồn nào thì chat và Studio đọc nguồn đó; **Select all sources** chọn hoặc bỏ tất cả. Số bên phải là số token của nguồn.
+- **Cỡ tối đa:** PDF 500 MB và 3.000 trang, file khác 50 MB. File được đọc lần lượt (dòng nguồn hiện *Reading*), nên thêm nhiều file lớn một lúc vẫn an toàn.
+- **Ảnh** làm nguồn: chữ trong ảnh được OCR; ảnh không có chữ giữ nguyên làm ảnh. Model có vision tự mở được một trang PDF, slide hay ảnh để xem hình và công thức.
+- **Ảnh trong tài liệu** được tách sẵn: bấm số trích dẫn sẽ thấy ảnh của đúng trang; AI có thể chèn ảnh vào câu trả lời.
+- **PDF scan** và **PDF lỗi font** được OCR ngay trên máy, không tốn token. Dòng nguồn hiện *Reading scan 12/300* (khoảng 5 giây một trang dày); tắt app thì lần sau đọc tiếp. **Tam giác vàng** nghĩa là có trang đọc kém, kiểm lại trước khi trích.
+- **Create note** viết ghi chú Markdown, tự lưu. Ghi chú cũng là một nguồn: tick thì chat đọc được.
+- Nhờ AI "lưu thành ghi chú" thì nó tạo **ghi chú chưa tick** (để chat không đọc lại lời AI như tài liệu), cuối ghi chú có mục **Sources** liệt kê trích dẫn. Đọc thấy ổn thì tick.
+
+## Hỏi đáp có trích dẫn
+
+- Mỗi câu hỏi chỉ gửi **các đoạn khớp** từ nguồn đã tick, rẻ hơn nhiều so với gửi nguyên văn. Khi cần, AI tự tìm thêm (\`source_search\`) và đọc (\`source_read\`).
+- Đoạn được chọn theo **từ khoá**; bật [Embedding](/help/embedding) thì theo cả **nghĩa** (hỏi tiếng Việt vẫn ra sách tiếng Anh).
+- AI ghi **[n]** sau mỗi ý lấy từ nguồn. Bấm **[n]** để xem đoạn trích, tên nguồn, số trang; PDF mở đúng trang. Số không khớp đoạn nào bị đánh dấu chưa kiểm chứng. Câu trả lời không trích nguồn nào có khung vàng báo.
+- **Search first on:** app không gửi kèm đoạn nào, AI phải tự tìm trước. Ít token hơn nhưng thêm một bước; hỏi đúng tên ("bài 3.16", "định lý Bayes") là tìm tốt nhất.
+
+## Tóm tắt sẵn và Overview
+
+Câu hỏi bao quát cả cuốn khó trả lời từ vài đoạn trích. Với nguồn lớn:
+
+1. Chọn model ở thanh trên (không dùng **Auto**), bấm **Prepare summaries** dưới danh sách nguồn. App tóm tắt từng phần **một lần** rồi lưu (dòng nguồn hiện *Summarizing 3/12*).
+2. Bật **Overview on** dưới ô chat: AI trả lời từ bản tóm tắt. Tắt khi hỏi chi tiết.
+3. Nút sách cạnh nguồn mở bản tóm tắt. Sửa nguồn thì bản tóm tắt bị đánh dấu là cũ.
+
+Studio và Agent cũng dùng các bản tóm tắt này.
+
+## Studio
+
+Studio làm tài liệu học từ các nguồn đã tick, bằng model đang chọn ở thanh trên.
+
+| Loại | Kết quả |
+|---|---|
+| **Study guide** | Bài học chia phần: cần nắm gì, ví dụ, dễ nhầm, câu **Test yourself**. **Got it** đánh dấu đã học, **Quiz me in the chat** nhờ AI hỏi thêm. Làm kèm được Summary, Key points, FAQ, Data table |
+| **Flashcards** | Thẻ lật, đánh dấu biết hay chưa, tính điểm; sửa, thêm, xoá, xáo |
+| **Quiz** | Từng câu, có gợi ý và giải thích; **Explain** hỏi tiếp trong chat. Thoát ra vẫn làm tiếp được. **Extend mode**: câu hỏi mới phát triển từ nguồn |
+| **Mind map** | Mở gập từng nhánh, kéo, **Ctrl + cuộn** để zoom; tải SVG/PNG; dấu **?** để hỏi về một ý |
+| **Slides** | Xem từng trang; tải PDF, PNG hoặc .zip. Mỗi slide một bố cục hợp nội dung, công thức LaTeX hiện đúng |
+| **Infographic** | Poster số liệu và ý chính, đổi bố cục ngay trên poster; tải SVG/PNG |
+| **Podcast** | **Conversation** (2–4 người) hoặc **Lesson** (1–2 giáo viên); ngắn ~3 phút, vừa ~6, dài ~11. Sóng âm để tua, tốc độ 0,5×–2×, kịch bản tô sáng câu đang đọc |
+| **Video** | Slide có thuyết minh thành file **MP4** kết thúc bằng cảnh logo. Chọn **Visual style** và số ảnh minh hoạ (cần model **Image**). Phím Space/K, ←/→, F, C |
+
+Bấm một loại để mở hộp tuỳ chọn: số lượng (**Fewer / Standard / More**), độ khó, ngôn ngữ, nguồn dùng, ô **Focus** ("chỉ chương về bộ nhớ"), **Also add** (chỉ Study guide). Kết quả chạy nền.
+
+**Nhờ trong chat cũng được:** "tạo 20 flashcard khó về chương 2", "quiz extend mode chương 3". AI gửi yêu cầu sang Studio với đủ các tuỳ chọn trên; kết quả hiện **ngay trong chat** (quiz và flashcard làm tại chỗ, podcast nghe tại chỗ) và trong cột Studio.
+
+- Mỗi thẻ, câu hỏi, dòng báo cáo kèm **đoạn trích** được kiểm lại trong nguồn; không tìm thấy thì có cảnh báo vàng.
+- Menu **⋮**: **Rename**, **Prompt and sources**, **Delete**, và **Record again** cho podcast, video.
+- **Xuất file** không tốn token: Markdown, Word, PDF, Excel, CSV, PNG, MP4 tuỳ loại ([AI tạo file](/help/files)).
+
+### Podcast, video và giọng đọc
+
+- Chọn model đọc ở **Models → Voice**. **edge-tts** của 9Router miễn phí, có Hoài My (nữ) và Nam Minh (nam). Gemini TTS có 30 giọng. **Try** để nghe thử.
+- Cần key riêng? Ở tab Embedding, Image, Voice chọn **Add a sub provider…**: đặt tên, chọn **OpenAI-compatible** hoặc **Google SDK**, nhập địa chỉ và key.
+- AI viết kịch bản trước rồi đọc từng câu (*Recording 12/40*). Lỗi giữa chừng hay chưa chọn giọng thì kịch bản vẫn giữ: menu **⋮** → **Record again**.
+- Video: đọc xong, app tự làm MP4 (*Making the video…*, khoảng 10–20 giây) bằng Edge hoặc Chrome chạy ngầm. Máy không có Edge/Chrome thì video không có cảnh logo cuối.
+- Chỉ notebook có giọng đọc. Model đọc cloud nhận từng câu kịch bản; Local only chặn nó.
+
+### Làm kèm trong Study guide
+
+Dòng **Also add** có 4 ô (mặc định tắt). Phần nào tick thì được làm **trong cùng một lần gọi** và thành một tab:
+
+| Tab | Nội dung |
+|---|---|
+| **Summary** | 3–5 phần, đọc bằng **Previous / Next** |
+| **Key points** | 5–12 ý phải nhớ; tick ý đã nhớ, **Review one by one** |
+| **FAQ** | 6–10 câu bấm để mở, có ô tìm, **Ask more** |
+| **Data table** | Một bảng hợp nội dung; xem dạng **Table / Cards / Chart** |
+
+Nguồn chỉ gửi một lần nên làm kèm rẻ hơn nhiều so với làm riêng. Xem và bấm thử giao diện thật ở [Thư viện giao diện thông minh](/help/ui-gallery).
+
+### Studio tốn bao nhiêu
+
+Mỗi kết quả gửi tối đa khoảng **12.000 token** nguồn cộng phần model viết; trả sai định dạng thì thử lại tối đa 3 lần. Study guide gửi tới **30.000 token** với nguồn lớn chưa tóm tắt; có bản tóm tắt thì về 12.000.
+
+- Chọn **model rẻ** (flash-lite, haiku…): Studio sắp xếp nội dung có sẵn, model nhỏ làm tốt.
+- **Chỉ tick nguồn cần** và điền **Focus**; chọn **Fewer** khi không cần nhiều.
+- Bấm thẳng nút Studio rẻ hơn nhờ qua chat (chat tốn thêm một lượt).
+- Làm liên tiếp nhiều loại từ cùng nguồn được giá **cache** ở OpenAI, Gemini, DeepSeek.
+- Lọc *What for = Studio* ở trang **Usage** để thấy model nào tốn bất thường.
+
+## Mẹo
+
+- Một notebook cho một môn; đặt tên nguồn rõ ràng vì trích dẫn ghi theo tên.
+- Hỏi chi tiết thì tắt Overview; hỏi tổng quan thì tóm tắt sẵn rồi bật Overview.
+- Luôn bấm **[n]** để kiểm câu quan trọng.
+`,
+
+  agent: `**Agent** tự làm một việc qua nhiều bước rồi báo đã làm gì. Nó đọc và tìm trong file, sửa hay tạo file trong một folder, chạy lệnh để biên dịch và chạy thử, đọc web, làm việc với notebook, hoặc làm ngay trong app (đổi icon, tra Help, xem MCP và skill).
+
+Ví dụ:
+
+- "Đọc main.cpp, tìm lỗi, sửa rồi biên dịch chạy thử."
+- "Chạy dev server, chụp trang chủ và sửa chỗ vỡ bố cục."
+- "Xem tôi đang học tới đâu trong các notebook và viết lộ trình học tiếp."
+- "Thêm các PDF trong folder này vào notebook Kiến trúc máy tính rồi làm quiz chương 2."
+
+## Giao việc
+
+Bấm **Agent** trên thanh bên.
+
+1. **Workspace folder** (tuỳ chọn): **Browse…** hoặc gõ đường dẫn, ví dụ \`D:\\Study\\cpp-lab\`. Agent chỉ đọc và sửa **trong** folder này (không đụng \`.git\`, không đụng folder dữ liệu của app).
+2. **My notebooks:** agent luôn **đọc** được mọi notebook. Bật công tắc thì nó **sửa** được nữa (ghi chú, tick nguồn, Studio, notebook mới).
+3. Gõ việc vào ô rồi **Enter**. Mỗi việc thành một lượt trong **Runs**, nhóm theo folder. Mở một lượt để theo dõi, trả lời hoặc Undo.
+
+Trang nhớ folder và lựa chọn của lần trước. Ba nút **Study** điền sẵn việc học (xem dưới).
+
+## Cài đặt (cột phải)
+
+| Mục | Ý nghĩa |
+|---|---|
+| **Approval** | **Ask before each change**: hỏi trước mỗi lần sửa và mỗi lệnh. **Ask only for commands**: tự sửa file, ghi chú; chỉ hỏi lệnh và mục Studio. **Never ask**: không hỏi gì (khung đỏ) |
+| **Also reads a Trev** | Cho agent đọc file và Instructions của một Trev |
+| **Plan first** | Agent trình kế hoạch và chờ bạn đồng ý; app chặn mọi thay đổi tới lúc đó. **Plan with**: model riêng cho bước lập kế hoạch. **Helpers read with**: model cho các agent phụ chỉ đọc |
+| **Limits** | **Steps** (tối đa 100), **Tokens** (từ 10.000, không tính cache), **Money** ($). Để trống hoặc 0 là **không giới hạn**. Chạm giới hạn thì agent dừng và tóm tắt |
+| **Undo** | Cho biết có Undo được không (cần Git trên máy) |
+
+## Trong lúc chạy
+
+- Mỗi bước là một dòng ("Read main.cpp", "Edited main.cpp **+3 −1**", "Ran g++ …"); bấm để xem tham số và kết quả.
+- **Cần duyệt:** thẻ hiện trên ô chat với **Allow** (lần này), **Always allow** (nhớ loại việc đó), **Deny**, hoặc gõ vào dòng cuối để bảo làm cách khác. Bấm hoặc nhấn phím số, rồi **Confirm**.
+- **Cần hỏi bạn:** thẻ câu hỏi (tối đa 4 câu, có lựa chọn và dòng **Other**). **Skip** bỏ một câu, **Continue** gửi tất cả.
+- Đang chờ bạn thì icon Agent có **chấm vàng**, danh sách Runs ghi "Waiting for your approval" hoặc "Asked you a question".
+- **Gõ thêm trong lúc chạy:** agent đọc tin của bạn trước bước kế tiếp.
+- **Stop** dừng lượt. **Continue** (thanh trên) chạy tiếp, cả khi app khởi động lại giữa lượt.
+- Agent tự kiểm: sửa code thì phải chạy thử trước khi báo xong; viết ghi chú notebook thì phải đối chiếu lại với nguồn.
+- **Tự compact:** lượt dài thì bỏ bớt kết quả cũ, rồi tóm tắt nếu vẫn quá dài; chat hiện mốc **Agent compacted the conversation**. Tin cũ chỉ mờ đi, không bị xoá.
+
+Thanh trên của lượt chạy ghi tên folder, nút **Undo last run** và **Continue** khi cần. Panel bên phải có sáu tab:
+
+| Tab | Nội dung |
+|---|---|
+| **Plan** | Danh sách việc của agent, tick dần |
+| **Files** | File đã đổi, diff, Undo, cây folder |
+| **Commands** | Lệnh đã chạy, mã thoát, output |
+| **Helpers** | Các agent phụ chỉ đọc mà nó giao việc tìm; mỗi cái mở thành một tab ở thanh trên |
+| **Cost** | Token và tiền của từng lượt, cùng giới hạn |
+| **Info** | Như panel của chat thường |
+
+## Xem lại thay đổi: tab Files
+
+- Danh sách file khác với lúc trước một lượt: **U** (mới), **M** (đã sửa), **D** (đã xoá), kèm số dòng thêm, bớt. Dòng đầu ghi tổng, ví dụ "4 files changed +8 −4".
+- Ô chọn đổi mốc so sánh: **All runs**, **Since run 2**… Danh sách đang hiện là những gì **Undo all** sẽ hoàn tác, trừ file bạn tự sửa (Undo giữ lại các file đó).
+- Lấy từ ảnh chụp Git nên có cả file do **lệnh** tạo, sửa, xoá. Tự làm mới mỗi 5 giây khi lượt đang chạy.
+- **Bấm một file** để mở hộp review: đường dẫn theo thư mục, tab **Changes** (diff đỏ/xanh có số dòng), tab **File** (file như hiện giờ; Markdown được trình bày, ảnh hiện đúng ảnh), nút **Undo this file**.
+- **Cây folder** bên dưới có ô lọc theo tên: file đã đổi được tô màu kèm U/M/D, file đã xoá bị gạch, folder chứa file đã đổi có chấm. Folder như \`node_modules\` hiện tên nhưng không mở.
+
+## Undo
+
+- Trước mỗi lượt, app chụp folder bằng Git trong **kho riêng của app**; kho \`.git\` của bạn không bị đụng.
+- **Undo last run** hoàn tác lượt cuối. Tab **Files** hoàn tác từ một lượt cũ (và các lượt sau nó) hoặc **từng file**.
+- **Xoá tin nhắn cũng đưa folder về:** xoá một tin trong lượt agent thì tin đó và mọi thứ sau nó bị xoá. Hộp xác nhận có ba nút: **Cancel**, **Delete, keep files** (chỉ xoá tin), **Delete and restore files** (folder về như trước tin đó: file bị sửa, xoá được đưa lại; file mới tạo bị xoá). Lượt đang chạy thì phải **Stop** trước.
+- **File bạn tự sửa sau lượt chạy được giữ**, và app báo tên các file đó.
+- Chat có nhánh khác còn giữ một lượt chạy **sau** tin bị xoá thì app không đụng file và báo lý do; khi đó dùng tab Files.
+- **Không hoàn tác được:** việc lệnh làm ngoài folder (cài gói, file ở chỗ khác), thay đổi trong notebook, icon đã đổi.
+- Folder quá 20.000 file hoặc 500 MB thì không chụp được (lượt vẫn chạy, không Undo được). File trên 20 MB và các folder như \`node_modules\`, \`dist\`, \`build\` không được chụp.
+
+## Lệnh nền, web và tài liệu
+
+- **Lệnh chạy nền:** chương trình chạy mãi (\`npm run dev\`, trình theo dõi file) được khởi động ở nền rồi agent làm tiếp: đọc output mới, chụp trang đang chạy để kiểm, tắt khi xong. Tối đa 5 lệnh nền mỗi folder. Lệnh nền tắt khi agent tắt nó, khi bạn bấm **Stop** trong lượt đã khởi động nó, hoặc khi đóng app. Câu trả lời cuối ghi lệnh nào còn chạy.
+- **Web:** \`web_search\` tìm trên DuckDuckGo, \`web_fetch\` đọc một trang (HTML, text, JSON, PDF). Trừ **Never ask**, mỗi lần tìm và mỗi trang đều hỏi trước; **Always allow** nhớ việc tìm kiếm, hoặc riêng **tên miền** đó. Chuyển hướng sang tên miền khác thì phải xin lại. Trang \`localhost\` không hỏi. **Local only mode** hoặc Trev local only thì không có web.
+- **Tài liệu trong folder:** agent đọc được chữ của **PDF, Word, PowerPoint, Excel** (tối đa 50 MB), từng đoạn; file scan thì thêm vào notebook để OCR.
+- **Tìm kèm ngữ cảnh:** khi tìm trong file, agent lấy được vài dòng trước và sau mỗi kết quả.
+
+## Notebook, kế hoạch học và quiz
+
+Luôn có (không cần bật **My notebooks**): xem tổng quan mọi notebook (nguồn, ghi chú, Studio, câu bạn hỏi gần đây), đọc chat cũ, nguồn, ghi chú, và tìm trong nguồn. Với sách dài, agent xem **bản đồ** của file (từ **Prepare summaries**), tìm theo nghĩa trong riêng file đó, rồi chỉ đọc trang cần, kèm số trang.
+
+Bật **My notebooks** thì thêm: viết hay sửa ghi chú, thêm file trong folder làm nguồn, tick nguồn, tạo mục Studio, tạo notebook. Ghi chú agent viết ở trạng thái **chưa tick**. Mục Studio tốn token nên "Ask only for commands" vẫn hỏi trước. Undo **không** hoàn tác notebook; bản cũ của ghi chú được giữ trong \`data/note-history\`.
+
+Ba nút **Study** dưới ô giao việc (bấm là bật **My notebooks** và điền sẵn câu giao việc):
+
+- **Plan my study:** agent hỏi mục tiêu, hạn, thời gian mỗi ngày, rồi viết ghi chú **Study plan** dạng checklist theo ngày.
+- **Follow up my plan:** tick ngày đã xong, dời phần lỡ sang sau, thêm buổi ôn chỗ hay sai (ghi chú **Mistakes**), rồi tóm tắt bạn đang ở đâu.
+- **Quiz me:** tạo một **Quiz** của Studio về phần vừa học, làm ngay trong chat. **Send my results to the chat** đưa kết quả vào ô chat; câu sai được ghi vào **Mistakes**.
+
+## Làm trong app
+
+Lượt nào cũng làm được: xem Trev, notebook, MCP server, skill (bật, tắt, lỗi gì); **tra Help** (đúng các bài này) khi bạn hỏi cách dùng app; **đổi icon** Trev hay notebook. Agent chỉ xem MCP và skill, không thêm hay bật tắt. Muốn agent dùng tool MCP hay skill thì bật **Tools**.
+
+## AGENTS.md: luật và trí nhớ của folder
+
+Đặt **AGENTS.md** (hoặc **AGENT.md**, **CLAUDE.md**) ở gốc folder để dặn cách làm việc ở đó: cách build, file không được sửa, quy ước đặt tên. Agent đọc file này đầu mỗi lượt (tối đa 8.000 ký tự).
+
+Đây cũng là **trí nhớ**: bảo "nhớ là build bằng \`make test\`" thì agent ghi vào file này, các lượt sau đọc lại. Prompt của agent còn có hệ điều hành, shell và nhánh git của folder.
+
+## Chọn model
+
+- Model phải hỗ trợ **tool calling**. Đã thử tốt: Gemma 4 E4B trên máy, GPT 6 Luna qua cloud.
+- Model nhỏ làm tốt việc ngắn trong một folder; việc dài, nhiều file nên dùng model lớn hơn.
+- Một lượt tốn 5–15 request, nên model free hết lượt rất nhanh.
+
+## An toàn
+
+- Mọi thứ agent đọc (file, nguồn, trang web) đều gửi tới provider; với model **cloud**, chúng rời khỏi máy.
+- Chỉ dùng **Never ask** với folder bạn tin, sau khi đã thử ở chế độ hỏi. File hay trang web có thể chứa chữ nhằm lừa AI; thẻ duyệt là chốt chặn chính.
+- Lần đầu nên thử trên một folder copy.
+`,
+
+  embedding: `**Embedding** giúp notebook tìm đoạn văn **theo nghĩa**, không chỉ theo chữ. Hỏi tiếng Việt vẫn ra đoạn sách tiếng Anh cùng ý ("con trỏ hàm" ↔ "function pointers"), nên AI trả lời trúng ngay, ít phải tìm lại, đỡ token.
+
+## Cách nó làm việc
+
+- Nguồn được cắt thành đoạn khoảng 400–500 token. Model embedding biến mỗi đoạn thành một **vector** (dãy số mô tả ý nghĩa).
+- Câu hỏi cũng thành vector; app lấy các đoạn có vector **gần** nhất.
+- Tìm theo nghĩa chạy **song song** với tìm theo từ khoá rồi gộp kết quả. Từ khoá vẫn giỏi hơn với tên chính xác (\`std::vector\`, mã lỗi, số trang).
+- Đoạn gần giống hệt nhau giữa các sách chỉ giữ một; đoạn "gần nhất" mà không thật sự liên quan bị bỏ.
+
+## Bật lên
+
+1. **Manage → Models**, tab **Embedding**.
+2. Chọn **provider** rồi **model** (gợi ý bên dưới). Không có trong danh sách thì chọn **Another model** để gõ tên.
+3. **Use this model**. App thử model ngay; lỗi thì báo và không lưu. Provider **cloud** hỏi xác nhận trước, vì **toàn bộ chữ của mọi nguồn** sẽ được gửi lên một lần, và mỗi câu hỏi cũng vậy.
+
+![Hỏi xác nhận trước khi gửi nguồn lên cloud](help:embedding-confirm)
+
+Bật xong, khung bên dưới hiện **In use: <model>**, nút **Embed all sources now** và thanh tiến độ:
+
+![Tab Embedding khi đang tạo vector](help:embedding-tab)
+
+## Tạo vector
+
+- **Embed this notebook** (cột Sources, dòng *Search by meaning*): chỉ notebook đó.
+- **Embed all sources now** (tab Embedding): mọi nguồn của mọi notebook, chạy nền.
+- **Không bấm gì:** mỗi lần hỏi, app tự tạo dần vector cho nguồn đang tick.
+
+Thanh tiến độ: **x of y passages embedded (z%)**; **n sources not read yet** là nguồn chưa được cắt đoạn (Embed all sources now sẽ làm). Đoạn chưa có vector vẫn tìm được theo từ khoá.
+
+Dấu cạnh mỗi nguồn: **tick xanh** đã xong; **vàng kèm %** mới một phần; **vòng nét đứt** chưa embed.
+
+Khoảng 24 cuốn sách (15 triệu token): cloud vài phút đến vài chục phút (gemini-embedding-001 trả phí khoảng 0,15 USD/1 triệu token; bản miễn phí bị giới hạn mỗi phút, app tự chờ); local GPU 15–30 phút; local CPU vài giờ.
+
+## Dùng trong notebook
+
+Không có công tắc: cứ hỏi. Đoạn gửi kèm câu hỏi và công cụ \`source_search\` đều tìm theo cả nghĩa lẫn từ khoá; trích dẫn \`[1]\`, \`[2]\` như cũ. AI gọi \`source_read\` không có nghĩa là chưa embed: công cụ đó đọc thẳng chữ, không dùng vector.
+
+## Chọn model
+
+| Model | Ở đâu | Ghi chú |
+|---|---|---|
+| \`gemini-embedding-001\`, \`gemini-embedding-2\` | **Google Gemini** | Cloud, đa ngôn ngữ, nhanh |
+| \`gemini/gemini-embedding-001\`… | **9Router** | Như trên, qua 9Router |
+| \`bge-m3\` | File .gguf (llama.cpp) | Local, tìm khác ngôn ngữ rất tốt |
+| \`Qwen3-Embedding-0.6B\` | File .gguf | Local, đa ngôn ngữ tốt |
+| \`embeddinggemma-2\` | File .gguf | Local, nhẹ (~300 MB), giỏi code |
+
+Model **chỉ biết tiếng Anh** gần như vô dụng khi bạn hỏi tiếng Việt.
+
+## Chạy trên máy (llama.cpp)
+
+![Các file .gguf embedding trong danh sách model](help:embedding-local)
+
+- File .gguf embedding để **chung thư mục** với model chat. App tự nhận ra nên tab Embedding chỉ liệt kê chúng; ở tab Text chúng có nhãn \`embedding\`.
+- Model embedding chạy trong **llama-server riêng**, không đẩy model chat ra khỏi bộ nhớ.
+- Để GPU cho model chat: **Load settings** của model embedding → **GPU offload** → **Layer count…** = **0** → **Save**. Hoặc để GPU, bấm **Embed all sources now** lúc rảnh, xong thì về 0.
+
+## Đổi model, tắt, xoá vector
+
+- **Đổi model** thì phải tạo lại toàn bộ (vector của hai model không so được). Cùng model qua provider khác cũng tính là model khác.
+- **Turn off:** về tìm theo từ khoá; vector vẫn giữ, bật lại đúng model đó thì không phải tạo lại.
+- Dòng **Stored** cho biết dung lượng; **Delete unused vectors** hoặc **Delete all vectors** để xoá. Khoảng 4 KB mỗi đoạn, ~150 MB cho 24 cuốn.
+
+## Reranker và câu hỏi nối tiếp
+
+- **Reranker** (tuỳ chọn, cuối tab): xếp lại ~20 đoạn tốt nhất cho chính xác hơn, chậm hơn chút. Ví dụ bge-reranker-v2-m3 (GGUF) hoặc provider có \`/rerank\` (Jina, Cohere, vLLM…).
+- **Câu hỏi nối tiếp** ("nó dùng để làm gì?"): model viết lại thành vài truy vấn rõ nghĩa trước khi tìm (tối đa 8 giây). Truy vấn hiện ở dòng **Last reply got … passages** trong Context.
+
+## Khi có lỗi
+
+Model lỗi, mất mạng, hết quota hoặc **Local only** chặn cloud: notebook **tự về tìm theo từ khoá**, câu trả lời không hỏng. Lỗi hiện ở dòng **Last error**. Tiến độ đứng yên thì bấm lại **Embed all sources now**.
+
+Hiện chỉ chat notebook (và agent khi tìm trong notebook) dùng embedding; Trev và Studio tìm theo từ khoá. Câu hỏi về cả cuốn sách vẫn nên dùng **Prepare summaries** và **Overview**.
+`,
+
+  files: `AI tạo được file **Word (.docx)**, **Excel (.xlsx)**, **PowerPoint (.pptx)**, **PDF** và file chữ hay code, trong chat thường và chat Trev. Cứ nhờ: "làm file Word báo cáo về…", "xuất bảng này ra Excel", "soạn 8 slide giới thiệu…". Chat notebook không tạo file: AI lưu thành **ghi chú**.
+
+AI không chạy code để tạo file. Nó viết nội dung bằng Markdown, app dựng file, nên chữ Việt luôn đúng dấu và máy không cần Office.
+
+## File nằm ở đâu
+
+- **Chat thường:** dưới câu trả lời, bấm để tải. Xoá chat thì file bị xoá.
+- **Chat Trev:** trong **Created by AI** của Trev: xem trước, tải, hoặc **Use as a source** ([Trevs](/help/projects)).
+- **Agent có folder:** agent ghi thẳng vào folder; Undo xoá được.
+
+## Mỗi loại trông thế nào
+
+| Loại | Kiểu |
+|---|---|
+| **Word** | Văn bản trang trọng: Times New Roman 12pt, căn đều, đề mục in đậm, bảng kẻ đơn giản, khổ A4 |
+| **PDF** | Như Word, font Noto Sans; ký tự thiếu (∀ → , chữ Trung, Nhật, Hàn) lấy từ font của máy |
+| **Excel** | Mỗi sheet một bảng; số, phần trăm, ngày đúng kiểu; ô bắt đầu bằng \`=\` là công thức (\`\\=\` là chữ). Số có 0 ở đầu giữ dạng chữ |
+| **PowerPoint** | Bố cục theo nội dung (bìa, chuyển chương, thẻ, danh sách, các bước, trích dẫn, số lớn, hai cột, bảng); 4 theme **ocean**, **forest**, **sunset**, **midnight**; icon và ghi chú người nói |
+
+**Công thức toán** (\`$…$\`) được ghi thành chữ trong Word, PDF, Excel, slide: \`\\forall x\` → ∀x, \`x^2\` → x², \`\\dfrac{a+b}{2}\` → (a+b)/2. Phân số nhiều tầng hay ma trận chỉ gần đúng.
+
+## Quy ước slide
+
+- Tiêu đề từ 28pt, nội dung khoảng 24pt (danh sách không dưới 20pt), một font cho cả bộ.
+- Mỗi slide một ý, tối đa khoảng 6 dòng; danh sách dài tự chia "(1/2)", "(2/2)".
+- Màu chữ đủ tương phản (WCAG AA); slide đầu nêu mục tiêu, slide cuối kết luận, chi tiết vào ghi chú người nói.
+
+Muốn khác thì nói: "dùng theme midnight", "thêm slide so sánh hai cột", "bớt chữ đi".
+
+## Studio xuất file
+
+Kết quả Studio có nút tải, không tốn token: Study guide, Summary, FAQ, Key points ra Markdown, Word, PDF; bảng ra Excel, Word, PDF, CSV; flashcard ra Excel, CSV; slide ra PDF, PNG; video ra MP4. Biểu đồ và thẻ số liệu thành bảng hoặc danh sách; form và máy tính bị bỏ. Xem [Notebooks](/help/notebooks).
+
+## Giới hạn
+
+- Chỉ tạo file mới; nhờ sửa thì AI viết bản mới.
+- Chưa chèn ảnh hay biểu đồ vào Word, PDF, slide; công thức là chữ, không phải công thức của Word.
+- Tối đa 500.000 ký tự mỗi file, 50.000 ô Excel, 60 slide. Trong PDF, một dòng bảng dài hơn cả trang không được chia trang.
+- File AI tạo không tự chạy. Với script (.bat, .ps1, .py…), đọc code trước khi chạy.
+`,
+
+  interactive: `Với **Interactive answers**, AI có thể trả lời bằng giao diện bấm được ngay trong chat: biểu đồ, máy tính, checklist, quiz… Có trong chat thường, chat Trev và chat notebook. Trong notebook và Trev, AI được nhắc vẽ khi tài liệu có số liệu, các bước, mốc thời gian hay thứ cần so sánh.
+
+Xem và bấm thử từng loại ở [Thư viện giao diện thông minh](/help/ui-gallery).
+
+AI tự chọn khi giao diện giúp ích hơn chữ. Muốn chắc có thì nói: "vẽ biểu đồ doanh thu", "làm máy tính ngân sách tháng".
+
+## Các loại
+
+| Loại | Dùng để |
+|---|---|
+| **Thẻ số liệu** | Vài con số chính, thanh tiến độ, mũi tên tăng giảm |
+| **Biểu đồ** | Cột, đường, tròn; rê chuột để xem giá trị |
+| **Bảng** | Bấm tiêu đề để sắp xếp; bảng dài có ô lọc |
+| **Máy tính** | Thanh trượt hoặc ô số, kết quả tính lại ngay |
+| **Checklist** | Tick, thêm, xoá việc |
+| **Thẻ** | Lưới thẻ có icon; bấm thẻ để đưa câu hỏi vào ô chat |
+| **Mốc thời gian** | Lộ trình, kế hoạch tuần, các bước |
+| **So sánh** | 2–4 lựa chọn với ưu, nhược điểm |
+| **Địa điểm** | Danh sách nơi đến; **Map** mở OpenStreetMap |
+| **Form** | AI hỏi nhiều thứ một lúc; gửi thì câu trả lời vào ô chat |
+| **Bộ học** | Flashcard và quiz theo cấp độ, chấm điểm |
+| **Sơ đồ tư duy** | Ý và nhánh con; kéo, Ctrl + cuộn để zoom |
+| **Tab**, **Khối ghép** | Gộp nhiều khối vào một khung |
+
+## Nút trong giao diện
+
+Nút như "Tạo bộ flashcard", nút gửi của form hay **Explain** **không tự gửi**: chúng đưa câu hỏi vào ô chat để bạn xem rồi gửi. Chỉ câu trả lời **mới nhất** bấm được các nút này (tick, lật thẻ, sắp xếp thì câu nào cũng dùng được).
+
+## Trong Studio
+
+Khi bật, **Summary**, **Study guide** và **FAQ** có thể kèm giao diện trong từng phần, chỉ dùng số liệu có trong nguồn, và được kiểm trước khi lưu.
+
+## Tắt để đỡ token
+
+Mỗi tin nhắn kèm khoảng 1.000 token hướng dẫn vẽ. Không cần thì tắt ở **Settings → Personalization → Interactive answers**. Giao diện trong câu trả lời cũ vẫn hiện.
+
+## Cần biết
+
+- App vẽ bằng thành phần có sẵn và **không chạy code** của AI.
+- Công thức LaTeX hiện đúng, kể cả trong quiz.
+- Tick, số đã nhập, tiến độ chỉ giữ trong lúc mở trang.
+- AI viết sai dạng thì hiện *This interface could not be drawn* kèm lý do; nhờ AI "vẽ lại giao diện". Model mạnh hơn làm ổn định hơn.
+- Số liệu do AI đưa ra có thể chỉ là ví dụ: kiểm trước khi dùng.
+`,
+
+  models: `Trang **Models** (**Manage → Models**) là nơi xem, thử và chỉnh model của từng provider.
+
+![Trang Models](help:models)
+
+| Tab | Dùng cho |
+|---|---|
+| **Text** | Model chat và viết |
+| **Embedding** | Notebook tìm theo nghĩa, xem [Embedding](/help/embedding) |
+| **Image** | Vẽ ảnh khi bạn nhờ trong chat, Trev, Agent |
+| **Voice** | Đọc podcast và video của notebook |
+| **Title** | Đặt tên chat sau câu trả lời đầu tiên, bằng ngôn ngữ của chat. Không chọn (hoặc **Turn off**) thì chat lấy dòng đầu tin nhắn làm tên. Chat bạn đã đổi tên thì giữ nguyên |
+
+Ở tab Embedding, Image, Voice, Title, ô provider có thêm **sub provider**: một địa chỉ và key riêng lưu sẵn (**OpenAI-compatible** hoặc **Google SDK**).
+
+## Các nút trên mỗi dòng (tab Text)
+
+- **⭐** đánh dấu model tin dùng: lên đầu danh sách, **Auto** chọn trước.
+- **Max context:** giới hạn context ([Token và context](/help/context)).
+- **Mắt:** ẩn khỏi ô chọn model và Auto (không xoá). Model ẩn nằm cuối bảng, nhãn **hidden**.
+- **Test:** gửi thử một tin ngắn, kết quả ở cột Test. **Test all** thử cả danh sách (llama.cpp chỉ thử model đang nạp).
+- **Settings:** system prompt và tham số riêng (temperature, top_p, độ dài tối đa…). **Defaults for all models** cho mọi model chưa chỉnh riêng.
+- **Chat:** mở chat mới với model này. **Reload:** tải lại danh sách. **Thùng rác:** gỡ model.
+
+## Tìm, lọc và gỡ
+
+- **Ô lọc:** nhiều từ theo thứ tự bất kỳ (\`gemini flash\`), thêm \`-từ\` để loại (\`openrouter -free\`).
+- **Nút lọc nhanh:** **Starred**, **Not hidden**, **Hidden**, **Vision**, **Free**, **Customized**, **Failed**, mỗi nút kèm số model.
+- **Hide**, **Show hidden**, **Remove shown**, **Test all** áp cho **mọi model đang lọc**, cả các trang khác. Bảng hiện 20 model mỗi trang.
+- **Ẩn** khác **gỡ**: model gỡ biến khỏi mọi nơi, **Reload** không đem lại. **Removed models** cuối trang để đem lại, hoặc **Bring all back**.
+
+## Giá và Auto
+
+Dưới bảng là **Prices (USD per 1M tokens)**: ba ô **Input**, **Cached**, **Output** mỗi model. Sửa bao nhiêu tuỳ ý rồi **Save** một lần; **Discard** bỏ chỗ chưa lưu. Để trống Input và Output là xoá giá. Số mờ là giá provider tự báo.
+
+**Auto** chọn model cho từng tin theo thứ tự:
+
+1. Model gắn sao ⭐.
+2. Việc khó (code, chứng minh, suy luận, reasoning **high**): model mạnh trước (tên kiểu *pro*, *opus*, *sonnet*, *max*; *flash*, *mini*, *lite* bị trừ điểm).
+3. Việc thường: model **rẻ hơn** trước; câu ngắn thì model nhỏ nhanh.
+4. Model chưa có giá coi như giá ở giữa. Muốn Auto dùng model free trước thì gõ giá 0.
+
+## Icon
+
+App đoán icon theo tên model (\`gemini…\` → Gemini), không đoán được thì là robot. Đổi được:
+
+![Chọn icon cho model](help:icon-picker)
+
+Bấm icon cạnh ngôi sao → tab **Logos** (logo các hãng, có ô tìm) hoặc **Emoji**; **Auto** quay lại icon tự đoán. Icon của **provider** đổi ở Settings → Providers, bấm icon bên trái ô **Name**.
+
+## llama.cpp: model chạy trên máy
+
+Chọn provider **llama.cpp** để chạy file \`.gguf\`. App tự bật \`llama-server\` khi cần và tắt cùng app.
+
+1. Cài llama.cpp (ví dụ \`winget install ggml.llamacpp\`). Bản cài desktop thì đặt llama.cpp vào thư mục \`bin\` của folder llama chọn lúc cài (xem Settings → **Storage**).
+2. Trang Models, provider llama.cpp: **Add folder…** chọn thư mục chứa \`.gguf\`, chọn **GPU**, lưu. Đường dẫn \`llama-server.exe\` chọn bằng **Browse…**.
+3. Model được nạp khi chat hoặc bấm **Load** (có %). Thanh trên cùng có **Load / Unload** và nút **Load settings**.
+4. **Load settings:** context, GPU offload, batch, Flash Attention, KV cache…
+5. Card NVIDIA thì dùng bản CUDA cho nhanh.
+
+Nhóm tham số **llama.cpp only** (Top K, Min P, Repeat penalty) chỉ llama.cpp dùng.
+
+## Mẹo
+
+- Gắn sao 2–3 model hay dùng, thường ngày cứ để **Auto**.
+- Đổi model giữa chừng được trong cùng provider; model mới nhận toàn bộ lịch sử.
+- Model lỗi? Bấm bình thí nghiệm ở thanh trên để xem lý do ([Xử lý sự cố](/help/troubleshooting)).
+`,
+
+  privacy: `Trev LLM cho bạn biết **tin nhắn đi đâu** và cho bạn chặn khi cần.
+
+![Tab Privacy trong Settings](help:privacy)
+
+## Local và Cloud
+
+- **Local** (khiên xanh): chạy trên máy này, dữ liệu không ra ngoài.
+- **Cloud** (đám mây cam): gửi qua internet tới công ty cung cấp.
+
+Nhãn lấy từ **Where it runs** khi thêm provider. Hãng online (OpenAI, Gemini, Claude, OpenRouter) luôn là cloud; **9Router tính là cloud** vì nó chuyển tiếp lên model online. Tab Privacy có danh sách "Where your providers run"; sai thì sửa ở tab Providers.
+
+Dưới ô chat luôn có một dòng cho biết tin nhắn đi đâu. Gửi file đính kèm, hoặc mở chat Trev có nguồn, bằng model cloud thì app **hỏi lại trước**.
+
+## Local only
+
+- **Cả app:** Settings → Privacy → **Local only mode**. Server từ chối mọi yêu cầu tới provider cloud, kể cả embedding, ảnh, giọng đọc, đặt tên chat và web của agent.
+- **Một Trev:** công tắc **Local only** ở cột phải trang Trev. Chat đã dùng model cloud thì không chuyển vào Trev local only được.
+
+## Hồ sơ
+
+Tên và bio **chỉ gửi cho model local**, trừ khi bạn bật **Share profile with cloud models**. Giọng văn, emoji, định dạng và system prompt thì luôn gửi. Xem [Cá nhân hóa](/help/personalization).
+
+## Agent và web
+
+Agent đọc gì thì gửi nấy cho provider. Công cụ web của agent hỏi theo tên miền (trừ **Never ask**); câu tìm kiếm và địa chỉ trang rời khỏi máy. Xem [Agent](/help/agent).
+
+## Khoá app
+
+Settings → Privacy → **App lock**: đặt mật khẩu (từ 6 ký tự). App và cả API chỉ mở khi nhập mật khẩu; khởi động lại server là khoá lại. **Lock app** cũng có trong menu **Manage**.
+
+- Khoá app **không mã hoá** dữ liệu trên ổ đĩa; dùng BitLocker / Device encryption của Windows.
+- Quên mật khẩu: chạy trong thư mục dự án:
+
+\`\`\`bash
+pnpm --dir server reset-lock
+\`\`\`
+
+## Dữ liệu được xoá thế nào
+
+- Xoá chat, tin nhắn, Trev thì xoá luôn file đính kèm không còn dùng; SQLite ghi đè vùng đã xoá.
+- File tải lên mà chưa gửi tự xoá sau 1 ngày.
+- API key lưu trên máy (không mã hoá) và không bao giờ gửi về trình duyệt.
+- Ảnh từ trang web khác trong câu trả lời chỉ tải khi bạn bấm **Load**.
+- Nơi lưu dữ liệu xem và chuyển ở Settings → **Storage**.
+
+## Gợi ý
+
+- Tài liệu riêng tư: Trev **Local only** + llama.cpp hoặc Ollama.
+- Việc thường: cloud cho chất lượng cao, nhưng để ý dòng "đi đâu" dưới ô chat.
+`,
+
+  personalization: `Cá nhân hoá nằm ở ba tab của **Settings**: **Profile** (bạn là ai), **Personalization** (AI viết thế nào) và **Appearance** (app trông thế nào).
+
+## Profile
+
+Tên, ảnh đại diện, email và **bio** (nghề, sở thích, cách muốn được trả lời). AI dùng để trả lời đúng người hơn.
+
+- Nút **Profile on/off** dưới ô chat bật tắt việc gửi hồ sơ.
+- Với model **cloud**, chỉ gửi khi bật ở Settings → Privacy ([Riêng tư](/help/privacy)).
+
+## Personalization
+
+![Tab Personalization](help:personalization)
+
+Áp cho **mọi chat và mọi model**, có hiệu lực ngay:
+
+| Mục | Chỉnh |
+|---|---|
+| **Base style and tone** | Giọng chung của câu trả lời |
+| **Warmth**, **Enthusiasm** | Độ ấm áp, độ hào hứng |
+| **Emoji** | Tần suất emoji |
+| **Visual answers** | Bảng, sơ đồ, ví dụ minh hoạ |
+| **Headers and lists** | Tiêu đề và gạch đầu dòng thay cho đoạn văn |
+| **Interactive answers** | Biểu đồ, máy tính, quiz trong chat ([Giao diện thông minh](/help/interactive)); tắt thì đỡ ~1.000 token mỗi tin |
+
+**Reset** đưa về mặc định.
+
+> Muốn dặn bằng lời (xưng hô, cách trả lời), viết vào **system prompt**: Models → **Defaults for all models**, hoặc Settings của một model. Khi mâu thuẫn với các lựa chọn trên thì **system prompt thắng**.
+
+## Appearance
+
+- **Màu:** preset cho giao diện sáng và tối (**Default** là xám lạnh với một màu nhấn xanh dịu), hoặc tự chọn màu nền, chữ, nhấn.
+- **Font:** **Default** là Geist (có đủ dấu tiếng Việt); chọn font có trên máy hoặc dán link Google Fonts.
+- **Ảnh nền** cho cả app, kèm **Blur** và **Dimming** để chữ dễ đọc. Công tắc **Show the picture** đổi qua lại giữa ảnh và nền mặc định mà không xoá ảnh; menu **Manage** cũng có mục **Background picture** để đổi nhanh.
+- Chỉ lưu trong trình duyệt này, không ảnh hưởng AI.
+
+**Sáng / tối:** **Manage → Theme** (Light, Dark, System), hoặc nút **Dark mode / Light mode** ở góc trên trang Settings.
+
+## Khác với Instructions của Trev
+
+Personalization áp cho **mọi chat**. **Instructions** của [Trev](/help/projects) chỉ áp cho chat trong Trev đó và nên nói về công việc cụ thể. Dùng cả hai được.
+`,
+
+  mcp: `**MCP** (Model Context Protocol) nối công cụ ngoài cho AI: đọc thư mục, tra cứu, gọi một dịch vụ… Mỗi máy chủ MCP cung cấp một bộ công cụ model có thể gọi.
+
+Vào **Manage → MCP**. Công cụ chỉ được đưa cho AI khi nút **Tools** ở ô chat đang bật, và model phải hỗ trợ tool calling.
+
+## Thêm máy chủ
+
+Bấm **Add server**:
+
+![Hộp thoại Add MCP server](help:mcp-add)
+
+- **Name:** tên bạn đặt.
+- **Transport:** **stdio (local command)** chạy một lệnh trên máy (**Command** như \`npx\`, **Arguments** mỗi dòng một tham số); **HTTP** nối tới một URL (Streamable HTTP), kèm header nếu cần.
+- **Environment variables:** mỗi dòng \`KEY=value\`. Để trống khi sửa là giữ giá trị đã lưu.
+
+Có cấu hình kiểu Claude Desktop? **Import JSON** rồi dán khối \`mcpServers\`. **Recheck** kiểm tra lại kết nối.
+
+> Ví dụ: cho AI đọc một thư mục bằng \`@modelcontextprotocol/server-filesystem\`, Command là \`npx\`, Arguments là \`-y\`, tên gói, rồi đường dẫn thư mục.
+
+## Quyền
+
+Mỗi lần AI gọi một công cụ MCP, thẻ hỏi hiện trên ô chat (bấm hoặc nhấn phím số, rồi **Confirm**): **Allow** (lần này), **Always allow** (từ nay), **Deny**. Các công cụ "Always allow" xem và gỡ ở **Settings → Tool permissions**.
+
+## An toàn
+
+- Máy chủ stdio chạy **với quyền của bạn**. Chỉ thêm máy chủ tin được, cấp thư mục tối thiểu.
+- Nội dung công cụ trả về có thể chứa chỉ dẫn nhằm lừa AI. Đọc kỹ thẻ hỏi trước khi bấm Always allow.
+- Danh sách công cụ gửi kèm mỗi tin nên **tốn context** (dòng *MCP tools*). Tắt **Tools** khi không cần.
+`,
+
+  skills: `**Skill** là một quy trình bạn dạy AI: một thư mục có \`SKILL.md\` mô tả cách làm một loại việc (ví dụ tóm tắt biên bản họp theo mẫu của bạn), kèm script hay tài liệu nếu cần.
+
+Vào **Manage → Skills**:
+
+![Trang Skills](help:skills)
+
+## Thêm skill
+
+- **Upload file .zip:** một hay nhiều skill (tối đa 50 MB).
+- **Upload folder:** một thư mục skill, hoặc thư mục chứa nhiều skill (tối đa 100 MB).
+- Trùng tên thư mục thì **thay** skill cũ. \`node_modules\`, \`.git\`, \`__pycache__\`, \`.venv\` bị bỏ qua.
+
+## Cấu trúc
+
+\`\`\`text
+meeting-notes/
+  SKILL.md        <- bắt buộc
+  scripts/        <- tuỳ chọn
+  references/     <- tuỳ chọn
+  assets/         <- tuỳ chọn
+\`\`\`
+
+\`SKILL.md\` mở đầu bằng front matter:
+
+\`\`\`text
+---
+name: meeting-notes
+description: Turns a raw meeting transcript into decisions, action items and owners. Use when the user pastes meeting notes or asks for a summary of a meeting.
+---
+Summarize the transcript as: Decisions, Action items (owner, due date), Open questions.
+\`\`\`
+
+**\`description\` quan trọng nhất:** AI chỉ thấy tên và dòng này để quyết định có dùng skill không. Viết rõ **làm gì** và **khi nào dùng** ("Use when…"). Mô tả thiếu hay quá ngắn bị cảnh báo trong trang chi tiết của skill.
+
+## Dùng skill
+
+- Gõ \`/\` rồi chọn, hoặc gõ thẳng \`/meeting-notes\`. Nút **Tools** cần bật.
+- AI đọc skill bằng \`skill_read\` và chạy script bằng \`skill_run\` (python, node, powershell, bash, cmd; thư mục làm việc là thư mục skill).
+- **Công tắc** bật tắt skill; **thùng rác** xoá.
+
+## Quyền
+
+Đọc file trong skill không hỏi. **Chạy script luôn hỏi trước** (**Allow / Always allow / Deny**). Chỉ cài skill bạn tin: script chạy với quyền của bạn.
+
+## Mẹo
+
+- Một skill một việc, mô tả một hai câu.
+- Tắt skill thừa: danh sách skill cũng chiếm context.
+- Việc lặp lại hằng tuần (báo cáo, review, email theo mẫu) là ứng viên tốt cho skill.
+`,
+
+  troubleshooting: `Các tình huống hay gặp và cách xử lý.
+
+## Model không trả lời hoặc báo lỗi
+
+1. Bấm **bình thí nghiệm** ở thanh trên (hoặc **Test** ở trang Models) để xem lý do.
+2. Thường gặp: **key sai hoặc hết hạn** (Settings → Providers, dán lại, **Save**, **Test connection**); **hết quota hoặc hết tiền** (xem trang của hãng); **mất mạng** (thanh trên không còn chấm **Online**, provider cloud bị khoá).
+3. Thử model khác cùng provider, hoặc để **Auto**.
+
+## Không thấy model nào
+
+- Bấm **Reload** ở trang Models.
+- Kiểm tra **Base URL** (thường kết thúc bằng \`/v1\`), rồi **Test connection**.
+- 9Router hay Ollama phải **đang chạy**. llama.cpp cần thêm thư mục chứa \`.gguf\`.
+- Danh sách của OpenAI và Gemini đã bỏ các model không chat được.
+- Model đã bị gỡ? Xem **Removed models** cuối trang Models.
+
+## Câu trả lời dừng ngang
+
+Khung vàng dưới câu trả lời cho biết lý do:
+
+- **Cut off (output limit):** chạm giới hạn đầu ra hoặc đầy context. Tăng **Max tokens** trong Settings của model, hoặc **/compact**. **Continue** bảo model viết tiếp.
+- **Connection closed:** nhà cung cấp đóng kết nối giữa chừng. App đã tự thử viết tiếp 2 lần; bấm **Continue** hoặc **Regenerate**.
+- **Content filter:** bộ lọc của nhà cung cấp chặn. Diễn đạt lại hoặc đổi model.
+
+## Công cụ, skill hay agent không chạy
+
+- Bật **Tools**. Model phải hỗ trợ **tool calling**.
+- Có thẻ **Allow / Deny** đang chờ? AI chờ tới khi bạn chọn.
+- Agent dừng sớm: xem tab **Cost** (có thể chạm **Limits**), rồi **Continue**.
+- Agent không Undo được: cần **Git** trên máy (trang Agent, mục Undo báo); folder quá 20.000 file hoặc 500 MB thì không chụp được.
+- \`web_search\` báo không có kết quả: DuckDuckGo có thể chặn khi gọi dồn dập; thử lại sau ít phút.
+
+## Provider cloud bị từ chối
+
+Có thể **Local only** đang bật (cả app ở Settings → Privacy, hoặc cho Trev). Tắt nó hoặc chọn model local ([Riêng tư](/help/privacy)).
+
+## Quên mật khẩu khoá app
+
+\`\`\`bash
+pnpm --dir server reset-lock
+\`\`\`
+
+## Cổng (port) của app
+
+| Cách chạy | Cổng |
+|---|---|
+| **App desktop** (bản cài) | 7333 |
+| **Trev LLM.bat** / \`pnpm app\` | 7331 |
+| \`pnpm dev\` | 7331 (giao diện) và 7332 (API) |
+
+- Cổng bận thì app desktop và \`pnpm app\` tự chuyển sang cổng trống và giữ nó cho lần sau (ghi trong \`%APPDATA%\\trev-llm\\config.json\`). Lần đổi đó, các tuỳ chọn lưu trong trình duyệt (giao diện, hồ sơ) về mặc định một lần; chat, notebook, model vẫn còn.
+- \`pnpm dev\` giữ cố định 7331; đổi cổng API bằng biến \`API_PORT\`.
+
+## "This interface could not be drawn"
+
+AI viết giao diện sai dạng. Nhờ "vẽ lại giao diện", dùng model mạnh hơn, hoặc tắt **Interactive answers** ([Giao diện thông minh](/help/interactive)).
+
+## Podcast không đọc được
+
+- **"No voice model is picked":** chọn model ở **Models → Voice**, rồi menu **⋮** → **Record again** (kịch bản vẫn giữ).
+- **Gemini báo "should only be used for TTS":** câu quá ngắn; thử lại hoặc dùng **edge-tts**.
+- **Lỗi 429:** app tự chờ rồi thử lại. Gói miễn phí của Gemini ít lượt; edge-tts của 9Router miễn phí.
+
+## Tạo ảnh không được
+
+- Gói miễn phí của Gemini không tạo ảnh: dùng key trả phí hoặc model ảnh của 9Router.
+- Model không nhận kích thước ảnh thì app tự thử lại không kèm kích thước.
+
+## PDF scan đọc lâu
+
+- Chỉ nguồn của [notebook](/help/notebooks) được OCR; PDF scan đính kèm chat thường thì báo lỗi.
+- Đọc nhiều trang song song (tối đa 8): khoảng 0,4–0,5 giây một trang trên máy 16 luồng. Tắt app thì lần sau đọc tiếp.
+- Có bản PDF bôi đen được chữ thì dùng bản đó.
+
+## Vẫn chưa được?
+
+Mở chat mới, tải lại trang (F5), hoặc khởi động lại app. Dữ liệu nằm trong folder dữ liệu (Settings → **Storage**), nên khởi động lại không mất chat.
+`,
+};

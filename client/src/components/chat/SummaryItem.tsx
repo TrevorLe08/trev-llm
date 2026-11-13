@@ -4,7 +4,6 @@ import { deleteMessage, regenerate } from '@/state/chat.ts';
 import type { Message } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { ask } from '@/components/layout/AskDialog.tsx';
 import Markdown from '@/components/chat/Markdown.tsx';
 import { Elapsed } from '@/components/chat/Thinking.tsx';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
@@ -50,10 +49,7 @@ export default function SummaryItem({ m, content, live, busy }: { m: Message; co
                 disabled={busy}
                 aria-label="Delete summary"
                 title="Delete summary"
-                onClick={async () => {
-                  const ok = await ask({ title: 'Delete summary?', description: 'The summary and every message after it will be deleted.', confirm: 'Delete', destructive: true });
-                  if (ok !== null) void deleteMessage(m.id);
-                }}
+                onClick={() => void deleteMessage(m, 'summary')}
               >
                 <Trash2 />
               </Button>
