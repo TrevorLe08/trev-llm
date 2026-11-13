@@ -79,18 +79,19 @@ It is a web app served from your own computer (a Node.js server and a React page
 | 🔎 **Scanned books** | Scanned PDFs are read with OCR on your computer (Tesseract), several pages at a time, at no token cost |
 | 🧠 **Studio** | Study guide (with summary, key points, FAQ and tables), flashcards, quiz (with an Extend mode that writes new problems), mind map, infographic, slides (.pptx) and podcast |
 | 🎧 **Podcasts** | A conversation of 2 to 4 people or a lesson by 1 or 2 teachers, short to long, read aloud with free Edge voices or Gemini and OpenAI voices, with a waveform player and the script beside it |
-| 🤖 **Agent** | Multi-step work in a folder (read, edit, run commands, undo the whole run), on your notebooks (notes, study plans, Studio items) or inside the app, with approval levels |
+| 🤖 **Agent** | Multi-step work in a folder (read and edit files, run commands and dev servers in the background, read the web, review every change as a diff, undo a run or one file), on your notebooks (notes, study plans, Studio items) or inside the app, with approval levels |
 | 🗂️ **Trevs** | Projects with their own instructions and source files, where the AI can create Word, Excel, PowerPoint and PDF files |
 | 🧩 **Interactive answers** | Charts, calculators, checklists, timelines, comparisons, forms and level-based flashcard and quiz sets drawn right in the chat |
 | 🖼️ **Pictures** | The AI draws and edits pictures in chats, Trevs and agent runs |
 | 🔌 **Any model** | OpenAI-compatible, Anthropic-compatible (Messages API with prompt caching) and Google SDK (Gemini) providers; llama.cpp run by the app; Auto picks a model per message |
 | 🔒 **Privacy** | Every provider is labelled Local or Cloud, Local only mode refuses the cloud, an optional app lock, and a line under the chat box that says where each message goes |
 | 💸 **Usage** | Tokens and money per message, per chat and per model, with prices you can set |
+| 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark; your own palette, font and background picture, which you can switch off without deleting it |
 | 🌐 **Two languages** | A built-in Help of 16 illustrated guides in Vietnamese and English |
 
 ## Built with
 
-- **Client:** [React 19](https://react.dev), [Vite](https://vite.dev), [Tailwind CSS v4](https://tailwindcss.com), [shadcn/ui](https://ui.shadcn.com) (Radix), [TanStack Query](https://tanstack.com/query), [zustand](https://zustand.docs.pmnd.rs)
+- **Client:** [React 19](https://react.dev), [Vite](https://vite.dev), [Tailwind CSS v4](https://tailwindcss.com), [shadcn/ui](https://ui.shadcn.com) (Radix), [TanStack Query](https://tanstack.com/query), [zustand](https://zustand.docs.pmnd.rs), the [Geist](https://vercel.com/font) font
 - **Server:** [Node.js 24](https://nodejs.org) with its built-in SQLite (`node:sqlite`, FTS5 for search), [Express 5](https://expressjs.com), [zod](https://zod.dev)
 - **Models:** the [OpenAI SDK](https://github.com/openai/openai-node), the [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-typescript), the [Google Gen AI SDK](https://github.com/googleapis/js-genai), [llama.cpp](https://github.com/ggml-org/llama.cpp), the [Model Context Protocol SDK](https://github.com/modelcontextprotocol/typescript-sdk)
 - **Documents:** [unpdf](https://github.com/unjs/unpdf) (PDF.js), [Tesseract.js](https://tesseract.projectnaptha.com), [docx](https://docx.js.org), [PptxGenJS](https://gitbrent.github.io/PptxGenJS), [PDFKit](https://pdfkit.org)
@@ -161,7 +162,7 @@ The **Type** is the API the provider speaks:
 - **Prices:** Models → a model's Settings → *Price (USD per 1M tokens)*. With a price, every answer shows what it cost, and the Usage page adds it up.
 - Keys are stored on this computer (`server/data/app.db`, not encrypted) and never sent back to the browser.
 
-The **Models** page has four tabs: **Text** (chat models), **Embedding** (search by meaning in notebooks), **Image** (drawing) and **Voice** (podcasts). Embedding, Image and Voice can also use a **Custom endpoint…**: an address, a key and an API type (OpenAI-compatible or Google SDK) of their own. Anthropic has no embedding, picture or voice API.
+The **Models** page has five tabs: **Text** (chat models), **Embedding** (search by meaning in notebooks), **Image** (drawing), **Voice** (podcasts and videos) and **Title** (naming chats). Embedding, Image, Voice and Title can also use a **sub provider** (**Add a sub provider…**): an address, a key and an API type (OpenAI-compatible or Google SDK) of their own. Anthropic has no embedding, picture or voice API.
 
 ### Local models with llama.cpp
 
@@ -190,7 +191,13 @@ The **Agent** in the sidebar takes a multi-step task:
 - on your **notebooks**: read sources, write notes and study plans, tick sources, make Studio items including podcasts with all their options;
 - or **inside the app** when there is no folder.
 
-**Approval** asks before every change, only before commands and Studio items, or never.
+**Approval** asks before every change, only before commands and Studio items, or never. **Limits** on steps, tokens and money are off unless you set them.
+
+- **Background commands:** a dev server or a watcher starts with `background: true`; the agent reads its new output (`command_output`), screenshots the page, and stops it (`command_stop`). Up to 5 per folder; they stop with **Stop** or when the app closes.
+- **Web:** `web_search` (DuckDuckGo, no key) and `web_fetch` (HTML, text, JSON, PDF). Each search and each new domain asks first, except under **Never ask**; Local only mode removes both tools.
+- **Documents:** `ws_read` reads the text of PDF, Word, PowerPoint and Excel files in the folder; `ws_search` can return lines around each hit.
+- **Review and Undo:** before each run the folder is snapshotted with Git in the app's own repository (your `.git` is untouched). The run's **Files** tab lists every file changed since a run (U/M/D, lines added and removed), opens a diff of each, shows the folder tree, and undoes a run or a single file. Deleting a message can put the folder back as it was before it; files you edited yourself are kept.
+- **AGENTS.md** (or `AGENT.md`, `CLAUDE.md`) at the folder's root holds its rules, and the agent adds to it when you say "remember…".
 
 ### Trevs (projects)
 

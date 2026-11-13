@@ -78,18 +78,19 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 🔎 **Sách scan** | PDF scan được đọc bằng OCR ngay trên máy (Tesseract), nhiều trang cùng lúc, không tốn token |
 | 🧠 **Studio** | Study guide (kèm tóm tắt, ý chính, FAQ và bảng), flashcard, quiz (có chế độ Extend viết bài tập mới), sơ đồ tư duy, infographic, slide (.pptx) và podcast |
 | 🎧 **Podcast** | Trò chuyện 2–4 người hoặc bài giảng 1–2 giáo viên, từ ngắn tới dài, đọc bằng giọng Edge miễn phí hoặc giọng Gemini, OpenAI; trình phát có sóng âm và kịch bản bên cạnh |
-| 🤖 **Agent** | Làm việc nhiều bước trong một folder (đọc, sửa file, chạy lệnh, Undo cả lượt), trên các notebook (ghi chú, kế hoạch học, mục Studio) hoặc ngay trong app, có mức duyệt |
+| 🤖 **Agent** | Làm việc nhiều bước trong một folder (đọc, sửa file, chạy lệnh và dev server ở nền, đọc web, xem lại mọi thay đổi dạng diff, Undo cả lượt hay từng file), trên các notebook (ghi chú, kế hoạch học, mục Studio) hoặc ngay trong app, có mức duyệt |
 | 🗂️ **Trevs** | Project có hướng dẫn và file nguồn riêng, nơi AI tạo được file Word, Excel, PowerPoint và PDF |
 | 🧩 **Giao diện thông minh** | Biểu đồ, máy tính, checklist, mốc thời gian, so sánh, form, bộ flashcard và quiz theo cấp độ, vẽ ngay trong chat |
 | 🖼️ **Tạo ảnh** | AI vẽ và sửa ảnh trong chat, Trev và Agent |
 | 🔌 **Mọi loại model** | Provider OpenAI-compatible, Anthropic-compatible (Messages API, có prompt caching) và Google SDK (Gemini); llama.cpp do app tự bật; Auto chọn model cho từng tin nhắn |
 | 🔒 **Riêng tư** | Mỗi provider gắn nhãn Local hay Cloud, chế độ Local only chặn cloud, khóa app tùy chọn, và dòng dưới ô chat cho biết tin nhắn đi đâu |
 | 💸 **Chi phí** | Token và tiền theo từng tin nhắn, từng chat và từng model, giá tự đặt được |
+| 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối; tự chọn bảng màu, font và ảnh nền, ảnh nền tắt được mà không phải xoá |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 16 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
 
 ## Công nghệ
 
-- **Client:** [React 19](https://react.dev), [Vite](https://vite.dev), [Tailwind CSS v4](https://tailwindcss.com), [shadcn/ui](https://ui.shadcn.com) (Radix), [TanStack Query](https://tanstack.com/query), [zustand](https://zustand.docs.pmnd.rs)
+- **Client:** [React 19](https://react.dev), [Vite](https://vite.dev), [Tailwind CSS v4](https://tailwindcss.com), [shadcn/ui](https://ui.shadcn.com) (Radix), [TanStack Query](https://tanstack.com/query), [zustand](https://zustand.docs.pmnd.rs), font [Geist](https://vercel.com/font)
 - **Server:** [Node.js 24](https://nodejs.org) với SQLite có sẵn (`node:sqlite`, FTS5 để tìm), [Express 5](https://expressjs.com), [zod](https://zod.dev)
 - **Model:** [OpenAI SDK](https://github.com/openai/openai-node), [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-typescript), [Google Gen AI SDK](https://github.com/googleapis/js-genai), [llama.cpp](https://github.com/ggml-org/llama.cpp), [Model Context Protocol SDK](https://github.com/modelcontextprotocol/typescript-sdk)
 - **Tài liệu:** [unpdf](https://github.com/unjs/unpdf) (PDF.js), [Tesseract.js](https://tesseract.projectnaptha.com), [docx](https://docx.js.org), [PptxGenJS](https://gitbrent.github.io/PptxGenJS), [PDFKit](https://pdfkit.org)
@@ -121,6 +122,10 @@ Mở http://localhost:7331. API chạy ở `127.0.0.1:7332` (đổi bằng biế
 Bấm đúp **`Trev LLM.bat`**, hoặc chạy `pnpm app`. Lệnh này build lại trang nếu code của nó đã đổi (khoảng 10 giây), chạy server ở cùng địa chỉ http://localhost:7331 (nên trình duyệt giữ nguyên cài đặt, hồ sơ), rồi mở app trong một cửa sổ Edge riêng. App đang chạy rồi thì chỉ mở cửa sổ. Đóng cửa sổ console là tắt app. Không chạy cùng lúc với `pnpm dev`, vì cùng cổng. Chương trình khác đang giữ 7331 thì app tự chuyển sang một cổng trống và giữ nó (`appPort` trong `%APPDATA%\trev-llm\config.json`); app desktop cũng vậy, bắt đầu từ 7333.
 
 Muốn có icon ngoài Desktop: chuột phải `Trev LLM.bat` → Send to → Desktop (create shortcut).
+
+### App desktop (bản cài)
+
+`pnpm desktop` build bản cài Windows (Tauri, NSIS) vào `desktop/src-tauri/target/release/bundle/nsis/`. Cần thêm Rust (`rustup`) ngoài Node. Bản cài mang theo Node, server và trang đã build, cài cho người dùng hiện tại, không cần quyền admin. Lần mở đầu, app hỏi nơi giữ dữ liệu và llama.cpp, rồi chạy ở http://localhost:7333, nên chạy song song được với `pnpm dev` và `pnpm app`. Muốn chạy model trên máy thì đặt một bản llama.cpp vào `bin\<tên bất kỳ>\` của folder llama. Làm video cần ffmpeg trong PATH, như các cách chạy khác.
 
 ### Những bước đầu tiên
 
@@ -156,7 +161,7 @@ Trang **Help** trong app (thanh bên, `/help`) hướng dẫn mọi thứ kèm h
 - **Giá:** Models → Settings của một model → *Price (USD per 1M tokens)*. Có giá thì mỗi câu trả lời hiện số tiền, trang Usage cộng tổng.
 - Key lưu trên máy này (`server/data/app.db`, không mã hóa) và không bao giờ gửi về trình duyệt.
 
-Trang **Models** có bốn tab: **Text** (model chat), **Embedding** (tìm theo nghĩa trong notebook), **Image** (vẽ ảnh) và **Voice** (podcast). Tab Embedding, Image và Voice dùng được **Custom endpoint…**: địa chỉ, key và loại API riêng (OpenAI-compatible hoặc Google SDK). Anthropic không có API cho embedding, ảnh hay giọng đọc.
+Trang **Models** có năm tab: **Text** (model chat), **Embedding** (tìm theo nghĩa trong notebook), **Image** (vẽ ảnh), **Voice** (podcast và video) và **Title** (đặt tên chat). Tab Embedding, Image, Voice và Title dùng được **sub provider** (**Add a sub provider…**): địa chỉ, key và loại API riêng (OpenAI-compatible hoặc Google SDK). Anthropic không có API cho embedding, ảnh hay giọng đọc.
 
 ### Model chạy trên máy bằng llama.cpp
 
@@ -185,7 +190,13 @@ Mục **Agent** ở thanh bên nhận một việc nhiều bước:
 - trên các **notebook**: đọc nguồn, viết ghi chú và kế hoạch học, tick nguồn, tạo mục Studio, kể cả podcast với đủ thông số;
 - hoặc **ngay trong app** khi không có folder.
 
-**Approval** hỏi trước mọi thay đổi, chỉ hỏi trước lệnh và mục Studio, hoặc không hỏi gì.
+**Approval** hỏi trước mọi thay đổi, chỉ hỏi trước lệnh và mục Studio, hoặc không hỏi gì. **Limits** (bước, token, tiền) mặc định không giới hạn, trừ khi bạn đặt.
+
+- **Lệnh chạy nền:** dev server hay trình theo dõi file chạy với `background: true`; agent đọc output mới (`command_output`), chụp trang để kiểm, rồi tắt (`command_stop`). Tối đa 5 lệnh mỗi folder; tắt khi bấm **Stop** hoặc đóng app.
+- **Web:** `web_search` (DuckDuckGo, không cần key) và `web_fetch` (HTML, text, JSON, PDF). Mỗi lần tìm và mỗi tên miền mới đều hỏi trước, trừ **Never ask**; Local only mode bỏ hẳn hai công cụ này.
+- **Tài liệu:** `ws_read` đọc chữ của PDF, Word, PowerPoint, Excel trong folder; `ws_search` lấy được vài dòng quanh mỗi kết quả.
+- **Review và Undo:** trước mỗi lượt, folder được chụp bằng Git trong kho riêng của app (không đụng `.git` của bạn). Tab **Files** của lượt chạy liệt kê mọi file đã đổi (U/M/D, số dòng thêm bớt), mở diff từng file, hiện cây folder, và Undo một lượt hay một file. Xoá một tin nhắn có thể đưa folder về như trước tin đó; file bạn tự sửa được giữ.
+- **AGENTS.md** (hoặc `AGENT.md`, `CLAUDE.md`) ở gốc folder chứa luật của folder, và agent ghi thêm vào khi bạn bảo "nhớ là…".
 
 ### Trevs (project)
 
