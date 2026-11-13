@@ -1,4 +1,4 @@
-import { Bot, Boxes, CircleHelp, FileOutput, FolderKanban, Gauge, LayoutDashboard, MessageSquare, NotebookText, Plug, Puzzle, Rocket, ScanSearch, Shapes, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
+import { Bot, Boxes, CircleHelp, FileOutput, FolderKanban, Gauge, Keyboard, LayoutDashboard, MessageSquare, NotebookText, Plug, Puzzle, Rocket, ScanSearch, Shapes, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
 
 export type HelpLang = 'vi' | 'en';
 
@@ -22,6 +22,7 @@ export const SECTIONS: HelpSection[] = [
   { id: 'quick-start', group: 0, icon: Rocket, title: { vi: 'Bắt đầu nhanh', en: 'Quick start' }, summary: { vi: 'App dùng AI để học: làm được gì, thêm provider, chọn model và gửi tin nhắn đầu tiên.', en: 'An app that uses AI to study: what it does, adding a provider, picking a model, your first message.' } },
   { id: 'chat', group: 0, icon: MessageSquare, title: { vi: 'Chat hiệu quả', en: 'Chatting well' }, summary: { vi: 'Đính kèm, Thinking, Tools, lệnh /, nhánh, tìm kiếm và tạo ảnh.', en: 'Attachments, Thinking, Tools, / commands, branches, search and pictures.' } },
   { id: 'context', group: 0, icon: Gauge, title: { vi: 'Token và context', en: 'Tokens and context' }, summary: { vi: 'Đọc ô Context, dùng /compact và tiết kiệm token.', en: 'Read the Context panel, use /compact and save tokens.' } },
+  { id: 'shortcuts', group: 0, icon: Keyboard, title: { vi: 'Phím tắt', en: 'Keyboard shortcuts' }, summary: { vi: 'Tìm kiếm, chat mới, chuyển Chat và Agent, ô nhập, thẻ của agent, ghi chú.', en: 'Search, new chat, switching Chat and Agent, the message box, the agent card, notes.' } },
   { id: 'projects', group: 1, icon: FolderKanban, title: { vi: 'Trevs', en: 'Trevs' }, summary: { vi: 'Instructions, Sources và file do AI tạo cho việc dài hơi.', en: 'Instructions, Sources and AI-made files for long work.' } },
   { id: 'notebooks', group: 1, icon: NotebookText, title: { vi: 'Notebooks', en: 'Notebooks' }, summary: { vi: 'Hỏi đáp có trích dẫn từ tài liệu, OCR, tóm tắt và Studio.', en: 'Cited answers from your documents, OCR, summaries and Studio.' } },
   { id: 'agent', group: 1, icon: Bot, title: { vi: 'Agent', en: 'Agent' }, summary: { vi: 'Việc nhiều bước trên folder, notebook hay trong app: duyệt, review file, Undo, lệnh nền, web.', en: 'Multi-step jobs in a folder, your notebooks or the app: approvals, file review, Undo, background commands, web.' } },

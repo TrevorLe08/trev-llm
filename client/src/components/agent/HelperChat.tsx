@@ -15,7 +15,7 @@ import type { ConvView, ToolCall } from '@/types.ts';
 // Its name: the role the agent gave it, else the start of its job.
 export const helperName = (c: ToolCall) => {
   const a = argsOf(c);
-  return String(a.role ?? '').trim() || String(a.task ?? '').trim().split(/\s+/).slice(0, 6).join(' ') || 'Helper';
+  return String(a.role ?? '').trim() || String(a.task ?? '').trim().split(/\s+/).slice(0, 6).join(' ') || 'Subagent';
 };
 
 // Every helper of a run, the ones of the reply being written too.
@@ -82,7 +82,7 @@ export default function HelperChat({ call, onBack }: { call: ToolCall; onBack: (
       </div>
       <div className="flex flex-wrap items-center justify-center gap-3 border-t px-4 py-3 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
-          <Lock className="size-3.5 shrink-0" /> Only the agent talks to a helper: you cannot write here.
+          <Lock className="size-3.5 shrink-0" /> Only the agent talks to a subagent: you cannot write here.
         </span>
         <Button variant="outline" size="sm" className="h-7 text-xs" onClick={onBack}>
           Back to the agent

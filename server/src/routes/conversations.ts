@@ -13,6 +13,7 @@ import path from 'node:path';
 import { AgentOptions, agentFolder, inDir, readText, walk } from '../agent/tools.ts';
 import { awaitsDecision } from '../tools/index.ts';
 import { dropSnapshots, hasGit, review, undo } from '../agent/snapshot.ts';
+import { jobsIn, stopBackground } from '../agent/background.ts';
 
 export const conversations = Router();
 export const messages = Router();
@@ -129,6 +130,20 @@ conversations.get('/:id/files', (req, res) => {
   if (!existsSync(dir)) throw new HttpError(404, `The folder ${dir} is no longer there`);
   const files = walk(dir, dir, MAX_TREE);
   res.json({ files, more: files.length >= MAX_TREE });
+});
+
+// The commands the agent left running in the folder (run_command with background), and Stop for one.
+conversations.get('/:id/background', (req, res) => {
+  res.json(jobsIn(folderOf(req.params.id).dir));
+});
+conversations.post('/:id/background/:job/stop', async (req, res) => {
+  const { dir } = folderOf(req.params.id);
+  try {
+    await stopBackground(dir, req.params.job);
+  } catch (err) {
+    throw new HttpError(404, (err as Error).message);
+  }
+  res.json({ ok: true });
 });
 
 // One file of the folder: its text, or with `raw` the picture itself (only pictures: a page or an SVG served from here

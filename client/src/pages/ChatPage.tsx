@@ -78,7 +78,7 @@ export function ChatPage() {
       </Link>
       {/* a helper's page was opened (the Helpers tab of the run panel): the agent's chat and each opened helper are tabs */}
       {tabs.length > 0 && (
-        <div role="tablist" aria-label="The agent and its helpers" className="flex min-w-0 items-center gap-1 overflow-x-auto">
+        <div role="tablist" aria-label="The agent and its subagents" className="flex min-w-0 items-center gap-1 overflow-x-auto">
           <button role="tab" aria-selected={!helper} onClick={() => openHelper(null)} className={cn(tabClass, 'px-2.5', !helper && tabOn)}>
             <Bot className="size-3.5 shrink-0" /> Agent
           </button>

@@ -7,7 +7,7 @@ import { fileToSource } from '@/state/projects.ts';
 import type { ProjectView, StudioSlide } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import Markdown from '@/components/chat/Markdown.tsx';
+import Markdown, { MarkdownFile } from '@/components/chat/Markdown.tsx';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { SlideDeck } from '@/components/notebooks/SlideDeck.tsx';
 
@@ -93,8 +93,10 @@ export default function FileViewer({ projectId, file, onClose }: { projectId: st
             <Spinner className="mx-auto size-5 text-muted-foreground" />
           ) : data.deck ? (
             <SlideDeck deck={data.deck} />
+          ) : md ? (
+            <MarkdownFile text={data.text ?? ''} />
           ) : (
-            <Markdown text={md ? (data.text ?? '') : asCode(file.path, data.text ?? '')} />
+            <Markdown text={asCode(file.path, data.text ?? '')} />
           )}
         </div>
       </DialogContent>

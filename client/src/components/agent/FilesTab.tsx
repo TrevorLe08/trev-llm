@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
-import Markdown, { Code } from '@/components/chat/Markdown.tsx';
+import { Code, MarkdownFile } from '@/components/chat/Markdown.tsx';
 import { LineCounts } from '@/components/chat/ToolCallCard.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 
@@ -271,7 +271,7 @@ function FileReview({ conversationId, path, change, from, busy, onUndo, onClose 
           ) : !file.data ? (
             <Spinner className="mx-auto size-5 text-muted-foreground" />
           ) : /\.(md|markdown)$/i.test(path) ? (
-            <Markdown text={file.data.text} />
+            <MarkdownFile text={file.data.text} />
           ) : (
             <Code lang={langOf(path)} text={file.data.text.replace(/\r\n/g, '\n').replace(/\n$/, '')} start={1} bare className="my-0 text-xs" />
           )}

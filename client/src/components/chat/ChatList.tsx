@@ -9,7 +9,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { ask } from '@/components/layout/AskDialog.tsx';
 
 // The chats of a project or notebook: open one, rename or delete one, or tick several and delete them together.
-export function ChatList({ chats, href }: { chats: ConvSummary[]; href: (c: ConvSummary) => string }) {
+// `where`: a word before the date saying where the chat is, for a list that mixes them (the All chats page).
+export function ChatList({ chats, href, where }: { chats: ConvSummary[]; href: (c: ConvSummary) => string; where?: (c: ConvSummary) => string }) {
   const [picked, setPicked] = useState<string[]>([]);
   const ticked = picked.filter((id) => chats.some((c) => c.id === id)); // a chat deleted elsewhere drops out
   const remove = async (ids: string[]) => {
@@ -61,6 +62,7 @@ export function ChatList({ chats, href }: { chats: ConvSummary[]; href: (c: Conv
                 <span className="text-xs text-muted-foreground">
                   {c.waiting && <span className="mr-1.5 font-medium text-amber-600 dark:text-amber-400">{c.waiting === 'approval' ? 'Waiting for your approval ·' : 'Asked you a question ·'}</span>}
                   {c.active && !c.waiting && <span className="mr-1.5 font-medium text-foreground">Running ·</span>}
+                  {where && <span className="mr-1.5">{where(c)} ·</span>}
                   {new Date(c.updated_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
                 </span>
               </Link>

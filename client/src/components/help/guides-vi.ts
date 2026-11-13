@@ -372,30 +372,29 @@ Ví dụ:
 
 ## Giao việc
 
-Bấm **Agent** trên thanh bên.
+Bấm **Agent** trên thanh bên. Lúc này thanh bên chỉ hiện các lượt chạy theo từng folder thay cho Trev, notebook và chat; **+** cạnh một folder mở lượt mới trong folder đó, **New task** mở trang trống.
 
-1. **Workspace folder** (tuỳ chọn): **Browse…** hoặc gõ đường dẫn, ví dụ \`D:\\Study\\cpp-lab\`. Agent chỉ đọc và sửa **trong** folder này (không đụng \`.git\`, không đụng folder dữ liệu của app).
-2. **My notebooks:** agent luôn **đọc** được mọi notebook. Bật công tắc thì nó **sửa** được nữa (ghi chú, tick nguồn, Studio, notebook mới).
-3. Gõ việc vào ô rồi **Enter**. Mỗi việc thành một lượt trong **Runs**, nhóm theo folder. Mở một lượt để theo dõi, trả lời hoặc Undo.
+1. **Workspace folder** (tuỳ chọn, dưới ô nhập): **Browse…**, gõ đường dẫn, hoặc chọn folder đã dùng trước đó trong danh sách hiện ra khi gõ, ví dụ \`D:\\Study\\cpp-lab\`. Agent chỉ đọc và sửa **trong** folder này (không đụng \`.git\`, không đụng folder dữ liệu của app).
+2. **My notebooks** (công tắc ngay bên cạnh): agent luôn **đọc** được mọi notebook. Bật công tắc thì nó **sửa** được nữa (ghi chú, tick nguồn, Studio, notebook mới).
+3. Gõ việc vào ô rồi **Enter**. Mỗi việc thành một lượt ở thanh bên, nằm dưới folder của nó. Mở một lượt để theo dõi, trả lời hoặc Undo.
 
 Trang nhớ folder và lựa chọn của lần trước. Ba nút **Study** điền sẵn việc học (xem dưới).
 
-## Cài đặt (cột phải)
+## Cài đặt (bên dưới ô nhập)
 
 | Mục | Ý nghĩa |
 |---|---|
 | **Approval** | **Ask before each change**: hỏi trước mỗi lần sửa và mỗi lệnh. **Ask only for commands**: tự sửa file, ghi chú; chỉ hỏi lệnh và mục Studio. **Never ask**: không hỏi gì (khung đỏ) |
 | **Also reads a Trev** | Cho agent đọc file và Instructions của một Trev |
-| **Plan first** | Agent trình kế hoạch và chờ bạn đồng ý; app chặn mọi thay đổi tới lúc đó. **Plan with**: model riêng cho bước lập kế hoạch. **Helpers read with**: model cho các agent phụ chỉ đọc |
+| **Plan first** | Agent trình kế hoạch và chờ bạn đồng ý; app chặn mọi thay đổi tới lúc đó. **Plan with**: model riêng cho bước lập kế hoạch. **Subagents read with**: model cho các subagent chỉ đọc |
 | **Limits** | **Steps** (tối đa 100), **Tokens** (từ 10.000, không tính cache), **Money** ($). Để trống hoặc 0 là **không giới hạn**. Chạm giới hạn thì agent dừng và tóm tắt |
-| **Undo** | Cho biết có Undo được không (cần Git trên máy) |
 
 ## Trong lúc chạy
 
 - Mỗi bước là một dòng ("Read main.cpp", "Edited main.cpp **+3 −1**", "Ran g++ …"); bấm để xem tham số và kết quả.
 - **Cần duyệt:** thẻ hiện trên ô chat với **Allow** (lần này), **Always allow** (nhớ loại việc đó), **Deny**, hoặc gõ vào dòng cuối để bảo làm cách khác. Bấm hoặc nhấn phím số, rồi **Confirm**.
 - **Cần hỏi bạn:** thẻ câu hỏi (tối đa 4 câu, có lựa chọn và dòng **Other**). **Skip** bỏ một câu, **Continue** gửi tất cả.
-- Đang chờ bạn thì icon Agent có **chấm vàng**, danh sách Runs ghi "Waiting for your approval" hoặc "Asked you a question".
+- Đang chờ bạn thì icon Agent có **chấm vàng**, lượt đó ở thanh bên có vòng xoay tới khi bạn trả lời.
 - **Gõ thêm trong lúc chạy:** agent đọc tin của bạn trước bước kế tiếp.
 - **Stop** dừng lượt. **Continue** (thanh trên) chạy tiếp, cả khi app khởi động lại giữa lượt.
 - Agent tự kiểm: sửa code thì phải chạy thử trước khi báo xong; viết ghi chú notebook thì phải đối chiếu lại với nguồn.
@@ -407,8 +406,8 @@ Thanh trên của lượt chạy ghi tên folder, nút **Undo last run** và **C
 |---|---|
 | **Plan** | Danh sách việc của agent, tick dần |
 | **Files** | File đã đổi, diff, Undo, cây folder |
-| **Commands** | Lệnh đã chạy, mã thoát, output |
-| **Helpers** | Các agent phụ chỉ đọc mà nó giao việc tìm; mỗi cái mở thành một tab ở thanh trên |
+| **Commands** | Lệnh đang chạy ngầm (dev server, watcher) với output trực tiếp và nút **Stop**, rồi các lệnh đã chạy, mã thoát, output |
+| **Subagents** | Các subagent chỉ đọc mà nó giao việc tìm, chỉ khi bạn bảo dùng subagent trong việc giao (vd "dùng subagent để tìm…"); mỗi cái mở thành một tab ở thanh trên |
 | **Cost** | Token và tiền của từng lượt, cùng giới hạn |
 | **Info** | Như panel của chat thường |
 

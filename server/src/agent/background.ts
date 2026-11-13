@@ -1,4 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { noAnsi } from '../tools/skills.ts';
 
 // Commands an agent left running (a dev server, a watcher), as Claude Code's background Bash and DeepSeek Harness's
 // jobs: run_command with `background` starts one, command_output reads what it printed since the last read,
@@ -62,7 +63,7 @@ export function startBackground(dir: string, command: string, cmd: string, args:
   const job: Bg = { id: `bg${++last}`, dir, command, child, out: '', seen: 0, code: null, startedAt: Date.now(), wake: new Set() };
   const woke = () => job.wake.forEach((w) => w());
   const add = (text: string) => {
-    job.out += text;
+    job.out += noAnsi(text); // shortcut: a colour code split across two chunks stays; the page strips it again
     const over = job.out.length - KEEP;
     if (over > 0) {
       job.out = job.out.slice(over);
@@ -120,6 +121,10 @@ export async function stopBackground(dir: string, id: unknown) {
   const text = await readBackground(dir, id);
   return was ? `Stopped. ${text}` : `It had already ended. ${text}`;
 }
+
+// The folder's commands for the run panel: how each stands and the end of what it printed (not marked as read by the model).
+export const jobsIn = (dir: string) =>
+  mine(dir).map((j) => ({ id: j.id, command: j.command, code: j.code, startedAt: j.startedAt, endedAt: j.endedAt ?? null, out: j.out.slice(-SHOWN) }));
 
 // Whether a folder has commands still running, for finish to remind of them.
 export const runningIn = (dir: string) => mine(dir).filter((j) => j.code === null).map((j) => `${j.id} (${j.command})`);

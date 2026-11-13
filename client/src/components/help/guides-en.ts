@@ -372,30 +372,29 @@ Examples:
 
 ## Giving a job
 
-Click **Agent** in the sidebar.
+Click **Agent** in the sidebar. The sidebar then lists your runs by workspace folder instead of Trevs, notebooks and chats; **+** next to a folder starts a new run there, and **New task** opens the empty page.
 
-1. **Workspace folder** (optional): **Browse…** or type a path, e.g. \`D:\\Study\\cpp-lab\`. The agent only reads and changes files **inside** it (never \`.git\`, never the app's data folder).
-2. **My notebooks:** the agent can always **read** every notebook. Turn this on and it can **change** them too (notes, ticks, Studio, new notebooks).
-3. Type the job in the box and press **Enter**. Each job becomes a run under **Runs**, grouped by folder. Open a run to follow, answer or undo it.
+1. **Workspace folder** (optional, under the box): **Browse…**, type a path, or pick a folder you used before from the list that opens as you type, e.g. \`D:\\Study\\cpp-lab\`. The agent only reads and changes files **inside** it (never \`.git\`, never the app's data folder).
+2. **My notebooks** (the switch next to it): the agent can always **read** every notebook. Turn this on and it can **change** them too (notes, ticks, Studio, new notebooks).
+3. Type the job in the box and press **Enter**. Each job becomes a run in the sidebar, under its folder. Open a run to follow, answer or undo it.
 
 The page remembers the last folder and choices. The three **Study** buttons fill in study jobs (see below).
 
-## Settings (right column)
+## Settings (below the box)
 
 | Setting | Meaning |
 |---|---|
 | **Approval** | **Ask before each change**: asks before every change and every command. **Ask only for commands**: changes files and notes itself; asks for commands and Studio items. **Never ask**: asks nothing (the box turns red) |
 | **Also reads a Trev** | Lets the agent read a Trev's files and Instructions |
-| **Plan first** | The agent shows its plan and waits for your go; the app blocks every change until then. **Plan with**: a model for planning. **Helpers read with**: the model of its read-only helpers |
+| **Plan first** | The agent shows its plan and waits for your go; the app blocks every change until then. **Plan with**: a model for planning. **Subagents read with**: the model of its read-only subagents |
 | **Limits** | **Steps** (up to 100), **Tokens** (10,000 or more, cache not counted), **Money** ($). Empty or 0 means **no limit**. At a limit the agent stops and sums up |
-| **Undo** | Whether runs can be undone (needs Git on the computer) |
 
 ## While it runs
 
 - Each step is a line ("Read main.cpp", "Edited main.cpp **+3 −1**", "Ran g++ …"); click it for arguments and result.
 - **Approval:** a card above the message box with **Allow** (this time), **Always allow** (remember that kind of action), **Deny**, or type in its last line to ask for another way. Click or press a number key, then **Confirm**.
 - **Questions:** a question card (up to 4 questions with choices and an **Other** line). **Skip** passes one, **Continue** sends them all.
-- While a run waits for you, the Agent icon has a **yellow dot** and Runs says "Waiting for your approval" or "Asked you a question".
+- While a run waits for you, the Agent icon has a **yellow dot** and the run in the sidebar shows a spinner until you answer.
 - **Type while it runs:** the agent reads your message before its next step.
 - **Stop** ends the run. **Continue** (top bar) carries on, also after the app restarted mid-run.
 - The agent checks itself: after changing code it must run something before it says it's done; after writing a notebook note it must check it against the sources.
@@ -407,8 +406,8 @@ The run's top bar shows its folder, **Undo last run**, and **Continue** when nee
 |---|---|
 | **Plan** | The agent's to-do list, ticked as it goes |
 | **Files** | Changed files, diffs, Undo, the folder tree |
-| **Commands** | Commands run, exit codes, output |
-| **Helpers** | The read-only helpers it gave searches to; each opens as a tab in the top bar |
+| **Commands** | Commands still running in the background (dev servers, watchers) with their live output and **Stop**, then the commands run, exit codes, output |
+| **Subagents** | Read-only subagents it gave searches to, only when you asked for subagents in the job (e.g. "use subagents to find…"); each opens as a tab in the top bar |
 | **Cost** | Tokens and money per run, and the limits |
 | **Info** | Like an ordinary chat's panel |
 

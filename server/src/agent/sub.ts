@@ -34,9 +34,9 @@ export function subAgentTool(o: { dir: string; toolset: () => Toolset; round: Su
     {
       def: fn(
         NAME,
-        'Give a search or reading job to a helper with a fresh context of its own and the reading tools only, e.g. "find every place the price is computed and say how they differ". It cannot change anything and knows nothing of this conversation: say what to look for, where, and what to report back. Returns its report: work from it, and do not read the same files again unless something in it looks wrong. Use it to look through many files, so they do not fill your context (several jobs in one reply run at the same time); read one or two files yourself.',
+        'The user asked for subagents: give a search or reading job to a subagent with a fresh context of its own and the reading tools only, e.g. "find every place the price is computed and say how they differ". It cannot change anything and knows nothing of this conversation: say what to look for, where, and what to report back. Returns its report: work from it, and do not read the same files again unless something in it looks wrong. Use it to look through many files, so they do not fill your context (several jobs in one reply run at the same time); read one or two files yourself.',
         // role, not name: a call written out as text with a "name" key reads as that tool's name (repair.ts callFromText)
-        { role: { type: 'string', description: 'A short name for this helper by what it does, 2 to 4 words, e.g. "Price finder"' }, task: { type: 'string', description: 'The whole job, in full sentences' } },
+        { role: { type: 'string', description: 'A short name for this subagent by what it does, 2 to 4 words, e.g. "Price finder"' }, task: { type: 'string', description: 'The whole job, in full sentences' } },
         ['task'],
       ),
       approvalKey: () => null,

@@ -96,7 +96,7 @@ export function toolAction(c: ToolCall): ToolAction {
     case 'web_search':
       return { kind: 'search', verb: 'Searched the web for', target: `"${str(a.query)}"` };
     case 'sub_agent': // a helper with its own context (server agent/sub.ts)
-      return { kind: 'search', verb: 'Asked a helper', target: str(a.task) };
+      return { kind: 'search', verb: 'Asked a subagent', target: str(a.task) };
     case 'skill_run':
       return { kind: 'run', verb: `Ran script of skill ${str(a.skill)}`, target: [a.script, ...(Array.isArray(a.args) ? a.args : [])].map(str).join(' ') };
     case 'skill_read':

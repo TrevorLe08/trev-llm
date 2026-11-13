@@ -7,6 +7,8 @@ import { decideTool, say } from '@/state/chat.ts';
 import { useCurrentProvider } from '@/state/models.ts';
 import { answersText, askQuestions, type AskAnswer } from '@/lib/ask.ts';
 import { toolAction } from '@/lib/tool-label.ts';
+import { toolParts, type ToolPart } from '@/lib/tool-view.ts';
+import { Code } from '@/components/chat/Markdown.tsx';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -17,7 +19,7 @@ interface Option {
 interface Card {
   key: string; // a new key starts the card afresh
   kind: 'ask' | 'approve';
-  questions: { title: string; options: Option[]; multi: boolean }[];
+  questions: { title: string; options: Option[]; multi: boolean; code?: ToolPart }[]; // code: the command an approval is for
   other: string; // the placeholder of the write-your-own row; '' = none
   skip: boolean;
 }
@@ -49,6 +51,8 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
         kind: 'approve',
         questions: pending.map((c) => {
           const a = toolAction(c);
+          // a command: the question, then the command itself as a highlighted block (toolParts' first part)
+          if (a.kind === 'run') return { title: 'Allow to run this command?', options: APPROVE, multi: false, code: toolParts(c)[0] };
           return { title: `Allow: ${a.verb}${a.target ? ` ${a.target}` : ''}?`, options: APPROVE, multi: false };
         }),
         other: agent ? 'Deny, and tell it what to do instead' : '',
@@ -150,6 +154,11 @@ function Questions({ card, cloud, onDone }: { card: Card; cloud: string; onDone:
           <ChevronDown className={cn('transition-transform', folded && 'rotate-180')} />
         </Button>
       </div>
+      {q.code && !folded && (
+        <div className="px-4 pt-1 pb-1.5">
+          <Code {...q.code} bare className="my-0 text-xs [&_pre]:max-h-40 [&_pre]:overflow-y-auto [&_pre]:py-2.5" />
+        </div>
+      )}
       {cloud && !folded && <p className="px-4 text-xs text-amber-700 dark:text-amber-400">The result will be sent to {cloud} (cloud).</p>}
       {!folded && (
         <div className="px-2 pt-1 pb-2">

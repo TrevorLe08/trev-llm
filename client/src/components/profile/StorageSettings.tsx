@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Cpu, HardDrive, RotateCcw, Trash2, TriangleAlert } from 'lucide-react';
+import { ChevronRight, Cpu, HardDrive, MessagesSquare, RotateCcw, Trash2, TriangleAlert } from 'lucide-react';
+import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
@@ -102,6 +103,16 @@ export function StorageSettings() {
         </p>
       )}
 
+      <section className="space-y-2">
+        <h2 className="text-sm font-medium">All chats</h2>
+        <p className="text-xs text-muted-foreground">Every chat in one list: plain chats, Trev and notebook chats, and agent tasks. Open, rename, or tick several and delete them together.</p>
+        <Button variant="outline" asChild>
+          <Link to="/chats">
+            <MessagesSquare /> All chats <ChevronRight className="text-muted-foreground" />
+          </Link>
+        </Button>
+      </section>
+
       <CleanUp />
     </div>
   );
@@ -133,7 +144,7 @@ function FolderChoice(p: { what: 'data' | 'llama'; icon: React.ReactNode; title:
       <div className="space-y-2">
         <h2 className="text-sm font-medium">{p.title}</h2>
         <p className="text-xs text-muted-foreground">{p.help}</p>
-        <div className="flex items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2">
+        <div className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2">
           {p.icon}
           <code className="min-w-0 flex-1 truncate text-sm" title={p.current}>
             {p.current}
@@ -149,7 +160,7 @@ function FolderChoice(p: { what: 'data' | 'llama'; icon: React.ReactNode; title:
           <div className="space-y-1.5">
             <Label htmlFor={id}>Another folder</Label>
             <div className="flex gap-2">
-              <Input id={id} value={dir} onChange={(e) => setDir(e.target.value)} placeholder={p.placeholder} className="font-mono text-sm" />
+              <Input id={id} value={dir} onChange={(e) => setDir(e.target.value)} placeholder={p.placeholder} className="bg-card font-mono text-sm dark:bg-card" />
               <BrowseButton kind="folder" start={dir} title={p.title} onPick={setDir} />
             </div>
           </div>
@@ -166,7 +177,7 @@ function FolderChoice(p: { what: 'data' | 'llama'; icon: React.ReactNode; title:
                 role="radio"
                 aria-checked={move === v}
                 onClick={() => setMove(v)}
-                className={cn('rounded-lg border p-3 text-left transition-colors hover:bg-accent/50', move === v && 'border-primary bg-primary/5')}
+                className={cn('rounded-lg border bg-card p-3 text-left transition-colors hover:bg-accent/50', move === v && 'border-primary ring-1 ring-primary/40')}
               >
                 <p className="text-sm font-medium">{title}</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">{help}</p>
@@ -231,10 +242,10 @@ function CleanUp() {
       {!junk ? (
         <Spinner kind="busy" />
       ) : !some.length ? (
-        <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">Nothing to clean up.</p>
+        <p className="rounded-lg border bg-card px-3 py-2 text-sm text-muted-foreground">Nothing to clean up.</p>
       ) : (
         <>
-          <ul className="divide-y rounded-lg border">
+          <ul className="divide-y rounded-lg border bg-card">
             {some.map((j) => (
               <li key={j.key}>
                 <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-accent/40">

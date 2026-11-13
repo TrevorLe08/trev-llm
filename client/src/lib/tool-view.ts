@@ -15,6 +15,9 @@ export interface ToolPart {
   failed?: boolean;
 }
 
+// Terminal colour codes ("ESC[36m") a command printed: the server takes them out, replies from before it kept them.
+// eslint-disable-next-line no-control-regex
+export const noAnsi = (s: string) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]/g, '');
 export const langOf = (path: string) => /\.([^./\\]+)$/.exec(path)?.[1]?.toLowerCase() ?? 'text';
 // shortcut: the app runs on the computer its page is opened on, so the browser's system tells the shell of run_command; send the shell with the call if it is ever served to another machine
 const shell = () => (typeof navigator !== 'undefined' && /Win/i.test(navigator.userAgent) ? 'powershell' : 'bash');
@@ -82,7 +85,7 @@ export function toolParts(c: ToolCall): ToolPart[] {
   const act = toolAction(c);
   const failed = c.status === 'error' || c.status === 'denied';
   const lang = act.noun === 'note' ? 'md' : langOf(act.target); // of the file or note the call is about
-  const result = (): ToolPart[] => (c.result ? [{ lang: 'text', text: c.result, failed }] : []);
+  const result = (): ToolPart[] => (c.result ? [{ lang: 'text', text: noAnsi(c.result), failed }] : []);
   // an edit (a file's or a note's): its result repeats the lines, so it shows only when the edit failed
   if (typeof a.old_str === 'string' && typeof a.new_str === 'string') {
     const at = c.status === 'done' ? Number(/\blines? (\d+)/.exec(c.result ?? '')?.[1]) || undefined : undefined;

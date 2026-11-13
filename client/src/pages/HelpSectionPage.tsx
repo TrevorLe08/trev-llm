@@ -4,6 +4,8 @@ import { SECTIONS } from '@/components/help/sections.ts';
 import { GUIDES } from '@/components/help/guides.ts';
 import { LangToggle, useHelpLang } from '@/components/help/HelpLang.tsx';
 import { StudioDemo } from '@/components/help/StudioDemo.tsx';
+import { ShortcutsTable } from '@/components/help/ShortcutsTable.tsx';
+import { shortcutsIntro } from '@/components/help/shortcuts.ts';
 import Markdown from '@/components/chat/Markdown.tsx';
 import { useStore } from '@/state/store.ts';
 import { cn } from '@/lib/utils';
@@ -34,8 +36,8 @@ export default function HelpSectionPage() {
   return (
     <div className="flex-1 overflow-y-auto" key={s.id}>
       <div className="mx-auto flex max-w-5xl gap-10 px-6 py-10">
-        <nav className="sticky top-10 hidden max-h-[calc(100dvh-3rem)] w-48 shrink-0 space-y-0.5 self-start overflow-y-auto lg:block" aria-label={vi ? 'Các phần hướng dẫn' : 'Guides'}>
-          <Link to="/help" className="mb-2 flex items-center gap-1.5 px-2 text-sm text-muted-foreground hover:text-foreground">
+        <nav className="sticky top-10 hidden max-h-[calc(100dvh-3rem)] w-52 shrink-0 space-y-0.5 self-start overflow-y-auto rounded-xl border bg-card p-2 lg:block" aria-label={vi ? 'Các phần hướng dẫn' : 'Guides'}>
+          <Link to="/help" className="mb-2 flex items-center gap-1.5 px-2 pt-1 text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft className="size-3.5" /> {vi ? 'Tất cả hướng dẫn' : 'All guides'}
           </Link>
           {SECTIONS.map((x) => (
@@ -68,12 +70,20 @@ export default function HelpSectionPage() {
 
           <div lang={lang} data-selectable onClick={onClick} className="[&_img]:max-h-[28rem] [&_img]:max-w-full [&_img]:border [&_img]:shadow-sm [&_img]:rounded-lg">
             {/* {{studio:<kind>}} splits the guide: a sample Studio item drawn by the real view sits there */}
-            {text.split(/\{\{studio:(\w+)\}\}/).map((part, k) => (k % 2 ? <StudioDemo key={k} kind={part} lang={lang} /> : <Markdown key={k} text={part} />))}
+            {/* the shortcuts guide: its tables drawn as keys (its text form is for the agent's app_help) */}
+            {s.id === 'shortcuts' ? (
+              <>
+                <Markdown text={shortcutsIntro(lang)} />
+                <ShortcutsTable lang={lang} />
+              </>
+            ) : (
+              text.split(/\{\{studio:(\w+)\}\}/).map((part, k) => (k % 2 ? <StudioDemo key={k} kind={part} lang={lang} /> : <Markdown key={k} text={part} />))
+            )}
           </div>
 
           <div className="mt-10 grid gap-3 border-t pt-6 sm:grid-cols-2">
             {prev ? (
-              <Link to={`/help/${prev.id}`} className="flex items-center gap-3 rounded-xl border p-3 hover:bg-accent">
+              <Link to={`/help/${prev.id}`} className="flex items-center gap-3 rounded-xl border bg-card p-3 hover:bg-accent">
                 <ArrowLeft className="size-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0">
                   <span className="block text-xs text-muted-foreground">{vi ? 'Trước' : 'Previous'}</span>
@@ -84,7 +94,7 @@ export default function HelpSectionPage() {
               <span />
             )}
             {next && (
-              <Link to={`/help/${next.id}`} className="flex items-center justify-end gap-3 rounded-xl border p-3 text-right hover:bg-accent">
+              <Link to={`/help/${next.id}`} className="flex items-center justify-end gap-3 rounded-xl border bg-card p-3 text-right hover:bg-accent">
                 <span className="min-w-0">
                   <span className="block text-xs text-muted-foreground">{vi ? 'Tiếp theo' : 'Next'}</span>
                   <span className="block truncate font-medium">{next.title[lang]}</span>

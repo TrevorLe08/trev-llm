@@ -127,14 +127,20 @@
     z-index: -1;
     background: var(--app-image-veil);
   }
+  /* the see-through cards (and the message box) blur what is behind them a little, so their text stays readable */
+  .has-app-image :is(.bg-card, [class*='bg-card/']) {
+    backdrop-filter: blur(3px);
+  }
   body {
     @apply bg-background text-foreground antialiased;
     caret-color: var(--primary);
     overflow: hidden; /* every page scrolls inside its own panels; the page itself never does */
     user-select: none; /* only chat messages and inputs are selectable */
   }
+  /* highlighted text in the theme's accent (Appearance sets --primary), strong enough to show over a background picture */
   ::selection {
-    background: color-mix(in oklab, var(--primary) 28%, transparent);
+    background: color-mix(in oklab, var(--primary) 45%, transparent);
+    color: var(--foreground);
   }
   :focus-visible {
     outline-offset: 2px;
@@ -222,8 +228,17 @@ body[data-resizing] .panel-anim {
 .dark .shiki span {
   color: var(--shiki-dark) !important;
   background-color: var(--shiki-dark-bg) !important;
-  font-style: var(--shiki-dark-font-style) !important;
   font-weight: var(--shiki-dark-font-weight) !important;
+}
+
+/* Code, wherever it shows (replies, steps, the run panel, approval cards): never slanted (themes italicise comments
+   and keywords), and always selectable, also in parts of the page that are not */
+pre,
+code,
+.shiki,
+.shiki span {
+  font-style: normal !important;
+  user-select: text;
 }
 
 /* Numbered code lines (CodeBlock in Markdown.tsx): the numbers are drawn, not part of the text, so copying or selecting

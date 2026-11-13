@@ -6,16 +6,20 @@ import Composer from '@/components/chat/Composer.tsx';
 import MessageItem from '@/components/chat/MessageItem.tsx';
 import { askedIn } from '@/lib/ask.ts';
 import ChatOutline from '@/components/chat/ChatOutline.tsx';
+import RisingText from '@/components/layout/RisingText.tsx';
 
+// The new chat's heading, one picked each time: a study app's opening line.
 const GREETINGS = [
-  'Where should we start?',
-  'What would you like to do today?',
-  'How can I help?',
-  "What's on your mind?",
-  'What shall we work on?',
-  'Ask me anything.',
-  'What will we learn today?',
-  'Code, writing or research?',
+  'What are we learning today?',
+  'Ask away, I am listening.',
+  'Where shall we begin?',
+  'A question, a draft or a doubt?',
+  "Let's make sense of it together.",
+  "What's on your mind today?",
+  'Explain it, sum it up, or quiz me?',
+  'Ready when you are.',
+  'Stuck on something? Tell me.',
+  'What would you like to understand better?',
 ];
 
 const PAGE = 20;
@@ -109,9 +113,15 @@ export default function ChatView({ conversationId }: { conversationId?: string }
   if (!conversationId)
     return (
       <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-7 pb-[14vh]">
-        <div className="flex animate-in flex-col items-center gap-1.5 px-4 text-center duration-500 fade-in slide-in-from-bottom-1">
-          {name && <p className="text-lg text-muted-foreground">Hi {name}</p>}
-          <h1 className="text-3xl font-semibold tracking-[-0.025em] text-balance sm:text-[2.5rem]">{greeting}</h1>
+        <div className="flex flex-col items-center gap-1.5 px-4 text-center">
+          {name && (
+            <p className="text-lg text-muted-foreground">
+              <RisingText text={`Hi ${name}`} />
+            </p>
+          )}
+          <h1 className="text-3xl font-semibold tracking-[-0.025em] text-balance sm:text-[2.5rem]">
+            <RisingText text={greeting} delay={name ? 140 : 0} />
+          </h1>
         </div>
         <div className="w-full max-w-3xl">
           <Composer />

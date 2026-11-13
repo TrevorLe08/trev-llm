@@ -12,7 +12,8 @@ export function Elapsed({ start, className }: { start: number; className?: strin
 
 // A model's thinking as a timeline of steps, collapsed once done. While it thinks the header shows the step it is on
 // and counts up; after, it says how long it took. Long thinking scrolls inside a box of fixed height.
-export default function Thinking({ text, ms, start, active }: { text: string; ms?: number; start?: number; active: boolean }) {
+// `boxed`: its own blurred card; off inside a reply's steps, which are one card already.
+export default function Thinking({ text, ms, start, active, boxed = true }: { text: string; ms?: number; start?: number; active: boolean; boxed?: boolean }) {
   const now = useNow(active);
   const steps = thinkingSteps(text);
   const current = steps.findLast((s) => s.title)?.title;
@@ -38,7 +39,7 @@ export default function Thinking({ text, ms, start, active }: { text: string; ms
           const el = e.currentTarget;
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         }}
-        className="mt-1 max-h-80 overflow-y-auto overscroll-contain pr-2"
+        className={cn('mt-1 max-h-80 overflow-y-auto overscroll-contain', boxed ? 'rounded-xl border bg-card px-3 pt-3' : 'pr-2')}
       >
         <ol>
           {steps.map((s, i) => (

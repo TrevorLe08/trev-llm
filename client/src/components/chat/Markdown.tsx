@@ -134,7 +134,7 @@ function Pre(props: ComponentProps<'pre'> & ExtraProps) {
 // Bordered, horizontally scrollable table so a wide table doesn't push the chat column sideways.
 function Table({ node: _node, ...props }: ComponentProps<'table'> & ExtraProps) {
   return (
-    <div className="my-3 overflow-x-auto rounded-lg border">
+    <div className="my-3 overflow-x-auto rounded-lg border bg-card">
       <table {...props} />
     </div>
   );
@@ -173,7 +173,7 @@ function Img({ node: _node, src, alt }: ComponentProps<'img'> & ExtraProps) {
 
 // cites: a notebook answer's sources, turning its [n] into buttons that open the passage. live: the reply is still
 // being written.
-export default memo(function Markdown({ text, cites, live = false, className }: { text: string; cites?: Stats['sources']; live?: boolean; className?: string }) {
+const Markdown = memo(function Markdown({ text, cites, live = false, className }: { text: string; cites?: Stats['sources']; live?: boolean; className?: string }) {
   return (
     <div className={cn('prose prose-neutral dark:prose-invert max-w-none leading-relaxed prose-headings:mt-5 prose-headings:mb-2 prose-h1:text-[1.5em] prose-h1:font-bold prose-h2:text-[1.3em] prose-h3:text-[1.15em] prose-p:my-2 prose-blockquote:my-3 prose-ol:my-2 prose-ul:my-2 prose-li:my-0.5 prose-table:my-0 prose-th:bg-muted/60 prose-th:px-3 prose-th:py-2 prose-td:px-3 prose-td:py-2 prose-td:align-top prose-tr:border-border prose-thead:border-border prose-code:rounded prose-code:bg-muted prose-code:px-1.5 prose-code:py-0.5 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none [&_.katex-display]:my-3 [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_blockquote_p]:before:content-none [&_blockquote_p]:after:content-none [&_li>p]:my-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0', className)}>
       <CiteContext.Provider value={cites}>
@@ -188,3 +188,27 @@ export default memo(function Markdown({ text, cites, live = false, className }: 
     </div>
   );
 });
+export default Markdown;
+
+// A Markdown file (README.md, notes): drawn (Preview) or its text with line numbers (Code), switched by two tabs over it.
+export function MarkdownFile({ text }: { text: string }) {
+  const [code, setCode] = useState(false);
+  return (
+    <div className="space-y-3">
+      <div role="tablist" aria-label="How to show the file" className="flex w-fit gap-0.5 rounded-lg bg-muted p-0.5 text-sm">
+        {([false, true] as const).map((c) => (
+          <button
+            key={String(c)}
+            role="tab"
+            aria-selected={code === c}
+            onClick={() => setCode(c)}
+            className={cn('cursor-pointer rounded-md px-2.5 py-0.5 text-muted-foreground transition-colors hover:text-foreground', code === c && 'bg-background font-medium text-foreground shadow-xs')}
+          >
+            {c ? 'Code' : 'Preview'}
+          </button>
+        ))}
+      </div>
+      {code ? <Code lang="md" text={text.replace(/\r\n/g, '\n').replace(/\n$/, '')} start={1} bare className="my-0 text-xs" /> : <Markdown text={text} />}
+    </div>
+  );
+}

@@ -8,6 +8,7 @@ import { cn, fmtDuration } from '@/lib/utils';
 import { toolAction } from '@/lib/tool-label.ts';
 import { searchHits, toolParts } from '@/lib/tool-view.ts';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
+import ZoomImage from '@/components/chat/ZoomImage.tsx';
 
 // Lines a change adds and removes, in green and red ("+14 −2"); nothing when both are 0.
 export const LineCounts = ({ add = 0, del = 0 }: { add?: number; del?: number }) =>
@@ -18,6 +19,14 @@ export const LineCounts = ({ add = 0, del = 0 }: { add?: number; del?: number })
       {del > 0 && <span className="text-red-600 dark:text-red-400">−{del}</span>}
     </span>
   );
+
+// A step's screenshot: a small picture at the end of its line; hover shows it larger, a click opens it full size.
+export const ShotThumb = ({ id, alt }: { id: string; alt: string }) => (
+  <span className="group/shot relative flex shrink-0">
+    <ZoomImage src={`/api/uploads/${id}`} alt={alt} className="h-6 w-10 rounded border bg-muted object-cover object-top transition-colors group-hover/shot:border-primary" />
+    <img src={`/api/uploads/${id}`} alt="" aria-hidden className="pointer-events-none absolute top-full right-0 z-50 mt-1.5 hidden w-96 max-w-[70vw] rounded-lg border bg-background shadow-xl pointer-fine:group-hover/shot:block" />
+  </span>
+);
 
 // One tool call as a line of the reply's steps ("Edited notes.md +14 −14"), without a box: click it for what it read,
 // ran, changed or found, as code blocks (lib/tool-view.ts). A call waiting for approval shows them; its Allow / Deny is on the card above the chat box (AskCard).
@@ -34,27 +43,30 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
 
   return (
     <div className="w-full text-sm">
-      <button
-        className={cn('group/call flex max-w-full cursor-pointer items-center gap-1.5 py-0.5 text-left text-muted-foreground transition-colors hover:text-foreground', failed && 'text-destructive/80 hover:text-destructive')}
-        onClick={() => setOpen(!open)}
-        aria-expanded={shown}
-        title={call.name}
-      >
-        <span className="shrink-0">{act.verb}</span>
-        {act.file && act.target && <FileIcon name={act.target} className="size-4" />}
-        {act.target && <span className={cn('min-w-0 truncate', !failed && 'text-foreground/80')}>{act.target}</span>}
-        {found && <span className="shrink-0">· {found.note}</span>}
-        {!failed && <LineCounts add={act.add} del={act.del} />}
-        {running && (
-          <span className="flex shrink-0 items-center gap-1 tabular-nums">
-            <Spinner kind="tool" className="size-3.5" />
-            {call.startedAt && fmtDuration(now - call.startedAt)}
-          </span>
-        )}
-        {call.status === 'pending' && <span className="shrink-0 text-amber-600 dark:text-amber-400">· awaiting approval above the chat box</span>}
-        {failed && <span className="shrink-0">· {call.status === 'denied' ? 'denied' : 'failed'}</span>}
-        <ChevronRight className={cn('size-3.5 shrink-0 transition-[transform,opacity] pointer-fine:opacity-0 pointer-fine:group-hover/call:opacity-100', shown && 'rotate-90 pointer-fine:opacity-100')} />
-      </button>
+      <div className="flex items-center gap-2">
+        <button
+          className={cn('group/call flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 py-0.5 text-left text-muted-foreground transition-colors hover:text-foreground', failed && 'text-destructive/80 hover:text-destructive')}
+          onClick={() => setOpen(!open)}
+          aria-expanded={shown}
+          title={call.name}
+        >
+          <span className="shrink-0">{act.verb}</span>
+          {act.file && act.target && <FileIcon name={act.target} className="size-4" />}
+          {act.target && <span className={cn('min-w-0 truncate', !failed && 'text-foreground/80')}>{act.target}</span>}
+          {found && <span className="shrink-0">· {found.note}</span>}
+          {!failed && <LineCounts add={act.add} del={act.del} />}
+          {running && (
+            <span className="flex shrink-0 items-center gap-1 tabular-nums">
+              <Spinner kind="tool" className="size-3.5" />
+              {call.startedAt && fmtDuration(now - call.startedAt)}
+            </span>
+          )}
+          {call.status === 'pending' && <span className="shrink-0 text-amber-600 dark:text-amber-400">· awaiting approval above the chat box</span>}
+          {failed && <span className="shrink-0">· {call.status === 'denied' ? 'denied' : 'failed'}</span>}
+          <ChevronRight className={cn('size-3.5 shrink-0 transition-[transform,opacity] pointer-fine:opacity-0 pointer-fine:group-hover/call:opacity-100', shown && 'rotate-90 pointer-fine:opacity-100')} />
+        </button>
+        {call.shot && <ShotThumb id={call.shot} alt={`Screenshot of ${act.target || call.name}`} />}
+      </div>
       {shown && (
         <div className="mt-1 mb-2 space-y-2">
           <div className="text-xs text-muted-foreground">

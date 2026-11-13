@@ -38,7 +38,7 @@ function AskAnswers({ questions, text }: { questions: AskQuestion[]; text: strin
   const said = (t: string) => (t === '(skipped)' ? <span className="text-muted-foreground italic">Skipped</span> : md(t));
   const row = 'flex gap-2.5 px-4 py-2';
   return (
-    <div className="w-full max-w-[85%] overflow-hidden rounded-2xl border text-sm" role="table" aria-label="Your answers to the agent's questions">
+    <div className="w-full max-w-[85%] overflow-hidden rounded-2xl border bg-card text-sm" role="table" aria-label="Your answers to the agent's questions">
       {questions.map((q, i) => (
         <div key={i} role="row" className={cn(i > 0 && 'border-t')}>
           <div role="cell" className={cn(row, 'bg-muted/50 text-muted-foreground')}>
@@ -100,7 +100,8 @@ export default memo(function MessageItem({ m, isLast, asked }: { m: Message; isL
   // an agent's ask_user: its questions are on the card above the chat box, then with the answer, not in the reply's text
   const askedHere = !!rounds?.at(-2)?.calls.some((c) => c.name === 'ask_user' && c.status === 'done');
   const answer = usedTools && lastRound && !lastRound.calls.length && !askedHere ? lastRound.content : '';
-  const steps = usedTools && rounds ? (answer ? [...rounds.slice(0, -1), { ...lastRound!, content: '' }] : rounds) : [];
+  // the answer is shown below the steps; an ask_user's question is on its card and with the reply to it, so neither repeats in the steps
+  const steps = usedTools && rounds ? (answer || askedHere ? [...rounds.slice(0, -1), { ...lastRound!, content: '' }] : rounds) : [];
 
   const saveEdit = () => {
     setEditing(false);

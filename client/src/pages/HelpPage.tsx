@@ -26,9 +26,9 @@ export default function HelpPage() {
               <h2 id={`help-group-${gi}`} className="mb-3 text-sm font-medium text-muted-foreground">
                 {g[lang]}
               </h2>
-              <div className="grid gap-x-6 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-2">
                 {SECTIONS.filter((s) => s.group === gi).map((s) => (
-                  <Link key={s.id} to={`/help/${s.id}`} className="group -mx-3 flex items-start gap-3 rounded-lg px-3 py-3 transition-colors hover:bg-accent">
+                  <Link key={s.id} to={`/help/${s.id}`} className="group flex items-start gap-3 rounded-xl border bg-card px-3 py-3 transition-colors hover:bg-accent">
                     <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border bg-card text-muted-foreground transition-colors group-hover:text-primary">
                       <s.icon className="size-4" />
                     </span>

@@ -1,0 +1,74 @@
+import type { HelpLang } from './sections.ts';
+
+// The app's keyboard shortcuts, for the Help page (Shortcuts.tsx draws them as keys) and the agent's app_help (as a
+// Markdown table, below). Plain data: the server reads it through guides.ts. The global ones are handled in
+// components/layout/Sidebar.tsx; the others where they work (the message box, the agent's card, Search, notes).
+export interface Shortcut {
+  keys: string[][]; // each way to press it, e.g. [['Ctrl', 'K']]; ['1–4'] for a range
+  label: Record<HelpLang, string>;
+}
+export interface ShortcutGroup {
+  title: Record<HelpLang, string>;
+  items: Shortcut[];
+}
+
+export const SHORTCUTS: ShortcutGroup[] = [
+  {
+    title: { vi: 'Đi lại trong app', en: 'Getting around' },
+    items: [
+      { keys: [['Ctrl', 'K']], label: { vi: 'Tìm chat, Trev, notebook', en: 'Search chats, Trevs and notebooks' } },
+      { keys: [['Ctrl', 'Shift', 'O']], label: { vi: 'Chat mới (ở Agent: task mới)', en: 'New chat (in Agent: new task)' } },
+      { keys: [['Alt', '1']], label: { vi: 'Sang Chat (Trev, notebook, chat)', en: 'Switch to Chat (Trevs, notebooks, chats)' } },
+      { keys: [['Alt', '2']], label: { vi: 'Sang Agent (Code)', en: 'Switch to Agent (Code)' } },
+      { keys: [['Ctrl', 'B']], label: { vi: 'Ẩn / hiện thanh bên', en: 'Hide or show the sidebar' } },
+    ],
+  },
+  {
+    title: { vi: 'Ô nhập tin nhắn', en: 'Message box' },
+    items: [
+      { keys: [['Enter']], label: { vi: 'Gửi', en: 'Send' } },
+      { keys: [['Shift', 'Enter']], label: { vi: 'Xuống dòng', en: 'New line' } },
+      { keys: [['/']], label: { vi: 'Lệnh và skill (gõ ở đầu ô)', en: 'Commands and skills (typed at the start)' } },
+      { keys: [['↑'], ['↓']], label: { vi: 'Chọn trong menu lệnh', en: 'Move in the command menu' } },
+      { keys: [['Tab'], ['Enter']], label: { vi: 'Dùng lệnh đang chọn', en: 'Use the picked command' } },
+      { keys: [['Esc']], label: { vi: 'Đóng menu lệnh', en: 'Close the command menu' } },
+    ],
+  },
+  {
+    title: { vi: 'Thẻ hỏi và xin phép của agent', en: "The agent's questions and approvals" },
+    items: [
+      { keys: [['1–4']], label: { vi: 'Chọn một lựa chọn', en: 'Pick a choice' } },
+      { keys: [['Enter']], label: { vi: 'Xác nhận', en: 'Confirm' } },
+      { keys: [['Esc']], label: { vi: 'Thu gọn thẻ', en: 'Fold the card' } },
+    ],
+  },
+  {
+    title: { vi: 'Ô tìm kiếm', en: 'Search' },
+    items: [
+      { keys: [['↑'], ['↓']], label: { vi: 'Đi qua các kết quả', en: 'Move through the results' } },
+      { keys: [['Enter']], label: { vi: 'Mở kết quả đang chọn', en: 'Open the picked result' } },
+      { keys: [['Tab'], ['Shift', 'Tab']], label: { vi: 'Đổi loại (chat, Trev, notebook…)', en: 'Switch the kind (chats, Trevs, notebooks…)' } },
+    ],
+  },
+  {
+    title: { vi: 'Ghi chú và sơ đồ tư duy trong notebook', en: 'Notebook notes and mind maps' },
+    items: [
+      { keys: [['Ctrl', 'B']], label: { vi: 'In đậm (khi đang gõ ghi chú)', en: 'Bold (while writing a note)' } },
+      { keys: [['Ctrl', 'I']], label: { vi: 'In nghiêng', en: 'Italic' } },
+      { keys: [['Ctrl', 'K']], label: { vi: 'Chèn liên kết', en: 'Insert a link' } },
+      { keys: [['Enter']], label: { vi: 'Tiếp tục danh sách hay trích dẫn', en: 'Go on with a list or a quote' } },
+      { keys: [['Ctrl', 'Scroll']], label: { vi: 'Phóng to / thu nhỏ sơ đồ tư duy', en: 'Zoom a mind map' } },
+    ],
+  },
+];
+
+// The guide as text (app_help and the page's intro): on the page the tables are drawn by Shortcuts.tsx instead.
+export const shortcutsIntro = (lang: HelpLang) =>
+  lang === 'vi'
+    ? 'Phím tắt của Trev LLM. Trên macOS, **Ctrl** là **⌘ Cmd**. Phím tắt của một chỗ (ô nhập, thẻ của agent, ghi chú) chỉ chạy khi bạn đang ở đó; khi đang gõ ghi chú, **Ctrl + B** và **Ctrl + K** là của ghi chú.'
+    : "Trev LLM's keyboard shortcuts. On macOS, **Ctrl** is **⌘ Cmd**. The shortcuts of one place (the message box, the agent's card, notes) work while you are in it; while you write a note, **Ctrl + B** and **Ctrl + K** are the note's.";
+export const shortcutsGuide = (lang: HelpLang) =>
+  [
+    shortcutsIntro(lang),
+    ...SHORTCUTS.map((g) => [`## ${g.title[lang]}`, '', `| ${lang === 'vi' ? 'Việc' : 'Action'} | ${lang === 'vi' ? 'Phím' : 'Keys'} |`, '|---|---|', ...g.items.map((s) => `| ${s.label[lang]} | ${s.keys.map((k) => k.join(' + ')).join(lang === 'vi' ? ' hoặc ' : ' or ')} |`)].join('\n')),
+  ].join('\n\n');

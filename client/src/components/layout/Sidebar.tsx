@@ -1,11 +1,11 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
-import { Activity, BookOpen, ImageIcon, BookOpenText, BookPlus, Bot, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Lock, Folder, FolderInput, FolderOpen, FolderPlus, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
+import { Activity, BookOpen, ImageIcon, BookOpenText, BookPlus, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Code2, Lock, Folder, FolderInput, FolderOpen, FolderPlus, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
 import { closeDrawer, setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
-import { deleteConversation, renameConversation } from '@/state/chat.ts';
+import { deleteConversation, deleteConversations, renameConversation } from '@/state/chat.ts';
 import { moveConversation } from '@/state/projects.ts';
 import { askNewNotebook } from '@/state/notebooks.ts';
 import { EmojiImg } from '@/components/layout/EmojiPicker.tsx';
@@ -127,7 +127,8 @@ function useOpenChatId() {
   const plain = useMatch('/chat/:conversationId');
   const inProject = useMatch('/trevs/:projectId/chat/:conversationId');
   const inNotebook = useMatch('/notebooks/:notebookId/chat/:conversationId');
-  return (plain ?? inProject ?? inNotebook)?.params.conversationId;
+  const run = useMatch('/agent/:conversationId');
+  return (plain ?? inProject ?? inNotebook ?? run)?.params.conversationId;
 }
 
 // One chat in the sidebar (top level or nested under its project or notebook), with its rename / move / delete menu.
@@ -164,7 +165,7 @@ function ChatRow({ c, projects }: { c: ConvSummary; projects: Project[] }) {
           >
             <Pencil /> Rename
           </DropdownMenuItem>
-          {!c.project_id && !c.notebook_id && projects.length > 0 && (
+          {!c.project_id && !c.notebook_id && c.agent_dir == null && projects.length > 0 && (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <FolderInput /> Move to Trev
@@ -194,7 +195,7 @@ function ChatRow({ c, projects }: { c: ConvSummary; projects: Project[] }) {
             onSelect={async () => {
               const ok = await ask({ title: 'Delete chat?', description: `"${c.title}" will be deleted permanently.`, confirm: 'Delete', destructive: true });
               if (ok === null) return;
-              if (c.id === currentId) navigate(c.project_id ? `/trevs/${c.project_id}` : c.notebook_id ? `/notebooks/${c.notebook_id}` : '/');
+              if (c.id === currentId) navigate(c.agent_dir != null ? '/agent' : c.project_id ? `/trevs/${c.project_id}` : c.notebook_id ? `/notebooks/${c.notebook_id}` : '/');
               void deleteConversation(c.id);
             }}
           >
@@ -263,6 +264,54 @@ function GroupRow({ fold, name, emoji, to, current, chats, projects, icons: [Clo
   );
 }
 
+// The Agent tab's sidebar: one workspace folder (or "Conversations": runs with no folder) with its runs, newest first; + starts a run there.
+function WorkspaceGroup({ dir, runs, projects }: { dir: string; runs: ConvSummary[]; projects: Project[] }) {
+  const fold = `ws:${dir}`;
+  const open = !useStore((s) => s.folded.includes(fold));
+  const name = dir ? (dir.split(/[\\/]/).filter(Boolean).at(-1) ?? dir) : 'Conversations';
+  const currentId = useOpenChatId();
+  const navigate = useNavigate();
+  // a folder's tasks leave the app together; the folder and its files on the computer are not touched
+  const remove = async () => {
+    const ok = await ask({
+      title: `Remove the ${name} workspace?`,
+      description: `Its ${runs.length} task${runs.length === 1 ? '' : 's'} will be deleted permanently, with their undo history. The folder ${dir} and its files stay as they are.`,
+      confirm: 'Remove',
+      destructive: true,
+    });
+    if (ok === null) return;
+    if (runs.some((c) => c.id === currentId)) navigate('/agent');
+    await deleteConversations(runs.map((c) => c.id));
+  };
+  return (
+    <li>
+      <div className="group/ws flex items-center gap-1 rounded-lg py-1 pr-1 pl-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent">
+        <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left hover:text-foreground" onClick={() => toggleFold(fold)} aria-expanded={open} title={dir || 'In the app or your notebooks'}>
+          <span className="truncate">{name}</span>
+          <ChevronDown className={cn('size-3.5 shrink-0 transition-transform', !open && '-rotate-90')} />
+        </button>
+        <Button variant="ghost" size="icon-xs" asChild className="opacity-0 group-hover/ws:opacity-100 focus-visible:opacity-100">
+          <Link to={`/agent?dir=${encodeURIComponent(dir)}`} aria-label={`New task in ${name}`} title={`New task in ${name}`}>
+            <Plus />
+          </Link>
+        </Button>
+        {dir && (
+          <Button variant="ghost" size="icon-xs" className="opacity-0 group-hover/ws:opacity-100 hover:text-destructive focus-visible:opacity-100" onClick={() => void remove()} aria-label={`Remove the ${name} workspace`} title="Remove this workspace and its tasks (the folder stays)">
+            <Trash2 />
+          </Button>
+        )}
+      </div>
+      {open && (
+        <ul className="mt-0.5 space-y-0.5">
+          {runs.map((c) => (
+            <ChatRow key={c.id} c={c} projects={projects} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 export default function Sidebar() {
   const narrow = useStore((s) => s.narrow);
   const showSidebar = useStore((s) => (s.narrow ? s.drawer === 'sidebar' : s.showSidebar));
@@ -274,21 +323,35 @@ export default function Sidebar() {
   const onChat = !!useMatch('/') || (!!currentId && !inNotebooks); // new chat (/) or an open one
   const navigate = useNavigate();
   const [searching, setSearching] = useState(false);
+  // The app's global shortcuts (listed in Help → Keyboard shortcuts, components/help/shortcuts.ts). A key a place
+  // already used (Ctrl+B / Ctrl+K in a note) has its default prevented there, and is left to it.
+  const agentNow = useRef(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setSearching(true);
-      }
+      if (e.defaultPrevented || e.isComposing) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      const go = (run: () => void) => (e.preventDefault(), run());
+      if (mod && !e.shiftKey && !e.altKey && key === 'k') go(() => setSearching(true));
+      else if (mod && !e.shiftKey && !e.altKey && key === 'b') go(toggleSidebar);
+      else if (mod && e.shiftKey && !e.altKey && key === 'o') go(() => navigate(agentNow.current ? '/agent' : '/'));
+      // e.code: Alt with a digit types other characters on some layouts
+      else if (e.altKey && !mod && !e.shiftKey && e.code === 'Digit1') go(() => navigate('/'));
+      else if (e.altKey && !mod && !e.shiftKey && e.code === 'Digit2') go(() => navigate('/agent'));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [navigate]);
   const { data: all = [] } = useQuery(conversationsQuery(''));
   const { data: projects = [] } = useQuery(projectsQuery);
   const { data: notebooks = [] } = useQuery(notebooksQuery);
   // Chats in a project or notebook are listed on its page; the search finds them too.
   const list = all.filter((c) => !c.project_id && !c.notebook_id && c.agent_dir == null); // agent runs are on the Agent tab
+  // on the Agent tab the sidebar lists runs by workspace folder instead of Trevs, notebooks and chats
+  const agentMode = !!useMatch('/agent/*');
+  agentNow.current = agentMode; // for Ctrl+Shift+O, whose listener is set up once
+  const workspaces = new Map<string, ConvSummary[]>(); // newest first, as the list comes
+  for (const c of all) if (c.agent_dir != null) workspaces.set(c.agent_dir, [...(workspaces.get(c.agent_dir) ?? []), c]);
   // an agent run waiting for the user (a call to allow, a question): a dot on the Agent link
   const agentWaits = all.some((c) => c.waiting);
   const waitDot = agentWaits && <span className="absolute top-1 right-1 size-2 rounded-full bg-amber-500" aria-hidden />;
@@ -334,8 +397,8 @@ export default function Sidebar() {
           <NavLink to="/notebooks" className={navClass} aria-label="Notebooks" title="Notebooks">
             <BookOpen />
           </NavLink>
-          <NavLink to="/agent" className={(s) => cn(navClass(s), 'relative')} aria-label={agentWaits ? 'Agent: a run is waiting for you' : 'Agent'} title={agentWaits ? 'Agent: a run is waiting for you' : 'Agent'}>
-            <Bot />
+          <NavLink to="/agent" className={(s) => cn(navClass(s), 'relative')} aria-label={agentWaits ? 'Code: a run is waiting for you' : 'Code'} title={agentWaits ? 'Code: a run is waiting for you' : 'Code'}>
+            <Code2 />
             {waitDot}
           </NavLink>
           <NavLink to="/help" className={navClass} aria-label="Help" title="Help">
@@ -352,20 +415,41 @@ export default function Sidebar() {
         <div className="flex items-center gap-1 pb-2 pl-2">
           <Link to="/" className="flex min-w-0 flex-1 items-center gap-2 text-[0.9375rem] font-semibold tracking-[-0.01em]">
             <img src="/logo/logo.png" alt="" width="22" height="22" />
-            Trev LLM
+            <span className="truncate">Trev LLM</span>
           </Link>
+          {/* Chat (Trevs, notebooks, chats) or Code (the agent and its runs): what the sidebar and New button are for */}
+          <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-sidebar-accent/60 p-0.5" role="group" aria-label="Mode">
+            {(
+              [
+                ['/', MessageSquare, 'Chat: Trevs, notebooks and chats (Alt+1)', !agentMode],
+                ['/agent', Code2, agentWaits ? 'Code: a run is waiting for you (Alt+2)' : 'Code: the agent and its runs (Alt+2)', agentMode],
+              ] as const
+            ).map(([to, Icon, label, on]) => (
+              <Link
+                key={to}
+                to={to}
+                aria-label={label}
+                title={label}
+                aria-current={on ? 'page' : undefined}
+                className={cn('relative flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground [&_svg]:size-4', on && 'bg-background text-foreground shadow-xs')}
+              >
+                <Icon />
+                {to === '/agent' && agentWaits && <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-amber-500" aria-hidden />}
+              </Link>
+            ))}
+          </div>
           <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:bg-sidebar-accent" onClick={toggleSidebar} aria-label="Collapse sidebar" title="Collapse sidebar">
             <PanelLeftClose />
           </Button>
         </div>
         <Button asChild className="mb-1.5 w-full rounded-lg">
-          <Link to="/">
-            <Plus /> New chat
+          <Link to={agentMode ? '/agent' : '/'}>
+            <Plus /> {agentMode ? 'New task' : 'New chat'}
           </Link>
         </Button>
         <button
           onClick={() => setSearching(true)}
-          className="group flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+          className="group flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg border border-sidebar-border px-2 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
           aria-label="Search"
           title="Search (Ctrl+K)"
         >
@@ -375,6 +459,16 @@ export default function Sidebar() {
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {agentMode ? (
+          <ul className="space-y-3 px-2 pt-2 pb-2">
+            {/* runs with no folder ("Conversations") come last, under the folders */}
+            {[...workspaces].sort(([a], [b]) => +!a - +!b).map(([dir, runs]) => (
+              <WorkspaceGroup key={dir} dir={dir} runs={runs} projects={projects} />
+            ))}
+            {!workspaces.size && <li className="px-2 py-4 text-center text-sm text-muted-foreground">No runs yet</li>}
+          </ul>
+        ) : (
+        <>
         <>
           <div className="flex items-center justify-between px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground">
             <span className="flex min-w-0 items-center gap-0.5">
@@ -459,15 +553,10 @@ export default function Sidebar() {
         {!list.length && <li className="px-2 py-4 text-center text-sm text-muted-foreground">No chats yet</li>}
       </ul>
       )}
+        </>
+        )}
       </div>
       <nav className="space-y-0.5 border-t border-sidebar-border p-2 [&>a]:h-9 [&>button]:h-9">
-        <NavLink to="/" className={() => navClass({ isActive: onChat }, 'w-full justify-start')}>
-          <MessageSquare /> Chat
-        </NavLink>
-        <NavLink to="/agent" className={(s) => navClass(s, 'relative w-full justify-start')}>
-          <Bot /> Agent
-          {waitDot}
-        </NavLink>
         <NavLink to="/help" className={(s) => navClass(s, 'w-full justify-start')}>
           <CircleHelp /> Help
         </NavLink>

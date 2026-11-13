@@ -70,7 +70,7 @@ export function psAnd(command: string) {
 // A command as this computer's shell runs it.
 const shell = (command: string): [string, string[]] =>
   process.platform === 'win32' ? ['powershell', ['-NoProfile', '-NonInteractive', '-Command', `${PS_UTF8} ${psAnd(command)}\n${PS_EXIT}`]] : ['sh', ['-c', command]];
-const RUN_ENV = () => ({ ...process.env, PYTHONIOENCODING: 'utf-8' });
+const RUN_ENV = () => ({ ...process.env, PYTHONIOENCODING: 'utf-8', NO_COLOR: '1' }); // most tools then print no colour codes
 const MAX_WAIT_S = 60; // the longest command_output waits for new output
 const START_MS = 3000; // what a background command prints at once (or its failing at once) comes with its start
 
@@ -414,6 +414,7 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
           `Run a command in the working folder (${process.platform === 'win32' ? 'Windows PowerShell; "a && b" runs b only if a worked' : 'sh'}), e.g. "g++ main.cpp -o main.exe && ./main.exe" or "python test.py". Returns the exit code and output. Use it to build, run and test what you changed. A command gets no keyboard input and is stopped after ${RUN_MS / 1000} s (timeout_s gives a long build or test run more). A program that keeps running (a dev server, a watcher) needs background: it starts and you go on, reading it with command_output and ending it with command_stop.`,
           {
             command: { type: 'string' },
+            description: { type: 'string', description: 'What it does in 3 to 8 words, shown to the user, e.g. "Build the client" or "Start the dev server"' },
             timeout_s: { type: 'number', description: `Time limit in seconds (default ${RUN_MS / 1000}, at most ${MAX_RUN_S})` },
             background: { type: 'boolean', description: 'Start it and return at once, with no time limit: for a program that keeps running, e.g. "npm run dev" (default false)' },
           },

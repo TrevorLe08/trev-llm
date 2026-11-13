@@ -14,6 +14,7 @@ export interface ToolCall {
   startedAt?: number; // when it started running (after approval)
   ms?: number; // how long it ran
   file?: { id: string; path: string }; // a project file the call created, for the chat to link to
+  shot?: string; // the upload id of the picture the call showed the model (screenshot): a thumbnail on its step
   sub?: { model: string; steps: ToolCall[] }; // a sub_agent call: its helper's model and steps so far, for the run panel's Helpers tab (agent/sub.ts)
 }
 

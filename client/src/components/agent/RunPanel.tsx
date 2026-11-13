@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import { Bot, Circle, CircleCheck, ListChecks, SquareTerminal } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { noAnsi } from '@/lib/tool-view.ts';
+import { Bot, ChevronRight, Circle, CircleCheck, ListChecks, SquareTerminal } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
@@ -36,11 +38,32 @@ const TABS = [
   ['plan', 'Plan'],
   ['files', 'Files'],
   ['commands', 'Commands'],
-  ['helpers', 'Helpers'],
+  ['helpers', 'Subagents'],
   ['cost', 'Cost'],
   ['info', 'Info'],
 ] as const;
 type Tab = (typeof TABS)[number][0];
+// One command of the Commands tab: one it ran, or one left running in the background (`job`).
+interface CmdRow {
+  id: string;
+  job?: string;
+  title: string; // the description it gave, else the command
+  command: string;
+  running: boolean;
+  start?: number;
+  ms?: number;
+  code?: string;
+  out: string;
+  failed: boolean;
+}
+interface BgJob {
+  id: string;
+  command: string;
+  code: number | string | null; // null: still running
+  startedAt: number;
+  endedAt: number | null;
+  out: string; // the end of what it printed
+}
 
 const argsOf = (c: ToolCall): Record<string, unknown> => {
   try {
@@ -79,6 +102,42 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
   const touched = [...new Set(calls.filter((c) => (c.name === 'ws_write' || c.name === 'ws_edit') && c.status === 'done').map((c) => String(argsOf(c).path ?? '').replace(/\\/g, '/')))];
   const commands = calls.filter((c) => c.name === 'run_command');
   const helpers = calls.filter((c) => c.name === 'sub_agent');
+  // commands left running (a dev server, a watcher): checked every 2 s while one runs or the agent works
+  const bg = useQuery({
+    queryKey: [...folderKey(conversationId), 'background'],
+    queryFn: () => api<BgJob[]>(`/conversations/${conversationId}/background`),
+    enabled: !!data.conversation.agent_dir,
+    refetchInterval: (q) => (busy || q.state.data?.some((j) => j.code === null) ? 2000 : false),
+  });
+  const jobs = bg.data ?? [];
+  const live = jobs.filter((j) => j.code === null).length;
+  // run_command with background answers "Started in the background as bg1": that command shows as its job, live
+  // shortcut: job ids restart at bg1 when the server restarts, so an old call may take a new job's place; key jobs by run if that shows
+  const jobOf = (c: ToolCall) => /background as (bg\d+)/.exec(c.result ?? '')?.[1];
+  const title = (c: ToolCall | undefined, command: string) => String((c && argsOf(c).description) || '').trim() || command;
+  const cmds: CmdRow[] = [
+    ...commands
+      .filter((c) => !jobs.some((j) => j.id === jobOf(c)))
+      .map((c) => {
+        const command = String(argsOf(c).command ?? '');
+        const code = /^exit code: (\S+)/.exec(c.result ?? '')?.[1];
+        const running = c.status === 'running' || c.status === 'pending';
+        const out = noAnsi(c.result ?? '').replace(/^exit code: [^\n]*\n?/, '').replace(/^stdout:\n/, '').trim();
+        return { id: c.id, title: title(c, command), command, running, start: c.startedAt, ms: c.ms, code, out, failed: c.status === 'error' || c.status === 'denied' || (code !== undefined && code !== '0') };
+      }),
+    ...jobs.map((j) => ({
+      id: j.id,
+      job: j.id,
+      title: title(commands.find((c) => jobOf(c) === j.id), j.command),
+      command: j.command,
+      running: j.code === null,
+      start: j.startedAt,
+      ms: j.code === null ? undefined : (j.endedAt ?? j.startedAt) - j.startedAt,
+      code: j.code === null ? undefined : String(j.code),
+      out: noAnsi(j.out).trim(),
+      failed: j.code !== null && j.code !== 0,
+    })),
+  ].sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
   const costs = replies.map((r) => replyCost(r.stats, r.model, prices));
   const total = costs.some((c) => c !== undefined) ? costs.reduce<number>((s, c) => s + (c ?? 0), 0) : undefined;
   const limits = (() => {
@@ -101,6 +160,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
             className={cn('cursor-pointer truncate rounded-md px-2 py-1 text-[0.8125rem] text-muted-foreground transition-colors hover:text-foreground', tab === id && 'bg-background font-medium text-foreground shadow-xs')}
           >
             {label}
+            {id === 'commands' && live > 0 && <span className="ml-1 inline-block size-1.5 rounded-full bg-green-500 align-middle" title={`${live} running in the background`} />}
           </button>
         ))}
       </div>
@@ -130,24 +190,59 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
         {tab === 'files' && <FilesTab conversationId={conversationId} replies={replies.map((r) => r.id)} busy={busy} touched={touched} onUndo={(id, paths) => void undoRun(conversationId, id, paths)} />}
 
         {tab === 'commands' &&
-          (commands.length ? (
-            commands.map((c) => {
-              const code = /^exit code: (-?\d+)/.exec(c.result ?? '')?.[1];
+          (cmds.length ? (
+            (['Running', 'Finished'] as const).map((group) => {
+              const list = cmds.filter((r) => r.running === (group === 'Running'));
               return (
-                <details key={c.id} className="rounded-lg border bg-background">
-                  <summary className="flex cursor-pointer items-center gap-2 px-3 py-2">
-                    <code className="min-w-0 flex-1 truncate text-xs">{String(argsOf(c).command ?? '')}</code>
-                    <span className={cn('shrink-0 text-xs tabular-nums', code === '0' || !(c.status === 'done' || c.status === 'error') ? 'text-muted-foreground' : 'text-destructive')}>
-                      {c.status === 'done' || c.status === 'error' ? `exit ${code ?? '?'}` : c.status}
-                      {c.ms !== undefined && ` · ${(c.ms / 1000).toFixed(1)} s`}
-                    </span>
-                  </summary>
-                  <pre className="max-h-80 overflow-auto border-t px-3 py-2 text-xs whitespace-pre-wrap">{c.result ?? ''}</pre>
-                </details>
+                list.length > 0 && (
+                  <details key={group} open className="group/g space-y-2">
+                    <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+                      <ChevronRight className="size-4 transition-transform group-open/g:rotate-90" />
+                      {group} <span className="tabular-nums">{list.length}</span>
+                    </summary>
+                    {list.map((r) => (
+                      <details key={r.id} open={r.running && !!r.job} className="group/c overflow-hidden rounded-xl border bg-card">
+                        <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 [&::-webkit-details-marker]:hidden">
+                          <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open/c:rotate-90" />
+                          <span className={cn('min-w-0 flex-1 truncate', r.failed && 'text-destructive')} title={r.command}>
+                            {r.title}
+                          </span>
+                          {r.running ? (
+                            <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
+                              <Spinner kind="tool" className="size-3.5" />
+                              {r.start && <Elapsed start={r.start} />}
+                            </span>
+                          ) : (
+                            <span className={cn('shrink-0 text-xs tabular-nums', r.failed ? 'text-destructive' : 'text-muted-foreground')}>
+                              {r.failed && r.code !== undefined && `exit ${r.code} · `}
+                              {r.ms !== undefined && fmtDuration(r.ms)}
+                            </span>
+                          )}
+                          {r.job && r.running && (
+                            <button
+                              className="shrink-0 cursor-pointer rounded px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-destructive"
+                              onClick={(e) => {
+                                e.preventDefault(); // not the summary's open/close
+                                void guard(() => api(`/conversations/${conversationId}/background/${r.job}/stop`, 'POST')).then(() => bg.refetch());
+                              }}
+                            >
+                              Stop
+                            </button>
+                          )}
+                        </summary>
+                        <pre className="border-t px-3 py-2 font-mono text-xs break-all whitespace-pre-wrap text-muted-foreground">
+                          <span className="select-none">$ </span>
+                          {r.command}
+                        </pre>
+                        <pre className="max-h-72 overflow-auto border-t px-3 py-2 text-xs whitespace-pre-wrap">{r.out || (r.running ? '(nothing printed yet)' : '(no output)')}</pre>
+                      </details>
+                    ))}
+                  </details>
+                )
               );
             })
           ) : (
-            <Empty icon={<SquareTerminal />}>No command run yet. Each one shows here with its exit code and output.</Empty>
+            <Empty icon={<SquareTerminal />}>No command run yet. Each one shows here, running or finished, with its output.</Empty>
           ))}
 
         {tab === 'helpers' &&
@@ -192,7 +287,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
               })}
             </ul>
           ) : (
-            <Empty icon={<Bot />}>No helper yet. When the agent gives a search to a helper (sub_agent), it shows here: click it to read its work.</Empty>
+            <Empty icon={<Bot />}>No subagent yet. The agent uses subagents only when you ask for them in the task (e.g. "use subagents to search"): each shows here, click it to read its work.</Empty>
           ))}
 
         {tab === 'cost' && (

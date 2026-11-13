@@ -12,7 +12,7 @@ import { ThinkSplitter } from '../models/reasoning.ts';
 import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
 import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
-import { chatPictures, folderPictures, imageTool, trevPictures } from './images.ts';
+import { chatPictures, folderPictures, imageTool, saveUpload, trevPictures } from './images.ts';
 import { midRun, toApiMessages, toolCallParams } from './history.ts';
 import { checkCites, getNotebook, notebookContext, notebookTools, withFound, type Cite, type NotebookPlan } from './notebooks.ts';
 import { fileBudget, getProject, projectContext, projectTools, withProjectImages } from './projects.ts';
@@ -74,6 +74,9 @@ const COMPACT_PROMPT =
 
 // Model-facing: sent after a reply that was cut off by a dropped connection.
 const RESUME_PROMPT = 'Your last reply was cut off. Continue exactly where you stopped, without repeating anything and without any preamble.';
+
+// The user asking for subagents in a task ("use subagents", "dùng sub-agent"): only then does the agent get sub_agent.
+export const SUBAGENT_ASKED = /sub[\s_-]?agents?/i;
 
 // The files a reply made with create_file and the pictures of image_create: kept as its attachments, so they are deleted
 // with it. A picture saved in a Trev is the Trev's file instead.
@@ -222,8 +225,9 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         ? [
             ...agentTools(folder, agent.approval, agent.planFirst && !planShown, check),
             screenshotTool(folder, () => info?.vision !== false), // to see the pages it made
-            // a helper reads the folder in a context of its own; a run in the app only has nothing for one to read
-            ...(folder ? [subAgentTool({ dir: folder, toolset: () => toolset!, round: (m, t) => subRound(m, t), model: () => agent.subModel ?? model, context: () => info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined, note: (label) => send('phase', { label }) })] : []),
+            // a subagent reads the folder in a context of its own; a run in the app only has nothing for one to read.
+            // Only when the user's last message asks for subagents: the agent never hands work off on its own.
+            ...(folder && SUBAGENT_ASKED.test(history.findLast((m) => m.role === 'user')?.content ?? '') ? [subAgentTool({ dir: folder, toolset: () => toolset!, round: (m, t) => subRound(m, t), model: () => agent.subModel ?? model, context: () => info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined, note: (label) => send('phase', { label }) })] : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
             ...notebookAgentTools({ dir: folder, approval: agent.approval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks }),
             ...appAgentTools({ approval: agent.approval, mustPlan: agent.planFirst && !planShown }),
@@ -612,7 +616,11 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               repeats.set(sig, { text, n });
               if (agent && n >= REPEATS) text += `\n\n[You made this exact call ${n} times and got the same result each time. Do not make it again: take another approach, or call ask_user.]`;
               Object.assign(c, { status: r.ok ? 'done' : 'error', result: text, ms: Date.now() - c.startedAt! });
-              if (r.image) shown.push({ type: 'text', text: `${c.name} result:` }, r.image);
+              if (r.image) {
+                shown.push({ type: 'text', text: `${c.name} result:` }, r.image);
+                const pic = /^data:(image\/[\w+.-]+);base64,(.+)$/.exec(r.image.image_url.url); // kept for the page too
+                if (pic) c.shot = saveUpload(`${c.name}.${pic[1].slice(6)}`, { bytes: Buffer.from(pic[2], 'base64'), mime: pic[1] });
+              }
               if (r.file) c.file = r.file;
             }
             send('tool', c);

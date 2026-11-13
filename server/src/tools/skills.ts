@@ -181,6 +181,10 @@ export function runSkillScript(skill: Skill, script: string, args: string[] = []
   return runProcess(cmd, [...base, ...args], { cwd: skill.dir, env: { ...process.env, SKILL_DIR: skill.dir, PYTHONIOENCODING: 'utf-8' }, timeout: RUN_TIMEOUT, max: MAX_OUTPUT, signal });
 }
 
+// Terminal colour and cursor codes ("ESC[36m"): a page and a model only see them as junk characters.
+// eslint-disable-next-line no-control-regex
+export const noAnsi = (s: string) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]/g, '');
+
 // Runs a program and gives back its exit code and output (the start and the end when longer than `max`). Stop
 // (`signal`) or the time limit ends it with every process it started: cmd and powershell run theirs as grandchildren,
 // which killing the child alone leaves running.
@@ -193,7 +197,7 @@ export function runProcess(cmd: string, args: string[], o: { cwd: string; env?: 
       o.signal?.removeEventListener('abort', stop);
       const code = err ? ((err as { code?: number | string }).code ?? 1) : 0;
       const why = o.signal?.aborted ? 'stopped by the user' : timedOut ? `timeout sau ${o.timeout / 1000}s` : code;
-      const text = [`exit code: ${why}`, stdout && `stdout:\n${stdout}`, stderr && `stderr:\n${stderr}`].filter(Boolean).join('\n');
+      const text = [`exit code: ${why}`, stdout && `stdout:\n${noAnsi(stdout)}`, stderr && `stderr:\n${noAnsi(stderr)}`].filter(Boolean).join('\n');
       resolve({ ok: !err, text: text.length > o.max ? `${text.slice(0, o.max / 2)}\n…[cut]…\n${text.slice(-o.max / 2)}` : text });
     });
     child.stdin?.end(); // a program that reads input gets end-of-file instead of waiting until the time limit

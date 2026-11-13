@@ -1,11 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, BookOpen, Bot, CalendarCheck, CalendarDays, FolderOpen, Gauge, GraduationCap, ListChecks, ShieldCheck, Undo2, type LucideIcon } from 'lucide-react';
-import { api } from '@/api/client.ts';
+import { useSearchParams } from 'react-router';
+import { AlertTriangle, BookOpen, CalendarCheck, CalendarDays, FolderOpen, Gauge, GraduationCap, ListChecks, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { conversationsQuery, projectsQuery } from '@/api/queries.ts';
 import TopBar from '@/components/layout/TopBar.tsx';
 import Composer from '@/components/chat/Composer.tsx';
-import { ChatList } from '@/components/chat/ChatList.tsx';
 import { compose } from '@/components/ui-intelligent/compose.ts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,7 +13,7 @@ import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Panel } from '@/pages/ProjectPage.tsx';
 import BrowseButton from '@/components/layout/BrowseButton.tsx';
-import { chatPath } from '@/lib/paths.ts';
+import RisingText from '@/components/layout/RisingText.tsx';
 import { pickable, useModels } from '@/state/models.ts';
 import type { AgentOptions } from '@/types.ts';
 
@@ -47,123 +46,152 @@ const STUDY: [LucideIcon, string, string][] = [
   [GraduationCap, 'Quiz me', 'Quiz me on what I studied last, then note what I got wrong.'],
 ];
 
+// The page's heading, one picked each time it opens: the long, many-step jobs the agent is for.
+const GREETINGS = [
+  'What should we build today?',
+  'Hand me the whole job, step by step.',
+  'Big task? Let us break it down.',
+  'Plan it, do it, check it.',
+  'Which folder needs a hand today?',
+  'A feature, a bug hunt or a cleanup?',
+  'Give me the long work. I will report back.',
+  'Build it, run it, fix it.',
+  "What's been on your to-do list too long?",
+  'Start a task and let it run.',
+];
+
 const Warning =({ children }: { children: string }) => (
   <p className="mt-2 flex gap-1.5 text-xs text-destructive">
     <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> {children}
   </p>
 );
 
-// The Agent tab: the folder and the task on the left, how runs behave on the right (as on a Trev's page);
-// a run then opens at /agent/:id (the chat view, with its steps and the run panel).
+// The Agent tab: the task box in the middle with where it works under it (a folder typed, browsed or picked from the
+// recent ones, and the notebooks switch), how runs behave in a grid below. The runs themselves are in the sidebar, by
+// folder; one opens at /agent/:id (the chat view, with its steps and the run panel). ?dir=<path>: start in that folder.
 export default function AgentPage() {
   const [setup, setSetup] = useState(load);
-  const runs = (useQuery(conversationsQuery('')).data ?? []).filter((c) => c.agent_dir != null);
-  // runs by workspace folder; the list comes newest first, so the folder with the latest run comes first
-  const workspaces = new Map<string, typeof runs>();
-  for (const c of runs) workspaces.set(c.agent_dir ?? '', [...(workspaces.get(c.agent_dir ?? '') ?? []), c]);
+  const [greeting] = useState(() => GREETINGS[Math.floor(Math.random() * GREETINGS.length)]);
+  const [params] = useSearchParams();
+  // the folders of earlier runs, newest first: offered while typing the path
+  const recent = [...new Set((useQuery(conversationsQuery('')).data ?? []).map((c) => c.agent_dir).filter((d): d is string => !!d))];
   const trevs = useQuery(projectsQuery).data ?? [];
   const { models } = useModels(); // the planning model is one of the provider chosen in the top bar
   const planModel = models.some((m) => m.id === setup.planModel) ? setup.planModel : undefined;
   const subModel = models.some((m) => m.id === setup.subModel) ? setup.subModel : undefined;
-  const git = useQuery({ queryKey: ['agent-setup'], queryFn: () => api<{ git: boolean }>('/conversations/agent-setup'), staleTime: Infinity }).data?.git;
   const pick = (v: Partial<Setup>) => {
-    const next = { ...setup, ...v };
-    setSetup(next);
-    try {
-      localStorage.setItem(KEY, JSON.stringify(next));
-    } catch {
-      // private window: the choices are just not remembered
-    }
+    setSetup((s) => {
+      const next = { ...s, ...v };
+      try {
+        localStorage.setItem(KEY, JSON.stringify(next));
+      } catch {
+        // private window: the choices are just not remembered
+      }
+      return next;
+    });
   };
+  // the sidebar's + on a folder: a new run there
+  const asked = params.get('dir');
+  useEffect(() => {
+    if (asked !== null) pick({ dir: asked });
+  }, [asked]);
   // a Trev deleted since it was picked (or a notebook picked before the switch): back to the folder only
   const read = trevs.some((p) => `trev:${p.id}` === setup.read) ? setup.read : '';
   const dir = setup.dir.trim();
   // 0 or empty: no limit
   const num = (v: string, min: number, max: number) => (Math.round(Number(v)) > 0 ? Math.min(max, Math.max(min, Math.round(Number(v)))) : 0);
   const limit = 'h-8 px-2 text-sm tabular-nums';
+  const card = 'rounded-xl border bg-card p-4';
 
   return (
     <>
       <TopBar />
-      <div className="flex-1 overflow-y-auto p-6 sm:p-10">
-        <div className="mx-auto max-w-6xl space-y-8">
-          <header>
-            <h1 className="flex items-center gap-2.5 text-[1.75rem] leading-tight font-semibold tracking-[-0.02em]">
-              <Bot className="size-6 text-muted-foreground" /> Agent
-            </h1>
-            <p className="mt-1.5 max-w-prose text-sm text-muted-foreground">
-              Give it a task in a folder on this computer, in your notebooks, or in the app itself (icons, Help, MCP servers, skills): it reads, searches and changes them step by step, then says what it did.
-            </p>
-          </header>
+      <div className="flex-1 overflow-y-auto px-6 sm:px-10">
+        <div className="mx-auto flex min-h-full max-w-4xl flex-col">
+          {/* the task box sits in the middle of the first screen, under a heading that rises in word by word; the settings are below it */}
+          <div className="flex min-h-[calc(100dvh-8rem)] flex-col justify-center gap-4 py-10">
+            <header className="text-center">
+              <h1 className="text-3xl font-semibold tracking-[-0.025em] text-balance sm:text-[2.5rem]">
+                <RisingText text={greeting} />
+              </h1>
+            </header>
 
-          {/* below xl the settings sit between the task box and the runs; at xl they are a column beside both */}
-          <div className="grid grid-cols-1 gap-x-8 gap-y-8 xl:grid-cols-[minmax(0,1fr)_20rem] xl:grid-rows-[auto_1fr]">
-            <div className="min-w-0 space-y-4">
-              {/* where it works: one card, so the folder and the notebooks read as the two places to pick from */}
-              <section aria-label="Where it works" className="divide-y rounded-xl border bg-card">
-                <div className="space-y-2 p-4">
-                  <Label htmlFor="agent-dir">
-                    <FolderOpen className="size-4 text-muted-foreground" /> Workspace folder
-                    <span className="font-normal text-muted-foreground">(optional)</span>
-                  </Label>
-                  <div className="flex gap-2">
-                    <Input id="agent-dir" value={setup.dir} onChange={(e) => pick({ dir: e.target.value })} placeholder="Full path of a folder" spellCheck={false} autoComplete="off" />
-                    <BrowseButton kind="folder" start={setup.dir} title="The folder the agent works in" onPick={(dir) => pick({ dir })} />
-                  </div>
-                </div>
-                <div className="flex items-start gap-3 p-4">
-                  <Label htmlFor="agent-notebooks" className="block flex-1 cursor-pointer">
-                    <span className="flex items-center gap-2">
-                      <BookOpen className="size-4 text-muted-foreground" /> My notebooks
-                    </span>
-                    <span className="mt-1 block max-w-prose text-xs leading-relaxed font-normal text-muted-foreground">
-                      {setup.notebooks
-                        ? 'It reads all your notebooks (sources, notes, Studio, past chats) and can also write notes, add and tick sources, make Studio items and new notebooks. Undo does not cover notebooks.'
-                        : 'Off: it still reads your notebooks (sources, notes, past chats) to answer you, but changes nothing in them.'}
-                    </span>
-                  </Label>
-                  <Switch id="agent-notebooks" className="mt-0.5" checked={!!setup.notebooks} onCheckedChange={(v) => pick({ notebooks: v })} />
-                </div>
-              </section>
-
-              {/* the composer brings its own side padding for the chat page; here it lines up with the card */}
-              <div className="-mx-4">
-                <Composer
-                  agentDir={dir}
-                  agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, planModel, subModel, notebooks: !!setup.notebooks }}
-                  projectId={read ? read.slice('trev:'.length) : undefined}
-                  placeholder={
-                    dir
-                      ? setup.notebooks
-                        ? 'What should the agent do in this folder and your notebooks?'
-                        : 'What should the agent do in this folder?'
-                      : setup.notebooks
-                        ? 'What should the agent do in your notebooks?'
-                        : 'What should the agent do in the app? E.g. give my C++ Trev a 🧠 icon'
-                  }
-                />
-              </div>
-              {/* study tasks the notebook tools are made for (agent/notebooks.ts): they turn the notebooks on and fill the box */}
-              <div className="-mt-2 flex flex-wrap items-center gap-2 text-sm">
-                <span className="text-muted-foreground">Study:</span>
-                {STUDY.map(([Icon, label, task]) => (
-                  <Button
-                    key={label}
-                    variant="outline"
-                    size="sm"
-                    className="rounded-full"
-                    onClick={() => {
-                      pick({ notebooks: true });
-                      compose(task);
-                    }}
-                  >
-                    <Icon /> {label}
-                  </Button>
-                ))}
-              </div>
+            {/* the composer brings its own side padding for the chat page; here it lines up with the row under it */}
+            <div className="-mx-4">
+              <Composer
+                agentDir={dir}
+                agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, planModel, subModel, notebooks: !!setup.notebooks }}
+                projectId={read ? read.slice('trev:'.length) : undefined}
+                placeholder={
+                  dir
+                    ? setup.notebooks
+                      ? 'What should the agent do in this folder and your notebooks?'
+                      : 'What should the agent do in this folder?'
+                    : setup.notebooks
+                      ? 'What should the agent do in your notebooks?'
+                      : 'What should the agent do in the app? E.g. give my C++ Trev a 🧠 icon'
+                }
+              />
             </div>
 
-            <aside aria-label="How runs behave" className="rounded-xl border bg-card p-5 xl:row-span-2 xl:self-start">
+            {/* where it works, under the box: the folder (typed, browsed or a recent one) and the notebooks switch */}
+            <section aria-label="Where it works" className="flex flex-wrap items-center gap-2">
+              <div className="flex h-9 min-w-64 flex-1 items-center gap-2 rounded-lg border bg-card pl-2.5 focus-within:border-ring/60">
+                <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
+                <Input
+                  id="agent-dir"
+                  aria-label="Workspace folder"
+                  list="agent-dirs"
+                  value={setup.dir}
+                  onChange={(e) => pick({ dir: e.target.value })}
+                  placeholder="Workspace folder (optional): its full path, or none to work in the app"
+                  spellCheck={false}
+                  autoComplete="off"
+                  className="h-full border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
+                />
+                <datalist id="agent-dirs">
+                  {recent.map((d) => (
+                    <option key={d} value={d} />
+                  ))}
+                </datalist>
+              </div>
+              <BrowseButton kind="folder" start={setup.dir} title="The folder the agent works in" onPick={(d) => pick({ dir: d })} />
+              <Label
+                htmlFor="agent-notebooks"
+                className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 font-normal"
+                title={
+                  setup.notebooks
+                    ? 'It reads all your notebooks (sources, notes, Studio, past chats) and can also write notes, add and tick sources, make Studio items and new notebooks. Undo does not cover notebooks.'
+                    : 'Off: it still reads your notebooks (sources, notes, past chats) to answer you, but changes nothing in them.'
+                }
+              >
+                <BookOpen className="size-4 text-muted-foreground" /> My notebooks
+                <Switch id="agent-notebooks" checked={!!setup.notebooks} onCheckedChange={(v) => pick({ notebooks: v })} />
+              </Label>
+            </section>
+
+            {/* study tasks the notebook tools are made for (agent/notebooks.ts): they turn the notebooks on and fill the box */}
+            <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
+              <span className="text-muted-foreground">Study:</span>
+              {STUDY.map(([Icon, label, task]) => (
+                <Button
+                  key={label}
+                  variant="outline"
+                  size="sm"
+                  className="rounded-full"
+                  onClick={() => {
+                    pick({ notebooks: true });
+                    compose(task);
+                  }}
+                >
+                  <Icon /> {label}
+                </Button>
+              ))}
+            </div>
+          </div>
+
+          <section aria-label="How runs behave" className="grid grid-cols-1 gap-4 pb-10 md:grid-cols-2">
+            <div className={card}>
               <Panel icon={<ShieldCheck />} title="Approval" action={null}>
                 <Select value={setup.approval} onValueChange={(v) => pick({ approval: v as AgentOptions['approval'] })}>
                   <SelectTrigger aria-label="Approval" className={setup.approval === 'all' ? 'w-full border-destructive text-destructive' : 'w-full'}>
@@ -180,7 +208,9 @@ export default function AgentPage() {
                 {setup.approval !== 'all' && <p className="mt-2 text-xs text-muted-foreground">{APPROVAL[setup.approval][1]}</p>}
                 {setup.approval === 'all' && <Warning>It changes files and runs commands without asking. Undo puts files back; what commands did outside the folder stays.</Warning>}
               </Panel>
+            </div>
 
+            <div className={card}>
               <Panel icon={<FolderOpen />} title="Also reads a Trev" action={null}>
                 <Select value={read || 'none'} onValueChange={(v) => pick({ read: v === 'none' ? '' : v })}>
                   <SelectTrigger aria-label="It may also read a Trev" className="w-full">
@@ -196,43 +226,53 @@ export default function AgentPage() {
                   </SelectContent>
                 </Select>
               </Panel>
+            </div>
 
+            <div className={card}>
               <Panel icon={<ListChecks />} title="Plan first" action={<Switch checked={setup.planFirst} onCheckedChange={(v) => pick({ planFirst: v })} aria-label="Show me the plan before it changes anything" />}>
                 <p className="text-xs text-muted-foreground">{setup.planFirst ? 'It shows you its plan and waits for your go before it changes anything.' : 'Off: it starts changing files as soon as it knows how.'}</p>
-                <Label htmlFor="agent-plan-model" className="mt-3 mb-1.5 text-xs text-muted-foreground">
-                  Plan with
-                </Label>
-                <Select value={planModel ?? 'same'} onValueChange={(v) => pick({ planModel: v === 'same' ? undefined : v })}>
-                  <SelectTrigger id="agent-plan-model" className="w-full" title="The model for the first step and the step after a failed tool">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="same">The model in the top bar</SelectItem>
-                    {pickable(models).map((m) => (
-                      <SelectItem key={m.id} value={m.id}>
-                        {m.id}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Label htmlFor="agent-sub-model" className="mt-3 mb-1.5 text-xs text-muted-foreground">
-                  Helpers read with
-                </Label>
-                <Select value={subModel ?? 'same'} onValueChange={(v) => pick({ subModel: v === 'same' ? undefined : v })}>
-                  <SelectTrigger id="agent-sub-model" className="w-full" title="The model of the helpers the agent gives searches to (they only read the folder)">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="same">The model in the top bar</SelectItem>
-                    {pickable(models).map((m) => (
-                      <SelectItem key={m.id} value={m.id}>
-                        {m.id}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="agent-plan-model" className="mb-1.5 text-xs text-muted-foreground">
+                      Plan with
+                    </Label>
+                    <Select value={planModel ?? 'same'} onValueChange={(v) => pick({ planModel: v === 'same' ? undefined : v })}>
+                      <SelectTrigger id="agent-plan-model" className="w-full" title="The model for the first step and the step after a failed tool">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="same">The model in the top bar</SelectItem>
+                        {pickable(models).map((m) => (
+                          <SelectItem key={m.id} value={m.id}>
+                            {m.id}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="agent-sub-model" className="mb-1.5 text-xs text-muted-foreground">
+                      Subagents read with
+                    </Label>
+                    <Select value={subModel ?? 'same'} onValueChange={(v) => pick({ subModel: v === 'same' ? undefined : v })}>
+                      <SelectTrigger id="agent-sub-model" className="w-full" title="The model of the subagents, used only when you ask for subagents in the task (they only read the folder)">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="same">The model in the top bar</SelectItem>
+                        {pickable(models).map((m) => (
+                          <SelectItem key={m.id} value={m.id}>
+                            {m.id}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
               </Panel>
+            </div>
 
+            <div className={card}>
               <Panel icon={<Gauge />} title="Limits" action={null}>
                 <div className="grid grid-cols-3 gap-2">
                   <label className="grid gap-1 text-xs text-muted-foreground">
@@ -261,40 +301,8 @@ export default function AgentPage() {
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">Empty or 0: no limit. Steps up to 100; tokens not counting cache. At a limit it stops and sums up what it did.</p>
               </Panel>
-
-              <Panel icon={<Undo2 />} title="Undo" action={null}>
-                {git === false ? (
-                  <Warning>Git is not installed, so runs cannot be undone. Install Git for Windows (git-scm.com) and restart the app.</Warning>
-                ) : (
-                  <p className="text-xs text-muted-foreground">The folder is saved before each run, so a run, or one file of it, can be put back from the run's page.</p>
-                )}
-              </Panel>
-            </aside>
-
-            <section className="min-w-0 space-y-3">
-              <h2 className="text-sm font-medium">Runs {runs.length > 0 && <span className="font-normal text-muted-foreground tabular-nums">{runs.length}</span>}</h2>
-              {runs.length ? (
-                [...workspaces].map(([dir, list]) => (
-                  <div key={dir} className="space-y-1.5">
-                    <h3 className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground" title={dir || undefined}>
-                      <FolderOpen className="size-3.5 shrink-0" />
-                      <span className="shrink-0 font-medium text-foreground">{dir ? dir.split(/[\\/]/).filter(Boolean).at(-1) : 'No folder'}</span>
-                      <span className="truncate text-xs">{dir || 'in the app or your notebooks'}</span>
-                      <span className="shrink-0 text-xs whitespace-nowrap tabular-nums">· {list.length}</span>
-                    </h3>
-                    <div className="overflow-hidden rounded-xl border bg-card">
-                      <ChatList chats={list} href={(c) => chatPath(c.id, null, null, c.agent_dir)} />
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-4 py-12 text-center text-sm text-muted-foreground">
-                  <Bot className="size-6" />
-                  Each task you give becomes a run here: open one to follow its steps, answer it, or undo it.
-                </div>
-              )}
-            </section>
-          </div>
+            </div>
+          </section>
         </div>
       </div>
     </>

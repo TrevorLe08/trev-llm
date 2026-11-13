@@ -18,6 +18,7 @@ import SettingsPage from '@/pages/SettingsPage.tsx';
 import HelpPage from '@/pages/HelpPage.tsx';
 import HelpSectionPage from '@/pages/HelpSectionPage.tsx';
 import AgentPage from '@/pages/AgentPage.tsx';
+import ChatsPage from '@/pages/ChatsPage.tsx';
 import VideoFramesPage from '@/pages/VideoFramesPage.tsx';
 import { chatPath } from '@/lib/paths.ts';
 
@@ -70,6 +71,7 @@ export const router = createBrowserRouter([
         ],
       },
       { path: 'agent', element: <AgentPage />, loader: prefetchModels },
+      { path: 'chats', element: <Page children={<ChatsPage />} /> }, // Settings → Storage → All chats
       { path: 'agent/:conversationId', element: <ChatPage />, errorElement: <RouteError />, loader: loadChat },
       { path: 'models', element: <ModelsPage />, loader: prefetchModels },
       {

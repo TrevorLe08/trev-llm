@@ -1,5 +1,6 @@
 import type { HelpLang } from './sections.ts';
 import { gallery } from './gallery.ts';
+import { shortcutsGuide } from './shortcuts.ts';
 import { VI } from './guides-vi.ts';
 import { EN } from './guides-en.ts';
 
@@ -8,4 +9,5 @@ import { EN } from './guides-en.ts';
 export const GUIDES: Record<string, Record<HelpLang, string>> = {
   ...Object.fromEntries(Object.keys(VI).map((id) => [id, { vi: VI[id], en: EN[id] }])),
   'ui-gallery': { vi: gallery('vi'), en: gallery('en') },
+  shortcuts: { vi: shortcutsGuide('vi'), en: shortcutsGuide('en') },
 };
