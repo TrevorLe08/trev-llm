@@ -62,3 +62,10 @@ test('stepsSummary: actions in words, failures, and the lines finished edits cha
   assert.equal(toolAction(call('ask_user', { questions: [{ question: 'How many?' }] })).target, 'How many?');
   assert.equal(toolAction(call('app_set_icon', { kind: 'trev', name: 'C++', icon: '🧠' })).target, 'C++ to 🧠');
 });
+
+test('toolAction: the browser steps name what was clicked and typed in', () => {
+  assert.deepEqual(toolAction(call('browser_open', { url: 'http://localhost:5173/' })), { kind: 'read', verb: 'Opened page', target: 'http://localhost:5173/', noun: 'page' });
+  assert.deepEqual(toolAction(call('browser_click', { ref: 3 }, 'done', 'Clicked "Save".\n\nApp · http://localhost:5173/')), { kind: 'other', verb: 'Clicked', target: 'Save' });
+  assert.deepEqual(toolAction(call('browser_click', { ref: 3 }, 'running')), { kind: 'other', verb: 'Clicked', target: '[3]' });
+  assert.deepEqual(toolAction(call('browser_type', { ref: 1, text: 'Trev' }, 'done', 'Typed in "Name".\n\nApp')), { kind: 'other', verb: 'Typed "Trev" in', target: 'Name' });
+});

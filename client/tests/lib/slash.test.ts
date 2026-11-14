@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { insertSlash, slashAt } from '../../src/lib/slash.ts';
+import { slashAt, takeSlash } from '../../src/lib/slash.ts';
 
 test('slashAt finds the /word at the caret, at the start or after a space', () => {
   assert.deepEqual(slashAt('/', 1), { start: 0, query: '' });
@@ -17,7 +17,7 @@ test('slashAt ignores paths, URLs and a caret inside a word', () => {
   assert.equal(slashAt('hello', 5), null);
 });
 
-test('insertSlash replaces only that word', () => {
-  assert.deepEqual(insertSlash('read with /pd please', { start: 10, query: 'pd' }, 'pdf'), { text: 'read with /pdf please', caret: 15 });
-  assert.deepEqual(insertSlash('/', { start: 0, query: '' }, 'compact'), { text: '/compact ', caret: 9 });
+test('takeSlash takes only that word out, and the space after it', () => {
+  assert.deepEqual(takeSlash('read with /pd please', { start: 10, query: 'pd' }), { text: 'read with please', caret: 10 });
+  assert.deepEqual(takeSlash('/', { start: 0, query: '' }), { text: '', caret: 0 });
 });

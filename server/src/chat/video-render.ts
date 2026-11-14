@@ -19,9 +19,9 @@ const BROWSERS = process.env.BROWSER_PATH
     ];
 // The page's address: this server's own port when it serves the built page (pnpm app, the desktop app, which set
 // API_PORT), else Vite in dev on 7331 (client/vite.config.ts).
-const PAGE = process.env.PAGE_URL ?? `http://localhost:${process.env.API_PORT ?? 7331}`;
+export const PAGE = process.env.PAGE_URL ?? `http://localhost:${process.env.API_PORT ?? 7331}`;
 
-const headless = () => {
+export const headless = () => {
   const exe = BROWSERS.find((p) => existsSync(p));
   if (!exe) throw new Error('no Edge or Chrome found (or set BROWSER_PATH)');
   return puppeteer.launch({ executablePath: exe, headless: true, args: ['--hide-scrollbars', '--mute-audio'] });

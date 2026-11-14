@@ -137,10 +137,16 @@
     overflow: hidden; /* every page scrolls inside its own panels; the page itself never does */
     user-select: none; /* only chat messages and inputs are selectable */
   }
-  /* highlighted text in the theme's accent (Appearance sets --primary), strong enough to show over a background picture */
+  /* highlighted text: one solid blue whatever the theme, not see-through (the desktop app's webview pales colours),
+     and white over the accent-coloured bubbles of your own messages, which a blue would vanish into */
   ::selection {
-    background: color-mix(in oklab, var(--primary) 45%, transparent);
-    color: var(--foreground);
+    background: #2563eb;
+    color: #ffffff;
+  }
+  .bg-primary::selection,
+  .bg-primary *::selection {
+    background: #ffffff;
+    color: #1d4ed8;
   }
   :focus-visible {
     outline-offset: 2px;

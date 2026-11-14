@@ -6,9 +6,9 @@ export function slashAt(text: string, caret: number): { start: number; query: st
   return m ? { start: caret - m[1].length - 1, query: m[1] } : null;
 }
 
-// Replaces that word with `/name ` and returns the new text and caret.
-export function insertSlash(text: string, at: { start: number; query: string }, name: string) {
-  const before = text.slice(0, at.start) + `/${name} `;
-  const after = text.slice(at.start + 1 + at.query.length).replace(/^ /, '');
-  return { text: before + after, caret: before.length };
+
+// Takes that word out (a pick becomes a chip above the text) and returns the new text and caret.
+export function takeSlash(text: string, at: { start: number; query: string }) {
+  const before = text.slice(0, at.start);
+  return { text: before + text.slice(at.start + 1 + at.query.length).replace(/^ /, ''), caret: before.length };
 }

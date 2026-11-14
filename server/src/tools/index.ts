@@ -29,7 +29,8 @@ export interface Round {
 
 type Args = Record<string, unknown>;
 // image: shown to the model in a message after the tool results (a tool result itself can only be text).
-export type ToolResult = { ok: boolean; text: string; image?: ChatCompletionContentPartImage; file?: ToolCall['file'] };
+// picture: a JPEG for the user only (the step's thumbnail and the run panel's Browser tab), never sent to the model.
+export type ToolResult = { ok: boolean; text: string; image?: ChatCompletionContentPartImage; picture?: Uint8Array; file?: ToolCall['file'] };
 export interface Entry {
   def: ChatCompletionTool;
   approvalKey: (args: Args) => string | null; // null = safe, runs without asking
@@ -56,7 +57,9 @@ function fnName(raw: string, taken: Map<string, Entry>) {
   return name;
 }
 
-export async function buildToolset(): Promise<Toolset> {
+// `agent`: an agent run, the only place skill scripts run (skill_run), and where it may make skills of its own: skill
+// tools are there even before the first skill, and a skill made during the run is found by name.
+export async function buildToolset(agent = false): Promise<Toolset> {
   const entries = new Map<string, Entry>();
   const errors: string[] = [];
 
@@ -86,14 +89,15 @@ export async function buildToolset(): Promise<Toolset> {
   const skills = scanSkills().filter((s) => s.enabled);
   const skillLines = skills.map((s) => ({ name: s.name, line: `- ${s.name}: ${s.description}` }));
   let prompt = '';
-  if (skills.length) {
+  if (skills.length || agent) {
     const names = skills.map((s) => s.name);
     const pick = (a: Args) => {
-      const s = skills.find((x) => x.name === a.skill);
+      const s = skills.find((x) => x.name === a.skill) ?? (agent ? scanSkills().find((x) => x.enabled && x.name === a.skill) : undefined);
       if (!s) throw new Error(`Không có skill "${String(a.skill)}". Các skill: ${names.join(', ')}`);
       return s;
     };
-    const skillProp = { type: 'string', enum: names, description: 'Skill name' };
+    // an agent may name a skill it made after this list was taken
+    const skillProp = agent ? { type: 'string', description: `Skill name: ${names.join(', ') || 'one you made with skill_create'}` } : { type: 'string', enum: names, description: 'Skill name' };
     entries.set('skill_read', {
       def: {
         type: 'function',
@@ -106,7 +110,7 @@ export async function buildToolset(): Promise<Toolset> {
       approvalKey: () => null, // read-only, confined to the skill folder
       run: async (a) => ({ ok: true, text: readSkillFile(pick(a), a.path ? String(a.path) : undefined) }),
     });
-    entries.set('skill_run', {
+    if (agent) entries.set('skill_run', {
       def: {
         type: 'function',
         function: {
@@ -136,13 +140,15 @@ export async function buildToolset(): Promise<Toolset> {
       '2. Read first: call skill_read(skill) and read the whole SKILL.md before doing anything else. Do not start the task from the description alone.',
       '3. Follow it: do the steps in the order SKILL.md gives them. Its rules ("always", "never", "must", formats, file names) override your own habits.',
       '4. Open what it points to: when SKILL.md says to read a file for your case (references/…, a template, a schema), read it with skill_read(skill, path). Skip files that are not relevant to this request.',
-      '5. Scripts: run them with skill_run exactly as SKILL.md shows. If the arguments are unclear, read the script with skill_read or run it with --help first; never invent options.',
+      agent
+        ? '5. Scripts: run them with skill_run exactly as SKILL.md shows. If the arguments are unclear, read the script with skill_read or run it with --help first; never invent options.'
+        : "5. Scripts: this chat cannot run a skill's scripts (only the Agent can). Do the parts you can without them, and tell the user to run the task in the Agent, or give the exact command to run themselves.",
       '6. Check results: read the script output. If it failed, read the error, fix the cause (arguments, input file, missing step) and retry; do not report success you have not seen.',
       '7. When unsure what the skill wants, re-read the relevant part of SKILL.md instead of guessing.',
       '8. In the answer, say briefly which skill you used and what you did; do not paste the whole SKILL.md.',
       '',
       'Available skills (name: what it does and when to use it):',
-      ...skillLines.map((s) => s.line),
+      ...(skillLines.length ? skillLines.map((s) => s.line) : ['(none yet)']),
     ].join('\n');
   }
 

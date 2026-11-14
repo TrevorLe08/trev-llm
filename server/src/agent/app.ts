@@ -2,7 +2,11 @@ import { all, run, type NotebookRow, type ProjectRow } from '../core/db.ts';
 import type { Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
 import { listServers, status } from '../tools/mcp.ts';
-import { checkSkill, scanSkills } from '../tools/skills.ts';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import YAML from 'yaml';
+import { SKILLS_DIR } from '../core/db.ts';
+import { checkSkill, installFiles, scanSkills } from '../tools/skills.ts';
 import { byName } from './notebooks.ts';
 import type { AgentOptions } from './tools.ts';
 // The Help page's own text, so the agent explains the app as the user reads it there (the server and the client ship together).
@@ -19,7 +23,10 @@ export const APP_PROMPT = [
   'You run inside the app Trev LLM. app_overview lists what the user has in it: Trevs (projects), notebooks, MCP servers and skills.',
   "app_help reads the app's Help guides: read the matching one before you explain how the app works or where to click, and say what it says rather than guess.",
   "app_set_icon sets a Trev's or notebook's icon (an emoji).",
+  'skill_create makes a skill (SKILL.md with optional scripts/ and references/) in Manage → Skills, or rewrites one of yours with replace. Make one when the user asks, or offer it for a task they will repeat. Then test its scripts with skill_run and fix them until they work.',
 ].join('\n');
+
+const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 const cap = (s: string) => (s.length > MAX_OUT ? `${s.slice(0, MAX_OUT)}\n…[cut]` : s);
 const trevs = () => all<ProjectRow>('SELECT * FROM projects ORDER BY updated_at DESC');
@@ -112,6 +119,47 @@ export function appAgentTools(o: { approval: AgentOptions['approval']; mustPlan:
           const it = trev ? byName(trevs(), a.name, 'Trev') : byName(notebooks(), a.name, 'notebook');
           run(`UPDATE ${trev ? 'projects' : 'notebooks'} SET icon = ?, updated_at = ? WHERE id = ?`, emoji, Date.now(), it.id);
           return ok(`The ${trev ? 'Trev' : 'notebook'} "${it.name}" now has ${emoji ? `the icon ${emoji}` : 'the default icon'}.`);
+        },
+      },
+    ],
+    [
+      'skill_create',
+      {
+        def: fn(
+          'skill_create',
+          'Make a skill in the app (Manage → Skills): SKILL.md from name, description and instructions, plus any other files (scripts/…, references/…). It is on at once: run its scripts with skill_run.',
+          {
+            name: { type: 'string', description: 'lowercase-with-dashes, e.g. pdf-to-slides; also its folder and /name' },
+            description: { type: 'string', description: 'One or two sentences: what it does and when to use it ("Use when the user asks for …"). The AI picks skills from this line alone.' },
+            instructions: { type: 'string', description: 'The body of SKILL.md (Markdown): the steps in order, the rules, and how to run each script (e.g. `python scripts/convert.py <in> <out>`).' },
+            files: {
+              type: 'array',
+              items: { type: 'object', properties: { path: { type: 'string', description: 'Relative path, e.g. scripts/convert.py' }, content: { type: 'string' } }, required: ['path', 'content'] },
+              description: 'Other files of the skill. Scripts: .py .js .mjs .ts .ps1 .sh .bat .cmd',
+            },
+            replace: { type: 'boolean', description: 'true to rewrite a skill of this name that already exists (all its files)' },
+          },
+          ['name', 'description', 'instructions'],
+        ),
+        approvalKey: writeKey,
+        run: async (a) => {
+          if (o.mustPlan) throw new Error('Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.');
+          const name = String(a.name ?? '').trim();
+          if (!SKILL_NAME.test(name)) return { ok: false, text: `"${name}" is not a good skill name: use lowercase letters, digits and dashes, e.g. pdf-to-slides.` };
+          if (existsSync(path.join(SKILLS_DIR, name)) && a.replace !== true) return { ok: false, text: `A skill named ${name} already exists. Pick another name, or pass replace: true to rewrite it.` };
+          const extra = Array.isArray(a.files) ? (a.files as { path?: unknown; content?: unknown }[]) : [];
+          const files: Record<string, Uint8Array> = {
+            'SKILL.md': new TextEncoder().encode(`---\n${YAML.stringify({ name, description: String(a.description ?? '').trim() })}---\n\n${String(a.instructions ?? '').trim()}\n`),
+          };
+          for (const f of extra) {
+            const rel = String(f.path ?? '').replaceAll('\\', '/').replace(/^\.?\//, '');
+            if (!rel || rel === 'SKILL.md') continue;
+            files[rel] = new TextEncoder().encode(String(f.content ?? ''));
+          }
+          installFiles(files, name); // refuses paths that leave the skill's folder
+          const skill = scanSkills().find((s) => s.dir === path.join(SKILLS_DIR, name));
+          const issues = skill ? checkSkill(skill).map((i) => `- ${i.level}: ${i.text}`) : [];
+          return ok([`Made the skill ${skill?.name ?? name} with ${Object.keys(files).join(', ')}. It is on; the user calls it with /${skill?.name ?? name}.`, ...(issues.length ? ['Issues to fix:', ...issues] : [])].join('\n'));
         },
       },
     ],

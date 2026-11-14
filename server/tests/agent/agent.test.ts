@@ -139,6 +139,7 @@ test('reads in one reply all run, a provider failure that passes is retried, and
   };
   await ask(conv.id);
   assert.equal(seen.length, 6); // the 503 was sent again, and the run went on
+  assert.ok(!seen[0].tools!.some((t) => t.function.name === 'sub_agent')); // not asked for subagents: no sub_agent
   const got = results(seen.at(-1)!);
   assert.match(got[0], /^1: int main\(\) \{/); // both calls of the first reply, in its order
   assert.deepEqual(got.slice(1, 3), ['src/main.cpp', 'src/main.cpp']);
@@ -154,7 +155,7 @@ test('sub_agent gives a job to a helper with the reading tools only, and only it
     if (String(b.messages[0].content).startsWith('You are a helper')) return n ? { call: { name: 'report', args: { findings: 'main gives back 1 (src/main.cpp:2)' } } } : { call: { name: 'ws_read', args: { path: 'src/main.cpp' } } };
     return n ? { call: { name: 'finish', args: { summary: 'It gives 1.' } } } : { call: { name: 'sub_agent', args: { task: 'What does main return? Look in src/main.cpp.' } } };
   };
-  const sent = await ask(conv.id, 'What does main return?');
+  const sent = await ask(conv.id, 'Use a subagent: what does main return?'); // the agent gets sub_agent only when asked
   // the page is told of the helper's step while it runs, not only at the end
   assert.match(sent.text, /"name":"sub_agent"[^\n]*"sub":\{"model":"cheap","steps":\[\{[^\]\n]*"status":"running"/);
   assert.equal(seen.length, 4); // the run, the helper twice, the run again
@@ -630,4 +631,47 @@ test('a long agent conversation is compacted before the next task, keeping its m
   assert.equal(v.messages[2].stats.auto, true);
   // it cannot be written again as /compact, which would delete the runs after it
   assert.equal((await post(`/messages/${v.messages[2].id}/regenerate`, { providerId: 'lm', model: 'small' })).status, 400);
+});
+
+const { oldResultTool, syntaxNote } = await import('../../src/agent/tools.ts');
+const none = new AbortController().signal;
+
+test('finish is sent back once for a plan with steps left and for what failed calls taught, then goes through', async () => {
+  const tools = new Map(agentTools(work, 'ask', false, { note: '', fails: 3 }));
+  await tools.get('todo_write')!.run({ todos: [{ text: 'Build', done: true }, { text: 'Test', done: false }] }, none);
+  const back = await tools.get('finish')!.run({ summary: 'Done.' }, none);
+  assert.equal(back.ok, false);
+  assert.match(back.text, /^Not finished: 1 of the steps in your plan is not ticked[\s\S]*\nAlso: 3 tool calls failed in this run[\s\S]*under a "Lessons" heading/);
+  assert.deepEqual(await tools.get('finish')!.run({ summary: 'Done.' }, none), { ok: true, text: 'Done.' });
+  // a plan all ticked and a run with few failures finish at once
+  const calm = new Map(agentTools(work, 'ask', false, { note: '', fails: 2 }));
+  await calm.get('todo_write')!.run({ todos: [{ text: 'Build', done: true }] }, none);
+  assert.equal((await calm.get('finish')!.run({ summary: 'Done.' }, none)).ok, true);
+});
+
+test('a JSON or YAML file that no longer parses is said with the write', async () => {
+  assert.equal(syntaxNote('package.json', '{"a": 1}'), '');
+  assert.match(syntaxNote('package.json', '{"a": 1,}'), /does not parse now: .*Fix it\.$/);
+  assert.equal(syntaxNote('tsconfig.app.json', '{ /* comments are fine here */ }'), '');
+  assert.equal(syntaxNote('ci.yml', 'a: 1\n---\nb: 2\n'), '');
+  assert.match(syntaxNote('ci.yml', 'a: [1, 2\nb: 3\n'), /does not parse now/);
+  assert.equal(syntaxNote('main.ts', 'const = ;'), ''); // code is left to the build the run must make
+  const write = agentTools(work, 'all').find(([n]) => n === 'ws_write')![1];
+  assert.match((await write.run({ path: 'broken-test.json', content: '{' }, none)).text, /^Created broken-test\.json\nBut the file does not parse now/);
+  rmSync(path.join(work, 'broken-test.json'));
+});
+
+test('a removed tool result is kept by an id and old_result gives it back', async () => {
+  const call = (i: number) => ({ role: 'assistant' as const, content: null, tool_calls: [{ id: `c${i}`, type: 'function' as const, function: { name: 'run_command', arguments: '{}' } }] });
+  const long = Array.from({ length: 5 }, (_, i) => [call(i), { role: 'tool' as const, tool_call_id: `c${i}`, content: `${i}`.repeat(80_000) }]).flat();
+  const kept = new Map<string, string>();
+  assert.equal(dropOldResults(long, 131_072, 3, undefined, kept), true);
+  assert.match(String(long[1].content), /old_result with id r1 gives it back/);
+  assert.match(String(long[3].content), /id r2 /);
+  const old = oldResultTool(kept)[1];
+  assert.equal((await old.run({ id: 'r2' }, none)).text, '1'.repeat(80_000));
+  assert.match((await old.run({ id: 'r9' }, none)).text, /No removed result "r9"\. The ids: r1, r2/);
+  dropOldResults(long, 131_072, 1, 90_000, kept); // two more go; the notes themselves are not removed again
+  assert.equal(kept.size, 4);
+  assert.match(String(long[1].content), /id r1 /);
 });

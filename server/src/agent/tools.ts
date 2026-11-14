@@ -10,6 +10,7 @@ import { runProcess } from '../tools/skills.ts';
 import { officeText, pdfText } from '../core/documents.ts';
 import { listBackground, readBackground, runningIn, startBackground, stopBackground } from './background.ts';
 import { z } from 'zod';
+import YAML from 'yaml';
 
 // What the user picks for a run on the Agent page. approval: 'ask' every change and command, 'edits' changes files
 // without asking (commands still ask), 'all' asks nothing in the folder. maxTokens counts tokens not read from the cache; 0 steps or tokens: no limit.
@@ -154,6 +155,23 @@ const RULE_FILES = ['AGENTS.md', 'AGENT.md', 'CLAUDE.md'];
 // Files that can be built or run, for the self-check before finish (notes, data and docs need none).
 const CODE = /\.(c|cc|cpp|cxx|h|hpp|cs|java|kt|py|js|mjs|cjs|ts|tsx|jsx|go|rs|rb|php|swift|scala|sh|ps1|lua|dart|r|sql)$/i;
 const MAX_RULES = 8000; // characters
+const rulesName = (dir: string) => RULE_FILES.find((name) => existsSync(path.join(dir, name))) ?? RULE_FILES[0];
+const FAILS = 3; // failed calls in a run before finish asks for what they taught
+
+// A data file that no longer parses, said with the write: a broken package.json or config is not caught by the
+// self-check before finish, which is for code that can be run. '' when it parses, or is not such a file.
+// shortcut: JSON and YAML only (both parsers are here already); code is left to the build or test the run must make.
+const JSONC = /(^|[\\/])(tsconfig|jsconfig)[^\\/]*\.json$|[\\/]\.vscode[\\/]/i; // these may hold comments
+export function syntaxNote(file: string, text: string) {
+  let problem = '';
+  try {
+    if (/\.json$/i.test(file) && !JSONC.test(file)) JSON.parse(text);
+    else if (/\.ya?ml$/i.test(file)) problem = YAML.parseAllDocuments(text).flatMap((d) => ('errors' in d ? d.errors : [])).map((e) => e.message)[0] ?? '';
+  } catch (err) {
+    problem = (err as Error).message;
+  }
+  return problem && `\nBut the file does not parse now: ${problem.split('\n')[0].slice(0, 300)}. Fix it.`;
+}
 function folderRules(dir: string) {
   for (const name of RULE_FILES) {
     const file = path.join(dir, name);
@@ -189,7 +207,7 @@ function computer(dir: string) {
 
 export function agentPrompt(dir: string | null, attached = '', planFirst = false) {
   const files = dir ? walk(dir, dir, 100) : [];
-  const rules = dir ? (RULE_FILES.find((name) => existsSync(path.join(dir, name))) ?? RULE_FILES[0]) : '';
+  const rules = dir ? rulesName(dir) : '';
   return [
     `# Agent\nYou work as an agent ${dir ? `in the folder ${dir}` : "in this app (there is no folder on this computer for this task)"}. Do the user's task yourself with the tools, step by step:`,
     planFirst
@@ -225,7 +243,8 @@ export function agentPrompt(dir: string | null, attached = '', planFirst = false
 // (Gemma 4 E4B, only told so in the prompt, wrote and ran at once). `folder` null: a run in the app only, which
 // gets the plan, finish and ask_user tools.
 // A run's notes not yet checked against the sources, shared with notebookAgentTools: finish sends the model back once.
-export type SelfCheck = { note: string };
+// `fails`: the run's tool calls that failed so far, counted where they are run (generate.ts).
+export type SelfCheck = { note: string; fails?: number };
 export function agentTools(folder: string | null, approval: AgentOptions['approval'] = 'ask', mustPlan = false, check: SelfCheck = { note: '' }): [string, Entry][] {
   const dir = folder ?? '';
   const writeKey = () => (approval === 'ask' && !mustPlan ? `agent:${dir}:write` : null); // held: no card for a refusal
@@ -238,6 +257,9 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
   let unchecked = '';
   let reminded = false;
   let noteReminded = false;
+  let todoLeft = 0; // steps of the plan not ticked, as todo_write last had them
+  let todoReminded = false;
+  let lessonAsked = false; // finish asked once for what the failed calls taught, or the rules file was written
   // Files this run has read or written. An existing file outside it is not replaced whole (Claude Code and DeepSeek
   // Harness both refuse a write to a file the model has not seen): ws_write then says to read it first.
   const known = new Set<string>();
@@ -252,6 +274,7 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
   const wrote = (file: string) => {
     known.add(file);
     if (CODE.test(file)) unchecked = rel(dir, file);
+    if (rel(dir, file) === rulesName(dir)) lessonAsked = true;
   };
   const tools: [string, Entry][] = [
     [
@@ -377,7 +400,7 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
           mkdirSync(path.dirname(file), { recursive: true });
           writeFileSync(file, String(a.content ?? ''));
           wrote(file);
-          return ok(before === null ? `Created ${rel(dir, file)}` : `Replaced ${rel(dir, file)} ${lineChange(before, String(a.content ?? ''))}`);
+          return ok((before === null ? `Created ${rel(dir, file)}` : `Replaced ${rel(dir, file)} ${lineChange(before, String(a.content ?? ''))}`) + syntaxNote(file, String(a.content ?? '')));
         },
       },
     ],
@@ -400,9 +423,10 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
           held();
           const file = inDir(dir, a.path, true);
           const text = readText(file);
-          const done = editText(text, String(a.old_str ?? ''), String(a.new_str ?? ''), (t) => writeFileSync(file, t), a.replace_all === true || a.replace_all === 'true');
+          let now = text;
+          const done = editText(text, String(a.old_str ?? ''), String(a.new_str ?? ''), (t) => writeFileSync(file, (now = t)), a.replace_all === true || a.replace_all === 'true');
           wrote(file);
-          return ok(`Edited ${rel(dir, file)}: ${done}`);
+          return ok(`Edited ${rel(dir, file)}: ${done}${syntaxNote(file, now)}`);
         },
       },
     ],
@@ -479,7 +503,7 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
           const list = a.todos ?? a.items; // items: the name before
           const items = Array.isArray(list) ? (list as { text?: unknown; done?: unknown }[]) : [];
           if (!items.length) return { ok: false, text: 'todos is empty: give the steps as [{"text": "…", "done": false}]' };
-          const left = items.filter((i) => !i.done).length;
+          const left = (todoLeft = items.filter((i) => !i.done).length);
           return ok(`${items.map((i) => `${i.done ? '[x]' : '[ ]'} ${String(i.text ?? '')}`).join('\n')}\n${left ? `${left} left: do the next one.` : 'All done: check the result, then call finish.'}`);
         },
       },
@@ -490,14 +514,29 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
         def: fn('finish', 'End the task: what you did and what the user should know; for a question, the whole answer.', { summary: { type: 'string' } }, ['summary']),
         approvalKey: () => null,
         run: async (a) => {
+          // Each of these sends the model back once, all that apply in one answer; a second finish goes through.
+          const why: string[] = [];
           if (unchecked && !reminded) {
             reminded = true;
-            return { ok: false, text: `Not finished: you changed ${unchecked} and have not built, run or tested it since. Check it with run_command first. If it cannot be run here, call finish again and say why.` };
+            why.push(`you changed ${unchecked} and have not built, run or tested it since. Check it with run_command first. If it cannot be run here, call finish again and say why.`);
           }
           if (check.note && !noteReminded) {
             noteReminded = true;
-            return { ok: false, text: `Not finished: you wrote the note "${check.note}" and have not checked it against the sources since. Check each answer, fact and figure in it with nb_search or nb_read on the sources (not the note), fix what is wrong with nb_note_edit, then finish. If it holds nothing taken from the sources, call finish again.` };
+            why.push(`you wrote the note "${check.note}" and have not checked it against the sources since. Check each answer, fact and figure in it with nb_search or nb_read on the sources (not the note), fix what is wrong with nb_note_edit, then finish. If it holds nothing taken from the sources, call finish again.`);
           }
+          if (todoLeft && !todoReminded) {
+            todoReminded = true;
+            why.push(`${todoLeft} of the steps in your plan ${todoLeft > 1 ? 'are' : 'is'} not ticked. Do what is left, or tick with todo_write what is done; if a step was dropped, call finish again and say which and why.`);
+          }
+          // What a run learned the hard way is kept for the next one in the folder's rules file, read at every start
+          // (Harness²'s experience library: cue, lesson, evidence). The write asks the user like any other.
+          if (folder && (check.fails ?? 0) >= FAILS && !lessonAsked) {
+            lessonAsked = true;
+            why.push(
+              `${check.fails} tool calls failed in this run. If one of them taught you something that saves a later run in this folder (the right build or test command, a flag, a path, a trap), add it to ${rulesName(dir)} under a "Lessons" heading, as one line: "When <what you see>: <what to do> (seen: <the error>)". Keep that list under 10 lines. If nothing is worth keeping, call finish again.`,
+            );
+          }
+          if (why.length) return { ok: false, text: `Not finished: ${why.join('\nAlso: ')}` };
           const left = folder ? runningIn(dir) : [];
           return { ok: true, text: String(a.summary ?? '') + (left.length ? `\n\nStill running in the background: ${left.join(', ')}.` : '') };
         },
@@ -565,7 +604,23 @@ const CONTEXT_SHARE = 0.6;
 const DROPPED = '(An older tool result, removed to keep the conversation short. Call the tool again if you need it.)';
 // Model-facing, after results were dropped: Gemma 4 E4B read 12 files, lost 8 to the drop and wrote the 4 it still saw
 // as "all of them". (Gemma still does not always read again; a bigger model should.)
-export const AFTER_DROP = 'Older tool results were just removed to keep this conversation short (they now say "removed"). Before you use anything from them, read it again.';
+export const AFTER_DROP = 'Older tool results were just removed to keep this conversation short (they now say "removed"). Before you use anything from one, get it back the way its note says.';
+// With `kept` (a run's own store), a removed result can be had again by its id: a command's output or a helper's
+// report cannot be read again like a file (Harness²: evidence is kept whole and pointed to, never cut for good).
+const droppedAs = (id: string) => `(An older tool result, removed to keep the conversation short. old_result with id ${id} gives it back; for a file, read the file again.)`;
+export function oldResultTool(kept: Map<string, string>): [string, Entry] {
+  return [
+    'old_result',
+    {
+      def: fn('old_result', 'Get back a tool result that was removed to keep the conversation short, by the id in its note (e.g. r3). For a file, read the file again instead: it may have changed since.', { id: { type: 'string' } }, ['id']),
+      approvalKey: () => null,
+      run: async (a) => {
+        const text = kept.get(String(a.id ?? '').trim());
+        return text === undefined ? { ok: false, text: `No removed result "${String(a.id)}". The ids: ${[...kept.keys()].join(', ') || 'none'}` } : { ok: true, text };
+      },
+    },
+  ];
+}
 export const agentBudget = (context: number | undefined) => Math.min(AGENT_CONTEXT, context ? context * CONTEXT_SHARE : AGENT_CONTEXT);
 
 // Model-facing: when a run is still too long with old results dropped (big files written, long history), it is replaced
@@ -578,10 +633,14 @@ export const SUMMARY_LEAD = 'The work so far, summarized because the conversatio
 // `keep` is replaced by a short note, all at once, so a provider's prompt cache breaks once and not on every step.
 // `measured`: the prompt tokens the provider reported for the last request, truer than the estimate (which let a run
 // reach 53k before dropping). The calls themselves stay, todo_write's plan with them. Returns whether anything was dropped.
-export function dropOldResults(messages: ChatCompletionMessageParam[], context: number | undefined, keep = 3, measured?: number) {
+export function dropOldResults(messages: ChatCompletionMessageParam[], context: number | undefined, keep = 3, measured?: number, kept?: Map<string, string>) {
   if ((measured ?? estTokens(JSON.stringify(messages))) <= agentBudget(context)) return false;
-  const results = messages.flatMap((m, i) => (m.role === 'tool' && typeof m.content === 'string' && m.content.length > DROPPED.length ? [i] : []));
-  for (const i of results.slice(0, -keep)) messages[i] = { ...(messages[i] as ChatCompletionToolMessageParam), content: DROPPED };
+  const results = messages.flatMap((m, i) => (m.role === 'tool' && typeof m.content === 'string' && m.content.length > DROPPED.length && !m.content.startsWith(DROPPED.slice(0, 30)) ? [i] : []));
+  for (const i of results.slice(0, -keep)) {
+    const id = kept && `r${kept.size + 1}`;
+    if (id) kept.set(id, messages[i].content as string);
+    messages[i] = { ...(messages[i] as ChatCompletionToolMessageParam), content: id ? droppedAs(id) : DROPPED };
+  }
   return results.length > keep;
 }
 

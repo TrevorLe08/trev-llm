@@ -95,6 +95,15 @@ export function toolAction(c: ToolCall): ToolAction {
       return { kind: 'read', verb: 'Read page', target: str(a.url), noun: 'page' };
     case 'web_search':
       return { kind: 'search', verb: 'Searched the web for', target: `"${str(a.query)}"` };
+    // an agent's hands on a local page (server agent/browser.ts): a click's and a typing's result starts with what it was on
+    case 'browser_open':
+      return { kind: 'read', verb: 'Opened page', target: str(a.url), noun: 'page' };
+    case 'browser_snapshot':
+      return { kind: 'read', verb: 'Read', target: 'the open page', noun: 'page' };
+    case 'browser_click':
+      return { kind: 'other', verb: 'Clicked', target: /^Clicked "(.*)"\./.exec(c.result ?? '')?.[1] ?? `[${str(a.ref)}]` };
+    case 'browser_type':
+      return { kind: 'other', verb: `Typed "${str(a.text)}" in`, target: /^Typed in "(.*)"\./.exec(c.result ?? '')?.[1] ?? `[${str(a.ref)}]` };
     case 'sub_agent': // a helper with its own context (server agent/sub.ts)
       return { kind: 'search', verb: 'Asked a subagent', target: str(a.task) };
     case 'skill_run':

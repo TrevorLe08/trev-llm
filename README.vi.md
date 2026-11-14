@@ -193,6 +193,7 @@ Mục **Agent** ở thanh bên nhận một việc nhiều bước:
 **Approval** hỏi trước mọi thay đổi, chỉ hỏi trước lệnh và mục Studio, hoặc không hỏi gì. **Limits** (bước, token, tiền) mặc định không giới hạn, trừ khi bạn đặt.
 
 - **Lệnh chạy nền:** dev server hay trình theo dõi file chạy với `background: true`; agent đọc output mới (`command_output`), chụp trang để kiểm, rồi tắt (`command_stop`). Tối đa 5 lệnh mỗi folder; tắt khi bấm **Stop** hoặc đóng app.
+- **Bấm thử trên trang:** `browser_open` mở một trang trên máy (dev server, hoặc file .html trong folder) bằng trình duyệt ẩn và trả về chữ của trang, với một con số trên mỗi nút, link và ô nhập; `browser_click` và `browser_type` làm theo số, nên model không xem được ảnh cũng dùng được. Bấm và gõ đều hỏi trước, trừ **Never ask**; link dẫn ra ngoài máy này không được mở.
 - **Web:** `web_search` (DuckDuckGo, không cần key) và `web_fetch` (HTML, text, JSON, PDF). Mỗi lần tìm và mỗi tên miền mới đều hỏi trước, trừ **Never ask**; Local only mode bỏ hẳn hai công cụ này.
 - **Tài liệu:** `ws_read` đọc chữ của PDF, Word, PowerPoint, Excel trong folder; `ws_search` lấy được vài dòng quanh mỗi kết quả.
 - **Review và Undo:** trước mỗi lượt, folder được chụp bằng Git trong kho riêng của app (không đụng `.git` của bạn). Tab **Files** của lượt chạy liệt kê mọi file đã đổi (U/M/D, số dòng thêm bớt), mở diff từng file, hiện cây folder, và Undo một lượt hay một file. Xoá một tin nhắn có thể đưa folder về như trước tin đó; file bạn tự sửa được giữ.
@@ -219,7 +220,7 @@ Một **Trev** (project) có **Instructions** và **Sources**: từng file hoặ
 ### MCP, skill và /compact
 
 - **MCP:** server stdio (lệnh như `npx -y @modelcontextprotocol/server-filesystem <thư mục>`) hoặc HTTP (URL và header). Dán được JSON `mcpServers` giống Claude Desktop.
-- **Skill:** thư mục có `SKILL.md` (front matter `name`, `description`) kèm tùy ý `scripts/`, `references/`, `assets/`, thêm bằng file `.zip` hoặc thư mục. Gõ `/tên-skill` ở bất kỳ đâu trong tin nhắn để dùng.
+- **Skill:** thư mục có `SKILL.md` (front matter `name`, `description`) kèm tùy ý `scripts/`, `references/`, `assets/`, thêm bằng file `.zip` hoặc thư mục. Gõ `/tên-skill` ở bất kỳ đâu trong tin nhắn để dùng. Chỉ Agent chạy được script của skill. Agent cũng tạo skill giúp bạn được (`skill_create`): viết `SKILL.md` và script, rồi chạy thử bằng `skill_run`.
 - Mỗi lần AI gọi tool MCP hoặc chạy script đều hỏi trước (Allow / Always allow / Deny).
 - **/compact** tóm tắt chat dài để các tin sau tốn ít token hơn nhiều.
 

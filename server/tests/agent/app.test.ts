@@ -40,3 +40,23 @@ test('app_overview and app_help read the app', async () => {
   assert.doesNotMatch(h.text, /\(help:/);
   assert.equal((await call('app_help', { guide: 'nope' })).ok, false);
 });
+
+test('skill_create writes a skill the agent can run at once, refuses bad names, paths out and silent overwrites', async () => {
+  const { buildToolset } = await import('../../src/tools/index.ts');
+  const made = await call('skill_create', {
+    name: 'say-hi',
+    description: 'Says hi. Use when the user asks for a greeting.',
+    instructions: 'Run `node scripts/hi.js <name>`.',
+    files: [{ path: 'scripts/hi.js', content: 'console.log("hi " + process.argv[2])' }],
+  });
+  assert.equal(made.ok, true, made.text);
+  // a run's toolset taken before the skill existed still finds it; a plain chat has no skill_run
+  const agentTools = await buildToolset(true);
+  const ran = await agentTools.entries.get('skill_run')!.run({ skill: 'say-hi', script: 'scripts/hi.js', args: ['Trev'] }, new AbortController().signal);
+  assert.match(ran.text, /hi Trev/);
+  assert.equal((await buildToolset(false)).entries.has('skill_run'), false);
+  assert.equal((await call('skill_create', { name: 'say-hi', description: 'x', instructions: 'y' })).ok, false);
+  assert.equal((await call('skill_create', { name: 'Say Hi', description: 'x', instructions: 'y' })).ok, false);
+  await assert.rejects(call('skill_create', { name: 'evil', description: 'x', instructions: 'y', files: [{ path: '../escape.txt', content: 'x' }] }), /Invalid path/);
+  assert.equal(tools('ask').get('skill_create')!.approvalKey({}), 'agent:app:write');
+});

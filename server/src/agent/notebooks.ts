@@ -52,6 +52,8 @@ const ASK_RULES =
   'Where they do not answer the question, or only part of it, say plainly which part the sources do not cover, and do not answer that part from general knowledge (this overrides what is said above about it). ' +
   'Cite each claim with its passage number, like [2]. Answer in the language of the question, briefly and exactly, keeping formulas, figures and terms as the sources write them.';
 export const notebooksPrompt =(write: boolean) => [...READ_PROMPT, ...(write ? WRITE_PROMPT : [READ_ONLY])].join('\n');
+// Model-facing: all a run is told when there is no notebook to read and it may not make one (generate.ts leaves the nb_ tools out).
+export const NO_NOTEBOOKS = 'The user has no notebooks in the app yet. To have you make one, they turn on "My notebooks" on the Agent page for a new run: say so when a task needs it.';
 const WRITE_PROMPT = [
   'A note you write is added unticked: the notebook chats do not read it until the user ticks it (nb_tick, when they ask). What you change in notebooks cannot be undone with Undo.',
   // a study plan the agent keeps up to date, and quizzes whose mistakes feed it

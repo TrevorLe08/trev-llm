@@ -17,7 +17,7 @@ import type { AgentOptions, Attachment } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { chatPath } from '@/lib/paths.ts';
-import { insertSlash, slashAt } from '@/lib/slash';
+import { slashAt, takeSlash } from '@/lib/slash';
 import { CHAT_ACCEPT, FileChip, rejectReason } from '@/components/chat/FileChip.tsx';
 import { projectFilesOnly } from '@/components/projects/NewProjectDialog.tsx';
 import { sourceFilesOnly } from '@/components/notebooks/sources.ts';
@@ -26,6 +26,8 @@ import SlashMenu, { COMMANDS, ranked, type Option } from '@/components/chat/Slas
 import EffortPicker from '@/components/chat/EffortPicker.tsx';
 import AskCard from '@/components/chat/AskCard.tsx';
 
+// A chip above the text: a picked skill or command, in the accent colour.
+const CHIP = 'inline-flex items-center gap-1.5 rounded-full border border-primary/70 px-2.5 py-0.5 text-xs font-medium text-primary';
 
 // `projectId` / `notebookId`: a new chat started here is created in that project or notebook; `agentDir`: as an agent
 // run working in that folder (with `agent`: its approval mode and limits; a project or notebook then is what it may read).
@@ -68,10 +70,15 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const commands = menuOpen && at?.start === 0 ? ranked(COMMANDS, q) : [];
   const skillMatches = menuOpen && at ? ranked((skills ?? []).filter((s) => s.enabled), q) : [];
   const options: Option[] = [...commands.map((c) => ({ ...c, kind: 'command' as const })), ...skillMatches.map((s) => ({ ...s, kind: 'skill' as const }))];
+  // Skills and a command picked from the menu leave the text for a chip above it; skills go out as "/name" ahead of
+  // the message, a command runs with the text as its instructions.
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [cmd, setCmd] = useState<string | null>(null);
   // Same rule as the server's expandSkillCommand: "/name" of an enabled skill as a word of its own.
-  const named = new Set([...text.matchAll(/(?<=^|\s)\/(\S+)/g)].map((m) => m[1]));
+  const named = new Set([...chosen, ...[...text.matchAll(/(?<=^|\s)\/(\S+)/g)].map((m) => m[1])]);
   const picked = skills?.filter((s) => s.enabled && named.has(s.name)) ?? [];
-  const command = COMMANDS.find((c) => new RegExp(`^/${c.name}(\\s|$)`).test(text.trimStart()));
+  const typed = COMMANDS.find((c) => new RegExp(`^/${c.name}(\\s|$)`).test(text.trimStart()));
+  const command = cmd ? COMMANDS.find((c) => c.name === cmd) : typed;
   useEffect(() => {
     if (menuOpen) void refetchSkills(); // pick up skills added in another tab
   }, [menuOpen, refetchSkills]);
@@ -113,9 +120,11 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
     setDismissed(false);
   }, [slash]);
   const pick = (o: Option) => {
-    // the picked name replaces the "/word" being typed
-    const r = at && insertSlash(text, at, o.name);
-    if (!r) return;
+    if (!at) return;
+    // the pick becomes a chip and its "/word" leaves the text
+    const r = takeSlash(text, at);
+    if (o.kind === 'skill') setChosen((c) => (c.includes(o.name) ? c : [...c, o.name]));
+    else setCmd(o.name);
     setText(r.text);
     setCaret(r.caret);
     requestAnimationFrame(() => {
@@ -177,28 +186,32 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
 
   const { dragging, dropProps } = useFileDrop((list) => void upload(list), !!inProject);
 
+  const skillsAhead = chosen.map((n) => `/${n} `).join('');
   const submit = async () => {
     if (runBusy && text.trim() && !files.length) {
-      void say(text.trim());
+      void say(skillsAhead + text.trim());
       setText('');
+      setChosen([]);
       return;
     }
-    if (streaming || uploading || (!text.trim() && !files.length)) return;
+    if (streaming || uploading || (!text.trim() && !files.length && !chosen.length && !cmd)) return;
     if (!useStore.getState().model) return showError('No model selected');
     if (blocked) return showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`);
     if (command) {
       if (!conversationId) return showError('Nothing to compact yet: start a chat first.');
-      void compact(conversationId, text.trimStart().slice(command.name.length + 1).trim());
+      void compact(conversationId, cmd ? text.trim() : text.trimStart().slice(command.name.length + 1).trim());
       setText('');
+      setCmd(null);
       return;
     }
     // a project's files go along once its first chat starts; attached files every time they are new
     if (!(await confirmCloudSend(provider, files.length, conversationId ? undefined : projectId, conversationId ? undefined : notebookId))) return;
-    const said = quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text}` : text;
+    const said = skillsAhead + (quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text}` : text);
     void send(conversationId, said, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId, notebookId, agentDir)), projectId, notebookId, agentDir, agent);
     setText('');
     setQuote('');
     setFiles([]);
+    setChosen([]);
   };
   // An answer from the card above the box (AskCard), with the checks of a message typed here; the box's own text stays.
   const answer = (t: string) => {
@@ -229,13 +242,23 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
         {(command || picked.length > 0) && (
           <div className="flex flex-wrap gap-1.5 px-3 pt-3">
             {command && (
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-xs font-medium text-primary" title={command.description}>
-                <Minimize2 className="size-3.5" /> Compact this chat
+              <span className={CHIP} title={command.description}>
+                <Minimize2 className="size-3.5" /> {command.name}
+                {cmd && (
+                  <button type="button" className="-mr-1 cursor-pointer rounded-full p-0.5 hover:bg-primary/15" onClick={() => setCmd(null)} aria-label={`Don't run /${command.name}`}>
+                    <X className="size-3" />
+                  </button>
+                )}
               </span>
             )}
             {picked.map((s) => (
-              <span key={s.dir} className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-xs font-medium text-primary" title={s.description}>
-                <Puzzle className="size-3.5" /> Using skill {s.name}
+              <span key={s.dir} className={CHIP} title={s.description}>
+                <Puzzle className="size-3.5" /> {s.name}
+                {chosen.includes(s.name) && (
+                  <button type="button" className="-mr-1 cursor-pointer rounded-full p-0.5 hover:bg-primary/15" onClick={() => setChosen((c) => c.filter((n) => n !== s.name))} aria-label={`Don't use the skill ${s.name}`}>
+                    <X className="size-3" />
+                  </button>
+                )}
               </span>
             ))}
           </div>
@@ -299,6 +322,11 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
                 e.preventDefault();
                 return pick(options[active]);
               }
+            }
+            // Backspace at the very start takes off the last chip
+            if (e.key === 'Backspace' && (chosen.length || cmd) && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) {
+              e.preventDefault();
+              return chosen.length ? setChosen((c) => c.slice(0, -1)) : setCmd(null);
             }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
@@ -404,7 +432,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
               </Button>
             </>
           ) : (
-            <Button size="icon-sm" className="rounded-full" onClick={() => void submit()} disabled={uploading || (!text.trim() && !files.length)} aria-label="Send">
+            <Button size="icon-sm" className="rounded-full" onClick={() => void submit()} disabled={uploading || (!text.trim() && !files.length && !chosen.length && !cmd)} aria-label="Send">
               <ArrowUp />
             </Button>
           )}

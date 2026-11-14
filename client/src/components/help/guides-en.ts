@@ -101,7 +101,7 @@ Keep Thinking low for simple jobs (translation, spelling) to be quick and cheap;
 
 ## Type / for commands and skills
 
-Type \`/\` at the start of the box or after a space to open the list; **Tab** or **Enter** picks.
+Type \`/\` at the start of the box or after a space to open the list; **Tab** or **Enter** picks. The pick shows as a chip above the text; its **×**, or **Backspace** at the start of the box, takes it off.
 
 ![The list of commands and skills after typing /](help:slash)
 
@@ -400,13 +400,14 @@ The page remembers the last folder and choices. The three **Study** buttons fill
 - The agent checks itself: after changing code it must run something before it says it's done; after writing a notebook note it must check it against the sources.
 - **Auto-compact:** a long run drops old results, then summarises if still too long; the chat shows **Agent compacted the conversation**. Old messages only fade, they are not deleted.
 
-The run's top bar shows its folder, **Undo last run**, and **Continue** when needed. The right panel has six tabs:
+The run's top bar shows its folder, **Undo last run**, and **Continue** when needed. The right panel has seven tabs, shown as a row of icons (the open one shows its name):
 
 | Tab | Content |
 |---|---|
 | **Plan** | The agent's to-do list, ticked as it goes |
 | **Files** | Changed files, diffs, Undo, the folder tree |
 | **Commands** | Commands still running in the background (dev servers, watchers) with their live output and **Stop**, then the commands run, exit codes, output |
+| **Browser** | The page the agent opened and clicked through, as its browser last showed it |
 | **Subagents** | Read-only subagents it gave searches to, only when you asked for subagents in the job (e.g. "use subagents to find…"); each opens as a tab in the top bar |
 | **Cost** | Tokens and money per run, and the limits |
 | **Info** | Like an ordinary chat's panel |
@@ -432,6 +433,8 @@ The run's top bar shows its folder, **Undo last run**, and **Continue** when nee
 ## Background commands, web and documents
 
 - **Background commands:** programs that keep running (\`npm run dev\`, file watchers) start in the background while the agent goes on: it reads new output, screenshots the running page to check it, and stops it when done. Up to 5 per folder. They stop when the agent stops them, when you click **Stop** in the run that started them, or when the app closes. The final answer lists any still running.
+- **Clicking through a page:** the agent opens a page on this computer (a dev server on \`localhost\`, or an .html file of the folder) in a hidden browser, reads it as text with a number on every button, link and field, then clicks and types by number to try what it built. Models that cannot see images can use it too. Opening and reading don't ask; each click and each typing asks first, except under **Never ask**. Links that leave this computer are not followed, and the app's own page cannot be opened. To watch it: each of these steps keeps a small picture of the page (hover or click it), and the run panel's **Browser** tab shows the latest one.
+- **Long runs and finishing:** when a run gets long, old tool results are removed from what the model reads, but kept: the agent gets one back by its id (\`old_result\`). Before it may finish, the agent is sent back once if steps of its plan are not ticked, if code it changed was never run, or (after 3 failed calls) to write what it learned into the folder's rules file under "Lessons". A JSON or YAML file that no longer parses is said at once with the write.
 - **Web:** \`web_search\` searches DuckDuckGo, \`web_fetch\` reads a page (HTML, text, JSON, PDF). Except under **Never ask**, each search and each page asks first; **Always allow** remembers searching, or that one **domain**. A redirect to another domain must be asked again. \`localhost\` pages don't ask. **Local only mode** or a local-only Trev means no web.
 - **Documents in the folder:** the agent reads the text of **PDF, Word, PowerPoint, Excel** files (up to 50 MB), part by part; for scans, add them to a notebook for OCR.
 - **Search with context:** searching files, the agent can take a few lines before and after each hit.
@@ -450,7 +453,7 @@ The three **Study** buttons under the box (each turns **My notebooks** on and fi
 
 ## In the app
 
-Any run can: look at Trevs, notebooks, MCP servers and skills (on, off, failing); **read Help** (these guides) when you ask how the app works; **change the icon** of a Trev or notebook. The agent only looks at MCP and skills; it doesn't add or switch them. For it to use MCP tools or skills, turn **Tools** on.
+Any run can: look at Trevs, notebooks, MCP servers and skills (on, off, failing); **read Help** (these guides) when you ask how the app works; **change the icon** of a Trev or notebook; **make a skill** (\`skill_create\`, see [Skills](/help/skills)). It doesn't add MCP servers or switch MCP and skills on or off. For it to use MCP tools or skills, turn **Tools** on.
 
 ## AGENTS.md: a folder's rules and memory
 
@@ -832,6 +835,7 @@ Go to **Manage → Skills**:
 
 - **Upload file .zip:** one or several skills (up to 50 MB).
 - **Upload folder:** one skill folder, or a folder of several (up to 100 MB).
+- **Ask the Agent:** "make a skill that turns my meeting notes into a report". It writes \`SKILL.md\` (and scripts if needed) into Manage → Skills, turns it on, and tests the scripts with \`skill_run\` until they work. It asks first when approval is **Ask**, and won't overwrite a skill of the same name unless you tell it to.
 - A skill with the same folder name **replaces** the old one. \`node_modules\`, \`.git\`, \`__pycache__\`, \`.venv\` are skipped.
 
 ## Layout
@@ -859,7 +863,7 @@ Summarize the transcript as: Decisions, Action items (owner, due date), Open que
 ## Using skills
 
 - Type \`/\` and pick one, or type \`/meeting-notes\` directly. **Tools** must be on.
-- The AI reads the skill with \`skill_read\` and runs its scripts with \`skill_run\` (python, node, powershell, bash, cmd; the working folder is the skill's).
+- The AI reads the skill with \`skill_read\`. Only the **Agent** runs its scripts, with \`skill_run\` (python, node, powershell, bash, cmd; the working folder is the skill's); a plain chat does what it can without them and tells you to use the Agent.
 - **The switch** turns a skill on or off; **the bin** deletes it.
 
 ## Permissions

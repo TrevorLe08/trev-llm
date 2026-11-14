@@ -26,8 +26,9 @@ import { nameChat } from './titles.ts';
 import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 import { screenshotTool } from '../agent/screenshot.ts';
-import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, today } from '../agent/tools.ts';
-import { notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
+import { browserTools } from '../agent/browser.ts';
+import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, oldResultTool, today, type SelfCheck } from '../agent/tools.ts';
+import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { APP_PROMPT, appAgentTools } from '../agent/app.ts';
 import { callFromText } from '../agent/repair.ts';
 import { markEnd, snapshot } from '../agent/snapshot.ts';
@@ -216,20 +217,23 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       : [];
     // an agent reads the web, unless nothing may leave this computer (local-only mode, or a local-only Trev attached)
     const web = !!agent && !localOnlyMode() && !(conv.project_id && getProject(conv.project_id).local_only);
-    const check = { note: '' }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
+    // the nb_ tools and their lines are a fifth of a run's prompt: only when there is a notebook to read, or the run may make one
+    const nbTools = !!agent && (agent.notebooks || !!get('SELECT 1 FROM notebooks LIMIT 1'));
+    const check: SelfCheck = { note: '' }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
     let subRound!: SubRound; // a helper's model request (agent/sub.ts): set below, once the model and its price are known
     const toolset = withEntries(
-      withTools ? await buildToolset() : null,
+      withTools ? await buildToolset(!!agent) : null,
       compact ? []
       : agent
         ? [
             ...agentTools(folder, agent.approval, agent.planFirst && !planShown, check),
             screenshotTool(folder, () => info?.vision !== false), // to see the pages it made
+            ...browserTools(folder, agent.approval, agent.planFirst && !planShown), // and to click through them
             // a subagent reads the folder in a context of its own; a run in the app only has nothing for one to read.
             // Only when the user's last message asks for subagents: the agent never hands work off on its own.
             ...(folder && SUBAGENT_ASKED.test(history.findLast((m) => m.role === 'user')?.content ?? '') ? [subAgentTool({ dir: folder, toolset: () => toolset!, round: (m, t) => subRound(m, t), model: () => agent.subModel ?? model, context: () => info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined, note: (label) => send('phase', { label }) })] : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
-            ...notebookAgentTools({ dir: folder, approval: agent.approval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks }),
+            ...(nbTools ? notebookAgentTools({ dir: folder, approval: agent.approval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks }) : []),
             ...appAgentTools({ approval: agent.approval, mustPlan: agent.planFirst && !planShown }),
             ...(web ? webTools(agent.approval) : []),
             ...attachedTools(),
@@ -260,7 +264,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       const p = getProject(conv.project_id);
       return `The user's Trev (project) "${p.name}" is attached: read its files with project_list, project_search and project_read.${p.instructions.trim() ? `\nIts instructions:\n${p.instructions.trim()}` : ''}`;
     };
-    const agentText = agent ? agentPrompt(folder, [attached(), APP_PROMPT, web && WEB_PROMPT, notebooksPrompt(agent.notebooks)].filter(Boolean).join('\n'), agent.planFirst) : '';
+    const agentText = agent ? agentPrompt(folder, [attached(), APP_PROMPT, web && WEB_PROMPT, nbTools ? notebooksPrompt(agent.notebooks) : NO_NOTEBOOKS].filter(Boolean).join('\n'), agent.planFirst) : '';
     const about = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : '', aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
     // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
     // may send only the passages matching the latest two questions instead).
@@ -396,6 +400,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         let nudges = 0; // agent rounds in a row without a tool call
         let summarizedAt = -Infinity; // the step at which a long agent run was last replaced by its summary
         const repeats = new Map<string, { text: string; n: number }>(); // each call (name and arguments): its last result, and how often in a row it came
+        const kept = new Map<string, string>(); // tool results removed from a long run, by the id old_result takes
         const maxRounds = agent ? agent.maxSteps || Infinity : conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
         // an agent run's money limit, at each model's price typed on the Models page, else the one the provider lists
         const priceOf = (m: string) => get<NonNullable<ModelInfo['price']>>('SELECT input, cached, output FROM model_prices WHERE provider_id = ? AND model = ?', provider.id, m) ?? infos?.find((i) => i.id === m)?.price;
@@ -435,7 +440,11 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           if (agentText) {
             // a long run: old tool results go first; when that is not enough (nothing left to drop), the run so far is summarized, once
             const context = info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined;
-            if (dropOldResults(apiMessages, context, 3, usage?.prompt_tokens)) apiMessages.push({ role: 'user', content: AFTER_DROP });
+            if (dropOldResults(apiMessages, context, 3, usage?.prompt_tokens, kept)) {
+              // the tool that gives them back joins the run only now: until then it would cost every request its lines
+              if (!toolset!.entries.has('old_result')) withEntries(toolset, [oldResultTool(kept)]);
+              apiMessages.push({ role: 'user', content: AFTER_DROP });
+            }
             else if (step - summarizedAt > RESUMMARIZE && (usage?.prompt_tokens ?? 0) > agentBudget(context)) {
               summarizedAt = step;
               send('phase', { label: 'The run got too long: summarizing the work so far…' });
@@ -616,6 +625,9 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               repeats.set(sig, { text, n });
               if (agent && n >= REPEATS) text += `\n\n[You made this exact call ${n} times and got the same result each time. Do not make it again: take another approach, or call ask_user.]`;
               Object.assign(c, { status: r.ok ? 'done' : 'error', result: text, ms: Date.now() - c.startedAt! });
+              if (!r.ok && !ENDS_RUN.includes(c.name)) check.fails = (check.fails ?? 0) + 1; // finish asks what they taught (agent/tools.ts)
+              // what a browser call left on the page, for the user to watch: not sent to the model
+              if (r.picture) c.shot = saveUpload(`${c.name}.jpeg`, { bytes: Buffer.from(r.picture), mime: 'image/jpeg' });
               if (r.image) {
                 shown.push({ type: 'text', text: `${c.name} result:` }, r.image);
                 const pic = /^data:(image\/[\w+.-]+);base64,(.+)$/.exec(r.image.image_url.url); // kept for the page too

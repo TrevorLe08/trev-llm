@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { noAnsi } from '@/lib/tool-view.ts';
-import { Bot, ChevronRight, Circle, CircleCheck, ListChecks, SquareTerminal } from 'lucide-react';
+import { Bot, ChevronRight, Circle, CircleCheck, CircleDollarSign, FileDiff, Globe, Info, ListChecks, SquareTerminal } from 'lucide-react';
+import ZoomImage from '@/components/chat/ZoomImage.tsx';
+import { toolAction } from '@/lib/tool-label.ts';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
@@ -35,12 +37,13 @@ export async function undoRun(conversationId: string, messageId: string, paths?:
 }
 
 const TABS = [
-  ['plan', 'Plan'],
-  ['files', 'Files'],
-  ['commands', 'Commands'],
-  ['helpers', 'Subagents'],
-  ['cost', 'Cost'],
-  ['info', 'Info'],
+  ['plan', 'Plan', ListChecks],
+  ['files', 'Files', FileDiff],
+  ['commands', 'Commands', SquareTerminal],
+  ['browser', 'Browser', Globe],
+  ['helpers', 'Subagents', Bot],
+  ['cost', 'Cost', CircleDollarSign],
+  ['info', 'Info', Info],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 // One command of the Commands tab: one it ran, or one left running in the background (`job`).
@@ -102,6 +105,9 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
   const touched = [...new Set(calls.filter((c) => (c.name === 'ws_write' || c.name === 'ws_edit') && c.status === 'done').map((c) => String(argsOf(c).path ?? '').replace(/\\/g, '/')))];
   const commands = calls.filter((c) => c.name === 'run_command');
   const helpers = calls.filter((c) => c.name === 'sub_agent');
+  // the page as the agent's browser last showed it: each browser step and screenshot keeps a picture (server agent/browser.ts)
+  const shots = calls.filter((c) => c.shot && (c.name.startsWith('browser_') || c.name === 'screenshot'));
+  const page = shots.at(-1);
   // commands left running (a dev server, a watcher): checked every 2 s while one runs or the agent works
   const bg = useQuery({
     queryKey: [...folderKey(conversationId), 'background'],
@@ -150,17 +156,24 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
 
   return (
     <div className="flex h-full flex-col bg-sidebar/50">
-      <div className="m-3 mb-0 grid grid-cols-3 gap-0.5 rounded-lg bg-muted p-0.5" role="tablist" aria-label="Run">
-        {TABS.map(([id, label]) => (
+      {/* one row of icons; the open tab is wider and shows its name */}
+      <div className="mx-2 mt-3 flex gap-0.5 rounded-lg bg-muted p-0.5" role="tablist" aria-label="Run">
+        {TABS.map(([id, label, Icon]) => (
           <button
             key={id}
             role="tab"
             aria-selected={tab === id}
+            aria-label={label}
+            title={label}
             onClick={() => setTab(id)}
-            className={cn('cursor-pointer truncate rounded-md px-2 py-1 text-[0.8125rem] text-muted-foreground transition-colors hover:text-foreground', tab === id && 'bg-background font-medium text-foreground shadow-xs')}
+            className={cn(
+              'relative flex h-7 min-w-6 cursor-pointer items-center justify-center gap-1.5 rounded-md px-1 text-[0.8125rem] text-muted-foreground transition-colors hover:text-foreground',
+              tab === id && 'min-w-0 flex-1 bg-background font-medium text-foreground shadow-xs',
+            )}
           >
-            {label}
-            {id === 'commands' && live > 0 && <span className="ml-1 inline-block size-1.5 rounded-full bg-green-500 align-middle" title={`${live} running in the background`} />}
+            <Icon className="size-4 shrink-0" />
+            {tab === id && <span className="truncate">{label}</span>}
+            {id === 'commands' && live > 0 && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-green-500" title={`${live} running in the background`} />}
           </button>
         ))}
       </div>
@@ -243,6 +256,19 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
             })
           ) : (
             <Empty icon={<SquareTerminal />}>No command run yet. Each one shows here, running or finished, with its output.</Empty>
+          ))}
+
+        {tab === 'browser' &&
+          (page ? (
+            <>
+              <p className="truncate text-xs text-muted-foreground">{(page.result ?? '').split('\n').find((l) => / · (https?|file):/.test(l)) ?? String(argsOf(page).target ?? '')}</p>
+              <ZoomImage src={`/api/uploads/${page.shot}`} alt="The page as the agent's browser shows it" className="w-full rounded-lg border bg-muted" />
+              <p className="text-xs text-muted-foreground">
+                {toolAction(page).verb} {toolAction(page).target} · view {shots.length}
+              </p>
+            </>
+          ) : (
+            <Empty icon={<Globe />}>No page opened yet. When the agent opens a page of this computer and clicks through it, its latest view shows here.</Empty>
           ))}
 
         {tab === 'helpers' &&

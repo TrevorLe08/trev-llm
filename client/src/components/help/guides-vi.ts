@@ -101,7 +101,7 @@ Câu đơn giản (dịch, sửa chính tả) để Thinking thấp cho nhanh v�
 
 ## Gõ / cho lệnh và skill
 
-Gõ \`/\` ở đầu ô hoặc sau dấu cách để mở danh sách; **Tab** hoặc **Enter** chọn.
+Gõ \`/\` ở đầu ô hoặc sau dấu cách để mở danh sách; **Tab** hoặc **Enter** chọn. Mục đã chọn hiện thành thẻ phía trên chữ; bấm **×** của nó, hoặc **Backspace** ở đầu ô, để bỏ.
 
 ![Danh sách lệnh và skill khi gõ /](help:slash)
 
@@ -400,13 +400,14 @@ Trang nhớ folder và lựa chọn của lần trước. Ba nút **Study** đi�
 - Agent tự kiểm: sửa code thì phải chạy thử trước khi báo xong; viết ghi chú notebook thì phải đối chiếu lại với nguồn.
 - **Tự compact:** lượt dài thì bỏ bớt kết quả cũ, rồi tóm tắt nếu vẫn quá dài; chat hiện mốc **Agent compacted the conversation**. Tin cũ chỉ mờ đi, không bị xoá.
 
-Thanh trên của lượt chạy ghi tên folder, nút **Undo last run** và **Continue** khi cần. Panel bên phải có sáu tab:
+Thanh trên của lượt chạy ghi tên folder, nút **Undo last run** và **Continue** khi cần. Panel bên phải có bảy tab, hiện thành một hàng icon (tab đang mở hiện tên):
 
 | Tab | Nội dung |
 |---|---|
 | **Plan** | Danh sách việc của agent, tick dần |
 | **Files** | File đã đổi, diff, Undo, cây folder |
 | **Commands** | Lệnh đang chạy ngầm (dev server, watcher) với output trực tiếp và nút **Stop**, rồi các lệnh đã chạy, mã thoát, output |
+| **Browser** | Trang agent đã mở và bấm thử, như trình duyệt của nó hiện lần cuối |
 | **Subagents** | Các subagent chỉ đọc mà nó giao việc tìm, chỉ khi bạn bảo dùng subagent trong việc giao (vd "dùng subagent để tìm…"); mỗi cái mở thành một tab ở thanh trên |
 | **Cost** | Token và tiền của từng lượt, cùng giới hạn |
 | **Info** | Như panel của chat thường |
@@ -432,6 +433,8 @@ Thanh trên của lượt chạy ghi tên folder, nút **Undo last run** và **C
 ## Lệnh nền, web và tài liệu
 
 - **Lệnh chạy nền:** chương trình chạy mãi (\`npm run dev\`, trình theo dõi file) được khởi động ở nền rồi agent làm tiếp: đọc output mới, chụp trang đang chạy để kiểm, tắt khi xong. Tối đa 5 lệnh nền mỗi folder. Lệnh nền tắt khi agent tắt nó, khi bạn bấm **Stop** trong lượt đã khởi động nó, hoặc khi đóng app. Câu trả lời cuối ghi lệnh nào còn chạy.
+- **Bấm thử trên trang:** agent mở một trang trên máy này (dev server ở \`localhost\`, hoặc file .html trong folder) bằng trình duyệt ẩn, đọc trang dưới dạng chữ với một con số trên mỗi nút, link và ô nhập, rồi bấm và gõ theo số để thử thứ nó vừa làm. Model không xem được ảnh cũng dùng được. Mở và đọc thì không hỏi; mỗi lần bấm và gõ đều hỏi trước, trừ **Never ask**. Link dẫn ra ngoài máy này không được mở, và không mở được trang của chính app. Muốn xem: mỗi bước này giữ một ảnh nhỏ của trang (rê chuột hoặc bấm vào), và tab **Browser** ở panel lượt chạy hiện ảnh mới nhất.
+- **Lượt chạy dài và lúc kết thúc:** khi lượt chạy dài, kết quả tool cũ bị bỏ khỏi phần model đọc nhưng vẫn được giữ: agent lấy lại bằng id (\`old_result\`). Trước khi được kết thúc, agent bị trả về một lần nếu plan còn bước chưa tick, nếu code nó sửa chưa từng được chạy, hoặc (sau 3 lần gọi tool lỗi) để ghi điều đã học vào file rules của folder, dưới mục "Lessons". File JSON hay YAML không còn parse được thì được báo ngay khi ghi.
 - **Web:** \`web_search\` tìm trên DuckDuckGo, \`web_fetch\` đọc một trang (HTML, text, JSON, PDF). Trừ **Never ask**, mỗi lần tìm và mỗi trang đều hỏi trước; **Always allow** nhớ việc tìm kiếm, hoặc riêng **tên miền** đó. Chuyển hướng sang tên miền khác thì phải xin lại. Trang \`localhost\` không hỏi. **Local only mode** hoặc Trev local only thì không có web.
 - **Tài liệu trong folder:** agent đọc được chữ của **PDF, Word, PowerPoint, Excel** (tối đa 50 MB), từng đoạn; file scan thì thêm vào notebook để OCR.
 - **Tìm kèm ngữ cảnh:** khi tìm trong file, agent lấy được vài dòng trước và sau mỗi kết quả.
@@ -450,7 +453,7 @@ Ba nút **Study** dưới ô giao việc (bấm là bật **My notebooks** và �
 
 ## Làm trong app
 
-Lượt nào cũng làm được: xem Trev, notebook, MCP server, skill (bật, tắt, lỗi gì); **tra Help** (đúng các bài này) khi bạn hỏi cách dùng app; **đổi icon** Trev hay notebook. Agent chỉ xem MCP và skill, không thêm hay bật tắt. Muốn agent dùng tool MCP hay skill thì bật **Tools**.
+Lượt nào cũng làm được: xem Trev, notebook, MCP server, skill (bật, tắt, lỗi gì); **tra Help** (đúng các bài này) khi bạn hỏi cách dùng app; **đổi icon** Trev hay notebook; **tạo skill** (\`skill_create\`, xem [Skills](/help/skills)). Agent không thêm MCP server, không bật tắt MCP hay skill. Muốn agent dùng tool MCP hay skill thì bật **Tools**.
 
 ## AGENTS.md: luật và trí nhớ của folder
 
@@ -832,6 +835,7 @@ Vào **Manage → Skills**:
 
 - **Upload file .zip:** một hay nhiều skill (tối đa 50 MB).
 - **Upload folder:** một thư mục skill, hoặc thư mục chứa nhiều skill (tối đa 100 MB).
+- **Nhờ Agent:** "tạo skill biến biên bản họp thành báo cáo". Agent viết \`SKILL.md\` (kèm script nếu cần) vào Manage → Skills, bật nó, rồi chạy thử script bằng \`skill_run\` tới khi chạy được. Chế độ duyệt **Ask** thì hỏi trước; không ghi đè skill trùng tên trừ khi bạn bảo.
 - Trùng tên thư mục thì **thay** skill cũ. \`node_modules\`, \`.git\`, \`__pycache__\`, \`.venv\` bị bỏ qua.
 
 ## Cấu trúc
@@ -859,7 +863,7 @@ Summarize the transcript as: Decisions, Action items (owner, due date), Open que
 ## Dùng skill
 
 - Gõ \`/\` rồi chọn, hoặc gõ thẳng \`/meeting-notes\`. Nút **Tools** cần bật.
-- AI đọc skill bằng \`skill_read\` và chạy script bằng \`skill_run\` (python, node, powershell, bash, cmd; thư mục làm việc là thư mục skill).
+- AI đọc skill bằng \`skill_read\`. Chỉ **Agent** chạy được script, bằng \`skill_run\` (python, node, powershell, bash, cmd; thư mục làm việc là thư mục skill); chat thường làm phần làm được rồi bảo bạn dùng Agent.
 - **Công tắc** bật tắt skill; **thùng rác** xoá.
 
 ## Quyền

@@ -194,6 +194,7 @@ The **Agent** in the sidebar takes a multi-step task:
 **Approval** asks before every change, only before commands and Studio items, or never. **Limits** on steps, tokens and money are off unless you set them.
 
 - **Background commands:** a dev server or a watcher starts with `background: true`; the agent reads its new output (`command_output`), screenshots the page, and stops it (`command_stop`). Up to 5 per folder; they stop with **Stop** or when the app closes.
+- **Clicking through a page:** `browser_open` opens a local page (a dev server, or an .html file of the folder) in a headless browser and returns its text with a number on every button, link and field; `browser_click` and `browser_type` act by number, so models without vision can use it. Clicks and typing ask first, except under **Never ask**; links that leave this computer are not followed.
 - **Web:** `web_search` (DuckDuckGo, no key) and `web_fetch` (HTML, text, JSON, PDF). Each search and each new domain asks first, except under **Never ask**; Local only mode removes both tools.
 - **Documents:** `ws_read` reads the text of PDF, Word, PowerPoint and Excel files in the folder; `ws_search` can return lines around each hit.
 - **Review and Undo:** before each run the folder is snapshotted with Git in the app's own repository (your `.git` is untouched). The run's **Files** tab lists every file changed since a run (U/M/D, lines added and removed), opens a diff of each, shows the folder tree, and undoes a run or a single file. Deleting a message can put the folder back as it was before it; files you edited yourself are kept.
@@ -220,7 +221,7 @@ A **Trev** (a project) has **instructions** and **sources**: single files or who
 ### MCP, skills and /compact
 
 - **MCP:** stdio servers (a command such as `npx -y @modelcontextprotocol/server-filesystem <folder>`) or HTTP servers (URL and headers). A Claude Desktop `mcpServers` JSON can be pasted in.
-- **Skills:** folders with a `SKILL.md` (front matter `name`, `description`) and optional `scripts/`, `references/`, `assets/`, added as a `.zip` or a folder. Type `/skill-name` anywhere in a message to use one.
+- **Skills:** folders with a `SKILL.md` (front matter `name`, `description`) and optional `scripts/`, `references/`, `assets/`, added as a `.zip` or a folder. Type `/skill-name` anywhere in a message to use one. Only the Agent runs skill scripts. The Agent can also make a skill for you (`skill_create`): it writes `SKILL.md` and any scripts, then tests them with `skill_run`.
 - Every MCP tool call and script run asks first (Allow / Always allow / Deny).
 - **/compact** summarises a long chat so the next messages send far fewer tokens.
 
