@@ -11,6 +11,7 @@ export interface ToolAction {
   noun?: 'chat' | 'note' | 'guide' | 'page'; // what the summary counts it as, instead of a file
   add?: number;
   del?: number;
+  lines?: string; // the lines read, "#L1-29"
 }
 
 export const argsOf = (c: ToolCall): Record<string, unknown> => {
@@ -56,11 +57,21 @@ export function stepText(content: string) {
     .trim();
 }
 
+// A browser step with the description the agent gave it: "Using browser · Try W to walk forward".
+export const browserBusy = (c: ToolCall) => c.status === 'running' || c.status === 'pending';
+function browserStep(c: ToolCall, plain: ToolAction): ToolAction {
+  const said = str(argsOf(c).description).trim();
+  return said ? { kind: plain.kind, noun: plain.noun, verb: browserBusy(c) ? 'Using browser ·' : 'Browser ·', target: said } : plain;
+}
+
 export function toolAction(c: ToolCall): ToolAction {
   const a = argsOf(c);
   switch (c.name) {
-    case 'ws_read':
-      return { kind: 'read', verb: 'Read', target: str(a.path), file: true };
+    case 'ws_read': {
+      // the lines it got, from its result's last line "[lines 1-29 of 120…]" (server agent/tools.ts)
+      const got = /\[lines (\d+)-(\d+) of \d+/.exec(c.result ?? '');
+      return { kind: 'read', verb: 'Read', target: str(a.path), file: true, ...(got && { lines: got[1] === got[2] ? `#L${got[1]}` : `#L${got[1]}-${got[2]}` }) };
+    }
     case 'project_read':
     case 'source_read':
     case 'project_view_image':
@@ -95,15 +106,22 @@ export function toolAction(c: ToolCall): ToolAction {
       return { kind: 'read', verb: 'Read page', target: str(a.url), noun: 'page' };
     case 'web_search':
       return { kind: 'search', verb: 'Searched the web for', target: `"${str(a.query)}"` };
-    // an agent's hands on a local page (server agent/browser.ts): a click's and a typing's result starts with what it was on
+    // an agent's hands on a local page (server agent/browser.ts): the step's own description when it gave one, else what
+    // the result says it did (a click's and a typing's result starts with what it was on)
     case 'browser_open':
-      return { kind: 'read', verb: 'Opened page', target: str(a.url), noun: 'page' };
+      return browserStep(c, { kind: 'read', verb: 'Opened page', target: str(a.url), noun: 'page' });
     case 'browser_snapshot':
-      return { kind: 'read', verb: 'Read', target: 'the open page', noun: 'page' };
+      return browserStep(c, { kind: 'read', verb: a.look === true ? 'Looked at' : 'Read', target: 'the open page', noun: 'page' });
     case 'browser_click':
-      return { kind: 'other', verb: 'Clicked', target: /^Clicked "(.*)"\./.exec(c.result ?? '')?.[1] ?? `[${str(a.ref)}]` };
+      return browserStep(c, { kind: 'other', verb: 'Clicked', target: /^Clicked "(.*)"\./.exec(c.result ?? '')?.[1] ?? (a.ref === undefined ? `at ${str(a.x)}, ${str(a.y)}` : `[${str(a.ref)}]`) });
+    case 'browser_drag':
+      return browserStep(c, { kind: 'other', verb: 'Dragged', target: /^Dragged (.*)\./.exec(c.result ?? '')?.[1] ?? `by ${str(a.dx)}, ${str(a.dy)}` });
     case 'browser_type':
-      return { kind: 'other', verb: `Typed "${str(a.text)}" in`, target: /^Typed in "(.*)"\./.exec(c.result ?? '')?.[1] ?? `[${str(a.ref)}]` };
+      return browserStep(c, { kind: 'other', verb: `Typed "${str(a.text)}" in`, target: /^Typed in "(.*)"\./.exec(c.result ?? '')?.[1] ?? `[${str(a.ref)}]` });
+    case 'browser_press':
+      return browserStep(c, { kind: 'other', verb: 'Pressed', target: str(a.keys) });
+    case 'browser_scroll':
+      return browserStep(c, { kind: 'other', verb: 'Scrolled', target: /^Scrolled (.*)\./.exec(c.result ?? '')?.[1] ?? 'the page' });
     case 'sub_agent': // a helper with its own context (server agent/sub.ts)
       return { kind: 'search', verb: 'Asked a subagent', target: str(a.task) };
     case 'skill_run':

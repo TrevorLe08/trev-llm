@@ -15,6 +15,7 @@ export interface ToolCall {
   ms?: number; // how long it ran
   file?: { id: string; path: string }; // a project file the call created, for the chat to link to
   shot?: string; // the upload id of the picture the call showed the model (screenshot): a thumbnail on its step
+  pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height (agent/browser.ts)
   sub?: { model: string; steps: ToolCall[] }; // a sub_agent call: its helper's model and steps so far, for the run panel's Helpers tab (agent/sub.ts)
 }
 
@@ -30,7 +31,7 @@ export interface Round {
 type Args = Record<string, unknown>;
 // image: shown to the model in a message after the tool results (a tool result itself can only be text).
 // picture: a JPEG for the user only (the step's thumbnail and the run panel's Browser tab), never sent to the model.
-export type ToolResult = { ok: boolean; text: string; image?: ChatCompletionContentPartImage; picture?: Uint8Array; file?: ToolCall['file'] };
+export type ToolResult = { ok: boolean; text: string; image?: ChatCompletionContentPartImage; picture?: Uint8Array; pointer?: ToolCall['pointer']; file?: ToolCall['file'] };
 export interface Entry {
   def: ChatCompletionTool;
   approvalKey: (args: Args) => string | null; // null = safe, runs without asking

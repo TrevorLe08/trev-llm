@@ -228,7 +228,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         ? [
             ...agentTools(folder, agent.approval, agent.planFirst && !planShown, check),
             screenshotTool(folder, () => info?.vision !== false), // to see the pages it made
-            ...browserTools(folder, agent.approval, agent.planFirst && !planShown), // and to click through them
+            ...browserTools(folder, agent.approval, agent.planFirst && !planShown, () => info?.vision !== false), // and to click through them
             // a subagent reads the folder in a context of its own; a run in the app only has nothing for one to read.
             // Only when the user's last message asks for subagents: the agent never hands work off on its own.
             ...(folder && SUBAGENT_ASKED.test(history.findLast((m) => m.role === 'user')?.content ?? '') ? [subAgentTool({ dir: folder, toolset: () => toolset!, round: (m, t) => subRound(m, t), model: () => agent.subModel ?? model, context: () => info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined, note: (label) => send('phase', { label }) })] : []),
@@ -627,7 +627,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               Object.assign(c, { status: r.ok ? 'done' : 'error', result: text, ms: Date.now() - c.startedAt! });
               if (!r.ok && !ENDS_RUN.includes(c.name)) check.fails = (check.fails ?? 0) + 1; // finish asks what they taught (agent/tools.ts)
               // what a browser call left on the page, for the user to watch: not sent to the model
-              if (r.picture) c.shot = saveUpload(`${c.name}.jpeg`, { bytes: Buffer.from(r.picture), mime: 'image/jpeg' });
+              if (r.picture && !r.image) c.shot = saveUpload(`${c.name}.jpeg`, { bytes: Buffer.from(r.picture), mime: 'image/jpeg' });
+              if (r.pointer) c.pointer = r.pointer;
               if (r.image) {
                 shown.push({ type: 'text', text: `${c.name} result:` }, r.image);
                 const pic = /^data:(image\/[\w+.-]+);base64,(.+)$/.exec(r.image.image_url.url); // kept for the page too

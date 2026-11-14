@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
-const { browserTools, closeBrowser } = await import('../../src/agent/browser.ts');
+const { browserTools, closeBrowser, keyName } = await import('../../src/agent/browser.ts');
 
 const work = realpathSync(mkdtempSync(path.join(tmpdir(), 'webgenai-browser-')));
 after(async () => {
@@ -21,7 +21,13 @@ writeFileSync(
   <button style="display:none">Hidden</button>
   <a href="https://example.com/away">Away</a>
   <p id="out"></p>
-  <script>const tone = document.querySelector('select')</script>`,
+  <script>
+    const tone = document.querySelector('select');
+    document.addEventListener('keydown', (e) => (out.textContent = 'key ' + e.key));
+    let sx;
+    document.addEventListener('mousedown', (e) => (sx = e.clientX));
+    document.addEventListener('mouseup', (e) => (out.textContent = e.button + ' dragged ' + Math.round(e.clientX - sx)));
+  </script>`,
 );
 
 const tools = (approval: 'ask' | 'edits' | 'all' = 'ask', mustPlan = false, dir: string | null = work) => new Map(browserTools(dir, approval, mustPlan));
@@ -32,7 +38,7 @@ const browser = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
 test('browser: opens a page of the folder, types, picks, clicks, and does not follow a link to the web', { skip: !browser && 'no Edge or Chrome here' }, async () => {
   const opened = await run('browser_open', { url: 'page.html' });
   assert.equal(opened.ok, true, opened.text);
-  assert.match(opened.text, /^Greeter · file:/);
+  assert.match(opened.text, /^Greeter · file:.*\nWindow 1280×800 px/);
   assert.match(opened.text, /\[\d+\] input text "Name" = "old"/);
   assert.match(opened.text, /\[\d+\] select "Tone" = "hi" \(options: Hello, Hey\)/);
   assert.doesNotMatch(opened.text, /Hidden/);
@@ -43,12 +49,39 @@ test('browser: opens a page of the folder, types, picks, clicks, and does not fo
   assert.match(picked.text, /select "Tone" = "yo"/);
   assert.match((await run('browser_type', { ref: ref(picked.text, 'select'), text: 'Nope' })).text, /no option "Nope"/);
   const clicked = await run('browser_click', { ref: ref(picked.text, 'button "Greet"') });
-  assert.match(clicked.text, /^Clicked "Greet"\.\n\nGreeter · file:[\s\S]*Text of the page:[\s\S]*yo Trev/);
+  // after an action only what changed: the greeting, and the same things to click
+  assert.match(clicked.text, /^Clicked "Greet"\.\n\nGreeter · file:.*\n\nWhat changed in the text of the page \(- gone, \+ new\):\n- key v\n\+ yo Trev\n\nWhat you can click or type in: as before, with the same numbers/);
+  assert.doesNotMatch(clicked.text, /Window|input text "Name"/);
   assert.equal(Buffer.from(clicked.picture!).subarray(0, 2).toString('hex'), 'ffd8'); // a JPEG of the page, for the user
   assert.match(typed.text, /^Typed in "Name"\./);
   assert.match((await run('browser_snapshot')).text, /yo Trev/);
 
-  const away = await run('browser_click', { ref: ref(clicked.text, 'link "Away"') });
+  // where it clicked, for the pointer on the picture: inside the window
+  assert.ok(clicked.pointer && clicked.pointer.every((p) => p > 0 && p < 1), String(clicked.pointer));
+
+  // keys: Escape clears the greeting (the page listens on the document), a held key is held, a bad one says how keys are named
+  const pressed = await run('browser_press', { keys: 'esc' });
+  assert.match(pressed.text, /^Pressed Escape\.[\s\S]*key Escape/);
+  assert.match((await run('browser_press', { keys: 'Shift+W', hold_ms: 50 })).text, /^Pressed Shift\+w for 50 ms\./);
+  assert.match((await run('browser_press', { keys: 'Nope' })).text, /Unknown key: "Nope"\. Keys are named as in a browser/);
+  assert.match((await run('browser_scroll', { down: 300 })).text, /^Scrolled down 300 px\./);
+  // the mouse: a point of the window, a drag from a point or a thing, and a point outside
+  const atPoint = await run('browser_click', { x: 600, y: 700 });
+  assert.match(atPoint.text, /^Clicked at 600, 700\.[\s\S]*\+ 0 dragged 0/);
+  assert.deepEqual(atPoint.pointer, [600 / 1280, 700 / 800]);
+  assert.match((await run('browser_drag', { x: 300, y: 600, dx: 120, dy: -40 })).text, /^Dragged from 300, 600 by 120, -40\.[\s\S]*\+ 0 dragged 120/);
+  assert.match((await run('browser_drag', { ref: ref(picked.text, 'button "Greet"'), dx: -30, dy: 0, button: 'right' })).text, /^Dragged "Greet" by -30, 0 with the right button\.[\s\S]*\+ 2 dragged -30/);
+  await assert.rejects(run('browser_click', { x: 5000, y: 5 }), /inside the window, which is 1280×800/);
+  await assert.rejects(run('browser_click', {}), /Give ref/);
+  // a picture for a model that can see; a note for one that cannot
+  assert.match((await run('browser_snapshot', { look: true })).text, /cannot see images/);
+  const seen = await run('browser_snapshot', { look: true }, new Map(browserTools(work, 'ask', false, () => true)));
+  assert.match(String(seen.image?.image_url.url), /^data:image\/jpeg;base64,\/9j\//);
+  // a smaller window
+  const phone = await run('browser_open', { url: 'page.html', width: 390, height: 700 });
+  assert.equal(phone.ok, true, phone.text);
+
+  const away = await run('browser_click', { ref: ref(phone.text, 'link "Away"') });
   assert.equal(away.ok, false);
   assert.match(away.text, /example\.com\/away was not opened\. Only pages on this computer/);
   await assert.rejects(run('browser_click', { ref: 1 }), /Nothing has the number 1/);
@@ -63,7 +96,13 @@ test('browser: what it refuses, and when it asks', async () => {
   await assert.rejects(run('browser_click', { ref: 1 }, tools('ask', false, null)), /No page is open/);
   await assert.rejects(run('browser_click', { ref: 1 }, tools('ask', true)), /plan first/);
 
+  await assert.rejects(run('browser_press', { keys: 'Enter' }, tools('ask', true)), /plan first/);
+  assert.deepEqual(['W', 'space', 'ctrl', 'arrowup', 'Up', 'F5', 'Enter'].map(keyName), ['w', ' ', 'Control', 'ArrowUp', 'ArrowUp', 'F5', 'Enter']);
+
   const key = (approval: 'ask' | 'edits' | 'all', name: string, mustPlan = false) => tools(approval, mustPlan).get(name)!.approvalKey({});
+  assert.equal(key('ask', 'browser_press'), `agent:${work}:browser`);
+  assert.equal(key('ask', 'browser_drag'), `agent:${work}:browser`);
+  assert.equal(key('ask', 'browser_scroll'), null);
   assert.equal(key('ask', 'browser_open'), null);
   assert.equal(key('ask', 'browser_click'), `agent:${work}:browser`);
   assert.equal(key('edits', 'browser_type'), `agent:${work}:browser`);

@@ -1,6 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { Browser, Page } from 'puppeteer-core';
+import type { Browser, KeyInput, Page } from 'puppeteer-core';
 import type { Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
 import { headless, PAGE } from '../chat/video-render.ts';
@@ -13,12 +13,18 @@ import { inDir, type AgentOptions } from './tools.ts';
 // clicking and typing act on a running program, so they ask like a command.
 
 const REF = 'data-agent-ref';
-const MAX_TEXT = 6000; // characters of the page's text in one result
+const MAX_TEXT = 4000; // characters of the page's text in one result
+const MAX_CHANGED = 40; // lines that changed, said as such; more and the page's text is given whole
 const MAX_ITEMS = 150; // things to click listed in one result
 const IDLE_MS = 5 * 60_000; // an unused browser is closed
 const SETTLE_MS = 5000; // the longest a click waits for the page to finish loading
 // The app's own page and API: an agent clicking there could let its own calls through or change the user's settings.
 const OWN = new Set([new URL(PAGE).port, String(process.env.API_PORT ?? 7332)].filter(Boolean));
+const MAX_HOLD_MS = 5000;
+// A key as the model writes it, as the browser names it: "space" is " ", "ctrl" Control, a letter is lower case (a page
+// checks e.key === 'w'; "W" would be a shifted one).
+const KEYS: Record<string, string> = { space: ' ', spacebar: ' ', ctrl: 'Control', control: 'Control', cmd: 'Meta', meta: 'Meta', win: 'Meta', alt: 'Alt', option: 'Alt', shift: 'Shift', esc: 'Escape', escape: 'Escape', enter: 'Enter', return: 'Enter', tab: 'Tab', del: 'Delete', delete: 'Delete', backspace: 'Backspace', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', pageup: 'PageUp', pagedown: 'PageDown', home: 'Home', end: 'End' };
+export const keyName = (k: string) => (k.length === 1 ? k.toLowerCase() : (KEYS[k.toLowerCase()] ?? (/^arrow[a-z]+$/i.test(k) ? `Arrow${k[5].toUpperCase()}${k.slice(6).toLowerCase()}` : k)));
 const PLAN_FIRST = 'Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.';
 
 interface Session {
@@ -26,6 +32,7 @@ interface Session {
   page: Page;
   problems: string[]; // script errors, failed loads and boxes since the last result
   blocked: string; // an address a click led to, not followed
+  seen?: { url: string; lines: string[]; items: string }; // the page as the last result gave it, so the next one says only what changed
   timer?: NodeJS.Timeout;
 }
 const sessions = new Map<string, Session>(); // one per working folder ('' for a run in the app only)
@@ -97,7 +104,9 @@ async function session(dir: string | null, open: boolean) {
 
 // The page as text: what it says, then each thing to click or type in with its number. Model-facing.
 // `did`: what the call just did, as the first line (the chat shows it on the step: client lib/tool-label.ts).
-async function look(s: Session, dir: string | null, did = '') {
+// `whole`: the whole page (open, snapshot); after an action on the same page only what changed, as every result stays
+// in the run's context: a page of 4,000 characters read again after each of 20 clicks is 80,000 more.
+async function look(s: Session, dir: string | null, did = '', whole = false) {
   const lead = did && `${did}\n\n`;
   // interception does not see every address (file:), so where the page is now is checked too
   const why = s.blocked ? refusal(s.blocked, dir) : refusal(s.page.url(), dir);
@@ -142,16 +151,32 @@ async function look(s: Session, dir: string | null, did = '') {
   const problems = s.problems.splice(0).slice(0, 20);
   const text = p.text.replace(/\n{3,}/g, '\n\n').trim();
   const one = (t: string | null | undefined) => (t ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
-  const items = p.items.map((it, i) =>
-    [`[${i + 1}] ${it.kind} "${it.names.map(one).find(Boolean) ?? ''}"`, it.value !== null && `= "${one(it.value)}"`, it.options && `(options: ${it.options.map(one).join(', ')})`, it.on && '(on)', it.disabled && '(disabled)'].filter(Boolean).join(' '),
-  );
+  const items = p.items
+    .map((it, i) =>
+      [`[${i + 1}] ${it.kind} "${it.names.map(one).find(Boolean) ?? ''}"`, it.value !== null && `= "${one(it.value)}"`, it.options && `(options: ${it.options.map(one).join(', ')})`, it.on && '(on)', it.disabled && '(disabled)'].filter(Boolean).join(' '),
+    )
+    .join('\n');
+  const url = s.page.url();
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const before = s.seen;
+  s.seen = { url, lines, items };
+  const vp = s.page.viewport()!;
+  let textPart = `Text of the page:\n${text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n…[cut]` : text || '(none)'}`;
+  let itemsPart = `What you can click or type in (the numbers change when the page does: use the latest):\n${items || '(nothing)'}${p.more ? `\n…[only the first ${MAX_ITEMS}]` : ''}`;
+  if (!whole && before?.url === url) {
+    const was = new Set(before.lines);
+    const now = new Set(lines);
+    const changed = [...before.lines.filter((l) => !now.has(l)).map((l) => `- ${l}`), ...lines.filter((l) => !was.has(l)).map((l) => `+ ${l}`)].map((l) => l.slice(0, 200));
+    if (changed.length <= MAX_CHANGED) textPart = changed.length ? `What changed in the text of the page (- gone, + new):\n${changed.join('\n')}` : 'The text of the page did not change.';
+    if (items === before.items) itemsPart = 'What you can click or type in: as before, with the same numbers (browser_snapshot gives the whole page again).';
+  }
   return {
     ok: true,
     picture: await s.page.screenshot({ type: 'jpeg', quality: 60 }).catch(() => undefined), // for the user to watch
     text: lead + [
-      `${p.title || '(no title)'} · ${s.page.url()}`,
-      `Text of the page:\n${text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n…[cut]` : text || '(none)'}`,
-      `What you can click or type in (the numbers change with every call: use the ones below):\n${items.join('\n') || '(nothing)'}${p.more ? `\n…[only the first ${MAX_ITEMS}]` : ''}`,
+      `${p.title || '(no title)'} · ${url}${whole ? `\nWindow ${vp.width}×${vp.height} px (x and y of browser_click and browser_drag are pixels in it).` : ''}`,
+      textPart,
+      itemsPart,
       problems.length ? `What went wrong on the page:\n${problems.map((x) => `- ${x}`).join('\n')}` : '',
     ]
       .filter(Boolean)
@@ -159,7 +184,8 @@ async function look(s: Session, dir: string | null, did = '') {
   };
 }
 
-export function browserTools(dir: string | null, approval: AgentOptions['approval'] = 'ask', mustPlan = false): [string, Entry][] {
+// `vision`: the model can see images, so browser_snapshot may send the page as a picture (a canvas, a 3D scene, a layout).
+export function browserTools(dir: string | null, approval: AgentOptions['approval'] = 'ask', mustPlan = false, vision: () => boolean = () => false): [string, Entry][] {
   const actKey = () => (approval === 'all' || mustPlan ? null : `agent:${dir ?? ''}:browser`); // held: no card for a refusal
   // Stop ends a call that waits on the page
   const during = async <T>(signal: AbortSignal, work: () => Promise<T>) => {
@@ -175,22 +201,49 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
     if (mustPlan) throw new Error(PLAN_FIRST);
     const s = await session(dir, false);
     const n = String(a.ref ?? '').replace(/\D/g, ''); // 3, "3", "[3]"
+    if (!n) throw new Error('Give ref, the number of the thing in the latest result (or x and y for a point of the window).');
     const el = n ? await s.page.$(`[${REF}="${n}"]`) : null;
     if (!el) throw new Error(`Nothing has the number ${String(a.ref)} on the page now: call browser_snapshot for the current numbers.`);
+    // where it is, for the pointer the user sees on the step's picture (as parts of the window, 0 to 1)
+    await el.scrollIntoView().catch(() => undefined);
+    const box = await el.boundingBox();
+    const vp = s.page.viewport()!;
+    const pointer: [number, number] | undefined = box ? [(box.x + box.width / 2) / vp.width, (box.y + box.height / 2) / vp.height] : undefined;
     // its name, for the step's line
     const name = await el.evaluate((e) => (e.getAttribute('aria-label') || (e as HTMLInputElement).labels?.[0]?.innerText || (e as HTMLElement).innerText || e.getAttribute('placeholder') || e.getAttribute('name') || e.tagName.toLowerCase()).replace(/\s+/g, ' ').trim().slice(0, 60));
-    return { s, el, name };
+    return { s, el, name, pointer };
+  };
+  // x and y in the window's pixels, or null when the call gave none; refused outside the window
+  const point = (s: Session, a: Record<string, unknown>) => {
+    if (a.x === undefined || a.x === null || a.x === '' || a.y === undefined || a.y === null || a.y === '') return null;
+    const vp = s.page.viewport()!;
+    const x = Number(a.x);
+    const y = Number(a.y);
+    if (!(x >= 0 && x < vp.width && y >= 0 && y < vp.height)) throw new Error(`x and y must be inside the window, which is ${vp.width}×${vp.height} px.`);
+    return { x, y, pointer: [x / vp.width, y / vp.height] as [number, number] };
+  };
+  const now = async () => {
+    if (mustPlan) throw new Error(PLAN_FIRST);
+    return session(dir, false);
   };
   const settle = (s: Session) => s.page.waitForNetworkIdle({ idleTime: 300, timeout: SETTLE_MS }).catch(() => undefined);
-  const ref = { type: 'number', description: 'The number in [ ] of the thing, from the latest result' };
+  const ref = { type: 'number', description: 'Its [number] in the latest result' };
+  // shown to the user over the page as the step runs, as run_command's description
+  const description = { type: 'string', description: 'For the user: this step in 3 to 10 words' };
+  const xy = { x: { type: 'number', description: 'Or: pixels from the left' }, y: { type: 'number', description: 'Pixels from the top' } };
   return [
     [
       'browser_open',
       {
         def: fn(
           'browser_open',
-          'Open a page on this computer in a browser to use it: a dev server at http://localhost:… (start it first), or an .html file of the working folder. Returns the text of the page and a numbered list of what can be clicked or typed in; then use browser_click and browser_type with those numbers to try what you built (a form, a button, a menu), and read the result each one returns. The page stays open between calls.',
-          { url: { type: 'string', description: 'A local URL (e.g. http://localhost:5173/login) or a file path in the working folder' } },
+          'Open a page on this computer to try what you built: a dev server at http://localhost:… (start it first) or an .html file of the folder. Returns its text and a numbered list of what can be clicked or typed in, for the other browser_ tools; each of them returns what it changed. The page stays open.',
+          {
+            url: { type: 'string', description: 'A local URL (e.g. http://localhost:5173/login) or a file path in the working folder' },
+            width: { type: 'number', description: 'Window width in pixels (default 1280; 390 to try it as on a phone)' },
+            height: { type: 'number', description: 'Window height in pixels (default 800)' },
+            description,
+          },
           ['url'],
         ),
         approvalKey: () => null, // it only looks, and only at this computer
@@ -208,31 +261,53 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
             if (why) return { ok: false, text: why };
             const s = await session(dir, true);
             s.blocked = '';
+            if (a.width || a.height) {
+              const vp = s.page.viewport()!;
+              await s.page.setViewport({ width: Math.min(2560, Math.max(320, Number(a.width) || vp.width)), height: Math.min(2000, Math.max(240, Number(a.height) || vp.height)), deviceScaleFactor: 1 });
+            }
             const res = await s.page.goto(url, { waitUntil: 'networkidle0', timeout: 30_000 });
             if (res && !res.ok()) s.problems.unshift(`the page answered ${res.status()} ${res.statusText()}`);
-            return look(s, dir);
+            return look(s, dir, '', true);
           }),
       },
     ],
     [
       'browser_snapshot',
       {
-        def: fn('browser_snapshot', 'Read the open page again (its text and the numbered things to click or type in), e.g. after waiting for something to load.', {}, []),
+        def: fn(
+          'browser_snapshot',
+          'Read the whole open page again (its text and numbered things), e.g. after waiting for it to load.',
+          { look: { type: 'boolean', description: 'Also see it as a picture: for a canvas, a 3D scene, a game or a layout' }, description },
+          [],
+        ),
         approvalKey: () => null,
-        run: (_a, signal) => during(signal, async () => look(await session(dir, false), dir)),
+        run: (a, signal) =>
+          during(signal, async () => {
+            const r = await look(await session(dir, false), dir, '', true);
+            if (a.look !== true && a.look !== 'true') return r;
+            if (!vision()) return { ...r, text: `${r.text}\n\n(This model cannot see images: no picture was sent.)` };
+            return r.picture ? { ...r, text: `${r.text}\n\nThe page as a picture is in the next message.`, image: { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${Buffer.from(r.picture).toString('base64')}` } } } : r;
+          }),
       },
     ],
     [
       'browser_click',
       {
-        def: fn('browser_click', 'Click one thing on the open page by its number. Returns the page as it is after the click.', { ref }, ['ref']),
+        def: fn('browser_click', 'Click one thing on the open page by its number, or a point (x, y) of a canvas or a picture. Returns what the click changed.', { ref, ...xy, description }, []),
         approvalKey: actKey,
         run: (a, signal) =>
           during(signal, async () => {
-            const { s, el, name } = await at(a);
+            const s0 = await now();
+            const p = point(s0, a);
+            if (p) {
+              await s0.page.mouse.click(p.x, p.y);
+              await settle(s0);
+              return { ...(await look(s0, dir, `Clicked at ${p.x}, ${p.y}.`)), pointer: p.pointer };
+            }
+            const { s, el, name, pointer } = await at(a);
             await el.click();
             await settle(s);
-            return look(s, dir, `Clicked "${name}".`);
+            return { ...(await look(s, dir, `Clicked "${name}".`)), pointer };
           }),
       },
     ],
@@ -241,14 +316,14 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
       {
         def: fn(
           'browser_type',
-          'Type into a field of the open page by its number, in place of what it held; for a select, pick the option with that text. Returns the page as it is afterwards.',
-          { ref, text: { type: 'string', description: 'What to type, or the option to pick' }, enter: { type: 'boolean', description: 'Press Enter afterwards, to send the form (default false)' } },
+          'Type into a field by its number, in place of what it held; for a select, pick the option with that text.',
+          { ref, text: { type: 'string', description: 'What to type, or the option to pick' }, enter: { type: 'boolean', description: 'Press Enter afterwards, to send the form (default false)' }, description },
           ['ref', 'text'],
         ),
         approvalKey: actKey,
         run: (a, signal) =>
           during(signal, async () => {
-            const { s, el, name } = await at(a);
+            const { s, el, name, pointer } = await at(a);
             const text = String(a.text ?? '');
             if (await el.evaluate((e) => e.tagName === 'SELECT')) {
               const value = await el.evaluate((e, t) => [...(e as HTMLSelectElement).options].find((o) => o.value === t || o.text.trim() === t)?.value, text);
@@ -262,7 +337,119 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
               if (a.enter === true || a.enter === 'true') await el.press('Enter');
             }
             await settle(s);
-            return look(s, dir, `Typed in "${name}".`);
+            return { ...(await look(s, dir, `Typed in "${name}".`)), pointer };
+          }),
+      },
+    ],
+    [
+      'browser_press',
+      {
+        def: fn(
+          'browser_press',
+          "Press keys to try the page's keyboard: shortcuts, Escape, Tab, arrows, a game's keys (hold_ms holds one: w for 1000 ms walks). Click what should get them first (a canvas, a field).",
+          {
+            keys: { type: 'string', description: 'One key or a combination: "Enter", "Escape", "Tab", "ArrowUp", "Space", "w", "Control+z", "Shift+Tab"' },
+            hold_ms: { type: 'number', description: `Hold it down this long, at most ${MAX_HOLD_MS} (default: a quick press)` },
+            times: { type: 'number', description: 'Press it this many times, at most 20 (default 1)' },
+            description,
+          },
+          ['keys'],
+        ),
+        approvalKey: actKey,
+        run: (a, signal) =>
+          during(signal, async () => {
+            const s = await now();
+            const parts = String(a.keys ?? '').split('+').map((k) => keyName(k.trim())).filter(Boolean);
+            if (!parts.length) return { ok: false, text: 'keys is empty: give a key, e.g. "Enter" or "Control+z".' };
+            const hold = Math.min(MAX_HOLD_MS, Math.max(0, Number(a.hold_ms) || 0));
+            const times = Math.min(20, Math.max(1, Math.floor(Number(a.times) || 1)));
+            const kb = s.page.keyboard;
+            try {
+              for (let i = 0; i < times; i++) {
+                for (const k of parts) await kb.down(k as KeyInput);
+                if (hold) await new Promise((ok) => setTimeout(ok, hold));
+                for (const k of [...parts].reverse()) await kb.up(k as KeyInput);
+              }
+            } catch (err) {
+              return { ok: false, text: `${(err as Error).message}. Keys are named as in a browser: Enter, Escape, Tab, Backspace, ArrowUp, Space, a, 1, F5, Control, Shift, Alt.` };
+            }
+            await settle(s);
+            await new Promise((ok) => setTimeout(ok, 150)); // a frame or two, for what the keys moved
+            return look(s, dir, `Pressed ${parts.map((k) => (k === ' ' ? 'Space' : k)).join('+')}${hold ? ` for ${hold} ms` : ''}${times > 1 ? ` ${times} times` : ''}.`);
+          }),
+      },
+    ],
+    [
+      'browser_drag',
+      {
+        def: fn(
+          'browser_drag',
+          'Press the mouse on a thing (ref) or a point (x, y), move it by dx, dy and let go: to turn a 3D view, move a slider, drag an item or draw. Returns what it changed.',
+          {
+            ref,
+            ...xy,
+            dx: { type: 'number', description: 'Pixels to move right (negative: left)' },
+            dy: { type: 'number', description: 'Pixels to move down (negative: up)' },
+            button: { type: 'string', enum: ['left', 'right', 'middle'], description: 'Default left; right often pans a 3D view' },
+            description,
+          },
+          ['dx', 'dy'],
+        ),
+        approvalKey: actKey,
+        run: (a, signal) =>
+          during(signal, async () => {
+            const s0 = await now();
+            const vp = s0.page.viewport()!;
+            const p = point(s0, a);
+            let from: { x: number; y: number };
+            let what: string;
+            let s = s0;
+            if (p) {
+              from = p;
+              what = `from ${p.x}, ${p.y}`;
+            } else {
+              const got = await at(a);
+              s = got.s;
+              if (!got.pointer) return { ok: false, text: 'That thing is not on the screen: scroll to it first, or give x and y.' };
+              from = { x: got.pointer[0] * vp.width, y: got.pointer[1] * vp.height };
+              what = `"${got.name}"`;
+            }
+            const dx = Number(a.dx) || 0;
+            const dy = Number(a.dy) || 0;
+            const to = { x: Math.min(vp.width - 1, Math.max(0, from.x + dx)), y: Math.min(vp.height - 1, Math.max(0, from.y + dy)) };
+            const button = a.button === 'right' || a.button === 'middle' ? a.button : 'left';
+            const m = s.page.mouse;
+            await m.move(from.x, from.y);
+            await m.down({ button });
+            await m.move(to.x, to.y, { steps: 12 }); // in small moves, as a hand does: a page reads each one
+            await m.up({ button });
+            await settle(s);
+            await new Promise((ok) => setTimeout(ok, 150));
+            return { ...(await look(s, dir, `Dragged ${what} by ${dx}, ${dy}${button === 'left' ? '' : ` with the ${button} button`}.`)), pointer: [to.x / vp.width, to.y / vp.height] as [number, number] };
+          }),
+      },
+    ],
+    [
+      'browser_scroll',
+      {
+        def: fn(
+          'browser_scroll',
+          'Scroll the page down or up; with ref, scroll that thing into view.',
+          { down: { type: 'number', description: 'Pixels to scroll down (negative: up), e.g. 600' }, ref, description },
+          [],
+        ),
+        approvalKey: () => null, // it only moves the view
+        run: (a, signal) =>
+          during(signal, async () => {
+            if (a.ref !== undefined && a.ref !== null && a.ref !== '') {
+              const { s, name, pointer } = await at(a);
+              return { ...(await look(s, dir, `Scrolled to "${name}".`)), pointer };
+            }
+            const s = await now();
+            const down = Number(a.down) || 600;
+            await s.page.mouse.wheel({ deltaY: down });
+            await new Promise((ok) => setTimeout(ok, 300)); // smooth scrolling
+            return look(s, dir, `Scrolled ${down > 0 ? 'down' : 'up'} ${Math.abs(down)} px.`);
           }),
       },
     ],

@@ -69,3 +69,18 @@ test('toolAction: the browser steps name what was clicked and typed in', () => {
   assert.deepEqual(toolAction(call('browser_click', { ref: 3 }, 'running')), { kind: 'other', verb: 'Clicked', target: '[3]' });
   assert.deepEqual(toolAction(call('browser_type', { ref: 1, text: 'Trev' }, 'done', 'Typed in "Name".\n\nApp')), { kind: 'other', verb: 'Typed "Trev" in', target: 'Name' });
 });
+
+test('toolAction: a read names its lines, a browser step its own description', () => {
+  assert.equal(toolAction(call('ws_read', { path: 'package.json' }, 'done', '1: {\n29: }\n[lines 1-29 of 29]')).lines, '#L1-29');
+  assert.equal(toolAction(call('ws_read', { path: 'a.ts', from: 40 }, 'done', '40: x\n[lines 40-40 of 90: call ws_read with from 41 for more]')).lines, '#L40');
+  assert.equal(toolAction(call('ws_read', { path: 'a.ts' }, 'running')).lines, undefined);
+  assert.deepEqual(toolAction(call('browser_press', { keys: 'w', hold_ms: 800, description: 'Walk forward' }, 'running')), { kind: 'other', noun: undefined, verb: 'Using browser ·', target: 'Walk forward' });
+  assert.equal(toolAction(call('browser_open', { url: 'http://localhost:5173/', description: 'Load the home page' })).verb, 'Browser ·');
+  assert.deepEqual([toolAction(call('browser_press', { keys: 'Escape' })), toolAction(call('browser_scroll', {}, 'done', 'Scrolled down 600 px.\n\nApp'))].map((x) => `${x.verb} ${x.target}`), ['Pressed Escape', 'Scrolled down 600 px']);
+});
+
+test('toolAction: a click at a point and a drag', () => {
+  assert.equal(`${toolAction(call('browser_click', { x: 10, y: 20 }, 'running')).verb} ${toolAction(call('browser_click', { x: 10, y: 20 }, 'running')).target}`, 'Clicked at 10, 20');
+  assert.equal(toolAction(call('browser_drag', { x: 1, y: 2, dx: 120, dy: 0 }, 'done', 'Dragged from 1, 2 by 120, 0.\n\nApp')).target, 'from 1, 2 by 120, 0');
+  assert.equal(toolAction(call('browser_drag', { ref: 4, dx: -5, dy: 0 }, 'running')).target, 'by -5, 0');
+});

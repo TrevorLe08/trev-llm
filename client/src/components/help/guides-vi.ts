@@ -400,14 +400,13 @@ Trang nhớ folder và lựa chọn của lần trước. Ba nút **Study** đi�
 - Agent tự kiểm: sửa code thì phải chạy thử trước khi báo xong; viết ghi chú notebook thì phải đối chiếu lại với nguồn.
 - **Tự compact:** lượt dài thì bỏ bớt kết quả cũ, rồi tóm tắt nếu vẫn quá dài; chat hiện mốc **Agent compacted the conversation**. Tin cũ chỉ mờ đi, không bị xoá.
 
-Thanh trên của lượt chạy ghi tên folder, nút **Undo last run** và **Continue** khi cần. Panel bên phải có bảy tab, hiện thành một hàng icon (tab đang mở hiện tên):
+Thanh trên của lượt chạy ghi tên folder, nút **Undo last run** và **Continue** khi cần. Panel bên phải có sáu tab, hiện thành một hàng icon (tab đang mở hiện tên):
 
 | Tab | Nội dung |
 |---|---|
 | **Plan** | Danh sách việc của agent, tick dần |
 | **Files** | File đã đổi, diff, Undo, cây folder |
 | **Commands** | Lệnh đang chạy ngầm (dev server, watcher) với output trực tiếp và nút **Stop**, rồi các lệnh đã chạy, mã thoát, output |
-| **Browser** | Trang agent đã mở và bấm thử, như trình duyệt của nó hiện lần cuối |
 | **Subagents** | Các subagent chỉ đọc mà nó giao việc tìm, chỉ khi bạn bảo dùng subagent trong việc giao (vd "dùng subagent để tìm…"); mỗi cái mở thành một tab ở thanh trên |
 | **Cost** | Token và tiền của từng lượt, cùng giới hạn |
 | **Info** | Như panel của chat thường |
@@ -433,7 +432,7 @@ Thanh trên của lượt chạy ghi tên folder, nút **Undo last run** và **C
 ## Lệnh nền, web và tài liệu
 
 - **Lệnh chạy nền:** chương trình chạy mãi (\`npm run dev\`, trình theo dõi file) được khởi động ở nền rồi agent làm tiếp: đọc output mới, chụp trang đang chạy để kiểm, tắt khi xong. Tối đa 5 lệnh nền mỗi folder. Lệnh nền tắt khi agent tắt nó, khi bạn bấm **Stop** trong lượt đã khởi động nó, hoặc khi đóng app. Câu trả lời cuối ghi lệnh nào còn chạy.
-- **Bấm thử trên trang:** agent mở một trang trên máy này (dev server ở \`localhost\`, hoặc file .html trong folder) bằng trình duyệt ẩn, đọc trang dưới dạng chữ với một con số trên mỗi nút, link và ô nhập, rồi bấm và gõ theo số để thử thứ nó vừa làm. Model không xem được ảnh cũng dùng được. Mở và đọc thì không hỏi; mỗi lần bấm và gõ đều hỏi trước, trừ **Never ask**. Link dẫn ra ngoài máy này không được mở, và không mở được trang của chính app. Muốn xem: mỗi bước này giữ một ảnh nhỏ của trang (rê chuột hoặc bấm vào), và tab **Browser** ở panel lượt chạy hiện ảnh mới nhất.
+- **Bấm thử trên trang:** agent mở một trang trên máy này (dev server ở \`localhost\`, hoặc file .html trong folder) bằng trình duyệt ẩn, đọc trang dưới dạng chữ với một con số trên mỗi nút, link và ô nhập, rồi bấm và gõ theo số, nhấn phím (phím tắt, Escape, hay giữ W trong game), kéo chuột (xoay cảnh 3D, kéo thanh trượt), bấm một điểm trên canvas, cuộn trang và đổi cỡ cửa sổ để thử thứ nó vừa làm. Model xem được ảnh còn có thể nhìn trang dưới dạng ảnh (canvas, cảnh 3D). Model không xem được ảnh cũng dùng được. Mở và đọc thì không hỏi; mỗi lần bấm và gõ đều hỏi trước, trừ **Never ask**. Link dẫn ra ngoài máy này không được mở, và không mở được trang của chính app. Muốn xem: **khung trình duyệt** tự mở cạnh chat khi lượt chạy dùng trình duyệt lần đầu. Nó hiện địa chỉ, trang như mỗi bước để lại, con trỏ ở chỗ agent bấm kèm việc nó đang làm, **Thinking** kèm dòng model đang nghĩ, và nút **Stop**. Các bước được liệt kê trong phần các bước của câu trả lời như mọi bước khác: bấm ảnh nhỏ của một bước để xem nó trong khung. Khi khung đang mở, thu gọn sidebar trái sẽ ẩn hẳn nó (mở lại bằng nút trên thanh trên hoặc Ctrl+B). Xem lại các ảnh trước bằng ‹ ›, **Follow live** để về ảnh mới nhất; kéo mép để đổi độ rộng, đóng bằng ✕, mở lại bằng nút **Browser** trên thanh trên. Đây là ảnh của từng bước, không phải trang chạy trực tiếp.
 - **Lượt chạy dài và lúc kết thúc:** khi lượt chạy dài, kết quả tool cũ bị bỏ khỏi phần model đọc nhưng vẫn được giữ: agent lấy lại bằng id (\`old_result\`). Trước khi được kết thúc, agent bị trả về một lần nếu plan còn bước chưa tick, nếu code nó sửa chưa từng được chạy, hoặc (sau 3 lần gọi tool lỗi) để ghi điều đã học vào file rules của folder, dưới mục "Lessons". File JSON hay YAML không còn parse được thì được báo ngay khi ghi.
 - **Web:** \`web_search\` tìm trên DuckDuckGo, \`web_fetch\` đọc một trang (HTML, text, JSON, PDF). Trừ **Never ask**, mỗi lần tìm và mỗi trang đều hỏi trước; **Always allow** nhớ việc tìm kiếm, hoặc riêng **tên miền** đó. Chuyển hướng sang tên miền khác thì phải xin lại. Trang \`localhost\` không hỏi. **Local only mode** hoặc Trev local only thì không có web.
 - **Tài liệu trong folder:** agent đọc được chữ của **PDF, Word, PowerPoint, Excel** (tối đa 50 MB), từng đoạn; file scan thì thêm vào notebook để OCR.
