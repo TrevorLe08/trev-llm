@@ -3,7 +3,7 @@ import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/
 import type { ProviderRow } from '../core/db.ts';
 import { claudeClient, finishOf, ownBlocks, toClaude, type ClaudeExtra } from '../models/anthropic.ts';
 import { GeminiTurn, googleClient, toGemini, type GeminiExtra } from '../models/gemini.ts';
-import { openaiClient } from '../models/providers.ts';
+import { effortRefused, lowerEffort, openaiClient } from '../models/providers.ts';
 import { vendorOf } from '../models/vendors.ts';
 import { logUsage, type Use } from '../core/usage.ts';
 
@@ -30,7 +30,28 @@ export const cutOff = (r: StreamedRound) => (r.finish === 'length' || r.finish =
 // `onDelta` gets the raw text / reasoning pieces as they arrive. Claude and Gemini go through their own APIs
 // (models/anthropic.ts, models/gemini.ts).
 // `use`: what the call is for, logged with its tokens for the Usage page (core/usage.ts).
+// A provider that refuses the effort level before answering is asked again one level lower, down to none (lowerEffort),
+// so a level never fails a request.
 export async function streamRound(
+  provider: ProviderRow,
+  body: ChatCompletionCreateParamsStreaming,
+  signal: AbortSignal,
+  onChunk: () => void,
+  onDelta: (content: string, reasoning: string) => void,
+  use: Use,
+): Promise<StreamedRound> {
+  for (let b = body, answered = false; ; ) {
+    try {
+      return await streamOnce(provider, b, signal, () => ((answered = true), onChunk()), onDelta, use);
+    } catch (err) {
+      const lower = !answered && !signal.aborted && effortRefused(err) ? lowerEffort(b) : null;
+      if (!lower) throw err;
+      b = lower;
+    }
+  }
+}
+
+async function streamOnce(
   provider: ProviderRow,
   body: ChatCompletionCreateParamsStreaming,
   signal: AbortSignal,

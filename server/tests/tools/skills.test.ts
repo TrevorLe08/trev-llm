@@ -117,3 +117,8 @@ test('Stop ends a running skill script with what it started, instead of waiting 
   assert.match(r.text, /stopped by the user/);
   rmSync(dir, { recursive: true, force: true });
 });
+
+test('two skills of one upload that would share a folder are refused, and nothing is written', () => {
+  assert.throws(() => installZip(zip({ 'my skill/SKILL.md': 'a', 'my!skill/SKILL.md': 'b' }), 'two.zip'), /both go in the folder "my-skill"/);
+  assert.ok(!existsSync(path.join(dataDir, 'skills/my-skill')));
+});

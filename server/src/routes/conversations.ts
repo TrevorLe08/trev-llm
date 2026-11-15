@@ -14,7 +14,7 @@ import { AgentOptions, agentFolder, inDir, readText, walk } from '../agent/tools
 import { awaitsDecision } from '../tools/index.ts';
 import { dropSnapshots, hasGit, review, undo } from '../agent/snapshot.ts';
 import { jobsIn, stopBackground } from '../agent/background.ts';
-import { watchPage } from '../agent/browser.ts';
+import { pageState, UserInput, userInput, watchPage } from '../agent/browser.ts';
 
 export const conversations = Router();
 export const messages = Router();
@@ -122,6 +122,23 @@ conversations.get('/:id/browser', (req, res) => {
   });
   if (!stop) throw new HttpError(404, 'No page is open');
   req.on('close', stop);
+});
+
+// Where that page is now, for the view's address bar.
+conversations.get('/:id/browser/page', async (req, res) => void res.json(await pageState(getConversation(req.params.id).id)));
+
+// The user clicks, types, scrolls or opens an address in the browser view: done on the same page the agent uses.
+conversations.post('/:id/browser/input', async (req, res) => {
+  const c = getConversation(req.params.id);
+  if (c.agent_dir === null) throw new HttpError(400, 'Only an agent run has a browser');
+  const input = UserInput.parse(req.body);
+  // one pair of hands at a time: while a run goes on the page is the agent's (the view's size still follows the view)
+  if (input.kind !== 'size' && activeJob(c.id)) throw new HttpError(409, 'The agent is using the page: wait for it, or press Stop');
+  try {
+    res.json(await userInput(c.id, c.agent_dir || null, input));
+  } catch (err) {
+    throw new HttpError(400, (err as Error).message);
+  }
 });
 
 // An agent run's folder, or a 400: the routes below are only for a run that has one.

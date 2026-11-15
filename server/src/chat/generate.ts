@@ -7,7 +7,7 @@ import { emit, endJob, startJob, watch } from '../core/jobs.ts';
 import { AUTO, MAX_AUTO_TRIES, coolDown, needOf, rankModels } from '../models/auto.ts';
 import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
-import { effortParams, getProvider, listModels, listModelsWithState, type ModelInfo } from '../models/providers.ts';
+import { EFFORTS, effortParams, getProvider, listModels, listModelsWithState, type ModelInfo } from '../models/providers.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
 import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
@@ -27,7 +27,7 @@ import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 import { screenshotTool } from '../agent/screenshot.ts';
 import { browserTools } from '../agent/browser.ts';
-import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, oldResultTool, today, type SelfCheck } from '../agent/tools.ts';
+import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, ULTRA_PROMPT, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, oldResultTool, today, ultraOptions, type SelfCheck } from '../agent/tools.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { APP_PROMPT, appAgentTools } from '../agent/app.ts';
 import { callFromText } from '../agent/repair.ts';
@@ -206,7 +206,10 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     let info: ModelInfo | undefined; // the answering model, once known: its context size and vision shape the project part
     const cites: Cite[] = []; // a notebook chat: the passages this reply may cite as [n]
     // an agent run's approval mode and limits; agent_dir '' is a run with no folder, in the app only
-    const agent = conv.agent_dir !== null && !compact ? agentOptions(conv.agent_json) : null;
+    // the chat box keeps one level for chats (up to high) and one for agent runs (up to ultra: ultraOptions)
+    const effort = conv.agent_dir !== null ? s.agentEffort : s.effort && EFFORTS.indexOf(s.effort) > EFFORTS.indexOf('high') ? 'high' : s.effort;
+    const opts = conv.agent_dir !== null && !compact ? agentOptions(conv.agent_json) : null;
+    const agent = opts && effort === 'ultra' ? ultraOptions(opts) : opts;
     const folder = conv.agent_dir || null;
     if (agent) history = await compactBefore(history);
     // plan-first: an earlier reply asked the user (ask_user) and they answered, so the plan has been shown
@@ -265,7 +268,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       const p = getProject(conv.project_id);
       return `The user's Trev (project) "${p.name}" is attached: read its files with project_list, project_search and project_read.${p.instructions.trim() ? `\nIts instructions:\n${p.instructions.trim()}` : ''}`;
     };
-    const agentText = agent ? agentPrompt(folder, [attached(), APP_PROMPT, web && WEB_PROMPT, nbTools ? notebooksPrompt(agent.notebooks) : NO_NOTEBOOKS].filter(Boolean).join('\n'), agent.planFirst) : '';
+    const agentText = agent ? agentPrompt(folder, [attached(), APP_PROMPT, web && WEB_PROMPT, nbTools ? notebooksPrompt(agent.notebooks) : NO_NOTEBOOKS, effort === 'ultra' && ULTRA_PROMPT].filter(Boolean).join('\n'), agent.planFirst) : '';
     const about = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : '', aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
     // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
     // may send only the passages matching the latest two questions instead).
@@ -389,7 +392,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             );
           useModel(candidates[0]);
         }
-        if ((s.effort || conv.project_id || conv.notebook_id || conv.agent_dir !== null) && !infos) infos = await listModels(provider).catch(() => []);
+        if ((effort || conv.project_id || conv.notebook_id || conv.agent_dir !== null) && !infos) infos = await listModels(provider).catch(() => []);
         info = infos?.find((i) => i.id === model);
         if ((conv.project_id || conv.notebook_id) && !agent) {
           project = await contextFor(fileBudget(info), info?.vision !== false, model);
@@ -465,14 +468,15 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               const task = history.findLast((m) => m.role === 'user')?.content ?? '';
               // the plan goes along as it was last written, so the steps it ticks stay the same ones
               const plan = rounds.flatMap((r) => r.calls).findLast((c) => c.name === 'todo_write' && c.status === 'done')?.result;
-              apiMessages.splice(0, apiMessages.length, { role: 'user', content: `${task}\n\n${SUMMARY_LEAD}\n${text.trim()}${plan ? `\n\nYour plan, as you last wrote it with todo_write:\n${plan}` : ''}` });
+              // a summary that came back empty (only thinking, or cut) keeps the run's messages as they are
+              if (text.trim()) apiMessages.splice(0, apiMessages.length, { role: 'user', content: `${task}\n\n${SUMMARY_LEAD}\n${text.trim()}${plan ? `\n\nYour plan, as you last wrote it with todo_write:\n${plan}` : ''}` });
             }
           }
           // An agent's planning rounds (the first, and after a tool failed) may use another model (planModel: a stronger one
           // plans, a cheaper or local one does the steps). Layer 5: a run without thinking still thinks on them; Gemma 4 E4B
           // thinking on every round is several times slower.
           const planRound = !!agent && !wrapUp && (step === 1 || !!rounds.at(-2)?.calls.some((c) => c.status === 'error'));
-          const planning = planRound && s.effort === 'none';
+          const planning = planRound && effort === 'none';
           const stepModel = planRound && agent!.planModel ? agent!.planModel : model;
           const stepInfo = stepModel === model ? info : infos?.find((i) => i.id === stepModel);
           const body = {
@@ -481,7 +485,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             stream: true,
             stream_options: { include_usage: true },
             ...apiParams(cfg.params, provider),
-            ...(planning && provider.kind === 'llamacpp' ? { chat_template_kwargs: { enable_thinking: true } } : effortParams(stepInfo, planning ? 'low' : s.effort, provider.kind)),
+            ...(planning && provider.kind === 'llamacpp' ? { chat_template_kwargs: { enable_thinking: true } } : effortParams(stepInfo, planning ? 'low' : effort, provider.kind)),
             // an agent must answer with a tool call (its answer is finish's summary): llama.cpp then cannot write the call as text
             ...(useTools && { tools: toolset!.defs, ...(wrapUp ? { tool_choice: 'none' } : agentText || (searchFirst && step === 1) ? { tool_choice: 'required' } : {}) }),
           } as ChatCompletionCreateParamsStreaming;
@@ -515,9 +519,11 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               const wait = RETRY_MS * 2 ** (tries - 1);
               send('phase', { label: `${friendlyError(err, provider.name)}: trying again in ${Math.ceil(wait / 1000)} s (${tries}/${API_RETRIES})…` });
               await new Promise<void>((done) => {
-                const timer = setTimeout(done, wait);
-                ac.signal.addEventListener('abort', () => (clearTimeout(timer), done()), { once: true });
+                const stop = () => (clearTimeout(timer), done());
+                const timer = setTimeout(() => (ac.signal.removeEventListener('abort', stop), done()), wait);
+                ac.signal.addEventListener('abort', stop, { once: true });
               });
+              if (ac.signal.aborted) throw err; // Stop during the wait: no other try
             }
           }
           usage = streamed.usage;
@@ -543,8 +549,11 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             apiMessages.length = resumeAt; // a second try replaces the first one's request, not stacks on it
             if (written) apiMessages.push({ role: 'assistant', content: written }, { role: 'user', content: RESUME_PROMPT });
             send('phase', { label: `${provider.name} closed the connection early: asking the model to carry on (${resumes}/${MAX_RESUMES})…` });
+            step--; // the same step goes on: step 1's planning model and rules, and the step limit, stay as they were
             continue;
           }
+          // the turn is whole now: the half written and the "carry on" request go, its full text follows with its calls
+          if (resumeAt !== undefined) apiMessages.length = resumeAt;
           resumeAt = undefined;
 
           let calls = streamed.calls;
@@ -588,7 +597,13 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           const round = rounds.at(-1)!;
           // "Drawing it now, wait…" written before image_create: the picture shows it, the words only clutter the reply
           if (calls.every((c) => c.name === 'image_create')) round.content = '';
-          round.calls = calls.map((c) => ({ id: c.id || randomUUID(), name: c.name, args: c.args || '{}', status: 'pending', extra: c.extra }));
+          // a model (or gateway) may give two calls the same id: each gets its own, or the second would take the first's result
+          const ids = new Set<string>();
+          round.calls = calls.map((c) => {
+            const id = c.id && !ids.has(c.id) ? c.id : randomUUID();
+            ids.add(id);
+            return { id, name: c.name, args: c.args || '{}', status: 'pending' as const, extra: c.extra };
+          });
           apiMessages.push({ role: 'assistant', content: round.content || null, tool_calls: toolCallParams(round.calls) });
           const shown: ChatCompletionContentPart[] = []; // images tools opened, for a message after the results
           const isRead = (x: ToolCall) => !!toolset!.entries.get(x.name)?.parallel;
@@ -598,6 +613,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             if (key && !isAlwaysAllowed(key)) {
               send('tool', c); // pending: the client shows Allow / Deny
               const d = await waitDecision(`${assistantId}/${c.id}`, ac.signal);
+              if (ac.signal.aborted) break; // Stop, not a No: the call stays as it was, unrun
               if (d === 'always') allowAlways(key);
               if (d === 'deny') Object.assign(c, { status: 'denied', result: 'Người dùng từ chối chạy tool này.' });
             }
@@ -613,6 +629,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
                     x.id,
                     // a helper's steps show on the page as it makes them
                     runTool(toolset!, x, ac.signal, (patch) => {
+                      if (ac.signal.aborted) return; // a read started with others goes on after Stop: the saved reply stays as it was
                       Object.assign(x, patch);
                       send('tool', x);
                     }),

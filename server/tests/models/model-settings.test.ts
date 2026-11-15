@@ -3,13 +3,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import type { Effort } from '../../src/models/providers.ts';
 
 // Isolated data dir; must be set before db.ts is loaded.
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 const { ALL, listSettings, saveSettings, settingsFor } = await import('../../src/models/model-settings.ts');
 const { db } = await import('../../src/core/db.ts');
-const { effortParams } = await import('../../src/models/providers.ts');
+const { capEffort, effortParams } = await import('../../src/models/providers.ts');
 after(() => {
   db.close();
   rmSync(dataDir, { recursive: true, force: true });
@@ -28,8 +29,9 @@ test('a model uses its own settings over the defaults for every model', () => {
   assert.deepEqual(listSettings().map((s) => s.model), [ALL]);
 });
 
+const m = (reasoning?: Effort[]) => ({ id: 'x', loaded: [], reasoning });
+
 test('effortParams fits the chat-box reasoning to each model', () => {
-  const m = (reasoning?: ('none' | 'low' | 'medium' | 'high')[]) => ({ id: 'x', loaded: [], reasoning });
   assert.deepEqual(effortParams(m(['none', 'low', 'high']), 'high', 'openai'), { reasoning_effort: 'high' });
   assert.deepEqual(effortParams(m(['low', 'medium', 'high']), 'none', 'openai'), { reasoning_effort: 'low' }); // can't stop: lowest
   assert.deepEqual(effortParams(m(['none']), 'high', 'openai'), {}); // level it doesn't take: model's own default
@@ -37,4 +39,20 @@ test('effortParams fits the chat-box reasoning to each model', () => {
   assert.deepEqual(effortParams(m(['none']), 'low', 'llamacpp'), {});
   assert.deepEqual(effortParams(m(), 'none', 'openai'), {}); // no reasoning control
   assert.deepEqual(effortParams(m(['none', 'low']), undefined, 'openai'), {});
+});
+
+test('capEffort never sends a level the model does not list', () => {
+  const basic: Effort[] = ['low', 'medium', 'high']; // 9router "reasoning: true", Gemini
+  const claude: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+  assert.equal(capEffort(basic, 'xhigh'), 'high'); // above what it takes: its highest
+  assert.equal(capEffort(basic, 'max'), 'high');
+  assert.equal(capEffort(basic, 'ultra'), 'high');
+  assert.equal(capEffort(claude, 'ultra'), 'max'); // ultra: the top level there is
+  assert.equal(capEffort(['low', 'medium', 'high', 'max'], 'xhigh'), 'high'); // a gap: the next level down
+  assert.equal(capEffort(['medium', 'high'], 'low'), 'medium'); // below all: its lowest
+  assert.equal(capEffort(['none', 'low'], 'none'), 'none');
+  assert.equal(capEffort(['none'], 'high'), undefined); // only on/off: thinking stays on, model default
+  assert.equal(capEffort(undefined, 'high'), undefined);
+  assert.deepEqual(effortParams(m(basic), 'max', 'openai'), { reasoning_effort: 'high' });
+  assert.deepEqual(effortParams(m(claude), 'xhigh', 'anthropic'), { reasoning_effort: 'xhigh' });
 });

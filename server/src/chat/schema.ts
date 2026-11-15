@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ProviderRow } from '../core/db.ts';
 import { vendorParams, vendorOf } from '../models/vendors.ts';
+import { EFFORTS } from '../models/providers.ts';
 
 export const Params = z
   .object({
@@ -51,7 +52,8 @@ export const Settings = z.object({
   overview: z.boolean().default(false), // a notebook chat: answer from the prepared summaries of whole sources (chat/summaries.ts)
   searchFirst: z.boolean().default(false), // a notebook chat: no passages sent up front, the AI searches with the source tools
   user: z.object({ name: z.string().max(60), bio: z.string().max(1000) }).partial().optional(), // profile from the browser
-  effort: z.enum(['none', 'low', 'medium', 'high']).optional(), // reasoning picked in the chat box (Auto too)
+  effort: z.enum(EFFORTS).optional(), // reasoning picked in the chat box (Auto too); capped per model (capEffort)
+  agentEffort: z.enum(EFFORTS).optional(), // the same for agent runs, which go above high
   style: Style.optional(), // Settings → Personalization
 });
 export type Settings = z.infer<typeof Settings>;

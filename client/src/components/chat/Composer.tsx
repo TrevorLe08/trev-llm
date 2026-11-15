@@ -418,7 +418,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           >
             <UserRound /> Profile {shareProfile ? 'on' : 'off'}
           </Button>
-          <EffortPicker />
+          <EffortPicker agent={agentDir !== undefined || chat?.agent_dir != null} />
           <span className="flex-1" />
           {streaming ? (
             <>

@@ -11,10 +11,11 @@ const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 process.env.AGENT_RETRY_MS = '10'; // a retried request does not wait seconds here
 const { db, run } = await import('../../src/core/db.ts');
+const { endJob, startJob } = await import('../../src/core/jobs.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { conversations, messages } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { agentOptions, agentTools, dropOldResults, editText, inDir, psAnd } = await import('../../src/agent/tools.ts');
+const { agentOptions, agentTools, ultraOptions, dropOldResults, editText, inDir, psAnd } = await import('../../src/agent/tools.ts');
 const { appAgentTools } = await import('../../src/agent/app.ts');
 const { notebookAgentTools } = await import('../../src/agent/notebooks.ts');
 
@@ -26,7 +27,7 @@ writeFileSync(path.join(work, 'src', 'main.cpp'), 'int main() {\r\n  return 1;\r
 type Body = { model: string; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[]; tool_choice?: string };
 type Call = { name: string; args: unknown };
 // `calls`: several tool calls in one reply; `status`: the request fails with it instead
-let reply: (b: Body) => { content?: string; call?: Call; calls?: Call[]; status?: number; usage?: { prompt_tokens: number; completion_tokens: number } } = () => ({ content: 'ok' });
+let reply: (b: Body) => { content?: string; call?: Call; calls?: Call[]; status?: number; usage?: { prompt_tokens: number; completion_tokens: number }; sameId?: string } = () => ({ content: 'ok' });
 const seen: Body[] = [];
 const mock = http.createServer((req, res) => {
   if (req.url!.endsWith('/models')) return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'small', object: 'model' }] }));
@@ -39,7 +40,7 @@ const mock = http.createServer((req, res) => {
     if (r.status) return void res.writeHead(r.status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: 'overloaded' } }));
     const calls = r.calls ?? (r.call ? [r.call] : []);
     const delta = calls.length
-      ? { role: 'assistant', tool_calls: calls.map((c, i) => ({ index: i, id: `c${seen.length}${i ? `_${i}` : ''}`, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })) }
+      ? { role: 'assistant', tool_calls: calls.map((c, i) => ({ index: i, id: r.sameId ?? `c${seen.length}${i ? `_${i}` : ''}`, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })) }
       : { role: 'assistant', content: r.content };
     const chunk = (c: object) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: 'm', ...c })}\n\n`;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -476,6 +477,9 @@ test('approval modes, the step limit, ask_user, a notebook to read, and a run cu
   // no step or token limit unless one is picked; a token limit is at least 10,000
   assert.deepEqual([agentOptions(null).maxSteps, agentOptions(null).maxTokens], [0, 0]);
   assert.throws(() => agentOptions('{"maxTokens":5000}'));
+  // Ultracode doubles the limits that are set; no limit stays none, the money limit stays
+  assert.deepEqual(ultraOptions(agentOptions('{"maxSteps":30,"maxTokens":20000,"maxUsd":2}')), { ...agentOptions('{"maxSteps":30,"maxTokens":20000,"maxUsd":2}'), maxSteps: 60, maxTokens: 40000 });
+  assert.deepEqual([ultraOptions(agentOptions(null)).maxSteps, ultraOptions(agentOptions(null)).maxTokens], [0, 0]);
 
   // step limit: after 1 round the model must answer, without tools
   const limited = await newRun({ agent: { maxSteps: 1 } });
@@ -714,4 +718,57 @@ test('a removed tool result is kept by an id and old_result gives it back', asyn
   dropOldResults(long, 131_072, 1, 90_000, kept); // two more go; the notes themselves are not removed again
   assert.equal(kept.size, 4);
   assert.match(String(long[1].content), /id r1 /);
+});
+
+test('two calls with one id each run; an empty summary keeps the run; a second reply while one runs is refused', async () => {
+  const conv = await newRun({ agent: { approval: 'all' } });
+  const results = (b: Body) => b.messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
+  seen.length = 0;
+  reply = (b) => {
+    if (!results(b).length) return { calls: [{ name: 'ws_read', args: { path: 'src/main.cpp' } }, { name: 'ws_list', args: { path: 'src' } }], sameId: 'call_0' };
+    return { call: { name: 'finish', args: { summary: 'Done.' } } };
+  };
+  await ask(conv.id);
+  const got = results(seen.at(-1)!);
+  assert.match(got[0], /^1: int main\(\) \{/);
+  assert.equal(got[1], 'src/main.cpp'); // the second call ran, not given the first one's result
+  const ids = seen.at(-1)!.messages.filter((m) => m.role === 'tool').map((m) => (m as unknown as { tool_call_id: string }).tool_call_id);
+  assert.equal(new Set(ids).size, 2);
+
+  // a summary that comes back empty leaves the run's messages as they were
+  const long = await newRun({ agent: { approval: 'all' } });
+  seen.length = 0;
+  let listed = 0;
+  reply = (b) => {
+    if (String(b.messages.at(-1)?.content).startsWith('This conversation is too long')) return { content: '' };
+    return ++listed < 3 ? { call: { name: 'ws_list', args: {} }, usage: { prompt_tokens: 200_000, completion_tokens: 10 } } : { call: { name: 'finish', args: { summary: 'Done.' } } };
+  };
+  await ask(long.id, 'List the folder');
+  const asked = seen.at(-1)!.messages.filter((m) => m.role !== 'system');
+  assert.ok(asked.length > 1, 'the run was wiped by an empty summary');
+  assert.equal(String(asked[0].content), 'List the folder');
+
+  // a reply already being written in this chat: a second one is refused, not started beside it
+  const job = startJob('busy-reply', conv.id);
+  try {
+    const r = await ask(conv.id, 'again');
+    assert.equal(r.status, 409);
+    assert.match(r.text, /still being written/);
+  } finally {
+    endJob(job, () => null);
+  }
+});
+
+test('the approval key: a call its schema refuses needs none (it is not run); one its key cannot be made from is still asked', async () => {
+  const { approvalKey } = await import('../../src/tools/index.ts');
+  const def = { type: 'function' as const, function: { name: 'x', description: '', parameters: { type: 'object', properties: { skill: { type: 'string' } }, required: ['skill'] } } };
+  const entry = { def, approvalKey: (a: Record<string, unknown>) => `x:${String(a.skill)}`, run: async () => ({ ok: true, text: '' }) };
+  const ts = { entries: new Map([['x', entry]]) } as unknown as Parameters<typeof approvalKey>[0];
+  const call = (args: string) => ({ id: '1', name: 'x', args, status: 'pending' as const });
+  assert.equal(approvalKey(ts, call('{"skill":"a"}')), 'x:a');
+  assert.equal(approvalKey(ts, call('{}')), null); // missing skill: runTool refuses it
+  entry.approvalKey = () => {
+    throw new TypeError('Cannot convert object to primitive value');
+  };
+  assert.equal(approvalKey(ts, call('{"skill":"a"}')), 'x:{"skill":"a"}'); // asked, and the run goes on
 });

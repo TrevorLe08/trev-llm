@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { BookOpen, Bot, FolderOpen, Globe, PanelLeftOpen, Play, Undo2, X } from 'lucide-react';
+import { BookOpen, Bot, FolderOpen, Globe, Play, Undo2, X } from 'lucide-react';
 import BrowserView, { useBrowserSteps } from '@/components/agent/BrowserView.tsx';
 import { cn } from '@/lib/utils';
 import HelperChat, { HelperIcon, helperBusy, helperName, useHelpers } from '@/components/agent/HelperChat.tsx';
 import { Button } from '@/components/ui/button';
-import { closeDrawer, setParamsWidth, toggleSidebar, useStore } from '@/state/store.ts';
+import { closeDrawer, setParamsWidth, useStore } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { applyConversationSettings, resume, send } from '@/state/chat.ts';
 import { conversationQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
@@ -56,7 +56,7 @@ export function ChatPage() {
   // The agent's browser (components/agent/BrowserView.tsx), shown with ?browser=live. It opens by itself when a run being written first uses the browser, unless the user closed it during that run.
   const browserSteps = useBrowserSteps(conversationId ?? '', data);
   const browserAt = params.get('browser');
-  const browserShown = !!browserAt && browserSteps.length > 0;
+  const browserShown = !!browserAt && !!data && data.conversation.agent_dir !== null; // the user can open one before the agent does
   const writing = useStore((s) => (s.streaming && s.streaming.conversationId === conversationId ? s.streaming.id : null));
   const closedFor = useRef<string | null>(null);
   const showBrowser = (at: string | null) => setParams((p) => (at ? p.set('browser', at) : p.delete('browser'), p), { replace: true });
@@ -68,7 +68,6 @@ export function ChatPage() {
   // about half the window, leaving the chat some 400 px beside the sidebar and the run panel
   const browserStart = () => Math.round(Math.max(360, Math.min(window.innerWidth * 0.45, window.innerWidth - 980)));
   const [browserWidth, setBrowserWidth] = useState(browserStart);
-  const sidebarOpen = useStore((s) => (s.narrow ? s.drawer === 'sidebar' : s.showSidebar)); // collapsed beside the browser view, it is gone (Sidebar.tsx)
   const openHelper = (id: string | null) => setParams((p) => (id ? p.set('helper', id) : p.delete('helper'), p));
   const tabClass = 'flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md py-1 text-muted-foreground transition-colors hover:text-foreground';
   const tabOn = 'bg-muted font-medium text-foreground';
@@ -82,11 +81,6 @@ export function ChatPage() {
   // an agent run's folder, helper tabs and run buttons sit in the top bar's spare room, so the chat keeps its height
   const agentBar = conversationId && data && data.conversation.agent_dir !== null && (
     <div className={cn('flex min-w-0 items-center gap-2 text-xs text-muted-foreground', inNotebook ? 'border-b px-4 py-1' : 'flex-1')}>
-      {browserShown && !sidebarOpen && !inNotebook && (
-        <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={toggleSidebar} aria-label="Open sidebar" title="Open sidebar (Ctrl+B)">
-          <PanelLeftOpen />
-        </Button>
-      )}
       <Link to="/agent" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden hover:text-foreground" title={data.conversation.agent_dir ? 'Agent run: the folder it works in' : 'Agent run with no folder'}>
         <Bot className="size-3.5 shrink-0" />
         {data.conversation.agent_dir ? (
@@ -124,11 +118,9 @@ export function ChatPage() {
           ))}
         </div>
       )}
-      {browserSteps.length > 0 && (
-        <Button variant="ghost" size="sm" className={cn('h-7 text-xs', browserShown && 'bg-muted text-foreground')} onClick={() => (browserShown ? ((closedFor.current = writing), showBrowser(null)) : showBrowser('live'))} title={browserShown ? 'Close the browser view' : 'See the page the agent works on'} aria-pressed={browserShown}>
-          <Globe /> Browser
-        </Button>
-      )}
+      <Button variant="ghost" size="sm" className={cn('h-7 text-xs', browserShown && 'bg-muted text-foreground')} onClick={() => (browserShown ? ((closedFor.current = writing), showBrowser(null)) : showBrowser('live'))} title={browserShown ? 'Close the browser view' : 'A browser you and the agent both use'} aria-pressed={browserShown}>
+        <Globe /> Browser
+      </Button>
       {!busy && ['interrupted', 'stopped'].includes(last?.stats?.finishReason ?? '') && (
         <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => void send(conversationId, CONTINUE, [])} title={last?.stats?.finishReason === 'interrupted' ? 'The app restarted during this run: carry on from its last step' : 'Carry on from where you stopped it'}>
           <Play /> Continue

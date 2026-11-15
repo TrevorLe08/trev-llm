@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, FileDiff, Undo2 } from 'lucide-react';
+import { ChevronRight, FileDiff, Globe, Undo2 } from 'lucide-react';
+import { openPage } from './BrowserView.tsx';
 import { api } from '@/api/client.ts';
 import { folderKey } from '@/state/chat.ts';
 import { folderIconUrl } from '@/lib/file-icons.ts';
@@ -25,6 +27,7 @@ interface Review {
 
 const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
 const PICTURE = /\.(png|jpe?g|gif|webp|bmp|ico)$/i;
+const PAGE = /\.(html?|svg)$/i; // opens in the run's browser
 // git's letters as the editor shows them: U for a file that was not there before
 const STATUS: Record<string, [letter: string, label: string, color: string]> = {
   A: ['U', 'New file', 'text-green-600 dark:text-green-500'],
@@ -66,17 +69,34 @@ export default function FilesTab({ conversationId, replies, busy, touched, onUnd
   const q = filter.trim().toLowerCase();
   const found = q ? (tree.data?.files ?? []).filter((p) => !p.endsWith('/') && p.toLowerCase().includes(q)).slice(0, 200) : null;
 
+  const [, setParams] = useSearchParams();
   const fileRow = (path: string, depth = 0, whole = false) => {
     const c = byPath.get(path);
     return (
-      <li key={path}>
+      <li key={path} className="group/file relative">
         <button type="button" className={ROW} style={{ paddingLeft: `${0.25 + depth * 0.875}rem` }} onClick={() => setOpen(path)} title={path}>
           <FileIcon name={path} className="size-4" />
           <span className={cn('min-w-0 truncate', c && statusOf(c)[2], c?.status === 'D' && 'line-through')}>{base(path)}</span>
           {whole && path.includes('/') && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{path.slice(0, path.lastIndexOf('/'))}</span>}
           <span className="flex-1" />
           {c && <Letter c={c} />}
+          {PAGE.test(path) && c?.status !== 'D' && <span className="w-6 shrink-0" />}
         </button>
+        {PAGE.test(path) && c?.status !== 'D' && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="absolute top-0.5 right-0 size-6 pointer-fine:opacity-0 pointer-fine:group-hover/file:opacity-100 focus-visible:opacity-100"
+            onClick={() => {
+              setParams((p) => (p.set('browser', 'live'), p), { replace: true });
+              void openPage(conversationId, path);
+            }}
+            aria-label={`Open ${path} in the browser`}
+            title="Open in the browser"
+          >
+            <Globe />
+          </Button>
+        )}
       </li>
     );
   };

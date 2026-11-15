@@ -1,7 +1,7 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, NavLink, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router';
+import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
 import { Activity, BookOpen, ImageIcon, BookOpenText, BookPlus, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Code2, Lock, Folder, FolderInput, FolderOpen, FolderPlus, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
 import { closeDrawer, setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
@@ -316,10 +316,9 @@ export default function Sidebar() {
   const narrow = useStore((s) => s.narrow);
   const showSidebar = useStore((s) => (s.narrow ? s.drawer === 'sidebar' : s.showSidebar));
   const width = useStore((s) => s.sidebarWidth);
-  // an agent run showing its browser view (ChatPage, ?browser=): collapsed, the sidebar leaves no rail, for the room;
-  // the run's top bar has the button that opens it again
-  const [params] = useSearchParams();
-  const roomy = !!useMatch('/agent/:conversationId') && params.has('browser');
+  // the Agent tab and its runs: collapsed, the sidebar leaves no rail, for the room; the top bar has the button that
+  // opens it again (TopBar.tsx)
+  const roomy = !!useMatch('/agent/*');
   const currentId = useOpenChatId();
   const currentProject = useMatch('/trevs/:projectId')?.params.projectId;
   const currentNotebook = useMatch('/notebooks/:notebookId')?.params.notebookId;

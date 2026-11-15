@@ -465,3 +465,37 @@ code,
   font-weight: 800;
   letter-spacing: -0.02em;
 }
+
+/* The agent's top thinking level (chat/EffortPicker.tsx): sparkles that fly right to left along the slider's track,
+   rings that spread from the knob over the card when it is moved there, and a pop of the knob. */
+.effort-spark {
+  left: 105%;
+  box-shadow: 4px 0 4px rgb(255 255 255 / 0.45); /* a short trail behind it */
+  animation: effort-fly 3s linear infinite;
+}
+@keyframes effort-fly {
+  0% { left: 105%; opacity: 0; transform: scale(0.6); }
+  15% { opacity: 1; }
+  50% { transform: scale(1.3); }
+  85% { opacity: 0.9; }
+  100% { left: -5%; opacity: 0; transform: scale(0.6); }
+}
+.effort-ripple {
+  opacity: 0;
+  animation: effort-ripple 1.6s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+@keyframes effort-ripple {
+  /* the ring grows (inset, not scale, so its line stays thin) from the knob past the card's far corner */
+  0% { opacity: 0.9; inset: 0; box-shadow: 0 0 12px rgb(139 92 246 / 0.7), inset 0 0 12px rgb(139 92 246 / 0.5); }
+  100% { opacity: 0; inset: -280px; box-shadow: 0 0 24px rgb(139 92 246 / 0), inset 0 0 24px rgb(139 92 246 / 0); }
+}
+.effort-pop {
+  animation: effort-pop 0.45s ease-out;
+}
+@keyframes effort-pop {
+  40% { transform: scale(1.18); box-shadow: 0 0 22px rgb(139 92 246 / 0.8); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .effort-spark { animation: none; left: auto; display: none; }
+  .effort-ripple, .effort-pop { animation: none; }
+}

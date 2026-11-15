@@ -2,9 +2,10 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useShallow } from 'zustand/react/shallow';
-import { CheckCircle2, Cpu, Eye, FlaskConical, Lock, SlidersHorizontal, Sparkles, Star, PanelRightClose, PanelRightOpen, RefreshCw, WifiOff, XCircle } from 'lucide-react';
+import { CheckCircle2, Cpu, Eye, FlaskConical, Lock, PanelLeftOpen, SlidersHorizontal, Sparkles, Star, PanelRightClose, PanelRightOpen, RefreshCw, WifiOff, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
-import { toggleParams, useStore } from '@/state/store.ts';
+import { toggleParams, toggleSidebar, useStore } from '@/state/store.ts';
+import { useMatch } from 'react-router';
 import { AUTO, loadModel, loadModels, setModel, pickable, setProvider, testKey, testModel, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
 import { providersQuery } from '@/api/queries.ts';
 import { Badge } from '@/components/ui/badge';
@@ -43,10 +44,17 @@ export default function TopBar({ lockedProviderId, projectId, bare, children }: 
   const checked = useQuery(networkQuery).isSuccess; // shown only once the server has really checked
   const cutOff = !online && !!provider && !isLocal(provider); // the chosen provider needs internet that isn't there
   const cloudBlock = useCloudBlock(projectId); // local-only mode or project: cloud providers can't be picked
+  // on the Agent tab a collapsed sidebar is gone, rail and all (Sidebar.tsx): its button to open it again is here
+  const sidebarGone = !!useMatch('/agent/*') && !useStore((st) => (st.narrow ? st.drawer === 'sidebar' : st.showSidebar));
 
   const Root = bare ? 'div' : 'header';
   return (
     <Root className={bare ? 'flex min-w-0 items-center gap-2' : 'flex min-h-13 flex-wrap items-center gap-1.5 border-b px-3 py-2 [&_[data-slot=select-trigger]]:h-8'}>
+      {sidebarGone && !bare && (
+        <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={toggleSidebar} aria-label="Open sidebar" title="Open sidebar (Ctrl+B)">
+          <PanelLeftOpen />
+        </Button>
+      )}
       <Select value={s.providerId} onValueChange={(v) => void setProvider(v)} disabled={busy || !!locked}>
         <SelectTrigger className="w-44" aria-label="Provider" title={locked ? `This chat uses ${locked.name}. Start a new chat to switch providers.` : undefined}>
           {locked && <Lock className="size-3.5 text-muted-foreground" />}

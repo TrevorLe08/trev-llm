@@ -7,6 +7,7 @@ import { canStopThinking, isEmbeddingModel } from './gguf.ts';
 import { geminiLimits, isChatModel, modelId, vendorHeaders, vendorOf } from './vendors.ts';
 import { claudeClient } from './anthropic.ts';
 import { googleClient } from './gemini.ts';
+import { geminiEffort } from './gemini-effort.ts';
 
 export function getProvider(id: string): ProviderRow {
   const p = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', id);
@@ -40,8 +41,10 @@ export interface ModelInfo {
   icon?: string; // picked by the user: "lobe:<logo>" or an emoji; absent = guessed from the name in the browser
 }
 
-export type Effort = 'none' | 'low' | 'medium' | 'high';
-const EFFORTS: Effort[] = ['none', 'low', 'medium', 'high'];
+// Lowest to highest. 'ultra' is the agent's level above max: sent as the model's highest (capEffort).
+export const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
+export type Effort = (typeof EFFORTS)[number];
+const BASIC: Effort[] = ['none', 'low', 'medium', 'high']; // what a plain "reasoning: true" capability means
 
 interface RouterModel {
   id: string;
@@ -89,7 +92,7 @@ export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
       for await (const m of await googleClient(p).models.list({ config: { pageSize: 1000 } })) {
         const id = modelId(m.name ?? '');
         if (!m.supportedActions?.includes('generateContent') || !isChatModel('gemini', id)) continue;
-        out.push({ id, name: m.displayName, vision: true, maxContext: m.inputTokenLimit || undefined, loaded: [], reasoning: m.thinking ? EFFORTS.slice(1) : undefined });
+        out.push({ id, name: m.displayName, vision: true, maxContext: m.inputTokenLimit || undefined, loaded: [], reasoning: m.thinking ? geminiEffort(id) : undefined });
       }
       return out;
     }
@@ -100,7 +103,7 @@ export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
     // 9router adds capabilities/context_length to the OpenAI model list; plain OpenAI servers don't.
     // Anthropic names its models in display_name and gives max_input_tokens; its capabilities are shaped differently.
     type Extra = {
-      capabilities?: { vision?: boolean; reasoning?: boolean; thinkingCanDisable?: boolean; image_input?: { supported?: boolean } };
+      capabilities?: { vision?: boolean; reasoning?: boolean; thinkingCanDisable?: boolean; image_input?: { supported?: boolean }; effort?: Record<string, { supported?: boolean } | null> };
       context_length?: number;
       max_input_tokens?: number | null;
       display_name?: string;
@@ -111,7 +114,9 @@ export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
       .filter((m) => isChatModel(vendor, m.id) && limits.get(modelId(m.id))?.chat !== false)
       .map((m) => {
         const x = m as typeof m & Extra;
-        const reasoning = x.capabilities?.reasoning ? EFFORTS.slice(x.capabilities.thinkingCanDisable ? 0 : 1) : undefined;
+        // Claude lists each effort level it takes; 9router only says whether the model reasons
+        const own = p.kind === 'anthropic' ? EFFORTS.filter((e) => x.capabilities?.effort?.[e]?.supported) : [];
+        const reasoning = own.length ? own : x.capabilities?.reasoning ? BASIC.slice(x.capabilities.thinkingCanDisable ? 0 : 1) : undefined;
         const vision = x.capabilities?.vision ?? x.capabilities?.image_input?.supported;
         const maxContext = x.context_length ?? x.max_input_tokens ?? limits.get(modelId(m.id))?.context ?? undefined;
         return { id: modelId(m.id), name: x.display_name, vision, maxContext: maxContext || undefined, loaded: [], reasoning, price: priceOf(x.pricing) };
@@ -121,13 +126,35 @@ export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
   }
 }
 
+// The level a model gets for the one picked: that level, else the highest it takes below it (else its lowest), so a
+// provider never sees a level it refuses. "none" is only chosen when asked for: a model that is merely on/off thinks.
+export function capEffort(ok: readonly Effort[] | undefined, effort: Effort | undefined): Effort | undefined {
+  if (!effort || !ok?.length) return undefined;
+  if (effort === 'none') return ok.includes('none') ? 'none' : ok.find((e) => e !== 'none');
+  const levels = EFFORTS.filter((e) => e !== 'none' && ok.includes(e));
+  return levels.findLast((e) => EFFORTS.indexOf(e) <= EFFORTS.indexOf(effort)) ?? levels[0];
+}
+
+// A provider that refused the effort level sent (its model list may be wrong or missing): the same request one level
+// lower, max → xhigh → high → medium → low, then without any (off); null when there is no level left to drop.
+export function lowerEffort<T extends { reasoning_effort?: unknown }>(body: T): T | null {
+  const at = EFFORTS.indexOf(body.reasoning_effort as Effort);
+  if (at < 0) return null;
+  const { reasoning_effort: _drop, ...rest } = body;
+  return at > EFFORTS.indexOf('low') ? { ...body, reasoning_effort: EFFORTS[at - 1] } : (rest as T);
+}
+
+// A 400 that is about the effort or thinking level (OpenAI: "Unsupported value: 'reasoning_effort' does not support
+// 'xhigh'", Gemini: "Thinking level XHIGH is not supported"), not another fault of the request.
+export const effortRefused = (err: unknown) =>
+  [400, 422].includes((err as { status?: number })?.status ?? 0) &&
+  /(reasoning|effort|thinking).{0,80}(not supported|unsupported|invalid|not allowed|does not support|not available)|(not supported|unsupported|invalid value|does not support).{0,80}(reasoning|effort|thinking)/i.test(String((err as Error)?.message ?? err));
+
 // The reasoning picked in the chat box, in the form this model takes. llama.cpp switches thinking off through the
-// chat template; others get reasoning_effort, "none" falling back to the lowest level for models that can't stop.
+// chat template; others get reasoning_effort, capped to the levels the model lists.
 export function effortParams(info: ModelInfo | undefined, effort: Effort | undefined, kind: ProviderRow['kind']): Record<string, unknown> {
-  const ok = info?.reasoning;
-  if (!effort || !ok?.length) return {};
-  if (kind === 'llamacpp') return effort === 'none' ? { chat_template_kwargs: { enable_thinking: false } } : {};
-  const value = ok.includes(effort) ? effort : effort === 'none' ? ok[0] : undefined;
+  if (kind === 'llamacpp') return effort === 'none' && info?.reasoning?.length ? { chat_template_kwargs: { enable_thinking: false } } : {};
+  const value = capEffort(info?.reasoning, effort);
   return value ? { reasoning_effort: value } : {};
 }
 

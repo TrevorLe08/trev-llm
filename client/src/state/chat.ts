@@ -2,6 +2,7 @@ import { api, sse } from '@/api/client.ts';
 import { conversationQuery, queryClient, refreshConversations, setConversation } from '@/api/queries.ts';
 import { isLocal, isOnline } from '@/api/network.ts';
 import type { AgentOptions, ConvView, Round, ToolCall } from '@/types.ts';
+import { effortOf } from '@/types.ts';
 import { get, guard, set, showError } from '@/state/store.ts';
 import { AUTO, currentProvider, loadModels, selectedModel } from '@/state/models.ts';
 import { askToNotify, notifyAgent } from '@/lib/notify.ts';
@@ -43,7 +44,8 @@ export async function deleteConversations(ids: string[]) {
 }
 
 async function stream(path: string, body: object) {
-  const { providerId, model, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, profile, effort, style, intelligentUi } = get();
+  if (get().streaming || following) return; // one reply at a time: a double click on Send would start two
+  const { providerId, model, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, profile, effort, agentEffort, style, intelligentUi } = get();
   if (!model) return showError('No model selected');
   const p = currentProvider();
   if (!isOnline() && !isLocal(p)) return showError(`No internet connection: ${p?.name ?? 'this provider'} can't be reached. Local models (llama.cpp) still work.`);
@@ -51,8 +53,10 @@ async function stream(path: string, body: object) {
   const personal = isLocal(p) || shareWithCloud;
   const user = shareProfile && personal ? { name: profile.name, bio: profile.bio } : undefined; // email stays in the browser
   // the server fits it to the model that answers (Auto's pick too)
-  const pick = effort && (model === AUTO || selectedModel()?.reasoning?.length) ? effort : undefined;
-  await follow(path, { providerId, model, tools: toolsEnabled, overview, searchFirst, ui: intelligentUi, user, effort: pick, style, ...body }); // prompt + params: the server uses the model's saved settings
+  // (the slider's levels: chats up to high, agent runs up to ultra; the server uses the one for this conversation)
+  const thinks = model === AUTO || !!selectedModel()?.reasoning?.length;
+  const levels = thinks ? { effort: effortOf(effort, false), agentEffort: effortOf(agentEffort, true) } : {};
+  await follow(path, { providerId, model, tools: toolsEnabled, overview, searchFirst, ui: intelligentUi, user, ...levels, style, ...body }); // prompt + params: the server uses the model's saved settings
 }
 
 // Re-attaches to a reply the server is still generating (after a reload, or coming back to that chat).
@@ -121,8 +125,9 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         flush();
         return done();
       }
-      waiting.push(done);
-      setTimeout(flush, 1500);
+      // a hidden tab gets no frames: shown at once after a moment, unless the frames got there first
+      const late = setTimeout(flush, 1500);
+      waiting.push(() => (clearTimeout(late), done()));
     });
 
   const clearPhase = () => set((s) => (s.streaming?.phase ? { streaming: { ...s.streaming, phase: undefined } } : {}));
@@ -208,7 +213,11 @@ async function follow(path: string, body: object | null, onFail: (message: strin
 // Only if the server can't be reached is the local stream cut.
 export async function stop() {
   const st = get().streaming;
-  if (st) await api(`/messages/${st.id}/stop`, 'POST').catch(() => abort?.abort());
+  if (st)
+    await api(`/messages/${st.id}/stop`, 'POST').catch(() => {
+      abort?.abort();
+      showError('Could not reach the server to stop the reply: it may still be running there.');
+    });
 }
 
 // A message to the agent run being written, without stopping it: it shows in the steps once the run takes it in.

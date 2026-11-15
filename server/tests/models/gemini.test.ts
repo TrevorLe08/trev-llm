@@ -42,6 +42,7 @@ test('toGemini: system instruction, pictures, tool rounds, own parts sent back, 
   assert.equal((r.config!.tools as { functionDeclarations: { name: string }[] }[])[0].functionDeclarations[0].name, 'search');
   assert.deepEqual(toGemini(body([{ role: 'user', content: 'hi' }], { model: 'gemini-2.5-flash', reasoning_effort: 'none' })).config!.thinkingConfig, { includeThoughts: true, thinkingBudget: 0 });
   assert.equal(toGemini(body([{ role: 'user', content: 'hi' }])).config!.thinkingConfig, undefined); // no effort picked: the model's default
+  assert.deepEqual(toGemini(body([{ role: 'user', content: 'hi' }], { model: 'gemini-4-hydrogen', reasoning_effort: 'xhigh' })).config!.thinkingConfig, { includeThoughts: true, thinkingLevel: 'XHIGH' });
   assert.equal(googleBase(' https://x.test/v1beta/ '), 'https://x.test');
 });
 
@@ -70,4 +71,11 @@ test('GeminiTurn: thoughts and text as they come, pieces joined with their signa
   const blocked = new GeminiTurn();
   blocked.add({ promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } } as GenerateContentResponse);
   assert.equal(blocked.finish, 'content_filter');
+});
+
+test('geminiEffort: low to high for every Gemini model, extra high only where listed', async () => {
+  const { geminiEffort } = await import('../../src/models/gemini-effort.ts');
+  assert.deepEqual(geminiEffort('gemini-3.6-flash'), ['low', 'medium', 'high']);
+  assert.deepEqual(geminiEffort('gemini-4-argon'), ['low', 'medium', 'high']);
+  assert.deepEqual(geminiEffort('gemini-4-hydrogen'), ['low', 'medium', 'high', 'xhigh']);
 });

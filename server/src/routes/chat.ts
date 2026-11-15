@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { get, type ConversationRow, type ProviderRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
-import { getJob, watch } from '../core/jobs.ts';
+import { activeJob, getJob, watch } from '../core/jobs.ts';
 import { getProvider } from '../models/providers.ts';
 import { generate } from '../chat/generate.ts';
 import { SendBody, Settings } from '../chat/schema.ts';
@@ -22,6 +22,11 @@ function checkProvider(conv: ConversationRow, providerId: string) {
 }
 
 // Chats in a project or notebook take no attachments: files belong to it. An edit may keep those its original had.
+// One reply at a time in a chat: a second one would branch from the same place and both would set its end.
+function idle(conv: ConversationRow) {
+  if (activeJob(conv.id)) throw new HttpError(409, 'A reply is still being written in this chat: wait for it or stop it first');
+}
+
 function checkAttachments(conv: ConversationRow, ids: string[], kept: string[] = []) {
   if (!ids.some((id) => !kept.includes(id))) return;
   if (conv.project_id) throw new HttpError(400, 'Chats in a Trev take no attachments: add the file to the Trev instead');
@@ -31,6 +36,7 @@ function checkAttachments(conv: ConversationRow, ids: string[], kept: string[] =
 chat.post('/conversations/:id/messages', async (req, res) => {
   const b = SendBody.parse(req.body);
   const conv = getConversation(req.params.id);
+  idle(conv);
   checkProvider(conv, b.providerId);
   checkAttachments(conv, b.attachmentIds);
   const userId = insertUser(conv, conv.leaf_id, b.content, b.attachmentIds);
@@ -41,6 +47,7 @@ chat.post('/conversations/:id/messages', async (req, res) => {
 chat.post('/conversations/:id/compact', async (req, res) => {
   const b = Settings.extend({ instructions: z.string().max(10_000).default('') }).parse(req.body);
   const conv = getConversation(req.params.id);
+  idle(conv);
   checkProvider(conv, b.providerId);
   const { rest } = afterSummary(pathTo(allMessages(conv.id), conv.leaf_id));
   if (!rest.length) throw new HttpError(400, 'Nothing new to compact yet');
@@ -53,6 +60,7 @@ chat.post('/messages/:id/regenerate', async (req, res) => {
   const s = Settings.parse(req.body);
   const m = getMessage(req.params.id);
   const conv = getConversation(m.conversation_id);
+  idle(conv);
   checkProvider(conv, s.providerId);
   if (m.role === 'summary' && !m.parent_id) throw new HttpError(400, 'The messages this summary replaced were deleted, so it cannot be written again');
   // an agent's own summary sits between runs: writing it again as /compact would delete the runs after it
@@ -66,6 +74,7 @@ chat.post('/messages/:id/edit', async (req, res) => {
   const m = getMessage(req.params.id);
   if (m.role !== 'user') throw new HttpError(400, 'Only your own messages can be edited and resent');
   const conv = getConversation(m.conversation_id);
+  idle(conv);
   checkProvider(conv, b.providerId);
   checkAttachments(conv, b.attachmentIds, attachmentsOf(m).map((a) => a.id));
   const userId = insertUser(conv, m.parent_id, b.content, b.attachmentIds);

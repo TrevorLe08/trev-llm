@@ -95,9 +95,9 @@ Gõ ở ô dưới cùng, **Enter** để gửi, **Shift + Enter** để xuống
 |---|---|
 | **Tools on/off** | Cho model dùng MCP và skill. Mỗi lệnh hay lần gọi MCP đều hỏi **Allow / Always allow / Deny**. Model phải hỗ trợ tool calling |
 | **Profile on/off** | Gửi hay không tên và bio của bạn. Với model cloud, chỉ gửi khi bật ở Settings → Privacy |
-| **Thinking** | Mức suy nghĩ: **Off / Low / Medium / High** hoặc **Default**. Chỉ hiện với model biết suy nghĩ |
+| **⚡ Effort + mức** | Mức suy nghĩ: bấm vào rồi kéo thanh trượt. Chat, Trev và notebook: **Low / Medium / High**. Lượt chạy agent có thêm **Extra high**, **Max** và **Ultracode** (mức suy nghĩ cao nhất của model, gấp đôi giới hạn bước và token bạn đặt, và được dặn kiểm tra kỹ mọi thứ). Chỉ hiện các mức model này nhận; mức đã chọn trước đó mà model không nhận sẽ dùng mức cao nhất của nó, và thanh trượt có ghi rõ. Chỉ hiện với model biết suy nghĩ |
 
-Câu đơn giản (dịch, sửa chính tả) để Thinking thấp cho nhanh và rẻ; toán, code khó để Medium hoặc High. Phần suy nghĩ cũng tính token.
+Câu đơn giản (dịch, sửa chính tả) để mức suy nghĩ thấp cho nhanh và rẻ; toán, code khó để Medium hoặc High. Phần suy nghĩ cũng tính token: các mức trên High dùng hết hạn mức của gói nhanh hơn.
 
 ## Gõ / cho lệnh và skill
 

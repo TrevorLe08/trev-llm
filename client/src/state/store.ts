@@ -24,7 +24,8 @@ interface State {
   shareProfile: boolean; // send profile name + bio to the model
   shareWithCloud: boolean; // also send the profile to cloud models (off: local models only)
   locked: boolean; // the server answered "app locked": show the lock screen
-  effort: Effort | ''; // reasoning picked in the chat box; '' = the model's settings
+  effort: Effort | ''; // reasoning picked in the chat box for chats (effortOf: up to high)
+  agentEffort: Effort | ''; // the same for agent runs (up to ultra)
   sidebarWidth: number;
   paramsWidth: number;
   notebookPanels: NotebookPanels; // the side panels of a notebook's own screen
@@ -93,6 +94,7 @@ export const useStore = create<State>()(
       shareWithCloud: false,
       locked: false,
       effort: '',
+      agentEffort: '',
       sidebarWidth: 256,
       paramsWidth: 320,
       notebookPanels: { left: 320, right: 360, showLeft: true, showRight: true },
@@ -113,8 +115,8 @@ export const useStore = create<State>()(
     {
       name: 'web-genai',
       version: 3,
-      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }) =>
-        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, sidebarWidth, paramsWidth, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }),
+      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }) =>
+        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
       // Before v2 a light/dark choice was stored as `dark`. Before v3 Personalization had its own custom instructions:
       // they join the default system prompt too.
@@ -168,7 +170,7 @@ export const setTextSize = (textSize: number) => {
   applyTextSize(textSize);
   set({ textSize });
 };
-export const setEffort = (effort: Effort | '') => set({ effort });
+export const setEffort = (effort: Effort, agent: boolean) => set(agent ? { agentEffort: effort } : { effort });
 export const toggleShareProfile = () => set((s) => ({ shareProfile: !s.shareProfile }));
 export const setShareWithCloud = (shareWithCloud: boolean) => set({ shareWithCloud });
 export const toggleTools = () => set((s) => ({ toolsEnabled: !s.toolsEnabled }));

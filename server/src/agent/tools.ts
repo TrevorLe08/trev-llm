@@ -27,6 +27,12 @@ export const AgentOptions = z.object({
 export type AgentOptions = z.infer<typeof AgentOptions>;
 export const agentOptions = (json: string | null) => AgentOptions.parse(json ? JSON.parse(json) : {});
 
+// Ultracode, the agent's level above max thinking: the model's highest effort (capEffort), twice the step and token
+// limits the user set (no limit stays none; the money limit stays as set), and a prompt line to check everything.
+export const ultraOptions = (o: AgentOptions): AgentOptions => ({ ...o, maxSteps: o.maxSteps * 2, maxTokens: o.maxTokens * 2 });
+export const ULTRA_PROMPT =
+  '# Ultracode\nThe user picked the most thorough mode for this run. Work very thoroughly: read what your change touches before you change it, cover every part of the task, and verify everything (build, run, test, or read back what you wrote) before you finish. Say what you could not verify.';
+
 const SKIP = new Set(['.git', 'node_modules', '.venv', '__pycache__', 'dist', 'build', '.next']);
 const MAX_LIST = 300; // entries ws_list returns
 const READ_LINES = 300; // lines ws_read returns by default

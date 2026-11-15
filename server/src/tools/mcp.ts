@@ -50,11 +50,21 @@ export function connect(r: McpRow): Promise<Conn> {
       const client = new Client({ name: 'web-genai', version: '1.0.0' });
       let timer: NodeJS.Timeout | undefined;
       try {
-        await Promise.race([
-          client.connect(transportFor(r)),
+        // listing its tools is in the time limit too: a server that starts and then never answers would hang every run
+        const { tools } = (await Promise.race([
+          client.connect(transportFor(r)).then(() => client.listTools()),
           new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`Server did not start within ${CONNECT_TIMEOUT / 1000}s`)), CONNECT_TIMEOUT))),
-        ]);
-        const { tools } = await client.listTools();
+        ])) as Awaited<ReturnType<Client['listTools']>>;
+        // disconnected (or tried again) meanwhile: this connection is not the one in use
+        if (conns.get(r.id) !== p) {
+          void client.close().catch(() => {});
+          throw new Error('Disconnected while starting');
+        }
+        // it crashed or closed later: the next use connects again instead of calling a dead one
+        client.onclose = () => {
+          if (conns.get(r.id) === p) conns.delete(r.id);
+          if (live.get(r.id) === client) live.delete(r.id);
+        };
         live.set(r.id, client);
         return { client, tools };
       } catch (err) {
@@ -65,7 +75,7 @@ export function connect(r: McpRow): Promise<Conn> {
         clearTimeout(timer);
       }
     })();
-    p.catch(() => conns.delete(r.id));
+    p.catch(() => conns.get(r.id) === p && conns.delete(r.id));
     conns.set(r.id, p);
   }
   return p;

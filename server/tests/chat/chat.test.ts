@@ -18,7 +18,7 @@ const { chat } = await import('../../src/routes/chat.ts');
 
 // OpenAI-compatible mock: `reply` decides each answer from the request body; every request is kept in `seen`.
 type Body = { model: string; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[]; tool_choice?: string; reasoning_effort?: string };
-type Chunk = { content?: string; call?: { name: string; args: unknown }; drop?: boolean; delay?: number }; // drop: the stream closes with no finish reason and no usage
+type Chunk = { content?: string; call?: { name: string; args: unknown }; drop?: boolean; delay?: number; refuse?: string }; // drop: the stream closes with no finish reason and no usage; refuse: a 400 with this message
 let reply: (b: Body) => Chunk = () => ({ content: 'ok' });
 const seen: Body[] = [];
 const mock = http.createServer((req, res) => {
@@ -29,6 +29,7 @@ const mock = http.createServer((req, res) => {
     const b = JSON.parse(raw) as Body;
     seen.push(b);
     const r = reply(b);
+    if (r.refuse) return void res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: r.refuse, type: 'invalid_request_error' } }));
     const delta = r.call
       ? { role: 'assistant', tool_calls: [{ index: 0, id: `c${seen.length}`, type: 'function', function: { name: r.call.name, arguments: JSON.stringify(r.call.args) } }] }
       : { role: 'assistant', content: r.content };
@@ -104,6 +105,30 @@ test('Stop pressed before the model is asked: nothing is sent and the call ends 
   await assert.rejects(streamRound(getProvider('lm'), { model: 'main', messages: [{ role: 'user', content: 'hi' }], stream: true }, AbortSignal.abort(), () => {}, () => {}, { kind: 'chat' }));
   assert.ok(Date.now() - t < 1000, `took ${Date.now() - t} ms`); // was: the whole answer, written unseen
   assert.equal(seen.length, 0);
+});
+
+test('an effort level the provider refuses is asked again one level lower, down to none', async () => {
+  const { streamRound } = await import('../../src/chat/stream.ts');
+  const { getProvider } = await import('../../src/models/providers.ts');
+  const ask = (reasoning_effort: string) =>
+    streamRound(getProvider('lm'), { model: 'main', messages: [{ role: 'user', content: 'hi' }], stream: true, reasoning_effort } as never, new AbortController().signal, () => {}, () => {}, { kind: 'chat' });
+  const refuse = (ok: (e?: string) => boolean) => (b: Body): Chunk => (ok(b.reasoning_effort) ? { content: 'ok' } : { refuse: `Unsupported value: 'reasoning_effort' does not support '${b.reasoning_effort}' with this model.` });
+
+  seen.length = 0;
+  reply = refuse((e) => e !== 'max' && e !== 'xhigh');
+  assert.equal((await ask('max')).finish, 'stop');
+  assert.deepEqual(seen.map((b) => b.reasoning_effort), ['max', 'xhigh', 'high']);
+
+  seen.length = 0;
+  reply = refuse((e) => e === undefined); // takes no effort at all: off
+  assert.equal((await ask('high')).finish, 'stop');
+  assert.deepEqual(seen.map((b) => b.reasoning_effort), ['high', 'medium', 'low', undefined]);
+
+  seen.length = 0;
+  reply = () => ({ refuse: 'Invalid model name' }); // another fault: not asked again
+  await assert.rejects(ask('high'), /Invalid model name/);
+  assert.equal(seen.length, 1);
+  reply = () => ({ content: 'ok' });
 });
 
 test('a stream the upstream closes early is carried on, up to twice, as one answer', async () => {

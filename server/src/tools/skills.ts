@@ -249,6 +249,8 @@ export function installFiles(files: Record<string, Uint8Array>, fallbackName: st
       });
     return { folder, dest, writes };
   });
+  const twice = plan.find((p, i) => plan.findIndex((q) => q.dest === p.dest) !== i);
+  if (twice) throw new HttpError(400, `Two skills in this upload would both go in the folder "${twice.folder}": rename one`);
   for (const { dest, writes } of plan) {
     rmSync(dest, { recursive: true, force: true });
     for (const [out, data] of writes) {

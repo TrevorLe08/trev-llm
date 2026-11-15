@@ -180,7 +180,12 @@ function parseArgs(raw: string): Args | null {
 export function approvalKey(ts: Toolset, c: ToolCall): string | null {
   const e = ts.entries.get(c.name);
   const args = parseArgs(c.args);
-  return e && args ? e.approvalKey(args) : null;
+  if (!e || !args || argsProblem(e.def, args)) return null; // runTool refuses it and tells the model why
+  try {
+    return e.approvalKey(args);
+  } catch {
+    return `${c.name}:${c.args}`; // arguments its key cannot be made from: asked, never Always-allowed by another call
+  }
 }
 
 export async function runTool(ts: Toolset, c: ToolCall, signal: AbortSignal, update?: (patch: Partial<ToolCall>) => void): Promise<ToolResult> {
@@ -205,12 +210,14 @@ const waiting = new Map<string, (d: Decision) => void>();
 export function waitDecision(key: string, signal: AbortSignal): Promise<Decision> {
   return new Promise((resolve) => {
     if (signal.aborted) return resolve('deny');
+    const stop = () => done('deny');
     const done = (d: Decision) => {
       waiting.delete(key);
+      signal.removeEventListener('abort', stop); // a run asks many times on one signal
       resolve(d);
     };
     waiting.set(key, done);
-    signal.addEventListener('abort', () => done('deny'), { once: true });
+    signal.addEventListener('abort', stop, { once: true });
   });
 }
 

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
-const { browserTools, closeBrowser, keyName } = await import('../../src/agent/browser.ts');
+const { browserTools, closeBrowser, keyName, userInput } = await import('../../src/agent/browser.ts');
 
 const work = realpathSync(mkdtempSync(path.join(tmpdir(), 'webgenai-browser-')));
 after(async () => {
@@ -85,6 +85,22 @@ test('browser: opens a page of the folder, types, picks, clicks, and does not fo
   assert.equal(away.ok, false);
   assert.match(away.text, /example\.com\/away was not opened\. Only pages on this computer/);
   await assert.rejects(run('browser_click', { ref: 1 }), /Nothing has the number 1/);
+});
+
+test('browser: the user uses the same page, and the agent hears of it', { skip: !browser && 'no Edge or Chrome here' }, async () => {
+  await closeBrowser(work); // a new one: the test before set a phone's size
+  await assert.rejects(userInput(work, work, { kind: 'open', url: 'https://example.com' }), /Only pages on this computer/);
+  assert.deepEqual(await userInput(work, work, { kind: 'open', url: 'page.html' }), {});
+  assert.match((await run('browser_snapshot')).text, /^Greeter · file:/); // the page the user opened
+  await userInput(work, work, { kind: 'key', type: 'down', key: 'ư' }); // no key for it on the layout: typed as text
+  const after = await run('browser_press', { keys: 'Escape' });
+  assert.match(after.text, /Meanwhile the user used the page in the browser view: typed\./);
+  assert.doesNotMatch((await run('browser_press', { keys: 'Escape' })).text, /Meanwhile/); // said once
+  await userInput(work, work, { kind: 'size', width: 700, height: 500 }); // the window fills the view
+  assert.match((await run('browser_snapshot')).text, /Window 700×500 px[\s\S]*resized the window to 700×500/);
+  await run('browser_open', { url: 'page.html', width: 390, height: 700 }); // the agent's own size stays
+  await userInput(work, work, { kind: 'size', width: 800, height: 600 });
+  assert.match((await run('browser_snapshot')).text, /Window 390×700 px/);
 });
 
 test('browser: what it refuses, and when it asks', async () => {

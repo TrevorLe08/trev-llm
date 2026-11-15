@@ -1,6 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { Browser, KeyInput, Page } from 'puppeteer-core';
+import type { Browser, KeyInput, MouseOptions, Page } from 'puppeteer-core';
+import { z } from 'zod';
 import type { Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
 import { headless, PAGE } from '../chat/video-render.ts';
@@ -35,8 +36,13 @@ interface Session {
   frame?: Buffer; // the page as it looks now (the screencast's latest picture), for the browser view
   watchers: Set<(frame: Buffer | null) => void>; // the views showing it live; null when it closes
   cursor: [number, number]; // where the mouse is, in the window's pixels
+  n: number; // which browser this is, so a view reconnects to a new one
+  byUser: string[]; // what the user did in the browser view since the agent's last result
+  fit: boolean; // the window takes the browser view's size; not once the agent asked for one (a phone's)
 }
 const sessions = new Map<string, Session>(); // one per chat: two runs never move each other's page
+let browsers = 0; // browsers started, for Session.n
+const viewSize = new Map<string, { width: number; height: number }>(); // each chat's browser view, for the window to fill it
 
 // Why an address may not be opened, or null when it may.
 function refusal(raw: string, dir: string | null): string | null {
@@ -59,6 +65,21 @@ function refusal(raw: string, dir: string | null): string | null {
   if (!/^https?:$/.test(u.protocol) || !LOCAL.test(u.hostname)) return 'Only pages on this computer (localhost, 127.0.0.1) can be opened, not the web: read a web page with web_fetch.';
   if (ownApp(u.href)) return "This is the app's own page: the agent does not click in the app it runs in.";
   return null;
+}
+
+// What the agent or the user typed as an address: a local URL ("localhost:5173" too) or a file of the folder.
+function addressOf(target: string, dir: string | null): { url: string } | { why: string } {
+  if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(target)) target = `http://${target}`;
+  if (/^[a-z][a-z0-9+.-]+:/i.test(target)) { // "C:\…" is a path, not an address
+    const why = refusal(target, dir);
+    return why ? { why } : { url: target };
+  }
+  if (!dir) return { why: 'This run has no working folder: give a local URL (http://localhost:…).' };
+  const file = inDir(dir, target);
+  if (!existsSync(file) || statSync(file).isDirectory()) return { why: `No file ${target}` };
+  const url = pathToFileURL(file).href;
+  const why = refusal(url, dir);
+  return why ? { why } : { url };
 }
 
 export async function closeBrowser(key: string) {
@@ -124,9 +145,9 @@ async function session(key: string, dir: string | null, open: boolean) {
     if (!open) throw new Error('No page is open: call browser_open first.');
     const browser = await headless();
     const page = await browser.newPage();
-    const made: Session = (s = { browser, page, problems: [], blocked: '', watchers: new Set(), cursor: [640, 400] });
+    const made: Session = (s = { browser, page, problems: [], blocked: '', watchers: new Set(), cursor: [640, 400], n: ++browsers, byUser: [], fit: true });
     browser.on('disconnected', () => unwatch(made)); // the browser crashed or was closed: the live views end too
-    await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+    await page.setViewport({ ...(viewSize.get(key) ?? { width: 1280, height: 800 }), deviceScaleFactor: 1 });
     // the page as it changes, for the user to watch live (watchPage)
     const cdp = await page.createCDPSession();
     cdp.on('Page.screencastFrame', (f) => {
@@ -209,6 +230,7 @@ async function look(s: Session, dir: string | null, did = '', whole = false) {
   // a click that loads another page: the old one is gone while it is read
   const p = await grab().catch(() => new Promise((ok) => setTimeout(ok, 500)).then(grab));
   const problems = s.problems.splice(0).slice(0, 20);
+  const byUser = s.byUser.splice(0);
   const text = p.text.replace(/\n{3,}/g, '\n\n').trim();
   const one = (t: string | null | undefined) => (t ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
   const items = p.items
@@ -238,6 +260,7 @@ async function look(s: Session, dir: string | null, did = '', whole = false) {
       textPart,
       itemsPart,
       problems.length ? `What went wrong on the page:\n${problems.map((x) => `- ${x}`).join('\n')}` : '',
+      byUser.length ? `Meanwhile the user used the page in the browser view: ${byUser.join(', ')}. The page may not be as you left it.` : '',
     ]
       .filter(Boolean)
       .join('\n\n'),
@@ -318,16 +341,9 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
         approvalKey: () => null, // it only looks, and only at this computer
         run: (a, signal) =>
           during(signal, async () => {
-            const target = String(a.url ?? '').trim();
-            let url = target;
-            if (!/^[a-z][a-z0-9+.-]+:/i.test(target)) { // "C:\…" is a path, not an address
-              if (!dir) return { ok: false, text: 'This run has no working folder: give a local URL (http://localhost:…).' };
-              const file = inDir(dir, target);
-              if (!existsSync(file) || statSync(file).isDirectory()) return { ok: false, text: `No file ${target}` };
-              url = pathToFileURL(file).href;
-            }
-            const why = refusal(url, dir);
-            if (why) return { ok: false, text: why };
+            const to = addressOf(String(a.url ?? '').trim(), dir);
+            if ('why' in to) return { ok: false, text: to.why };
+            const { url } = to;
             const s = await session(key, dir, true);
             // Stop came while the browser started: it was not there to close yet
             if (signal.aborted) {
@@ -336,6 +352,7 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
             }
             s.blocked = '';
             if (a.width || a.height) {
+              s.fit = false;
               const vp = s.page.viewport()!;
               await s.page.setViewport({ width: Math.min(2560, Math.max(320, Number(a.width) || vp.width)), height: Math.min(2000, Math.max(240, Number(a.height) || vp.height)), deviceScaleFactor: 1 });
             }
@@ -539,4 +556,85 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
       },
     ],
   ];
+}
+
+// The user's hands on the same page, from the browser view: what they do goes straight to it (no approval: it is
+// their own click), and the agent's next result says they used it. x and y are parts of the window, 0 to 1.
+const part = z.number().min(0).max(1);
+export const UserInput = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('open'), url: z.string().trim().min(1).max(2000) }),
+  z.object({ kind: z.enum(['back', 'forward', 'reload']) }),
+  z.object({ kind: z.literal('mouse'), type: z.enum(['down', 'up', 'move']), x: part, y: part, button: z.enum(['left', 'right', 'middle']).default('left'), count: z.number().int().min(1).max(3).default(1) }),
+  z.object({ kind: z.literal('wheel'), x: part, y: part, dx: z.number().min(-10_000).max(10_000), dy: z.number().min(-10_000).max(10_000) }),
+  z.object({ kind: z.literal('key'), type: z.enum(['down', 'up']), key: z.string().min(1).max(40) }),
+  z.object({ kind: z.literal('text'), text: z.string().min(1).max(20_000) }),
+  z.object({ kind: z.literal('size'), width: z.number().int().min(320).max(2560), height: z.number().int().min(240).max(2000) }),
+]);
+
+// Where the page is, for the view's address bar; open false when no browser is.
+export async function pageState(key: string) {
+  const s = sessions.get(key);
+  if (!s?.browser.connected) return { open: false as const };
+  return { open: true as const, n: s.n, url: s.page.url(), title: await s.page.title().catch(() => '') };
+}
+
+// `refused`: a link the user clicked leads off this computer, so it was not followed.
+export async function userInput(key: string, dir: string | null, i: z.infer<typeof UserInput>): Promise<{ refused?: string }> {
+  if (i.kind === 'size') {
+    // the view's size, kept for a browser not started yet; the open one's window follows it unless the agent set one
+    viewSize.set(key, { width: i.width, height: i.height });
+    const s = sessions.get(key);
+    const vp = s?.page.viewport();
+    if (!s?.browser.connected || !s.fit || (vp?.width === i.width && vp.height === i.height)) return {};
+    await s.page.setViewport({ width: i.width, height: i.height, deviceScaleFactor: 1 });
+    s.byUser.push(`resized the window to ${i.width}×${i.height} px`);
+    return {};
+  }
+  const s = await session(key, dir, i.kind === 'open');
+  const note = (what: string) => s.byUser.at(-1) !== what && s.byUser.length < 20 && s.byUser.push(what);
+  const nav = { waitUntil: 'domcontentloaded' as const, timeout: 30_000 };
+  const vp = s.page.viewport()!;
+  const px = (x: number, y: number) => [Math.min(vp.width - 1, x * vp.width), Math.min(vp.height - 1, y * vp.height)] as const;
+  if (i.kind === 'open') {
+    const to = addressOf(i.url, dir);
+    if ('why' in to) throw new Error(to.why);
+    s.blocked = '';
+    note(`opened ${to.url}`);
+    const res = await s.page.goto(to.url, nav);
+    if (res && !res.ok()) s.problems.push(`the page answered ${res.status()} ${res.statusText()}`);
+  } else if (i.kind === 'back' || i.kind === 'forward' || i.kind === 'reload') {
+    note(i.kind === 'reload' ? 'reloaded it' : `went ${i.kind}`);
+    await (i.kind === 'back' ? s.page.goBack(nav) : i.kind === 'forward' ? s.page.goForward(nav) : s.page.reload(nav));
+  } else if (i.kind === 'mouse') {
+    const [x, y] = px(i.x, i.y);
+    const how = { button: i.button, clickCount: i.count } as MouseOptions; // clickCount (a double click selects a word) is not in its type, but is read
+    await s.page.mouse.move(x, y);
+    if (i.type === 'down') {
+      note(`clicked at ${Math.round(x)}, ${Math.round(y)}`);
+      await s.page.mouse.down(how);
+    }
+    if (i.type === 'up') {
+      await s.page.mouse.up(how);
+      await sleep(150); // a link it followed is asked for by then
+    }
+  } else if (i.kind === 'wheel') {
+    await s.page.mouse.move(...px(i.x, i.y));
+    await s.page.mouse.wheel({ deltaX: i.dx, deltaY: i.dy });
+  } else if (i.kind === 'key') {
+    note('typed');
+    try {
+      await (i.type === 'down' ? s.page.keyboard.down(i.key as KeyInput) : s.page.keyboard.up(i.key as KeyInput));
+    } catch {
+      // a letter the keyboard layout has no key for ("ư", "é"): typed as text
+      if (i.type === 'down' && [...i.key].length === 1) await s.page.keyboard.sendCharacter(i.key);
+    }
+  } else if (i.kind === 'text') {
+    note('pasted text');
+    await s.page.keyboard.sendCharacter(i.text);
+  }
+  if (!s.blocked) return {};
+  // the link was stopped: the page stays as it was, and the agent's next look does not take it for its own
+  const refused = refusal(s.blocked, dir) ?? undefined;
+  s.blocked = '';
+  return { refused };
 }

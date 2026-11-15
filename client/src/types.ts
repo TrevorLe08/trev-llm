@@ -39,7 +39,15 @@ export interface ModelInfo {
   price?: { input: number; cached: number | null; output: number }; // USD per million tokens, when the provider lists it (OpenRouter)
 }
 
-export type Effort = 'none' | 'low' | 'medium' | 'high';
+// Lowest to highest, as the server has them (models/providers.ts). 'ultra' (Ultracode) is the agent's step above max.
+export const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
+export type Effort = (typeof EFFORTS)[number];
+export const CHAT_LEVELS: Effort[] = ['low', 'medium', 'high'];
+export const AGENT_LEVELS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+// The level kept for a mode; anything else saved earlier ('' = model default, 'none' = off) starts at its middle.
+export const effortOf = (e: Effort | '', agent: boolean): Effort => ((agent ? AGENT_LEVELS : CHAT_LEVELS).includes(e as Effort) ? (e as Effort) : agent ? 'high' : 'medium');
+// Same rule as the server's capEffort: the highest level the model takes at or below the one picked, else its lowest.
+export const capEffort = (ok: Effort[], e: Effort) => ok.findLast((x) => EFFORTS.indexOf(x) <= EFFORTS.indexOf(e)) ?? ok[0];
 
 export interface Params {
   temperature?: number;

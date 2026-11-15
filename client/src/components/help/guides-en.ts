@@ -95,9 +95,9 @@ Type in the box at the bottom, **Enter** to send, **Shift + Enter** for a new li
 |---|---|
 | **Tools on/off** | Lets the model use MCP and skills. Each command or MCP call asks **Allow / Always allow / Deny**. The model must support tool calling |
 | **Profile on/off** | Sends your name and bio, or not. Cloud models only get them when allowed in Settings → Privacy |
-| **Thinking** | How much the model thinks: **Off / Low / Medium / High** or **Default**. Only shown for models that think |
+| **⚡ Effort + level** | How much the model thinks: click it and drag the slider. Chats, Trevs and notebooks: **Low / Medium / High**. Agent runs also go to **Extra high**, **Max** and **Ultracode** (the model's highest thinking, twice the step and token limits you set, and it is told to verify everything). Only the levels this model takes are shown; a level picked earlier that it doesn't take is used as its highest one, and the slider says so. Only shown for models that think |
 
-Keep Thinking low for simple jobs (translation, spelling) to be quick and cheap; use Medium or High for maths and hard code. Thinking counts as tokens too.
+Keep thinking low for simple jobs (translation, spelling) to be quick and cheap; use Medium or High for maths and hard code. Thinking counts as tokens too: the levels above High use up a plan's limits faster.
 
 ## Type / for commands and skills
 

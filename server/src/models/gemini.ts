@@ -25,7 +25,8 @@ type CompatExtra = { google?: { thought_signature?: string } };
 // Google's documented stand-in for a call written elsewhere (another model, or before signatures were kept)
 const NO_SIGNATURE = 'skip_thought_signature_validator';
 
-const LEVEL: Record<string, ThinkingLevel> = { none: ThinkingLevel.MINIMAL, minimal: ThinkingLevel.MINIMAL, low: ThinkingLevel.LOW, medium: ThinkingLevel.MEDIUM, high: ThinkingLevel.HIGH };
+// XHIGH is not in the SDK yet; the models that take it are listed in gemini-effort.ts (others answer 400: chat/stream.ts then asks one level lower)
+const LEVEL: Record<string, ThinkingLevel> = { none: ThinkingLevel.MINIMAL, minimal: ThinkingLevel.MINIMAL, low: ThinkingLevel.LOW, medium: ThinkingLevel.MEDIUM, high: ThinkingLevel.HIGH, xhigh: 'XHIGH' as ThinkingLevel };
 const BUDGET: Record<string, number> = { none: 0, minimal: 512, low: 1024, medium: 8192, high: 24_576 }; // Gemini 2.5 counts thinking in tokens
 
 const text = (c: unknown) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p: { text?: string }) => p.text ?? '').join('') : '');
