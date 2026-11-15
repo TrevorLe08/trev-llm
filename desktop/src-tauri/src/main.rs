@@ -237,7 +237,9 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        // without its script that takes every target=_blank click: it calls an IPC command the server's pages may not
+        // use, so the click did nothing; such links reach on_new_window below instead
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .manage(Server::default())
         .invoke_handler(tauri::generate_handler![first_run, choose, start])
         .setup(|app| {
