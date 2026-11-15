@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -74,6 +74,44 @@ test('a path is kept inside the working folder', () => {
   assert.throws(() => inDir(work, '../x.txt'), /outside the working folder/);
   assert.throws(() => inDir(work, path.join(tmpdir(), 'x.txt')), /outside the working folder/);
   assert.throws(() => inDir(work, '.git/config', true), /\.git/);
+  // .git as Windows finds it too: another case, trailing dots, its short name
+  for (const p of ['.GIT/config', '.Git/hooks/pre-commit', '.git./config', 'GIT~1/config']) assert.throws(() => inDir(work, p, true), /\.git/, p);
+  assert.equal(inDir(work, '.gitignore', true), path.join(work, '.gitignore'));
+});
+
+test('a link out of the folder is refused, also one to a file that does not exist yet, and ws_search skips it', async (t) => {
+  const outside = mkdtempSync(path.join(tmpdir(), 'webgenai-outside-'));
+  writeFileSync(path.join(outside, 'secret.txt'), 'needle outside');
+  // folder links: on Windows a junction, which needs no Developer Mode
+  try {
+    symlinkSync(outside, path.join(work, 'linked'), 'junction');
+    symlinkSync(path.join(outside, 'not-yet'), path.join(work, 'dangling'), 'junction');
+  } catch {
+    rmSync(outside, { recursive: true, force: true });
+    return t.skip('this computer does not let a program make links');
+  }
+  try {
+    assert.throws(() => inDir(work, 'linked/secret.txt'), /outside the working folder/);
+    assert.throws(() => inDir(work, 'dangling/new.txt', true), /link to something that does not exist/);
+    const search = agentTools(work).find(([n]) => n === 'ws_search')![1];
+    const r = await search.run({ query: 'needle outside' }, new AbortController().signal);
+    assert.ok(!r.text.includes('needle outside'), r.text);
+  } finally {
+    rmSync(path.join(work, 'linked'), { force: true, recursive: false });
+    rmSync(path.join(work, 'dangling'), { force: true, recursive: false });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('ws_edit refuses a file that is not UTF-8 instead of damaging its letters', async () => {
+  const latin1 = Buffer.from('caf\xe9 = 1\n', 'latin1');
+  writeFileSync(path.join(work, 'old.txt'), latin1);
+  const edit = agentTools(work, 'all').find(([n]) => n === 'ws_edit')![1];
+  const r = await edit.run({ path: 'old.txt', old_str: '= 1', new_str: '= 2' }, new AbortController().signal);
+  assert.equal(r.ok, false);
+  assert.match(r.text, /not UTF-8/);
+  assert.deepEqual(readFileSync(path.join(work, 'old.txt')), latin1);
+  rmSync(path.join(work, 'old.txt'));
 });
 
 test('an edit replaces the one place old_str is, keeps CRLF, and says why when it cannot', () => {
@@ -256,6 +294,8 @@ test('a long run drops all but the last 3 tool results at once; calls and short 
 test('run_command runs in the working folder, asks per program, and gives the exit code and output', async () => {
   const runCmd = agentTools(work).find(([n]) => n === 'run_command')![1];
   assert.equal(runCmd.approvalKey({ command: 'G++ main.cpp -o m.exe' }), `agent:${work}:run:g++`);
+  // "Always" for git does not cover what is chained to it: such a command is asked as a whole
+  for (const c of ['git status && curl x', 'git status; rm -r x', 'git log | sh', 'git status > out.txt', 'git $(curl x)', 'git status\ncurl x']) assert.equal(runCmd.approvalKey({ command: c }), `agent:${work}:run:${c.toLowerCase()}`, c);
   const r = await runCmd.run({ command: 'node -e "console.log(process.cwd())"' }, new AbortController().signal);
   assert.match(r.text, /^exit code: 0\nstdout:\n/);
   assert.ok(r.text.includes(work), r.text);

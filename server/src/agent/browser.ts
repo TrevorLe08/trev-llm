@@ -4,7 +4,7 @@ import type { Browser, KeyInput, Page } from 'puppeteer-core';
 import type { Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
 import { headless, PAGE } from '../chat/video-render.ts';
-import { LOCAL } from './screenshot.ts';
+import { LOCAL, ownApp } from './screenshot.ts';
 import { inDir, type AgentOptions } from './tools.ts';
 
 // The agent's hands on a page it made: a headless browser that stays open between calls, read as text with a number
@@ -18,8 +18,6 @@ const MAX_CHANGED = 40; // lines that changed, said as such; more and the page's
 const MAX_ITEMS = 150; // things to click listed in one result
 const IDLE_MS = 5 * 60_000; // an unused browser is closed
 const SETTLE_MS = 5000; // the longest a click waits for the page to finish loading
-// The app's own page and API: an agent clicking there could let its own calls through or change the user's settings.
-const OWN = new Set([new URL(PAGE).port, String(process.env.API_PORT ?? 7332)].filter(Boolean));
 const MAX_HOLD_MS = 5000;
 // A key as the model writes it, as the browser names it: "space" is " ", "ctrl" Control, a letter is lower case (a page
 // checks e.key === 'w'; "W" would be a shifted one).
@@ -38,7 +36,7 @@ interface Session {
   watchers: Set<(frame: Buffer | null) => void>; // the views showing it live; null when it closes
   cursor: [number, number]; // where the mouse is, in the window's pixels
 }
-const sessions = new Map<string, Session>(); // one per working folder ('' for a run in the app only)
+const sessions = new Map<string, Session>(); // one per chat: two runs never move each other's page
 
 // Why an address may not be opened, or null when it may.
 function refusal(raw: string, dir: string | null): string | null {
@@ -59,22 +57,28 @@ function refusal(raw: string, dir: string | null): string | null {
     return 'Only files of the working folder can be opened.';
   }
   if (!/^https?:$/.test(u.protocol) || !LOCAL.test(u.hostname)) return 'Only pages on this computer (localhost, 127.0.0.1) can be opened, not the web: read a web page with web_fetch.';
-  if (OWN.has(u.port)) return "This is the app's own page: the agent does not click in the app it runs in.";
+  if (ownApp(u.href)) return "This is the app's own page: the agent does not click in the app it runs in.";
   return null;
 }
 
-export async function closeBrowser(dir: string | null) {
-  const s = sessions.get(dir ?? '');
-  sessions.delete(dir ?? '');
+export async function closeBrowser(key: string) {
+  const s = sessions.get(key);
+  sessions.delete(key);
   clearTimeout(s?.timer);
-  s?.watchers.forEach((w) => w(null));
+  if (s) unwatch(s);
   await s?.browser.close().catch(() => undefined);
+}
+
+// The views showing the page are told it closed, once; a frame the screencast sends while it closes reaches none
+function unwatch(s: Session) {
+  s.watchers.forEach((w) => w(null));
+  s.watchers.clear();
 }
 
 // Show the page live as it changes (the app's browser view): `w` gets each new picture, then null when the page closes.
 // Null when no page is open; else a function that stops.
-export function watchPage(dir: string | null, w: (frame: Buffer | null) => void) {
-  const s = sessions.get(dir ?? '');
+export function watchPage(key: string, w: (frame: Buffer | null) => void) {
+  const s = sessions.get(key);
   if (!s?.browser.connected) return null;
   s.watchers.add(w);
   if (s.frame) w(s.frame);
@@ -113,14 +117,15 @@ async function glide(s: Session, x: number, y: number) {
   s.cursor = [x, y];
 }
 
-async function session(dir: string | null, open: boolean) {
-  let s = sessions.get(dir ?? '');
+async function session(key: string, dir: string | null, open: boolean) {
+  let s = sessions.get(key);
   if (s && !s.browser.connected) s = undefined;
   if (!s) {
     if (!open) throw new Error('No page is open: call browser_open first.');
     const browser = await headless();
     const page = await browser.newPage();
     const made: Session = (s = { browser, page, problems: [], blocked: '', watchers: new Set(), cursor: [640, 400] });
+    browser.on('disconnected', () => unwatch(made)); // the browser crashed or was closed: the live views end too
     await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
     // the page as it changes, for the user to watch live (watchPage)
     const cdp = await page.createCDPSession();
@@ -144,15 +149,16 @@ async function session(dir: string | null, open: boolean) {
     });
     // a link or a form that leaves this computer is stopped before anything is sent; what the page itself loads (fonts, scripts) is not
     await page.setRequestInterception(true);
+    // the app's own server is refused in every frame and every request: an <iframe> of it could be clicked by x, y
     page.on('request', (r) => {
       const leaves = r.isNavigationRequest() && r.frame() === page.mainFrame() && !!refusal(r.url(), dir);
       if (leaves) made.blocked = r.url();
-      void (leaves ? r.abort() : r.continue()).catch(() => undefined);
+      void (leaves || ownApp(r.url()) ? r.abort() : r.continue()).catch(() => undefined);
     });
-    sessions.set(dir ?? '', s);
+    sessions.set(key, s);
   }
   clearTimeout(s.timer);
-  s.timer = setTimeout(() => void closeBrowser(dir), IDLE_MS).unref();
+  s.timer = setTimeout(() => void closeBrowser(key), IDLE_MS).unref();
   return s;
 }
 
@@ -239,11 +245,12 @@ async function look(s: Session, dir: string | null, did = '', whole = false) {
 }
 
 // `vision`: the model can see images, so browser_snapshot may send the page as a picture (a canvas, a 3D scene, a layout).
-export function browserTools(dir: string | null, approval: AgentOptions['approval'] = 'ask', mustPlan = false, vision: () => boolean = () => false): [string, Entry][] {
+// `key`: the chat whose browser it is (its live view: watchPage).
+export function browserTools(dir: string | null, approval: AgentOptions['approval'] = 'ask', mustPlan = false, vision: () => boolean = () => false, key = dir ?? ''): [string, Entry][] {
   const actKey = () => (approval === 'all' || mustPlan ? null : `agent:${dir ?? ''}:browser`); // held: no card for a refusal
   // Stop ends a call that waits on the page
   const during = async <T>(signal: AbortSignal, work: () => Promise<T>) => {
-    const stop = () => void closeBrowser(dir);
+    const stop = () => void closeBrowser(key);
     signal.addEventListener('abort', stop);
     try {
       return await work();
@@ -253,7 +260,7 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
   };
   const at = async (a: Record<string, unknown>) => {
     if (mustPlan) throw new Error(PLAN_FIRST);
-    const s = await session(dir, false);
+    const s = await session(key, dir, false);
     const n = String(a.ref ?? '').replace(/\D/g, ''); // 3, "3", "[3]"
     if (!n) throw new Error('Give ref, the number of the thing in the latest result (or x and y for a point of the window).');
     const el = n ? await s.page.$(`[${REF}="${n}"]`) : null;
@@ -286,7 +293,7 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
   };
   const now = async () => {
     if (mustPlan) throw new Error(PLAN_FIRST);
-    return session(dir, false);
+    return session(key, dir, false);
   };
   const settle = (s: Session) => s.page.waitForNetworkIdle({ idleTime: 300, timeout: SETTLE_MS }).catch(() => undefined);
   const ref = { type: 'number', description: 'Its [number] in the latest result' };
@@ -321,7 +328,12 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
             }
             const why = refusal(url, dir);
             if (why) return { ok: false, text: why };
-            const s = await session(dir, true);
+            const s = await session(key, dir, true);
+            // Stop came while the browser started: it was not there to close yet
+            if (signal.aborted) {
+              await closeBrowser(key);
+              return { ok: false, text: 'Stopped by the user.' };
+            }
             s.blocked = '';
             if (a.width || a.height) {
               const vp = s.page.viewport()!;
@@ -345,7 +357,7 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
         approvalKey: () => null,
         run: (a, signal) =>
           during(signal, async () => {
-            const r = await look(await session(dir, false), dir, '', true);
+            const r = await look(await session(key, dir, false), dir, '', true);
             if (a.look !== true && a.look !== 'true') return r;
             if (!vision()) return { ...r, text: `${r.text}\n\n(This model cannot see images: no picture was sent.)` };
             return r.picture ? { ...r, text: `${r.text}\n\nThe page as a picture is in the next message.`, image: { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${Buffer.from(r.picture).toString('base64')}` } } } : r;

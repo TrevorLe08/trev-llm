@@ -109,3 +109,14 @@ test('browser: what it refuses, and when it asks', async () => {
   assert.equal(key('all', 'browser_click'), null);
   assert.equal(key('ask', 'browser_click', true), null); // refused, so no card
 });
+
+test("browser: the app's own server is refused in a frame too, and web_fetch does not read it", { skip: !browser && 'no Edge or Chrome here' }, async () => {
+  const own = `http://localhost:${process.env.API_PORT ?? 7332}`;
+  writeFileSync(path.join(work, 'framed.html'), `<title>Framed</title><iframe src="${own}/api/conversations"></iframe>`);
+  const opened = await run('browser_open', { url: 'framed.html' });
+  assert.match(opened.text, new RegExp(`failed to load ${own}/api/conversations: net::ERR_FAILED`), opened.text); // stopped here, not refused by a server
+  const { webTools } = await import('../../src/agent/web.ts');
+  const fetch = new Map(webTools('all')).get('web_fetch')!;
+  assert.match((await fetch.run({ url: `${own}/api/conversations` } as never, new AbortController().signal)).text, /the app's own server/);
+  assert.match((await fetch.run({ url: `http://127.0.0.1:${process.env.API_PORT ?? 7332}/` } as never, new AbortController().signal)).text, /the app's own server/);
+});

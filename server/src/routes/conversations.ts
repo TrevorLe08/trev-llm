@@ -111,7 +111,8 @@ conversations.post('/:id/undo', async (req, res) => {
 // come (multipart/x-mixed-replace); it ends when the page closes. 404 when none is open.
 conversations.get('/:id/browser', (req, res) => {
   const c = getConversation(req.params.id);
-  const stop = watchPage(c.agent_dir || null, (frame) => {
+  const stop = watchPage(c.id, (frame) => {
+    if (res.writableEnded) return;
     if (!frame) return void res.end();
     if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=frame', 'Cache-Control': 'no-store' });
     if (res.writableNeedDrain) return; // a slow view skips pictures rather than piling them up

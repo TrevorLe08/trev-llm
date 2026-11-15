@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
@@ -68,6 +68,12 @@ export function psAnd(command: string) {
   return parts.length ? [...parts, command.slice(start)].map((p) => p.trim()).join(`\n${PS_EXIT}\n`) : command;
 }
 
+// What "Always" for a command covers: its program, or the whole command when it runs more than one.
+export const runKey = (command: string) => {
+  const c = command.trim().toLowerCase();
+  return /[;&|<>`\r\n]|\$\(/.test(c) ? c : c.split(/\s+/)[0];
+};
+
 // A command as this computer's shell runs it.
 const shell = (command: string): [string, string[]] =>
   process.platform === 'win32' ? ['powershell', ['-NoProfile', '-NonInteractive', '-Command', `${PS_UTF8} ${psAnd(command)}\n${PS_EXIT}`]] : ['sh', ['-c', command]];
@@ -92,13 +98,28 @@ const inside = (root: string, p: string) => {
 // `p` (relative to the folder) as a full path, refused when it leads out of the folder, also through a link.
 export function inDir(dir: string, p: unknown, write = false) {
   const full = path.resolve(dir, String(p ?? '.'));
-  let real = full; // a new file: check the nearest folder that exists
-  while (!existsSync(real)) real = path.dirname(real);
-  real = path.join(realpathSync(real), path.relative(real, full));
+  // a new file: check the nearest thing that exists. A link counts even when what it points to does not: writing
+  // through it would make that file, wherever it is.
+  let real = full;
+  while (!there(real)) real = path.dirname(real);
+  try {
+    real = path.join(realpathSync(real), path.relative(real, full));
+  } catch {
+    throw new Error(`${String(p)} goes through a link to something that does not exist`);
+  }
   if (!inside(dir, real)) throw new Error(`${String(p)} is outside the working folder; use a path inside it`);
-  if (write && path.relative(dir, real).split(path.sep).includes('.git')) throw new Error('Files under .git cannot be changed');
+  if (write && path.relative(dir, real).split(path.sep).some(isGit)) throw new Error('Files under .git cannot be changed');
   return real;
 }
+const there = (p: string) => {
+  try {
+    return !!lstatSync(p);
+  } catch {
+    return false;
+  }
+};
+// .git as Windows (and macOS) also find it: in any case, with trailing dots or spaces, or by its short name GIT~1
+export const isGit = (part: string) => /^\.git[. ]*$/i.test(part) || /^git~\d+$/i.test(part);
 
 const rel = (dir: string, p: string) => path.relative(dir, p).split(path.sep).join('/');
 const cap = (s: string) => (s.length > MAX_OUT ? `${s.slice(0, MAX_OUT)}\n…[cut: ask for less]` : s);
@@ -359,7 +380,7 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
             if (f.endsWith('/') || (glob && !globbed(f, glob))) continue;
             let text: string;
             try {
-              text = readText(path.join(dir, f));
+              text = readText(inDir(dir, f)); // a link to a file outside the folder is skipped, as ws_read refuses it
             } catch {
               continue; // binary or too big
             }
@@ -423,6 +444,8 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
           held();
           const file = inDir(dir, a.path, true);
           const text = readText(file);
+          // not UTF-8 (an older encoding): written back, every letter it could not read would become \uFFFD
+          if (!Buffer.from(text, 'utf8').equals(readFileSync(file))) return { ok: false, text: `${rel(dir, file)} is not UTF-8 text: ws_edit would damage its other letters. Change it with run_command (a tool that keeps its encoding), or rewrite it whole with ws_write if UTF-8 is fine.` };
           let now = text;
           const done = editText(text, String(a.old_str ?? ''), String(a.new_str ?? ''), (t) => writeFileSync(file, (now = t)), a.replace_all === true || a.replace_all === 'true');
           wrote(file);
@@ -444,14 +467,9 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
           },
           ['command'],
         ),
-        // asked every time; "Always" covers that program (its first word) in this folder only
-        approvalKey: (a) =>
-          approval === 'all' || mustPlan
-            ? null
-            : `agent:${dir}:run:${String(a.command ?? '')
-                .trim()
-                .split(/\s+/)[0]
-                .toLowerCase()}`,
+        // asked every time; "Always" covers that program (its first word) in this folder only, never what is chained
+        // to it: a command that runs others (;, &&, |, >, $(…), a second line) is asked as a whole
+        approvalKey: (a) => (approval === 'all' || mustPlan ? null : `agent:${dir}:run:${runKey(String(a.command ?? ''))}`),
         run: async (a, signal) => {
           const command = String(a.command ?? '').trim();
           if (!command) return { ok: false, text: 'command is empty' };

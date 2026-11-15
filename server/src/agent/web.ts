@@ -1,7 +1,7 @@
 import type { Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
 import { pdfText } from '../core/documents.ts';
-import { LOCAL } from './screenshot.ts';
+import { LOCAL, ownApp } from './screenshot.ts';
 import type { AgentOptions } from './tools.ts';
 
 // An agent run's way to the web (Claude Code's WebFetch and WebSearch, DeepSeek Harness's tool-web): web_fetch reads one
@@ -132,6 +132,7 @@ export function webTools(approval: AgentOptions['approval']): [string, Entry][] 
           let text = pages.get(asked.href);
           for (let hop = 0; text === undefined; hop++) {
             if (hop > MAX_HOPS) return { ok: false, text: `${String(a.url)} sends the reader on too many times.` };
+            if (ownApp(url.href)) return { ok: false, text: "This is the app's own server: the agent does not read the app it runs in (its chats, settings)." };
             const { res, data } = await get(url, signal);
             const to = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
             if (to) {

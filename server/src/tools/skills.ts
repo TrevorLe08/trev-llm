@@ -192,7 +192,10 @@ export function runProcess(cmd: string, args: string[], o: { cwd: string; env?: 
   if (o.signal?.aborted) return Promise.resolve({ ok: false, text: 'Stopped by the user before it ran' });
   return new Promise((resolve) => {
     let timedOut = false;
-    const child = execFile(cmd, args, { cwd: o.cwd, env: o.env, maxBuffer: 10 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    // detached on macOS and Linux: its own process group, so Stop ends what it started too (a child holding the output
+    // would keep it waiting). execFile passes it on to spawn, though its type does not list it.
+    const opts = { cwd: o.cwd, env: o.env, maxBuffer: 10 * 1024 * 1024, windowsHide: true, detached: process.platform !== 'win32' };
+    const child = execFile(cmd, args, opts, (err, stdout, stderr) => {
       clearTimeout(timer);
       o.signal?.removeEventListener('abort', stop);
       const code = err ? ((err as { code?: number | string }).code ?? 1) : 0;
@@ -201,7 +204,14 @@ export function runProcess(cmd: string, args: string[], o: { cwd: string; env?: 
       resolve({ ok: !err, text: text.length > o.max ? `${text.slice(0, o.max / 2)}\n…[cut]…\n${text.slice(-o.max / 2)}` : text });
     });
     child.stdin?.end(); // a program that reads input gets end-of-file instead of waiting until the time limit
-    const stop = () => (process.platform === 'win32' && child.pid ? execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }) : child.kill());
+    const stop = () => {
+      if (process.platform === 'win32' && child.pid) return void execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true });
+      try {
+        process.kill(-child.pid!, 'SIGKILL');
+      } catch {
+        child.kill();
+      }
+    };
     const timer = setTimeout(() => {
       timedOut = true;
       stop();

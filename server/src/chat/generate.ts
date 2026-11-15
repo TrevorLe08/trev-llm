@@ -132,7 +132,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
   }
   // before `done`, so the chat list it refreshes shows the new title; Stop, or 30 s, gives up on it
   if (first) await nameChat(conv, first, assistantId, AbortSignal.any([ac.signal, AbortSignal.timeout(30_000)]));
-  if (snapped) await markEnd(conv.id, conv.agent_dir!).catch(() => {}); // without it Undo treats later changes as the run's (snapshot.ts)
+  // without it Undo treats later changes as the run's (snapshot.ts); a chat deleted while it ran has none to keep
+  if (snapped && get('SELECT 1 FROM conversations WHERE id = ?', conv.id)) await markEnd(conv.id, conv.agent_dir!).catch(() => {});
   // said too late for any step (no await from here to endJob, after which /say answers 409)
   for (const text of job.inbox.splice(0)) send('error', { message: `The run ended before it read your message "${text.slice(0, 80)}": send it again as a new message.` });
   endJob(job, () => (get('SELECT 1 FROM conversations WHERE id = ?', conv.id) ? view(conv.id) : null)); // null: chat was deleted meanwhile
@@ -228,7 +229,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         ? [
             ...agentTools(folder, agent.approval, agent.planFirst && !planShown, check),
             screenshotTool(folder, () => info?.vision !== false), // to see the pages it made
-            ...browserTools(folder, agent.approval, agent.planFirst && !planShown, () => info?.vision !== false), // and to click through them
+            ...browserTools(folder, agent.approval, agent.planFirst && !planShown, () => info?.vision !== false, conv.id), // and to click through them
             // a subagent reads the folder in a context of its own; a run in the app only has nothing for one to read.
             // Only when the user's last message asks for subagents: the agent never hands work off on its own.
             ...(folder && SUBAGENT_ASKED.test(history.findLast((m) => m.role === 'user')?.content ?? '') ? [subAgentTool({ dir: folder, toolset: () => toolset!, round: (m, t) => subRound(m, t), model: () => agent.subModel ?? model, context: () => info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined, note: (label) => send('phase', { label }) })] : []),

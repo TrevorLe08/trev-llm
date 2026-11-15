@@ -3,12 +3,22 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
-import { pagePicture } from '../chat/video-render.ts';
+import { PAGE, pagePicture } from '../chat/video-render.ts';
 import { inDir } from './tools.ts';
 
 const PICTURES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 const PAGES = new Set(['.html', '.htm', '.svg']);
 export const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/i;
+// The app's own page and API: an agent there could let its own calls through, change the user's settings or read other chats.
+const OWN = new Set([new URL(PAGE).port, String(process.env.API_PORT ?? 7332)].filter(Boolean));
+export const ownApp = (raw: string) => {
+  try {
+    const u = new URL(raw);
+    return /^https?:$/.test(u.protocol) && LOCAL.test(u.hostname) && OWN.has(u.port);
+  } catch {
+    return false;
+  }
+};
 const MAX_PICTURE = 5 * 1024 * 1024;
 
 // The agent's look at what it made: a page on this computer (a dev server, an HTML or SVG file of its folder) as a
@@ -37,6 +47,7 @@ export function screenshotTool(dir: string | null, vision: () => boolean): [stri
         let url: string;
         if (/^https?:\/\//i.test(target)) {
           if (!LOCAL.test(new URL(target).hostname)) return { ok: false, text: 'Only pages on this computer (localhost, 127.0.0.1) can be photographed, not the web.' };
+          if (ownApp(target)) return { ok: false, text: "This is the app's own page: the agent does not look at the app it runs in." };
           url = target;
         } else {
           if (!dir) return { ok: false, text: 'This run has no working folder: give a local URL (http://localhost:…).' };
