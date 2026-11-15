@@ -14,6 +14,7 @@ import { AgentOptions, agentFolder, inDir, readText, walk } from '../agent/tools
 import { awaitsDecision } from '../tools/index.ts';
 import { dropSnapshots, hasGit, review, undo } from '../agent/snapshot.ts';
 import { jobsIn, stopBackground } from '../agent/background.ts';
+import { watchPage } from '../agent/browser.ts';
 
 export const conversations = Router();
 export const messages = Router();
@@ -104,6 +105,22 @@ conversations.post('/:id/undo', async (req, res) => {
   if (activeJob(c.id)) throw new HttpError(409, 'Stop the run first');
   if (!allMessages(c.id).some((m) => m.id === messageId && m.role === 'assistant')) throw new HttpError(404, 'Reply not found');
   res.json(await undo(c.id, c.agent_dir, messageId, paths));
+});
+
+// The page the run's agent works on, live (agent/browser.ts): pictures one after another, which an <img> shows as they
+// come (multipart/x-mixed-replace); it ends when the page closes. 404 when none is open.
+conversations.get('/:id/browser', (req, res) => {
+  const c = getConversation(req.params.id);
+  const stop = watchPage(c.agent_dir || null, (frame) => {
+    if (!frame) return void res.end();
+    if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=frame', 'Cache-Control': 'no-store' });
+    if (res.writableNeedDrain) return; // a slow view skips pictures rather than piling them up
+    res.write(`--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${frame.length}\r\n\r\n`);
+    res.write(frame);
+    res.write('\r\n');
+  });
+  if (!stop) throw new HttpError(404, 'No page is open');
+  req.on('close', stop);
 });
 
 // An agent run's folder, or a 400: the routes below are only for a run that has one.

@@ -1,14 +1,14 @@
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Globe, MousePointer2, RotateCw, Square, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Globe, RotateCw, Square, X } from 'lucide-react';
 import { useStore } from '@/state/store.ts';
 import { stop } from '@/state/chat.ts';
-import { useRef, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { argsOf, browserBusy, toolAction } from '@/lib/tool-label.ts';
 import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import type { ConvView, ToolCall } from '@/types.ts';
 
-// The page an agent run works on (server agent/browser.ts), drawn as a browser: its address, the picture each step
-// left, where it clicked, and what it is doing. Pictures, not a live page: each step sends one.
+// The page an agent run works on (server agent/browser.ts), drawn as a browser: its address, the page live, and what
+// the agent is doing.
 
 // Every browser step of a run, the ones of the reply being written too.
 export function useBrowserSteps(conversationId: string, data?: ConvView) {
@@ -30,29 +30,21 @@ const label = (c: ToolCall) => {
   return a.verb.endsWith('·') ? a.target : `${a.verb} ${a.target}`.trim();
 };
 
-// `shown`: the step to show, or 'live' for the latest one (followed as the run goes on).
-export default function BrowserView({ steps, shown, busy, onShow, onClose }: { steps: ToolCall[]; shown: string; busy: boolean; onShow: (id: string) => void; onClose: () => void }) {
-  const live = shown === 'live' || !steps.some((c) => c.id === shown);
-  const at = live ? steps.length - 1 : steps.findIndex((c) => c.id === shown);
-  const step = steps[at] as ToolCall | undefined;
-  // a step still running has no picture yet: the one before it stands in
-  const pictured = steps.slice(0, at + 1).findLast((c) => c.shot);
-  const page = pageOf(steps.slice(0, at + 1).findLast((c) => pageOf(c)));
+// The page live while the browser is open (a stream of pictures from the server, the agent's pointer drawn in it), else
+// the last picture a step left. What each step did is in the reply's steps; over the page only what it does now.
+export default function BrowserView({ conversationId, steps, busy, onClose }: { conversationId: string; steps: ToolCall[]; busy: boolean; onClose: () => void }) {
+  const step = steps.at(-1);
+  const pictured = steps.findLast((c) => c.shot);
+  const page = pageOf(steps.findLast((c) => pageOf(c)));
   const working = !!step && browserBusy(step);
   // the run goes on after its last browser step: the model is thinking about what it saw (or doing something else)
-  const thinking = live && busy && !!step && !working;
-  const pointer = pictured === step ? step?.pointer : undefined; // where this step clicked, on its own picture
-  const tip = step && (thinking ? null : label(step));
+  const thinking = busy && !!step && !working;
   const thought = useThought(thinking);
-  // the step shown, kept between renders: two clicks on ‹ before the page follows the first one go back two steps
-  const shownAt = useRef(at);
-  shownAt.current = at;
-  const go = (d: number) => {
-    const next = Math.min(steps.length - 1, Math.max(0, shownAt.current + d));
-    shownAt.current = next;
-    onShow(next === steps.length - 1 ? 'live' : steps[next].id);
-  };
-  const navBtn = 'flex size-7 items-center justify-center rounded-md text-muted-foreground disabled:opacity-40 enabled:cursor-pointer enabled:hover:bg-muted enabled:hover:text-foreground';
+  // the stream of the page the latest browser_open opened; a new one connects again, and a closed page (404) falls back to the picture
+  const opened = steps.findLast((c) => c.name === 'browser_open' && c.status === 'done')?.id;
+  const [failed, setFailed] = useState<string>();
+  const live = !!opened && failed !== opened;
+  const alt = page ? `The page ${page.title}` : 'The page the agent opened';
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-background">
@@ -62,6 +54,11 @@ export default function BrowserView({ steps, shown, busy, onShow, onClose }: { s
           {working ? <Spinner kind="tool" className="size-3.5 shrink-0" /> : <Globe className="size-3.5 shrink-0 text-muted-foreground" />}
           <span className="truncate font-medium">{page?.title || 'New tab'}</span>
         </div>
+        {busy && (
+          <span className="mb-2 ml-2 flex shrink-0 items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400">
+            <span className="size-1.5 animate-pulse rounded-full bg-current" /> Live
+          </span>
+        )}
         <button className="mb-1 ml-auto flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground" onClick={onClose} aria-label="Close the browser view" title="Close the browser view">
           <X className="size-4" />
         </button>
@@ -80,30 +77,23 @@ export default function BrowserView({ steps, shown, busy, onShow, onClose }: { s
       </div>
 
       <div className="relative min-h-0 flex-1 overflow-auto bg-muted/30">
-        {pictured?.shot ? (
-          <div className="relative">
-            <img src={`/api/uploads/${pictured.shot}`} alt={page ? `The page ${page.title}` : 'The page the agent opened'} className={cn('block h-auto w-full transition-opacity', working && 'opacity-80')} />
-            {pointer && (
-              <div className="pointer-events-none absolute z-10 transition-[left,top] duration-500" style={{ left: `${pointer[0] * 100}%`, top: `${pointer[1] * 100}%` }}>
-                <MousePointer2 className="size-5 fill-neutral-900 stroke-white drop-shadow" />
-                {tip && <Pill className="absolute top-5 left-4">{tip}</Pill>}
-                {thinking && <Thinking thought={thought} className="absolute top-5 left-4" />}
-              </div>
-            )}
-          </div>
+        {live ? (
+          <img key={opened} src={`/api/conversations/${conversationId}/browser?open=${opened}`} alt={alt} className="block h-auto w-full" onError={() => setFailed(opened)} />
+        ) : pictured?.shot ? (
+          <img src={`/api/uploads/${pictured.shot}`} alt={alt} className="block h-auto w-full" />
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted-foreground">
             {working ? <Spinner kind="tool" className="size-6" /> : <Globe className="size-6" />}
             {working ? 'Opening the page…' : 'No page opened yet.'}
           </div>
         )}
-        {/* no pointer for this step (opened, pressed keys, scrolled): what it does sits at the top */}
-        {pictured?.shot && !pointer && (tip || thinking) && (
-          <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center">
-            {thinking ? <Thinking thought={thought} /> : <Pill spin={working}>{tip}</Pill>}
+        {/* what it does now, or thinks: at the top, wrapped, never cut by the edge */}
+        {(working || thinking) && (
+          <div className="pointer-events-none absolute inset-x-4 top-3 z-10 flex justify-center">
+            {thinking ? <Thinking thought={thought || (step ? `Done: ${label(step)}` : '')} /> : <Pill>{step && label(step)}</Pill>}
           </div>
         )}
-        {busy && live && (
+        {busy && (
           <button
             className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full bg-red-600 px-4 py-2 text-sm font-medium text-white shadow-lg hover:bg-red-700"
             onClick={() => void stop()}
@@ -113,35 +103,6 @@ export default function BrowserView({ steps, shown, busy, onShow, onClose }: { s
           </button>
         )}
       </div>
-
-      {/* the steps: go back to an earlier picture, or follow the latest */}
-      {steps.length > 0 && (
-        <div className="flex shrink-0 items-center gap-1 border-t px-2 py-1.5 text-xs text-muted-foreground">
-          <button className={navBtn} disabled={at <= 0} onClick={() => go(-1)} aria-label="The step before">
-            <ChevronLeft className="size-4" />
-          </button>
-          <span className="shrink-0 tabular-nums">
-            {at + 1}/{steps.length}
-          </span>
-          <button className={navBtn} disabled={at >= steps.length - 1} onClick={() => go(1)} aria-label="The step after">
-            <ChevronRight className="size-4" />
-          </button>
-          <span className="min-w-0 flex-1 truncate" title={step && label(step)}>
-            {step && label(step)}
-            {step?.status === 'error' && <span className="text-destructive"> · failed</span>}
-          </span>
-          {!live && (
-            <button className="shrink-0 cursor-pointer rounded-md px-2 py-1 font-medium text-foreground hover:bg-muted" onClick={() => onShow('live')}>
-              {busy ? 'Follow live' : 'Latest'}
-            </button>
-          )}
-          {live && busy && (
-            <span className="flex shrink-0 items-center gap-1.5 px-2 font-medium text-red-600 dark:text-red-400">
-              <span className="size-1.5 animate-pulse rounded-full bg-current" /> Live
-            </span>
-          )}
-        </div>
-      )}
     </div>
   );
 }
@@ -162,7 +123,7 @@ function useThought(on: boolean) {
 
 // "Thinking" with its animation, and the thought beside it as it comes.
 const Thinking = ({ thought, className }: { thought: string; className?: string }) => (
-  <span className={cn('flex w-max max-w-96 items-start gap-2 rounded-lg bg-neutral-900/90 px-2.5 py-1.5 text-xs text-white shadow-lg ring-1 ring-white/10', className)} role="status">
+  <span className={cn('flex max-w-96 items-start gap-2 rounded-lg bg-neutral-900/90 px-2.5 py-1.5 text-xs text-white shadow-lg ring-1 ring-white/10', className)} role="status">
     <Spinner kind="think" className="mt-px size-4 text-sky-300" />
     <span className="min-w-0">
       <span className="thinking-shimmer font-medium">Thinking</span>
@@ -171,10 +132,10 @@ const Thinking = ({ thought, className }: { thought: string; className?: string 
   </span>
 );
 
-// The dark label beside the pointer, as a browser agent's.
-const Pill = ({ children, spin, className }: { children: ReactNode; spin?: boolean; className?: string }) => (
-  <span className={cn('flex w-max max-w-80 items-center gap-1.5 rounded-md bg-neutral-900/90 px-2 py-1 text-xs font-medium text-white shadow-lg ring-1 ring-white/10', className)}>
-    {spin && <Spinner kind="tool" className="size-3 shrink-0" />}
-    <span className="truncate">{children}</span>
+// The dark label of the step being done.
+const Pill = ({ children, className }: { children: ReactNode; className?: string }) => (
+  <span className={cn('flex max-w-96 items-center gap-1.5 rounded-md bg-neutral-900/90 px-2 py-1 text-xs font-medium text-white shadow-lg ring-1 ring-white/10', className)}>
+    <Spinner kind="tool" className="size-3 shrink-0" />
+    <span className="line-clamp-2 min-w-0">{children}</span>
   </span>
 );

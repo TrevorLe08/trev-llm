@@ -53,8 +53,7 @@ export function ChatPage() {
     if (helperId) setOpened((ids) => (ids.includes(helperId) ? ids : [...ids, helperId]));
   }, [helperId]);
   const tabs = helpers.filter((c) => opened.includes(c.id)); // another run's ids match none
-  // The agent's browser (components/agent/BrowserView.tsx): ?browser=live follows its latest step, ?browser=<call id> shows
-  // one. It opens by itself when a run being written first uses the browser, unless the user closed it during that run.
+  // The agent's browser (components/agent/BrowserView.tsx), shown with ?browser=live. It opens by itself when a run being written first uses the browser, unless the user closed it during that run.
   const browserSteps = useBrowserSteps(conversationId ?? '', data);
   const browserAt = params.get('browser');
   const browserShown = !!browserAt && browserSteps.length > 0;
@@ -172,10 +171,9 @@ export function ChatPage() {
         {browserShown && (
           <div style={narrow ? undefined : { width: browserWidth }} className={cn('flex min-w-0', narrow ? 'flex-1' : 'shrink')}>
             <BrowserView
+              conversationId={conversationId!}
               steps={browserSteps}
-              shown={browserAt!}
               busy={busy}
-              onShow={showBrowser}
               onClose={() => {
                 closedFor.current = writing;
                 showBrowser(null);

@@ -24,7 +24,9 @@ export const PAGE = process.env.PAGE_URL ?? `http://localhost:${process.env.API_
 export const headless = () => {
   const exe = BROWSERS.find((p) => existsSync(p));
   if (!exe) throw new Error('no Edge or Chrome found (or set BROWSER_PATH)');
-  return puppeteer.launch({ executablePath: exe, headless: true, args: ['--hide-scrollbars', '--mute-audio'] });
+  const launch = () => puppeteer.launch({ executablePath: exe, headless: true, args: ['--hide-scrollbars', '--mute-audio'] });
+  // Edge now and then quits as it starts ("Failed to launch the browser process: Code: 0", e.g. while it updates): once more, a moment later
+  return launch().catch(() => new Promise((ok) => setTimeout(ok, 1500)).then(launch));
 };
 
 // A page as a JPEG, as a browser shows it at that size (the agent's screenshot tool): the window only, or with

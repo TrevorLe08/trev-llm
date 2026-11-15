@@ -34,6 +34,9 @@ interface Session {
   blocked: string; // an address a click led to, not followed
   seen?: { url: string; lines: string[]; items: string }; // the page as the last result gave it, so the next one says only what changed
   timer?: NodeJS.Timeout;
+  frame?: Buffer; // the page as it looks now (the screencast's latest picture), for the browser view
+  watchers: Set<(frame: Buffer | null) => void>; // the views showing it live; null when it closes
+  cursor: [number, number]; // where the mouse is, in the window's pixels
 }
 const sessions = new Map<string, Session>(); // one per working folder ('' for a run in the app only)
 
@@ -64,7 +67,50 @@ export async function closeBrowser(dir: string | null) {
   const s = sessions.get(dir ?? '');
   sessions.delete(dir ?? '');
   clearTimeout(s?.timer);
+  s?.watchers.forEach((w) => w(null));
   await s?.browser.close().catch(() => undefined);
+}
+
+// Show the page live as it changes (the app's browser view): `w` gets each new picture, then null when the page closes.
+// Null when no page is open; else a function that stops.
+export function watchPage(dir: string | null, w: (frame: Buffer | null) => void) {
+  const s = sessions.get(dir ?? '');
+  if (!s?.browser.connected) return null;
+  s.watchers.add(w);
+  if (s.frame) w(s.frame);
+  return () => void s.watchers.delete(w);
+}
+
+const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+// A pointer drawn on the page that follows the mouse, so the user watching sees where the agent moves and clicks.
+// Under <html>, not <body>: the page's text (look) does not change.
+const showCursor = (s: Session) =>
+  s.page
+    .evaluate((x, y) => {
+      if (document.querySelector('agent-cursor')) return;
+      const c = document.createElement('agent-cursor');
+      c.style.cssText = `position:fixed;left:-4px;top:-4px;z-index:2147483647;pointer-events:none;display:block;transform:translate(${x}px,${y}px)`;
+      c.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" style="display:block;transform-origin:4px 4px"><path d="M4.04 4.69a.5.5 0 0 1 .65-.65l16 6.5a.5.5 0 0 1-.06.95l-6.13 1.58a2 2 0 0 0-1.43 1.43l-1.58 6.13a.5.5 0 0 1-.95.06z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+      document.documentElement.append(c);
+      const o = { capture: true, passive: true };
+      // moved by glide, not by mousemove: the page gets those once a frame, so the pointer drawn would come late
+      addEventListener('mousedown', () => c.firstElementChild!.animate([{ scale: 1 }, { scale: 0.75 }, { scale: 1 }], { duration: 250 }), o);
+    }, ...s.cursor)
+    .catch(() => undefined);
+// The mouse to (x, y) as a hand moves it: in small steps that speed up then slow down, which the page sees as real moves (hover).
+async function glide(s: Session, x: number, y: number) {
+  await showCursor(s);
+  const [x0, y0] = s.cursor;
+  const n = Math.min(30, Math.max(6, Math.round(Math.hypot(x - x0, y - y0) / 20)));
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    const e = t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2;
+    const [px, py] = [x0 + (x - x0) * e, y0 + (y - y0) * e];
+    await s.page.mouse.move(px, py);
+    await s.page.evaluate((px, py) => document.querySelector<HTMLElement>('agent-cursor')?.style.setProperty('transform', `translate(${px}px,${py}px)`), px, py).catch(() => undefined);
+    await sleep(16);
+  }
+  s.cursor = [x, y];
 }
 
 async function session(dir: string | null, open: boolean) {
@@ -74,8 +120,16 @@ async function session(dir: string | null, open: boolean) {
     if (!open) throw new Error('No page is open: call browser_open first.');
     const browser = await headless();
     const page = await browser.newPage();
-    const made: Session = (s = { browser, page, problems: [], blocked: '' });
+    const made: Session = (s = { browser, page, problems: [], blocked: '', watchers: new Set(), cursor: [640, 400] });
     await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+    // the page as it changes, for the user to watch live (watchPage)
+    const cdp = await page.createCDPSession();
+    cdp.on('Page.screencastFrame', (f) => {
+      made.frame = Buffer.from(f.data, 'base64');
+      made.watchers.forEach((w) => w(made.frame!));
+      void cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => undefined);
+    });
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 70 });
     page.on('pageerror', (e) => made.problems.push(`script error: ${(e as Error).message}`));
     page.on('console', (m) => m.type() === 'error' && made.problems.push(`console: ${m.text()}`));
     page.on('requestfailed', (r) => r.url() !== made.blocked && made.problems.push(`failed to load ${r.url()}: ${r.failure()?.errorText ?? ''}`));
@@ -204,8 +258,16 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
     if (!n) throw new Error('Give ref, the number of the thing in the latest result (or x and y for a point of the window).');
     const el = n ? await s.page.$(`[${REF}="${n}"]`) : null;
     if (!el) throw new Error(`Nothing has the number ${String(a.ref)} on the page now: call browser_snapshot for the current numbers.`);
+    // out of the window: scrolled to, smoothly, as the user watches
+    await el
+      .evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        if (r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth) return;
+        e.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        return new Promise((ok) => (addEventListener('scrollend', ok, { once: true, capture: true }), setTimeout(ok, 1000)));
+      })
+      .catch(() => undefined);
     // where it is, for the pointer the user sees on the step's picture (as parts of the window, 0 to 1)
-    await el.scrollIntoView().catch(() => undefined);
     const box = await el.boundingBox();
     const vp = s.page.viewport()!;
     const pointer: [number, number] | undefined = box ? [(box.x + box.width / 2) / vp.width, (box.y + box.height / 2) / vp.height] : undefined;
@@ -300,11 +362,14 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
             const s0 = await now();
             const p = point(s0, a);
             if (p) {
+              await glide(s0, p.x, p.y);
               await s0.page.mouse.click(p.x, p.y);
               await settle(s0);
               return { ...(await look(s0, dir, `Clicked at ${p.x}, ${p.y}.`)), pointer: p.pointer };
             }
             const { s, el, name, pointer } = await at(a);
+            const vp = s.page.viewport()!;
+            if (pointer) await glide(s, pointer[0] * vp.width, pointer[1] * vp.height);
             await el.click();
             await settle(s);
             return { ...(await look(s, dir, `Clicked "${name}".`)), pointer };
@@ -330,10 +395,12 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
               if (value === undefined) return { ok: false, text: `The select has no option "${text}": its options are in the list.` };
               await el.select(value);
             } else {
+              const vp = s.page.viewport()!;
+              if (pointer) await glide(s, pointer[0] * vp.width, pointer[1] * vp.height);
               await el.focus();
               // a field's old text is selected and removed; an editable block (no select()) is typed on to
               if (await el.evaluate((e) => 'select' in e && ((e as HTMLInputElement).select(), true))) await s.page.keyboard.press('Backspace');
-              await el.type(text);
+              await el.type(text, { delay: Math.min(50, 1500 / Math.max(1, text.length)) }); // as typed, for the user watching
               if (a.enter === true || a.enter === 'true') await el.press('Enter');
             }
             await settle(s);
@@ -419,9 +486,9 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
             const to = { x: Math.min(vp.width - 1, Math.max(0, from.x + dx)), y: Math.min(vp.height - 1, Math.max(0, from.y + dy)) };
             const button = a.button === 'right' || a.button === 'middle' ? a.button : 'left';
             const m = s.page.mouse;
-            await m.move(from.x, from.y);
+            await glide(s, from.x, from.y);
             await m.down({ button });
-            await m.move(to.x, to.y, { steps: 12 }); // in small moves, as a hand does: a page reads each one
+            await glide(s, to.x, to.y); // in small moves, as a hand does: a page reads each one
             await m.up({ button });
             await settle(s);
             await new Promise((ok) => setTimeout(ok, 150));
@@ -447,8 +514,14 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
             }
             const s = await now();
             const down = Number(a.down) || 600;
-            await s.page.mouse.wheel({ deltaY: down });
-            await new Promise((ok) => setTimeout(ok, 300)); // smooth scrolling
+            await showCursor(s);
+            // in small turns of the wheel, so it scrolls as a hand does
+            const turns = Math.max(1, Math.round(Math.abs(down) / 80));
+            for (let i = 0; i < turns; i++) {
+              await s.page.mouse.wheel({ deltaY: down / turns });
+              await sleep(20);
+            }
+            await sleep(300); // smooth scrolling
             return look(s, dir, `Scrolled ${down > 0 ? 'down' : 'up'} ${Math.abs(down)} px.`);
           }),
       },

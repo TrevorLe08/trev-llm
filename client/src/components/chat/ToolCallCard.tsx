@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { useSearchParams } from 'react-router';
 import type { ToolCall } from '@/types.ts';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
 import { Code } from '@/components/chat/Markdown.tsx';
@@ -35,7 +34,6 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
   const act = toolAction(call);
   const waiting = live && call.status === 'pending';
   const [open, setOpen] = useState(false);
-  const [, setParams] = useSearchParams();
   const running = call.status === 'running';
   const now = useNow(live && running && !!call.startedAt);
   const shown = open || waiting;
@@ -68,15 +66,7 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
           {failed && <span className="shrink-0">· {call.status === 'denied' ? 'denied' : 'failed'}</span>}
           <ChevronRight className={cn('size-3.5 shrink-0 transition-[transform,opacity] pointer-fine:opacity-0 pointer-fine:group-hover/call:opacity-100', shown && 'rotate-90 pointer-fine:opacity-100')} />
         </button>
-        {/* a browser step's picture opens the browser view beside the chat at that step (ChatPage, ?browser=) */}
-        {call.shot &&
-          (call.name.startsWith('browser_') ? (
-            <button className="shrink-0 cursor-pointer" onClick={() => setParams((p) => (p.set('browser', call.id), p), { replace: true })} aria-label="See this step in the browser view" title="See this step in the browser view">
-              <img src={`/api/uploads/${call.shot}`} alt="" className="h-6 w-10 rounded border bg-muted object-cover object-top transition-colors hover:border-primary" />
-            </button>
-          ) : (
-            <ShotThumb id={call.shot} alt={`Screenshot of ${act.target || call.name}`} />
-          ))}
+        {call.shot && <ShotThumb id={call.shot} alt={`Screenshot of ${act.target || call.name}`} />}
       </div>
       {shown && (
         <div className="mt-1 mb-2 space-y-2">
