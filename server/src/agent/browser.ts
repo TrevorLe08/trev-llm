@@ -39,10 +39,11 @@ interface Session {
   n: number; // which browser this is, so a view reconnects to a new one
   byUser: string[]; // what the user did in the browser view since the agent's last result
   fit: boolean; // the window takes the browser view's size; not once the agent asked for one (a phone's)
+  refused?: string; // why a link the user clicked was not followed, for the view to say (pageState)
 }
 const sessions = new Map<string, Session>(); // one per chat: two runs never move each other's page
 let browsers = 0; // browsers started, for Session.n
-const viewSize = new Map<string, { width: number; height: number }>(); // each chat's browser view, for the window to fill it
+const viewSize = new Map<string, { width: number; height: number; deviceScaleFactor: number }>(); // each chat's browser view, for the window to fill it
 
 // Why an address may not be opened, or null when it may.
 function refusal(raw: string, dir: string | null): string | null {
@@ -147,15 +148,34 @@ async function session(key: string, dir: string | null, open: boolean) {
     const page = await browser.newPage();
     const made: Session = (s = { browser, page, problems: [], blocked: '', watchers: new Set(), cursor: [640, 400], n: ++browsers, byUser: [], fit: true });
     browser.on('disconnected', () => unwatch(made)); // the browser crashed or was closed: the live views end too
-    await page.setViewport({ ...(viewSize.get(key) ?? { width: 1280, height: 800 }), deviceScaleFactor: 1 });
+    await page.setViewport(viewSize.get(key) ?? { width: 1280, height: 800, deviceScaleFactor: 1 });
     // the page as it changes, for the user to watch live (watchPage)
     const cdp = await page.createCDPSession();
+    const show = (frame: Buffer) => {
+      made.frame = frame;
+      made.watchers.forEach((w) => w(frame));
+    };
+    // The screencast's pictures are 1x even on a scaled screen (125%, 200%), so the view would blur them: once the page
+    // stops changing, a sharp picture at the screen's scale takes the last one's place. Taking it makes the screencast
+    // send a frame while it is taken and the same one again after: neither is shown, nor starts another sharp picture.
+    let last: string | undefined;
+    let shooting = false;
+    let still: NodeJS.Timeout | undefined;
     cdp.on('Page.screencastFrame', (f) => {
-      made.frame = Buffer.from(f.data, 'base64');
-      made.watchers.forEach((w) => w(made.frame!));
       void cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => undefined);
+      if (shooting || f.data === last) return;
+      last = f.data;
+      show(Buffer.from(f.data, 'base64'));
+      clearTimeout(still);
+      if ((page.viewport()?.deviceScaleFactor ?? 1) <= 1 || !made.watchers.size) return;
+      still = setTimeout(async () => {
+        shooting = true;
+        const sharp = await page.screenshot({ type: 'jpeg', quality: 85, optimizeForSpeed: true }).catch(() => undefined);
+        shooting = false;
+        if (sharp && made.watchers.size) show(Buffer.from(sharp));
+      }, 150);
     });
-    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 70 });
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 80 });
     page.on('pageerror', (e) => made.problems.push(`script error: ${(e as Error).message}`));
     page.on('console', (m) => m.type() === 'error' && made.problems.push(`console: ${m.text()}`));
     page.on('requestfailed', (r) => r.url() !== made.blocked && made.problems.push(`failed to load ${r.url()}: ${r.failure()?.errorText ?? ''}`));
@@ -254,7 +274,8 @@ async function look(s: Session, dir: string | null, did = '', whole = false) {
   }
   return {
     ok: true,
-    picture: await s.page.screenshot({ type: 'jpeg', quality: 60 }).catch(() => undefined), // for the user to watch
+    // for the user to watch, and the model to see: at the window's size in CSS pixels, however sharp the view draws it
+    picture: await s.page.screenshot({ type: 'jpeg', quality: 60, ...((vp.deviceScaleFactor ?? 1) > 1 && { clip: { x: 0, y: 0, width: vp.width, height: vp.height, scale: 1 / vp.deviceScaleFactor! } }) }).catch(() => undefined),
     text: lead + [
       `${p.title || '(no title)'} · ${url}${whole ? `\nWindow ${vp.width}×${vp.height} px (x and y of browser_click and browser_drag are pixels in it).` : ''}`,
       textPart,
@@ -354,7 +375,7 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
             if (a.width || a.height) {
               s.fit = false;
               const vp = s.page.viewport()!;
-              await s.page.setViewport({ width: Math.min(2560, Math.max(320, Number(a.width) || vp.width)), height: Math.min(2000, Math.max(240, Number(a.height) || vp.height)), deviceScaleFactor: 1 });
+              await s.page.setViewport({ width: Math.min(2560, Math.max(320, Number(a.width) || vp.width)), height: Math.min(2000, Math.max(240, Number(a.height) || vp.height)), deviceScaleFactor: vp.deviceScaleFactor });
             }
             const res = await s.page.goto(url, { waitUntil: 'networkidle0', timeout: 30_000 });
             if (res && !res.ok()) s.problems.unshift(`the page answered ${res.status()} ${res.statusText()}`);
@@ -568,27 +589,32 @@ export const UserInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('wheel'), x: part, y: part, dx: z.number().min(-10_000).max(10_000), dy: z.number().min(-10_000).max(10_000) }),
   z.object({ kind: z.literal('key'), type: z.enum(['down', 'up']), key: z.string().min(1).max(40) }),
   z.object({ kind: z.literal('text'), text: z.string().min(1).max(20_000) }),
-  z.object({ kind: z.literal('size'), width: z.number().int().min(320).max(2560), height: z.number().int().min(240).max(2000) }),
+  // scale: the screen's pixels per CSS pixel, for a sharp picture on a scaled screen (125%, 200%)
+  z.object({ kind: z.literal('size'), width: z.number().int().min(320).max(2560), height: z.number().int().min(240).max(2000), scale: z.number().min(1).max(4).default(1) }),
 ]);
 
 // Where the page is, for the view's address bar; open false when no browser is.
 export async function pageState(key: string) {
   const s = sessions.get(key);
   if (!s?.browser.connected) return { open: false as const };
-  return { open: true as const, n: s.n, url: s.page.url(), title: await s.page.title().catch(() => '') };
+  const refused = s.refused; // said once
+  s.refused = undefined;
+  return { open: true as const, n: s.n, url: s.page.url(), title: await s.page.title().catch(() => ''), refused };
 }
 
-// `refused`: a link the user clicked leads off this computer, so it was not followed.
-export async function userInput(key: string, dir: string | null, i: z.infer<typeof UserInput>): Promise<{ refused?: string }> {
+// Answered as soon as the page has the input, so the next one is not held up: a link it led to that leaves this
+// computer is stopped meanwhile, and pageState says so.
+export async function userInput(key: string, dir: string | null, i: z.infer<typeof UserInput>) {
   if (i.kind === 'size') {
     // the view's size, kept for a browser not started yet; the open one's window follows it unless the agent set one
-    viewSize.set(key, { width: i.width, height: i.height });
+    const size = { width: i.width, height: i.height, deviceScaleFactor: Math.min(2, i.scale) }; // sharper costs more per frame
+    viewSize.set(key, size);
     const s = sessions.get(key);
     const vp = s?.page.viewport();
-    if (!s?.browser.connected || !s.fit || (vp?.width === i.width && vp.height === i.height)) return {};
-    await s.page.setViewport({ width: i.width, height: i.height, deviceScaleFactor: 1 });
-    s.byUser.push(`resized the window to ${i.width}×${i.height} px`);
-    return {};
+    if (!s?.browser.connected || !s.fit || (vp?.width === size.width && vp.height === size.height && vp.deviceScaleFactor === size.deviceScaleFactor)) return;
+    await s.page.setViewport(size);
+    if (vp?.width !== size.width || vp.height !== size.height) s.byUser.push(`resized the window to ${i.width}×${i.height} px`);
+    return;
   }
   const s = await session(key, dir, i.kind === 'open');
   const note = (what: string) => s.byUser.at(-1) !== what && s.byUser.length < 20 && s.byUser.push(what);
@@ -615,7 +641,6 @@ export async function userInput(key: string, dir: string | null, i: z.infer<type
     }
     if (i.type === 'up') {
       await s.page.mouse.up(how);
-      await sleep(150); // a link it followed is asked for by then
     }
   } else if (i.kind === 'wheel') {
     await s.page.mouse.move(...px(i.x, i.y));
@@ -632,9 +657,11 @@ export async function userInput(key: string, dir: string | null, i: z.infer<type
     note('pasted text');
     await s.page.keyboard.sendCharacter(i.text);
   }
-  if (!s.blocked) return {};
-  // the link was stopped: the page stays as it was, and the agent's next look does not take it for its own
-  const refused = refusal(s.blocked, dir) ?? undefined;
-  s.blocked = '';
-  return { refused };
+  // a link it followed is asked for by then; stopped, the page stays as it was, and the agent's next look does not
+  // take it for its own
+  setTimeout(() => {
+    if (!s.blocked) return;
+    s.refused = refusal(s.blocked, dir) ?? undefined;
+    s.blocked = '';
+  }, 150).unref();
 }

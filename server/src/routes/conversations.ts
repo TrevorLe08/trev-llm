@@ -135,7 +135,8 @@ conversations.post('/:id/browser/input', async (req, res) => {
   // one pair of hands at a time: while a run goes on the page is the agent's (the view's size still follows the view)
   if (input.kind !== 'size' && activeJob(c.id)) throw new HttpError(409, 'The agent is using the page: wait for it, or press Stop');
   try {
-    res.json(await userInput(c.id, c.agent_dir || null, input));
+    await userInput(c.id, c.agent_dir || null, input);
+    res.json({});
   } catch (err) {
     throw new HttpError(400, (err as Error).message);
   }

@@ -33,6 +33,10 @@ writeFileSync(
 const tools = (approval: 'ask' | 'edits' | 'all' = 'ask', mustPlan = false, dir: string | null = work) => new Map(browserTools(dir, approval, mustPlan));
 const run = (name: string, args: object = {}, t = tools()) => t.get(name)!.run(args as never, new AbortController().signal);
 const ref = (text: string, what: string) => Number(new RegExp(`\\[(\\d+)\\] ${what}`).exec(text)?.[1]);
+// width and height of a JPEG, from its frame header
+const jpegSize = (b: Buffer) => {
+  for (let i = 2; i < b.length; i += 2 + b.readUInt16BE(i + 2)) if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc2) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+};
 const browser = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'].some(existsSync) || !!process.env.BROWSER_PATH;
 
 test('browser: opens a page of the folder, types, picks, clicks, and does not follow a link to the web', { skip: !browser && 'no Edge or Chrome here' }, async () => {
@@ -90,17 +94,24 @@ test('browser: opens a page of the folder, types, picks, clicks, and does not fo
 test('browser: the user uses the same page, and the agent hears of it', { skip: !browser && 'no Edge or Chrome here' }, async () => {
   await closeBrowser(work); // a new one: the test before set a phone's size
   await assert.rejects(userInput(work, work, { kind: 'open', url: 'https://example.com' }), /Only pages on this computer/);
-  assert.deepEqual(await userInput(work, work, { kind: 'open', url: 'page.html' }), {});
+  await userInput(work, work, { kind: 'open', url: 'page.html' });
   assert.match((await run('browser_snapshot')).text, /^Greeter · file:/); // the page the user opened
   await userInput(work, work, { kind: 'key', type: 'down', key: 'ư' }); // no key for it on the layout: typed as text
   const after = await run('browser_press', { keys: 'Escape' });
   assert.match(after.text, /Meanwhile the user used the page in the browser view: typed\./);
   assert.doesNotMatch((await run('browser_press', { keys: 'Escape' })).text, /Meanwhile/); // said once
-  await userInput(work, work, { kind: 'size', width: 700, height: 500 }); // the window fills the view
+  await userInput(work, work, { kind: 'size', width: 700, height: 500, scale: 1 }); // the window fills the view
   assert.match((await run('browser_snapshot')).text, /Window 700×500 px[\s\S]*resized the window to 700×500/);
   await run('browser_open', { url: 'page.html', width: 390, height: 700 }); // the agent's own size stays
-  await userInput(work, work, { kind: 'size', width: 800, height: 600 });
+  await userInput(work, work, { kind: 'size', width: 800, height: 600, scale: 1 });
   assert.match((await run('browser_snapshot')).text, /Window 390×700 px/);
+  // a 200% screen: the view's picture is sharp, the agent's stays at the window's size in CSS pixels
+  await closeBrowser(work);
+  await userInput(work, work, { kind: 'size', width: 640, height: 480, scale: 2 });
+  await userInput(work, work, { kind: 'open', url: 'page.html' });
+  const seen = await run('browser_snapshot');
+  assert.match(seen.text, /Window 640×480 px/);
+  assert.deepEqual(jpegSize(Buffer.from((seen as { picture: Uint8Array }).picture)), [640, 480]);
 });
 
 test('browser: what it refuses, and when it asks', async () => {

@@ -34,7 +34,7 @@ const label = (c: ToolCall) => {
   return a.verb.endsWith('·') ? a.target : `${a.verb} ${a.target}`.trim();
 };
 
-type PageState = { open: false } | { open: true; n: number; url: string; title: string };
+type PageState = { open: false } | { open: true; n: number; url: string; title: string; refused?: string };
 type Input =
   | { kind: 'open'; url: string }
   | { kind: 'back' | 'forward' | 'reload' }
@@ -42,18 +42,37 @@ type Input =
   | { kind: 'wheel'; x: number; y: number; dx: number; dy: number }
   | { kind: 'key'; type: 'down' | 'up'; key: string }
   | { kind: 'text'; text: string }
-  | { kind: 'size'; width: number; height: number };
+  | { kind: 'size'; width: number; height: number; scale: number };
 const BUTTONS = ['left', 'middle', 'right'];
 const pageKey = (id: string) => ['browser', id];
 
-// One after another, as the user did them: a click's down and up never cross.
+// One after another, as the user did them: a click's down and up never cross. Moves and wheel turns that come while
+// one is on its way wait as one (the latest place, the turns added up), so a fast hand never builds a backlog.
 let queue = Promise.resolve();
+let sending = 0;
+let held: { conversationId: string; i: Input } | null = null;
+const merges = (i: Input) => (i.kind === 'mouse' && i.type === 'move') || i.kind === 'wheel';
 function sendInput(conversationId: string, i: Input) {
+  if (merges(i) && sending) {
+    const h = held?.conversationId === conversationId && held.i.kind === i.kind ? held.i : null;
+    if (held && !h) post(held.conversationId, held.i); // another kind waiting: it goes first
+    held = { conversationId, i: h?.kind === 'wheel' && i.kind === 'wheel' ? { ...i, dx: h.dx + i.dx, dy: h.dy + i.dy } : i };
+    return queue;
+  }
+  if (held) post(held.conversationId, held.i);
+  return post(conversationId, i);
+}
+function post(conversationId: string, i: Input) {
+  if (held?.i === i) held = null;
+  sending++;
   queue = queue
-    .then(() => api<{ refused?: string }>(`/conversations/${conversationId}/browser/input`, 'POST', i))
-    .then((r) => void (r.refused && toast(r.refused)))
+    .then(async () => void (await api(`/conversations/${conversationId}/browser/input`, 'POST', i)))
     .catch((e: Error) => void toast.error(e.message))
-    .finally(() => void (!['mouse', 'key', 'size'].includes(i.kind) && queryClient.invalidateQueries({ queryKey: pageKey(conversationId) })));
+    .finally(() => {
+      sending--;
+      if (!sending && held) post(held.conversationId, held.i);
+      if (!['mouse', 'key', 'size', 'wheel'].includes(i.kind)) void queryClient.invalidateQueries({ queryKey: pageKey(conversationId) });
+    });
   return queue;
 }
 
@@ -74,6 +93,8 @@ export default function BrowserView({ conversationId, steps, busy, onClose }: { 
   // where the page is now, whoever moved it; a new browser (n) is a new stream
   const state = useQuery({ queryKey: pageKey(conversationId), queryFn: () => api<PageState>(`/conversations/${conversationId}/browser/page`), refetchInterval: 1000 }).data;
   const live = state?.open ? state : null;
+  const refused = live?.refused;
+  useEffect(() => void (refused && toast(refused)), [refused]); // a link the user clicked that leaves this computer
   const page = live ? { title: live.title, url: live.url } : stepPage;
   const url = page?.url ?? (step ? String(argsOf(step).url ?? '') : '');
   const [draft, setDraft] = useState<string | null>(null); // the address being typed
@@ -88,7 +109,7 @@ export default function BrowserView({ conversationId, steps, busy, onClose }: { 
     const ro = new ResizeObserver(([e]) => {
       clearTimeout(timer);
       const { width, height } = e.contentRect;
-      if (width >= 320 && height >= 240) timer = setTimeout(() => send({ kind: 'size', width: Math.round(width), height: Math.round(Math.min(2000, height)) }), 200);
+      if (width >= 320 && height >= 240) timer = setTimeout(() => send({ kind: 'size', width: Math.round(width), height: Math.round(Math.min(2000, height)), scale: devicePixelRatio }), 200);
     });
     ro.observe(box.current!);
     return () => (clearTimeout(timer), ro.disconnect());
@@ -107,7 +128,6 @@ export default function BrowserView({ conversationId, steps, busy, onClose }: { 
   };
   // pointer events carry no click count: a second press soon after and near the first is a double click
   const last = useRef({ t: 0, x: 0, y: 0, count: 1 });
-  const moved = useRef(0);
   const held = useRef(new Map<string, string>()); // keys down (by code) with the name sent, to let go of the same one
   const nav = 'flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent [&_svg]:size-4';
 
@@ -184,11 +204,7 @@ export default function BrowserView({ conversationId, steps, busy, onClose }: { 
               send({ kind: 'mouse', type: 'down', ...at(e), button: BUTTONS[e.button] ?? 'left', count });
             }}
             onPointerUp={(e) => send({ kind: 'mouse', type: 'up', ...at(e), button: BUTTONS[e.button] ?? 'left', count: last.current.count })}
-            onPointerMove={(e) => {
-              if (performance.now() - moved.current < 40) return; // hover and drags at about 25 a second
-              moved.current = performance.now();
-              send({ kind: 'mouse', type: 'move', ...at(e) });
-            }}
+            onPointerMove={(e) => send({ kind: 'mouse', type: 'move', ...at(e) })}
             onWheel={(e) => send({ kind: 'wheel', ...at(e), dx: e.deltaX, dy: e.deltaY })}
             onContextMenu={(e) => e.preventDefault()}
             onKeyDown={(e) => {
