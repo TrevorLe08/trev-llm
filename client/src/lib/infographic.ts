@@ -438,7 +438,6 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
   if (chrome === 'dashboard') {
     const title = text(M + 40, 64, CW - 80, d.title, 44, 800, 'ink', 'middle');
     const sub = d.subtitle ? text(M + 40, 64 + title.h + 12, CW - 80, d.subtitle, 20, 400, 'muted', 'middle') : null;
-    for (const x of [M + 12, WIDTH - M - 12]) items.push({ kind: 'line', x1: x - 10, y1: 52, x2: x + 10, y2: 52, color: 'ink', width: 2 }, { kind: 'line', x1: x, y1: 42, x2: x, y2: 62, color: 'ink', width: 2 });
     items.push(...title.items, ...(sub?.items ?? []));
     y = 64 + title.h + (sub ? 12 + sub.h : 0) + 40;
   } else if (chrome === 'report') {

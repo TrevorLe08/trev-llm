@@ -5,6 +5,7 @@ import type { InfographicContent } from '@/types.ts';
 import { STYLES, layoutPoster, planSections } from '@/lib/infographic.ts';
 import type { Card } from '@/components/notebooks/antv.ts';
 import { downloadBlob } from '@/lib/study-export.ts';
+import { fontStack, useAppearance } from '@/state/appearance.ts';
 import { Button } from '@/components/ui/button';
 
 // The icons the server's request offers (server/src/chat/studio.ts); any other name shows a lightbulb.
@@ -18,15 +19,53 @@ const iconUri = (name: string) => {
   const Icon = iconOf(name);
   return `data:image/svg+xml,${encodeURIComponent(renderToStaticMarkup(<Icon />))}`;
 };
-// The poster is drawn with fixed colours and a font that the browser has under this name, in the view and in the files alike.
-const FONT = 'system-ui, "Segoe UI", Arial, sans-serif';
-
+// The poster is in the app's font: the one picked in Settings → Appearance, else the app's own (index.css --font-sans).
+const useFont = () => {
+  const font = useAppearance((a) => a.font);
+  const webFonts = useAppearance((a) => a.webFonts);
+  return useMemo(() => fontStack(font, webFonts) || getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim() || 'system-ui, sans-serif', [font, webFonts]);
+};
 let canvas: CanvasRenderingContext2D | null = null;
-const measure = (text: string, size: number, bold: boolean) => {
+const measureIn = (font: string) => (text: string, size: number, bold: boolean) => {
   canvas ??= document.createElement('canvas').getContext('2d')!;
-  canvas.font = `${bold ? 'bold ' : ''}${size}px ${FONT}`;
+  canvas.font = `${bold ? 'bold ' : ''}${size}px ${font}`;
   return canvas.measureText(text).width;
 };
+
+// A file cannot reach the page's web fonts (the app's own, a Google font picked in Appearance): their @font-face rules, the
+// font files inlined, go into it. Nothing for a font of the computer's, which a file finds by its name.
+async function embeddedFont(font: string) {
+  const family = font.split(',')[0].trim().replace(/^["']|["']$/g, '');
+  const blocks: { css: string; base: string }[] = [];
+  for (const sheet of document.styleSheets) {
+    let rules: CSSRuleList | null = null;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      // another site's stylesheet (Google Fonts): read as text below
+    }
+    if (rules) {
+      for (const r of rules) if (r instanceof CSSFontFaceRule && r.style.getPropertyValue('font-family').replace(/["']/g, '').trim() === family) blocks.push({ css: r.cssText, base: sheet.href ?? location.href });
+    } else if (sheet.href) {
+      const text = await fetch(sheet.href).then((r) => r.text()).catch(() => '');
+      for (const css of text.match(/@font-face\s*{[^}]*}/g) ?? []) if (css.includes(family)) blocks.push({ css, base: sheet.href });
+    }
+  }
+  const inline = async ({ css, base }: { css: string; base: string }) => {
+    for (const [, url] of css.matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
+      if (url.startsWith('data:')) continue;
+      const blob = await fetch(new URL(url, base)).then((r) => r.blob());
+      const data = await new Promise<string>((done) => {
+        const reader = new FileReader();
+        reader.onload = () => done(String(reader.result));
+        reader.readAsDataURL(blob);
+      });
+      css = css.replaceAll(url, data);
+    }
+    return css;
+  };
+  return (await Promise.all(blocks.map((b) => inline(b).catch(() => '')))).join(' ');
+}
 
 // An infographic made by Studio: one long poster in the style picked before it was made, each part in a layout of the app's
 // or a card drawn by AntV Infographic (loaded with the first poster). A passage the app could not find in its source has an amber mark or a ⚠, in the files
@@ -35,32 +74,40 @@ export function Infographic({ title, data }: { title: string; data: InfographicC
   const style = data.style ?? 'dashboard';
   const c = STYLES[style].colors;
   const sections = useMemo(() => planSections(data, iconUri), [data]);
+  const font = useFont();
+  const measure = useMemo(() => measureIn(font), [font]);
   const [cards, setCards] = useState<Record<string, Card> | null>(null);
   const [failed, setFailed] = useState('');
   useEffect(() => {
     let live = true;
     setCards(null);
-    import('@/components/notebooks/antv.ts')
-      .then((m) => m.drawCards(sections, style, FONT))
+    // measured once the font is in: before, the browser measures with another
+    Promise.all([400, 700].map((w) => document.fonts.load(`${w} 16px ${font}`)))
+      .catch(() => [])
+      .then(() => import('@/components/notebooks/antv.ts'))
+      .then((m) => m.drawCards(sections, style, font))
       .then((r) => live && setCards(r))
       .catch((e: unknown) => live && setFailed(e instanceof Error ? e.message : String(e)));
     return () => {
       live = false;
     };
-  }, [sections, style]);
-  const layout = useMemo(() => cards && layoutPoster(data, style, sections, cards, measure), [cards, data, style, sections]);
+  }, [sections, style, font]);
+  const layout = useMemo(() => cards && layoutPoster(data, style, sections, cards, measure), [cards, data, style, sections, measure]);
   const svg = useRef<SVGSVGElement>(null);
 
   // the poster at its own size, as a file
-  const source = () => {
+  const source = async () => {
     const el = svg.current!.cloneNode(true) as SVGSVGElement;
     el.setAttribute('width', String(layout!.width));
     el.setAttribute('height', String(layout!.height));
     el.removeAttribute('class');
+    const css = await embeddedFont(font);
+    if (css) el.prepend(Object.assign(document.createElementNS('http://www.w3.org/2000/svg', 'style'), { textContent: css }));
     return new XMLSerializer().serializeToString(el);
   };
-  const saveSvg = () => downloadBlob(`${title}.svg`, new Blob([source()], { type: 'image/svg+xml;charset=utf-8' }));
-  const savePng = () => {
+  const saveSvg = async () => downloadBlob(`${title}.svg`, new Blob([await source()], { type: 'image/svg+xml;charset=utf-8' }));
+  const savePng = async () => {
+    const text = await source();
     const img = new Image();
     img.onload = () => {
       const out = document.createElement('canvas');
@@ -72,7 +119,7 @@ export function Infographic({ title, data }: { title: string; data: InfographicC
       g.drawImage(img, 0, 0, out.width, out.height);
       out.toBlob((b) => b && downloadBlob(`${title}.png`, b));
     };
-    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source())}`;
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`;
   };
 
   if (failed) return <p className="text-sm text-destructive">The poster could not be drawn: {failed}</p>;
@@ -81,15 +128,15 @@ export function Infographic({ title, data }: { title: string; data: InfographicC
     <div className="space-y-3">
       <div className="flex items-center justify-end gap-2">
         <span className="mr-auto text-xs text-muted-foreground">{STYLES[style].label}</span>
-        <Button variant="outline" size="sm" onClick={saveSvg}>
+        <Button variant="outline" size="sm" onClick={() => void saveSvg()}>
           <Download /> SVG
         </Button>
-        <Button variant="outline" size="sm" onClick={savePng}>
+        <Button variant="outline" size="sm" onClick={() => void savePng()}>
           <Download /> PNG
         </Button>
       </div>
       <div className="mx-auto max-w-[1080px] overflow-hidden rounded-lg border">
-        <svg ref={svg} xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${layout.width} ${layout.height}`} width={layout.width} height={layout.height} className="block h-auto w-full" role="img" aria-label={`Infographic: ${data.title}`} fontFamily={FONT}>
+        <svg ref={svg} xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${layout.width} ${layout.height}`} width={layout.width} height={layout.height} className="block h-auto w-full" role="img" aria-label={`Infographic: ${data.title}`} fontFamily={font}>
           <rect width={layout.width} height={layout.height} fill={c.bg} />
           {layout.items.map((it, n) => {
             if (it.kind === 'grid')
