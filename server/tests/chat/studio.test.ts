@@ -559,6 +559,44 @@ test('infographic: a made one has its stats and points checked against the sourc
   assert.match(seen[1].messages.at(-1)!.content, /points\.0\.text: longer than 220 characters/);
 });
 
+test('infographic: charts of numbers the sources give, checked like the rest; the style picked in Studio, else by the model', async () => {
+  const shape = KINDS.infographic.shape;
+  const cite = { source: 'a.pdf', quote: 'một câu trích' };
+  const point = (i: number) => ({ icon: 'cpu', heading: `Ý ${i}`, text: 'Một câu.', ...cite });
+  const base = { title: 'T', points: [point(1), point(2), point(3)], takeaway: 'x' };
+  const chart = { heading: 'Thời gian truy cập', kind: 'column', unit: 'ns', items: [{ label: 'L1', value: 1 }, { label: 'RAM', value: 100 }], ...cite };
+  const ok = shape.safeParse({ ...base, style: 'report', charts: [chart], pointsHeading: 'Ý chính' });
+  assert.equal(ok.success, true);
+  assert.deepEqual((shape.safeParse(base) as unknown as { data: { charts: unknown[] } }).data.charts, []); // none is fine
+  assert.equal((shape.safeParse({ ...base, style: 'neon', charts: [{ ...chart, kind: 'radar' }] }) as unknown as { data: { style: unknown; charts: { kind: string }[] } }).data.style, null); // unknown: the default
+  assert.equal((shape.safeParse({ ...base, charts: [{ ...chart, kind: 'radar' }] }) as unknown as { data: { charts: { kind: string }[] } }).data.charts[0].kind, 'column');
+  const err = (v: unknown) => (parseShape(JSON.stringify(v), shape) as { ok: boolean; error: string }).error;
+  assert.match(err({ ...base, charts: [{ ...chart, items: [{ label: 'L1', value: '1 ns' }, chart.items[1]] }] }), /charts\.0\.items\.0\.value: a number, without its unit/);
+  assert.match(err({ ...base, charts: [chart, chart, chart] }), /charts: at most 2 charts/);
+  assert.match(err({ ...base, charts: [{ ...chart, items: [chart.items[0]] }] }), /charts\.0\.items: at least 2 items/);
+  // more panels of ideas
+  const group = { heading: 'Lỗi hay gặp', points: [point(4), point(5)] };
+  assert.deepEqual((shape.safeParse({ ...base, groups: [group] }) as unknown as { data: { groups: unknown[] } }).data.groups, [group]);
+  assert.match(err({ ...base, groups: [group, group, group, group] }), /groups: at most 3 groups/);
+  assert.match(err({ ...base, groups: [{ ...group, points: [point(4)] }] }), /groups\.0\.points: at least 2 points/);
+
+  // the model picks the style, or is not asked when it was picked in Studio, which then wins
+  assert.match(request(KINDS.infographic, {}), /"style": the poster's look[\s\S]*"insights"[\s\S]*"pop"/);
+  assert.doesNotMatch(request(KINDS.infographic, { poster: 'report' }), /"style": the poster's look/);
+  const id = (await call('POST', '/notebooks', { name: 'Poster 2' })).data.notebook.id as string;
+  const text = 'Truy cập L1 mất 1 ns, còn RAM mất 100 ns.';
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'ig2', 'a.md', 'text/markdown', text.length, text, Date.now());
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'ig2' }] });
+  const cited = (quote: string) => ({ source: 'a.md', quote });
+  const answer = { ...base, style: 'insights', points: base.points.map((p) => ({ ...p, ...cited('RAM mất 100 ns') })), groups: [{ heading: 'Khác', points: [{ ...point(4), ...cited('Truy cập L1 mất 1 ns, còn RAM') }, { ...point(5), ...cited('L1 mất 9 ns') }] }], charts: [{ ...chart, ...cited('L1 mất 1 ns, còn RAM mất 100 ns') }, { ...chart, ...cited('L1 mất 5 ns') }] };
+  const own = await make(id, [{ content: JSON.stringify(answer) }], 'infographic');
+  const c = own.content as unknown as { style: string; charts: { verified: boolean; unit?: string }[] };
+  assert.deepEqual([c.style, c.charts.map((x) => x.verified)], ['insights', [true, false]]);
+  assert.deepEqual((own.content as unknown as { groups: { points: { verified: boolean }[] }[] }).groups[0].points.map((p) => p.verified), [true, false]);
+  const picked = await make(id, [{ content: JSON.stringify(answer) }], 'infographic', { poster: 'report' });
+  assert.equal((picked.content as unknown as { style: string }).style, 'report');
+});
+
 test('reports: a ```ui block in a body is checked by the same parser as a chat one', () => {
   const shape = KINDS.studyguide.shape;
   const cite = { source: 'a.md', quote: 'words from the source' };

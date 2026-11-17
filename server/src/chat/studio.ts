@@ -48,6 +48,7 @@ const TOPIC_MIN_SCORE = 0.3; // of the best passage's score, for the passages th
 // What the person chose in the Studio dialog; all optional (the dialog's defaults). count: how many cards or questions
 // (kinds with `counts`); language: a language name, none = the sources' own; topic: what to focus on, in their words;
 // sources: the ids to use, none = the ticked ones; ui: Interactive answers is on, so reports may hold ```ui blocks.
+const POSTER_STYLES = ['dashboard', 'report', 'insights', 'midnight', 'pastel', 'editorial', 'pop'] as const; // an infographic's styles (client lib/infographic.ts STYLES)
 export const StudioOptions = z.object({
   count: z.enum(['fewer', 'standard', 'more']).optional(),
   difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
@@ -63,6 +64,7 @@ export const StudioOptions = z.object({
   voices: z.array(z.string().trim().max(100)).max(4).optional(), // podcast: each speaker's voice (chat/speech.ts); none or '' = taking turns female and male
   look: z.enum(['auto', ...LOOKS]).optional(), // slides, video: how the slides look; absent or auto = the model picks (Style: line)
   pictures: z.enum(['default', 'more']).optional(), // slides, video: how many drawn pictures (picturesMax)
+  poster: z.enum(['auto', ...POSTER_STYLES]).optional(), // infographic: its style; absent or auto = the model picks
 });
 export type StudioOptions = z.infer<typeof StudioOptions>;
 const DIFFICULTY = {
@@ -206,22 +208,41 @@ const mindMap = z
     if (nodes > MAX_NODES) ctx.addIssue({ code: 'custom', path: ['root'], message: `the tree has ${nodes} nodes: at most ${MAX_NODES} in all` });
   });
 
-// An infographic is content the app lays out and draws itself (the text is never made by an image model, so it is always
-// spelled right): headline numbers, the main ideas with an icon each, and optionally a process and a comparison. The
-// icon names are lucide's; one that is not on the list is not an error, the app shows a lightbulb.
+// An infographic is content the app lays out and draws itself as one poster (the text is never made by an image model, so
+// it is always spelled right): headline numbers, charts of numbers the sources give, the main ideas with an icon each, and
+// optionally a process and a comparison, in one of three styles (client lib/infographic.ts). The icon names are lucide's;
+// one that is not on the list is not an error, the app shows a lightbulb.
 const INFOGRAPHIC_ICONS = [
   'cpu', 'memory-stick', 'database', 'layers', 'git-branch', 'calculator', 'clock', 'book-open', 'lightbulb', 'target',
   'shield', 'zap', 'gauge', 'network', 'binary', 'sigma', 'flask-conical', 'globe', 'users', 'scale',
   'trending-up', 'list-checks', 'alert-triangle', 'check-circle', 'arrow-right-left', 'puzzle', 'graduation-cap', 'code', 'hard-drive', 'timer',
 ];
 const short = (max: number) => z.string().trim().min(1).max(max, `longer than ${max} characters: shorten it`);
+const InfoPoint = z.object({ icon: z.string().trim().min(1), heading: short(50), text: short(220), ...Cited });
 const infographic = z.object({
   title: short(80),
   subtitle: z.string().trim().max(160, 'longer than 160 characters: shorten it').nullish(),
+  style: z.enum(POSTER_STYLES).nullish().catch(null), // an unknown one is the default, not an error
   stats: z.array(z.object({ value: short(12), label: short(60), ...Cited })).max(4, 'at most 4 stats').default([]),
-  points: z.array(z.object({ icon: z.string().trim().min(1), heading: short(50), text: short(220), ...Cited })).min(3, 'at least 3 points').max(6, 'at most 6 points'),
-  layout: z.enum(['grid', 'list', 'trio', 'timeline', 'numbered', 'spotlight']).nullish().catch(null), // an unknown one is the default, not an error
-  steps: z.object({ heading: short(50), items: z.array(z.object({ label: short(40), text: short(140) })).min(3, 'at least 3 steps').max(6, 'at most 6 steps'), flow: z.enum(['down', 'across']).nullish().catch(null) }).nullish(),
+  charts: z
+    .array(
+      z.object({
+        heading: short(50),
+        kind: z.enum(['column', 'bar', 'line', 'pie']).catch('column'),
+        unit: z.string().trim().max(12, 'longer than 12 characters: shorten it').nullish(),
+        items: z.array(z.object({ label: short(30), value: z.number({ error: 'a number, without its unit' }).finite() })).min(2, 'at least 2 items').max(8, 'at most 8 items'),
+        ...Cited,
+      }),
+    )
+    .max(2, 'at most 2 charts')
+    .default([]),
+  pointsHeading: z.string().trim().max(50, 'longer than 50 characters: shorten it').nullish(),
+  points: z.array(InfoPoint).min(3, 'at least 3 points').max(6, 'at most 6 points'),
+  groups: z
+    .array(z.object({ heading: short(50), points: z.array(InfoPoint).min(2, 'at least 2 points').max(6, 'at most 6 points') }))
+    .max(3, 'at most 3 groups')
+    .default([]),
+  steps: z.object({ heading: short(50), items: z.array(z.object({ label: short(40), text: short(140) })).min(3, 'at least 3 steps').max(6, 'at most 6 steps') }).nullish(),
   compare: z
     .object({
       heading: short(50),
@@ -330,6 +351,12 @@ const imageAsk = (o: StudioOptions) =>
       'Never a metaphor from another world (beads, ribbons, paths, doors, toolboxes, suitcases): it reads as decoration and teaches nothing. Draw an idea the same way each time it comes back in the deck (memory is always that row of boxes). ' +
       'Never words, letters, numbers or code in it (they come out misspelled), and none on tables or code slides: leave a slide without a picture rather than give it a vague one.'
     : '';
+// An infographic's style: picked in Studio, or left to the model.
+const posterAsk = (o: StudioOptions) =>
+  o.poster && o.poster !== 'auto'
+    ? ''
+    : ' "style": the poster\'s look, what fits the subject and its audience: "dashboard" (white cards of charts and figures on a light page, for data and overviews), "report" (outlined cards with pill headings on cream, for processes, progress and studies), "insights" (a bold title and numbered sections on squared paper, for a few striking facts), "midnight" (glowing colours on dark navy, for tech, computing and data), "pastel" (soft colours, friendly, for beginners and everyday topics), "editorial" (black, white and red, like a newspaper, for history, society and arguments), "pop" (bright and bold, for a lively subject or a young audience).';
+
 // How the slides look: picked in Studio, or left to the model, who knows the subject (the deck's Style: line).
 const lookAsk = (o: StudioOptions) =>
   o.look && o.look !== 'auto'
@@ -478,20 +505,33 @@ export const KINDS: Record<string, Kind> = {
   infographic: {
     label: 'Infographic',
     ask:
-      'Make an infographic of the most important content of these sources, as structured content (the app draws it). ' +
-      '"title" and a one-line "subtitle". "stats": the headline numbers, at most 4, each a short "value" (like "32 bit", "4×", "1971", at most 12 characters) and what it measures as "label": only numbers the sources state, never invented or worked out by you; leave "stats" empty when they give none. ' +
-      `"points": {n} main ideas, each with an "icon" (one of: ${INFOGRAPHIC_ICONS.join(', ')}), a short "heading" (at most 50 characters) and a "text" of one or two sentences (at most 220). ` +
-      '"layout": how the points are laid out, picked from them: "grid" (two columns, for 4 or 6 points of the same weight), "list" (one under another, for 3 to 5 points with longer texts or in an order), "trio" (three columns with a big icon each, for 3 or 6 short points), "timeline" (cards on both sides of a line, for 4 to 6 points in time order or stages), "numbered" (big numbers 01, 02… without cards, for 4 to 6 rules, tips or ranked points), "spotlight" (the first point large, the rest under it, for one central idea and 3 to 5 that support it). ' +
-      '"steps": only if the sources describe a process or a sequence: a "heading", 3 to 6 "items", each a "label" (at most 40 characters) and a "text" (at most 140), and "flow": "across" (in a row, for 3 to 5 short steps) or "down" (one under another, for longer ones). ' +
+      'Make a long infographic poster of the most important content of these sources, as structured content (the app draws it as a column of panels: numbers, charts and cards, each in its own layout). ' +
+      '"title" and a one-line "subtitle". "stats": the headline numbers, at most 4, each a short "value" (like "32 bit", "4×", "1971", "95%", at most 12 characters; a percentage is drawn as a ring) and what it measures as "label": only numbers the sources state, never invented or worked out by you; leave "stats" empty when they give none. ' +
+      '"charts": 0 to 2 charts, only of numbers the sources state for several things of one kind (sizes, times, shares, counts by year): a "heading", a "kind" ("column" or "bar" to compare amounts, "line" for a change over time, "pie" for the parts of a whole), the "unit" if any (like "ns", "%", "MB"), and 2 to 8 "items", each a short "label" and its "value" as a plain number; never invent numbers: leave "charts" empty when the sources give none. ' +
+      `"pointsHeading": a short heading over the main ideas. "points": {n} main ideas, each with an "icon" (one of: ${INFOGRAPHIC_ICONS.join(', ')}), a short "heading" (at most 50 characters) and a "text" of one or two sentences (at most 220). ` +
+      '"groups": 1 to 3 more panels of ideas, one for each other part of the sources worth its own panel (causes, types, uses, mistakes to avoid, tips…), each a "heading" and 2 to 6 "points" like those above, never repeating them; fewer when the sources are short. ' +
+      '"steps": only if the sources describe a process or a sequence: a "heading" and 3 to 6 "items", each a "label" (at most 40 characters) and a "text" (at most 140). ' +
       '"compare": only if they contrast two things: a "heading", two "columns" names, and 2 to 5 "rows", each a "label" and two "cells" (at most 80 characters each). Leave "steps" and "compare" out when the sources have no such thing. ' +
       '"takeaway": the one thing to remember, a sentence (at most 200). The stats and the points are what you cite.' +
       CITE_ASK +
       MAIN_ONLY,
+    askFor: (o) => KINDS.infographic.ask + posterAsk(o),
     counts: { fewer: '3', standard: '4 to 5', more: '6' },
     shape: infographic,
     example:
-      '{"title": "short title", "subtitle": "one line", "stats": [{"value": "32 bit", "label": "what it measures", "source": "file name", "quote": "words copied exactly from the source"}], "points": [{"icon": "cpu", "heading": "short heading", "text": "one or two sentences", "source": "file name", "quote": "words copied exactly from the source"}], "layout": "trio", "steps": {"heading": "how it works", "items": [{"label": "step", "text": "what happens"}], "flow": "across"}, "compare": {"heading": "A or B", "columns": ["A", "B"], "rows": [{"label": "speed", "cells": ["fast", "slow"]}]}, "takeaway": "the one thing to remember"}',
-    check: async (v, docs) => ({ ...v, layout: v.layout ?? undefined, steps: v.steps ?? undefined, compare: v.compare ?? undefined, subtitle: v.subtitle ?? undefined, stats: await verifyCites(docs, v.stats), points: await verifyCites(docs, v.points) }),
+      '{"title": "short title", "subtitle": "one line", "style": "dashboard", "stats": [{"value": "32 bit", "label": "what it measures", "source": "file name", "quote": "words copied exactly from the source"}], "charts": [{"heading": "what it shows", "kind": "column", "unit": "ns", "items": [{"label": "L1", "value": 1}, {"label": "RAM", "value": 100}], "source": "file name", "quote": "words copied exactly from the source"}], "pointsHeading": "short heading", "points": [{"icon": "cpu", "heading": "short heading", "text": "one or two sentences", "source": "file name", "quote": "words copied exactly from the source"}], "groups": [{"heading": "another part", "points": [{"icon": "zap", "heading": "short heading", "text": "one or two sentences", "source": "file name", "quote": "words copied exactly from the source"}]}], "steps": {"heading": "how it works", "items": [{"label": "step", "text": "what happens"}]}, "compare": {"heading": "A or B", "columns": ["A", "B"], "rows": [{"label": "speed", "cells": ["fast", "slow"]}]}, "takeaway": "the one thing to remember"}',
+    check: async (v, docs) => ({
+      ...v,
+      style: v.style ?? undefined,
+      steps: v.steps ?? undefined,
+      compare: v.compare ?? undefined,
+      subtitle: v.subtitle ?? undefined,
+      pointsHeading: v.pointsHeading ?? undefined,
+      stats: await verifyCites(docs, v.stats),
+      charts: await verifyCites(docs, v.charts.map((c: { unit?: string | null }) => ({ ...c, unit: c.unit ?? undefined }))),
+      points: await verifyCites(docs, v.points),
+      groups: await Promise.all(v.groups.map(async (g: { points: { source: string; quote: string }[] }) => ({ ...g, points: await verifyCites(docs, g.points) }))),
+    }),
   },
   mindmap: {
     label: 'Mind map',
@@ -965,6 +1005,7 @@ export const STUDIO_PARAMS = {
   speakers: { type: 'number', description: 'podcast only: how many voices: brief 1, lesson 1 or 2, critique 2 or 3, the others 2 to 4' },
   look: { type: 'string', enum: ['auto', ...LOOKS], description: 'slides and video only: how the slides look. Leave out (auto) for the model to pick what fits; only when the user asks for one' },
   pictures: { type: 'string', enum: ['default', 'more'], description: 'slides and video only: more = a drawn picture on most slides (when an Image model is picked). Leave out for the default few' },
+  poster: { type: 'string', enum: ['auto', ...POSTER_STYLES], description: 'infographic only: its style: dashboard (cards of charts on a light page), report (outlined cards with pill headings on cream), insights (bold title, numbered sections on squared paper), midnight (dark navy), pastel (soft colours), editorial (black, white and red) or pop (bright and bold). Leave out (auto) for the model to pick; only when the user asks for one' },
   voices: { type: 'array', items: { type: 'string' }, description: "podcast: each speaker's voice in order; video: one voice, the narrator's. Given by the id or name of a voice of the Voice tab's model, '' for that speaker's default; only when the user names voices (a wrong one gets the list back). Leave out for the defaults, taking turns female and male" },
 };
 
@@ -1001,6 +1042,7 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
           voices: Array.isArray(a.voices) && a.voices.length ? a.voices.map(String) : undefined,
           look: a.look || undefined,
           pictures: a.pictures || undefined,
+          poster: a.poster || undefined,
           sources: sources.length ? sources : undefined,
           ui: ui || undefined,
         });
@@ -1009,6 +1051,7 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
         if (o.data.extras && kind !== 'studyguide') return { ok: false, text: 'extras is for a studyguide only: make each of those as its part of a studyguide.' };
         if ((o.data.style || o.data.speakers) && kind !== 'podcast') return { ok: false, text: 'style and speakers are for a podcast only: leave them out for this kind.' };
         if ((o.data.look || o.data.pictures) && kind !== 'slides' && kind !== 'video') return { ok: false, text: 'look and pictures are for slides and video only: leave them out for this kind.' };
+        if (o.data.poster && kind !== 'infographic') return { ok: false, text: 'poster is for an infographic only: leave it out for this kind.' };
         if (o.data.voices && kind !== 'podcast' && kind !== 'video') return { ok: false, text: 'voices are for a podcast or a video only: leave them out for this kind.' };
         if (o.data.voices && kind === 'video' && o.data.voices.length > 1) return { ok: false, text: 'a video has one narrator: give one voice.' };
         if (kind === 'podcast' || kind === 'video') {
@@ -1118,6 +1161,7 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
         const raw = kind.extras && o.extras?.length ? { ...p.value, ...(await missingExtras(p.value, text)) } : p.value;
         let value = kind.check ? await kind.check(raw, docs) : raw;
         if (kind.illustrate && o.look && o.look !== 'auto') (value as Deck).style = o.look; // picked in Studio: whatever the model wrote
+        if (kind === KINDS.infographic && o.poster && o.poster !== 'auto') (value as { style?: string }).style = o.poster; // likewise
         if (kind.illustrate) value = await illustrate(id, value as Deck, o, signal);
         if (kind.record) return await recordInto(id, value as Podcast, o, signal, recordPodcast);
         if (kind.narrate) return await recordInto(id, value as Video, o, signal, narrateVideo);

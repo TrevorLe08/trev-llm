@@ -311,7 +311,7 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 | **Quiz** | Từng câu, có gợi ý và giải thích; **Explain** hỏi tiếp trong chat. Thoát ra vẫn làm tiếp được. **Extend mode**: câu hỏi mới phát triển từ nguồn |
 | **Mind map** | Mở gập từng nhánh, kéo, **Ctrl + cuộn** để zoom; tải SVG/PNG; dấu **?** để hỏi về một ý |
 | **Slides** | Xem từng trang; tải PDF, PNG hoặc .zip. Mỗi slide một bố cục hợp nội dung, công thức LaTeX hiện đúng |
-| **Infographic** | Poster số liệu và ý chính, đổi bố cục ngay trên poster; tải SVG/PNG |
+| **Infographic** | Một poster dài gồm số liệu, biểu đồ và ý chính, mỗi phần một kiểu trình bày, theo style chọn lúc tạo (7 style hoặc Auto); tải SVG/PNG |
 | **Podcast** | **Conversation** (2–4 người) hoặc **Lesson** (1–2 giáo viên); ngắn ~3 phút, vừa ~6, dài ~11. Sóng âm để tua, tốc độ 0,5×–2×, kịch bản tô sáng câu đang đọc |
 | **Video** | Slide có thuyết minh thành file **MP4** kết thúc bằng cảnh logo. Chọn **Visual style** và số ảnh minh hoạ (cần model **Image**). Phím Space/K, ←/→, F, C |
 

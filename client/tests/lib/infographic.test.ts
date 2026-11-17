@@ -1,23 +1,33 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { THEMES, WIDTH, contrast, layoutInfographic, wrap, type Item } from '../../src/lib/infographic.ts';
-import { antvData, antvTemplates } from '../../src/lib/antv.ts';
+import { STYLES, WIDTH, contrast, layoutPoster, planSections, seeded, wrap, type Item, type Section, type Size } from '../../src/lib/infographic.ts';
+import type { InfographicContent, PosterStyle } from '../../src/types.ts';
 
 // A monospace font: every character is half the font size wide.
 const measure = (text: string, size: number) => text.length * size * 0.5;
+const icon = (name: string) => `icon:${name}`;
 const cite = { source: 'a.pdf', quote: 'q', page: 2, verified: true };
 const point = (i: number, text = 'Một câu ngắn.') => ({ icon: 'cpu', heading: `Ý ${i}`, text, ...cite });
-const minimal = { title: 'Bộ nhớ đệm', stats: [], points: [point(1), point(2), point(3)], takeaway: 'Nhớ điều này.' };
-const full = {
+const minimal: InfographicContent = { title: 'Bộ nhớ đệm', stats: [], points: [point(1), point(2), point(3)], takeaway: 'Nhớ điều này.' };
+const full: InfographicContent = {
   ...minimal,
   subtitle: 'Vì sao CPU không chờ RAM',
-  stats: [{ value: '32 bit', label: 'độ rộng', ...cite }, { value: '1971', label: 'năm ra đời', ...cite, verified: false }],
-  points: [point(1), point(2, 'Một câu dài hơn nhiều, '.repeat(12)), point(3), point(4)],
+  stats: [{ value: '32 bit', label: 'độ rộng', ...cite }, { value: '95%', label: 'tỉ lệ trúng', ...cite, verified: false }],
+  charts: [{ heading: 'Thời gian', unit: 'ns', kind: 'column', items: [{ label: 'L1', value: 1 }, { label: 'RAM', value: 100 }], ...cite, page: 5 }],
+  pointsHeading: 'Ý chính',
+  points: [point(1), { ...point(2), verified: false }, point(3), point(4)],
+  groups: [{ heading: 'Lỗi hay gặp', points: [point(5), point(6), point(7)] }, { heading: 'Mẹo', points: [point(8), point(9)] }],
   steps: { heading: 'Cách hoạt động', items: [{ label: 'Tra', text: 'Tìm trong cache.' }, { label: 'Trượt', text: 'Đọc từ RAM.' }, { label: 'Nạp', text: 'Chép vào cache.' }] },
-  compare: { heading: 'SRAM và DRAM', columns: ['SRAM', 'DRAM'] as [string, string], rows: [{ label: 'Tốc độ', cells: ['nhanh', 'chậm hơn'] as [string, string] }, { label: 'Giá', cells: ['đắt', 'rẻ'] as [string, string] }] },
+  compare: { heading: 'SRAM và DRAM', columns: ['SRAM', 'DRAM'], rows: [{ label: 'Tốc độ', cells: ['nhanh', 'chậm hơn'] }, { label: 'Giá', cells: ['đắt', 'rẻ'] }] },
 };
-const bottom = (i: Item) => (i.kind === 'text' ? i.y + i.lines.length * i.lh : i.kind === 'line' ? Math.max(i.y1, i.y2) : i.kind === 'mark' ? i.y + 10 : i.y + (i.kind === 'icon' ? i.size : i.h));
-const rects = (items: Item[]) => items.filter((i): i is Extract<Item, { kind: 'rect' }> => i.kind === 'rect');
+const STYLE_NAMES = Object.keys(STYLES) as PosterStyle[];
+const bottom = (i: Item) => (i.kind === 'text' ? i.y + i.lines.length * i.lh : i.kind === 'line' ? Math.max(i.y1, i.y2) : i.kind === 'mark' ? i.y + 10 : i.kind === 'ring' ? i.y + i.r : i.kind === 'icon' ? i.y + i.size : i.y + i.h);
+const of = <K extends Item['kind']>(items: Item[], kind: K) => items.filter((i): i is Extract<Item, { kind: K }> => i.kind === kind);
+// every AntV card the same size, narrow (fits half the page) unless named wide
+const sizes = (s: Section[], wide: string[] = []): Record<string, Size> => Object.fromEntries(s.filter((x) => x.antv).map((x) => [x.key, wide.includes(x.key) ? { w: 760, h: 300 } : { w: 420, h: 240 }]));
+const inside = (l: ReturnType<typeof layoutPoster>) =>
+  l.height === Math.ceil(Math.max(...l.items.filter((i) => i.kind !== 'grid').map(bottom)) + 40) && // a bottom margin of 40
+  l.items.every((i) => (i.kind === 'line' ? Math.max(i.x1, i.x2) <= WIDTH : i.kind === 'rect' || i.kind === 'embed' || i.kind === 'grid' ? i.x >= 0 && i.x + i.w <= WIDTH + 0.01 : i.x <= WIDTH));
 
 test('wrap: greedy lines no wider than the width; a word wider than the width is broken', () => {
   assert.deepEqual(wrap('aaa bbb ccc ddd', 50, 10, false, measure), ['aaa bbb', 'ccc ddd']); // 10 characters of 5 px
@@ -26,128 +36,103 @@ test('wrap: greedy lines no wider than the width; a word wider than the width is
   assert.deepEqual(wrap('', 50, 10, false, measure), []);
 });
 
-test('the colour themes keep every text on its background at a contrast of 4.5 or more', () => {
-  for (const [name, c] of Object.entries(THEMES))
-    for (const [fg, bg] of [['ink', 'bg'], ['ink', 'card'], ['ink', 'accentSoft'], ['muted', 'bg'], ['muted', 'card'], ['onAccent', 'accent'], ['accent', 'bg'], ['accent', 'card']] as const)
+test('every style keeps every text on its background at a contrast of 4.5 or more', () => {
+  for (const [name, { colors: c }] of Object.entries(STYLES))
+    for (const [fg, bg] of [['ink', 'bg'], ['ink', 'panel'], ['ink', 'card'], ['ink', 'soft'], ['muted', 'bg'], ['muted', 'panel'], ['muted', 'card'], ['onAccent', 'accent'], ['onAccent', 'accent2'], ['onAccent', 'ink'], ['accent', 'panel'], ['accent', 'card'], ['accent2', 'panel'], ['accent2', 'bg']] as const)
       assert.ok(contrast(c[fg], c[bg]) >= 4.5, `${name}: ${fg} on ${bg} is ${contrast(c[fg], c[bg]).toFixed(2)}`);
   assert.equal(contrast('#000000', '#ffffff'), 21);
+  assert.ok(STYLE_NAMES.length >= 7);
 });
 
-test('layout: everything is inside the poster, which is as tall as its content', () => {
-  const a = layoutInfographic(minimal, measure);
-  const b = layoutInfographic(full, measure);
-  assert.equal(a.width, WIDTH);
-  assert.ok(b.height > a.height);
-  for (const l of [a, b]) {
-    assert.equal(l.height, Math.ceil(Math.max(...l.items.map(bottom)) + 40)); // a bottom margin of 40
-    assert.ok(l.items.every((i) => (i.kind === 'rect' ? i.x >= 0 && i.x + i.w <= WIDTH : i.kind === 'line' ? Math.max(i.x1, i.x2) <= WIDTH : i.x <= WIDTH)));
+test('the layouts: random but the same for the same content, no layout twice, each one that fits its part', () => {
+  const a = planSections(full, icon);
+  assert.deepEqual(planSections(full, icon), a); // seeded by the content
+  assert.deepEqual(a.map((s) => s.key), ['group0', 'chart0', 'steps', 'group1', 'compare', 'group2']); // the ideas, the charts and the rest taking turns
+  const picked = a.filter((s) => !s.key.startsWith('chart')).map((s) => s.variant);
+  assert.equal(new Set(picked).size, picked.length);
+  assert.equal(a[1].variant, 'chart-column-simple');
+  // over many posters every own layout and some AntV cards come up, and never one that does not fit
+  const seen = new Set<string>();
+  for (let i = 0; i < 300; i++) {
+    const d = { ...full, title: `Bài ${i}`, points: full.points.slice(0, 3 + (i % 3)) };
+    for (const s of planSections(d, icon)) {
+      seen.add(s.variant);
+      const n = s.points?.length ?? s.steps?.length ?? 0;
+      if (s.variant === 'trio') assert.ok(n === 3 || n === 6);
+      if (s.variant === 'across' || s.variant === 'list-row-horizontal-icon-arrow') assert.ok(n <= 5);
+      assert.equal(!!s.antv, s.variant.includes('-'));
+    }
   }
-  // more text, more height
-  const longer = layoutInfographic({ ...minimal, points: [point(1, 'chữ '.repeat(80)), point(2), point(3)] }, measure);
-  assert.ok(longer.height > a.height);
-  assert.ok(layoutInfographic({ ...minimal, points: [...minimal.points, point(4), point(5), point(6)] }, measure).height > a.height);
+  for (const v of ['grid', 'list', 'trio', 'timeline', 'numbered', 'spotlight', 'across', 'down', 'table']) assert.ok(seen.has(v), v);
+  assert.ok([...seen].filter((v) => v.includes('-')).length >= 10);
+  // an AntV card of ideas: ⚠ on one not found in its source, two columns for a grid card
+  const antv = planSections({ ...full, title: [...Array(50).keys()].map(String).find((t) => planSections({ ...full, title: t }, icon)[0].variant === 'list-grid-badge-card')! }, icon)[0];
+  assert.deepEqual(antv.antv!.design, { structure: { type: 'list-grid', columns: 2 } });
+  assert.equal((antv.antv!.data.items[1] as { label: string }).label, '⚠ Ý 2');
+  assert.notEqual(seeded('a')(), seeded('b')());
 });
 
-test('layout: the cards of a row are as tall as the tallest; the cards of another row are not', () => {
-  const l = layoutInfographic({ ...minimal, points: [point(1), point(2, 'Một câu dài hơn nhiều, '.repeat(12)), point(3), point(4)] }, measure);
-  const cards = rects(l.items).filter((r) => r.fill === 'card' && r.r === 16);
-  assert.equal(cards.length, 4);
-  assert.equal(cards[0].h, cards[1].h);
-  assert.equal(cards[2].h, cards[3].h);
-  assert.ok(cards[0].h > cards[2].h);
-  assert.equal(cards[0].y, cards[1].y);
-  assert.ok(cards[2].y > cards[0].y + cards[0].h); // a gap between the rows
-
-  // the headline numbers are a row of their own, above the ideas
-  const all = rects(layoutInfographic(full, measure).items).filter((r) => r.fill === 'card' && r.r === 16);
-  assert.equal(all.length, 6);
-  assert.deepEqual([all[0].y === all[1].y, all[0].h === all[1].h, all[2].y > all[0].y + all[0].h], [true, true, true]);
+test('layout: every style, and every layout of a part, inside the poster, which is as tall as its content', () => {
+  for (const style of STYLE_NAMES) {
+    const s = planSections(full, icon);
+    const l = layoutPoster(full, style, s, sizes(s, ['chart0']), measure);
+    assert.equal(l.width, WIDTH);
+    assert.ok(inside(l), style);
+    assert.equal(of(l.items, 'embed').length, s.filter((x) => x.antv).length); // every AntV card drawn once
+    assert.equal(of(l.items, 'grid').length, STYLES[style].chrome === 'insights' ? 1 : 0); // squared paper
+  }
+  // each own layout, in half the page and across it
+  const base = planSections(full, icon);
+  for (const variant of ['grid', 'list', 'trio', 'timeline', 'numbered', 'spotlight']) {
+    const s: Section[] = [{ key: 'g', heading: 'Ý', variant, points: [point(1), { ...point(2), verified: false }, point(3)] }];
+    const l = layoutPoster(minimal, 'dashboard', s, {}, measure);
+    assert.ok(inside(l), variant);
+    assert.equal(of(l.items, 'mark').length, 1, variant); // the unverified point
+  }
+  for (const variant of ['across', 'down']) assert.ok(inside(layoutPoster(full, 'report', [{ key: 's', heading: 'B', variant, steps: full.steps!.items }], {}, measure)), variant);
+  assert.ok(inside(layoutPoster(full, 'midnight', [{ key: 'c', heading: 'C', variant: 'table', compare: full.compare }], {}, measure)));
+  assert.ok(base.length > 0);
 });
 
-test('layout: a section that is not there leaves no gap', () => {
-  const header = (l: ReturnType<typeof layoutInfographic>) => rects(l.items)[0].h; // the accent band
-  const firstCard = (l: ReturnType<typeof layoutInfographic>) => rects(l.items).find((r) => r.fill === 'accentSoft')!.y; // the icon box of the first point
-  const a = layoutInfographic(minimal, measure);
-  assert.equal(firstCard(a), header(a) + 32 + 24); // straight under the header, no empty stats row
-  const withStats = layoutInfographic({ ...minimal, stats: full.stats }, measure);
-  assert.ok(firstCard(withStats) > firstCard(a) + 60);
-  // steps and comparison: nothing of them without
-  const types = (l: ReturnType<typeof layoutInfographic>) => l.items.filter((i) => i.kind === 'line' && i.color === 'accentSoft').length;
-  assert.equal(types(a), 0);
-  assert.equal(types(layoutInfographic({ ...minimal, steps: full.steps }, measure)), 2); // a connector between each two steps
-  // no subtitle: a shorter header
-  assert.ok(header(layoutInfographic({ ...minimal, subtitle: 'Một dòng' }, measure)) > header(a));
+test('layout: parts that fit half the page two to a row, ending level; one too wide across the page', () => {
+  const s: Section[] = [
+    { key: 'a', heading: 'A', variant: 'list', points: [point(1), point(2), point(3), point(4)] },
+    { key: 'b', heading: 'B', variant: 'list-grid-badge-card', antv: { data: { items: [] } } },
+    { key: 'c', heading: 'C', variant: 'chart-bar-plain-text', antv: { data: { items: [] } } },
+  ];
+  const l = layoutPoster(minimal, 'dashboard', s, { b: { w: 420, h: 100 }, c: { w: 760, h: 200 } }, measure);
+  const half = (WIDTH - 96 - 24) / 2;
+  const panels = of(l.items, 'rect').filter((r) => r.fill === 'panel');
+  assert.deepEqual(panels.map((p) => Math.round(p.w)), [half, half, WIDTH - 96]);
+  assert.equal(panels[0].y, panels[1].y);
+  assert.equal(panels[0].y + panels[0].h, panels[1].y + panels[1].h); // the shorter grew
+  const b = of(l.items, 'embed').find((e) => e.key === 'b')!;
+  assert.ok(Math.abs(b.y + b.h / 2 - (panels[1].y + panels[1].h / 2)) < 30); // its card kept in the middle
+  assert.ok(panels[2].y > panels[0].y + panels[0].h);
+  // a part that fits half the page with none beside it goes across
+  const lone = layoutPoster(minimal, 'dashboard', s.slice(0, 1), {}, measure);
+  assert.equal(Math.round(of(lone.items, 'rect').find((r) => r.fill === 'panel')!.w), WIDTH - 96);
 });
 
-test('layout: an item that was not found in its source is marked; the sources are listed once each', () => {
-  const l = layoutInfographic(full, measure);
-  const marks = l.items.filter((i) => i.kind === 'mark');
-  assert.equal(marks.length, 1);
-  assert.match((marks[0] as { tip: string }).tip, /not found in a\.pdf/);
-  const footer = l.items.filter((i) => i.kind === 'text' && i.size === 14);
-  assert.equal(footer.length, 1);
-  assert.deepEqual((footer[0] as { lines: string[] }).lines, ['a.pdf, page 2']);
-  const two = layoutInfographic({ ...full, points: [{ ...point(1), page: 5 }, { ...point(2), page: 3 }, { ...point(3), page: null }, { ...point(4), source: 'b.md', page: null }] }, measure);
-  assert.deepEqual((two.items.find((i) => i.kind === 'text' && i.size === 14) as { lines: string[] }).lines, ['a.pdf, pages 2, 3, 5 · b.md']);
+test('layout: the headline numbers, a percentage as a ring; unverified ones marked; the sources once each with their pages', () => {
+  const s = planSections(full, icon);
+  const l = layoutPoster(full, 'report', s, sizes(s), measure);
+  assert.deepEqual(of(l.items, 'ring').map((r) => r.pct), [0.95]);
+  const bad = { ...full, charts: [{ ...full.charts![0], verified: false }] };
+  const marks = (d: InfographicContent) => of(layoutPoster(d, 'report', planSections(d, icon), sizes(s), measure).items, 'mark').length;
+  assert.equal(marks(bad), marks(full) + 1); // the chart too
+  const footer = of(l.items, 'text').filter((t) => t.size === 14 && t.weight === 400 && t.color === 'muted').at(-1)!;
+  assert.deepEqual(footer.lines, ['a.pdf, pages 2, 5']);
+  // report: a pill on each part with a heading, in turn orange and blue
+  const pills = of(l.items, 'rect').filter((r) => r.h === 30 && r.r === 15);
+  assert.equal(pills.length, s.filter((x) => x.heading).length);
+  assert.deepEqual(pills.slice(0, 2).map((p) => p.fill), ['accent', 'accent2']);
 });
 
-test('layout: the ideas as a list (one wide card each) or in three columns; short steps in a row', () => {
-  const cards = (layout: 'grid' | 'list' | 'trio') => rects(layoutInfographic({ ...minimal, layout }, measure).items).filter((r) => r.fill === 'card' && r.r === 16);
-  const list = cards('list');
-  assert.deepEqual([list.length, list.every((c) => c.w === WIDTH - 96), list[1].y > list[0].y + list[0].h], [3, true, true]);
-  const trio = cards('trio');
-  assert.deepEqual([trio.length, new Set(trio.map((c) => c.y)).size, trio[0].w < (WIDTH - 96) / 2], [3, 1, true]); // one row of three
-  assert.equal(cards('grid')[0].w, (WIDTH - 96 - 24) / 2);
-
-  const across = layoutInfographic({ ...minimal, steps: { ...full.steps, flow: 'across' } }, measure).items;
-  const circles = rects(across).filter((r) => r.fill === 'accent' && r.r === 24);
-  const links = across.filter((i): i is Extract<Item, { kind: 'line' }> => i.kind === 'line' && i.color === 'accentSoft');
-  assert.deepEqual([circles.length, new Set(circles.map((c) => c.y)).size, links.length, links.every((l) => l.y1 === l.y2)], [3, 1, 2, true]);
-  // too many steps for a row: top to bottom anyway
-  const six = { ...full.steps, flow: 'across' as const, items: [...full.steps.items, ...full.steps.items] };
-  assert.equal(new Set(rects(layoutInfographic({ ...minimal, steps: six }, measure).items).filter((r) => r.fill === 'accent' && r.r === 24).map((c) => c.y)).size, 6);
-});
-
-test('layout: a timeline zigzags along one line; numbered has no cards; spotlight puts the first point in a wide accent card', () => {
-  const five = { ...minimal, points: [point(1), point(2, 'chữ '.repeat(60)), point(3), point(4), point(5)] };
-  const inside = (l: ReturnType<typeof layoutInfographic>) =>
-    l.items.every((i) => (i.kind === 'rect' ? i.x >= 0 && i.x + i.w <= WIDTH : i.kind === 'line' ? Math.max(i.x1, i.x2) <= WIDTH : i.x <= WIDTH)) && l.height === Math.ceil(Math.max(...l.items.map(bottom)) + 40);
-
-  const t = layoutInfographic({ ...five, layout: 'timeline' }, measure);
-  const cards = rects(t.items).filter((r) => r.fill === 'card' && r.r === 16);
-  assert.equal(cards.length, 5);
-  assert.deepEqual(cards.map((c) => c.x > WIDTH / 2), [false, true, false, true, false]); // alternate sides
-  for (let i = 2; i < 5; i++) assert.ok(cards[i].y >= cards[i - 2].y + cards[i - 2].h); // never over the card before on its side
-  for (let i = 1; i < 5; i++) assert.ok(cards[i].y > cards[i - 1].y);
-  assert.equal(rects(t.items).filter((r) => r.fill === 'accent' && r.r === 26).length, 5); // a dot each
-  assert.ok(inside(t));
-
-  const n = layoutInfographic({ ...five, layout: 'numbered' }, measure);
-  assert.equal(rects(n.items).filter((r) => r.fill === 'card').length, 0);
-  assert.deepEqual(n.items.filter((i) => i.kind === 'text' && i.size === 48).map((i) => (i as { lines: string[] }).lines[0]), ['01', '02', '03', '04', '05']);
-  assert.ok(inside(n));
-
-  const s = layoutInfographic({ ...five, layout: 'spotlight' }, measure);
-  const hero = rects(s.items).filter((r) => r.fill === 'accent' && r.r === 16);
-  const rest = rects(s.items).filter((r) => r.fill === 'card' && r.r === 16);
-  assert.deepEqual([hero.length, hero[0].w, rest.length, rest.every((r) => r.y > hero[0].y + hero[0].h)], [1, WIDTH - 96, 4, true]);
-  assert.equal(rest[0].w, (WIDTH - 96 - 24) / 2); // 4 left: two columns
-  assert.equal(rects(layoutInfographic({ ...minimal, points: [...five.points.slice(0, 4)], layout: 'spotlight' }, measure).items).filter((r) => r.fill === 'card' && r.r === 16)[0].w, (WIDTH - 96 - 48) / 3); // 3 left: three
-  assert.ok(inside(s));
-});
-
-test('antv: the ideas with icons and a warning sign when not verified; steps or ideas in order; the comparison as two columns', () => {
-  const icon = (name: string) => `icon:${name}`;
-  const pts = antvData({ ...full, points: [point(1), { ...point(2), verified: false }, point(3)] }, 'list-grid-badge-card', icon);
-  assert.deepEqual(pts.items.map((i) => [i.label, (i as { icon?: string }).icon]), [['Ý 1', 'icon:cpu'], ['⚠ Ý 2', 'icon:cpu'], ['Ý 3', 'icon:cpu']]);
-  assert.equal(pts.title, full.title);
-  assert.deepEqual(antvData(full, 'sequence-steps-badge-card', icon).items.map((i) => i.label), ['Tra', 'Trượt', 'Nạp']);
-  assert.equal(antvData(minimal, 'sequence-steps-badge-card', icon).items.length, 3); // no steps: the ideas
-  const cmp = antvData(full, 'compare-binary-horizontal-badge-card-vs', icon);
-  assert.deepEqual(cmp.items.map((i) => [i.label, (i as { children: { desc: string }[] }).children.map((c) => c.desc)]), [['SRAM', ['nhanh', 'đắt']], ['DRAM', ['chậm hơn', 'rẻ']]]);
-  assert.ok(!antvTemplates(minimal).some((t) => t.startsWith('compare-'))); // no comparison, no templates for one
-  assert.ok(antvTemplates(full).some((t) => t.startsWith('compare-')));
-});
-test('antv: the comparison names its sides under the heading', () => {
-  assert.equal(antvData(full, 'compare-binary-horizontal-badge-card-vs', String).desc, '◀ SRAM · DRAM ▶');
+test('layout: insights labels its parts with their number, on the side of their column, and has no cards', () => {
+  const s = planSections(full, icon);
+  const l = layoutPoster(full, 'insights', s, sizes(s), measure);
+  const labels = of(l.items, 'text').filter((t) => t.spacing === 4);
+  assert.deepEqual(labels.map((t) => t.lines[0].slice(0, 2)), s.map((_, i) => String(i + 1).padStart(2, '0')));
+  assert.equal(of(l.items, 'rect').filter((r) => r.fill === 'panel').length, 0);
 });

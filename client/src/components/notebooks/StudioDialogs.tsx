@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Popover } from 'radix-ui';
 import { Check, ChevronDown, Copy, FileText, FolderOpen, Info, ListChecks, MessageSquare, Sparkles, Table2, WandSparkles, type LucideIcon } from 'lucide-react';
-import type { NotebookView, StudioExtra, StudioOptions, StudioOutput } from '@/types.ts';
+import type { NotebookView, PosterStyle, StudioExtra, StudioOptions, StudioOutput } from '@/types.ts';
+import { STYLES as POSTERS } from '@/lib/infographic.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -147,6 +148,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
   const [busy, setBusy] = useState(false);
   const [style, setStyle] = useState<Format>('talk');
   const [look, setLook] = useState<'auto' | Look>('auto');
+  const [poster, setPoster] = useState<'auto' | PosterStyle>('auto');
   const [pictures, setPictures] = useState<keyof typeof PICTURES>('default');
   const deck = k.kind === 'slides' || k.kind === 'video';
   const { data: image } = useQuery({ ...imageQuery, enabled: deck });
@@ -162,6 +164,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
     setBusy(true);
     const o: StudioOptions = { sources: picked };
     if (k.count || k.podcast) o.count = count;
+    if (k.kind === 'infographic' && poster !== 'auto') o.poster = poster;
     if (deck) {
       if (look !== 'auto') o.look = look;
       if (pictures !== 'default') o.pictures = pictures;
@@ -254,6 +257,52 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
                 <p className="text-xs text-muted-foreground">Automatic takes turns female and male, in the podcast&apos;s language. Read with {voice?.choice?.model ?? 'the Voice tab\'s model'}.</p>
               </div>
             </>
+          )}
+          {k.kind === 'infographic' && (
+            <div className="space-y-2 sm:col-span-2">
+              <p className="text-sm font-medium">Poster style</p>
+              <div role="radiogroup" aria-label="Poster style" className="grid grid-cols-4 gap-2">
+                {(['auto', ...(Object.keys(POSTERS) as PosterStyle[])] as const).map((p) => {
+                  const v = POSTERS[p === 'auto' ? 'dashboard' : p];
+                  const c = v.colors;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      role="radio"
+                      aria-checked={poster === p}
+                      onClick={() => setPoster(p)}
+                      title={p === 'auto' ? 'The AI picks the style that fits the subject' : v.hint}
+                      className={cn('overflow-hidden rounded-xl border text-left transition-colors hover:border-primary/60', poster === p && 'border-primary ring-2 ring-primary/40')}
+                    >
+                      {/* a tiny poster in that style: its title and four panels, as that style draws them */}
+                      <span
+                        className="grid aspect-video grid-cols-2 content-start gap-1 p-2"
+                        style={{ backgroundColor: c.bg, backgroundImage: v.chrome === 'insights' && p !== 'auto' ? `linear-gradient(${c.line} 1px, transparent 1px), linear-gradient(90deg, ${c.line} 1px, transparent 1px)` : undefined, backgroundSize: '8px 8px' }}
+                      >
+                        {p === 'auto' ? (
+                          <Sparkles className="col-span-2 mx-auto mt-3 size-5 text-primary" />
+                        ) : (
+                          <>
+                            <span className={cn('col-span-2 h-1.5 rounded-full', v.chrome === 'report' ? 'w-3/4' : 'w-2/3 justify-self-center')} style={{ background: c.ink }} />
+                            {v.palette.slice(0, 4).map((col, i) => (
+                              <span key={i} className="flex h-4 items-end gap-0.5 rounded-sm p-0.5" style={v.chrome === 'insights' ? { borderTop: `1px solid ${c.ink}` } : { background: c.panel, outline: `1px solid ${c.line}` }}>
+                                <span className="w-1 rounded-sm" style={{ height: `${40 + i * 15}%`, background: col }} />
+                                <span className="w-1 rounded-sm" style={{ height: `${90 - i * 15}%`, background: v.palette[(i + 1) % v.palette.length] }} />
+                              </span>
+                            ))}
+                          </>
+                        )}
+                      </span>
+                      <span className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium">
+                        {poster === p && <Check className="size-3.5 text-primary" />}
+                        {p === 'auto' ? 'Auto' : v.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
           {deck && (
             <>
@@ -442,6 +491,7 @@ export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind
     options.style && FORMATS[options.style]?.label,
     options.style && options.speakers && speakerOptions(options.style)[options.speakers],
     options.look && options.look !== 'auto' && `${LOOKS[options.look].label} style`,
+    options.poster && options.poster !== 'auto' && `${POSTERS[options.poster].label} poster`,
     options.pictures === 'more' && 'More pictures',
     k.podcast && options.count && LENGTHS[options.count],
     k.count && options.count && `${COUNTS[options.count]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode', ...(options.extras ?? []).map((e) => `+ ${EXTRAS[e].label}`)].filter(

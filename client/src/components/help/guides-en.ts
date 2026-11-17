@@ -311,7 +311,7 @@ Studio makes study material from the ticked sources, with the model picked in th
 | **Quiz** | One question at a time with hints and explanations; **Explain** asks more in the chat. Leave and come back to carry on. **Extend mode**: new questions grown from the sources |
 | **Mind map** | Fold and unfold branches, drag, **Ctrl + scroll** to zoom; SVG/PNG; the **?** beside an idea asks about it |
 | **Slides** | Page by page; PDF, PNG or .zip. Each slide gets a layout that fits it; LaTeX renders properly |
-| **Infographic** | A poster of figures and key ideas, layout switchable on the poster; SVG/PNG |
+| **Infographic** | One long poster of figures, charts and key ideas, each part in its own layout, in the style picked when making it (7 styles or Auto); SVG/PNG |
 | **Podcast** | **Conversation** (2–4 people) or **Lesson** (1–2 teachers); short ~3 min, medium ~6, long ~11. A waveform to seek, speed 0.5×–2×, the script highlighting the line being read |
 | **Video** | Narrated slides as an **MP4** ending on the logo scene. Pick a **Visual style** and the number of illustrations (needs an **Image** model). Keys Space/K, ←/→, F, C |
 
