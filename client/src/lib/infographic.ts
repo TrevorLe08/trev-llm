@@ -1,7 +1,7 @@
 import type { Cited, InfographicContent } from '@/types.ts';
 
 // An infographic as boxes and text on a poster 1080 px wide, as tall as its content: header, headline numbers, the main
-// ideas in two columns, an optional process and comparison, the takeaway, the sources. Pure: `measure` says how wide a text
+// ideas (in one of six layouts), an optional process and comparison, the takeaway, the sources. Pure: `measure` says how wide a text
 // is (the view passes the browser's, with the font it draws with), and what comes out is positions, not pixels, so the
 // view (components/notebooks/Infographic.tsx) and the files draw the same thing.
 export const WIDTH = 1080;
@@ -25,6 +25,8 @@ export const THEMES = {
   blue: { ...BASE, accent: '#1d4ed8', accentSoft: '#dbeafe' },
   green: { ...BASE, accent: '#047857', accentSoft: '#d1fae5' },
   orange: { ...BASE, accent: '#b45309', accentSoft: '#ffedd5' },
+  purple: { ...BASE, accent: '#6d28d9', accentSoft: '#ede9fe' },
+  dark: { ink: '#f1f5f9', muted: '#94a3b8', card: '#1e293b', line: '#334155', bg: '#0f172a', onAccent: '#0f172a', amber: '#f59e0b', accent: '#38bdf8', accentSoft: '#0c4a6e' },
 } satisfies Record<string, Record<Color, string>>;
 export type ThemeName = keyof typeof THEMES;
 
@@ -59,6 +61,8 @@ export function wrap(text: string, width: number, size: number, bold: boolean, m
   return lines;
 }
 
+type Point = InfographicContent['points'][number];
+
 // A piece of the poster, positions from its own top left; `h` is its height.
 interface Block {
   h: number;
@@ -77,14 +81,14 @@ export function layoutInfographic(d: InfographicContent, measure: Measure) {
   };
   const unverified = (c: Cited, x: number, y: number): Item[] => (c.verified ? [] : [{ kind: 'mark', x, y, tip: `Not verified: this passage was not found in ${c.source}` }]);
   // cards side by side in rows, the cards of a row as tall as the tallest
-  const grid = (cards: Block[], columns: number, width: number, gap: number) => {
+  const grid = (cards: Block[], columns: number, width: number, gap: number, fill: Color | null = 'card') => {
     const cw = (width - (columns - 1) * gap) / columns;
     let top = 0;
     const out: Item[] = [];
     for (let r = 0; r < cards.length; r += columns) {
       const row = cards.slice(r, r + columns);
       const h = Math.max(...row.map((c) => c.h));
-      row.forEach((c, i) => out.push({ kind: 'rect', x: i * (cw + gap), y: top, w: cw, h, r: 16, fill: 'card', stroke: 'line' }, ...move(c.items, i * (cw + gap), top)));
+      row.forEach((c, i) => out.push(...(fill ? [{ kind: 'rect', x: i * (cw + gap), y: top, w: cw, h, r: 16, fill, stroke: fill === 'card' ? 'line' : undefined } as const] : []), ...move(c.items, i * (cw + gap), top)));
       top += h + gap;
     }
     return { h: top - gap, items: out, cw };
@@ -119,15 +123,71 @@ export function layoutInfographic(d: InfographicContent, measure: Measure) {
     y += GAP;
   }
 
-  // the main ideas: cards in two columns (grid), one wide card each (list) or three columns (trio)
+  // the main ideas: cards in two columns (grid), one wide card each (list), three columns (trio), along a line (timeline),
+  // big numbers without cards (numbered), or the first one big and the rest under it (spotlight)
   {
     const style = d.layout ?? 'grid';
-    const columns = { grid: 2, list: 1, trio: 3 }[style];
-    const gap = style === 'list' ? 16 : 24;
-    const cw = (CW - (columns - 1) * gap) / columns;
-    const cards = d.points.map((p): Block => {
-      if (style === 'trio') {
-        // the icon big and centred on top, the words centred under it
+    const width = (columns: number, gap: number) => (CW - (columns - 1) * gap) / columns;
+    // a card with its icon in a box: the text under it (grid) or beside it (list, and the spotlight's first, on the accent)
+    const iconCard = (p: Point, cw: number, beside: boolean, hero = false): Block => {
+      const [hs, bs, ink] = hero ? [28, 20, 'onAccent' as const] : [22, 18, 'ink' as const];
+      const heading = text(24 + 52 + 16, 24, cw - 48 - 68 - 20, p.heading, hs, true, ink);
+      const [left, top] = beside ? [24 + 52 + 16, 24 + heading.h + 6] : [24, 24 + Math.max(52, heading.h) + 10];
+      const body = text(left, top, cw - left - 24, p.text, bs, false, ink);
+      return {
+        h: Math.max(top + body.h, 24 + 52) + 24,
+        items: [
+          { kind: 'rect', x: 24, y: 24, w: 52, h: 52, r: 14, fill: 'accentSoft' },
+          { kind: 'icon', name: p.icon, x: 24 + 12, y: 24 + 12, size: 28, color: 'accent' },
+          ...heading.items,
+          ...body.items,
+          ...unverified(p, cw - 22, 22),
+        ],
+      };
+    };
+    if (style === 'timeline') {
+      // cards on either side of a line down the middle, each a step lower than the last and below the one before it on its side
+      const cw = (CW - 72) / 2;
+      const tops: number[] = [];
+      const bottoms: number[] = [];
+      const cards: Item[] = [];
+      const dots: Item[] = [];
+      d.points.forEach((p, i) => {
+        const heading = text(24, 24, cw - 48, p.heading, 22, true, 'ink');
+        const body = text(24, 24 + heading.h + 6, cw - 48, p.text, 18, false, 'ink');
+        const h = 24 + heading.h + 6 + body.h + 24;
+        const top = i ? Math.max(tops[i - 1] + 76, i > 1 ? bottoms[i - 2] + 24 : 0) : 0;
+        const x = i % 2 ? cw + 72 : 0;
+        tops.push(top);
+        bottoms.push(top + h);
+        cards.push({ kind: 'rect', x, y: top, w: cw, h, r: 16, fill: 'card', stroke: 'line' }, ...move([...heading.items, ...body.items, ...unverified(p, cw - 22, 22)], x, top));
+        dots.push({ kind: 'rect', x: CW / 2 - 26, y: top, w: 52, h: 52, r: 26, fill: 'accent' }, { kind: 'icon', name: p.icon, x: CW / 2 - 14, y: top + 12, size: 28, color: 'onAccent' });
+      });
+      // the line goes under the dots: drawn first
+      add({ h: Math.max(...bottoms), items: [{ kind: 'line', x1: CW / 2, y1: 26, x2: CW / 2, y2: tops[tops.length - 1] + 26, color: 'accentSoft', width: 4 }, ...cards, ...dots] });
+    } else if (style === 'numbered') {
+      // no cards: a rule, a big number, the heading and the text, in two columns
+      const cw = width(2, 40);
+      const cards = d.points.map((p, i): Block => {
+        const num = text(0, 16, cw, String(i + 1).padStart(2, '0'), 48, true, 'accent');
+        const heading = text(0, 16 + num.h, cw, p.heading, 22, true, 'ink');
+        const body = text(0, 16 + num.h + heading.h + 6, cw, p.text, 18, false, 'ink');
+        return {
+          h: 16 + num.h + heading.h + 6 + body.h,
+          items: [{ kind: 'line', x1: 0, y1: 0, x2: cw, y2: 0, color: 'accent', width: 3 }, ...num.items, ...heading.items, ...body.items, ...unverified(p, cw - 10, 34)],
+        };
+      });
+      add(grid(cards, 2, CW, 40, null));
+    } else if (style === 'spotlight') {
+      const [first, ...rest] = d.points;
+      add(grid([iconCard(first, CW, true, true)], 1, CW, 0, 'accent'));
+      y += 24;
+      const columns = rest.length % 3 ? 2 : 3;
+      add(grid(rest.map((p) => iconCard(p, width(columns, 24), false)), columns, CW, 24));
+    } else if (style === 'trio') {
+      // the icon big and centred on top, the words centred under it
+      const cw = width(3, 24);
+      const cards = d.points.map((p): Block => {
         const heading = text(24, 24 + 64 + 14, cw - 48, p.heading, 22, true, 'ink', 'middle');
         const body = text(24, 24 + 64 + 14 + heading.h + 8, cw - 48, p.text, 18, false, 'ink', 'middle');
         return {
@@ -140,23 +200,12 @@ export function layoutInfographic(d: InfographicContent, measure: Measure) {
             ...unverified(p, cw - 22, 22),
           ],
         };
-      }
-      // grid: the text under the icon; list: the text beside it, under the heading
-      const heading = text(24 + 52 + 16, 24, cw - 48 - 68 - 20, p.heading, 22, true, 'ink');
-      const [left, top] = style === 'list' ? [24 + 52 + 16, 24 + heading.h + 6] : [24, 24 + Math.max(52, heading.h) + 10];
-      const body = text(left, top, cw - left - 24, p.text, 18, false, 'ink');
-      return {
-        h: Math.max(top + body.h, 24 + 52) + 24,
-        items: [
-          { kind: 'rect', x: 24, y: 24, w: 52, h: 52, r: 14, fill: 'accentSoft' },
-          { kind: 'icon', name: p.icon, x: 24 + 12, y: 24 + 12, size: 28, color: 'accent' },
-          ...heading.items,
-          ...body.items,
-          ...unverified(p, cw - 22, 22),
-        ],
-      };
-    });
-    add(grid(cards, columns, CW, gap));
+      });
+      add(grid(cards, 3, CW, 24));
+    } else {
+      const [columns, gap] = style === 'list' ? [1, 16] : [2, 24];
+      add(grid(d.points.map((p) => iconCard(p, width(columns, gap), style === 'list')), columns, CW, gap));
+    }
     y += GAP;
   }
 

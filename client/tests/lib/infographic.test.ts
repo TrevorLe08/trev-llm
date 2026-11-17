@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { THEMES, WIDTH, contrast, layoutInfographic, wrap, type Item } from '../../src/lib/infographic.ts';
+import { antvData, antvTemplates } from '../../src/lib/antv.ts';
 
 // A monospace font: every character is half the font size wide.
 const measure = (text: string, size: number) => text.length * size * 0.5;
@@ -105,4 +106,48 @@ test('layout: the ideas as a list (one wide card each) or in three columns; shor
   // too many steps for a row: top to bottom anyway
   const six = { ...full.steps, flow: 'across' as const, items: [...full.steps.items, ...full.steps.items] };
   assert.equal(new Set(rects(layoutInfographic({ ...minimal, steps: six }, measure).items).filter((r) => r.fill === 'accent' && r.r === 24).map((c) => c.y)).size, 6);
+});
+
+test('layout: a timeline zigzags along one line; numbered has no cards; spotlight puts the first point in a wide accent card', () => {
+  const five = { ...minimal, points: [point(1), point(2, 'chữ '.repeat(60)), point(3), point(4), point(5)] };
+  const inside = (l: ReturnType<typeof layoutInfographic>) =>
+    l.items.every((i) => (i.kind === 'rect' ? i.x >= 0 && i.x + i.w <= WIDTH : i.kind === 'line' ? Math.max(i.x1, i.x2) <= WIDTH : i.x <= WIDTH)) && l.height === Math.ceil(Math.max(...l.items.map(bottom)) + 40);
+
+  const t = layoutInfographic({ ...five, layout: 'timeline' }, measure);
+  const cards = rects(t.items).filter((r) => r.fill === 'card' && r.r === 16);
+  assert.equal(cards.length, 5);
+  assert.deepEqual(cards.map((c) => c.x > WIDTH / 2), [false, true, false, true, false]); // alternate sides
+  for (let i = 2; i < 5; i++) assert.ok(cards[i].y >= cards[i - 2].y + cards[i - 2].h); // never over the card before on its side
+  for (let i = 1; i < 5; i++) assert.ok(cards[i].y > cards[i - 1].y);
+  assert.equal(rects(t.items).filter((r) => r.fill === 'accent' && r.r === 26).length, 5); // a dot each
+  assert.ok(inside(t));
+
+  const n = layoutInfographic({ ...five, layout: 'numbered' }, measure);
+  assert.equal(rects(n.items).filter((r) => r.fill === 'card').length, 0);
+  assert.deepEqual(n.items.filter((i) => i.kind === 'text' && i.size === 48).map((i) => (i as { lines: string[] }).lines[0]), ['01', '02', '03', '04', '05']);
+  assert.ok(inside(n));
+
+  const s = layoutInfographic({ ...five, layout: 'spotlight' }, measure);
+  const hero = rects(s.items).filter((r) => r.fill === 'accent' && r.r === 16);
+  const rest = rects(s.items).filter((r) => r.fill === 'card' && r.r === 16);
+  assert.deepEqual([hero.length, hero[0].w, rest.length, rest.every((r) => r.y > hero[0].y + hero[0].h)], [1, WIDTH - 96, 4, true]);
+  assert.equal(rest[0].w, (WIDTH - 96 - 24) / 2); // 4 left: two columns
+  assert.equal(rects(layoutInfographic({ ...minimal, points: [...five.points.slice(0, 4)], layout: 'spotlight' }, measure).items).filter((r) => r.fill === 'card' && r.r === 16)[0].w, (WIDTH - 96 - 48) / 3); // 3 left: three
+  assert.ok(inside(s));
+});
+
+test('antv: the ideas with icons and a warning sign when not verified; steps or ideas in order; the comparison as two columns', () => {
+  const icon = (name: string) => `icon:${name}`;
+  const pts = antvData({ ...full, points: [point(1), { ...point(2), verified: false }, point(3)] }, 'list-grid-badge-card', icon);
+  assert.deepEqual(pts.items.map((i) => [i.label, (i as { icon?: string }).icon]), [['Ý 1', 'icon:cpu'], ['⚠ Ý 2', 'icon:cpu'], ['Ý 3', 'icon:cpu']]);
+  assert.equal(pts.title, full.title);
+  assert.deepEqual(antvData(full, 'sequence-steps-badge-card', icon).items.map((i) => i.label), ['Tra', 'Trượt', 'Nạp']);
+  assert.equal(antvData(minimal, 'sequence-steps-badge-card', icon).items.length, 3); // no steps: the ideas
+  const cmp = antvData(full, 'compare-binary-horizontal-badge-card-vs', icon);
+  assert.deepEqual(cmp.items.map((i) => [i.label, (i as { children: { desc: string }[] }).children.map((c) => c.desc)]), [['SRAM', ['nhanh', 'đắt']], ['DRAM', ['chậm hơn', 'rẻ']]]);
+  assert.ok(!antvTemplates(minimal).some((t) => t.startsWith('compare-'))); // no comparison, no templates for one
+  assert.ok(antvTemplates(full).some((t) => t.startsWith('compare-')));
+});
+test('antv: the comparison names its sides under the heading', () => {
+  assert.equal(antvData(full, 'compare-binary-horizontal-badge-card-vs', String).desc, '◀ SRAM · DRAM ▶');
 });

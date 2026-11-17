@@ -220,7 +220,7 @@ const infographic = z.object({
   subtitle: z.string().trim().max(160, 'longer than 160 characters: shorten it').nullish(),
   stats: z.array(z.object({ value: short(12), label: short(60), ...Cited })).max(4, 'at most 4 stats').default([]),
   points: z.array(z.object({ icon: z.string().trim().min(1), heading: short(50), text: short(220), ...Cited })).min(3, 'at least 3 points').max(6, 'at most 6 points'),
-  layout: z.enum(['grid', 'list', 'trio']).nullish().catch(null), // an unknown one is the default, not an error
+  layout: z.enum(['grid', 'list', 'trio', 'timeline', 'numbered', 'spotlight']).nullish().catch(null), // an unknown one is the default, not an error
   steps: z.object({ heading: short(50), items: z.array(z.object({ label: short(40), text: short(140) })).min(3, 'at least 3 steps').max(6, 'at most 6 steps'), flow: z.enum(['down', 'across']).nullish().catch(null) }).nullish(),
   compare: z
     .object({
@@ -481,7 +481,7 @@ export const KINDS: Record<string, Kind> = {
       'Make an infographic of the most important content of these sources, as structured content (the app draws it). ' +
       '"title" and a one-line "subtitle". "stats": the headline numbers, at most 4, each a short "value" (like "32 bit", "4×", "1971", at most 12 characters) and what it measures as "label": only numbers the sources state, never invented or worked out by you; leave "stats" empty when they give none. ' +
       `"points": {n} main ideas, each with an "icon" (one of: ${INFOGRAPHIC_ICONS.join(', ')}), a short "heading" (at most 50 characters) and a "text" of one or two sentences (at most 220). ` +
-      '"layout": how the points are laid out, picked from them: "grid" (two columns, for 4 or 6 points of the same weight), "list" (one under another, for 3 to 5 points with longer texts or in an order), "trio" (three columns with a big icon each, for 3 or 6 short points). ' +
+      '"layout": how the points are laid out, picked from them: "grid" (two columns, for 4 or 6 points of the same weight), "list" (one under another, for 3 to 5 points with longer texts or in an order), "trio" (three columns with a big icon each, for 3 or 6 short points), "timeline" (cards on both sides of a line, for 4 to 6 points in time order or stages), "numbered" (big numbers 01, 02… without cards, for 4 to 6 rules, tips or ranked points), "spotlight" (the first point large, the rest under it, for one central idea and 3 to 5 that support it). ' +
       '"steps": only if the sources describe a process or a sequence: a "heading", 3 to 6 "items", each a "label" (at most 40 characters) and a "text" (at most 140), and "flow": "across" (in a row, for 3 to 5 short steps) or "down" (one under another, for longer ones). ' +
       '"compare": only if they contrast two things: a "heading", two "columns" names, and 2 to 5 "rows", each a "label" and two "cells" (at most 80 characters each). Leave "steps" and "compare" out when the sources have no such thing. ' +
       '"takeaway": the one thing to remember, a sentence (at most 200). The stats and the points are what you cite.' +
