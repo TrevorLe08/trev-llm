@@ -102,7 +102,8 @@ export default function EffortPicker({ agent }: { agent: boolean }) {
               {!!burst && [0, 0.2, 0.4].map((d) => <span key={`${burst}-${d}`} className="effort-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-violet-400" style={{ animationDelay: `${d}s` }} />)}
             </Slider.Thumb>
           </Slider.Root>
-          <p className="mt-2 text-center text-[11px] leading-snug text-muted-foreground">
+          {/* always two lines high: a card that grew with a longer hint no longer fit above and flipped below the button */}
+          <p className="mt-2 min-h-[2lh] text-center text-[11px] leading-snug text-muted-foreground">
             {level !== picked ? `${name} doesn't take ${EFFORT_LABEL[picked]}: it uses ${EFFORT_LABEL[level]}.`
             : isAuto ? 'Applied to the model Auto picks, capped to what it takes.'
             : level === 'ultra' ? `${isAuto ? 'Its' : EFFORT_LABEL[own.at(-1)!]} thinking, twice the step and token limits, and it checks everything.`
