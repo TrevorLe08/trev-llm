@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "app-pages",
+  "description": "The app's own pages, from its server on this computer: they place the agent's browser (browser_place)",
+  "windows": [
+    "main"
+  ],
+  "remote": {
+    "urls": [
+      "http://localhost:*/*",
+      "http://127.0.0.1:*/*"
+    ]
+  },
+  "permissions": [
+    "allow-browser-start",
+    "allow-browser-new",
+    "allow-browser-close",
+    "allow-browser-place",
+    "allow-browser-focus-app"
+  ]
+}

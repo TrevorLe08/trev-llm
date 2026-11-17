@@ -78,7 +78,7 @@ export default function VoicePanel() {
       {target?.kind === 'llamacpp' && <p className="max-w-3xl text-sm text-muted-foreground">llama.cpp does not speak. Pick 9Router, a sub provider, or a speech server with an OpenAI speech API.</p>}
       {target?.location === 'cloud' && <p className="text-sm text-amber-600">Cloud: each line of a podcast is sent to {target.name} to be read aloud.</p>}
 
-      <div className="max-w-3xl space-y-3 rounded-lg border p-4">
+      <div className="max-w-3xl space-y-3 rounded-lg border bg-card p-4">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {st?.choice ? (
             <>

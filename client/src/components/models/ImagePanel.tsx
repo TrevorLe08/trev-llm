@@ -79,7 +79,7 @@ export default function ImagePanel() {
       {target?.kind === 'llamacpp' && <p className="max-w-3xl text-sm text-muted-foreground">llama.cpp cannot draw. Add a local image server (one with an OpenAI images API) as a provider or a sub provider.</p>}
       {target?.location === 'cloud' && <p className="text-sm text-amber-600">Cloud: each prompt, and the pictures it starts from, are sent to {target.name}, and each picture may cost money (see Usage).</p>}
 
-      <div className="max-w-3xl space-y-3 rounded-lg border p-4">
+      <div className="max-w-3xl space-y-3 rounded-lg border bg-card p-4">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {st?.choice ? (
             <>

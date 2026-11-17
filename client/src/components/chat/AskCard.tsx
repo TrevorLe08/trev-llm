@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router';
 import { ArrowLeft, ArrowRight, ChevronDown, CircleHelp, CornerDownLeft, ShieldCheck } from 'lucide-react';
 import { conversationQuery } from '@/api/queries.ts';
 import { useStore } from '@/state/store.ts';
@@ -39,6 +40,7 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
   const messages = useQuery(conversationQuery(conversationId)).data?.messages;
   const provider = useCurrentProvider();
   const [decided, setDecided] = useState<string[]>([]); // calls answered here, until the stream says so
+  const [, setParams] = useSearchParams();
 
   const pending = run?.rounds.flatMap((r) => r.calls).filter((c) => c.status === 'pending' && !decided.includes(c.id)) ?? [];
   const last = messages?.at(-1);
@@ -81,8 +83,11 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
           const c = pending[i];
           if (!a || !c) return;
           const other = a.other.trim();
-          void decideTool(run!.id, c.id, other ? 'deny' : (DECISIONS[APPROVE.findIndex((o) => o.label === a.picked[0])] ?? 'allow'));
+          const decision = other ? 'deny' : (DECISIONS[APPROVE.findIndex((o) => o.label === a.picked[0])] ?? 'allow');
+          void decideTool(run!.id, c.id, decision);
           if (other) void say(other);
+          // the user let the agent open a page: the browser view shows it (ChatPage.tsx), and only then
+          if (c.name === 'browser_open' && decision !== 'deny') setParams((p) => (p.set('browser', 'live'), p), { replace: true });
         });
         setDecided((d) => [...d, ...pending.map((c) => c.id)]);
       }}

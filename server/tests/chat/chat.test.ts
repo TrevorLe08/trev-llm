@@ -118,11 +118,20 @@ test('an effort level the provider refuses is asked again one level lower, down 
   reply = refuse((e) => e !== 'max' && e !== 'xhigh');
   assert.equal((await ask('max')).finish, 'stop');
   assert.deepEqual(seen.map((b) => b.reasoning_effort), ['max', 'xhigh', 'high']);
+  seen.length = 0; // kept: the next request starts at the level it took
+  assert.equal((await ask('max')).finish, 'stop');
+  assert.deepEqual(seen.map((b) => b.reasoning_effort), ['high']);
+  seen.length = 0; // a lower level than that is sent as it is
+  assert.equal((await ask('low')).finish, 'stop');
+  assert.deepEqual(seen.map((b) => b.reasoning_effort), ['low']);
 
   seen.length = 0;
   reply = refuse((e) => e === undefined); // takes no effort at all: off
   assert.equal((await ask('high')).finish, 'stop');
   assert.deepEqual(seen.map((b) => b.reasoning_effort), ['high', 'medium', 'low', undefined]);
+  seen.length = 0; // it took none: none is sent from now on
+  assert.equal((await ask('max')).finish, 'stop');
+  assert.deepEqual(seen.map((b) => b.reasoning_effort), [undefined]);
 
   seen.length = 0;
   reply = () => ({ refuse: 'Invalid model name' }); // another fault: not asked again

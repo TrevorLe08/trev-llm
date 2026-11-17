@@ -19,6 +19,7 @@ export default function Thinking({ text, ms, start, active, boxed = true }: { te
   const current = steps.findLast((s) => s.title)?.title;
   const box = useRef<HTMLDivElement>(null);
   const follow = useRef(true); // stays at the bottom while it thinks, unless the user scrolled up to read
+  const lastTop = useRef(0);
   useEffect(() => {
     if (active && follow.current && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [text, active]);
@@ -35,9 +36,19 @@ export default function Thinking({ text, ms, start, active, boxed = true }: { te
       </summary>
       <div
         ref={box}
+        // as the chat (ChatView): up stops following at once, the wheel before its smooth scroll is pulled back down by
+        // the next streamed words; back at the bottom follows again
         onScroll={(e) => {
           const el = e.currentTarget;
-          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+          const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+          if (el.scrollTop < lastTop.current && gap > 1) follow.current = false;
+          else if (gap < 24) follow.current = true;
+          lastTop.current = el.scrollTop;
+        }}
+        onWheel={(e) => {
+          if (e.deltaY >= 0) return;
+          follow.current = false;
+          if (e.currentTarget.scrollTop > 0) e.stopPropagation(); // this box scrolls, not the chat: the chat still follows the reply
         }}
         className={cn('mt-1 max-h-80 overflow-y-auto overscroll-contain', boxed ? 'rounded-xl border bg-card px-3 pt-3' : 'pr-2')}
       >

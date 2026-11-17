@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronRight } from 'lucide-react';
 import type { ToolCall } from '@/types.ts';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
@@ -21,12 +22,42 @@ export const LineCounts = ({ add = 0, del = 0 }: { add?: number; del?: number })
   );
 
 // A step's screenshot: a small picture at the end of its line; hover shows it larger, a click opens it full size.
-export const ShotThumb = ({ id, alt }: { id: string; alt: string }) => (
-  <span className="group/shot relative flex shrink-0">
-    <ZoomImage src={`/api/uploads/${id}`} alt={alt} className="h-6 w-10 rounded border bg-muted object-cover object-top transition-colors group-hover/shot:border-primary" />
-    <img src={`/api/uploads/${id}`} alt="" aria-hidden className="pointer-events-none absolute top-full right-0 z-50 mt-1.5 hidden w-96 max-w-[70vw] rounded-lg border bg-background shadow-xl pointer-fine:group-hover/shot:block" />
-  </span>
-);
+// The larger one floats over the page (fixed, in <body>), below the picture or above it near the bottom: inside the
+// chat it made the chat taller at its end, which the chat following a run scrolled to, moving the picture away from
+// the mouse, hiding it, and so on, over and over.
+export function ShotThumb({ id, alt }: { id: string; alt: string }) {
+  const [at, setAt] = useState<DOMRect | null>(null);
+  const thumb = useRef<HTMLSpanElement>(null);
+  const shown = !!at;
+  useEffect(() => {
+    if (!shown) return;
+    const follow = () => thumb.current && setAt(thumb.current.getBoundingClientRect()); // the chat scrolls (a run follows its end)
+    addEventListener('scroll', follow, true);
+    return () => removeEventListener('scroll', follow, true);
+  }, [shown]);
+  return (
+    <span ref={thumb} className="group/shot relative flex shrink-0" onPointerEnter={(e) => e.pointerType === 'mouse' && setAt(e.currentTarget.getBoundingClientRect())} onPointerLeave={() => setAt(null)}>
+      <ZoomImage src={`/api/uploads/${id}`} alt={alt} className="h-6 w-10 rounded border bg-muted object-cover object-top transition-colors group-hover/shot:border-primary" />
+      {at &&
+        createPortal(
+          <img
+            src={`/api/uploads/${id}`}
+            alt=""
+            aria-hidden
+            className="pointer-events-none fixed z-50 max-h-[40vh] rounded-lg border bg-background object-contain object-top shadow-xl"
+            style={(() => {
+              // beside the picture toward the middle of the window: from its left edge rightward in the left half, from its
+              // right edge leftward in the right half, kept 8 px inside the window either way
+              const w = Math.min(288, innerWidth * 0.6);
+              const left = at.left + at.width / 2 < innerWidth / 2 ? at.left : at.right - w;
+              return { width: w, left: Math.min(innerWidth - w - 8, Math.max(8, left)), ...(at.top > innerHeight / 2 ? { bottom: innerHeight - at.top + 6 } : { top: at.bottom + 6 }) };
+            })()}
+          />,
+          document.body,
+        )}
+    </span>
+  );
+}
 
 // One tool call as a line of the reply's steps ("Edited notes.md +14 −14"), without a box: click it for what it read,
 // ran, changed or found, as code blocks (lib/tool-view.ts). A call waiting for approval shows them; its Allow / Deny is on the card above the chat box (AskCard).

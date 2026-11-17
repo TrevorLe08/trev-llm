@@ -7,6 +7,15 @@ import { AGENT_LEVELS, CHAT_LEVELS, capEffort, effortOf, type Effort } from '@/t
 import { cn } from '@/lib/utils';
 
 export const EFFORT_LABEL: Record<Effort, string> = { none: 'Off', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultracode' };
+// What each level is for, under the slider (Ultracode's is said with the model's own top level).
+const EFFORT_HINT: Record<Exclude<Effort, 'ultra'>, string> = {
+  none: 'No thinking: it answers straight away.',
+  low: 'A quick think: fastest and cheapest, for simple jobs.',
+  medium: 'Thinks it through: a balance of speed and care.',
+  high: 'Thinks long: for hard code, maths and plans.',
+  xhigh: 'Thinks longer still: for tricky work of many steps.',
+  max: "The model's deepest thinking: slowest and most thorough.",
+};
 
 // The sparkles that fly right to left on the top level's track: [top %, seconds per crossing, start offset s, size px]
 const SPARKS = [[30, 2.6, 0, 3], [62, 3.4, 1.2, 2], [45, 2.2, 0.5, 4], [72, 3, 2.1, 3], [22, 3.8, 2.8, 2], [55, 2.8, 1.7, 3], [38, 3.2, 0.9, 2]];
@@ -54,7 +63,7 @@ export default function EffortPicker({ agent }: { agent: boolean }) {
           className={cn('relative z-50 w-64 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border bg-popover p-3.5 text-popover-foreground shadow-lg transition-[border-color,box-shadow] duration-700 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95', burst && 'border-violet-400 shadow-[0_0_28px_rgb(139_92_246/0.45)]')}
         >
           <p className={cn('mb-2.5 text-center text-sm font-semibold', top && tone)}>
-            {top ? 'Consumes usage limits faster' : <><span className={tone}>{EFFORT_LABEL[level]}</span> effort</>}
+            {top ? 'Consumes tokens faster' : <><span className={tone}>{EFFORT_LABEL[level]}</span> effort</>}
           </p>
           <Slider.Root
             min={0}
@@ -97,8 +106,7 @@ export default function EffortPicker({ agent }: { agent: boolean }) {
             {level !== picked ? `${name} doesn't take ${EFFORT_LABEL[picked]}: it uses ${EFFORT_LABEL[level]}.`
             : isAuto ? 'Applied to the model Auto picks, capped to what it takes.'
             : level === 'ultra' ? `${isAuto ? 'Its' : EFFORT_LABEL[own.at(-1)!]} thinking, twice the step and token limits, and it checks everything.`
-            : agent ? 'For agent runs. Chats keep their own level (up to High).'
-            : 'Low answers fastest; High thinks longest.'}
+            : EFFORT_HINT[level]}
           </p>
         </Popover.Content>
       </Popover.Portal>

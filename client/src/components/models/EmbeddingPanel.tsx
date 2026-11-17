@@ -125,7 +125,7 @@ export default function EmbeddingPanel() {
       )}
 
       {st && (
-        <div className="max-w-3xl space-y-2 rounded-lg border p-4">
+        <div className="max-w-3xl space-y-2 rounded-lg border bg-card p-4">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             {st.choice ? (
               <>

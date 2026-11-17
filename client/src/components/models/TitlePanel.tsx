@@ -57,7 +57,7 @@ export default function TitlePanel() {
       </div>
       {target?.location === 'cloud' && <p className="text-sm text-amber-600">Cloud: the start of each chat&apos;s first message and reply is sent to {target.name}. Chats in a local-only Trev keep their first-line title.</p>}
 
-      <div className="flex max-w-3xl flex-wrap items-center gap-2 rounded-lg border p-4 text-sm">
+      <div className="flex max-w-3xl flex-wrap items-center gap-2 rounded-lg border bg-card p-4 text-sm">
         {st?.choice ? (
           <>
             <span className="text-muted-foreground">In use:</span>

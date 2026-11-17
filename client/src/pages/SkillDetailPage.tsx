@@ -187,7 +187,7 @@ function SkillContents({ base, files, error }: { base: string; files: string[] |
     });
 
   return (
-    <div className="flex h-[calc(100dvh-16rem)] min-h-96 overflow-hidden rounded-xl border">
+    <div className="flex h-[calc(100dvh-16rem)] min-h-96 overflow-hidden rounded-xl border bg-card">
       <nav aria-label="Skill files" className="w-60 shrink-0 overflow-y-auto border-r p-2 text-sm">
         {error && <p className="px-2 text-destructive">{error}</p>}
         {files === null && !error && <Spinner className="m-2 size-4 text-muted-foreground" />}

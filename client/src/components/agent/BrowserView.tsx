@@ -1,7 +1,8 @@
-import { ArrowLeft, ArrowRight, Globe, RotateCw, Square, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Globe, PanelRightClose, Plus, RotateCw, Square, X } from 'lucide-react';
 import { useStore } from '@/state/store.ts';
 import { stop } from '@/state/chat.ts';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCovered, useNativePlace } from '@/lib/native-browser.ts';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
@@ -22,19 +23,15 @@ export function useBrowserSteps(conversationId: string, data?: ConvView) {
   return rounds.flatMap((r) => r.calls).filter((c) => c.name.startsWith('browser_'));
 }
 
-// What a step's result says about the page: its title and address ("Title · http://…", its first or second line).
-export function pageOf(c: ToolCall | undefined) {
-  const line = (c?.result ?? '').split('\n').find((l) => / · (https?|file|about):/.test(l));
-  const at = line?.lastIndexOf(' · ') ?? -1;
-  return line && at >= 0 ? { title: line.slice(0, at), url: line.slice(at + 3) } : null;
-}
-
 const label = (c: ToolCall) => {
   const a = toolAction(c);
   return a.verb.endsWith('·') ? a.target : `${a.verb} ${a.target}`.trim();
 };
 
-type PageState = { open: false } | { open: true; n: number; url: string; title: string; refused?: string };
+type Tab = { id: number; url: string; title: string; label?: string }; // label: its desktop webview
+// pointer: where the agent's pointer is, as parts of the window (size, in pixels); none until it has moved
+// native: the desktop app's own webview, laid over the page's place (lib/native-browser.ts), not pictures
+type PageState = { open: false } | { open: true; n: number; url: string; title: string; tab?: number; tabs: Tab[]; refused?: string; pointer?: [number, number]; size: [number, number]; native?: boolean };
 type Input =
   | { kind: 'open'; url: string }
   | { kind: 'back' | 'forward' | 'reload' }
@@ -42,7 +39,9 @@ type Input =
   | { kind: 'wheel'; x: number; y: number; dx: number; dy: number }
   | { kind: 'key'; type: 'down' | 'up'; key: string }
   | { kind: 'text'; text: string }
-  | { kind: 'size'; width: number; height: number; scale: number };
+  | { kind: 'size'; width: number; height: number; scale: number }
+  | { kind: 'tab'; action: 'new' | 'switch' | 'close'; id?: number }
+  | { kind: 'thinking'; on: boolean; color: string; text: string; bg: string; fg: string };
 const BUTTONS = ['left', 'middle', 'right'];
 const pageKey = (id: string) => ['browser', id];
 
@@ -71,7 +70,7 @@ function post(conversationId: string, i: Input) {
     .finally(() => {
       sending--;
       if (!sending && held) post(held.conversationId, held.i);
-      if (!['mouse', 'key', 'size', 'wheel'].includes(i.kind)) void queryClient.invalidateQueries({ queryKey: pageKey(conversationId) });
+      if (!['mouse', 'key', 'size', 'wheel', 'thinking'].includes(i.kind)) void queryClient.invalidateQueries({ queryKey: pageKey(conversationId) });
     });
   return queue;
 }
@@ -81,11 +80,9 @@ export const openPage = (conversationId: string, url: string) => sendInput(conve
 
 // The page the run's browser shows, live, its window as big as the view: the user clicks, types, scrolls and opens
 // addresses in it as in a browser, on the same page the agent works on (its pointer drawn in it), but not while a run
-// goes on: then the page is the agent's. With no page open, the last picture a step left.
+// goes on: then the page is the agent's. A browser closed is an empty view, not its last picture.
 export default function BrowserView({ conversationId, steps, busy, onClose }: { conversationId: string; steps: ToolCall[]; busy: boolean; onClose: () => void }) {
   const step = steps.at(-1);
-  const pictured = steps.findLast((c) => c.shot);
-  const stepPage = pageOf(steps.findLast((c) => pageOf(c)));
   const working = !!step && browserBusy(step);
   // the run goes on after its last browser step: the model is thinking about what it saw (or doing something else)
   const thinking = busy && !!step && !working;
@@ -95,26 +92,71 @@ export default function BrowserView({ conversationId, steps, busy, onClose }: { 
   const live = state?.open ? state : null;
   const refused = live?.refused;
   useEffect(() => void (refused && toast(refused)), [refused]); // a link the user clicked that leaves this computer
-  const page = live ? { title: live.title, url: live.url } : stepPage;
-  const url = page?.url ?? (step ? String(argsOf(step).url ?? '') : '');
+  const page = live ? { title: live.title, url: live.url } : null;
+  const blank = (u?: string) => !u || u.startsWith('about:blank'); // a new tab (the desktop's: about:blank#tab): no address, the New tab page
+  // with no browser, the address the agent is opening, if it is
+  const url = live ? (blank(live.url) ? '' : live.url) : working && step ? String(argsOf(step).url ?? '') : '';
+  const address = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null); // the address being typed
   const alt = page ? `The page ${page.title}` : 'The page';
   const send = (i: Input) => void sendInput(conversationId, i);
   const mine = !!live && !busy; // the user's hands on the page
+  // the desktop webview: on the page's place while a page shows and nothing of the app covers it; meanwhile a still
+  // picture of it stands there, so the place never flashes empty
+  const native = !!live?.native;
+  const spot = useRef<HTMLDivElement>(null);
+  const covered = useCovered(spot, native);
+  const [still, setStill] = useState<{ src: string; ready: boolean } | null>(null);
+  useEffect(() => setStill(covered ? { src: `/api/conversations/${conversationId}/browser/still?t=${Date.now()}`, ready: false } : null), [covered, conversationId]);
+  const showRef = useRef(false);
+  showRef.current = native && !blank(live?.url) && !(covered && still?.ready);
+  const labelRef = useRef<string | undefined>(undefined);
+  labelRef.current = live?.tabs.find((t) => t.id === live.tab)?.label;
+  useNativePlace(
+    spot,
+    native,
+    useCallback(() => labelRef.current, []),
+    useCallback(() => showRef.current, []),
+  );
+  // "Thinking" over the desktop webview, drawn in it (the app cannot draw over it): the dots by the agent's pointer and
+  // the thought at the top, in the app's colours; as the thought streams, sent at most every 300 ms
+  const sent = useRef(0);
+  useEffect(() => {
+    if (!native) return;
+    const css = (v: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+    const t = setTimeout(
+      () => {
+        sent.current = Date.now();
+        send({ kind: 'thinking', on: thinking, color: css('--primary'), text: (thought || (step ? `Done: ${label(step)}` : '')).slice(0, 400), bg: css('--popover'), fg: css('--popover-foreground') });
+      },
+      thinking ? Math.max(0, sent.current + 300 - Date.now()) : 0,
+    );
+    return () => clearTimeout(t);
+  }, [native, thinking, thought]);
 
   // the page's window takes the view's size, as a browser's does (the server keeps it for a browser not open yet)
   const box = useRef<HTMLDivElement>(null);
+  const [boxSize, setBoxSize] = useState<[number, number]>([0, 0]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const ro = new ResizeObserver(([e]) => {
       clearTimeout(timer);
       const { width, height } = e.contentRect;
+      setBoxSize([width, height]);
       if (width >= 320 && height >= 240) timer = setTimeout(() => send({ kind: 'size', width: Math.round(width), height: Math.round(Math.min(2000, height)), scale: devicePixelRatio }), 200);
     });
     ro.observe(box.current!);
     return () => (clearTimeout(timer), ro.disconnect());
     // a new browser (n) gets the size again: one the agent opened before the view did
   }, [conversationId, live?.n]);
+
+  // the agent's pointer in the box, for what it thinks to show beside it: the picture sits in the box as object-contain
+  const tip = (() => {
+    if (!live?.pointer) return null;
+    const [[bw, bh], [w, h]] = [boxSize, live.size];
+    const k = Math.min(bw / w, bh / h);
+    return { left: (bw - w * k) / 2 + live.pointer[0] * w * k, top: (bh - h * k) / 2 + live.pointer[1] * h * k };
+  })();
 
   const img = useRef<HTMLImageElement>(null);
   const at = (e: { clientX: number; clientY: number }) => {
@@ -133,19 +175,45 @@ export default function BrowserView({ conversationId, steps, busy, onClose }: { 
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-background">
-      {/* the tab strip, as a browser's */}
+      {/* the tab strip, as a browser's: each tab with its close button (the last one closed shuts the browser), and + */}
       <div className="flex h-10 shrink-0 items-end gap-1 border-b bg-muted/60 px-2">
-        <div className="flex h-8 max-w-72 min-w-0 items-center gap-2 rounded-t-lg border border-b-0 bg-background px-3 text-xs">
-          {working ? <Spinner kind="tool" className="size-3.5 shrink-0" /> : <Globe className="size-3.5 shrink-0 text-muted-foreground" />}
-          <span className="truncate font-medium">{page?.title || 'New tab'}</span>
+        <div role="tablist" aria-label="Tabs" className="flex min-w-0 items-end gap-1 overflow-x-auto">
+          {(live?.tabs.length ? live.tabs : [{ id: 0, url: page?.url ?? '', title: page?.title ?? '' }]).map((t) => {
+            const on = live ? t.id === live.tab : true;
+            return (
+              <div key={t.id} role="tab" aria-selected={on} className={cn('group flex h-8 w-44 min-w-24 shrink items-center gap-2 rounded-t-lg pr-1 pl-3 text-xs', on ? 'border border-b-0 bg-background' : 'text-muted-foreground hover:bg-background/60')}>
+                <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 disabled:cursor-default" disabled={!mine || on} onClick={() => send({ kind: 'tab', action: 'switch', id: t.id })} title={t.url}>
+                  {on && working ? <Spinner kind="tool" className="size-3.5 shrink-0" /> : <Globe className="size-3.5 shrink-0 text-muted-foreground" />}
+                  <span className={cn('truncate', on && 'font-medium')}>{blank(t.url) ? 'New tab' : t.title || t.url}</span>
+                </button>
+                {live && (
+                  <button className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-foreground/10 disabled:invisible" disabled={!mine} onClick={() => send({ kind: 'tab', action: 'close', id: t.id })} aria-label={`Close the tab ${blank(t.url) ? 'New tab' : t.title}`} title={live.tabs.length === 1 ? 'Close the tab (shuts the browser)' : 'Close the tab'}>
+                    <X className="size-3" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
+        <button
+          className="mb-1 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground disabled:cursor-default disabled:opacity-40"
+          disabled={busy}
+          onClick={() => {
+            send({ kind: 'tab', action: 'new' });
+            address.current?.focus();
+          }}
+          aria-label="New tab"
+          title="New tab"
+        >
+          <Plus className="size-4" />
+        </button>
         {busy && (
           <span className="mb-2 ml-2 flex shrink-0 items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400">
             <span className="size-1.5 animate-pulse rounded-full bg-current" /> Live
           </span>
         )}
-        <button className="mb-1 ml-auto flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground" onClick={onClose} aria-label="Close the browser view" title="Close the browser view">
-          <X className="size-4" />
+        <button className="mb-1 ml-auto flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground" onClick={onClose} aria-label="Hide the browser view" title="Hide the browser view (the browser stays open: close its tabs to shut it)">
+          <PanelRightClose className="size-4" />
         </button>
       </div>
       <div className="flex shrink-0 items-center gap-1 border-b px-2 py-1.5">
@@ -168,6 +236,7 @@ export default function BrowserView({ conversationId, steps, busy, onClose }: { 
         >
           <Globe className="size-3.5 shrink-0 text-muted-foreground" />
           <input
+            ref={address}
             className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground disabled:cursor-default"
             value={draft ?? url}
             disabled={busy}
@@ -183,8 +252,33 @@ export default function BrowserView({ conversationId, steps, busy, onClose }: { 
         </form>
       </div>
 
+      {native && (working || thinking || busy) && (
+        // One height while a page shows, whatever is in it: each move of the page's place moved and sized the webview,
+        // which WebView2 paints white first, so the page flashed white as the agent went from a step to thinking
+        <div className={cn('flex shrink-0 items-center gap-2 border-b px-2', blank(live?.url) ? 'py-1.5' : 'h-10 overflow-hidden')}>
+          {/* "Thinking" is drawn on the page itself, unless no page shows (a new tab) */}
+          <div className="min-w-0 flex-1">{working ? <Pill className="max-w-none [&_.line-clamp-2]:line-clamp-1">{step && label(step)}</Pill> : thinking && blank(live?.url) && <Thinking thought={thought || (step ? `Done: ${label(step)}` : '')} className="max-w-none" />}</div>
+          {busy && (
+            <button className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-red-600 px-3 py-1 text-xs font-medium text-white hover:bg-red-700" onClick={() => void stop()} title="Stop the agent run">
+              <Square className="size-3 fill-current" /> Stop
+            </button>
+          )}
+        </div>
+      )}
       <div ref={box} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/30">
-        {live && !mine ? (
+        {live && blank(live.url) ? (
+          // the New tab page: nothing but where to go
+          <div className="flex size-full flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted-foreground">
+            <Globe className="size-8" />
+            <span className="text-base font-medium text-foreground">New tab</span>
+            Type an address on this computer (localhost:5173) or a file of the folder (index.html) above.
+          </div>
+        ) : native ? (
+          // the desktop webview's place; the still picture shows while the app covers it
+          <div ref={spot} className="relative size-full">
+            {still && <img src={still.src} alt={alt} onLoad={() => setStill((v) => v && { ...v, ready: true })} className="absolute inset-0 size-full object-cover" />}
+          </div>
+        ) : live && !mine ? (
           <img src={`/api/conversations/${conversationId}/browser?n=${live.n}`} alt={alt} draggable={false} className="block size-full object-contain select-none" title="The agent is using the page: press Stop to take over" />
         ) : live ? (
           <img
@@ -232,21 +326,25 @@ export default function BrowserView({ conversationId, steps, busy, onClose }: { 
               if (text) send({ kind: 'text', text });
             }}
           />
-        ) : pictured?.shot ? (
-          <img src={`/api/uploads/${pictured.shot}`} alt={alt} className="block size-full object-contain" />
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted-foreground">
             {working ? <Spinner kind="tool" className="size-6" /> : <Globe className="size-6" />}
-            {working ? 'Opening the page…' : 'Type an address on this computer, or a file of the folder, above.'}
+            {working ? 'Opening the page…' : 'No page is open. Type an address on this computer, or a file of the folder, above.'}
           </div>
         )}
+        {/* thinking: the app's thinking animation beside the agent's pointer, which pops in */}
+        {thinking && tip && live && !native && !blank(live.url) && (
+          <span className="pointer-events-none absolute z-10 flex animate-in items-center rounded-full rounded-tl-sm bg-background/95 px-2 py-1.5 shadow-lg ring-1 ring-foreground/10 duration-200 fade-in zoom-in-75" style={{ left: tip.left + 16, top: tip.top + 18 }} aria-hidden>
+            <Spinner kind="think" className="size-5" />
+          </span>
+        )}
         {/* what it does now, or thinks: at the top, wrapped, never cut by the edge */}
-        {(working || thinking) && (
+        {(working || thinking) && !native && (
           <div className="pointer-events-none absolute inset-x-4 top-3 z-10 flex justify-center">
             {thinking ? <Thinking thought={thought || (step ? `Done: ${label(step)}` : '')} /> : <Pill>{step && label(step)}</Pill>}
           </div>
         )}
-        {busy && (
+        {busy && !native && (
           <button
             className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full bg-red-600 px-4 py-2 text-sm font-medium text-white shadow-lg hover:bg-red-700"
             onClick={() => void stop()}
@@ -276,18 +374,18 @@ function useThought(on: boolean) {
 
 // "Thinking" with its animation, and the thought beside it as it comes.
 const Thinking = ({ thought, className }: { thought: string; className?: string }) => (
-  <span className={cn('flex max-w-96 items-start gap-2 rounded-lg bg-neutral-900/90 px-2.5 py-1.5 text-xs text-white shadow-lg ring-1 ring-white/10', className)} role="status">
-    <Spinner kind="think" className="mt-px size-4 text-sky-300" />
+  <span className={cn('flex max-w-96 items-start gap-2 rounded-lg bg-popover/95 px-2.5 py-1.5 text-xs text-popover-foreground shadow-lg ring-1 ring-foreground/10', className)} role="status">
+    <Spinner kind="think" className="mt-px size-4 text-primary" />
     <span className="min-w-0">
       <span className="thinking-shimmer font-medium">Thinking</span>
-      {thought && <span className="mt-0.5 line-clamp-2 text-white/70 italic">{thought}</span>}
+      {thought && <span className="mt-0.5 line-clamp-2 text-muted-foreground italic">{thought}</span>}
     </span>
   </span>
 );
 
-// The dark label of the step being done.
+// The label of the step being done, in the theme's colours as "Thinking".
 const Pill = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <span className={cn('flex max-w-96 items-center gap-1.5 rounded-md bg-neutral-900/90 px-2 py-1 text-xs font-medium text-white shadow-lg ring-1 ring-white/10', className)}>
+  <span className={cn('flex max-w-96 items-center gap-1.5 rounded-md bg-popover/95 px-2 py-1 text-xs font-medium text-popover-foreground shadow-lg ring-1 ring-foreground/10', className)}>
     <Spinner kind="tool" className="size-3 shrink-0" />
     <span className="line-clamp-2 min-w-0">{children}</span>
   </span>

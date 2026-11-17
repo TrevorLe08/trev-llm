@@ -4,6 +4,7 @@ import { closeDrawer, setSidebarWidth, useStore } from '@/state/store.ts';
 import '@/state/appearance.ts'; // applies the saved look before the first render
 import { useLegacySettings, useModelSync } from '@/state/models.ts';
 import { Toaster } from '@/components/ui/sonner';
+import { useNativeShown } from '@/lib/native-browser.ts';
 import { AskDialog } from '@/components/layout/AskDialog.tsx';
 import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
 import Sidebar from '@/components/layout/Sidebar.tsx';
@@ -12,6 +13,7 @@ import { RightClickMenu } from '@/components/layout/RightClickMenu.tsx';
 
 // App shell shared by every page: sidebar, the routed page, dialogs and toasts.
 export function Layout() {
+  const nativeShown = useNativeShown(); // the desktop browser covers the right side: toasts go left
   const inNotebook = !!useMatch('/notebooks/:notebookId/*'); // a notebook has its own panels instead of the sidebar
   const showSidebar = useStore((s) => s.showSidebar && !s.narrow) && !inNotebook; // narrow: it covers the page, not resized
   const sidebarWidth = useStore((s) => s.sidebarWidth);
@@ -28,7 +30,7 @@ export function Layout() {
     return (
       <div className="flex h-full">
         <LockScreen />
-        <Toaster richColors closeButton position="bottom-right" />
+        <Toaster richColors closeButton position={nativeShown ? 'bottom-left' : 'bottom-right'} />
       </div>
     );
 
@@ -43,7 +45,7 @@ export function Layout() {
           <Outlet />
         </main>
         <AskDialog />
-        <Toaster richColors closeButton position="bottom-right" />
+        <Toaster richColors closeButton position={nativeShown ? 'bottom-left' : 'bottom-right'} />
       </div>
     </RightClickMenu>
   );

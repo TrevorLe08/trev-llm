@@ -250,7 +250,7 @@ export default function ModelsPage() {
 
             {modelsError && <p className="text-sm text-destructive">{modelsError}</p>}
             {modelsLoading && !models.length && <Spinner className="size-4 text-muted-foreground" />}
-            <div ref={table} className="scroll-mt-4 rounded-lg border">
+            <div ref={table} className="scroll-mt-4 rounded-lg border bg-card">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -434,7 +434,7 @@ export default function ModelsPage() {
         </div>
             {!isLlama && <PriceList providerId={s.providerId} models={shown} filterKey={filterKey} />}
             {removed.length > 0 && (
-              <details className="rounded-lg border px-4 py-2 text-sm">
+              <details className="rounded-lg border bg-card px-4 py-2 text-sm">
                 <summary className="cursor-pointer text-muted-foreground">
                   Removed models ({removed.length}): not listed anywhere in this app
                 </summary>

@@ -274,25 +274,24 @@ function MeaningSearch({ st, qkey, notebookId }: { st?: EmbedState; qkey: unknow
         : 'Not embedded yet';
   return (
     <div className={cn('mb-2 space-y-1.5 rounded-lg border px-3 py-2 text-xs', done ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-amber-500/30 bg-amber-500/5')}>
-      <div className="flex items-center gap-2">
+      {/* the button under the text, as wide as it: beside it, in the narrow Sources column, the text broke every two words */}
+      <div className="flex items-start gap-2">
         {done ? (
-          <CircleCheck className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <CircleCheck className="mt-px size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
         ) : st.running ? (
-          <Spinner kind="make" className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <Spinner kind="make" className="mt-px size-4 shrink-0 text-amber-600 dark:text-amber-400" />
         ) : (
-          <CircleDashed className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <CircleDashed className="mt-px size-4 shrink-0 text-amber-600 dark:text-amber-400" />
         )}
         <div className="min-w-0 flex-1" title={`Embedding model: ${st.model}`}>
           <p className={cn('font-medium', done ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400')}>{state}</p>
-          {!done && (
-            <p className="text-muted-foreground">The others are found by their words only, until embedded.</p>
+          {!done && <p className="mt-0.5 leading-relaxed text-muted-foreground">Sources not embedded yet are searched by their words only.</p>}
+          {!done && !st.running && (
+            <Button variant="outline" size="sm" className="mt-2 h-7 w-full text-xs" onClick={() => void start()} title="Embed this notebook's sources now, not the other notebooks'">
+              Embed this notebook
+            </Button>
           )}
         </div>
-        {!done && !st.running && (
-          <Button variant="outline" size="sm" onClick={() => void start()} title="Embed this notebook's sources now, not the other notebooks'">
-            Embed this notebook
-          </Button>
-        )}
       </div>
       {st.running && (
         <div className="h-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Passages embedded">

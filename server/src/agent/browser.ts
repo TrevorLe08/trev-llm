@@ -1,6 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { Browser, KeyInput, MouseOptions, Page } from 'puppeteer-core';
+import puppeteer, { type Browser, type CDPSession, type KeyInput, type MouseOptions, type Page } from 'puppeteer-core';
 import { z } from 'zod';
 import type { Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
@@ -26,9 +26,17 @@ const KEYS: Record<string, string> = { space: ' ', spacebar: ' ', ctrl: 'Control
 export const keyName = (k: string) => (k.length === 1 ? k.toLowerCase() : (KEYS[k.toLowerCase()] ?? (/^arrow[a-z]+$/i.test(k) ? `Arrow${k[5].toUpperCase()}${k.slice(6).toLowerCase()}` : k)));
 const PLAN_FIRST = 'Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.';
 
+interface Tab {
+  id: number;
+  page: Page;
+  label?: string; // the desktop app's webview it is (one per tab)
+  frame?: Buffer; // its latest picture, shown at once when the user goes back to it
+}
 interface Session {
   browser: Browser;
-  page: Page;
+  page: Page; // the tab in use: the agent's tools and the view act on it
+  tabs: Tab[];
+  lastTab: number; // the id of the newest tab
   problems: string[]; // script errors, failed loads and boxes since the last result
   blocked: string; // an address a click led to, not followed
   seen?: { url: string; lines: string[]; items: string }; // the page as the last result gave it, so the next one says only what changed
@@ -40,9 +48,64 @@ interface Session {
   byUser: string[]; // what the user did in the browser view since the agent's last result
   fit: boolean; // the window takes the browser view's size; not once the agent asked for one (a phone's)
   refused?: string; // why a link the user clicked was not followed, for the view to say (pageState)
+  pointed?: boolean; // the agent's pointer has been drawn, so the view may show it thinking beside it
+  native?: boolean; // the desktop app's own webview (setNative), not a headless browser: the user uses it directly
+  wheel?: Wheel | null; // the view's scrolling: undefined idle, null a turn on its way, else the turns that came meanwhile
 }
+type Wheel = { x: number; y: number; dx: number; dy: number };
 const sessions = new Map<string, Session>(); // one per chat: two runs never move each other's page
 let browsers = 0; // browsers started, for Session.n
+// The desktop app's browser: webviews laid over the browser view (desktop/src-tauri), one per tab of each chat, driven
+// through their DevTools port. Set, the chats' browsers open there; the web app and `pnpm dev` keep the headless one.
+let nativePort: number | null = null;
+export const setNative = (port: number) => void (nativePort = port);
+// What the server asks of the desktop app (a tab's webview made or closed) and passes on to it (a shortcut of the app
+// pressed in a tab), taken by its page (client lib/native-browser.ts) as they come.
+export type NativeEvent = { type: 'new' | 'close'; label: string } | { type: 'key'; key: string; code: string; ctrl: boolean; shift: boolean; alt: boolean };
+const queued: NativeEvent[] = [];
+let waiter: ((e: NativeEvent[]) => void) | null = null;
+function emit(e: NativeEvent) {
+  queued.push(e);
+  waiter?.(queued.splice(0));
+  waiter = null;
+}
+// The events since the last call, or the next ones, waiting at most `ms` (then none).
+export function nativeEvents(ms = 25_000): Promise<NativeEvent[]> {
+  if (queued.length) return Promise.resolve(queued.splice(0));
+  waiter?.([]); // one page takes them: an older wait ends empty
+  return new Promise((ok) => {
+    const t = setTimeout(() => (waiter === done ? ((waiter = null), ok([])) : undefined), ms);
+    const done = (e: NativeEvent[]) => (clearTimeout(t), ok(e));
+    waiter = done;
+  });
+}
+let tabsMade = 0;
+const labelFor = (key: string) => `agent-${key.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)}-${++tabsMade}`;
+// A tab's webview, asked of the desktop app, and its page once it is there.
+async function nativePage(browser: Browser, label: string) {
+  emit({ type: 'new', label });
+  for (let t = Date.now(); Date.now() - t < 8000; await sleep(200)) {
+    for (const page of await browser.pages()) if (page.url() === `about:blank#${label}`) return page; // its first address says which tab it is
+  }
+  throw new Error("The desktop app did not open its browser's tab");
+}
+// The app's own shortcuts pressed in a tab go to the app (the webview has the keys, not the app's page). As a source
+// string: a function of this file would reach the page wrapped in helpers of the build that it does not have.
+const FORWARD_KEYS = `(() => {
+  if (window.__trevKeys) return;
+  window.__trevKeys = true;
+  addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+    const app = (mod && !e.altKey && !e.shiftKey && (k === 'k' || k === 'b')) || (mod && e.shiftKey && !e.altKey && k === 'o') || (e.altKey && !mod && !e.shiftKey && (e.code === 'Digit1' || e.code === 'Digit2'));
+    if (!app) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    window.__trevKey?.({ key: e.key, code: e.code, ctrl: mod, shift: e.shiftKey, alt: e.altKey });
+  }, true);
+})()`;
+const inputs = new WeakMap<Page, CDPSession>(); // each desktop tab's, to keep the user's hands off while a run goes on
+const holds = new Set<string>(); // chats whose run is going on: the user's hands are off their desktop browser
+const acting = new Set<string>(); // chats whose agent is doing a browser step now
 const viewSize = new Map<string, { width: number; height: number; deviceScaleFactor: number }>(); // each chat's browser view, for the window to fill it
 
 // Why an address may not be opened, or null when it may.
@@ -88,7 +151,10 @@ export async function closeBrowser(key: string) {
   sessions.delete(key);
   clearTimeout(s?.timer);
   if (s) unwatch(s);
-  await s?.browser.close().catch(() => undefined);
+  if (!s?.native) return void (await s?.browser.close().catch(() => undefined));
+  await hands(s, false);
+  await s.browser.disconnect().catch(() => undefined);
+  for (const t of s.tabs) if (t.label) emit({ type: 'close', label: t.label });
 }
 
 // The views showing the page are told it closed, once; a frame the screencast sends while it closes reaches none
@@ -108,20 +174,94 @@ export function watchPage(key: string, w: (frame: Buffer | null) => void) {
 }
 
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
-// A pointer drawn on the page that follows the mouse, so the user watching sees where the agent moves and clicks.
-// Under <html>, not <body>: the page's text (look) does not change.
-const showCursor = (s: Session) =>
-  s.page
+// A pointer drawn on the page that follows the mouse, so the user watching sees where the agent moves and clicks:
+// a black arrow that pops in. Under <html>, not <body>: the page's text (look) does not change.
+const showCursor = (s: Session) => {
+  s.pointed = true;
+  return s.page
     .evaluate((x, y) => {
       if (document.querySelector('agent-cursor')) return;
       const c = document.createElement('agent-cursor');
       c.style.cssText = `position:fixed;left:-4px;top:-4px;z-index:2147483647;pointer-events:none;display:block;transform:translate(${x}px,${y}px)`;
-      c.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" style="display:block;transform-origin:4px 4px"><path d="M4.04 4.69a.5.5 0 0 1 .65-.65l16 6.5a.5.5 0 0 1-.06.95l-6.13 1.58a2 2 0 0 0-1.43 1.43l-1.58 6.13a.5.5 0 0 1-.95.06z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+      c.innerHTML =
+        '<svg width="24" height="24" viewBox="0 0 24 24" style="display:block;overflow:visible;transform-origin:4px 4px;filter:drop-shadow(0 2px 3px rgb(0 0 0 / .35))">' +
+        '<defs><linearGradient id="agent-cursor-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3f3f46"/><stop offset="1" stop-color="#09090b"/></linearGradient></defs>' +
+        '<path d="M4.04 4.69a.5.5 0 0 1 .65-.65l16 6.5a.5.5 0 0 1-.06.95l-6.13 1.58a2 2 0 0 0-1.43 1.43l-1.58 6.13a.5.5 0 0 1-.95.06z" fill="url(#agent-cursor-fill)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
       document.documentElement.append(c);
-      const o = { capture: true, passive: true };
       // moved by glide, not by mousemove: the page gets those once a frame, so the pointer drawn would come late
-      addEventListener('mousedown', () => c.firstElementChild!.animate([{ scale: 1 }, { scale: 0.75 }, { scale: 1 }], { duration: 250 }), o);
+      c.firstElementChild!.animate([{ opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1.15 }, { scale: 1 }], { duration: 320, easing: 'ease-out' });
     }, ...s.cursor)
+    .catch(() => undefined);
+};
+// While the model thinks, drawn on the desktop webview (the app cannot draw over it), in the app's colours: its
+// thinking dots (PulsatingDots) beside the pointer drawn, and at the top "Thinking" with the thought as it comes, as
+// the headless view shows them over its picture. null: gone. Under <html>, as the pointer: the page's text stays.
+type Thought = { color: string; text: string; bg: string; fg: string };
+const think = (s: Session, t: Thought | null) =>
+  s.page
+    .evaluate((t) => {
+      const c = document.querySelector('agent-cursor');
+      let box = document.querySelector<HTMLElement>('agent-status');
+      if (!t) return void (c?.querySelector('agent-think')?.remove(), box?.remove());
+      const dots = (size: number) => {
+        const b = document.createElement('span');
+        b.style.cssText = 'display:flex;gap:4px;align-items:center';
+        for (let i = 0; i < 3; i++) {
+          const d = document.createElement('i');
+          d.style.cssText = `display:block;width:${size}px;height:${size}px;border-radius:50%;background:${t.color}`;
+          b.append(d);
+          d.animate([{ transform: 'scale(1)', opacity: 0.5 }, { transform: 'scale(1.5)', opacity: 1 }, { transform: 'scale(1)', opacity: 0.5 }], { duration: 1000, delay: i * 300, iterations: Infinity, easing: 'ease-in-out' });
+        }
+        return b;
+      };
+      const pop = (e: Element) => e.animate([{ opacity: 0, scale: 0.75 }, { opacity: 1, scale: 1 }], { duration: 200, easing: 'ease-out' });
+      if (c && !c.querySelector('agent-think')) {
+        const b = document.createElement('agent-think');
+        b.style.cssText = 'position:absolute;left:20px;top:22px;display:flex;padding:8px 10px;border-radius:4px 999px 999px 999px;box-shadow:0 4px 14px rgb(0 0 0 / .18)';
+        b.append(dots(6));
+        c.append(b);
+        pop(b);
+      }
+      if (!box) {
+        box = document.createElement('agent-status');
+        box.style.cssText =
+          'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;display:flex;gap:8px;align-items:flex-start;box-sizing:border-box;width:max-content;max-width:min(24rem,calc(100vw - 32px));padding:6px 10px;border-radius:8px;box-shadow:0 8px 24px rgb(0 0 0 / .2);font:12px/1.4 system-ui,sans-serif;text-align:left';
+        const word = document.createElement('b');
+        word.textContent = 'Thinking';
+        word.style.cssText = 'display:block;font-weight:500;background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent';
+        word.animate([{ backgroundPosition: '0 0' }, { backgroundPosition: '-200% 0' }], { duration: 1600, iterations: Infinity });
+        const line = document.createElement('em');
+        line.style.cssText = 'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:2px;opacity:.7';
+        const text = document.createElement('span');
+        text.append(word, line);
+        const d = dots(4);
+        d.style.marginTop = '6px';
+        box.append(d, text);
+        document.documentElement.append(box);
+        pop(box);
+      }
+      // the colours and the thought each time: the thought grows as it streams, the theme may change
+      box.style.background = t.bg;
+      box.style.color = t.fg;
+      box.style.border = `1px solid color-mix(in oklab, ${t.fg} 12%, transparent)`;
+      box.querySelector<HTMLElement>('b')!.style.backgroundImage = `linear-gradient(90deg, color-mix(in oklab, ${t.fg} 40%, transparent) 0%, ${t.fg} 45%, color-mix(in oklab, ${t.fg} 40%, transparent) 90%)`;
+      box.querySelector('em')!.textContent = t.text;
+      box.querySelector<HTMLElement>('em')!.style.display = t.text ? '-webkit-box' : 'none';
+      c?.querySelector<HTMLElement>('agent-think')?.style.setProperty('background', t.bg);
+    }, t)
+    .catch(() => undefined);
+// The agent's click on the pointer drawn: it dips and a ring spreads from its tip (the user's own clicks show none).
+const press = (s: Session) =>
+  s.page
+    .evaluate(() => {
+      const c = document.querySelector('agent-cursor');
+      if (!c) return;
+      c.firstElementChild!.animate([{ scale: 1 }, { scale: 0.78 }, { scale: 1 }], { duration: 260, easing: 'ease-out' });
+      const ring = document.createElement('i');
+      ring.style.cssText = 'position:absolute;left:4px;top:4px;width:32px;height:32px;margin:-16px;border-radius:50%;border:2px solid #18181b;background:rgb(24 24 27 / .12);box-sizing:border-box';
+      c.append(ring);
+      ring.animate([{ transform: 'scale(.2)', opacity: 0.9 }, { transform: 'scale(1.4)', opacity: 0 }], { duration: 520, easing: 'ease-out' }).onfinish = () => ring.remove();
+    })
     .catch(() => undefined);
 // The mouse to (x, y) as a hand moves it: in small steps that speed up then slow down, which the page sees as real moves (hover).
 async function glide(s: Session, x: number, y: number) {
@@ -139,67 +279,134 @@ async function glide(s: Session, x: number, y: number) {
   s.cursor = [x, y];
 }
 
+// The window's size in CSS pixels: the headless one's is set (setViewport), the desktop webview's is what the view gives it.
+async function size(s: Session) {
+  if (!s.native) return s.page.viewport()!;
+  return s.page.evaluate(() => ({ width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio })).catch(() => ({ width: 1280, height: 800, deviceScaleFactor: 1 }));
+}
+
+// The user's hands off (or on) the desktop webview: the agent's own steps lift it for as long as they take.
+async function hands(s: Session | undefined, off: boolean) {
+  if (!s?.native) return;
+  // the tab in use: each page has its own setting
+  let cdp = inputs.get(s.page);
+  if (!cdp) inputs.set(s.page, (cdp = await s.page.createCDPSession()));
+  await cdp.send('Input.setIgnoreInputEvents', { ignore: off }).catch(() => undefined);
+}
+
+// What the view shows: the latest picture of the tab in use.
+function show(s: Session, page: Page, frame: Buffer) {
+  const t = s.tabs.find((t) => t.page === page);
+  if (t) t.frame = frame;
+  if (s.page !== page) return;
+  s.frame = frame;
+  s.watchers.forEach((w) => w(frame));
+}
+
+// A tab as the agent and the user use it: streamed live to the view, its problems kept for the agent, and every
+// address that leaves this computer stopped.
+async function setUp(s: Session, page: Page, key: string, dir: string | null, label?: string) {
+  if (s.native) {
+    await page.exposeFunction('__trevKey', (k: Extract<NativeEvent, { type: 'key' }>) => emit({ ...k, type: 'key' })).catch(() => undefined);
+    await page.evaluateOnNewDocument(FORWARD_KEYS).catch(() => undefined);
+    await page.evaluate(FORWARD_KEYS).catch(() => undefined);
+    // the user browses it directly: where they go is told to the agent, as their clicks in the view are
+    page.on('framenavigated', (f) => {
+      if (f !== page.mainFrame() || acting.has(key) || f.url().startsWith('about:blank')) return;
+      const what = `went to ${f.url()}`;
+      if (s.byUser.at(-1) !== what && s.byUser.length < 20) s.byUser.push(what);
+    });
+  } else await page.setViewport(s.tabs.length ? s.page.viewport()! : (viewSize.get(key) ?? { width: 1280, height: 800, deviceScaleFactor: 1 }));
+  // the page as it changes, for the user to watch live (watchPage); the desktop webview is seen as it is
+  const cdp = s.native ? null : await page.createCDPSession();
+  // The screencast's pictures are 1x even on a scaled screen (125%, 200%), so the view would blur them: once the page
+  // stops changing, a sharp picture at the screen's scale takes the last one's place. Taking it makes the screencast
+  // send a frame while it is taken and the same one again after: neither is shown, nor starts another sharp picture.
+  let last: string | undefined;
+  let shooting = false;
+  let still: NodeJS.Timeout | undefined;
+  cdp?.on('Page.screencastFrame', (f) => {
+    void cdp!.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => undefined);
+    if (shooting || f.data === last) return;
+    last = f.data;
+    show(s, page, Buffer.from(f.data, 'base64'));
+    clearTimeout(still);
+    if ((page.viewport()?.deviceScaleFactor ?? 1) <= 1 || !s.watchers.size) return;
+    still = setTimeout(async () => {
+      shooting = true;
+      const sharp = await page.screenshot({ type: 'jpeg', quality: 85, optimizeForSpeed: true }).catch(() => undefined);
+      shooting = false;
+      if (sharp && s.watchers.size) show(s, page, Buffer.from(sharp));
+    }, 150);
+  });
+  await cdp?.send('Page.startScreencast', { format: 'jpeg', quality: 80 });
+  page.on('pageerror', (e) => s.problems.push(`script error: ${(e as Error).message}`));
+  page.on('console', (m) => m.type() === 'error' && s.problems.push(`console: ${m.text()}`));
+  page.on('requestfailed', (r) => r.url() !== s.blocked && s.problems.push(`failed to load ${r.url()}: ${r.failure()?.errorText ?? ''}`));
+  // alert and confirm hold the page until answered
+  page.on('dialog', (d) => {
+    s.problems.push(`the page showed a ${d.type()} box: "${d.message()}" (answered OK)`);
+    void d.accept().catch(() => undefined);
+  });
+  page.on('popup', (p) => {
+    s.problems.push('the click opened a new tab, which was closed: open its address with browser_open to go there');
+    void p?.close().catch(() => undefined);
+  });
+  // a link or a form that leaves this computer is stopped before anything is sent; what the page itself loads (fonts, scripts) is not
+  await page.setRequestInterception(true);
+  // the app's own server is refused in every frame and every request: an <iframe> of it could be clicked by x, y
+  page.on('request', (r) => {
+    const leaves = r.isNavigationRequest() && r.frame() === page.mainFrame() && !!refusal(r.url(), dir);
+    if (leaves && s.native && !acting.has(key)) s.refused = refusal(r.url(), dir) ?? undefined;
+    else if (leaves) s.blocked = r.url();
+    void (leaves || ownApp(r.url()) ? r.abort() : r.continue()).catch(() => undefined);
+  });
+  s.tabs.push({ id: ++s.lastTab, page, label });
+}
+
+// The tab the agent and the view use from now on; it takes the view's size unless the agent set one.
+async function useTab(s: Session, page: Page, key: string) {
+  s.page = page;
+  s.seen = undefined;
+  if (!s.native) await page.bringToFront().catch(() => undefined); // the desktop view lays the tab's webview itself
+  const size = viewSize.get(key);
+  const vp = page.viewport();
+  if (!s.native && s.fit && size && (vp?.width !== size.width || vp.height !== size.height || vp.deviceScaleFactor !== size.deviceScaleFactor)) await page.setViewport(size);
+  const frame = s.tabs.find((t) => t.page === page)?.frame;
+  if (frame) show(s, page, frame);
+}
+
 async function session(key: string, dir: string | null, open: boolean) {
   let s = sessions.get(key);
   if (s && !s.browser.connected) s = undefined;
   if (!s) {
     if (!open) throw new Error('No page is open: call browser_open first.');
-    const browser = await headless();
-    const page = await browser.newPage();
-    const made: Session = (s = { browser, page, problems: [], blocked: '', watchers: new Set(), cursor: [640, 400], n: ++browsers, byUser: [], fit: true });
+    // in the desktop app, a webview of its own for this chat's first tab; where that fails, a headless browser
+    let browser: Browser | undefined;
+    let page: Page | undefined;
+    const label = nativePort ? labelFor(key) : undefined;
+    if (nativePort && label) {
+      try {
+        browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${nativePort}`, defaultViewport: null });
+        page = await nativePage(browser, label);
+      } catch {
+        await browser?.disconnect().catch(() => undefined);
+        emit({ type: 'close', label });
+        browser = page = undefined;
+      }
+    }
+    const native = !!page;
+    browser ??= await headless();
+    page ??= await browser.newPage();
+    const made: Session = (s = { browser, page, tabs: [], lastTab: 0, problems: [], blocked: '', watchers: new Set(), cursor: [640, 400], n: ++browsers, byUser: [], fit: true, native });
     browser.on('disconnected', () => unwatch(made)); // the browser crashed or was closed: the live views end too
-    await page.setViewport(viewSize.get(key) ?? { width: 1280, height: 800, deviceScaleFactor: 1 });
-    // the page as it changes, for the user to watch live (watchPage)
-    const cdp = await page.createCDPSession();
-    const show = (frame: Buffer) => {
-      made.frame = frame;
-      made.watchers.forEach((w) => w(frame));
-    };
-    // The screencast's pictures are 1x even on a scaled screen (125%, 200%), so the view would blur them: once the page
-    // stops changing, a sharp picture at the screen's scale takes the last one's place. Taking it makes the screencast
-    // send a frame while it is taken and the same one again after: neither is shown, nor starts another sharp picture.
-    let last: string | undefined;
-    let shooting = false;
-    let still: NodeJS.Timeout | undefined;
-    cdp.on('Page.screencastFrame', (f) => {
-      void cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => undefined);
-      if (shooting || f.data === last) return;
-      last = f.data;
-      show(Buffer.from(f.data, 'base64'));
-      clearTimeout(still);
-      if ((page.viewport()?.deviceScaleFactor ?? 1) <= 1 || !made.watchers.size) return;
-      still = setTimeout(async () => {
-        shooting = true;
-        const sharp = await page.screenshot({ type: 'jpeg', quality: 85, optimizeForSpeed: true }).catch(() => undefined);
-        shooting = false;
-        if (sharp && made.watchers.size) show(Buffer.from(sharp));
-      }, 150);
-    });
-    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 80 });
-    page.on('pageerror', (e) => made.problems.push(`script error: ${(e as Error).message}`));
-    page.on('console', (m) => m.type() === 'error' && made.problems.push(`console: ${m.text()}`));
-    page.on('requestfailed', (r) => r.url() !== made.blocked && made.problems.push(`failed to load ${r.url()}: ${r.failure()?.errorText ?? ''}`));
-    // alert and confirm hold the page until answered
-    page.on('dialog', (d) => {
-      made.problems.push(`the page showed a ${d.type()} box: "${d.message()}" (answered OK)`);
-      void d.accept().catch(() => undefined);
-    });
-    page.on('popup', (p) => {
-      made.problems.push('the click opened a new tab, which was closed: open its address with browser_open to go there');
-      void p?.close().catch(() => undefined);
-    });
-    // a link or a form that leaves this computer is stopped before anything is sent; what the page itself loads (fonts, scripts) is not
-    await page.setRequestInterception(true);
-    // the app's own server is refused in every frame and every request: an <iframe> of it could be clicked by x, y
-    page.on('request', (r) => {
-      const leaves = r.isNavigationRequest() && r.frame() === page.mainFrame() && !!refusal(r.url(), dir);
-      if (leaves) made.blocked = r.url();
-      void (leaves || ownApp(r.url()) ? r.abort() : r.continue()).catch(() => undefined);
-    });
+    await setUp(made, page, key, dir, native ? label : undefined);
     sessions.set(key, s);
+    if (holds.has(key)) await hands(s, true);
   }
   clearTimeout(s.timer);
-  s.timer = setTimeout(() => void closeBrowser(key), IDLE_MS).unref();
+  // an unused headless browser is closed; the desktop one stays, as the user may be looking at it
+  if (!s.native) s.timer = setTimeout(() => void closeBrowser(key), IDLE_MS).unref();
   return s;
 }
 
@@ -262,7 +469,7 @@ async function look(s: Session, dir: string | null, did = '', whole = false) {
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
   const before = s.seen;
   s.seen = { url, lines, items };
-  const vp = s.page.viewport()!;
+  const vp = await size(s);
   let textPart = `Text of the page:\n${text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n…[cut]` : text || '(none)'}`;
   let itemsPart = `What you can click or type in (the numbers change when the page does: use the latest):\n${items || '(nothing)'}${p.more ? `\n…[only the first ${MAX_ITEMS}]` : ''}`;
   if (!whole && before?.url === url) {
@@ -296,9 +503,16 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
   const during = async <T>(signal: AbortSignal, work: () => Promise<T>) => {
     const stop = () => void closeBrowser(key);
     signal.addEventListener('abort', stop);
+    acting.add(key);
+    await hands(sessions.get(key), false);
+    // the step runs: no "Thinking" over the page, nor in the picture of it the agent gets
+    const s = sessions.get(key);
+    if (s?.native) await think(s, null);
     try {
       return await work();
     } finally {
+      acting.delete(key);
+      if (holds.has(key)) await hands(sessions.get(key), true);
       signal.removeEventListener('abort', stop);
     }
   };
@@ -320,16 +534,16 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
       .catch(() => undefined);
     // where it is, for the pointer the user sees on the step's picture (as parts of the window, 0 to 1)
     const box = await el.boundingBox();
-    const vp = s.page.viewport()!;
+    const vp = await size(s);
     const pointer: [number, number] | undefined = box ? [(box.x + box.width / 2) / vp.width, (box.y + box.height / 2) / vp.height] : undefined;
     // its name, for the step's line
     const name = await el.evaluate((e) => (e.getAttribute('aria-label') || (e as HTMLInputElement).labels?.[0]?.innerText || (e as HTMLElement).innerText || e.getAttribute('placeholder') || e.getAttribute('name') || e.tagName.toLowerCase()).replace(/\s+/g, ' ').trim().slice(0, 60));
     return { s, el, name, pointer };
   };
   // x and y in the window's pixels, or null when the call gave none; refused outside the window
-  const point = (s: Session, a: Record<string, unknown>) => {
+  const point = async (s: Session, a: Record<string, unknown>) => {
     if (a.x === undefined || a.x === null || a.x === '' || a.y === undefined || a.y === null || a.y === '') return null;
-    const vp = s.page.viewport()!;
+    const vp = await size(s);
     const x = Number(a.x);
     const y = Number(a.y);
     if (!(x >= 0 && x < vp.width && y >= 0 && y < vp.height)) throw new Error(`x and y must be inside the window, which is ${vp.width}×${vp.height} px.`);
@@ -359,7 +573,9 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
           },
           ['url'],
         ),
-        approvalKey: () => null, // it only looks, and only at this computer
+        // the user is asked before a browser opens in front of them (unless the run may do anything); going to another
+        // page in an open one only looks, and only at this computer
+        approvalKey: () => (approval === 'all' || sessions.get(key)?.browser.connected ? null : `agent:${dir ?? ''}:browser-open`),
         run: (a, signal) =>
           during(signal, async () => {
             const to = addressOf(String(a.url ?? '').trim(), dir);
@@ -372,9 +588,10 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
               return { ok: false, text: 'Stopped by the user.' };
             }
             s.blocked = '';
-            if (a.width || a.height) {
+            // the desktop webview keeps the view's size: a size set on it is emulated, which makes it blurry and slow
+            if (!s.native && (a.width || a.height)) {
               s.fit = false;
-              const vp = s.page.viewport()!;
+              const vp = await size(s);
               await s.page.setViewport({ width: Math.min(2560, Math.max(320, Number(a.width) || vp.width)), height: Math.min(2000, Math.max(240, Number(a.height) || vp.height)), deviceScaleFactor: vp.deviceScaleFactor });
             }
             const res = await s.page.goto(url, { waitUntil: 'networkidle0', timeout: 30_000 });
@@ -410,16 +627,18 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
         run: (a, signal) =>
           during(signal, async () => {
             const s0 = await now();
-            const p = point(s0, a);
+            const p = await point(s0, a);
             if (p) {
               await glide(s0, p.x, p.y);
+              await press(s0);
               await s0.page.mouse.click(p.x, p.y);
               await settle(s0);
               return { ...(await look(s0, dir, `Clicked at ${p.x}, ${p.y}.`)), pointer: p.pointer };
             }
             const { s, el, name, pointer } = await at(a);
-            const vp = s.page.viewport()!;
+            const vp = await size(s);
             if (pointer) await glide(s, pointer[0] * vp.width, pointer[1] * vp.height);
+            await press(s);
             await el.click();
             await settle(s);
             return { ...(await look(s, dir, `Clicked "${name}".`)), pointer };
@@ -445,8 +664,9 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
               if (value === undefined) return { ok: false, text: `The select has no option "${text}": its options are in the list.` };
               await el.select(value);
             } else {
-              const vp = s.page.viewport()!;
+              const vp = await size(s);
               if (pointer) await glide(s, pointer[0] * vp.width, pointer[1] * vp.height);
+              await press(s);
               await el.focus();
               // a field's old text is selected and removed; an editable block (no select()) is typed on to
               if (await el.evaluate((e) => 'select' in e && ((e as HTMLInputElement).select(), true))) await s.page.keyboard.press('Backspace');
@@ -516,8 +736,8 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
         run: (a, signal) =>
           during(signal, async () => {
             const s0 = await now();
-            const vp = s0.page.viewport()!;
-            const p = point(s0, a);
+            const vp = await size(s0);
+            const p = await point(s0, a);
             let from: { x: number; y: number };
             let what: string;
             let s = s0;
@@ -537,6 +757,7 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
             const button = a.button === 'right' || a.button === 'middle' ? a.button : 'left';
             const m = s.page.mouse;
             await glide(s, from.x, from.y);
+            await press(s);
             await m.down({ button });
             await glide(s, to.x, to.y); // in small moves, as a hand does: a page reads each one
             await m.up({ button });
@@ -582,6 +803,8 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
 // The user's hands on the same page, from the browser view: what they do goes straight to it (no approval: it is
 // their own click), and the agent's next result says they used it. x and y are parts of the window, 0 to 1.
 const part = z.number().min(0).max(1);
+// a colour of the app's theme (#hex, oklch(), color-mix()): only what a colour is written with, as it goes into the page's CSS
+const css = z.string().max(200).regex(/^[#a-z0-9(),.%\s/-]*$/i);
 export const UserInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('open'), url: z.string().trim().min(1).max(2000) }),
   z.object({ kind: z.enum(['back', 'forward', 'reload']) }),
@@ -589,9 +812,22 @@ export const UserInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('wheel'), x: part, y: part, dx: z.number().min(-10_000).max(10_000), dy: z.number().min(-10_000).max(10_000) }),
   z.object({ kind: z.literal('key'), type: z.enum(['down', 'up']), key: z.string().min(1).max(40) }),
   z.object({ kind: z.literal('text'), text: z.string().min(1).max(20_000) }),
+  z.object({ kind: z.literal('tab'), action: z.enum(['new', 'switch', 'close']), id: z.number().int().optional() }),
+  // a run starts or ends: the user's hands off or back on the desktop webview
+  z.object({ kind: z.enum(['hold', 'release']) }),
+  // the agent thinks: the desktop webview shows the app's thinking dots by its pointer and "Thinking" with the thought
+  // at the top, in the app's colours (color: the accent; bg and fg: the box's)
+  z.object({ kind: z.literal('thinking'), on: z.boolean(), color: css.default('#18181b'), text: z.string().max(400).default(''), bg: css.default('#ffffff'), fg: css.default('#18181b') }),
   // scale: the screen's pixels per CSS pixel, for a sharp picture on a scaled screen (125%, 200%)
   z.object({ kind: z.literal('size'), width: z.number().int().min(320).max(2560), height: z.number().int().min(240).max(2000), scale: z.number().min(1).max(4).default(1) }),
 ]);
+
+// The page as it looks now, for the view to show in the desktop webview's place while a menu or a dialog of the app
+// covers it (the webview is drawn over the app, so it is moved away meanwhile).
+export async function still(key: string) {
+  const s = sessions.get(key);
+  return s?.browser.connected ? Buffer.from(await s.page.screenshot({ type: 'jpeg', quality: 85, optimizeForSpeed: true })) : null;
+}
 
 // Where the page is, for the view's address bar; open false when no browser is.
 export async function pageState(key: string) {
@@ -599,7 +835,12 @@ export async function pageState(key: string) {
   if (!s?.browser.connected) return { open: false as const };
   const refused = s.refused; // said once
   s.refused = undefined;
-  return { open: true as const, n: s.n, url: s.page.url(), title: await s.page.title().catch(() => ''), refused };
+  const vp = await size(s);
+  // where the agent's pointer is (parts of the window), for the view to show it thinking there
+  const pointer = s.pointed ? [s.cursor[0] / vp.width, s.cursor[1] / vp.height] : undefined;
+  const tabs = await Promise.all(s.tabs.map(async (t) => ({ id: t.id, label: t.label, url: t.page.url(), title: await t.page.title().catch(() => '') })));
+  const on = tabs[s.tabs.findIndex((t) => t.page === s.page)];
+  return { open: true as const, n: s.n, url: on?.url ?? '', title: on?.title ?? '', tab: on?.id, tabs, refused, pointer, size: [vp.width, vp.height], native: !!s.native };
 }
 
 // Answered as soon as the page has the input, so the next one is not held up: a link it led to that leaves this
@@ -611,16 +852,53 @@ export async function userInput(key: string, dir: string | null, i: z.infer<type
     viewSize.set(key, size);
     const s = sessions.get(key);
     const vp = s?.page.viewport();
-    if (!s?.browser.connected || !s.fit || (vp?.width === size.width && vp.height === size.height && vp.deviceScaleFactor === size.deviceScaleFactor)) return;
+    if (!s?.browser.connected || s.native || !s.fit || (vp?.width === size.width && vp.height === size.height && vp.deviceScaleFactor === size.deviceScaleFactor)) return;
     await s.page.setViewport(size);
     if (vp?.width !== size.width || vp.height !== size.height) s.byUser.push(`resized the window to ${i.width}×${i.height} px`);
     return;
   }
-  const s = await session(key, dir, i.kind === 'open');
+  if (i.kind === 'thinking') {
+    const s = sessions.get(key);
+    return void (s?.native && (await think(s, i.on ? { color: i.color, text: i.text, bg: i.bg, fg: i.fg } : null)));
+  }
+  if (i.kind === 'hold' || i.kind === 'release') {
+    if (i.kind === 'hold') holds.add(key);
+    else holds.delete(key);
+    return hands(sessions.get(key), i.kind === 'hold');
+  }
+  if (i.kind === 'tab' && i.action !== 'new' && !sessions.get(key)?.browser.connected) return;
+  const fresh = !sessions.get(key)?.browser.connected;
+  const s = await session(key, dir, i.kind === 'open' || (i.kind === 'tab' && i.action === 'new'));
   const note = (what: string) => s.byUser.at(-1) !== what && s.byUser.length < 20 && s.byUser.push(what);
   const nav = { waitUntil: 'domcontentloaded' as const, timeout: 30_000 };
-  const vp = s.page.viewport()!;
+  const vp = await size(s);
   const px = (x: number, y: number) => [Math.min(vp.width - 1, x * vp.width), Math.min(vp.height - 1, y * vp.height)] as const;
+  if (i.kind === 'tab') {
+    if (i.action === 'new') {
+      if (fresh) return; // the browser just started has its first tab
+      const label = s.native ? labelFor(key) : undefined;
+      const page = label ? await nativePage(s.browser, label) : await s.browser.newPage();
+      await setUp(s, page, key, dir, label);
+      await useTab(s, page, key);
+      note('opened a new tab');
+      return;
+    }
+    const t = s.tabs.find((t) => t.id === i.id);
+    if (!t) throw new Error('That tab is no longer open');
+    if (i.action === 'switch') {
+      if (t.page !== s.page) note(`switched to the tab ${t.page.url()}`);
+      return useTab(s, t.page, key);
+    }
+    // the last tab closed is the browser closed
+    if (s.tabs.length === 1) return closeBrowser(key);
+    const at = s.tabs.indexOf(t);
+    s.tabs.splice(at, 1);
+    note(`closed the tab ${t.page.url()}`);
+    if (t.page === s.page) await useTab(s, s.tabs[Math.min(at, s.tabs.length - 1)].page, key);
+    if (t.label) emit({ type: 'close', label: t.label }); // the desktop app closes its webview
+    else await t.page.close().catch(() => undefined);
+    return;
+  }
   if (i.kind === 'open') {
     const to = addressOf(i.url, dir);
     if ('why' in to) throw new Error(to.why);
@@ -643,8 +921,25 @@ export async function userInput(key: string, dir: string | null, i: z.infer<type
       await s.page.mouse.up(how);
     }
   } else if (i.kind === 'wheel') {
-    await s.page.mouse.move(...px(i.x, i.y));
-    await s.page.mouse.wheel({ deltaX: i.dx, deltaY: i.dy });
+    // answered at once, and the turns that come while one is on its way go as one: the page scrolls as often as it can
+    // take a turn (each takes tens of ms), not once per round trip to the view
+    const [x, y] = px(i.x, i.y);
+    if (s.wheel !== undefined) {
+      s.wheel = { x, y, dx: (s.wheel?.dx ?? 0) + i.dx, dy: (s.wheel?.dy ?? 0) + i.dy };
+      return;
+    }
+    void (async () => {
+      try {
+        for (let w: Wheel | null = { x, y, dx: i.dx, dy: i.dy }; w; w = s.wheel ?? null) {
+          s.wheel = null;
+          await s.page.mouse.move(w.x, w.y);
+          await s.page.mouse.wheel({ deltaX: w.dx, deltaY: w.dy });
+        }
+      } catch {
+        // the page closed or moved on: the turns left are dropped
+      }
+      s.wheel = undefined;
+    })();
   } else if (i.kind === 'key') {
     note('typed');
     try {

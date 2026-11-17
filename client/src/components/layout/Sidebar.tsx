@@ -131,16 +131,29 @@ function useOpenChatId() {
   return (plain ?? inProject ?? inNotebook ?? run)?.params.conversationId;
 }
 
+// Whether the AI works on a chat now: the server says so (a run going on, another window), or this page streams it.
+function useWorking() {
+  const streamingId = useStore((s) => s.streaming?.conversationId);
+  return (c: ConvSummary) => !!c.active || c.id === streamingId;
+}
+// The AI-at-work animation, wherever the sidebar shows it: on the chat, and on what holds it when the chat is out of
+// sight (a folded Trev, notebook or section, the other mode's switch, the collapsed rail's icons).
+const Working = ({ label }: { label: string }) => (
+  <span role="status" aria-label={label} title={label} className="flex shrink-0">
+    <Spinner kind="reply" className="size-4" />
+  </span>
+);
+
 // One chat in the sidebar (top level or nested under its project or notebook), with its rename / move / delete menu.
 // Only a plain chat can be moved into a project; a project or notebook chat stays where it is.
 function ChatRow({ c, projects }: { c: ConvSummary; projects: Project[] }) {
   const currentId = useOpenChatId();
-  const streamingId = useStore((s) => s.streaming?.conversationId);
+  const working = useWorking();
   const navigate = useNavigate();
   return (
     <li className={cn('group flex items-center rounded-lg text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground', c.id === currentId && 'bg-sidebar-accent font-medium text-sidebar-foreground')}>
       <Link to={chatPath(c.id, c.project_id, c.notebook_id, c.agent_dir)}className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-sm" title={c.title} aria-current={c.id === currentId ? 'page' : undefined}>
-        {(c.active || c.id === streamingId) && <span role="status" aria-label="AI is replying" className="flex shrink-0"><Spinner kind="reply" className="size-3.5 text-primary" /></span>}
+        {working(c) && <Working label="AI is replying" />}
         <span className="truncate">{c.title}</span>
       </Link>
       {/* modal={false}: a modal menu closing while the ask dialog opens leaves the page unclickable */}
@@ -226,6 +239,8 @@ function FoldToggle({ id, label, open }: { id: string; label: string; open: bool
 // emoji: the one the user picked, shown instead of the icons.
 function GroupRow({ fold, name, emoji, to, current, chats, projects, icons: [Closed, Opened] }: { fold: string; name: string; emoji: string; to: string; current: boolean; chats: ConvSummary[]; projects: Project[]; icons: [LucideIcon, LucideIcon] }) {
   const open = !useStore((s) => s.folded.includes(fold));
+  const working = useWorking();
+  const busy = chats.some(working);
   return (
     <li>
       <div className={cn('flex items-center rounded-lg transition-colors hover:bg-sidebar-accent', current && 'bg-sidebar-accent font-medium')}>
@@ -242,8 +257,9 @@ function GroupRow({ fold, name, emoji, to, current, chats, projects, icons: [Clo
         ) : (
           <span className="mx-2.5 flex size-4 shrink-0 items-center justify-center text-muted-foreground">{emoji ? <EmojiImg emoji={emoji} className="size-4" /> : <Opened className="size-4" />}</span>
         )}
-        <Link to={to} className="min-w-0 flex-1 py-1.5 pr-2 text-sm" aria-current={current ? 'page' : undefined} title={name}>
-          <span className="block truncate">{name}</span>
+        <Link to={to} className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 pr-2 text-sm" aria-current={current ? 'page' : undefined} title={name}>
+          <span className="block min-w-0 flex-1 truncate">{name}</span>
+          {busy && <Working label={`AI is replying in ${name}`} />}
         </Link>
       </div>
       {chats.length > 0 && open && (
@@ -271,6 +287,7 @@ function WorkspaceGroup({ dir, runs, projects }: { dir: string; runs: ConvSummar
   const name = dir ? (dir.split(/[\\/]/).filter(Boolean).at(-1) ?? dir) : 'Conversations';
   const currentId = useOpenChatId();
   const navigate = useNavigate();
+  const busy = runs.some(useWorking());
   // a folder's tasks leave the app together; the folder and its files on the computer are not touched
   const remove = async () => {
     const ok = await ask({
@@ -289,6 +306,7 @@ function WorkspaceGroup({ dir, runs, projects }: { dir: string; runs: ConvSummar
         <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left hover:text-foreground" onClick={() => toggleFold(fold)} aria-expanded={open} title={dir || 'In the app or your notebooks'}>
           <span className="truncate">{name}</span>
           <ChevronDown className={cn('size-3.5 shrink-0 transition-transform', !open && '-rotate-90')} />
+          {busy && !open && <Working label={`A task in ${name} is running`} />}
         </button>
         <Button variant="ghost" size="icon-xs" asChild className="opacity-0 group-hover/ws:opacity-100 focus-visible:opacity-100">
           <Link to={`/agent?dir=${encodeURIComponent(dir)}`} aria-label={`New task in ${name}`} title={`New task in ${name}`}>
@@ -357,6 +375,12 @@ export default function Sidebar() {
   for (const c of all) if (c.agent_dir != null) workspaces.set(c.agent_dir, [...(workspaces.get(c.agent_dir) ?? []), c]);
   // an agent run waiting for the user (a call to allow, a question): a dot on the Agent link
   const agentWaits = all.some((c) => c.waiting);
+  // where the AI works now, for the places that show it when the chat itself is out of sight
+  const working = useWorking();
+  const trevsBusy = all.some((c) => c.agent_dir == null && !!c.project_id && working(c));
+  const notebooksBusy = all.some((c) => c.agent_dir == null && !!c.notebook_id && working(c));
+  const chatsBusy = list.some(working);
+  const agentBusy = all.some((c) => c.agent_dir != null && working(c));
   const waitDot = agentWaits && <span className="absolute top-1 right-1 size-2 rounded-full bg-amber-500" aria-hidden />;
   const [creating, setCreating] = useState(false);
   const searchDialog = <SearchDialog open={searching} onOpenChange={setSearching} onNewProject={() => setCreating(true)} />;
@@ -394,14 +418,15 @@ export default function Sidebar() {
           <Search />
         </Button>
         <nav className="mt-auto flex flex-col gap-1">
+          {/* an icon whose chats have the AI at work shows its animation instead */}
           <NavLink to="/" className={() => navClass({ isActive: onChat })} aria-label="Chat" title="Chat">
-            <MessageSquare />
+            {chatsBusy || trevsBusy ? <Working label="Chat: the AI is replying" /> : <MessageSquare />}
           </NavLink>
           <NavLink to="/notebooks" className={navClass} aria-label="Notebooks" title="Notebooks">
-            <BookOpen />
+            {notebooksBusy ? <Working label="Notebooks: the AI is replying" /> : <BookOpen />}
           </NavLink>
           <NavLink to="/agent" className={(s) => cn(navClass(s), 'relative')} aria-label={agentWaits ? 'Code: a run is waiting for you' : 'Code'} title={agentWaits ? 'Code: a run is waiting for you' : 'Code'}>
-            <Code2 />
+            {agentBusy ? <Working label="Code: a run is going on" /> : <Code2 />}
             {waitDot}
           </NavLink>
           <NavLink to="/help" className={navClass} aria-label="Help" title="Help">
@@ -424,10 +449,10 @@ export default function Sidebar() {
           <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-sidebar-accent/60 p-0.5" role="group" aria-label="Mode">
             {(
               [
-                ['/', MessageSquare, 'Chat: Trevs, notebooks and chats (Alt+1)', !agentMode],
-                ['/agent', Code2, agentWaits ? 'Code: a run is waiting for you (Alt+2)' : 'Code: the agent and its runs (Alt+2)', agentMode],
+                ['/', MessageSquare, 'Chat: Trevs, notebooks and chats (Alt+1)', !agentMode, chatsBusy || trevsBusy || notebooksBusy],
+                ['/agent', Code2, agentWaits ? 'Code: a run is waiting for you (Alt+2)' : 'Code: the agent and its runs (Alt+2)', agentMode, agentBusy],
               ] as const
-            ).map(([to, Icon, label, on]) => (
+            ).map(([to, Icon, label, on, busy]) => (
               <Link
                 key={to}
                 to={to}
@@ -436,7 +461,8 @@ export default function Sidebar() {
                 aria-current={on ? 'page' : undefined}
                 className={cn('relative flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground [&_svg]:size-4', on && 'bg-background text-foreground shadow-xs')}
               >
-                <Icon />
+                {/* the other mode's chats at work: its animation in place of the icon (this mode's show in the list) */}
+                {busy && !on ? <Working label={to === '/agent' ? 'A run is going on' : 'The AI is replying in a chat'} /> : <Icon />}
                 {to === '/agent' && agentWaits && <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-amber-500" aria-hidden />}
               </Link>
             ))}
@@ -479,6 +505,7 @@ export default function Sidebar() {
               <Link to="/trevs" className="hover:text-foreground" title="All Trevs">
                 Trevs
               </Link>
+              {trevsBusy && !projectsOpen && <Working label="The AI is replying in a Trev" />}
             </span>
             <Button variant="ghost" size="icon-xs" onClick={() => setCreating(true)} aria-label="New Trev" title="New Trev">
               <FolderPlus />
@@ -515,6 +542,7 @@ export default function Sidebar() {
           <Link to="/notebooks" className="hover:text-foreground" title="All notebooks">
             Notebooks
           </Link>
+          {notebooksBusy && !notebooksOpen && <Working label="The AI is replying in a notebook" />}
         </span>
         <Button variant="ghost" size="icon-xs" onClick={() => void newNotebook()} aria-label="New notebook" title="New notebook">
           <BookPlus />
@@ -547,6 +575,7 @@ export default function Sidebar() {
       <div className="flex items-center px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground">
         <FoldToggle id="chats" label="chats" open={chatsOpen} />
         Chats
+        {chatsBusy && !chatsOpen && <span className="ml-1.5"><Working label="The AI is replying in a chat" /></span>}
       </div>
       {chatsOpen && (
       <ul className="space-y-0.5 px-2 pb-2">

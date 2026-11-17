@@ -7,6 +7,8 @@ import MessageItem from '@/components/chat/MessageItem.tsx';
 import { askedIn } from '@/lib/ask.ts';
 import ChatOutline from '@/components/chat/ChatOutline.tsx';
 import RisingText from '@/components/layout/RisingText.tsx';
+import { ArrowDown } from 'lucide-react';
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 
 // The new chat's heading, one picked each time: a study app's opening line.
 const GREETINGS = [
@@ -30,6 +32,11 @@ export default function ChatView({ conversationId }: { conversationId?: string }
   const [greeting] = useState(() => GREETINGS[Math.floor(Math.random() * GREETINGS.length)]);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const lastTop = useRef(0); // the scroller's scrollTop at its last scroll, to tell up from down
+  const [away, setAway] = useState(false); // scrolled up from the end: the button back down shows
+  // the AI works on this chat (it thinks, writes or uses its tools): the button back down shows it
+  const streaming = useStore((s) => !!conversationId && s.streaming?.conversationId === conversationId);
+  const busy = streaming || !!current?.active; // active: a run the server goes on with (another window, after a reload)
 
   // Follow new content only while the user is already at the bottom. Listening to the store directly (not
   // re-rendering this list on every streamed frame) keeps long chats smooth; rAF waits for the DOM update.
@@ -140,7 +147,20 @@ export default function ChatView({ conversationId }: { conversationId?: string }
         onScroll={(e) => {
           const el = e.currentTarget;
           fromBottom.current = el.scrollHeight - el.scrollTop;
-          stick.current = end === messages.length && fromBottom.current - el.clientHeight < 80;
+          const gap = fromBottom.current - el.clientHeight; // how far above the bottom
+          // up, and no longer at the bottom: the user (keys, the scrollbar), not the chat getting shorter (thinking folded)
+          if (el.scrollTop < lastTop.current && gap > 1) stick.current = false;
+          else if (gap < 80) stick.current = end === messages.length;
+          lastTop.current = el.scrollTop;
+          setAway(gap > 200 || end < messages.length);
+        }}
+        // a turn of the wheel up stops following at once: a reply streaming (thinking, fast) moved the view back to the
+        // bottom every frame, before the wheel's smooth scroll got 80 px away, so it could not be scrolled up at all
+        onWheel={(e) => e.deltaY < 0 && (stick.current = false)}
+        onKeyDown={(e) => ['ArrowUp', 'PageUp', 'Home'].includes(e.key) && (stick.current = false)}
+        onPointerDown={(e) => {
+          const el = e.currentTarget;
+          if (e.clientX >= el.getBoundingClientRect().left + el.clientWidth) stick.current = false; // on the scrollbar
         }}
       >
         <div className="mx-auto flex max-w-4xl flex-col gap-8 px-6 py-8">
@@ -159,6 +179,21 @@ export default function ChatView({ conversationId }: { conversationId?: string }
         </div>
       </div>
       <ChatOutline messages={messages} scroller={scroller} reveal={reveal} />
+      {/* back to the end, over the chat box, while scrolled up: with the thinking dots in it while the AI works */}
+      {away && (
+        <button
+          className="absolute bottom-3 left-1/2 z-10 flex size-10 -translate-x-1/2 animate-in cursor-pointer flex-col items-center justify-center rounded-full border bg-popover text-popover-foreground shadow-lg duration-200 fade-in zoom-in-75 hover:bg-accent"
+          onClick={() => {
+            stick.current = true;
+            if (end < messages.length) setWin({ start: 0, end: null }); // a jump back left later pages out: the latest one again
+            requestAnimationFrame(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' }));
+          }}
+          aria-label={busy ? 'The AI is working: go to the end of the chat' : 'Go to the end of the chat'}
+          title={busy ? 'The AI is working: go to the end' : 'Go to the end'}
+        >
+          {busy ? <Spinner kind="think" className="size-5" /> : <ArrowDown className="size-4" />}
+        </button>
+      )}
       </div>
       <Composer conversationId={conversationId} />
     </div>

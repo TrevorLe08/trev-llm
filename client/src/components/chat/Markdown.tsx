@@ -140,13 +140,15 @@ function Table({ node: _node, ...props }: ComponentProps<'table'> & ExtraProps) 
   );
 }
 
-// Web links open in a new tab so the chat stays where it is; footnote and other in-page links keep their default.
+// Web links open in a new tab so the chat stays where it is (in the desktop app: the default browser, desktop
+// main.rs on_new_window); footnote and other in-page links keep their default. An address the AI wrote without its
+// http:// (www.example.com, localhost:5173) is one too: as a relative link it would have opened inside the app.
 // #cite-N is a notebook answer's citation.
 function Link({ node: _node, href, ...props }: ComponentProps<'a'> & ExtraProps) {
   const cite = /^#cite-(\d+)$/.exec(href ?? '');
   if (cite) return <CiteRef n={Number(cite[1])} />;
-  const external = /^https?:/i.test(href ?? '');
-  return <a href={href} {...(external && { target: '_blank', rel: 'noopener noreferrer' })} {...props} />;
+  const web = /^https?:/i.test(href ?? '') ? href : /^(www\.|localhost:\d|127\.0\.0\.1:\d)/i.test(href ?? '') ? `http://${href}` : null;
+  return web ? <a href={web} target="_blank" rel="noopener noreferrer" {...props} /> : <a href={href} {...props} />;
 }
 
 // Pictures in an answer open large when clicked. Ones from other sites wait for a click: loading them would tell that

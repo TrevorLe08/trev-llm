@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
-const { browserTools, closeBrowser, keyName, userInput } = await import('../../src/agent/browser.ts');
+const { browserTools, closeBrowser, keyName, pageState, userInput } = await import('../../src/agent/browser.ts');
 
 const work = realpathSync(mkdtempSync(path.join(tmpdir(), 'webgenai-browser-')));
 after(async () => {
@@ -112,6 +112,27 @@ test('browser: the user uses the same page, and the agent hears of it', { skip: 
   const seen = await run('browser_snapshot');
   assert.match(seen.text, /Window 640×480 px/);
   assert.deepEqual(jpegSize(Buffer.from((seen as { picture: Uint8Array }).picture)), [640, 480]);
+
+  // tabs: a new one is the one in use, the agent follows the user's switch, the last one closed closes the browser
+  await userInput(work, work, { kind: 'tab', action: 'new' });
+  const st = await pageState(work);
+  assert.ok(st.open);
+  assert.deepEqual([st.tabs.length, st.url, st.tab], [2, 'about:blank', st.tabs[1].id]);
+  assert.match((await run('browser_snapshot')).text, /^\(no title\) · about:blank/);
+  const [first, second] = st.tabs;
+  await userInput(work, work, { kind: 'tab', action: 'switch', id: first.id });
+  assert.match((await run('browser_snapshot')).text, /^Greeter[\s\S]*switched to the tab file:/);
+  await userInput(work, work, { kind: 'tab', action: 'close', id: first.id });
+  assert.match((await run('browser_snapshot')).text, /^\(no title\) · about:blank/); // the tab beside it
+  // the view's wheel turns: answered at once, the ones that come while one is on its way go as one, none lost
+  writeFileSync(path.join(work, 'tall.html'), '<title>0</title><div style="height:5000px"></div><script>onscroll = () => (document.title = String(scrollY))</script>');
+  await userInput(work, work, { kind: 'open', url: 'tall.html' });
+  await Promise.all([1, 2, 3].map(() => userInput(work, work, { kind: 'wheel', x: 0.5, y: 0.5, dx: 0, dy: 100 })));
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.match((await run('browser_snapshot')).text, /^300 · file:/);
+  await userInput(work, work, { kind: 'tab', action: 'close', id: second.id });
+  assert.deepEqual(await pageState(work), { open: false });
+  await assert.rejects(run('browser_snapshot'), /No page is open/);
 });
 
 test('browser: what it refuses, and when it asks', async () => {
@@ -130,7 +151,9 @@ test('browser: what it refuses, and when it asks', async () => {
   assert.equal(key('ask', 'browser_press'), `agent:${work}:browser`);
   assert.equal(key('ask', 'browser_drag'), `agent:${work}:browser`);
   assert.equal(key('ask', 'browser_scroll'), null);
-  assert.equal(key('ask', 'browser_open'), null);
+  await closeBrowser(work);
+  assert.equal(key('ask', 'browser_open'), `agent:${work}:browser-open`); // a browser opening in front of the user: asked
+  assert.equal(key('all', 'browser_open'), null);
   assert.equal(key('ask', 'browser_click'), `agent:${work}:browser`);
   assert.equal(key('edits', 'browser_type'), `agent:${work}:browser`);
   assert.equal(key('all', 'browser_click'), null);

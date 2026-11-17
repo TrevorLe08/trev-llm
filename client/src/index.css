@@ -127,9 +127,9 @@
     z-index: -1;
     background: var(--app-image-veil);
   }
-  /* the see-through cards (and the message box) blur what is behind them a little, so their text stays readable */
+  /* the see-through cards (and the message box) blur what is behind them, so their text stays readable */
   .has-app-image :is(.bg-card, [class*='bg-card/']) {
-    backdrop-filter: blur(3px);
+    backdrop-filter: blur(12px);
   }
   body {
     @apply bg-background text-foreground antialiased;
@@ -375,9 +375,10 @@ code,
   border-radius: 9999px;
 }
 
-/* "Thinking" over the agent's browser view (components/agent/BrowserView.tsx): a light that sweeps across the word. */
+/* "Thinking" over the agent's browser view (components/agent/BrowserView.tsx): a light that sweeps across the word, in
+   the box's text colour (light or dark with the theme). */
 .thinking-shimmer {
-  background: linear-gradient(90deg, #fff6 0%, #fff 45%, #fff6 90%) 0 0 / 200% 100%;
+  background: linear-gradient(90deg, color-mix(in oklab, var(--popover-foreground) 40%, transparent) 0%, var(--popover-foreground) 45%, color-mix(in oklab, var(--popover-foreground) 40%, transparent) 90%) 0 0 / 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -387,7 +388,7 @@ code,
   to { background-position: -200% 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .thinking-shimmer { animation: none; color: #fff; }
+  .thinking-shimmer { animation: none; color: var(--popover-foreground); }
 }
 
 /* A video's last scene (HtmlSlide.tsx: VideoOutro): an entrance like a slide show's Zoom with a bounce, letters that

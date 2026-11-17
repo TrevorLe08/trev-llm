@@ -400,7 +400,13 @@ const podcastExample = (o: StudioOptions) =>
 export const KINDS: Record<string, Kind> = {
   flashcards: {
     label: 'Flashcards',
-    ask: 'Make {n} flashcards for studying these sources. Each tests one fact: "front" is a question or a term, "back" the short answer.' + MARKDOWN_ASK + CITE_ASK,
+    ask:
+      'Make {n} flashcards for studying these sources. Each tests one fact: "front" is a question or a term, "back" the short answer. ' +
+      'Mix the kinds: a term and what it means, why or how something works, a cause and its effect, two ideas easy to confuse and what tells them apart. ' +
+      'A card must make sense to someone who does not have the document open: about the subject, never about the document itself (what a slide shows, in what order, on which page).' +
+      MARKDOWN_ASK +
+      CITE_ASK +
+      MAIN_ONLY,
     counts: { fewer: '5 to 8', standard: '10 to 15', more: '20 to 30' },
     shape: z.object({
       title: z.string().trim().min(1).max(200),
@@ -412,9 +418,11 @@ export const KINDS: Record<string, Kind> = {
   quiz: {
     label: 'Quiz',
     ask:
-      'Write {n} multiple-choice questions to test understanding of these sources. Each has 4 options with exactly one correct, the wrong ones plausible; "answer" is the number of the correct option, counting from 0; "explanation" is one sentence on why; "reasons" has one short sentence per option, in the same order, on why that option is right or wrong; "hint" is a short clue that does not give the answer away.' +
+      'Write {n} multiple-choice questions to test understanding of these sources. Each has 4 options with exactly one correct, the wrong ones plausible; "answer" is the number of the correct option, counting from 0; "explanation" is one sentence on why; "reasons" has one short sentence per option, in the same order, on why that option is right or wrong; "hint" is a short clue that does not give the answer away. ' +
+      'A question must make sense to someone who does not have the document open: about the subject, never about the document itself (what a slide shows, in what order, on which page).' +
       MARKDOWN_ASK +
-      CITE_ASK,
+      CITE_ASK +
+      MAIN_ONLY,
     // The plain request is cheap but lets a model lift the exercises of the slides and, told to go from start to end
     // (CITE_ASK), ask about the appendix too.
     extendAsk:
@@ -477,7 +485,8 @@ export const KINDS: Record<string, Kind> = {
       '"steps": only if the sources describe a process or a sequence: a "heading", 3 to 6 "items", each a "label" (at most 40 characters) and a "text" (at most 140), and "flow": "across" (in a row, for 3 to 5 short steps) or "down" (one under another, for longer ones). ' +
       '"compare": only if they contrast two things: a "heading", two "columns" names, and 2 to 5 "rows", each a "label" and two "cells" (at most 80 characters each). Leave "steps" and "compare" out when the sources have no such thing. ' +
       '"takeaway": the one thing to remember, a sentence (at most 200). The stats and the points are what you cite.' +
-      CITE_ASK,
+      CITE_ASK +
+      MAIN_ONLY,
     counts: { fewer: '3', standard: '4 to 5', more: '6' },
     shape: infographic,
     example:
@@ -488,7 +497,8 @@ export const KINDS: Record<string, Kind> = {
     label: 'Mind map',
     ask:
       'Make a mind map of the main ideas of these sources, as a tree. The "root" is the subject of the sources; it has {n} main branches (its "children"), each with 2 to 5 sub-ideas, and only where it helps, a third level below those. ' +
-      `Every "label" is a short noun phrase (1 to 6 words, at most 80 characters) in the language of the sources, not a sentence. At most ${MAX_DEPTH} levels below the root, ${MAX_CHILDREN} children for a node (${MAX_BRANCHES} for the root) and ${MAX_NODES} nodes in all.`,
+      `Every "label" is a short noun phrase (1 to 6 words, at most 80 characters) in the language of the sources, not a sentence. At most ${MAX_DEPTH} levels below the root, ${MAX_CHILDREN} children for a node (${MAX_BRANCHES} for the root) and ${MAX_NODES} nodes in all.` +
+      MAIN_ONLY,
     counts: { fewer: '3 to 5', standard: '5 to 7', more: '7 to 10' },
     shape: mindMap,
     example: '{"title": "a short title", "root": {"label": "the subject", "children": [{"label": "a main idea", "children": [{"label": "a sub-idea"}]}]}}',
@@ -500,7 +510,8 @@ export const KINDS: Record<string, Kind> = {
       'Make a slide deck from these sources, with {n} slides in a logical order for a talk. Put a short title in "title" and the slides in "markdown", written like this: ' +
       `${SLIDES_FORMAT} Leave out the \`# Deck title\` line: the app makes the cover from "title". Every slide has a short title (at most 8 words) and a Note: line, what the speaker should explain on it in 2 to 4 sentences. ` +
       LAYOUTS_ASK +
-      `A deck of ${VARIED_FROM} slides or more uses at least ${VARIED_LAYOUTS} of these layouts, and never 3 slides of plain bullets in a row.`,
+      `A deck of ${VARIED_FROM} slides or more uses at least ${VARIED_LAYOUTS} of these layouts, and never 3 slides of plain bullets in a row.` +
+      MAIN_ONLY,
     askFor: (o) => KINDS.slides.ask + lookAsk(o) + imageAsk(o),
     counts: { fewer: '5 to 7', standard: '8 to 12', more: '13 to 18' },
     illustrate: true,
@@ -554,7 +565,8 @@ KINDS.video = {
     'Every Note: is the narration itself, read aloud word for word: 3 to 6 full spoken sentences (about 40 to 90 words; a divider\'s shorter) that explain what the slide shows and lead on to the next one; the first opens the video, the last closes it. ' +
     'It may point at what is on screen the way a presenter does ("look at the diamond in this flowchart"), never "this slide shows" or stage directions.' +
     SPOKEN.replace('Everything is', 'Every Note: is') +
-    DELIVERY,
+    DELIVERY +
+    MAIN_ONLY,
   askFor: (o) => KINDS.video.ask + lookAsk(o) + imageAsk(o),
   counts: { fewer: '6 to 9', standard: '10 to 14', more: '15 to 20' },
   shape: (KINDS.slides.shape as z.ZodType<Deck>).refine((d) => d.slides.every((s) => s.notes.trim()), { message: 'every slide needs a Note: line, the words the narrator says over it' }),

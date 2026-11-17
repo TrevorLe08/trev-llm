@@ -14,7 +14,7 @@ import { AgentOptions, agentFolder, inDir, readText, walk } from '../agent/tools
 import { awaitsDecision } from '../tools/index.ts';
 import { dropSnapshots, hasGit, review, undo } from '../agent/snapshot.ts';
 import { jobsIn, stopBackground } from '../agent/background.ts';
-import { pageState, UserInput, userInput, watchPage } from '../agent/browser.ts';
+import { nativeEvents, pageState, setNative, still, UserInput, userInput, watchPage } from '../agent/browser.ts';
 
 export const conversations = Router();
 export const messages = Router();
@@ -58,6 +58,22 @@ conversations.post('/', (req, res) => {
     id, agentDir !== null ? 'New task' : 'New chat', projectId ?? null, notebookId ?? null, agentDir, agentDir !== null && b.agent ? JSON.stringify(b.agent) : null, now, now,
   );
   res.json(view(id));
+});
+
+// The desktop app's browser (desktop/src-tauri: a webview over the browser view): its DevTools port on this computer,
+// which the chats' browsers then open in instead of a headless one.
+conversations.post('/native-browser', (req, res) => {
+  setNative(z.object({ port: z.number().int().min(1024).max(65535) }).parse(req.body).port);
+  res.json({ ok: true });
+});
+
+// What the desktop app's page is to do for the agent's browser (make or close a tab's webview, a shortcut pressed in a
+// tab), as it comes: the page asks again as soon as it has an answer.
+conversations.get('/native-browser-events', async (req, res) => {
+  const ac = new AbortController();
+  req.on('close', () => ac.abort());
+  const events = await nativeEvents();
+  if (!res.writableEnded && !ac.signal.aborted) res.json(events);
 });
 
 // What the Agent page needs to know before a task: whether runs can be undone (git is there).
@@ -124,6 +140,13 @@ conversations.get('/:id/browser', (req, res) => {
   req.on('close', stop);
 });
 
+// The page as a picture, for the desktop view to show while the app draws over the webview's place.
+conversations.get('/:id/browser/still', async (req, res) => {
+  const picture = await still(getConversation(req.params.id).id);
+  if (!picture) throw new HttpError(404, 'No page is open');
+  res.type('jpeg').set('Cache-Control', 'no-store').send(picture);
+});
+
 // Where that page is now, for the view's address bar.
 conversations.get('/:id/browser/page', async (req, res) => void res.json(await pageState(getConversation(req.params.id).id)));
 
@@ -133,7 +156,7 @@ conversations.post('/:id/browser/input', async (req, res) => {
   if (c.agent_dir === null) throw new HttpError(400, 'Only an agent run has a browser');
   const input = UserInput.parse(req.body);
   // one pair of hands at a time: while a run goes on the page is the agent's (the view's size still follows the view)
-  if (input.kind !== 'size' && activeJob(c.id)) throw new HttpError(409, 'The agent is using the page: wait for it, or press Stop');
+  if (!['size', 'hold', 'release', 'thinking'].includes(input.kind) && activeJob(c.id)) throw new HttpError(409, 'The agent is using the page: wait for it, or press Stop');
   try {
     await userInput(c.id, c.agent_dir || null, input);
     res.json({});

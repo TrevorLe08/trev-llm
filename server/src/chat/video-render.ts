@@ -24,7 +24,10 @@ export const PAGE = process.env.PAGE_URL ?? `http://localhost:${process.env.API_
 export const headless = () => {
   const exe = BROWSERS.find((p) => existsSync(p));
   if (!exe) throw new Error('no Edge or Chrome found (or set BROWSER_PATH)');
-  const launch = () => puppeteer.launch({ executablePath: exe, headless: true, args: ['--hide-scrollbars', '--mute-audio'] });
+  // without __COMPAT_LAYER (an app started by its installer has it): with it Edge starts itself again without it and
+  // quits, so the launch failed ("Code: 0") and left that Edge running
+  const { __COMPAT_LAYER, ...env } = process.env;
+  const launch = () => puppeteer.launch({ executablePath: exe, headless: true, args: ['--hide-scrollbars', '--mute-audio'], env });
   // Edge now and then quits as it starts ("Failed to launch the browser process: Code: 0", e.g. while it updates): once more, a moment later
   return launch().catch(() => new Promise((ok) => setTimeout(ok, 1500)).then(launch));
 };

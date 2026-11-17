@@ -16,6 +16,8 @@ import ChatView from '@/components/chat/ChatView.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import RunPanel, { undoRun } from '@/components/agent/RunPanel.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
+import { api } from '@/api/client.ts';
+import { desktop, nativeBrowser } from '@/lib/native-browser.ts';
 
 // Model-facing: what Continue sends to an agent run that was stopped, or cut short by a server restart.
 const CONTINUE = 'Continue the task from where you stopped.';
@@ -53,18 +55,13 @@ export function ChatPage() {
     if (helperId) setOpened((ids) => (ids.includes(helperId) ? ids : [...ids, helperId]));
   }, [helperId]);
   const tabs = helpers.filter((c) => opened.includes(c.id)); // another run's ids match none
-  // The agent's browser (components/agent/BrowserView.tsx), shown with ?browser=live. It opens by itself when a run being written first uses the browser, unless the user closed it during that run.
+  // The agent's browser (components/agent/BrowserView.tsx), shown with ?browser=live. It never opens by itself: the
+  // user opens it, or allows the agent's browser_open (AskCard.tsx); a run using it unseen puts a dot on the button.
   const browserSteps = useBrowserSteps(conversationId ?? '', data);
   const browserAt = params.get('browser');
   const browserShown = !!browserAt && !!data && data.conversation.agent_dir !== null; // the user can open one before the agent does
-  const writing = useStore((s) => (s.streaming && s.streaming.conversationId === conversationId ? s.streaming.id : null));
-  const closedFor = useRef<string | null>(null);
+  const browsing = useStore((s) => !!s.streaming && s.streaming.conversationId === conversationId && s.streaming.rounds.some((r) => r.calls.some((c) => c.name.startsWith('browser_'))));
   const showBrowser = (at: string | null) => setParams((p) => (at ? p.set('browser', at) : p.delete('browser'), p), { replace: true });
-  const lastStep = browserSteps.at(-1)?.id;
-  useEffect(() => {
-    if (writing && lastStep && closedFor.current !== writing && !params.has('browser')) showBrowser('live');
-    // only when a step comes: the param is read as it is then
-  }, [writing, lastStep]);
   // about half the window, leaving the chat some 400 px beside the sidebar and the run panel
   const browserStart = () => Math.round(Math.max(360, Math.min(window.innerWidth * 0.45, window.innerWidth - 980)));
   const [browserWidth, setBrowserWidth] = useState(browserStart);
@@ -75,6 +72,13 @@ export function ChatPage() {
   const last = data?.messages.findLast((m) => m.role === 'assistant');
   const lastReply = last?.id;
   const busy = useStore((s) => s.streaming?.conversationId === conversationId);
+  // an agent run in the desktop app: its browser is the app's own webview (lib/native-browser.ts), made before any run
+  // opens it; while a run goes on the user's hands are off it, as they are off the streamed one
+  const agentRun = !!data && data.conversation.agent_dir !== null;
+  useEffect(() => void (agentRun && nativeBrowser()), [agentRun]);
+  useEffect(() => {
+    if (desktop && agentRun && conversationId) void api(`/conversations/${conversationId}/browser/input`, 'POST', { kind: busy ? 'hold' : 'release' }).catch(() => undefined);
+  }, [busy, agentRun, conversationId]);
   // an agent run's right panel: its plan, files, commands and cost, with the chat's Info as one tab
   const panel = conversationId && data && data.conversation.agent_dir !== null ? <RunPanel conversationId={conversationId} data={data} /> : <InfoPanel conversationId={conversationId} />;
 
@@ -118,8 +122,9 @@ export function ChatPage() {
           ))}
         </div>
       )}
-      <Button variant="ghost" size="sm" className={cn('h-7 text-xs', browserShown && 'bg-muted text-foreground')} onClick={() => (browserShown ? ((closedFor.current = writing), showBrowser(null)) : showBrowser('live'))} title={browserShown ? 'Close the browser view' : 'A browser you and the agent both use'} aria-pressed={browserShown}>
+      <Button variant="ghost" size="sm" className={cn('h-7 text-xs', browserShown && 'bg-muted text-foreground')} onClick={() => showBrowser(browserShown ? null : 'live')} title={browserShown ? 'Close the browser view' : browsing ? 'The agent is using the browser: see it' : 'A browser you and the agent both use'} aria-pressed={browserShown}>
         <Globe /> Browser
+        {browsing && !browserShown && <span className="size-1.5 animate-pulse rounded-full bg-red-500" aria-label="in use" />}
       </Button>
       {!busy && ['interrupted', 'stopped'].includes(last?.stats?.finishReason ?? '') && (
         <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => void send(conversationId, CONTINUE, [])} title={last?.stats?.finishReason === 'interrupted' ? 'The app restarted during this run: carry on from its last step' : 'Carry on from where you stopped it'}>
@@ -166,10 +171,7 @@ export function ChatPage() {
               conversationId={conversationId!}
               steps={browserSteps}
               busy={busy}
-              onClose={() => {
-                closedFor.current = writing;
-                showBrowser(null);
-              }}
+              onClose={() => showBrowser(null)}
             />
           </div>
         )}

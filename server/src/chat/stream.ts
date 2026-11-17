@@ -3,7 +3,7 @@ import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/
 import type { ProviderRow } from '../core/db.ts';
 import { claudeClient, finishOf, ownBlocks, toClaude, type ClaudeExtra } from '../models/anthropic.ts';
 import { GeminiTurn, googleClient, toGemini, type GeminiExtra } from '../models/gemini.ts';
-import { effortRefused, lowerEffort, openaiClient } from '../models/providers.ts';
+import { EFFORTS, effortRefused, lowerEffort, openaiClient, type Effort } from '../models/providers.ts';
 import { vendorOf } from '../models/vendors.ts';
 import { logUsage, type Use } from '../core/usage.ts';
 
@@ -31,7 +31,9 @@ export const cutOff = (r: StreamedRound) => (r.finish === 'length' || r.finish =
 // (models/anthropic.ts, models/gemini.ts).
 // `use`: what the call is for, logged with its tokens for the Usage page (core/usage.ts).
 // A provider that refuses the effort level before answering is asked again one level lower, down to none (lowerEffort),
-// so a level never fails a request.
+// so a level never fails a request; the level it took is kept for that model (until the app restarts), so the next
+// request starts there instead of being refused again.
+const tookEffort = new Map<string, Effort | null>(); // provider and model -> the highest level it took (null: none at all)
 export async function streamRound(
   provider: ProviderRow,
   body: ChatCompletionCreateParamsStreaming,
@@ -40,13 +42,25 @@ export async function streamRound(
   onDelta: (content: string, reasoning: string) => void,
   use: Use,
 ): Promise<StreamedRound> {
-  for (let b = body, answered = false; ; ) {
+  const at = `${provider.id}:${body.model}`;
+  const level = (b: { reasoning_effort?: unknown }) => (b.reasoning_effort as Effort | undefined) ?? null;
+  // a level above what this model took before starts at that one
+  let b = body;
+  const took = tookEffort.get(at);
+  if (took !== undefined && level(b) && (took === null || EFFORTS.indexOf(level(b)!) > EFFORTS.indexOf(took))) {
+    const { reasoning_effort: _drop, ...rest } = b;
+    b = (took === null ? rest : { ...b, reasoning_effort: took }) as typeof b;
+  }
+  for (let answered = false, lowered = false; ; ) {
     try {
-      return await streamOnce(provider, b, signal, () => ((answered = true), onChunk()), onDelta, use);
+      const round = await streamOnce(provider, b, signal, () => ((answered = true), onChunk()), onDelta, use);
+      if (lowered) tookEffort.set(at, level(b));
+      return round;
     } catch (err) {
       const lower = !answered && !signal.aborted && effortRefused(err) ? lowerEffort(b) : null;
       if (!lower) throw err;
       b = lower;
+      lowered = true;
     }
   }
 }

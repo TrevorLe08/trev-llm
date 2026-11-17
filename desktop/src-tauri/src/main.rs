@@ -14,7 +14,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, Url, WebviewBuilder, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
@@ -30,6 +30,12 @@ struct Server {
     started: AtomicBool,
     quitting: AtomicBool,
     port: AtomicU16,
+}
+
+// The agent's browser: its DevTools port once it is started (browser_start).
+#[derive(Default)]
+struct AgentBrowser {
+    port: Mutex<Option<u16>>,
 }
 
 fn fail<E: std::fmt::Display>(e: E) -> String {
@@ -207,6 +213,85 @@ async fn start(app: AppHandle) -> Result<(), String> {
     w.navigate(Url::parse(&format!("http://localhost:{port}/")).map_err(fail)?).map_err(fail)
 }
 
+// The agent's browser in the desktop app: webviews laid over the browser view (client lib/native-browser.ts says
+// where), one per tab of each chat, which the user uses directly, smoothly and sharp, and the app's server drives
+// through their DevTools port (server/src/agent/browser.ts). They share a data folder of their own and the same
+// arguments, so they are one browser process apart from the app's, and that port reaches them and not the app's pages.
+// Out of sight they are moved away rather than hidden, so their pages go on drawing for the agent.
+const AWAY: f64 = -30000.0;
+const PREFIX: &str = "agent-";
+
+fn agent_webview(app: &AppHandle, label: &str, port: u16) -> Result<(), String> {
+    let window = app.get_window("main").ok_or("The window is gone")?;
+    // which tab it is, in its first address, for the server to find its page among them (a script run as pages load
+    // does not run on this first blank one)
+    let browser = WebviewBuilder::new(label, WebviewUrl::External(Url::parse(&format!("about:blank#{label}")).map_err(fail)?))
+        .data_directory(home(app)?.join("agent-browser"))
+        .additional_browser_args(&format!("--remote-debugging-port={port}"))
+        // a link that opens a new tab stays in this page (the server tells the agent)
+        .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny);
+    window.add_child(browser, LogicalPosition::new(AWAY, AWAY), LogicalSize::new(800.0, 600.0)).map_err(fail)?;
+    Ok(())
+}
+
+// Starts the agent's browser (a spare webview out of sight) and returns its DevTools port; the same port after.
+// async, as browser_new: a sync command runs on the main thread inside the page's IPC call, where WebView2 never
+// finishes making a webview, so the call never returned (the webview stuck at about:blank, the app's page waiting)
+#[tauri::command]
+async fn browser_start(app: AppHandle) -> Result<u16, String> {
+    let state = app.state::<AgentBrowser>();
+    let mut port = state.port.lock().unwrap();
+    if let Some(p) = *port {
+        return Ok(p);
+    }
+    let p = TcpListener::bind(("127.0.0.1", 0)).and_then(|l| l.local_addr()).map_err(fail)?.port();
+    agent_webview(&app, "agent-spare", p)?;
+    *port = Some(p);
+    Ok(p)
+}
+
+// A tab's webview, out of sight until placed (the server asks for it: a chat's first page, a new tab).
+#[tauri::command]
+async fn browser_new(app: AppHandle, label: String) -> Result<(), String> {
+    if !label.starts_with(PREFIX) || app.get_webview(&label).is_some() {
+        return Ok(());
+    }
+    let port = app.state::<AgentBrowser>().port.lock().unwrap().ok_or("The agent's browser is not started")?;
+    agent_webview(&app, &label, port)
+}
+
+#[tauri::command]
+fn browser_close(app: AppHandle, label: String) -> Result<(), String> {
+    match app.get_webview(&label) {
+        Some(w) if label.starts_with(PREFIX) && label != "agent-spare" => w.close().map_err(fail),
+        _ => Ok(()),
+    }
+}
+
+// Lays the tab `label` on the view's page (logical pixels of the window), every other one out of sight; `shown` false
+// moves it away too.
+#[tauri::command]
+fn browser_place(app: AppHandle, label: String, x: f64, y: f64, width: f64, height: f64, shown: bool) -> Result<(), String> {
+    for (l, w) in app.webviews() {
+        if !l.starts_with(PREFIX) {
+            continue;
+        }
+        if shown && l == label {
+            w.set_position(LogicalPosition::new(x, y)).map_err(fail)?;
+            w.set_size(LogicalSize::new(width.max(1.0), height.max(1.0))).map_err(fail)?;
+        } else if shown || l == label {
+            w.set_position(LogicalPosition::new(AWAY, AWAY)).map_err(fail)?;
+        }
+    }
+    Ok(())
+}
+
+// Keys back to the app's page, after a shortcut of the app was pressed in a tab (the server passes it on).
+#[tauri::command]
+fn browser_focus_app(app: AppHandle) -> Result<(), String> {
+    app.get_webview("main").ok_or("The window is gone")?.set_focus().map_err(fail)
+}
+
 // The server and what it started (llama.cpp's routers), so no model stays in the GPU's memory.
 fn stop_server(app: &AppHandle) {
     let server = app.state::<Server>();
@@ -241,7 +326,8 @@ fn main() {
         // use, so the click did nothing; such links reach on_new_window below instead
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .manage(Server::default())
-        .invoke_handler(tauri::generate_handler![first_run, choose, start])
+        .manage(AgentBrowser::default())
+        .invoke_handler(tauri::generate_handler![first_run, choose, start, browser_start, browser_new, browser_close, browser_place, browser_focus_app])
         .setup(|app| {
             let (nav, popup) = (app.handle().clone(), app.handle().clone());
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))

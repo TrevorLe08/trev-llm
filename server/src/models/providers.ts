@@ -44,7 +44,9 @@ export interface ModelInfo {
 // Lowest to highest. 'ultra' is the agent's level above max: sent as the model's highest (capEffort).
 export const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
 export type Effort = (typeof EFFORTS)[number];
-const BASIC: Effort[] = ['none', 'low', 'medium', 'high']; // what a plain "reasoning: true" capability means
+// A model that only says it reasons (9router's "reasoning: true"): every level is offered, as the list does not say
+// which it takes; one it refuses is asked again lower and the level it took is kept for it (chat/stream.ts)
+const ROUTED: Effort[] = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 interface RouterModel {
   id: string;
@@ -116,7 +118,7 @@ export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
         const x = m as typeof m & Extra;
         // Claude lists each effort level it takes; 9router only says whether the model reasons
         const own = p.kind === 'anthropic' ? EFFORTS.filter((e) => x.capabilities?.effort?.[e]?.supported) : [];
-        const reasoning = own.length ? own : x.capabilities?.reasoning ? BASIC.slice(x.capabilities.thinkingCanDisable ? 0 : 1) : undefined;
+        const reasoning = own.length ? own : x.capabilities?.reasoning ? ROUTED.slice(x.capabilities.thinkingCanDisable ? 0 : 1) : undefined;
         const vision = x.capabilities?.vision ?? x.capabilities?.image_input?.supported;
         const maxContext = x.context_length ?? x.max_input_tokens ?? limits.get(modelId(m.id))?.context ?? undefined;
         return { id: modelId(m.id), name: x.display_name, vision, maxContext: maxContext || undefined, loaded: [], reasoning, price: priceOf(x.pricing) };
@@ -148,7 +150,7 @@ export function lowerEffort<T extends { reasoning_effort?: unknown }>(body: T): 
 // 'xhigh'", Gemini: "Thinking level XHIGH is not supported"), not another fault of the request.
 export const effortRefused = (err: unknown) =>
   [400, 422].includes((err as { status?: number })?.status ?? 0) &&
-  /(reasoning|effort|thinking).{0,80}(not supported|unsupported|invalid|not allowed|does not support|not available)|(not supported|unsupported|invalid value|does not support).{0,80}(reasoning|effort|thinking)/i.test(String((err as Error)?.message ?? err));
+  /(reasoning|effort|thinking).{0,80}(not supported|unsupported|invalid|not allowed|does not support|not available|must be one of|expected one of|is not one of)|(not supported|unsupported|invalid value|does not support).{0,80}(reasoning|effort|thinking)/i.test(String((err as Error)?.message ?? err));
 
 // The reasoning picked in the chat box, in the form this model takes. llama.cpp switches thinking off through the
 // chat template; others get reasoning_effort, capped to the levels the model lists.

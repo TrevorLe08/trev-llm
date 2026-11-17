@@ -188,7 +188,7 @@ export default function UsagePage() {
         {/* slides open: a grid row growing from 0fr to 1fr takes the panel's own height, whatever it is */}
         <div inert={!open} className={cn('grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none', open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
           <div className="overflow-hidden">
-            <div className="mt-3 space-y-4 rounded-xl border p-4">
+            <div className="mt-3 space-y-4 rounded-xl border bg-card p-4">
               <div className="flex items-center gap-2">
                 <p className="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Info className="size-3.5 shrink-0" /> Click a tag once to include only it, again to exclude it, once more to clear it.
@@ -227,7 +227,7 @@ export default function UsagePage() {
         />
       </div>
 
-      <section className="space-y-3 rounded-xl border p-4">
+      <section className="space-y-3 rounded-xl border bg-card p-4">
         <div className="flex items-center gap-2">
           <h2 className="mr-auto text-sm font-medium">{r.hourly ? 'By hour' : 'By day'}</h2>
           <div role="radiogroup" aria-label="Chart shows" className="inline-flex rounded-lg bg-muted p-0.5">
@@ -467,7 +467,7 @@ function ModelTags({ options, state, onToggle }: { options: [string, number][]; 
 
 function Card({ label, value, tone, note }: { label: string; value: string; tone?: string; note?: string }) {
   return (
-    <div className="rounded-xl border px-4 py-3">
+    <div className="rounded-xl border bg-card px-4 py-3">
       <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</p>
       <p className={cn('mt-1 text-2xl font-semibold tabular-nums', tone)}>{value}</p>
       {note && <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>}
@@ -477,7 +477,7 @@ function Card({ label, value, tone, note }: { label: string; value: string; tone
 
 function Table({ title, head, children, footer }: { title: string; head: string[]; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
-    <section className="space-y-2 rounded-xl border p-4">
+    <section className="space-y-2 rounded-xl border bg-card p-4">
       <h2 className="text-sm font-medium">{title}</h2>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">

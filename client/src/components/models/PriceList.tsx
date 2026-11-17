@@ -52,7 +52,7 @@ export default function PriceList({ providerId, models, filterKey }: { providerI
   };
 
   return (
-    <section className="rounded-lg border" aria-label="Prices">
+    <section className="rounded-lg border bg-card" aria-label="Prices">
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
         <div className="mr-auto min-w-0">
           <h2 className="text-sm font-medium">Prices (USD per 1M tokens)</h2>
