@@ -12,8 +12,7 @@ const CW = WIDTH - 2 * M;
 const GAP = 24; // between panels
 const PAD = 20; // inside a panel
 const LH = 1.3; // line height, times the font size
-const MAX_H = 760; // the tallest an AntV card is drawn
-const WIDE = 640; // an AntV card wider than this is too small in half the page: it goes across
+const WIDE = 470; // an AntV card wider than this would be shrunk in half the page (440 wide inside), its words too small: it goes across
 
 export type Measure = (text: string, size: number, bold: boolean) => number;
 export type Color = 'bg' | 'panel' | 'card' | 'line' | 'ink' | 'muted' | 'accent' | 'accent2' | 'onAccent' | 'soft' | 'amber';
@@ -147,10 +146,9 @@ type Steps = NonNullable<InfographicContent['steps']>['items'];
 export interface Section {
   key: string;
   heading: string;
-  sub?: string; // a second, smaller line under the heading
   cite?: Cited; // a chart's source passage
   variant: string; // an own layout's name or an AntV template
-  antv?: { design?: object; data: { items: object[] } };
+  antv?: { template?: string; design?: object; data: { items: object[] } }; // template: when the variant is not one of AntV's names
   points?: Point[];
   steps?: Steps;
   compare?: InfographicContent['compare'];
@@ -160,7 +158,11 @@ export type Size = { w: number; h: number };
 // The layouts to pick from, the app's and AntV's, with what each needs: n is how many items the part has, len its longest
 // text. AntV's cards are a fixed size: a longer text runs out of them, so each is offered only for texts it was seen to hold.
 // Left out, seen drawn: list-sector- and sequence-timeline-rounded-rect-node (drop the texts), list-waterfall- (too small),
-// list-pyramid- (draws 3 of 4), compare-hierarchy-left-right- (too small), compare-binary-...-arrow and -fold (Pros, Cons).
+// list-pyramid- (draws 3 of 4), every compare- card (too small, or the sides unnamed or called Pros and Cons: a table instead),
+// and the badge and compact cards (list-grid-badge-card, sequence-roadmap-vertical-badge-card, -snake-steps-compact-card,
+// -steps-badge-card), whose texts are 10 or 11 px. Its candy, ribbon and badge cards held only short texts: the app draws them
+// in AntV again as antv-candy, -ribbon and -badge (components/notebooks/antv.ts), the text as big as the poster's and the
+// cards as tall as it needs, across the page in two or three columns.
 type Fits = (n: number, len: number) => boolean;
 const POINT_LAYOUTS: [string, Fits][] = [
   ['grid', () => true],
@@ -169,28 +171,22 @@ const POINT_LAYOUTS: [string, Fits][] = [
   ['timeline', (n) => n >= 3],
   ['numbered', () => true],
   ['spotlight', (n) => n >= 3],
-  ['list-grid-badge-card', (_, len) => len <= 130],
-  ['list-grid-candy-card-lite', (_, len) => len <= 180],
-  ['list-grid-ribbon-card', (_, len) => len <= 90],
-  ['list-row-horizontal-icon-arrow', (n, len) => n <= 5 && len <= 70],
-  ['sequence-zigzag-pucks-3d-indexed-card', (_, len) => len <= 70],
+  ['antv-candy', () => true],
+  ['antv-ribbon', () => true],
+  ['antv-badge', () => true],
+  ['list-row-horizontal-icon-arrow', (n, len) => n <= 5 && len <= 60],
+  ['sequence-zigzag-pucks-3d-indexed-card', (_, len) => len <= 60],
 ];
 const STEP_LAYOUTS: [string, Fits][] = [
   ['across', (n) => n <= 5],
   ['down', () => true],
-  ['sequence-snake-steps-compact-card', (_, len) => len <= 80],
-  ['sequence-roadmap-vertical-badge-card', (_, len) => len <= 100],
   ['sequence-ascending-stairs-3d-underline-text', (n, len) => n <= 5 && len <= 100],
   ['sequence-color-snake-steps-horizontal-icon-line', (_, len) => len <= 80],
-  ['sequence-steps-badge-card', (_, len) => len <= 80],
   ['sequence-funnel-simple', (n, len) => n <= 5 && len <= 80],
-];
-const COMPARE_LAYOUTS: [string, Fits][] = [
-  ['table', () => true],
-  ['compare-binary-horizontal-badge-card-vs', () => true],
 ];
 const CHARTS = { column: 'chart-column-simple', bar: 'chart-bar-plain-text', line: 'chart-line-plain-text', pie: 'chart-pie-donut-plain-text' };
 const isAntv = (v: string) => v.includes('-');
+const CARDS_W = 940; // the app's AntV cards of a row, gaps included: with AntV's margin, the width inside a panel across the page
 const HALF = new Set(['list', 'numbered', 'down']); // the own layouts that fit half the page
 
 // The poster's panels, in order, each in its layout. `icon` turns an icon's name into its SVG as a data URI: inline, because
@@ -199,28 +195,39 @@ const HALF = new Set(['list', 'numbered', 'down']); // the own layouts that fit 
 export function planSections(d: InfographicContent, icon: (name: string) => string): Section[] {
   const rand = seeded(seedOf(d));
   const used = new Set<string>();
-  // the app's or AntV's at even odds (when both have one that fits), then a layout of that kind not used yet in this poster
+  // a layout not used yet in this poster, AntV's three times in four when both it and the app have one that fits, and never
+  // the app's twice in a row
+  let mineLast = false;
   const pick = (list: [string, Fits][], n: number, len: number) => {
     const ok = list.filter(([, fits]) => fits(n, len)).map(([v]) => v);
-    const [mine, antv] = [ok.filter((v) => !isAntv(v)), ok.filter(isAntv)];
-    const kind = antv.length && (!mine.length || rand() < 0.5) ? antv : mine;
-    const fresh = kind.filter((v) => !used.has(v));
-    const from = fresh.length ? fresh : kind;
+    const fresh = ok.filter((v) => !used.has(v));
+    const pool = fresh.length ? fresh : ok;
+    const [mine, antv] = [pool.filter((v) => !isAntv(v)), pool.filter(isAntv)];
+    const from = antv.length && (!mine.length || mineLast || rand() < 0.75) ? antv : mine; // AntV's cards first: they are the livelier
+    mineLast = from === mine;
     const v = from[Math.floor(rand() * from.length)];
     used.add(v);
     return v;
   };
   const longest = (texts: string[]) => Math.max(0, ...texts.map((t) => t.length));
-  const groups = [{ heading: d.pointsHeading ?? '', points: d.points }, ...(d.groups ?? [])].map((g, i): Section => {
-    const variant = pick(POINT_LAYOUTS, g.points.length, longest(g.points.map((p) => p.text)));
+  type Group = { heading: string; points: Point[] };
+  const group = (g: Group, i: number): Section => {
+    const n = g.points.length;
+    const len = longest(g.points.map((p) => p.text));
+    const variant = pick(POINT_LAYOUTS, n, len);
+    // the app's AntV cards across the page: two columns for four or for long texts, else three; as wide as the page holds
+    const columns = n <= 3 ? n : n === 4 || len > 120 ? 2 : 3;
     const antv = isAntv(variant)
       ? {
-          design: variant.startsWith('list-grid-') ? { structure: { type: 'list-grid', columns: 2 } } : undefined, // three columns are too wide for half the page
+          ...(variant.startsWith('antv-') && {
+            template: 'list-grid-candy-card-lite',
+            design: { structure: { type: 'list-grid', columns, gap: 24 }, items: [{ type: `trev-${variant.slice(5)}`, width: (CARDS_W - (columns - 1) * 24) / columns }] },
+          }),
           data: { items: g.points.map((p) => ({ icon: icon(p.icon), label: `${p.verified ? '' : '⚠ '}${p.heading}`, desc: p.text })) },
         }
       : undefined;
     return { key: `group${i}`, heading: g.heading, variant, antv, points: g.points };
-  });
+  };
   const charts = (d.charts ?? []).map((c, i): Section => ({
     key: `chart${i}`,
     heading: c.unit ? `${c.heading} (${c.unit})` : c.heading,
@@ -228,26 +235,16 @@ export function planSections(d: InfographicContent, icon: (name: string) => stri
     variant: CHARTS[c.kind],
     antv: { data: { items: c.items.map((it) => ({ label: it.label, value: it.value })) } },
   }));
-  let steps: Section | undefined;
-  if (d.steps) {
-    const variant = pick(STEP_LAYOUTS, d.steps.items.length, longest(d.steps.items.map((s) => s.text)));
-    steps = { key: 'steps', heading: d.steps.heading, variant, steps: d.steps.items, antv: isAntv(variant) ? { data: { items: d.steps.items.map((s) => ({ label: s.label, desc: s.text })) } } : undefined };
-  }
-  let compare: Section | undefined;
-  if (d.compare) {
-    const { heading, columns, rows } = d.compare;
-    const variant = pick(COMPARE_LAYOUTS, rows.length, 0);
-    compare = {
-      key: 'compare',
-      heading,
-      sub: variant === 'compare-binary-horizontal-badge-card-vs' ? `◀ ${columns[0]} · ${columns[1]} ▶` : undefined, // that card does not show the sides' names
-      variant,
-      compare: d.compare,
-      antv: isAntv(variant) ? { data: { items: columns.map((label, i) => ({ label, children: rows.map((r) => ({ label: r.label, desc: r.cells[i] })) })) } } : undefined,
-    };
-  }
-  // the ideas, the charts and the rest taking turns, so like does not follow like
-  const [g0, ...gs] = groups;
+  const stepsOf = (st: NonNullable<InfographicContent['steps']>): Section => {
+    const variant = pick(STEP_LAYOUTS, st.items.length, longest(st.items.map((s) => s.text)));
+    return { key: 'steps', heading: st.heading, variant, steps: st.items, antv: isAntv(variant) ? { data: { items: st.items.map((s) => ({ label: s.label, desc: s.text })) } } : undefined };
+  };
+  const compare: Section | undefined = d.compare && { key: 'compare', heading: d.compare.heading, variant: 'table', compare: d.compare };
+  // the ideas, the charts and the rest taking turns, so like does not follow like; each picked in the order it is shown
+  const [first, ...more] = [{ heading: d.pointsHeading ?? '', points: d.points }, ...(d.groups ?? [])];
+  const g0 = group(first, 0);
+  const steps = d.steps && stepsOf(d.steps);
+  const gs = more.map((g, i) => group(g, i + 1));
   return [g0, charts[0], steps, gs[0], compare, charts[1], ...gs.slice(1)].filter((s): s is Section => !!s);
 }
 
@@ -280,6 +277,8 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
     { kind: 'rect', x, y, w: size, h: size, r: size / 2, fill: 'accent' },
     { kind: 'text', x: x + size / 2, y: y + (size - 22 * LH) / 2, lines: [String(i + 1)], size: 22, weight: 700, color: 'onAccent', anchor: 'middle', lh: 22 * LH, spacing: 0 },
   ];
+  // an inner card's outline: none inside report's black-lined panels, where it was too heavy
+  const outline = (fill: Color): Color | undefined => (fill === 'card' && chrome !== 'report' ? 'line' : undefined);
   // cards side by side in rows, the cards of a row as tall as the tallest
   const grid = (cards: Block[], columns: number, width: number, gap: number, fill: Color | null = 'card'): Block => {
     const cw = (width - (columns - 1) * gap) / columns;
@@ -288,7 +287,7 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
     for (let r = 0; r < cards.length; r += columns) {
       const row = cards.slice(r, r + columns);
       const h = Math.max(...row.map((c) => c.h));
-      row.forEach((c, i) => out.push(...(fill ? [{ kind: 'rect', x: i * (cw + gap), y: top, w: cw, h, r: 14, fill, stroke: fill === 'card' ? 'line' : undefined, sw: 1 } as const] : []), ...move(c.items, i * (cw + gap), top)));
+      row.forEach((c, i) => out.push(...(fill ? [{ kind: 'rect', x: i * (cw + gap), y: top, w: cw, h, r: 14, fill, stroke: outline(fill), sw: 1 } as const] : []), ...move(c.items, i * (cw + gap), top)));
       top += h + gap;
     }
     return { h: Math.max(0, top - gap), items: out };
@@ -368,7 +367,7 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
         const x = i % 2 ? cw + 64 : 0;
         tops.push(top);
         bottoms.push(top + h);
-        cards.push({ kind: 'rect', x, y: top, w: cw, h, r: 14, fill: 'card', stroke: 'line', sw: 1 }, ...move([...heading.items, ...body.items, ...unverified(p, cw - 18, 18)], x, top));
+        cards.push({ kind: 'rect', x, y: top, w: cw, h, r: 14, fill: 'card', stroke: outline('card'), sw: 1 }, ...move([...heading.items, ...body.items, ...unverified(p, cw - 18, 18)], x, top));
         dots.push({ kind: 'rect', x: w / 2 - 24, y: top, w: 48, h: 48, r: 24, fill: 'accent' }, { kind: 'icon', name: p.icon, x: w / 2 - 13, y: top + 11, size: 26, color: 'onAccent' });
       });
       // the line goes under the dots: drawn first
@@ -426,12 +425,11 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
       return { h: top, items: out };
     },
   };
-  // a part `inner` wide: an own layout drawn, or an AntV card scaled to fit, never above its own size by more than a little,
-  // never taller than MAX_H
+  // a part `inner` wide: an own layout drawn, or an AntV card scaled to fit, never above its own size by more than a little
   const body = (s: Section) => (inner: number): Block => {
     if (!s.antv) return own[s.variant](s, inner);
     const { w, h } = sizes[s.key] ?? { w: inner, h: 0 };
-    const k = Math.min(inner / w, 1.15, MAX_H / Math.max(h, 1));
+    const k = Math.min(inner / w, 1.15); // never shrunk to save height: a long poster is fine, small words are not
     return { h: h * k, items: [{ kind: 'embed', key: s.key, x: (inner - w * k) / 2, y: 0, w: w * k, h: h * k }] };
   };
   const half = (s: Section) => (s.antv ? (sizes[s.key]?.w ?? 0) <= WIDE : HALF.has(s.variant));
@@ -446,7 +444,7 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
   } else if (chrome === 'report') {
     items.push({ kind: 'line', x1: M, y1: 40, x2: WIDTH - M, y2: 40, color: 'line', width: 1.5 });
     const title = text(M, 64, CW, d.title, 46, 300, 'ink');
-    const sub = d.subtitle ? text(M, 64 + title.h + 14, CW, `→  ${d.subtitle.toLocaleUpperCase()}`, 13, 500, 'muted', 'start', 1) : null;
+    const sub = d.subtitle ? text(M, 64 + title.h + 14, CW, `→  ${d.subtitle}`, 19, 400, 'muted') : null;
     items.push(...title.items, ...(sub?.items ?? []));
     y = 64 + title.h + (sub ? 14 + sub.h : 0) + 24;
     items.push({ kind: 'line', x1: M, y1: y, x2: WIDTH - M, y2: y, color: 'line', width: 1.5 });
@@ -465,27 +463,23 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
     if (chrome === 'insights') {
       const label = s?.heading ? `${String(n).padStart(2, '0')}   ${s.heading.toLocaleUpperCase()}` : '';
       const head = label ? text(0, 14, width, label, 17, 700, 'ink', right ? 'end' : 'start', 4) : { h: 0, items: [] };
-      const sub = s?.sub ? text(0, 14 + head.h + 4, width, s.sub, 15, 400, 'muted', right ? 'end' : 'start') : { h: 0, items: [] };
-      const top = label || sub.h ? 14 + head.h + sub.h + 18 : 0;
+      const top = label ? 14 + head.h + 18 : 0;
       const b = content(width);
       const rule: Item[] = label ? [{ kind: 'line', x1: right ? width - 220 : 0, y1: 0, x2: right ? width : 220, y2: 0, color: 'ink', width: 1.5 }] : [];
-      return { h: top + b.h, items: [...rule, ...head.items, ...sub.items, ...move(b.items, 0, top), ...(s?.cite ? unverified(s.cite, width - 12, 12) : [])] };
+      return { h: top + b.h, items: [...rule, ...head.items, ...move(b.items, 0, top), ...(s?.cite ? unverified(s.cite, width - 12, 12) : [])] };
     }
     const inner = width - 2 * PAD;
     let top = PAD;
     const head: Item[] = [];
     if (chrome === 'dashboard') {
-      const h = s?.heading ? text(PAD, PAD, inner, s.heading, 20, 700, 'ink', 'middle') : null;
-      const sub = s?.sub ? text(PAD, PAD + (h?.h ?? 0) + 4, inner, s.sub, 15, 400, 'muted', 'middle') : null;
-      head.push(...(h?.items ?? []), ...(sub?.items ?? []));
-      top += h || sub ? (h?.h ?? 0) + (sub ? 4 + sub.h : 0) + 14 : 0;
+      const h = s?.heading ? text(PAD, PAD, inner, s.heading, 21, 700, 'ink', 'middle') : null;
+      head.push(...(h?.items ?? []));
+      top += h ? h.h + 14 : 0;
     } else if (s?.heading) {
-      const label = wrap(s.heading, inner - 40, 14, true, measure)[0] ?? '';
-      const pw = measure(label, 14, true) + 36;
-      head.push({ kind: 'rect', x: (width - pw) / 2, y: -15, w: pw, h: 30, r: 15, fill: pills++ % 2 ? 'accent2' : 'accent' }, { kind: 'text', x: width / 2, y: -15 + (30 - 14 * LH) / 2, lines: [label], size: 14, weight: 700, color: 'onAccent', anchor: 'middle', lh: 14 * LH, spacing: 0 });
-      const sub = s.sub ? text(PAD, 26, inner, s.sub, 14, 400, 'muted', 'middle') : null;
-      head.push(...(sub?.items ?? []));
-      top = 28 + (sub ? sub.h + 10 : 4);
+      const label = wrap(s.heading, inner - 40, 16, true, measure)[0] ?? '';
+      const pw = measure(label, 16, true) + 40;
+      head.push({ kind: 'rect', x: (width - pw) / 2, y: -18, w: pw, h: 36, r: 18, fill: pills++ % 2 ? 'accent2' : 'accent' }, { kind: 'text', x: width / 2, y: -18 + (36 - 16 * LH) / 2, lines: [label], size: 16, weight: 700, color: 'onAccent', anchor: 'middle', lh: 16 * LH, spacing: 0 });
+      top = 36;
     }
     const b = content(inner);
     const h = top + b.h + PAD;
@@ -497,14 +491,15 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
   const onCards = seeded(`${seedOf(d)}#stats`)() < 0.5;
   const stats = (inner: number): Block => {
     const gap = onCards ? 14 : 0;
-    const cw = (inner - (d.stats.length - 1) * gap) / d.stats.length;
+    const cw = Math.min(260, (inner - (d.stats.length - 1) * gap) / d.stats.length); // a few numbers are not stretched across the page
+    const x0 = (inner - d.stats.length * cw - (d.stats.length - 1) * gap) / 2;
     const tall = Math.max(...d.stats.map((s) => (s.value.match(PERCENT) ? 120 : 64) + text(0, 0, cw - 16, s.label, 16, 400, 'muted').h)) + (onCards ? 28 : 0);
     const cells = d.stats.map((s, i): Item[] => {
-      const x = i * (cw + gap);
+      const x = x0 + i * (cw + gap);
       const t = onCards ? 14 : 0;
       const pct = s.value.match(PERCENT);
       const label = text(x + 8, t + (pct ? 120 : 64), cw - 16, s.label, 16, 400, 'muted', 'middle');
-      const card: Item[] = onCards ? [{ kind: 'rect', x, y: 0, w: cw, h: tall, r: 14, fill: 'card', stroke: 'line', sw: 1 }] : [];
+      const card: Item[] = onCards ? [{ kind: 'rect', x, y: 0, w: cw, h: tall, r: 14, fill: 'card', stroke: outline('card'), sw: 1 }] : [];
       if (pct) {
         const v = Math.min(100, parseFloat(pct[1].replace(',', '.')));
         return [...card, { kind: 'ring', x: x + cw / 2, y: t + 52, r: 44, width: 12, pct: v / 100 }, { kind: 'text', x: x + cw / 2, y: t + 52 - (22 * LH) / 2, lines: [s.value], size: 22, weight: 800, color: 'ink', anchor: 'middle', lh: 22 * LH, spacing: 0 }, ...label.items, ...unverified(s, x + cw - 10, 10)];
@@ -529,8 +524,10 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
   for (let i = 0; i < sections.length; i++) {
     const s = sections[i];
     const t = sections[i + 1];
-    if (t && half(s) && half(t)) {
-      const pair = [panel(s, halfW, ++n, body(s)), panel(t, halfW, ++n, body(t), true)];
+    const pair = t && half(s) && half(t) ? [panel(s, halfW, n + 1, body(s)), panel(t, halfW, n + 2, body(t), true)] : null;
+    // a pair of very different heights would leave half a panel empty: each goes across instead
+    if (pair && Math.max(...pair.map((b) => b.h)) <= 1.5 * Math.min(...pair.map((b) => b.h))) {
+      n += 2;
       const h = Math.max(...pair.map((b) => b.h));
       pair.forEach((b, c) => {
         const grow = h - b.h;
@@ -571,8 +568,8 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
   });
   if (sources.length) {
     items.push({ kind: 'line', x1: M, y1: y - 16, x2: WIDTH - M, y2: y - 16, color: 'line', width: 1 });
-    const head = text(0, 0, CW, 'Sources', 15, 700, 'muted');
-    const list = text(0, head.h + 4, CW, sources.join(' · '), 14, 400, 'muted');
+    const head = text(0, 0, CW, 'Sources', 16, 700, 'muted');
+    const list = text(0, head.h + 4, CW, sources.join(' · '), 15, 400, 'muted');
     add({ h: head.h + 4 + list.h, items: [...head.items, ...list.items] });
     y += 32;
   }

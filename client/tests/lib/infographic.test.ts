@@ -64,12 +64,30 @@ test('the layouts: random but the same for the same content, no layout twice, ea
     }
   }
   for (const v of ['grid', 'list', 'trio', 'timeline', 'numbered', 'spotlight', 'across', 'down', 'table']) assert.ok(seen.has(v), v);
-  assert.ok([...seen].filter((v) => v.includes('-')).length >= 10);
-  // an AntV card of ideas: ⚠ on one not found in its source, two columns for a grid card
-  const antv = planSections({ ...full, title: [...Array(50).keys()].map(String).find((t) => planSections({ ...full, title: t }, icon)[0].variant === 'list-grid-badge-card')! }, icon)[0];
-  assert.deepEqual(antv.antv!.design, { structure: { type: 'list-grid', columns: 2 } });
+  assert.ok([...seen].filter((v) => v.includes('-')).length >= 7);
+  // the app's AntV card of ideas: ⚠ on one not found in its source; in AntV's grid, two columns for four, as wide as the page
+  const antv = planSections({ ...full, title: [...Array(50).keys()].map(String).find((t) => planSections({ ...full, title: t }, icon)[0].variant === 'antv-candy')! }, icon)[0];
+  assert.deepEqual(antv.antv!.design, { structure: { type: 'list-grid', columns: 2, gap: 24 }, items: [{ type: 'trev-candy', width: (940 - 24) / 2 }] });
+  assert.equal(antv.antv!.template, 'list-grid-candy-card-lite');
   assert.equal((antv.antv!.data.items[1] as { label: string }).label, '⚠ Ý 2');
+  const three = planSections({ ...full, points: full.points.slice(0, 3), title: [...Array(50).keys()].map(String).find((t) => planSections({ ...full, points: full.points.slice(0, 3), title: t }, icon)[0].variant === 'antv-ribbon')! }, icon)[0];
+  assert.equal((three.antv!.design as { structure: { columns: number } }).structure.columns, 3);
+  // AntV's cards come first: most groups of ideas get one
+  let antvCount = 0;
+  for (let i = 0; i < 200; i++) antvCount += planSections({ ...full, title: `T${i}`, groups: [] }, icon)[0].variant.includes('-') ? 1 : 0;
+  assert.ok(antvCount > 120, String(antvCount));
+  for (let i = 0; i < 200; i++) {
+    const kinds = planSections({ ...full, title: `R${i}` }, icon).filter((x) => x.points || x.steps).map((x) => x.variant.includes('-'));
+    assert.ok(!kinds.some((k, j) => !k && kinds[j + 1] === false), kinds.join()); // never the app's twice in a row
+  }
   assert.notEqual(seeded('a')(), seeded('b')());
+  // long texts: only cards that hold them (the app's own and its AntV cards), and no layout twice while another fits
+  for (let i = 0; i < 100; i++) {
+    const long = { ...full, title: `Dài ${i}`, points: full.points.map((p) => ({ ...p, text: 'chữ '.repeat(40) })), groups: full.groups!.map((g) => ({ ...g, points: g.points.map((p) => ({ ...p, text: 'chữ '.repeat(40) })) })) };
+    const v = planSections(long, icon).filter((x) => x.points).map((x) => x.variant);
+    assert.ok(v.every((x) => !x.includes('-') || x.startsWith('antv-')), v.join());
+    assert.equal(new Set(v).size, v.length);
+  }
 });
 
 test('layout: every style, and every layout of a part, inside the poster, which is as tall as its content', () => {
@@ -97,10 +115,10 @@ test('layout: every style, and every layout of a part, inside the poster, which 
 test('layout: parts that fit half the page two to a row, ending level; one too wide across the page', () => {
   const s: Section[] = [
     { key: 'a', heading: 'A', variant: 'list', points: [point(1), point(2), point(3), point(4)] },
-    { key: 'b', heading: 'B', variant: 'list-grid-badge-card', antv: { data: { items: [] } } },
+    { key: 'b', heading: 'B', variant: 'list-grid-candy-card-lite', antv: { data: { items: [] } } },
     { key: 'c', heading: 'C', variant: 'chart-bar-plain-text', antv: { data: { items: [] } } },
   ];
-  const l = layoutPoster(minimal, 'dashboard', s, { b: { w: 420, h: 100 }, c: { w: 760, h: 200 } }, measure);
+  const l = layoutPoster(minimal, 'dashboard', s, { b: { w: 420, h: 300 }, c: { w: 760, h: 200 } }, measure);
   const half = (WIDTH - 96 - 24) / 2;
   const panels = of(l.items, 'rect').filter((r) => r.fill === 'panel');
   assert.deepEqual(panels.map((p) => Math.round(p.w)), [half, half, WIDTH - 96]);
@@ -109,9 +127,19 @@ test('layout: parts that fit half the page two to a row, ending level; one too w
   const b = of(l.items, 'embed').find((e) => e.key === 'b')!;
   assert.ok(Math.abs(b.y + b.h / 2 - (panels[1].y + panels[1].h / 2)) < 30); // its card kept in the middle
   assert.ok(panels[2].y > panels[0].y + panels[0].h);
-  // a part that fits half the page with none beside it goes across
+  // a part that fits half the page with none beside it goes across, an AntV grid in its three-column design
   const lone = layoutPoster(minimal, 'dashboard', s.slice(0, 1), {}, measure);
   assert.equal(Math.round(of(lone.items, 'rect').find((r) => r.fill === 'panel')!.w), WIDTH - 96);
+  // an AntV card is never shrunk to save height: only to fit the width
+  const tall = layoutPoster(minimal, 'dashboard', [{ ...s[2], key: 't' }], { t: { w: 900, h: 2000 } }, measure);
+  assert.equal(Math.round(of(tall.items, 'embed')[0].h), Math.round(2000 * Math.min((WIDTH - 96 - 40) / 900, 1.15)));
+  // two halves of very different heights would leave half a panel empty: each goes across
+  const uneven = layoutPoster(minimal, 'dashboard', s.slice(0, 2), { b: { w: 420, h: 60 } }, measure);
+  assert.deepEqual(of(uneven.items, 'rect').filter((r) => r.fill === 'panel').map((p) => Math.round(p.w)), [WIDTH - 96, WIDTH - 96]);
+  // an AntV card that would be shrunk in half the page goes across
+  const shrunk = layoutPoster(minimal, 'dashboard', s.slice(0, 2), { b: { w: 560, h: 300 } }, measure);
+  assert.equal(of(shrunk.items, 'rect').filter((r) => r.fill === 'panel').length, 2);
+  assert.ok(of(shrunk.items, 'rect').filter((r) => r.fill === 'panel').every((p) => Math.round(p.w) === WIDTH - 96));
 });
 
 test('layout: the headline numbers, a percentage as a ring; unverified ones marked; the sources once each with their pages', () => {
@@ -121,12 +149,16 @@ test('layout: the headline numbers, a percentage as a ring; unverified ones mark
   const bad = { ...full, charts: [{ ...full.charts![0], verified: false }] };
   const marks = (d: InfographicContent) => of(layoutPoster(d, 'report', planSections(d, icon), sizes(s), measure).items, 'mark').length;
   assert.equal(marks(bad), marks(full) + 1); // the chart too
-  const footer = of(l.items, 'text').filter((t) => t.size === 14 && t.weight === 400 && t.color === 'muted').at(-1)!;
+  const footer = of(l.items, 'text').filter((t) => t.size === 15 && t.weight === 400 && t.color === 'muted').at(-1)!;
   assert.deepEqual(footer.lines, ['a.pdf, pages 2, 5']);
   // report: a pill on each part with a heading, in turn orange and blue
-  const pills = of(l.items, 'rect').filter((r) => r.h === 30 && r.r === 15);
+  const pills = of(l.items, 'rect').filter((r) => r.h === 36 && r.r === 18);
   assert.equal(pills.length, s.filter((x) => x.heading).length);
   assert.deepEqual(pills.slice(0, 2).map((p) => p.fill), ['accent', 'accent2']);
+  // one number is not stretched across the page: it sits in the middle
+  const one = layoutPoster({ ...minimal, stats: [full.stats[0]] }, 'dashboard', planSections(minimal, icon), {}, measure);
+  const value = of(one.items, 'text').find((t) => t.lines[0] === '32 bit')!;
+  assert.equal(value.x, WIDTH / 2);
 });
 
 test('layout: insights labels its parts with their number, on the side of their column, and has no cards', () => {
