@@ -122,3 +122,14 @@ test('two skills of one upload that would share a folder are refused, and nothin
   assert.throws(() => installZip(zip({ 'my skill/SKILL.md': 'a', 'my!skill/SKILL.md': 'b' }), 'two.zip'), /both go in the folder "my-skill"/);
   assert.ok(!existsSync(path.join(dataDir, 'skills/my-skill')));
 });
+
+test('a toolset limited to some skills offers only those, and none when the set is empty (a notebook chat)', async () => {
+  const { buildToolset } = await import('../../src/tools/index.ts');
+  const named = await buildToolset(false, new Set(['dup-2']));
+  assert.deepEqual(named.skillLines.map((s) => s.name), ['dup-2']);
+  assert.ok(named.entries.has('skill_read'));
+  const none = await buildToolset(false, new Set());
+  assert.equal(none.skillLines.length, 0);
+  assert.ok(!none.entries.has('skill_read'));
+  assert.equal(none.prompt, '');
+});

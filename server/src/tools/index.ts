@@ -60,13 +60,15 @@ function fnName(raw: string, taken: Map<string, Entry>) {
 
 // `agent`: an agent run, the only place skill scripts run (skill_run), and where it may make skills of its own: skill
 // tools are there even before the first skill, and a skill made during the run is found by name.
-export async function buildToolset(agent = false): Promise<Toolset> {
+// `only`: the skills this chat may use (a notebook chat: the ones the user named with /name); others are left out.
+// `mcp`: false leaves the MCP servers out (a notebook chat answers from its sources, not the web).
+export async function buildToolset(agent = false, only?: Set<string>, mcp = true): Promise<Toolset> {
   const entries = new Map<string, Entry>();
   const errors: string[] = [];
 
   await Promise.all(
     listServers()
-      .filter((s) => s.enabled)
+      .filter((s) => s.enabled && mcp)
       .map(async (s) => {
         try {
           const { client, tools } = await connect(s);
@@ -87,7 +89,7 @@ export async function buildToolset(agent = false): Promise<Toolset> {
       }),
   );
 
-  const skills = scanSkills().filter((s) => s.enabled);
+  const skills = scanSkills().filter((s) => s.enabled && (!only || only.has(s.name)));
   const skillLines = skills.map((s) => ({ name: s.name, line: `- ${s.name}: ${s.description}` }));
   let prompt = '';
   if (skills.length || agent) {

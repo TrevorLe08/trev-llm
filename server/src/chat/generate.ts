@@ -10,6 +10,7 @@ import { settingsFor } from '../models/model-settings.ts';
 import { EFFORTS, effortParams, getProvider, listModels, listModelsWithState, type ModelInfo } from '../models/providers.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
+import { SKILL_TOKEN } from '../tools/skills.ts';
 import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
 import { chatPictures, folderPictures, imageTool, saveUpload, trevPictures } from './images.ts';
@@ -211,6 +212,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const opts = conv.agent_dir !== null && !compact ? agentOptions(conv.agent_json) : null;
     const agent = opts && effort === 'ultra' ? ultraOptions(opts) : opts;
     const folder = conv.agent_dir || null;
+    const nbChat = !!conv.notebook_id && !agent;
     if (agent) history = await compactBefore(history);
     // plan-first: an earlier reply asked the user (ask_user) and they answered, so the plan has been shown
     const planShown = history.some((m) => m.role === 'assistant' && m.stats_json && JSON.parse(m.stats_json).finishReason === 'ask');
@@ -226,7 +228,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const check: SelfCheck = { note: '' }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
     let subRound!: SubRound; // a helper's model request (agent/sub.ts): set below, once the model and its price are known
     const toolset = withEntries(
-      withTools ? await buildToolset(!!agent) : null,
+      // a notebook chat answers from its sources: no MCP, and a skill only once the user names it with /name
+      withTools ? await (nbChat ? buildToolset(false, new Set(history.flatMap((m) => (m.role === 'user' ? [...m.content.matchAll(SKILL_TOKEN)].map((x) => x[1]) : []))), false) : buildToolset(!!agent)) : null,
       compact ? []
       : agent
         ? [
@@ -257,7 +260,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const { summary, rest } = afterSummary(history);
     const earlier = earlierText(summary);
     // The system message is built per request: with Auto, the picked model's own prompt applies.
-    const messages = toApiMessages(rest, '', useTools);
+    const messages = toApiMessages(rest, '', useTools, !!conv.notebook_id);
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
     // An agent's results are files, not drawn answers: the ```ui format would only teach a small model to write JSON as text.
     const ui = s.ui && !compact && conv.agent_dir === null;

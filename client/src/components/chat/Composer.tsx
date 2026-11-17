@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { ArrowUp, BookOpenText, Cloud, Minimize2, Paperclip, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X } from 'lucide-react';
+import { ArrowUp, BookOpenText, Cloud, Paperclip, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { showError, toggleOverview, toggleSearchFirst, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
 import { compact, say, send, stop } from '@/state/chat.ts';
@@ -22,7 +22,7 @@ import { CHAT_ACCEPT, FileChip, rejectReason } from '@/components/chat/FileChip.
 import { projectFilesOnly } from '@/components/projects/NewProjectDialog.tsx';
 import { sourceFilesOnly } from '@/components/notebooks/sources.ts';
 import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.tsx';
-import SlashMenu, { COMMANDS, ranked, type Option } from '@/components/chat/SlashMenu.tsx';
+import SlashMenu, { COMMANDS, commandIcon, ranked, type Option } from '@/components/chat/SlashMenu.tsx';
 import EffortPicker from '@/components/chat/EffortPicker.tsx';
 import AskCard from '@/components/chat/AskCard.tsx';
 
@@ -67,7 +67,8 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const slash = at?.query;
   const menuOpen = !!at && !dismissed;
   const q = slash?.toLowerCase() ?? '';
-  const commands = menuOpen && at?.start === 0 ? ranked(COMMANDS, q) : [];
+  const available = COMMANDS.filter((c) => !c.notebook || inNotebook);
+  const commands = menuOpen && at?.start === 0 ? ranked(available, q) : [];
   const skillMatches = menuOpen && at ? ranked((skills ?? []).filter((s) => s.enabled), q) : [];
   const options: Option[] = [...commands.map((c) => ({ ...c, kind: 'command' as const })), ...skillMatches.map((s) => ({ ...s, kind: 'skill' as const }))];
   // Skills and a command picked from the menu leave the text for a chip above it; skills go out as "/name" ahead of
@@ -77,8 +78,9 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   // Same rule as the server's expandSkillCommand: "/name" of an enabled skill as a word of its own.
   const named = new Set([...chosen, ...[...text.matchAll(/(?<=^|\s)\/(\S+)/g)].map((m) => m[1])]);
   const picked = skills?.filter((s) => s.enabled && named.has(s.name)) ?? [];
-  const typed = COMMANDS.find((c) => new RegExp(`^/${c.name}(\\s|$)`).test(text.trimStart()));
-  const command = cmd ? COMMANDS.find((c) => c.name === cmd) : typed;
+  const typed = available.find((c) => new RegExp(`^/${c.name}(\\s|$)`).test(text.trimStart()));
+  const command = cmd ? available.find((c) => c.name === cmd) : typed;
+  const CommandIcon = commandIcon(command?.name ?? '');
   useEffect(() => {
     if (menuOpen) void refetchSkills(); // pick up skills added in another tab
   }, [menuOpen, refetchSkills]);
@@ -197,16 +199,20 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
     if (streaming || uploading || (!text.trim() && !files.length && !chosen.length && !cmd)) return;
     if (!useStore.getState().model) return showError('No model selected');
     if (blocked) return showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`);
-    if (command) {
+    const rest = command && (cmd ? text.trim() : text.trimStart().slice(command.name.length + 1).trim());
+    if (command?.name === 'compact') {
       if (!conversationId) return showError('Nothing to compact yet: start a chat first.');
-      void compact(conversationId, cmd ? text.trim() : text.trimStart().slice(command.name.length + 1).trim());
+      void compact(conversationId, rest!);
       setText('');
       setCmd(null);
       return;
     }
+    // /tutor goes out as a message of its own: the server reads it as the start of a tutoring session (chat/tutor.ts)
+    const body = command ? `/${command.name} ${rest}`.trim() : text;
+    setCmd(null);
     // a project's files go along once its first chat starts; attached files every time they are new
     if (!(await confirmCloudSend(provider, files.length, conversationId ? undefined : projectId, conversationId ? undefined : notebookId))) return;
-    const said = skillsAhead + (quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text}` : text);
+    const said = command ? body : skillsAhead + (quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text}` : text);
     void send(conversationId, said, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId, notebookId, agentDir)), projectId, notebookId, agentDir, agent);
     setText('');
     setQuote('');
@@ -243,7 +249,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           <div className="flex flex-wrap gap-1.5 px-3 pt-3">
             {command && (
               <span className={CHIP} title={command.description}>
-                <Minimize2 className="size-3.5" /> {command.name}
+                <CommandIcon className="size-3.5" /> {command.name}
                 {cmd && (
                   <button type="button" className="-mr-1 cursor-pointer rounded-full p-0.5 hover:bg-primary/15" onClick={() => setCmd(null)} aria-label={`Don't run /${command.name}`}>
                     <X className="size-3" />
@@ -371,7 +377,11 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
             size="sm"
             onClick={toggleTools}
             aria-pressed={toolsEnabled}
-            title={toolsEnabled ? 'The AI can use MCP + skills (each tool call asks you first). Click to turn off.' : 'The AI uses no tools. Click to turn on MCP + skills.'}
+            title={
+              inNotebook && chat?.agent_dir == null && agentDir === undefined
+                ? toolsEnabled ? 'A skill you call with /name may read its files. Notebook chats never use MCP or other skills. Click to turn off.' : 'Skills called with /name only get their SKILL.md. Click to let them read their files.'
+                : toolsEnabled ? 'The AI can use MCP + skills (each tool call asks you first). Click to turn off.' : 'The AI uses no tools. Click to turn on MCP + skills.'
+            }
             className={cn('h-8 gap-1.5 px-2 text-xs', toolsEnabled ? 'text-primary' : 'text-muted-foreground')}
           >
             <Wrench /> Tools {toolsEnabled ? 'on' : 'off'}

@@ -1,11 +1,15 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useNavigate } from 'react-router';
-import { Minimize2, Puzzle } from 'lucide-react';
+import { GraduationCap, Minimize2, Puzzle } from 'lucide-react';
 import type { Skill } from '@/types.ts';
 import { cn } from '@/lib/utils';
 
-// Built-in slash commands; only offered at the start of the message.
-export const COMMANDS = [{ name: 'compact', description: 'Summarize the chat so far and delete the messages it replaces (add instructions after it)' }];
+// Built-in slash commands; only offered at the start of the message. notebook: only in a notebook's chats.
+export const COMMANDS = [
+  { name: 'compact', description: 'Summarize the chat so far and delete the messages it replaces (add instructions after it)', icon: Minimize2, notebook: false },
+  { name: 'tutor', description: "Be taught a topic from this notebook's sources, one question at a time (add the topic after it)", icon: GraduationCap, notebook: true },
+];
+export const commandIcon = (name: string) => COMMANDS.find((c) => c.name === name)?.icon ?? Minimize2;
 export type Option = { kind: 'command' | 'skill'; name: string; description: string; dir?: string };
 const TITLE = { command: 'Commands', skill: 'Skills' };
 
@@ -36,11 +40,10 @@ export default function SlashMenu({ options, active, skills, below, onHover, onP
             onClick={() => onPick(o)}
             className={cn('flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left', i === active && 'bg-accent text-accent-foreground')}
           >
-            {o.kind === 'skill' ? (
-              <Puzzle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            ) : (
-              <Minimize2 className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            )}
+            {(() => {
+              const Icon = o.kind === 'skill' ? Puzzle : commandIcon(o.name);
+              return <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />;
+            })()}
             <span className="min-w-0">
               <span className="block text-sm font-medium">/{o.name}</span>
               {o.description && <span className="block truncate text-xs text-muted-foreground">{o.description}</span>}
