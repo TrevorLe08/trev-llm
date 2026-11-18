@@ -106,7 +106,7 @@ export default function EffortPicker({ agent }: { agent: boolean }) {
           <p className="mt-2 min-h-[2lh] text-center text-[11px] leading-snug text-muted-foreground">
             {level !== picked ? `${name} doesn't take ${EFFORT_LABEL[picked]}: it uses ${EFFORT_LABEL[level]}.`
             : isAuto ? 'Applied to the model Auto picks, capped to what it takes.'
-            : level === 'ultra' ? `${isAuto ? 'Its' : EFFORT_LABEL[own.at(-1)!]} thinking, twice the step and token limits, and it checks everything.`
+            : level === 'ultra' ? `${isAuto ? 'Its' : EFFORT_LABEL[own.at(-1)!]} thinking, twice the limits, helpers for wide jobs, checks everything.`
             : EFFORT_HINT[level]}
           </p>
         </Popover.Content>

@@ -95,7 +95,7 @@ Type in the box at the bottom, **Enter** to send, **Shift + Enter** for a new li
 |---|---|
 | **Tools on/off** | Lets the model use MCP and skills. Each command or MCP call asks **Allow / Always allow / Deny**. The model must support tool calling |
 | **Profile on/off** | Sends your name and bio, or not. Cloud models only get them when allowed in Settings → Privacy |
-| **⚡ Effort + level** | How much the model thinks: click it and drag the slider. Chats, Trevs and notebooks: **Low / Medium / High**. Agent runs also go to **Extra high**, **Max** and **Ultracode** (the model's highest thinking, twice the step and token limits you set, and it is told to verify everything). Only the levels this model takes are shown; a level picked earlier that it doesn't take is used as its highest one, and the slider says so. Only shown for models that think |
+| **⚡ Effort + level** | How much the model thinks: click it and drag the slider. Chats, Trevs and notebooks: **Low / Medium / High**. Agent runs also go to **Extra high**, **Max** and **Ultracode** (the model's highest thinking, twice the step and token limits you set, it may hand reading and searching to subagents of the same model on its own, and it is told to verify everything). Only the levels this model takes are shown; a level picked earlier that it doesn't take is used as its highest one, and the slider says so. Only shown for models that think |
 
 Keep thinking low for simple jobs (translation, spelling) to be quick and cheap; use Medium or High for maths and hard code. Thinking counts as tokens too: the levels above High use up a plan's limits faster.
 
@@ -386,7 +386,7 @@ The page remembers the last folder and choices. The three **Study** buttons fill
 |---|---|
 | **Approval** | **Ask before each change**: asks before every change and every command. **Ask only for commands**: changes files and notes itself; asks for commands and Studio items. **Never ask**: asks nothing (the box turns red) |
 | **Also reads a Trev** | Lets the agent read a Trev's files and Instructions |
-| **Plan first** | The agent shows its plan and waits for your go; the app blocks every change until then. **Plan with**: a model for planning. **Subagents read with**: the model of its read-only subagents |
+| **Plan first** | The agent shows its plan and waits for your go; the app blocks every change until then. **Plan with**: a model for planning. **Subagents read with**: the model of its read-only subagents (Ultracode uses the run's own model) |
 | **Limits** | **Steps** (up to 100), **Tokens** (10,000 or more, cache not counted), **Money** ($). Empty or 0 means **no limit**. At a limit the agent stops and sums up |
 
 ## While it runs
@@ -407,7 +407,7 @@ The run's top bar shows its folder, **Undo last run**, and **Continue** when nee
 | **Plan** | The agent's to-do list, ticked as it goes |
 | **Files** | Changed files, diffs, Undo, the folder tree |
 | **Commands** | Commands still running in the background (dev servers, watchers) with their live output and **Stop**, then the commands run, exit codes, output |
-| **Subagents** | Read-only subagents it gave searches to, only when you asked for subagents in the job (e.g. "use subagents to find…"); each opens as a tab in the top bar |
+| **Subagents** | Read-only subagents it gave searches to, when you asked for subagents in the job (e.g. "use subagents to find…") or the run is on Ultracode; each opens as a tab in the top bar |
 | **Cost** | Tokens and money per run, and the limits |
 | **Info** | Like an ordinary chat's panel |
 

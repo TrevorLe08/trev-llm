@@ -95,7 +95,7 @@ Gõ ở ô dưới cùng, **Enter** để gửi, **Shift + Enter** để xuống
 |---|---|
 | **Tools on/off** | Cho model dùng MCP và skill. Mỗi lệnh hay lần gọi MCP đều hỏi **Allow / Always allow / Deny**. Model phải hỗ trợ tool calling |
 | **Profile on/off** | Gửi hay không tên và bio của bạn. Với model cloud, chỉ gửi khi bật ở Settings → Privacy |
-| **⚡ Effort + mức** | Mức suy nghĩ: bấm vào rồi kéo thanh trượt. Chat, Trev và notebook: **Low / Medium / High**. Lượt chạy agent có thêm **Extra high**, **Max** và **Ultracode** (mức suy nghĩ cao nhất của model, gấp đôi giới hạn bước và token bạn đặt, và được dặn kiểm tra kỹ mọi thứ). Chỉ hiện các mức model này nhận; mức đã chọn trước đó mà model không nhận sẽ dùng mức cao nhất của nó, và thanh trượt có ghi rõ. Chỉ hiện với model biết suy nghĩ |
+| **⚡ Effort + mức** | Mức suy nghĩ: bấm vào rồi kéo thanh trượt. Chat, Trev và notebook: **Low / Medium / High**. Lượt chạy agent có thêm **Extra high**, **Max** và **Ultracode** (mức suy nghĩ cao nhất của model, gấp đôi giới hạn bước và token bạn đặt, tự giao việc đọc và tìm cho subagent cùng model, và được dặn kiểm tra kỹ mọi thứ). Chỉ hiện các mức model này nhận; mức đã chọn trước đó mà model không nhận sẽ dùng mức cao nhất của nó, và thanh trượt có ghi rõ. Chỉ hiện với model biết suy nghĩ |
 
 Câu đơn giản (dịch, sửa chính tả) để mức suy nghĩ thấp cho nhanh và rẻ; toán, code khó để Medium hoặc High. Phần suy nghĩ cũng tính token: các mức trên High dùng hết hạn mức của gói nhanh hơn.
 
@@ -386,7 +386,7 @@ Trang nhớ folder và lựa chọn của lần trước. Ba nút **Study** đi�
 |---|---|
 | **Approval** | **Ask before each change**: hỏi trước mỗi lần sửa và mỗi lệnh. **Ask only for commands**: tự sửa file, ghi chú; chỉ hỏi lệnh và mục Studio. **Never ask**: không hỏi gì (khung đỏ) |
 | **Also reads a Trev** | Cho agent đọc file và Instructions của một Trev |
-| **Plan first** | Agent trình kế hoạch và chờ bạn đồng ý; app chặn mọi thay đổi tới lúc đó. **Plan with**: model riêng cho bước lập kế hoạch. **Subagents read with**: model cho các subagent chỉ đọc |
+| **Plan first** | Agent trình kế hoạch và chờ bạn đồng ý; app chặn mọi thay đổi tới lúc đó. **Plan with**: model riêng cho bước lập kế hoạch. **Subagents read with**: model cho các subagent chỉ đọc (Ultracode dùng chính model của lượt chạy) |
 | **Limits** | **Steps** (tối đa 100), **Tokens** (từ 10.000, không tính cache), **Money** ($). Để trống hoặc 0 là **không giới hạn**. Chạm giới hạn thì agent dừng và tóm tắt |
 
 ## Trong lúc chạy
@@ -407,7 +407,7 @@ Thanh trên của lượt chạy ghi tên folder, nút **Undo last run** và **C
 | **Plan** | Danh sách việc của agent, tick dần |
 | **Files** | File đã đổi, diff, Undo, cây folder |
 | **Commands** | Lệnh đang chạy ngầm (dev server, watcher) với output trực tiếp và nút **Stop**, rồi các lệnh đã chạy, mã thoát, output |
-| **Subagents** | Các subagent chỉ đọc mà nó giao việc tìm, chỉ khi bạn bảo dùng subagent trong việc giao (vd "dùng subagent để tìm…"); mỗi cái mở thành một tab ở thanh trên |
+| **Subagents** | Các subagent chỉ đọc mà nó giao việc tìm, khi bạn bảo dùng subagent trong việc giao (vd "dùng subagent để tìm…") hoặc lượt chạy ở mức Ultracode; mỗi cái mở thành một tab ở thanh trên |
 | **Cost** | Token và tiền của từng lượt, cùng giới hạn |
 | **Info** | Như panel của chat thường |
 

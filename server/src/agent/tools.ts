@@ -29,9 +29,13 @@ export const agentOptions = (json: string | null) => AgentOptions.parse(json ? J
 
 // Ultracode, the agent's level above max thinking: the model's highest effort (capEffort), twice the step and token
 // limits the user set (no limit stays none; the money limit stays as set), and a prompt line to check everything.
-export const ultraOptions = (o: AgentOptions): AgentOptions => ({ ...o, maxSteps: o.maxSteps * 2, maxTokens: o.maxTokens * 2 });
+// Ultracode's helpers are the run's own model: the "Subagents read with" model is for helpers the user asks for
+export const ultraOptions = ({ subModel: _, ...o }: AgentOptions): AgentOptions => ({ ...o, maxSteps: o.maxSteps * 2, maxTokens: o.maxTokens * 2 });
 export const ULTRA_PROMPT =
   '# Ultracode\nThe user picked the most thorough mode for this run. Work very thoroughly: read what your change touches before you change it, cover every part of the task, and verify everything (build, run, test, or read back what you wrote) before you finish. Say what you could not verify.';
+// Added to ULTRA_PROMPT when the run has a folder, so sub_agent is there (chat/generate.ts)
+export const ULTRA_SPLIT =
+  '\nWhen the task is wide (many files, or parts that can be looked at apart), give the reading and searching to several sub_agent calls in one reply so they run at the same time, then make the changes yourself from their reports. A small task you do alone.';
 
 const SKIP = new Set(['.git', 'node_modules', '.venv', '__pycache__', 'dist', 'build', '.next']);
 const MAX_LIST = 300; // entries ws_list returns

@@ -28,7 +28,7 @@ import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 import { screenshotTool } from '../agent/screenshot.ts';
 import { browserTools } from '../agent/browser.ts';
-import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, ULTRA_PROMPT, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, oldResultTool, today, ultraOptions, type SelfCheck } from '../agent/tools.ts';
+import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, oldResultTool, today, ultraOptions, type SelfCheck } from '../agent/tools.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { APP_PROMPT, appAgentTools } from '../agent/app.ts';
 import { callFromText } from '../agent/repair.ts';
@@ -237,8 +237,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             screenshotTool(folder, () => info?.vision !== false), // to see the pages it made
             ...browserTools(folder, agent.approval, agent.planFirst && !planShown, () => info?.vision !== false, conv.id), // and to click through them
             // a subagent reads the folder in a context of its own; a run in the app only has nothing for one to read.
-            // Only when the user's last message asks for subagents: the agent never hands work off on its own.
-            ...(folder && SUBAGENT_ASKED.test(history.findLast((m) => m.role === 'user')?.content ?? '') ? [subAgentTool({ dir: folder, toolset: () => toolset!, round: (m, t) => subRound(m, t), model: () => agent.subModel ?? model, context: () => info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined, note: (label) => send('phase', { label }) })] : []),
+            // Only when the user's last message asks for subagents, or the run is Ultracode (ULTRA_SPLIT says when to use one).
+            ...(folder && (effort === 'ultra' || SUBAGENT_ASKED.test(history.findLast((m) => m.role === 'user')?.content ?? '')) ? [subAgentTool({ dir: folder, toolset: () => toolset!, round: (m, t) => subRound(m, t), model: () => agent.subModel ?? model, context: () => info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined, note: (label) => send('phase', { label }) })] : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
             ...(nbTools ? notebookAgentTools({ dir: folder, approval: agent.approval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks }) : []),
             ...appAgentTools({ approval: agent.approval, mustPlan: agent.planFirst && !planShown }),
@@ -271,7 +271,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       const p = getProject(conv.project_id);
       return `The user's Trev (project) "${p.name}" is attached: read its files with project_list, project_search and project_read.${p.instructions.trim() ? `\nIts instructions:\n${p.instructions.trim()}` : ''}`;
     };
-    const agentText = agent ? agentPrompt(folder, [attached(), APP_PROMPT, web && WEB_PROMPT, nbTools ? notebooksPrompt(agent.notebooks) : NO_NOTEBOOKS, effort === 'ultra' && ULTRA_PROMPT].filter(Boolean).join('\n'), agent.planFirst) : '';
+    const agentText = agent ? agentPrompt(folder, [attached(), APP_PROMPT, web && WEB_PROMPT, nbTools ? notebooksPrompt(agent.notebooks) : NO_NOTEBOOKS, effort === 'ultra' && ULTRA_PROMPT + (folder ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), agent.planFirst) : '';
     const about = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : '', aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
     // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
     // may send only the passages matching the latest two questions instead).
