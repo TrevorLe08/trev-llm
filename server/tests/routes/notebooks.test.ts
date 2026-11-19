@@ -182,6 +182,20 @@ test("a notebook chat reads only the selected sources: the passages matching the
   const secret = (await call('GET', `/notebooks/${id}`)).data.sources.find((s: { name: string }) => s.name === 'secret.md').id;
   assert.deepEqual(JSON.parse(extended.options), { count: 'fewer', thinking: 'medium', extend: true, sources: [secret] });
   run('DELETE FROM studio_outputs WHERE id = ?', extended.id);
+
+  // a finished deck or infographic takes another style in the app (drawn anew there); a video's frames are already filmed
+  const put = (oid: string, kind: string) => run("INSERT INTO studio_outputs (id, notebook_id, kind, title, status, content, provider_id, model, created_at, updated_at) VALUES (?, ?, ?, 'T', 'done', ?, 'lm', 'main', 1, 1)", oid, id, kind, JSON.stringify({ title: 'T', style: 'classic', slides: [] }));
+  put('d1', 'slides');
+  put('i1', 'infographic');
+  put('v1', 'video');
+  const restyle = (oid: string, style: string) => call('PATCH', `/notebooks/${id}/studio/${oid}`, { style });
+  assert.equal(((await restyle('d1', 'glass')).data as { id: string; content: { style: string; slides: unknown[] } }[]).find((x) => x.id === 'd1')?.content.style, 'glass');
+  assert.deepEqual(JSON.parse(get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', 'd1')!.content!), { title: 'T', style: 'glass', slides: [] });
+  assert.equal(JSON.parse(get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', (await restyle('i1', 'ocean'), 'i1'))!.content!).style, 'ocean');
+  assert.equal((await restyle('d1', 'ocean')).status, 400); // a poster's style, not a deck's
+  assert.equal((await restyle('i1', 'glass')).status, 400);
+  assert.match((await restyle('v1', 'glass')).data.error, /Only a slide deck or an infographic/);
+  run("DELETE FROM studio_outputs WHERE id IN ('d1', 'i1', 'v1')");
   assert.match((await studio.run({ kind: 'flashcards', extend: true }, signal)).text, /extend is for a quiz only/);
   assert.match((await studio.run({ kind: 'quiz', extras: ['faq'] }, signal)).text, /extras is for a studyguide only/);
   assert.match((await studio.run({ kind: 'quiz', sources: ['nope.md'] }, signal)).text, /No source "nope\.md"\. Sources: .*integrals\.md/);

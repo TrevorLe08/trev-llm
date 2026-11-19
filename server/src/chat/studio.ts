@@ -19,6 +19,7 @@ import { ThinkSplitter } from '../models/reasoning.ts';
 import { estTokens } from './context.ts';
 import { markdownDeck, SLIDES_FORMAT } from './office.ts';
 import { LOOKS, type Deck, type Look } from './slides.ts';
+import { mathAsText } from './latex-text.ts';
 import { notebookSources, readable, type Source } from './notebooks.ts';
 import { fileBudget, fn } from './projects.ts';
 import { Params, apiParams } from './schema.ts';
@@ -48,7 +49,7 @@ const TOPIC_MIN_SCORE = 0.3; // of the best passage's score, for the passages th
 // What the person chose in the Studio dialog; all optional (the dialog's defaults). count: how many cards or questions
 // (kinds with `counts`); language: a language name, none = the sources' own; topic: what to focus on, in their words;
 // sources: the ids to use, none = the ticked ones; ui: Interactive answers is on, so reports may hold ```ui blocks.
-const POSTER_STYLES = ['dashboard', 'report', 'insights', 'midnight', 'pastel', 'editorial', 'pop'] as const; // an infographic's styles (client lib/infographic.ts STYLES)
+export const POSTER_STYLES = ['dashboard', 'report', 'insights', 'midnight', 'pastel', 'editorial', 'pop', 'forest', 'ocean', 'blueprint', 'minimal'] as const; // an infographic's styles (client lib/infographic.ts STYLES)
 export const StudioOptions = z.object({
   count: z.enum(['fewer', 'standard', 'more']).optional(),
   difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
@@ -355,14 +356,15 @@ const imageAsk = (o: StudioOptions) =>
 const posterAsk = (o: StudioOptions) =>
   o.poster && o.poster !== 'auto'
     ? ''
-    : ' "style": the poster\'s look, what fits the subject and its audience: "dashboard" (white cards of charts and figures on a light page, for data and overviews), "report" (outlined cards with pill headings on cream, for processes, progress and studies), "insights" (a bold title and numbered sections on squared paper, for a few striking facts), "midnight" (glowing colours on dark navy, for tech, computing and data), "pastel" (soft colours, friendly, for beginners and everyday topics), "editorial" (black, white and red, like a newspaper, for history, society and arguments), "pop" (bright and bold, for a lively subject or a young audience).';
+    : ' "style": the poster\'s look, what fits the subject and its audience: "dashboard" (white cards of charts and figures on a light page, for data and overviews), "report" (outlined cards with pill headings on cream, for processes, progress and studies), "insights" (a bold title and numbered sections on squared paper, for a few striking facts), "midnight" (glowing colours on dark navy, for tech, computing and data), "pastel" (soft colours, friendly, for beginners and everyday topics), "editorial" (black, white and red, like a newspaper, for history, society and arguments), "pop" (bright and bold, for a lively subject or a young audience), "forest" (greens on a light page, for nature, biology, health and the environment), "ocean" (blues with outlined cards, for geography, physics and step-by-step processes), "blueprint" (white on blueprint blue with squared paper, for engineering, systems and how things work), "minimal" (black and white with one blue, for business, design and clear comparisons).';
 
 // How the slides look: picked in Studio, or left to the model, who knows the subject (the deck's Style: line).
 const lookAsk = (o: StudioOptions) =>
   o.look && o.look !== 'auto'
     ? ''
     : ` Before the first slide put a Style: line picking how the slides look, what fits the subject and its audience: ${LOOKS.join('|')}. classic: clean and calm, for anything; whiteboard: hand-drawn, like a teacher at a board (maths, science, programming); ` +
-      'neon: dark and techy (computing, data, technology); editorial: a magazine, with serif type (history, literature, society, business); pop: bold and playful, thick outlines and bright colours (young audiences, lively topics).';
+      'neon: dark and techy (computing, data, technology); editorial: a magazine, with serif type (history, literature, society, business); pop: bold and playful, thick outlines and bright colours (young audiences, lively topics); ' +
+      'chalkboard: chalk on a green board (school lessons, maths); blueprint: white lines on blue, like a technical drawing (engineering, architecture, systems); notebook: lined school paper (study notes, revision); minimal: black on white with big type (design, business, a few strong ideas); glass: soft colour glows and frosted cards (products, modern topics, overviews).';
 const podcastAsk = (o: StudioOptions) => {
   const n = podcastSpeakers(o);
   const guests = n - 1 === 1 ? 'a guest who knows the subject well' : `${n - 1} guests, one who knows the subject well and the ${n - 1 === 2 ? 'other who asks' : 'others who ask'} what a student would ask, gives their own take or an example`;
@@ -520,18 +522,22 @@ export const KINDS: Record<string, Kind> = {
     shape: infographic,
     example:
       '{"title": "short title", "subtitle": "one line", "style": "dashboard", "stats": [{"value": "32 bit", "label": "what it measures", "source": "file name", "quote": "words copied exactly from the source"}], "charts": [{"heading": "what it shows", "kind": "column", "unit": "ns", "items": [{"label": "L1", "value": 1}, {"label": "RAM", "value": 100}], "source": "file name", "quote": "words copied exactly from the source"}], "pointsHeading": "short heading", "points": [{"icon": "cpu", "heading": "short heading", "text": "one or two sentences", "source": "file name", "quote": "words copied exactly from the source"}], "groups": [{"heading": "another part", "points": [{"icon": "zap", "heading": "short heading", "text": "one or two sentences", "source": "file name", "quote": "words copied exactly from the source"}]}], "steps": {"heading": "how it works", "items": [{"label": "step", "text": "what happens"}]}, "compare": {"heading": "A or B", "columns": ["A", "B"], "rows": [{"label": "speed", "cells": ["fast", "slow"]}]}, "takeaway": "the one thing to remember"}',
-    check: async (v, docs) => ({
-      ...v,
-      style: v.style ?? undefined,
-      steps: v.steps ?? undefined,
-      compare: v.compare ?? undefined,
-      subtitle: v.subtitle ?? undefined,
-      pointsHeading: v.pointsHeading ?? undefined,
-      stats: await verifyCites(docs, v.stats),
-      charts: await verifyCites(docs, v.charts.map((c: { unit?: string | null }) => ({ ...c, unit: c.unit ?? undefined }))),
-      points: await verifyCites(docs, v.points),
-      groups: await Promise.all(v.groups.map(async (g: { points: { source: string; quote: string }[] }) => ({ ...g, points: await verifyCites(docs, g.points) }))),
-    }),
+    check: async (raw, docs) => {
+      // a poster draws plain text, no maths: $x^2$ → x², the quotes kept as written (they are checked against the sources)
+      const v = JSON.parse(JSON.stringify(raw), (k, x: unknown) => (typeof x === 'string' && k !== 'quote' && k !== 'source' ? mathAsText(x) : x));
+      return {
+        ...v,
+        style: v.style ?? undefined,
+        steps: v.steps ?? undefined,
+        compare: v.compare ?? undefined,
+        subtitle: v.subtitle ?? undefined,
+        pointsHeading: v.pointsHeading ?? undefined,
+        stats: await verifyCites(docs, v.stats),
+        charts: await verifyCites(docs, v.charts.map((c: { unit?: string | null }) => ({ ...c, unit: c.unit ?? undefined }))),
+        points: await verifyCites(docs, v.points),
+        groups: await Promise.all(v.groups.map(async (g: { points: { source: string; quote: string }[] }) => ({ ...g, points: await verifyCites(docs, g.points) }))),
+      };
+    },
   },
   mindmap: {
     label: 'Mind map',
@@ -578,8 +584,13 @@ export const KINDS: Record<string, Kind> = {
     label: 'Podcast',
     ask: '', // askFor
     askFor: podcastAsk,
-    // about 150 spoken words a minute
-    counts: { fewer: '350 to 450 words in all (about 3 minutes)', standard: '800 to 1000 words in all (about 6 minutes)', more: '1500 to 1700 words in all (about 11 minutes)' },
+    // as its voices were heard to read, gaps between lines included: about 165 words a minute in English, 180 in Vietnamese
+    // (a word there is one syllable)
+    counts: {
+      fewer: '3 minutes in all: 450 to 550 words in English, 500 to 600 in Vietnamese',
+      standard: '6 minutes in all: 950 to 1050 words in English, 1050 to 1150 in Vietnamese',
+      more: '11 minutes in all: 1750 to 1900 words in English, 1900 to 2050 in Vietnamese',
+    },
     shape: podcastShape({}),
     shapeFor: podcastShape,
     example: podcastExample({}),
@@ -597,18 +608,24 @@ KINDS.video = {
   ...KINDS.slides,
   label: 'Video',
   ask:
-    'Make a narrated explainer video from these sources: a slide deck of {n} slides, each shown while one narrator reads its Note: aloud. Put a short title in "title" and the slides in "markdown", written like this: ' +
+    'Make a narrated explainer video from these sources: a slide deck of {n}, each slide shown while one narrator reads its Note: aloud. Put a short title in "title" and the slides in "markdown", written like this: ' +
     `${SLIDES_FORMAT} Leave out the \`# Deck title\` line: the app makes the cover from "title". ` +
     'The screen supports the voice, it does not repeat it: every slide has one idea, a title of at most 8 words, and little text, at most 4 short keywords or one short sentence with its ==key word== highlighted, never paragraphs. ' +
     'Shape it like a story: the first slide is a big question (a ## title ending with "?" and nothing under it) that hooks the viewer; the second announces the parts as a numbered list; each part starts with a divider; inside the parts use varied layouts (a big statement, two columns to compare, steps, a table such as a trace of a loop, big numbers, a quote, a code block when the subject is code); the last slide is the one idea to keep or a question that looks ahead. ' +
     LAYOUTS_ASK +
-    'Every Note: is the narration itself, read aloud word for word: 3 to 6 full spoken sentences (about 40 to 90 words; a divider\'s shorter) that explain what the slide shows and lead on to the next one; the first opens the video, the last closes it. ' +
+    'Every Note: is the narration itself, read aloud word for word: 3 to 8 full spoken sentences (a divider\'s shorter; together as long as the narration asked above) that explain what the slide shows and lead on to the next one; the first opens the video, the last closes it. ' +
     'It may point at what is on screen the way a presenter does ("look at the diamond in this flowchart"), never "this slide shows" or stage directions.' +
     SPOKEN.replace('Everything is', 'Every Note: is') +
     DELIVERY +
     MAIN_ONLY,
   askFor: (o) => KINDS.video.ask + lookAsk(o) + imageAsk(o),
-  counts: { fewer: '6 to 9', standard: '10 to 14', more: '15 to 20' },
+  // its length, as the narrators were heard to read: about 175 words a minute in English, 240 in Vietnamese (a word
+  // there is one syllable)
+  counts: {
+    fewer: '7 to 9 slides, with 3 to 4 minutes of narration in all: 550 to 650 words in English, 750 to 900 in Vietnamese',
+    standard: '10 to 12 slides, with about 5 minutes of narration in all: 850 to 950 words in English, 1150 to 1300 in Vietnamese',
+    more: '16 to 19 slides, with 8 to 9 minutes of narration in all: 1400 to 1550 words in English, 1950 to 2150 in Vietnamese',
+  },
   shape: (KINDS.slides.shape as z.ZodType<Deck>).refine((d) => d.slides.every((s) => s.notes.trim()), { message: 'every slide needs a Note: line, the words the narrator says over it' }),
   room: OVERVIEW_ROOM, // it talks about the whole of the sources
   narrate: true,
@@ -853,6 +870,11 @@ const DRAW_STYLE: Record<Look, string> = {
   neon: 'Glowing neon line art in cyan and violet on a plain near-black background, minimal and futuristic, with plenty of empty space.',
   editorial: 'An elegant editorial illustration in ink and muted watercolour on plain cream paper, like a magazine, with plenty of empty space.',
   pop: 'A bold pop-art comic illustration: thick black outlines, flat bright colours (pink, yellow, cyan), on a plain light background.',
+  chalkboard: 'A chalk drawing on a dark green school chalkboard: white and soft yellow chalk lines, slightly smudged, with plenty of empty space.',
+  blueprint: 'A technical blueprint drawing: thin white lines on a plain blueprint-blue background, precise and schematic, with plenty of empty space.',
+  notebook: "A friendly doodle in blue ballpoint pen with a little red, on plain white paper, like a student's notebook sketch, with plenty of empty space.",
+  minimal: 'A minimal flat illustration of simple geometric shapes in black and one red accent, on a plain white background, with lots of empty space.',
+  glass: 'A soft modern 3D illustration of frosted glass shapes with gentle pink, blue and violet gradients, on a plain very light background, with plenty of empty space.',
 };
 const NO_TEXT = ' Absolutely no words, letters, numbers, labels or code anywhere in the picture. The scene: ';
 
@@ -990,7 +1012,7 @@ export function startStudio(notebookId: string, kind: string, provider: Provider
 // chat's studio_create and an agent's nb_studio alike, so asking the AI can do all the dialog does.
 export const STUDIO_PARAMS = {
   topic: { type: 'string', description: "What to focus on, in the user's words (e.g. only chapter 2, for a beginner). Leave out for the whole sources" },
-  count: { type: 'string', enum: ['fewer', 'standard', 'more'], description: 'How many cards, questions, parts, points, branches or slides; for a podcast its length: fewer = short, more = long' },
+  count: { type: 'string', enum: ['fewer', 'standard', 'more'], description: 'How many cards, questions, parts, points, branches or slides; for a podcast or a video its length: fewer = short (video 3 to 4 minutes), standard (video about 5), more = long (video 8 to 9)' },
   difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'For flashcards and quiz' },
   extend: { type: 'boolean', description: 'quiz only, Extend mode: new problems developed from the sources and linking them, instead of questions on what they say. True when the user asks for extend / extended / harder applied problems' },
   extras: { type: 'array', items: { type: 'string', enum: ['summary', 'keypoints', 'faq', 'table'] }, description: 'studyguide only: parts to add to it, made in the same call (a summary, key points, a FAQ, a data table). Only those the user asks for' },
@@ -1005,7 +1027,7 @@ export const STUDIO_PARAMS = {
   speakers: { type: 'number', description: 'podcast only: how many voices: brief 1, lesson 1 or 2, critique 2 or 3, the others 2 to 4' },
   look: { type: 'string', enum: ['auto', ...LOOKS], description: 'slides and video only: how the slides look. Leave out (auto) for the model to pick what fits; only when the user asks for one' },
   pictures: { type: 'string', enum: ['default', 'more'], description: 'slides and video only: more = a drawn picture on most slides (when an Image model is picked). Leave out for the default few' },
-  poster: { type: 'string', enum: ['auto', ...POSTER_STYLES], description: 'infographic only: its style: dashboard (cards of charts on a light page), report (outlined cards with pill headings on cream), insights (bold title, numbered sections on squared paper), midnight (dark navy), pastel (soft colours), editorial (black, white and red) or pop (bright and bold). Leave out (auto) for the model to pick; only when the user asks for one' },
+  poster: { type: 'string', enum: ['auto', ...POSTER_STYLES], description: 'infographic only: its style: dashboard (cards of charts on a light page), report (outlined cards with pill headings on cream), insights (bold title, numbered sections on squared paper), midnight (dark navy), pastel (soft colours), editorial (black, white and red), pop (bright and bold), forest (greens), ocean (blues, outlined cards), blueprint (white on blue, squared paper) or minimal (black and white with one blue). Leave out (auto) for the model to pick; only when the user asks for one' },
   voices: { type: 'array', items: { type: 'string' }, description: "podcast: each speaker's voice in order; video: one voice, the narrator's. Given by the id or name of a voice of the Voice tab's model, '' for that speaker's default; only when the user names voices (a wrong one gets the list back). Leave out for the defaults, taking turns female and male" },
 };
 

@@ -62,11 +62,10 @@ Type in the box at the bottom, **Enter** to send, **Shift + Enter** for a new li
 
 ![The sidebar](help:sidebar)
 
-- Top row: the logo and the **collapse** button (the sidebar becomes a strip of icons).
-- **New chat** opens a new chat. **Search** (or **Ctrl + K**) finds chats, agent runs, Trevs, notebooks, Help guides and pages.
-- **Trevs** and **Notebooks**: each shows its 5 newest chats; click the icon to fold or unfold. The button beside the heading makes a new one.
-- **Chats**: ordinary chats. Each row's **…** menu has **Rename**, **Move to Trev**, **Delete**.
-- At the bottom: **Chat**, **Agent** (a yellow dot when a run is waiting for you), **Help**, **Manage** (Models, Usage, MCP, Skills, Settings, Theme) and your profile.
+- Top row: the logo, the **Chat / Code (Agent)** mode switch (**Alt + 1** / **Alt + 2**; shows an animation when the other mode is at work, and a yellow dot on **Code** when a run is waiting for you), and the **collapse** button (shrinks to a strip of icons; in Agent mode it hides completely and reopens from the top bar or **Ctrl + B**).
+- **New chat** opens a new chat (or **New task** in Code). **Search** (or **Ctrl + K**) finds chats, agent runs, Trevs, notebooks, Help guides and pages.
+- **Trevs**, **Notebooks** and **Chats**: Trevs and Notebooks each show their 5 newest chats; click the arrow or icon to fold or unfold, and the button beside the heading makes a new one. Folded sections (and collapsed icons) show an animation while the AI is replying inside them. Each ordinary chat's **…** menu has **Rename**, **Move to Trev**, **Delete**.
+- At the bottom: **Help**, **Manage** (Models, Usage, MCP, Skills, Settings, Theme) and your profile.
 - **Narrow windows** (1024 px or less): the sidebar slides over the page. Click outside, press **Esc** or open a chat to close it. The right panel does the same.
 
 ## Next
@@ -93,19 +92,20 @@ Type in the box at the bottom, **Enter** to send, **Shift + Enter** for a new li
 
 | Button | What it does |
 |---|---|
-| **Tools on/off** | Lets the model use MCP and skills. Each command or MCP call asks **Allow / Always allow / Deny**. The model must support tool calling |
+| **Tools on/off** | Lets the model use MCP and skills. Each command or MCP call asks **Allow / Always allow / Deny**. The model must support tool calling. Notebook chats never use MCP, and only load skills you explicitly call with \`/skill-name\` |
 | **Profile on/off** | Sends your name and bio, or not. Cloud models only get them when allowed in Settings → Privacy |
-| **⚡ Effort + level** | How much the model thinks: click it and drag the slider. Chats, Trevs and notebooks: **Low / Medium / High**. Agent runs also go to **Extra high**, **Max** and **Ultracode** (the model's highest thinking, twice the step and token limits you set, it may hand reading and searching to subagents of the same model on its own, and it is told to verify everything). Only the levels this model takes are shown; a level picked earlier that it doesn't take is used as its highest one, and the slider says so. Only shown for models that think |
+| **⚡ Effort + level** | How much the model thinks: click it and drag the slider. Chats, Trevs and notebooks: **Low / Medium / High**. Agent runs also go to **Extra high**, **Max** and **Ultracode** (the model's highest thinking, twice the step and token limits you set, it may hand reading and searching to subagents of the same model on its own, and it is told to verify everything). Only the levels this model takes are shown; a level picked earlier that it doesn't take is used as its highest one, and the slider says so (a level refused by a provider is retried lower and remembered for that model). Only shown for models that think |
 
 Keep thinking low for simple jobs (translation, spelling) to be quick and cheap; use Medium or High for maths and hard code. Thinking counts as tokens too: the levels above High use up a plan's limits faster.
 
 ## Type / for commands and skills
 
-Type \`/\` at the start of the box or after a space to open the list; **Tab** or **Enter** picks. The pick shows as a chip above the text; its **×**, or **Backspace** at the start of the box, takes it off.
+Type \`/\` at the start of the box for commands and skills (or after a space for skills); **Tab** or **Enter** picks. The pick shows as a chip above the text; its **×**, or **Backspace** at the start of the box, takes it off.
 
 ![The list of commands and skills after typing /](help:slash)
 
 - **/compact** summarises the chat to free context, optionally with a request: \`/compact keep the code decisions\`. See [Tokens and context](/help/context).
+- **/tutor** *(notebook chats only)* teaches a topic from the notebook's sources one question at a time, with a diagnostic, a live skill map and a final test: \`/tutor chapter 2 cache\`. See [Notebooks](/help/notebooks).
 - **/skill-name** calls a skill, see [Skills](/help/skills).
 
 ## Edit, branch, regenerate, delete
@@ -128,7 +128,8 @@ Click **Search** in the sidebar or press **Ctrl + K** anywhere.
 ## Reading an answer
 
 - **Thinking…** shows what the model is thinking about; when done it folds into **Thought for …**, click to open.
-- Tool steps sit under one summary line, like "Read 2 files, changed a file, ran a command **+20 −3**" (green: lines added, red: removed). Click to open the steps, click a step to see its arguments and result.
+- Scrolling up while an answer streams stops auto-scrolling at once (also inside the **Thinking** box); a button appears to jump back to the end, showing the thinking dots while the AI is still working.
+- Tool steps sit under one summary line, like "Read 2 files, changed a file, ran a command **+20 −3**" (green: lines added, red: removed). Click to open the steps, click a step to see its arguments and result. Screenshot thumbnails float a larger preview over the page on hover.
 - Your own messages longer than about 12 lines are folded: **Show more** / **Show less**.
 - Hover an answer for copy, edit, regenerate, delete, and its tokens, time and cost.
 - Files the AI makes appear under the answer ([AI-made files](/help/files)); charts, quizzes and checklists work in place ([Interactive answers](/help/interactive)).
@@ -289,6 +290,15 @@ Drag a column's edge to resize it (double-click to reset); the top bar's buttons
 - Passages are matched by **keywords**; turn on [Embedding](/help/embedding) to match by **meaning** too (a Vietnamese question finds an English book).
 - The AI writes **[n]** after each point from a source. Click **[n]** for the passage, source name and page; PDFs open at that page. A number that matches no passage is marked unverified. An answer citing no source gets a yellow note.
 - **Search first on:** no passages are sent; the AI must search first. Fewer tokens, one more step; exact names ("exercise 3.16", "Bayes' theorem") search best.
+- Notebook chats answer strictly from their sources: they never use MCP servers, and only load a skill when you explicitly call it with \`/skill-name\` (**Tools on** lets that skill read its extra files).
+
+## /tutor: Socratic tutoring
+
+Type **/tutor** (optionally with a topic, e.g. \`/tutor chapter 2 cache\`) at the start of a notebook chat to learn step by step instead of reading a lecture:
+
+- The AI splits the topic into 4–10 subskills (levels 0–5), runs a 3–5 question diagnostic without spoiling answers, and draws a live **skill map**.
+- It asks **one question at a time** strictly from the ticked sources, citing **[n]**. Wrong answers get narrower questions first; it explains directly only after 2–3 failed tries, mixes in spaced review, and finishes with a mixed final test.
+- You can say anytime: \`show progress\`, \`harder\` / \`easier\`, \`just tell me\`, \`save state\` (saves a note you can later resume with \`resume from: …\`), or \`stop tutoring\`.
 
 ## Summaries and Overview
 
@@ -310,12 +320,12 @@ Studio makes study material from the ticked sources, with the model picked in th
 | **Flashcards** | Cards to flip, mark known or not, scored; edit, add, delete, shuffle |
 | **Quiz** | One question at a time with hints and explanations; **Explain** asks more in the chat. Leave and come back to carry on. **Extend mode**: new questions grown from the sources |
 | **Mind map** | Fold and unfold branches, drag, **Ctrl + scroll** to zoom; SVG/PNG; the **?** beside an idea asks about it |
-| **Slides** | Page by page; PDF, PNG or .zip. Each slide gets a layout that fits it; LaTeX renders properly |
-| **Infographic** | One long poster of figures, charts and key ideas, each part in its own layout, in the style picked when making it (7 styles or Auto); SVG/PNG |
-| **Podcast** | **Conversation** (2–4 people) or **Lesson** (1–2 teachers); short ~3 min, medium ~6, long ~11. A waveform to seek, speed 0.5×–2×, the script highlighting the line being read |
-| **Video** | Narrated slides as an **MP4** ending on the logo scene. Pick a **Visual style** and the number of illustrations (needs an **Image** model). Keys Space/K, ←/→, F, C |
+| **Slides** | Page by page (\`←\`/\`→\`) with speaker notes and LaTeX; pick a **Visual style** (10 styles: Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass — or Auto) and **Pictures** (Default up to 6 / More up to 12, needs an **Image** model); download PDF, PNG or .zip |
+| **Infographic** | One long poster mixing custom layouts and AntV cards in the app's font (embedded in downloaded SVG/PNG), in 11 styles or Auto (Dashboard, Report, Key insights, Midnight, Pastel, Editorial, Pop, Forest, Ocean, Blueprint, Minimal). Hover an amber **!** mark to see an unverified quote |
+| **Podcast** | 6 formats: **Deep Dive** (2–4 people), **Brief** (1 host), **Critique** (2–3), **Debate** (2–4), **Talk Show** (2–4), **Lesson** (1–2 teachers); pick **Voices** per speaker or Automatic; short ~3 min, medium ~6, long ~11. Waveform to seek, speed 0.5×–2×, script highlighting the line being read |
+| **Video** | Narrated slides as an **MP4** ending on the logo scene. Pick a **Visual style** (10 styles or Auto), **Pictures** (Default / More, needs an **Image** model), **Narrator** voice, and **Length** (Short ~3–4 min, Standard ~5 min, Long ~8–9 min). Keys Space/K, ←/→ (±10 s), F, C (subtitles) |
 
-Click a kind for its options: amount (**Fewer / Standard / More**), difficulty, language, sources, a **Focus** box ("only the memory chapter"), **Also add** (Study guide only). It runs in the background.
+Click a kind for its options: amount (**Fewer / Standard / More**) or **Length** (podcast and video), **Format / Voices**, **Visual style / Poster style / Pictures**, difficulty, language, **Thinking** (Off / Low / Medium / High; default Low, Extend mode switches to Medium), sources, a **Focus** box ("only the memory chapter"), **Also add** (Study guide only). It runs in the background.
 
 **Or ask in the chat:** "make 20 hard flashcards on chapter 2", "an extend-mode quiz on chapter 3". The AI sends the request to Studio with all those options; the result appears **in the chat** (quizzes and flashcards work in place, podcasts play in place) and in the Studio column.
 
@@ -346,7 +356,7 @@ The sources are sent once, so extras cost far less than separate items. Try the 
 
 ### What Studio costs
 
-Each result sends up to about **12,000 tokens** of sources plus what the model writes; a malformed answer is retried up to 3 times. A Study guide sends up to **30,000 tokens** for large unsummarised sources; with summaries it is back to 12,000.
+Each result sends up to about **12,000 tokens** of sources plus what the model writes; a malformed answer is retried up to 3 times. A **Study guide** or **Video** sends up to **30,000 tokens** for large unsummarised sources; with summaries it is back to 12,000.
 
 - Pick a **cheap model** (flash-lite, haiku…): Studio rearranges what is there, small models do it well.
 - **Tick only the sources needed** and fill in **Focus**; choose **Fewer** when you don't need many.
@@ -372,7 +382,7 @@ Examples:
 
 ## Giving a job
 
-Click **Agent** in the sidebar. The sidebar then lists your runs by workspace folder instead of Trevs, notebooks and chats; **+** next to a folder starts a new run there, and **New task** opens the empty page.
+Switch to **Code** (Agent) at the top of the sidebar (or press **Alt + 2**). The sidebar then lists your runs by workspace folder instead of Trevs, notebooks and chats; **+** next to a folder starts a new run there, and **New task** opens the empty page.
 
 1. **Workspace folder** (optional, under the box): **Browse…**, type a path, or pick a folder you used before from the list that opens as you type, e.g. \`D:\\Study\\cpp-lab\`. The agent only reads and changes files **inside** it (never \`.git\`, never the app's data folder).
 2. **My notebooks** (the switch next to it): the agent can always **read** every notebook. Turn this on and it can **change** them too (notes, ticks, Studio, new notebooks).
@@ -394,7 +404,7 @@ The page remembers the last folder and choices. The three **Study** buttons fill
 - Each step is a line ("Read main.cpp", "Edited main.cpp **+3 −1**", "Ran g++ …"); click it for arguments and result.
 - **Approval:** a card above the message box with **Allow** (this time), **Always allow** (remember that kind of action), **Deny**, or type in its last line to ask for another way. Click or press a number key, then **Confirm**.
 - **Questions:** a question card (up to 4 questions with choices and an **Other** line). **Skip** passes one, **Continue** sends them all.
-- While a run waits for you, the Agent icon has a **yellow dot** and the run in the sidebar shows a spinner until you answer.
+- While a run waits for you, the **Code** switch has a **yellow dot** and the run in the sidebar shows a spinner until you answer; runs working in folded folders or the other mode show a working animation.
 - **Type while it runs:** the agent reads your message before its next step.
 - **Stop** ends the run. **Continue** (top bar) carries on, also after the app restarted mid-run.
 - The agent checks itself: after changing code it must run something before it says it's done; after writing a notebook note it must check it against the sources.
@@ -417,7 +427,7 @@ The run's top bar shows its folder, **Undo last run**, and **Continue** when nee
 - The menu picks what to compare with: **All runs**, **Since run 2**… The list shown is what **Undo all** undoes, except files you changed yourself, which Undo keeps.
 - It comes from Git snapshots, so it includes files that **commands** created, changed or deleted. It refreshes every 5 seconds while a run is going.
 - **Click a file** for the review box: its path folder by folder, a **Changes** tab (red/green diff with line numbers), a **File** tab (the file as it is now; Markdown rendered, pictures shown), and **Undo this file**.
-- **The folder tree** below has a name filter: changed files are coloured with U/M/D, deleted ones struck through, folders holding changes get a dot. Folders like \`node_modules\` show but don't open.
+- **The folder tree** below has a name filter: changed files are coloured with U/M/D, deleted ones struck through, folders holding changes get a dot. Hovering an \`.html\` or \`.svg\` file shows a globe button to open it straight in the run's browser. Folders like \`node_modules\` show but don't open.
 
 ## Undo
 
@@ -432,7 +442,7 @@ The run's top bar shows its folder, **Undo last run**, and **Continue** when nee
 ## Background commands, web and documents
 
 - **Background commands:** programs that keep running (\`npm run dev\`, file watchers) start in the background while the agent goes on: it reads new output, screenshots the running page to check it, and stops it when done. Up to 5 per folder. They stop when the agent stops them, when you click **Stop** in the run that started them, or when the app closes. The final answer lists any still running.
-- **Clicking through a page:** the agent opens a page on this computer (a dev server on \`localhost\`, or an .html file of the folder) in a hidden browser, reads it as text with a number on every button, link and field, then clicks and types by number, presses keys (shortcuts, Escape, or a game's W held down), drags the mouse (turn a 3D view, move a slider), clicks a point of a canvas, scrolls, and sets the window size to try what it built. A model that can see images may also look at the page as a picture (a canvas, a 3D scene). Models that cannot see images can use it too. Opening and reading don't ask; each click and each typing asks first, except under **Never ask**. Links that leave this computer are not followed, and the app's own page cannot be opened. To watch it: a **browser view** opens beside the chat when the run first uses the browser. It shows the address and the page live: you watch the agent's pointer glide to what it clicks, the page scroll and the text being typed, with what it is doing now or **Thinking** (what the model is thinking as it comes) at the top, and **Stop**. What each step did is listed in the reply's steps, like the others. With the view open, collapsing the left sidebar hides it whole (open it again from the top bar or with Ctrl+B). Step back through the pictures with ‹ ›, **Follow live** to go back to the latest; drag its edge to resize, close it with ✕, open it again with **Browser** in the top bar. It is pictures of each step, not a live page.
+- **Shared live browser:** the agent opens a page on this computer (a dev server on \`localhost\`, or an \`.html\` / \`.svg\` file of the folder) in a browser shared with you, reads it as text with a number on every button, link and field, then clicks and types by number, presses keys (shortcuts, Escape, or a game's W held down), drags the mouse (turn a 3D view, move a slider), clicks a point of a canvas, scrolls, and sets the window size to try what it built. A model that can see images may also look at the page as a picture (a canvas, a 3D scene); text-only models can use it too. Opening and reading don't ask; each click and each typing asks first, except under **Never ask**. Links that leave this computer are blocked, and the app's own page cannot be opened. Click **Browser** in the top bar (or the globe button on an \`.html\` / \`.svg\` file in **Files**) to open the browser view beside the chat — it never pops open by itself, and when the agent uses it unseen the **Browser** button shows a pulsing red dot. The view has **tabs** (**+** for a new tab; closing the last tab shuts the browser), **Back / Forward / Reload**, and an **address bar** (\`localhost:5173\` works without \`http://\`, or a folder file like \`index.html\`). Between runs you can click, type, paste, scroll and navigate right in the live page, and the agent's next step is told what you did meanwhile; while a run is going your hands are off it and you watch **Live**, the gliding pointer, click ring, current step or **Thinking** banner, and **Stop**. In the **desktop app** each tab is a real native webview; in the web app and \`pnpm dev\` it streams live frames fitted to the panel. Drag its edge to resize; the hide button keeps the browser open in the background. Collapsing the left sidebar in Agent mode hides it completely (reopen from the top bar or with Ctrl + B).
 - **Long runs and finishing:** when a run gets long, old tool results are removed from what the model reads, but kept: the agent gets one back by its id (\`old_result\`). Before it may finish, the agent is sent back once if steps of its plan are not ticked, if code it changed was never run, or (after 3 failed calls) to write what it learned into the folder's rules file under "Lessons". A JSON or YAML file that no longer parses is said at once with the write.
 - **Web:** \`web_search\` searches DuckDuckGo, \`web_fetch\` reads a page (HTML, text, JSON, PDF). Except under **Never ask**, each search and each page asks first; **Always allow** remembers searching, or that one **domain**. A redirect to another domain must be asked again. \`localhost\` pages don't ask. **Local only mode** or a local-only Trev means no web.
 - **Documents in the folder:** the agent reads the text of **PDF, Word, PowerPoint, Excel** files (up to 50 MB), part by part; for scans, add them to a notebook for OCR.
@@ -565,7 +575,7 @@ The AI runs no code to make files. It writes the content in Markdown and the app
 | **Word** | A formal document: Times New Roman 12pt, justified, bold headings, plain tables, A4 |
 | **PDF** | Like Word, in Noto Sans; missing characters (∀ →, Chinese, Japanese, Korean) come from the computer's fonts |
 | **Excel** | One table per sheet; numbers, percentages and dates typed properly; a cell starting with \`=\` is a formula (\`\\=\` is text). Numbers with a leading 0 stay text |
-| **PowerPoint** | A layout per slide from its content (cover, section, cards, list, steps, quote, big numbers, two columns, table); 4 themes **ocean**, **forest**, **sunset**, **midnight**; icons and speaker notes |
+| **PowerPoint** | A layout per slide from its content (cover, section, cards, list, steps, quote, big numbers, two columns, table, code block, callouts); 8 themes **ocean**, **forest**, **sunset**, **midnight**, **grape**, **coral**, **paper**, **aurora**; icons and speaker notes |
 
 **Maths** (\`$…$\`) is written as text in Word, PDF, Excel and slides: \`\\forall x\` → ∀x, \`x^2\` → x², \`\\dfrac{a+b}{2}\` → (a+b)/2. Stacked fractions and matrices come out roughly.
 
@@ -579,7 +589,7 @@ Want something else? Say so: "use the midnight theme", "add a two-column compari
 
 ## Studio exports
 
-Studio results have download buttons that cost no tokens: Study guide, Summary, FAQ, Key points to Markdown, Word, PDF; tables to Excel, Word, PDF, CSV; flashcards to Excel, CSV; slides to PDF, PNG; videos to MP4. Charts and stat cards become tables or lists; forms and calculators are left out. See [Notebooks](/help/notebooks).
+Studio results have download buttons that cost no tokens: Study guide, Summary, FAQ, Key points to Markdown, Word, PDF; tables to Excel, Word, PDF, CSV; flashcards to Excel, CSV; infographics and mind maps to SVG, PNG; slides to PDF, PNG or .zip; videos to MP4. Charts and stat cards become tables or lists; forms and calculators are left out. See [Notebooks](/help/notebooks).
 
 ## Limits
 
@@ -785,6 +795,7 @@ Applies to **every chat and model**, at once:
 
 - **Colours:** presets for light and dark (**Default** is a cool grey with one soft blue accent), or your own background, text and accent.
 - **Font:** **Default** is Geist (with full Vietnamese accents); pick one installed on the computer or paste a Google Fonts link.
+- **Text size:** scales text and spacing across the app, saved in this browser.
 - **A background picture** for the whole app, with **Blur** and **Dimming** to keep text readable. The **Show the picture** switch flips between the picture and the default background without deleting the picture; the **Manage** menu's **Background picture** item does the same in one click.
 - Stored in this browser only; it doesn't affect the AI.
 
@@ -797,7 +808,7 @@ Personalization applies to **every chat**. A [Trev](/help/projects)'s **Instruct
 
   mcp: `**MCP** (Model Context Protocol) plugs outside tools into the AI: read a folder, look things up, call a service… Each MCP server provides a set of tools the model can call.
 
-Go to **Manage → MCP**. Tools are only given to the AI while **Tools** is on in the message box, and the model must support tool calling.
+Go to **Manage → MCP**. Tools are only given to the AI while **Tools** is on in the message box, and the model must support tool calling. Notebook chats never use MCP servers (they answer strictly from their sources).
 
 ## Adding a server
 
@@ -861,7 +872,7 @@ Summarize the transcript as: Decisions, Action items (owner, due date), Open que
 
 ## Using skills
 
-- Type \`/\` and pick one, or type \`/meeting-notes\` directly. **Tools** must be on.
+- Type \`/\` and pick one, or type \`/meeting-notes\` directly. **Tools** must be on (in a notebook chat, only skills you explicitly name with \`/skill-name\` are loaded, and **Tools** lets them read their extra files).
 - The AI reads the skill with \`skill_read\`. Only the **Agent** runs its scripts, with \`skill_run\` (python, node, powershell, bash, cmd; the working folder is the skill's); a plain chat does what it can without them and tells you to use the Agent.
 - **The switch** turns a skill on or off; **the bin** deletes it.
 

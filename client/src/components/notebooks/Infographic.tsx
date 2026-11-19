@@ -7,6 +7,7 @@ import type { Card } from '@/components/notebooks/antv.ts';
 import { downloadBlob } from '@/lib/study-export.ts';
 import { fontStack, useAppearance } from '@/state/appearance.ts';
 import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 // The icons the server's request offers (server/src/chat/studio.ts); any other name shows a lightbulb.
 const ICONS: Record<string, LucideIcon> = {
@@ -70,7 +71,7 @@ async function embeddedFont(font: string) {
 // An infographic made by Studio: one long poster in the style picked before it was made, each part in a layout of the app's
 // or a card drawn by AntV Infographic (loaded with the first poster). A passage the app could not find in its source has an amber mark or a ⚠, in the files
 // too: the picture carries nothing else to say that it was not checked.
-export function Infographic({ title, data }: { title: string; data: InfographicContent }) {
+export function Infographic({ title, data, onStyle }: { title: string; data: InfographicContent; onStyle?: (style: string) => void }) {
   const style = data.style ?? 'dashboard';
   const c = STYLES[style].colors;
   const sections = useMemo(() => planSections(data, iconUri), [data]);
@@ -94,6 +95,7 @@ export function Infographic({ title, data }: { title: string; data: InfographicC
   }, [sections, style, font]);
   const layout = useMemo(() => cards && layoutPoster(data, style, sections, cards, measure), [cards, data, style, sections, measure]);
   const svg = useRef<SVGSVGElement>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null); // the mark under the pointer
 
   // the poster at its own size, as a file
   const source = async () => {
@@ -101,6 +103,8 @@ export function Infographic({ title, data }: { title: string; data: InfographicC
     el.setAttribute('width', String(layout!.width));
     el.setAttribute('height', String(layout!.height));
     el.removeAttribute('class');
+    // in the app a mark's note is a box of its own; in the file, the viewer's tooltip
+    for (const g of el.querySelectorAll('[data-tip]')) g.prepend(Object.assign(document.createElementNS('http://www.w3.org/2000/svg', 'title'), { textContent: `Not verified: ${g.getAttribute('data-tip')}` }));
     const css = await embeddedFont(font);
     if (css) el.prepend(Object.assign(document.createElementNS('http://www.w3.org/2000/svg', 'style'), { textContent: css }));
     return new XMLSerializer().serializeToString(el);
@@ -127,7 +131,22 @@ export function Infographic({ title, data }: { title: string; data: InfographicC
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-end gap-2">
-        <span className="mr-auto text-xs text-muted-foreground">{STYLES[style].label}</span>
+        {onStyle ? (
+          <Select value={style} onValueChange={onStyle}>
+            <SelectTrigger size="sm" aria-label="Style" className="mr-auto">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(STYLES).map(([k, s]) => (
+                <SelectItem key={k} value={k}>
+                  {s.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <span className="mr-auto text-xs text-muted-foreground">{STYLES[style].label}</span>
+        )}
         <Button variant="outline" size="sm" onClick={() => void saveSvg()}>
           <Download /> SVG
         </Button>
@@ -135,7 +154,8 @@ export function Infographic({ title, data }: { title: string; data: InfographicC
           <Download /> PNG
         </Button>
       </div>
-      <div className="mx-auto max-w-[1080px] overflow-hidden rounded-lg border">
+      <div className="relative mx-auto max-w-[1080px]">
+        <div className="overflow-hidden rounded-lg border">
         <svg ref={svg} xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${layout.width} ${layout.height}`} width={layout.width} height={layout.height} className="block h-auto w-full" role="img" aria-label={`Infographic: ${data.title}`} fontFamily={font}>
           <rect width={layout.width} height={layout.height} fill={c.bg} />
           {layout.items.map((it, n) => {
@@ -169,8 +189,7 @@ export function Infographic({ title, data }: { title: string; data: InfographicC
             }
             if (it.kind === 'mark')
               return (
-                <g key={n}>
-                  <title>{it.tip}</title>
+                <g key={n} data-tip={it.tip} className="cursor-help" onPointerEnter={() => setTip({ x: it.x, y: it.y, text: it.tip })} onPointerLeave={() => setTip(null)}>
                   <circle cx={it.x} cy={it.y} r={10} fill={c.amber} />
                   <text x={it.x} y={it.y} dy="0.35em" textAnchor="middle" fontSize={14} fontWeight="bold" fill="#111827">
                     !
@@ -188,6 +207,15 @@ export function Infographic({ title, data }: { title: string; data: InfographicC
             );
           })}
         </svg>
+        </div>
+        {tip && (
+          <div role="tooltip" className="pointer-events-none absolute z-10 w-72 rounded-lg border border-amber-500/50 bg-popover p-3 text-sm shadow-lg" style={{ left: `${(tip.x / layout.width) * 100}%`, top: `${(tip.y / layout.height) * 100}%`, transform: tip.x < layout.width * 0.35 ? 'translate(-12px, 18px)' : 'translate(calc(-100% + 12px), 18px)' }}>
+            <p className="mb-1 flex items-center gap-1.5 font-semibold text-amber-600 dark:text-amber-400">
+              <AlertTriangle className="size-4" /> Not verified
+            </p>
+            <p className="text-muted-foreground">{tip.text}</p>
+          </div>
+        )}
       </div>
     </div>
   );

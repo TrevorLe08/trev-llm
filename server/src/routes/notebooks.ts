@@ -10,8 +10,8 @@ import { estTokens } from '../chat/context.ts';
 import { MAX_SOURCES, addNote, getNotebook, notebookSources, readable, saveNote, uniqueName } from '../chat/notebooks.ts';
 import { assertMayUse } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
-import { attachment, deckPptx, fileName, layoutDeck, slidePng, type Deck } from '../chat/slides.ts';
-import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, recordAgain, retryStudio, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
+import { attachment, deckPptx, fileName, layoutDeck, LOOKS, slidePng, type Deck } from '../chat/slides.ts';
+import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, POSTER_STYLES, recordAgain, retryStudio, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
 import { joinSounds } from '../chat/speech.ts';
 import multer from 'multer';
 import { AUTO } from '../models/auto.ts';
@@ -260,15 +260,20 @@ notebooks.get('/:id/studio/:outputId/slides/:n.png', (req, res) => {
   res.send(slidePng(slide));
 });
 
-// Renames an output, or saves the cards of a deck of flashcards as edited in the app (added, changed, deleted).
+// Renames an output, saves the cards of a deck of flashcards as edited in the app (added, changed, deleted), or gives a
+// slide deck or an infographic another style (drawn anew in the app; a video's frames are already filmed, so not one).
 notebooks.patch('/:id/studio/:outputId', (req, res) => {
-  const b = z.object({ title: Name, cards: z.array(EditedCard).min(1).max(200) }).partial().parse(req.body);
+  const b = z.object({ title: Name, cards: z.array(EditedCard).min(1).max(200), style: z.string() }).partial().parse(req.body);
   const n = getNotebook(req.params.id);
   const o = studioOutputs(n.id).find((x) => x.id === req.params.outputId);
   if (!o) throw new HttpError(404, 'Not found');
   if (b.cards && !o.content?.cards) throw new HttpError(400, 'Only a deck of flashcards has cards');
+  const styles: readonly string[] | undefined = o.kind === 'slides' ? LOOKS : o.kind === 'infographic' ? POSTER_STYLES : undefined;
+  if (b.style && !o.content) throw new HttpError(400, 'Not made yet');
+  if (b.style && !styles?.includes(b.style)) throw new HttpError(400, styles ? 'No such style' : 'Only a slide deck or an infographic changes style');
   if (b.title) run('UPDATE studio_outputs SET title = ? WHERE id = ?', b.title, o.id);
   if (b.cards) run('UPDATE studio_outputs SET content = ? WHERE id = ?', JSON.stringify({ ...o.content, cards: b.cards }), o.id);
+  if (b.style) run('UPDATE studio_outputs SET content = ? WHERE id = ?', JSON.stringify({ ...o.content, style: b.style }), o.id);
   res.json(studioOutputs(n.id));
 });
 

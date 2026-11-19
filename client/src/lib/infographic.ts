@@ -94,6 +94,38 @@ export const STYLES = {
     palette: ['#e11d48', '#1d4ed8', '#f59e0b', '#10b981', '#8b5cf6', '#f97316'],
     ring: ['#111111', '#e11d48'],
   },
+  forest: {
+    label: 'Forest',
+    hint: 'Greens on a light page, for nature, biology and health',
+    chrome: 'dashboard',
+    colors: { bg: '#f1f7f2', panel: '#ffffff', card: '#f3faf5', line: '#d4e7da', ink: '#14352a', muted: '#4b5b52', accent: '#15803d', accent2: '#b45309', onAccent: '#ffffff', soft: '#dcfce7', amber: '#f59e0b' },
+    palette: ['#15803d', '#65a30d', '#0d9488', '#ca8a04', '#16a34a', '#14b8a6'],
+    ring: ['#dcfce7', '#16a34a'],
+  },
+  ocean: {
+    label: 'Ocean',
+    hint: 'Blues with outlined cards, calm and clear',
+    chrome: 'report',
+    colors: { bg: '#eef7fb', panel: '#ffffff', card: '#e6f4f9', line: '#0c4a6e', ink: '#0c2d48', muted: '#475569', accent: '#0369a1', accent2: '#c2410c', onAccent: '#ffffff', soft: '#e0f2fe', amber: '#f59e0b' },
+    palette: ['#0284c7', '#06b6d4', '#0ea5e9', '#14b8a6', '#38bdf8', '#0891b2'],
+    ring: ['#e0f2fe', '#0284c7'],
+  },
+  blueprint: {
+    label: 'Blueprint',
+    hint: 'White lines on blueprint blue, squared paper, for how things work',
+    chrome: 'insights',
+    colors: { bg: '#0f2d5c', panel: '#0f2d5c', card: '#163a72', line: '#24497f', ink: '#f0f6ff', muted: '#bcd0ee', accent: '#fbbf24', accent2: '#7dd3fc', onAccent: '#0f2d5c', soft: '#1d4280', amber: '#f59e0b' },
+    palette: ['#fbbf24', '#7dd3fc', '#f472b6', '#34d399', '#a78bfa', '#fb923c'],
+    ring: ['#24497f', '#fbbf24'],
+  },
+  minimal: {
+    label: 'Minimal',
+    hint: 'Black and white with one blue, plain and sharp',
+    chrome: 'dashboard',
+    colors: { bg: '#fafafa', panel: '#ffffff', card: '#f5f5f5', line: '#e5e5e5', ink: '#0a0a0a', muted: '#525252', accent: '#0a0a0a', accent2: '#1d4ed8', onAccent: '#ffffff', soft: '#ededed', amber: '#f59e0b' },
+    palette: ['#0a0a0a', '#2563eb', '#737373', '#60a5fa', '#a3a3a3', '#1e40af'],
+    ring: ['#e5e5e5', '#2563eb'],
+  },
 } satisfies Record<PosterStyle, Style>;
 
 // WCAG contrast ratio of two #rrggbb colours.
@@ -157,13 +189,13 @@ export type Size = { w: number; h: number };
 
 // The layouts to pick from, the app's and AntV's, with what each needs: n is how many items the part has, len its longest
 // text. AntV's cards are a fixed size: a longer text runs out of them, so each is offered only for texts it was seen to hold.
-// Left out, seen drawn: list-sector- and sequence-timeline-rounded-rect-node (drop the texts), list-waterfall- (too small),
+// Left out, seen drawn: sequence-color-snake-steps-horizontal-icon-line (a label of two lines runs over its text), list-sector- and sequence-timeline-rounded-rect-node (drop the texts), list-waterfall- (too small),
 // list-pyramid- (draws 3 of 4), every compare- card (too small, or the sides unnamed or called Pros and Cons: a table instead),
 // and the badge and compact cards (list-grid-badge-card, sequence-roadmap-vertical-badge-card, -snake-steps-compact-card,
 // -steps-badge-card), whose texts are 10 or 11 px. Its candy, ribbon and badge cards held only short texts: the app draws them
 // in AntV again as antv-candy, -ribbon and -badge (components/notebooks/antv.ts), the text as big as the poster's and the
 // cards as tall as it needs, across the page in two or three columns.
-type Fits = (n: number, len: number) => boolean;
+type Fits = (n: number, len: number, label: number) => boolean; // label: the longest label, for the steps
 const POINT_LAYOUTS: [string, Fits][] = [
   ['grid', () => true],
   ['list', () => true],
@@ -180,9 +212,8 @@ const POINT_LAYOUTS: [string, Fits][] = [
 const STEP_LAYOUTS: [string, Fits][] = [
   ['across', (n) => n <= 5],
   ['down', () => true],
-  ['sequence-ascending-stairs-3d-underline-text', (n, len) => n <= 5 && len <= 100],
-  ['sequence-color-snake-steps-horizontal-icon-line', (_, len) => len <= 80],
-  ['sequence-funnel-simple', (n, len) => n <= 5 && len <= 80],
+  ['sequence-ascending-stairs-3d-underline-text', (n, len, label) => n <= 5 && len <= 100 && label <= 16], // a label of two lines runs over its underline and text
+  ['sequence-funnel-simple', (n, len) => n <= 5 && len <= 45], // its text box holds one line: a second ran out of it
 ];
 const CHARTS = { column: 'chart-column-simple', bar: 'chart-bar-plain-text', line: 'chart-line-plain-text', pie: 'chart-pie-donut-plain-text' };
 const isAntv = (v: string) => v.includes('-');
@@ -198,8 +229,8 @@ export function planSections(d: InfographicContent, icon: (name: string) => stri
   // a layout not used yet in this poster, AntV's three times in four when both it and the app have one that fits, and never
   // the app's twice in a row
   let mineLast = false;
-  const pick = (list: [string, Fits][], n: number, len: number) => {
-    const ok = list.filter(([, fits]) => fits(n, len)).map(([v]) => v);
+  const pick = (list: [string, Fits][], n: number, len: number, label = 0) => {
+    const ok = list.filter(([, fits]) => fits(n, len, label)).map(([v]) => v);
     const fresh = ok.filter((v) => !used.has(v));
     const pool = fresh.length ? fresh : ok;
     const [mine, antv] = [pool.filter((v) => !isAntv(v)), pool.filter(isAntv)];
@@ -236,7 +267,7 @@ export function planSections(d: InfographicContent, icon: (name: string) => stri
     antv: { data: { items: c.items.map((it) => ({ label: it.label, value: it.value })) } },
   }));
   const stepsOf = (st: NonNullable<InfographicContent['steps']>): Section => {
-    const variant = pick(STEP_LAYOUTS, st.items.length, longest(st.items.map((s) => s.text)));
+    const variant = pick(STEP_LAYOUTS, st.items.length, longest(st.items.map((s) => s.text)), longest(st.items.map((s) => s.label)));
     return { key: 'steps', heading: st.heading, variant, steps: st.items, antv: isAntv(variant) ? { data: { items: st.items.map((s) => ({ label: s.label, desc: s.text })) } } : undefined };
   };
   const compare: Section | undefined = d.compare && { key: 'compare', heading: d.compare.heading, variant: 'table', compare: d.compare };
@@ -268,7 +299,7 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
     const ax = anchor === 'middle' ? x + width / 2 : anchor === 'end' ? x + width : x;
     return { h: lines.length * lh, items: lines.length ? [{ kind: 'text', x: ax, y: top, lines, size, weight, color, anchor, lh, spacing }] : [] };
   };
-  const unverified = (c: Cited, x: number, y: number): Item[] => (c.verified ? [] : [{ kind: 'mark', x, y, tip: `Not verified: this passage was not found in ${c.source}` }]);
+  const unverified = (c: Cited, x: number, y: number): Item[] => (c.verified ? [] : [{ kind: 'mark', x, y, tip: `This passage was not found in ${c.source}. Check it before trusting it.` }]);
   const add = (b: Block, x = M) => {
     items.push(...move(b.items, x, y));
     y += b.h;
@@ -353,8 +384,10 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
       );
     },
     timeline: (s, w) => {
-      // cards on either side of a line down the middle, each a step lower than the last and below the one before it on its side
-      const cw = (w - 64) / 2;
+      // cards on either side of a line down the middle, room around the dots, each a step lower than the last and below the
+      // one before it on its side
+      const gap = 128;
+      const cw = (w - gap) / 2;
       const tops: number[] = [];
       const bottoms: number[] = [];
       const cards: Item[] = [];
@@ -363,8 +396,8 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
         const heading = text(20, 20, cw - 40, p.heading, 20, 700, 'ink');
         const body = text(20, 20 + heading.h + 4, cw - 40, p.text, 16, 400, 'ink');
         const h = 20 + heading.h + 4 + body.h + 20;
-        const top = i ? Math.max(tops[i - 1] + 64, i > 1 ? bottoms[i - 2] + 16 : 0) : 0;
-        const x = i % 2 ? cw + 64 : 0;
+        const top = i ? Math.max(tops[i - 1] + 96, i > 1 ? bottoms[i - 2] + 24 : 0) : 0;
+        const x = i % 2 ? cw + gap : 0;
         tops.push(top);
         bottoms.push(top + h);
         cards.push({ kind: 'rect', x, y: top, w: cw, h, r: 14, fill: 'card', stroke: outline('card'), sw: 1 }, ...move([...heading.items, ...body.items, ...unverified(p, cw - 18, 18)], x, top));

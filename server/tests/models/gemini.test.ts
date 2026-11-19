@@ -78,4 +78,5 @@ test('geminiEffort: low to high for every Gemini model, extra high only where li
   assert.deepEqual(geminiEffort('gemini-3.6-flash'), ['low', 'medium', 'high']);
   assert.deepEqual(geminiEffort('gemini-4-argon'), ['low', 'medium', 'high']);
   assert.deepEqual(geminiEffort('gemini-4-hydrogen'), ['low', 'medium', 'high', 'xhigh']);
+  assert.deepEqual(geminiEffort('gemini-4-neon'), ['low', 'medium', 'high', 'xhigh']);
 });

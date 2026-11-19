@@ -10,7 +10,7 @@ const PptxGenJS = pptxgen as unknown as typeof pptxgen.default;
 // (measured with the same font the .pptx names); the preview images draw exactly that, line breaks included, and the
 // .pptx has the same shapes and sizes and lets PowerPoint break the lines. Lengths are inches in the layout, points for text.
 // The looks an HTML deck can have (client HtmlSlide.tsx draws them; the .pptx keeps its theme whatever the look).
-export const LOOKS = ['classic', 'whiteboard', 'neon', 'editorial', 'pop'] as const;
+export const LOOKS = ['classic', 'whiteboard', 'neon', 'editorial', 'pop', 'chalkboard', 'blueprint', 'notebook', 'minimal', 'glass'] as const;
 export type Look = (typeof LOOKS)[number];
 
 export interface Deck {

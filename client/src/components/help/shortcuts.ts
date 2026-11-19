@@ -28,7 +28,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
     items: [
       { keys: [['Enter']], label: { vi: 'Gửi', en: 'Send' } },
       { keys: [['Shift', 'Enter']], label: { vi: 'Xuống dòng', en: 'New line' } },
-      { keys: [['/']], label: { vi: 'Lệnh và skill (gõ ở đầu ô)', en: 'Commands and skills (typed at the start)' } },
+      { keys: [['/']], label: { vi: 'Lệnh (ở đầu ô) và skill (đầu ô hoặc sau dấu cách)', en: 'Commands (at the start) and skills (at the start or after a space)' } },
       { keys: [['↑'], ['↓']], label: { vi: 'Chọn trong menu lệnh', en: 'Move in the command menu' } },
       { keys: [['Tab'], ['Enter']], label: { vi: 'Dùng lệnh đang chọn', en: 'Use the picked command' } },
       { keys: [['Esc']], label: { vi: 'Đóng menu lệnh', en: 'Close the command menu' } },
@@ -58,6 +58,15 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { keys: [['Ctrl', 'K']], label: { vi: 'Chèn liên kết', en: 'Insert a link' } },
       { keys: [['Enter']], label: { vi: 'Tiếp tục danh sách hay trích dẫn', en: 'Go on with a list or a quote' } },
       { keys: [['Ctrl', 'Scroll']], label: { vi: 'Phóng to / thu nhỏ sơ đồ tư duy', en: 'Zoom a mind map' } },
+    ],
+  },
+  {
+    title: { vi: 'Slide và video trong Studio', en: 'Slides and video in Studio' },
+    items: [
+      { keys: [['←'], ['→']], label: { vi: 'Đổi trang slide, hoặc tua ±10 giây khi xem video', en: 'Previous or next slide, or seek ±10 s in a video' } },
+      { keys: [['Space'], ['K']], label: { vi: 'Phát / tạm dừng video', en: 'Play or pause a video' } },
+      { keys: [['F']], label: { vi: 'Toàn màn hình (video)', en: 'Fullscreen (video)' } },
+      { keys: [['C']], label: { vi: 'Bật / tắt phụ đề (video)', en: 'Toggle subtitles (video)' } },
     ],
   },
 ];

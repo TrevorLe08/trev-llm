@@ -6,6 +6,7 @@ import type { Effort } from './providers.ts';
 const BASE: Effort[] = ['low', 'medium', 'high'];
 const MORE: Record<string, Effort[]> = {
   'gemini-4-hydrogen': [...BASE, 'xhigh'], // tried: XHIGH thinks longer than HIGH
+  'gemini-4-neon': [...BASE, 'xhigh'],
 };
 
 export const geminiEffort = (id: string): Effort[] => MORE[id] ?? BASE;

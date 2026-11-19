@@ -541,7 +541,7 @@ test('infographic: a made one has its stats and points checked against the sourc
     title: 'Kiến trúc máy tính',
     stats: [{ value: '32 bit', label: 'độ rộng thanh ghi', ...cite('thanh ghi rộng 32 bit') }, { value: '64 bit', label: 'không có trong tài liệu', ...cite('thanh ghi rộng 64 bit') }],
     points: [point('Thanh ghi', 'Bộ xử lý có thanh ghi rộng 32 bit'), point('Cache', 'cache nằm giữa CPU và RAM'), point('Bịa', 'cache nằm giữa CPU và ổ cứng')],
-    takeaway: 'Cache làm CPU nhanh hơn.',
+    takeaway: 'Cache làm CPU nhanh hơn $t^2$ lần.',
   };
   const o = await make(id, [{ content: JSON.stringify(answer) }], 'infographic', { count: 'standard', language: 'Vietnamese' });
   assert.equal(o.status, 'done');
@@ -549,6 +549,7 @@ test('infographic: a made one has its stats and points checked against the sourc
   assert.deepEqual(c.stats.map((s) => [s.verified, s.page]), [[true, 1], [false, null]]);
   assert.deepEqual(c.points.map((p) => [p.verified, p.page]), [[true, 1], [true, 2], [false, null]]);
   assert.equal(c.steps, undefined);
+  assert.equal((o.content as { takeaway?: string }).takeaway, 'Cache làm CPU nhanh hơn t² lần.'); // a poster draws no maths: plain text
   assert.match(seen[0].messages[1].content, /--- Source: kien-truc\.pdf ---[\s\S]*infographic[\s\S]*4 to 5 main ideas[\s\S]*cpu, memory-stick[\s\S]*"quote"/);
   assert.match(seen[0].messages[1].content, /never invented or worked out by you/);
 

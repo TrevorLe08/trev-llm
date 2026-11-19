@@ -466,6 +466,51 @@ code,
   font-weight: 800;
   letter-spacing: -0.02em;
 }
+[data-look='chalkboard'] .slide-bg {
+  background-image: radial-gradient(ellipse at 20% 30%, #ffffff0d, transparent 50%), radial-gradient(ellipse at 80% 75%, #ffffff0a, transparent 45%);
+  box-shadow: inset 0 0 0 0.5em #6b4a2b;
+}
+[data-look='chalkboard'] .slide-card {
+  border: 0.08em dashed #f7f7f299;
+}
+[data-look='chalkboard'] .slide-head {
+  font-weight: 400;
+}
+[data-look='blueprint'] .slide-bg {
+  background-image: linear-gradient(#ffffff26 1px, transparent 1px), linear-gradient(90deg, #ffffff26 1px, transparent 1px), linear-gradient(#ffffff0f 1px, transparent 1px), linear-gradient(90deg, #ffffff0f 1px, transparent 1px);
+  background-size: 4em 4em, 4em 4em, 1em 1em, 1em 1em;
+}
+[data-look='blueprint'] .slide-card {
+  border: 0.06em solid #ffffff99;
+  border-radius: 0;
+}
+[data-look='notebook'] .slide-bg {
+  background-image: linear-gradient(90deg, transparent 2.6em, #f8717199 2.6em, #f8717199 2.7em, transparent 2.7em), repeating-linear-gradient(transparent 0 1.9em, #93c5fd66 1.9em 2em);
+}
+[data-look='notebook'] .slide-card {
+  border: 0.08em solid #1e293b;
+  border-radius: 0.3em;
+  box-shadow: 0.2em 0.2em 0 #1e293b26;
+}
+[data-look='minimal'] .slide-card {
+  border-radius: 0;
+  border-left: 0.15em solid var(--ink);
+}
+[data-look='minimal'] .slide-head {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+[data-look='glass'] .slide-bg {
+  background-image: radial-gradient(ellipse at 10% 10%, #f9a8d466, transparent 50%), radial-gradient(ellipse at 90% 20%, #93c5fd66, transparent 50%), radial-gradient(ellipse at 50% 100%, #c4b5fd66, transparent 55%);
+}
+[data-look='glass'] .slide-card {
+  border: 0.06em solid #ffffffcc;
+  border-radius: 1em;
+  box-shadow: 0 0.6em 1.6em #4f46e51f;
+}
+[data-look='glass'] .slide-head {
+  font-weight: 800;
+}
 
 /* The agent's top thinking level (chat/EffortPicker.tsx): sparkles that fly right to left along the slider's track,
    rings that spread from the knob over the card when it is moved there, and a pop of the knob. */

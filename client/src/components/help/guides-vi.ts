@@ -62,11 +62,10 @@ Gõ ở ô dưới cùng, **Enter** để gửi, **Shift + Enter** để xuống
 
 ![Thanh bên](help:sidebar)
 
-- Dòng trên cùng: logo và nút **thu gọn** thanh bên (thu thành dải icon).
-- **New chat** mở chat mới. **Search** (hoặc **Ctrl + K**) tìm chat, lượt agent, Trev, notebook, bài Help và trang.
-- **Trevs** và **Notebooks**: mỗi mục hiện 5 chat mới nhất; bấm icon để gập hoặc mở. Nút bên phải tiêu đề tạo mục mới.
-- **Chats**: chat thường. Menu **…** của mỗi dòng có **Rename**, **Move to Trev**, **Delete**.
-- Dưới cùng: **Chat**, **Agent** (chấm vàng khi một lượt đang chờ bạn), **Help**, **Manage** (Models, Usage, MCP, Skills, Settings, Theme) và hồ sơ của bạn.
+- Dòng trên cùng: logo, công tắc chuyển **Chat / Code (Agent)** (**Alt + 1** / **Alt + 2**; hiện chuyển động khi chế độ kia đang chạy và chấm vàng trên **Code** khi một lượt đang chờ bạn), cùng nút **thu gọn** thanh bên (thu thành dải icon; ở chế độ Agent thì ẩn hẳn, mở lại từ thanh trên hoặc **Ctrl + B**).
+- **New chat** mở chat mới (hoặc **New task** ở Code). **Search** (hoặc **Ctrl + K**) tìm chat, lượt agent, Trev, notebook, bài Help và trang.
+- **Trevs**, **Notebooks** và **Chats**: Trevs và Notebooks mỗi mục hiện 5 chat mới nhất; bấm mũi tên hoặc icon để gập/mở, nút bên phải tiêu đề để tạo mới. Mục đang gập (và icon khi thu gọn) vẫn hiện chuyển động khi AI đang trả lời bên trong. Menu **…** của chat thường có **Rename**, **Move to Trev**, **Delete**.
+- Dưới cùng: **Help**, **Manage** (Models, Usage, MCP, Skills, Settings, Theme) và hồ sơ của bạn.
 - **Cửa sổ hẹp** (từ 1024 px trở xuống): thanh bên trượt đè lên trang. Bấm ra ngoài, nhấn **Esc** hoặc mở một chat để đóng. Panel bên phải cũng vậy.
 
 ## Tiếp theo
@@ -93,19 +92,20 @@ Gõ ở ô dưới cùng, **Enter** để gửi, **Shift + Enter** để xuống
 
 | Nút | Làm gì |
 |---|---|
-| **Tools on/off** | Cho model dùng MCP và skill. Mỗi lệnh hay lần gọi MCP đều hỏi **Allow / Always allow / Deny**. Model phải hỗ trợ tool calling |
+| **Tools on/off** | Cho model dùng MCP và skill. Mỗi lệnh hay lần gọi MCP đều hỏi **Allow / Always allow / Deny**. Model phải hỗ trợ tool calling. Chat notebook không dùng MCP và chỉ nạp skill khi bạn gọi rõ bằng \`/tên-skill\` |
 | **Profile on/off** | Gửi hay không tên và bio của bạn. Với model cloud, chỉ gửi khi bật ở Settings → Privacy |
-| **⚡ Effort + mức** | Mức suy nghĩ: bấm vào rồi kéo thanh trượt. Chat, Trev và notebook: **Low / Medium / High**. Lượt chạy agent có thêm **Extra high**, **Max** và **Ultracode** (mức suy nghĩ cao nhất của model, gấp đôi giới hạn bước và token bạn đặt, tự giao việc đọc và tìm cho subagent cùng model, và được dặn kiểm tra kỹ mọi thứ). Chỉ hiện các mức model này nhận; mức đã chọn trước đó mà model không nhận sẽ dùng mức cao nhất của nó, và thanh trượt có ghi rõ. Chỉ hiện với model biết suy nghĩ |
+| **⚡ Effort + mức** | Mức suy nghĩ: bấm vào rồi kéo thanh trượt. Chat, Trev và notebook: **Low / Medium / High**. Lượt chạy agent có thêm **Extra high**, **Max** và **Ultracode** (mức suy nghĩ cao nhất của model, gấp đôi giới hạn bước và token bạn đặt, tự giao việc đọc và tìm cho subagent cùng model, và được dặn kiểm tra kỹ mọi thứ). Chỉ hiện các mức model này nhận; mức đã chọn trước đó mà model không nhận sẽ dùng mức cao nhất của nó, và thanh trượt có ghi rõ (nếu provider từ chối một mức, app tự thử thấp hơn và nhớ mức model nhận cho các lượt sau). Chỉ hiện với model biết suy nghĩ |
 
 Câu đơn giản (dịch, sửa chính tả) để mức suy nghĩ thấp cho nhanh và rẻ; toán, code khó để Medium hoặc High. Phần suy nghĩ cũng tính token: các mức trên High dùng hết hạn mức của gói nhanh hơn.
 
 ## Gõ / cho lệnh và skill
 
-Gõ \`/\` ở đầu ô hoặc sau dấu cách để mở danh sách; **Tab** hoặc **Enter** chọn. Mục đã chọn hiện thành thẻ phía trên chữ; bấm **×** của nó, hoặc **Backspace** ở đầu ô, để bỏ.
+Gõ \`/\` ở đầu ô cho lệnh và skill (hoặc sau dấu cách cho skill); **Tab** hoặc **Enter** chọn. Mục đã chọn hiện thành thẻ phía trên chữ; bấm **×** của nó, hoặc **Backspace** ở đầu ô, để bỏ.
 
 ![Danh sách lệnh và skill khi gõ /](help:slash)
 
 - **/compact** tóm tắt chat để giải phóng context, có thể thêm yêu cầu: \`/compact giữ lại các quyết định về code\`. Xem [Token và context](/help/context).
+- **/tutor** *(chỉ trong chat notebook)* dạy một chủ đề từ nguồn của notebook theo kiểu vấn đáp từng câu, có đánh giá đầu vào, bản đồ kỹ năng và bài kiểm tra cuối: \`/tutor chương 2 bộ nhớ đệm\`. Xem [Notebooks](/help/notebooks).
 - **/tên-skill** gọi một skill, xem [Skills](/help/skills).
 
 ## Sửa, nhánh, trả lời lại, xoá
@@ -128,7 +128,8 @@ Bấm **Search** trên thanh bên hoặc nhấn **Ctrl + K** ở bất kỳ đâ
 ## Đọc một câu trả lời
 
 - **Thinking…** cho biết model đang nghĩ gì; xong thì gập lại thành **Thought for …**, bấm để mở.
-- Các bước dùng công cụ gom dưới một dòng tóm tắt, ví dụ "Read 2 files, changed a file, ran a command **+20 −3**" (xanh: dòng thêm, đỏ: dòng xoá). Bấm để mở từng bước, bấm bước để xem tham số và kết quả.
+- Cuộn lên trong lúc câu trả lời đang chạy sẽ dừng tự cuộn xuống ngay lập tức (kể cả trong khung **Thinking**); một nút nhảy xuống cuối sẽ hiện ra (kèm dấu chấm suy nghĩ khi AI vẫn đang làm việc).
+- Các bước dùng công cụ gom dưới một dòng tóm tắt, ví dụ "Read 2 files, changed a file, ran a command **+20 −3**" (xanh: dòng thêm, đỏ: dòng xoá). Bấm để mở từng bước, bấm bước để xem tham số và kết quả. Ảnh chụp màn hình thu nhỏ sẽ hiện bản xem lớn nổi trên trang khi rê chuột.
 - Tin bạn gửi dài hơn khoảng 12 dòng được thu gọn: **Show more** / **Show less**.
 - Rê chuột vào câu trả lời để thấy nút chép, sửa, trả lời lại, xoá và số token, thời gian, tiền.
 - File AI làm hiện dưới câu trả lời ([AI tạo file](/help/files)); biểu đồ, quiz, checklist bấm được ngay ([Giao diện thông minh](/help/interactive)).
@@ -289,6 +290,15 @@ Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định)
 - Đoạn được chọn theo **từ khoá**; bật [Embedding](/help/embedding) thì theo cả **nghĩa** (hỏi tiếng Việt vẫn ra sách tiếng Anh).
 - AI ghi **[n]** sau mỗi ý lấy từ nguồn. Bấm **[n]** để xem đoạn trích, tên nguồn, số trang; PDF mở đúng trang. Số không khớp đoạn nào bị đánh dấu chưa kiểm chứng. Câu trả lời không trích nguồn nào có khung vàng báo.
 - **Search first on:** app không gửi kèm đoạn nào, AI phải tự tìm trước. Ít token hơn nhưng thêm một bước; hỏi đúng tên ("bài 3.16", "định lý Bayes") là tìm tốt nhất.
+- Chat notebook chỉ bám sát tài liệu nguồn: không dùng máy chủ MCP, và chỉ nạp skill khi bạn gọi rõ bằng \`/tên-skill\` (bật **Tools** cho phép skill đó đọc thêm file đi kèm).
+
+## /tutor: gia sư vấn đáp theo tài liệu
+
+Gõ **/tutor** (có thể kèm chủ đề, ví dụ \`/tutor chương 2 bộ nhớ đệm\`) ở đầu tin nhắn trong chat notebook để học từng bước thay vì đọc bài giảng dài:
+
+- AI chia chủ đề thành 4–10 kỹ năng con (mức 0–5), hỏi 3–5 câu chẩn đoán đầu vào mà không tiết lộ đáp án, rồi vẽ **bản đồ kỹ năng** cập nhật theo tiến độ.
+- Mỗi lượt chỉ hỏi **một câu** bám chặt các nguồn đã tick, có trích dẫn **[n]**. Trả lời sai thì AI hỏi gợi mở hẹp hơn trước; chỉ giải thích thẳng sau 2–3 lần thử sai, xen kẽ ôn lại kiến thức cũ và chốt bằng bài kiểm tra tổng hợp cuối buổi.
+- Lúc nào cũng có thể nhắn: \`show progress\`, \`harder\` / \`easier\`, \`just tell me\`, \`save state\` (lưu ghi chú để buổi sau học tiếp bằng \`resume from: …\`), hoặc \`stop tutoring\`.
 
 ## Tóm tắt sẵn và Overview
 
@@ -310,12 +320,12 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 | **Flashcards** | Thẻ lật, đánh dấu biết hay chưa, tính điểm; sửa, thêm, xoá, xáo |
 | **Quiz** | Từng câu, có gợi ý và giải thích; **Explain** hỏi tiếp trong chat. Thoát ra vẫn làm tiếp được. **Extend mode**: câu hỏi mới phát triển từ nguồn |
 | **Mind map** | Mở gập từng nhánh, kéo, **Ctrl + cuộn** để zoom; tải SVG/PNG; dấu **?** để hỏi về một ý |
-| **Slides** | Xem từng trang; tải PDF, PNG hoặc .zip. Mỗi slide một bố cục hợp nội dung, công thức LaTeX hiện đúng |
-| **Infographic** | Một poster dài gồm số liệu, biểu đồ và ý chính, mỗi phần một kiểu trình bày, theo style chọn lúc tạo (7 style hoặc Auto); tải SVG/PNG |
-| **Podcast** | **Conversation** (2–4 người) hoặc **Lesson** (1–2 giáo viên); ngắn ~3 phút, vừa ~6, dài ~11. Sóng âm để tua, tốc độ 0,5×–2×, kịch bản tô sáng câu đang đọc |
-| **Video** | Slide có thuyết minh thành file **MP4** kết thúc bằng cảnh logo. Chọn **Visual style** và số ảnh minh hoạ (cần model **Image**). Phím Space/K, ←/→, F, C |
+| **Slides** | Xem từng trang (\`←\`/\`→\`) kèm ghi chú người nói và LaTeX; chọn **Visual style** (10 kiểu: Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass — hoặc Auto) và **Pictures** (Default tối đa 6 / More tối đa 12, cần model **Image**); tải PDF, PNG hoặc .zip |
+| **Infographic** | Một poster dài kết hợp bố cục riêng và thẻ AntV bằng chính font của app (nhúng sẵn trong file SVG/PNG tải về), theo 11 style hoặc Auto (Dashboard, Report, Key insights, Midnight, Pastel, Editorial, Pop, Forest, Ocean, Blueprint, Minimal). Rê chuột vào dấu **!** màu vàng để xem đoạn trích chưa đối chiếu được |
+| **Podcast** | 6 định dạng: **Deep Dive** (2–4 người), **Brief** (1 người), **Critique** (2–3), **Debate** (2–4), **Talk Show** (2–4), **Lesson** (1–2 giáo viên); chọn **Voices** cho từng người hoặc Automatic; ngắn ~3 phút, vừa ~6, dài ~11. Sóng âm để tua, tốc độ 0,5×–2×, kịch bản tô sáng câu đang đọc |
+| **Video** | Slide có thuyết minh thành file **MP4** kết thúc bằng cảnh logo. Chọn **Visual style** (10 kiểu hoặc Auto), **Pictures** (Default / More, cần model **Image**), giọng **Narrator** và **Length** (ngắn ~3–4 phút, vừa ~5 phút, dài ~8–9 phút). Phím Space/K, ←/→ (±10 giây), F, C (phụ đề) |
 
-Bấm một loại để mở hộp tuỳ chọn: số lượng (**Fewer / Standard / More**), độ khó, ngôn ngữ, nguồn dùng, ô **Focus** ("chỉ chương về bộ nhớ"), **Also add** (chỉ Study guide). Kết quả chạy nền.
+Bấm một loại để mở hộp tuỳ chọn: số lượng (**Fewer / Standard / More**) hoặc **Length** (podcast và video), **Format / Voices**, **Visual style / Poster style / Pictures**, độ khó, ngôn ngữ, **Thinking** (Off / Low / Medium / High; mặc định Low, bật Extend mode tự chuyển sang Medium), nguồn dùng, ô **Focus** ("chỉ chương về bộ nhớ"), **Also add** (chỉ Study guide). Kết quả chạy nền.
 
 **Nhờ trong chat cũng được:** "tạo 20 flashcard khó về chương 2", "quiz extend mode chương 3". AI gửi yêu cầu sang Studio với đủ các tuỳ chọn trên; kết quả hiện **ngay trong chat** (quiz và flashcard làm tại chỗ, podcast nghe tại chỗ) và trong cột Studio.
 
@@ -346,7 +356,7 @@ Nguồn chỉ gửi một lần nên làm kèm rẻ hơn nhiều so với làm r
 
 ### Studio tốn bao nhiêu
 
-Mỗi kết quả gửi tối đa khoảng **12.000 token** nguồn cộng phần model viết; trả sai định dạng thì thử lại tối đa 3 lần. Study guide gửi tới **30.000 token** với nguồn lớn chưa tóm tắt; có bản tóm tắt thì về 12.000.
+Mỗi kết quả gửi tối đa khoảng **12.000 token** nguồn cộng phần model viết; trả sai định dạng thì thử lại tối đa 3 lần. **Study guide** và **Video** gửi tới **30.000 token** với nguồn lớn chưa tóm tắt; có bản tóm tắt thì về 12.000.
 
 - Chọn **model rẻ** (flash-lite, haiku…): Studio sắp xếp nội dung có sẵn, model nhỏ làm tốt.
 - **Chỉ tick nguồn cần** và điền **Focus**; chọn **Fewer** khi không cần nhiều.
@@ -372,7 +382,7 @@ Ví dụ:
 
 ## Giao việc
 
-Bấm **Agent** trên thanh bên. Lúc này thanh bên chỉ hiện các lượt chạy theo từng folder thay cho Trev, notebook và chat; **+** cạnh một folder mở lượt mới trong folder đó, **New task** mở trang trống.
+Chuyển sang **Code** (Agent) ở đầu thanh bên (hoặc nhấn **Alt + 2**). Lúc này thanh bên chỉ hiện các lượt chạy theo từng folder thay cho Trev, notebook và chat; **+** cạnh một folder mở lượt mới trong folder đó, **New task** mở trang trống.
 
 1. **Workspace folder** (tuỳ chọn, dưới ô nhập): **Browse…**, gõ đường dẫn, hoặc chọn folder đã dùng trước đó trong danh sách hiện ra khi gõ, ví dụ \`D:\\Study\\cpp-lab\`. Agent chỉ đọc và sửa **trong** folder này (không đụng \`.git\`, không đụng folder dữ liệu của app).
 2. **My notebooks** (công tắc ngay bên cạnh): agent luôn **đọc** được mọi notebook. Bật công tắc thì nó **sửa** được nữa (ghi chú, tick nguồn, Studio, notebook mới).
@@ -394,7 +404,7 @@ Trang nhớ folder và lựa chọn của lần trước. Ba nút **Study** đi�
 - Mỗi bước là một dòng ("Read main.cpp", "Edited main.cpp **+3 −1**", "Ran g++ …"); bấm để xem tham số và kết quả.
 - **Cần duyệt:** thẻ hiện trên ô chat với **Allow** (lần này), **Always allow** (nhớ loại việc đó), **Deny**, hoặc gõ vào dòng cuối để bảo làm cách khác. Bấm hoặc nhấn phím số, rồi **Confirm**.
 - **Cần hỏi bạn:** thẻ câu hỏi (tối đa 4 câu, có lựa chọn và dòng **Other**). **Skip** bỏ một câu, **Continue** gửi tất cả.
-- Đang chờ bạn thì icon Agent có **chấm vàng**, lượt đó ở thanh bên có vòng xoay tới khi bạn trả lời.
+- Đang chờ bạn thì nút **Code** có **chấm vàng**, lượt đó ở thanh bên có vòng xoay tới khi bạn trả lời; lượt đang chạy trong folder gập hoặc ở chế độ kia sẽ hiện biểu tượng đang chạy.
 - **Gõ thêm trong lúc chạy:** agent đọc tin của bạn trước bước kế tiếp.
 - **Stop** dừng lượt. **Continue** (thanh trên) chạy tiếp, cả khi app khởi động lại giữa lượt.
 - Agent tự kiểm: sửa code thì phải chạy thử trước khi báo xong; viết ghi chú notebook thì phải đối chiếu lại với nguồn.
@@ -417,7 +427,7 @@ Thanh trên của lượt chạy ghi tên folder, nút **Undo last run** và **C
 - Ô chọn đổi mốc so sánh: **All runs**, **Since run 2**… Danh sách đang hiện là những gì **Undo all** sẽ hoàn tác, trừ file bạn tự sửa (Undo giữ lại các file đó).
 - Lấy từ ảnh chụp Git nên có cả file do **lệnh** tạo, sửa, xoá. Tự làm mới mỗi 5 giây khi lượt đang chạy.
 - **Bấm một file** để mở hộp review: đường dẫn theo thư mục, tab **Changes** (diff đỏ/xanh có số dòng), tab **File** (file như hiện giờ; Markdown được trình bày, ảnh hiện đúng ảnh), nút **Undo this file**.
-- **Cây folder** bên dưới có ô lọc theo tên: file đã đổi được tô màu kèm U/M/D, file đã xoá bị gạch, folder chứa file đã đổi có chấm. Folder như \`node_modules\` hiện tên nhưng không mở.
+- **Cây folder** bên dưới có ô lọc theo tên: file đã đổi được tô màu kèm U/M/D, file đã xoá bị gạch, folder chứa file đã đổi có chấm. Rê chuột vào file \`.html\` hay \`.svg\` sẽ hiện nút quả cầu để mở thẳng trong trình duyệt của lượt chạy. Folder như \`node_modules\` hiện tên nhưng không mở.
 
 ## Undo
 
@@ -432,7 +442,7 @@ Thanh trên của lượt chạy ghi tên folder, nút **Undo last run** và **C
 ## Lệnh nền, web và tài liệu
 
 - **Lệnh chạy nền:** chương trình chạy mãi (\`npm run dev\`, trình theo dõi file) được khởi động ở nền rồi agent làm tiếp: đọc output mới, chụp trang đang chạy để kiểm, tắt khi xong. Tối đa 5 lệnh nền mỗi folder. Lệnh nền tắt khi agent tắt nó, khi bạn bấm **Stop** trong lượt đã khởi động nó, hoặc khi đóng app. Câu trả lời cuối ghi lệnh nào còn chạy.
-- **Bấm thử trên trang:** agent mở một trang trên máy này (dev server ở \`localhost\`, hoặc file .html trong folder) bằng trình duyệt ẩn, đọc trang dưới dạng chữ với một con số trên mỗi nút, link và ô nhập, rồi bấm và gõ theo số, nhấn phím (phím tắt, Escape, hay giữ W trong game), kéo chuột (xoay cảnh 3D, kéo thanh trượt), bấm một điểm trên canvas, cuộn trang và đổi cỡ cửa sổ để thử thứ nó vừa làm. Model xem được ảnh còn có thể nhìn trang dưới dạng ảnh (canvas, cảnh 3D). Model không xem được ảnh cũng dùng được. Mở và đọc thì không hỏi; mỗi lần bấm và gõ đều hỏi trước, trừ **Never ask**. Link dẫn ra ngoài máy này không được mở, và không mở được trang của chính app. Muốn xem: **khung trình duyệt** tự mở cạnh chat khi lượt chạy dùng trình duyệt lần đầu. Nó hiện địa chỉ và trang trực tiếp: con trỏ của agent lướt tới chỗ nó bấm, trang cuộn, chữ được gõ dần, kèm việc nó đang làm hoặc **Thinking** (dòng model đang nghĩ) ở trên cùng, và nút **Stop**. Mỗi bước đã làm gì được liệt kê trong phần các bước của câu trả lời như mọi bước khác. Khi khung đang mở, thu gọn sidebar trái sẽ ẩn hẳn nó (mở lại bằng nút trên thanh trên hoặc Ctrl+B). Xem lại các ảnh trước bằng ‹ ›, **Follow live** để về ảnh mới nhất; kéo mép để đổi độ rộng, đóng bằng ✕, mở lại bằng nút **Browser** trên thanh trên. Đây là ảnh của từng bước, không phải trang chạy trực tiếp.
+- **Trình duyệt trực tiếp dùng chung:** agent mở một trang trên máy này (dev server ở \`localhost\`, hoặc file \`.html\` / \`.svg\` trong folder) trong trình duyệt dùng chung với bạn, đọc trang dưới dạng chữ có đánh số từng nút, link, ô nhập, rồi bấm và gõ theo số, nhấn phím (phím tắt, Escape, hay giữ W trong game), kéo chuột (xoay cảnh 3D, kéo thanh trượt), bấm một điểm trên canvas, cuộn trang và đổi cỡ cửa sổ để thử thứ nó vừa làm. Model xem được ảnh còn có thể nhìn trang dưới dạng ảnh (canvas, cảnh 3D); model chỉ có chữ cũng dùng được. Mở và đọc thì không hỏi; mỗi lần bấm và gõ đều hỏi trước, trừ **Never ask**. Link dẫn ra ngoài máy này bị chặn, và không mở được trang của chính app. Bấm nút **Browser** trên thanh trên (hoặc nút quả cầu ở file \`.html\` / \`.svg\` trong tab **Files**) để mở khung trình duyệt cạnh chat — khung không tự bật lên; khi agent đang dùng trình duyệt lúc khung đóng, nút **Browser** có chấm đỏ nhấp nháy. Khung có **nhiều tab** (**+** mở tab mới; đóng tab cuối sẽ tắt trình duyệt), **Back / Forward / Reload** và **thanh địa chỉ** (gõ \`localhost:5173\` không cần \`http://\`, hoặc file trong folder như \`index.html\`). Giữa các lượt chạy bạn có thể bấm, gõ, dán, cuộn và đi lại trực tiếp trên trang, và lượt kế tiếp của agent sẽ biết bạn vừa thao tác gì; trong lúc agent đang chạy thì bạn không chạm vào trang được, chỉ theo dõi nhãn **Live**, con trỏ lướt, vòng bấm chuột, bước hiện tại hoặc dòng **Thinking** và nút **Stop**. Ở **app desktop**, mỗi tab là một webview thật của hệ thống; ở bản web và \`pnpm dev\`, trang được phát trực tiếp khớp cỡ khung. Kéo mép để đổi độ rộng; nút ẩn chỉ giấu khung đi còn trình duyệt vẫn mở ngầm. Thu gọn sidebar trái ở chế độ Agent sẽ ẩn hẳn nó để lấy chỗ (mở lại từ thanh trên hoặc Ctrl + B).
 - **Lượt chạy dài và lúc kết thúc:** khi lượt chạy dài, kết quả tool cũ bị bỏ khỏi phần model đọc nhưng vẫn được giữ: agent lấy lại bằng id (\`old_result\`). Trước khi được kết thúc, agent bị trả về một lần nếu plan còn bước chưa tick, nếu code nó sửa chưa từng được chạy, hoặc (sau 3 lần gọi tool lỗi) để ghi điều đã học vào file rules của folder, dưới mục "Lessons". File JSON hay YAML không còn parse được thì được báo ngay khi ghi.
 - **Web:** \`web_search\` tìm trên DuckDuckGo, \`web_fetch\` đọc một trang (HTML, text, JSON, PDF). Trừ **Never ask**, mỗi lần tìm và mỗi trang đều hỏi trước; **Always allow** nhớ việc tìm kiếm, hoặc riêng **tên miền** đó. Chuyển hướng sang tên miền khác thì phải xin lại. Trang \`localhost\` không hỏi. **Local only mode** hoặc Trev local only thì không có web.
 - **Tài liệu trong folder:** agent đọc được chữ của **PDF, Word, PowerPoint, Excel** (tối đa 50 MB), từng đoạn; file scan thì thêm vào notebook để OCR.
@@ -565,7 +575,7 @@ AI không chạy code để tạo file. Nó viết nội dung bằng Markdown, a
 | **Word** | Văn bản trang trọng: Times New Roman 12pt, căn đều, đề mục in đậm, bảng kẻ đơn giản, khổ A4 |
 | **PDF** | Như Word, font Noto Sans; ký tự thiếu (∀ → , chữ Trung, Nhật, Hàn) lấy từ font của máy |
 | **Excel** | Mỗi sheet một bảng; số, phần trăm, ngày đúng kiểu; ô bắt đầu bằng \`=\` là công thức (\`\\=\` là chữ). Số có 0 ở đầu giữ dạng chữ |
-| **PowerPoint** | Bố cục theo nội dung (bìa, chuyển chương, thẻ, danh sách, các bước, trích dẫn, số lớn, hai cột, bảng); 4 theme **ocean**, **forest**, **sunset**, **midnight**; icon và ghi chú người nói |
+| **PowerPoint** | Bố cục theo nội dung (bìa, chuyển chương, thẻ, danh sách, các bước, trích dẫn, số lớn, hai cột, bảng, khối code, hộp chú ý); 8 theme **ocean**, **forest**, **sunset**, **midnight**, **grape**, **coral**, **paper**, **aurora**; icon và ghi chú người nói |
 
 **Công thức toán** (\`$…$\`) được ghi thành chữ trong Word, PDF, Excel, slide: \`\\forall x\` → ∀x, \`x^2\` → x², \`\\dfrac{a+b}{2}\` → (a+b)/2. Phân số nhiều tầng hay ma trận chỉ gần đúng.
 
@@ -579,7 +589,7 @@ Muốn khác thì nói: "dùng theme midnight", "thêm slide so sánh hai cột"
 
 ## Studio xuất file
 
-Kết quả Studio có nút tải, không tốn token: Study guide, Summary, FAQ, Key points ra Markdown, Word, PDF; bảng ra Excel, Word, PDF, CSV; flashcard ra Excel, CSV; slide ra PDF, PNG; video ra MP4. Biểu đồ và thẻ số liệu thành bảng hoặc danh sách; form và máy tính bị bỏ. Xem [Notebooks](/help/notebooks).
+Kết quả Studio có nút tải, không tốn token: Study guide, Summary, FAQ, Key points ra Markdown, Word, PDF; bảng ra Excel, Word, PDF, CSV; flashcard ra Excel, CSV; infographic và mind map ra SVG, PNG; slide ra PDF, PNG hoặc .zip; video ra MP4. Biểu đồ và thẻ số liệu thành bảng hoặc danh sách; form và máy tính bị bỏ. Xem [Notebooks](/help/notebooks).
 
 ## Giới hạn
 
@@ -785,6 +795,7 @@ Tên, ảnh đại diện, email và **bio** (nghề, sở thích, cách muốn 
 
 - **Màu:** preset cho giao diện sáng và tối (**Default** là xám lạnh với một màu nhấn xanh dịu), hoặc tự chọn màu nền, chữ, nhấn.
 - **Font:** **Default** là Geist (có đủ dấu tiếng Việt); chọn font có trên máy hoặc dán link Google Fonts.
+- **Text size:** chỉnh cỡ chữ và khoảng cách toàn app, lưu riêng trong trình duyệt này.
 - **Ảnh nền** cho cả app, kèm **Blur** và **Dimming** để chữ dễ đọc. Công tắc **Show the picture** đổi qua lại giữa ảnh và nền mặc định mà không xoá ảnh; menu **Manage** cũng có mục **Background picture** để đổi nhanh.
 - Chỉ lưu trong trình duyệt này, không ảnh hưởng AI.
 
@@ -797,7 +808,7 @@ Personalization áp cho **mọi chat**. **Instructions** của [Trev](/help/proj
 
   mcp: `**MCP** (Model Context Protocol) nối công cụ ngoài cho AI: đọc thư mục, tra cứu, gọi một dịch vụ… Mỗi máy chủ MCP cung cấp một bộ công cụ model có thể gọi.
 
-Vào **Manage → MCP**. Công cụ chỉ được đưa cho AI khi nút **Tools** ở ô chat đang bật, và model phải hỗ trợ tool calling.
+Vào **Manage → MCP**. Công cụ chỉ được đưa cho AI khi nút **Tools** ở ô chat đang bật, và model phải hỗ trợ tool calling. Chat notebook không dùng máy chủ MCP (chỉ bám sát tài liệu nguồn).
 
 ## Thêm máy chủ
 
@@ -861,7 +872,7 @@ Summarize the transcript as: Decisions, Action items (owner, due date), Open que
 
 ## Dùng skill
 
-- Gõ \`/\` rồi chọn, hoặc gõ thẳng \`/meeting-notes\`. Nút **Tools** cần bật.
+- Gõ \`/\` rồi chọn, hoặc gõ thẳng \`/meeting-notes\`. Nút **Tools** cần bật (trong chat notebook, chỉ skill bạn gọi rõ bằng \`/tên-skill\` mới được nạp, và bật **Tools** cho phép skill đó đọc thêm file đi kèm).
 - AI đọc skill bằng \`skill_read\`. Chỉ **Agent** chạy được script, bằng \`skill_run\` (python, node, powershell, bash, cmd; thư mục làm việc là thư mục skill); chat thường làm phần làm được rồi bảo bạn dùng Agent.
 - **Công tắc** bật tắt skill; **thùng rác** xoá.
 

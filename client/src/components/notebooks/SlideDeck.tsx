@@ -7,7 +7,8 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { cn } from '@/lib/utils';
 import { guard } from '@/state/store.ts';
 import { Button } from '@/components/ui/button';
-import { HtmlSlide, type DeckView } from '@/components/notebooks/HtmlSlide.tsx';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { HtmlSlide, LOOKS, type DeckView } from '@/components/notebooks/HtmlSlide.tsx';
 
 const WIDTH = 1920; // pixels of a saved slide
 const saveAs = (blob: Blob, name: string) => {
@@ -18,7 +19,8 @@ const saveAs = (blob: Blob, name: string) => {
 
 // A slide deck made by Studio or by the AI in a project, drawn as HTML (HtmlSlide: maths by KaTeX): slide 1 is the
 // title slide made from the deck's title, the others are the slides. Saved as it is drawn: a PDF, or PNG pictures.
-export function SlideDeck({ deck }: { deck: DeckView }) {
+// onStyle: the deck can take another look (Studio), drawn anew here; its pictures stay as they were drawn.
+export function SlideDeck({ deck, onStyle }: { deck: DeckView; onStyle?: (style: string) => void }) {
   const [i, setI] = useState(0);
   const total = deck.slides.length + 1;
   const go = (to: number) => setI(Math.min(total - 1, Math.max(0, to)));
@@ -86,6 +88,20 @@ export function SlideDeck({ deck }: { deck: DeckView }) {
           <ChevronRight />
         </Button>
         <span className="flex-1" />
+        {onStyle && (
+          <Select value={deck.style ?? 'classic'} onValueChange={onStyle} disabled={!!saving}>
+            <SelectTrigger size="sm" aria-label="Style" title={deck.slides.some((s) => s.picture) ? 'Pictures keep the style they were drawn in' : undefined}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(LOOKS).map(([k, l]) => (
+                <SelectItem key={k} value={k}>
+                  {l.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
         <Button variant="outline" size="sm" onClick={() => void savePng()} disabled={!!saving}>
           <Download /> This slide (PNG)
         </Button>

@@ -34,6 +34,7 @@ export interface StudioKind {
   hidden?: boolean; // no tile: now a part of the study guide, kept for what was made before
   podcast?: boolean; // asks the style, the speakers, the length in minutes and the voices
   narrator?: boolean; // a video: asks the voice that reads it
+  length?: boolean; // a video: asks its length in minutes (VIDEO_LENGTHS), not a number of slides
   topic: { label: string; hints: string[] };
 }
 
@@ -51,8 +52,10 @@ const LANGUAGES = [
 ] as const;
 const languageName = (v?: string) => LANGUAGES.find(([k]) => k === v)?.[1] ?? v;
 const COUNTS = { fewer: 'Fewer', standard: 'Standard', more: 'More' } as const;
-// a podcast's length (server chat/studio.ts: about 150 spoken words a minute)
+// a podcast's length (server chat/studio.ts KINDS.podcast counts: words for it, as its voices read)
 const LENGTHS = { fewer: 'Short, ~3 min', standard: 'Medium, ~6 min', more: 'Long, ~11 min' } as const;
+// a video's length (server chat/studio.ts KINDS.video counts: slides and words of narration for it)
+const VIDEO_LENGTHS = { fewer: 'Short, ~3–4 min', standard: 'Standard, ~5 min', more: 'Long, ~8–9 min' } as const;
 // a podcast's formats (server chat/studio.ts PODCAST_FORMATS): how many may speak, the first being the default
 const FORMATS = {
   talk: { label: 'Deep Dive', text: 'A lively conversation between hosts, unpacking and connecting the topics in your sources', speakers: [2, 4] },
@@ -163,7 +166,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
   const create = async () => {
     setBusy(true);
     const o: StudioOptions = { sources: picked };
-    if (k.count || k.podcast) o.count = count;
+    if (k.count || k.podcast || k.length) o.count = count;
     if (k.kind === 'infographic' && poster !== 'auto') o.poster = poster;
     if (deck) {
       if (look !== 'auto') o.look = look;
@@ -261,7 +264,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
           {k.kind === 'infographic' && (
             <div className="space-y-2 sm:col-span-2">
               <p className="text-sm font-medium">Poster style</p>
-              <div role="radiogroup" aria-label="Poster style" className="grid grid-cols-4 gap-2">
+              <div role="radiogroup" aria-label="Poster style" className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pt-1 pb-2">
                 {(['auto', ...(Object.keys(POSTERS) as PosterStyle[])] as const).map((p) => {
                   const v = POSTERS[p === 'auto' ? 'dashboard' : p];
                   const c = v.colors;
@@ -273,7 +276,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
                       aria-checked={poster === p}
                       onClick={() => setPoster(p)}
                       title={p === 'auto' ? 'The AI picks the style that fits the subject' : v.hint}
-                      className={cn('overflow-hidden rounded-xl border text-left transition-colors hover:border-primary/60', poster === p && 'border-primary ring-2 ring-primary/40')}
+                      className={cn('w-40 shrink-0 snap-start overflow-hidden rounded-xl border text-left transition-colors hover:border-primary/60', poster === p && 'border-primary ring-2 ring-primary/40')}
                     >
                       {/* a tiny poster in that style: its title and four panels, as that style draws them */}
                       <span
@@ -294,7 +297,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
                           </>
                         )}
                       </span>
-                      <span className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium">
+                      <span className="flex items-center gap-1 px-2.5 py-2 text-sm font-medium">
                         {poster === p && <Check className="size-3.5 text-primary" />}
                         {p === 'auto' ? 'Auto' : v.label}
                       </span>
@@ -308,7 +311,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
             <>
               <div className="space-y-2 sm:col-span-2">
                 <p className="text-sm font-medium">Visual style</p>
-                <div role="radiogroup" aria-label="Visual style" className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                <div role="radiogroup" aria-label="Visual style" className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pt-1 pb-2">
                   {(['auto', ...(Object.keys(LOOKS) as Look[])] as const).map((l) => {
                     const v = l === 'auto' ? null : LOOKS[l];
                     const th = v?.theme ?? THEMES.ocean;
@@ -320,7 +323,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
                         aria-checked={look === l}
                         onClick={() => setLook(l)}
                         title={v ? v.hint : 'The AI picks the style that fits the subject'}
-                        className={cn('overflow-hidden rounded-xl border text-left transition-colors hover:border-primary/60', look === l && 'border-primary ring-2 ring-primary/40')}
+                        className={cn('w-40 shrink-0 snap-start overflow-hidden rounded-xl border text-left transition-colors hover:border-primary/60', look === l && 'border-primary ring-2 ring-primary/40')}
                       >
                         {/* a tiny slide in that look */}
                         <span data-look={l === 'auto' ? 'classic' : l} className="block" style={{ ['--accent' as string]: th.accent, ['--ink' as string]: th.ink, ['--slide-head' as string]: v?.head || 'inherit' }}>
@@ -338,7 +341,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
                             )}
                           </span>
                         </span>
-                        <span className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium">
+                        <span className="flex items-center gap-1 px-2.5 py-2 text-sm font-medium">
                           {look === l && <Check className="size-3.5 text-primary" />}
                           {v ? v.label : 'Auto'}
                         </span>
@@ -383,11 +386,15 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
           )}
           {k.count && (
             <div className="space-y-2">
-              <p className="text-sm font-medium">
-                Number of {k.count}
-                {k.most && <span className="font-normal text-muted-foreground"> (at most {k.most}, also when you ask for a number below)</span>}
-              </p>
+              <p className="text-sm font-medium">Number of {k.count}</p>
               <Choice label={`Number of ${k.count}`} value={count} options={COUNTS} onChange={setCount} def="standard" />
+              {k.most && <p className="text-xs text-muted-foreground">At most {k.most}, also when you ask for a number below.</p>}
+            </div>
+          )}
+          {k.length && (
+            <div className="space-y-2 sm:col-span-2">
+              <p className="text-sm font-medium">Length</p>
+              <Choice label="Length" value={count} options={VIDEO_LENGTHS} onChange={setCount} def="standard" />
             </div>
           )}
           {k.difficulty && (
@@ -494,6 +501,7 @@ export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind
     options.poster && options.poster !== 'auto' && `${POSTERS[options.poster].label} poster`,
     options.pictures === 'more' && 'More pictures',
     k.podcast && options.count && LENGTHS[options.count],
+    k.length && options.count && VIDEO_LENGTHS[options.count],
     k.count && options.count && `${COUNTS[options.count]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode', ...(options.extras ?? []).map((e) => `+ ${EXTRAS[e].label}`)].filter(
     (c): c is string => !!c,
   );

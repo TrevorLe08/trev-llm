@@ -64,11 +64,51 @@ export const LOOKS = {
     head: "Lexend, system-ui, sans-serif",
     mark: '#67E8F9',
   },
+  chalkboard: {
+    label: 'Chalkboard',
+    hint: 'Chalk on a green board, like a classroom',
+    theme: { bg: '#1F3A2E', ink: '#F7F7F2', body: '#D6E2D9', accent: '#FDE68A', deep: '#13261D', soft: '#2A4A3B', faint: '#A7C4B5', onAccent: '#1F3A2E' },
+    font: "'Patrick Hand', 'Segoe Print', cursive",
+    head: "'Patrick Hand', 'Segoe Print', cursive",
+    mark: '#FDE68A55',
+  },
+  blueprint: {
+    label: 'Blueprint',
+    hint: "White lines on blueprint blue, like an engineer's drawing",
+    theme: { bg: '#0F3B7A', ink: '#FFFFFF', body: '#D6E4FA', accent: '#7DD3FC', deep: '#0A2A57', soft: '#164A93', faint: '#93C5FD', onAccent: '#0F3B7A' },
+    font: "'Be Vietnam Pro', system-ui, sans-serif",
+    head: "'JetBrains Mono', ui-monospace, monospace",
+    mark: '#7DD3FC55',
+  },
+  notebook: {
+    label: 'Notebook',
+    hint: 'Lined school paper with a red margin',
+    theme: { bg: '#FFFEF7', ink: '#1E293B', body: '#334155', accent: '#B91C1C', deep: '#7F1D1D', soft: '#FFFFFF', faint: '#FCA5A5', onAccent: '#FFFFFF' },
+    font: "Itim, 'Segoe Print', cursive",
+    head: "Itim, 'Segoe Print', cursive",
+    mark: '#FDE68A',
+  },
+  minimal: {
+    label: 'Minimal',
+    hint: 'Black on white, big type and one red',
+    theme: { bg: '#FFFFFF', ink: '#0A0A0A', body: '#404040', accent: '#C81E1E', deep: '#0A0A0A', soft: '#F5F5F5', faint: '#A3A3A3', onAccent: '#FFFFFF' },
+    font: 'Inter, system-ui, sans-serif',
+    head: 'Inter, system-ui, sans-serif',
+    mark: '#FDE68A',
+  },
+  glass: {
+    label: 'Glass',
+    hint: 'Soft colour glows behind frosted cards',
+    theme: { bg: '#F5F3FF', ink: '#1E1B4B', body: '#3F3D62', accent: '#4F46E5', deep: '#312E81', soft: 'rgba(255, 255, 255, 0.78)', faint: '#A5B4FC', onAccent: '#FFFFFF' },
+    font: 'Nunito, system-ui, sans-serif',
+    head: 'Nunito, system-ui, sans-serif',
+    mark: '#C7D2FE',
+  },
 } as const satisfies Record<string, { label: string; hint: string; theme: Theme | null; font: string; head: string; mark: string }>;
 export type Look = keyof typeof LOOKS;
 const lookOf = (deck: { style?: string }) => LOOKS[(deck.style ?? 'classic') as Look] ?? LOOKS.classic;
 // the looks' fonts, from Google Fonts once a deck needs them (offline: the fallbacks in each look)
-const FONTS = 'https://fonts.googleapis.com/css2?family=Patrick+Hand&family=Space+Grotesk:wght@400;600;700&family=Playfair+Display:wght@700;800&family=Lora:wght@400;600&family=Lexend:wght@400;600;800&display=swap';
+const FONTS = 'https://fonts.googleapis.com/css2?family=Patrick+Hand&family=Space+Grotesk:wght@400;600;700&family=Playfair+Display:wght@700;800&family=Lora:wght@400;600&family=Lexend:wght@400;600;800&family=Be+Vietnam+Pro:wght@400;600&family=JetBrains+Mono:wght@700&family=Itim&family=Inter:wght@400;600;800&family=Nunito:wght@400;700;800&display=swap';
 const loadFonts = () => {
   if (typeof document === 'undefined' || document.querySelector(`link[href="${FONTS}"]`)) return;
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: FONTS, crossOrigin: 'anonymous' }));
@@ -403,6 +443,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
   // which divider number a section slide is (a big question is not one)
   const isDivider = (x: StudioSlide) => !x.body && !x.bullets.length && !isQuestion(x);
   const section = s && isDivider(s) ? deck.slides.slice(0, n).filter(isDivider).length : 0;
+  const classic = !deck.style || deck.style === 'classic';
   const variant = n % 3; // where the decoration goes, so slides of one deck do not all look alike
   const picture = s?.picture && deck.pictures ? `${deck.pictures}/picture/${n - 1}` : null;
   // the deck's own icons first, then those of its slides
@@ -410,7 +451,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
   const pool: IconName[] = own.length ? own : ['sparkles', 'lightbulb', 'star', 'pencil-line']; // a deck made before Icons: still gets a few
   const icon = known(s?.icon) ? s.icon : undefined;
   const img = picture && (
-    <img src={picture} alt="" className="slide-card aspect-[4/3] w-[40%] shrink-0 self-center rounded-[0.8em] object-contain shadow-sm" style={{ order: variant === 1 ? -1 : 1, background: deck.style === 'neon' ? '#000' : '#fff' }} />
+    <img src={picture} alt="" className="slide-card aspect-[4/3] w-[40%] shrink-0 self-center rounded-[0.8em] object-contain shadow-sm" style={{ order: variant === 1 ? -1 : 1, background: th.bg }} />
   );
 
   let inner: ReactNode;
@@ -440,7 +481,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
       th,
       th.bg,
       <>
-        <span className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-[22em] leading-none font-black select-none" style={{ color: th.soft }}>
+        <span className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-[22em] leading-none font-black select-none" style={{ color: th.faint, opacity: 0.35 }}>
           ?
         </span>
         <Decor pool={pool} n={n} at="question" color={th.accent} opacity={0.22} />
@@ -490,9 +531,10 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
       th,
       th.bg,
       <>
-        {variant === 0 && <span className="absolute -top-[30%] -right-[12%] aspect-square w-[45%] rounded-full" style={{ background: th.soft }} />}
-        {variant === 1 && <span className="absolute inset-y-0 left-0 w-[1.2%]" style={{ background: th.accent }} />}
-        {variant === 2 && <span className="absolute -bottom-[35%] -left-[10%] aspect-square w-[40%] rounded-full" style={{ background: th.soft }} />}
+        {/* the two circles are classic's; the other looks have their own background (lines, grid, dots, chalk, glow: index.css) */}
+        {variant === 0 && classic && <span className="absolute -top-[30%] -right-[12%] aspect-square w-[45%] rounded-full" style={{ background: th.soft }} />}
+        {variant === 1 && deck.style !== 'notebook' && deck.style !== 'chalkboard' && <span className="absolute inset-y-0 left-0 w-[1.2%]" style={{ background: th.accent }} />}
+        {variant === 2 && classic && <span className="absolute -bottom-[35%] -left-[10%] aspect-square w-[40%] rounded-full" style={{ background: th.soft }} />}
         <Decor pool={pool} n={n} at="content" color={th.accent} opacity={0.16} />
         <div className="relative z-10 flex h-full flex-col px-[6%] pt-[4.5%] pb-[3%]">
           <div className="mb-[1.2em] flex items-center gap-[0.7em]">

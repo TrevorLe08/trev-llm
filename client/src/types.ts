@@ -265,7 +265,7 @@ export interface StudioRow extends Cited {
   cells: string[];
 }
 
-export type PosterStyle = 'dashboard' | 'report' | 'insights' | 'midnight' | 'pastel' | 'editorial' | 'pop';
+export type PosterStyle = 'dashboard' | 'report' | 'insights' | 'midnight' | 'pastel' | 'editorial' | 'pop' | 'forest' | 'ocean' | 'blueprint' | 'minimal';
 // What Studio makes for an infographic (server/src/chat/studio.ts): the app lays it out and draws it
 // (lib/infographic.ts). Every stat and point carries the passage it came from, checked like a flashcard's.
 export interface InfographicContent {
@@ -335,7 +335,7 @@ export interface StudioOptions {
   extend?: boolean; // quiz: new problems developed from the sources and linking them
   extras?: StudioExtra[]; // study guide: parts made in the same call
   style?: 'talk' | 'brief' | 'critique' | 'debate' | 'talkshow' | 'lesson'; // podcast: its format (talk: the deep dive)
-  look?: 'auto' | 'classic' | 'whiteboard' | 'neon' | 'editorial' | 'pop'; // slides, video: how the slides look
+  look?: 'auto' | 'classic' | 'whiteboard' | 'neon' | 'editorial' | 'pop' | 'chalkboard' | 'blueprint' | 'notebook' | 'minimal' | 'glass'; // slides, video: how the slides look
   poster?: 'auto' | PosterStyle; // infographic: its style
   pictures?: 'default' | 'more'; // slides, video: how many drawn pictures
   speakers?: number; // podcast: how many voices

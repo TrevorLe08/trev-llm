@@ -90,7 +90,7 @@ const KINDS: StudioKind[] = [
     icon: Clapperboard,
     bg: 'bg-red-500/15',
     text: 'text-red-500',
-    count: 'slides',
+    length: true,
     narrator: true,
     reads: 30_000,
     topic: { label: FOCUS, hints: ['A 5-minute explainer of chapter 2', 'For someone new to the subject, with everyday examples', 'Only the steps of the main process'] },
@@ -256,7 +256,7 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
           ))}
         </ul>
       )}
-      {open && <OutputDialog notebookId={notebookId} o={open} onClose={() => setOpen(null)} onSaveCards={(cards) => saveCards(open, cards)} onExplain={explain} />}
+      {open && <OutputDialog notebookId={notebookId} o={outputs.find((x) => x.id === open.id) ?? open} onClose={() => setOpen(null)} onSaveCards={(cards) => saveCards(open, cards)} onExplain={explain} />}
       {creating && <CreateDialog k={creating} sources={sources} onCreate={(o) => make(creating.kind, o)} onClose={() => setCreating(null)} />}
       {prompt && <PromptDialog o={outputs.find((x) => x.id === prompt.id) ?? prompt} k={kindOf(prompt.kind)} onClose={() => setPrompt(null)} />}
     </section>
@@ -320,6 +320,11 @@ function Warnings({ o }: { o: StudioOutput }) {
 // Also opened from a chat that started the item (components/chat/StudioInChat.tsx).
 export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { notebookId: string; o: StudioOutput; onClose: () => void; onSaveCards: (cards: StudioCard[]) => Promise<boolean>; onExplain: (text: string) => void }) {
   useEffect(() => onReply(onClose), [onClose]); // Reply on its text (right-click menu): close, so the chat it went to shows
+  // a deck or an infographic in another style: saved, then drawn anew from the list the server sends back
+  const restyle = async (style: string) => {
+    const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}`, 'PATCH', { style }));
+    if (list) queryClient.setQueryData(studioQuery(notebookId).queryKey, list);
+  };
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       {/* one height for every output, so moving between parts, cards or questions does not resize the dialog */}
@@ -342,7 +347,7 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }:
           ) : o.kind === 'podcast' && o.content?.lines ? (
             <PodcastPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} title={o.title} p={o.content as unknown as PodcastContent} />
           ) : o.kind === 'infographic' && o.content ? (
-            <Infographic title={o.title} data={o.content as unknown as InfographicContent} />
+            <Infographic title={o.title} data={o.content as unknown as InfographicContent} onStyle={restyle} />
           ) : o.content?.cards ? (
             <Flashcards title={o.title} cards={o.content.cards} onSave={onSaveCards} />
           ) : o.content?.questions ? (
@@ -356,7 +361,7 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }:
           ) : o.content?.root ? (
             <MindMap title={o.title} root={o.content.root} onAsk={onExplain} />
           ) : o.content?.slides ? (
-            <SlideDeck deck={{ ...(o.content as DeckView), pictures: `/api/notebooks/${notebookId}/studio/${o.id}` }} />
+            <SlideDeck deck={{ ...(o.content as DeckView), pictures: `/api/notebooks/${notebookId}/studio/${o.id}` }} onStyle={o.kind === 'slides' ? restyle : undefined} />
           ) : o.content?.rows ? (
             <DataTable title={o.title} columns={o.content.columns ?? []} rows={o.content.rows} />
           ) : (
