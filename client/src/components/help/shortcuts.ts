@@ -65,7 +65,8 @@ export const SHORTCUTS: ShortcutGroup[] = [
     items: [
       { keys: [['←'], ['→']], label: { vi: 'Đổi trang slide, hoặc tua ±10 giây khi xem video', en: 'Previous or next slide, or seek ±10 s in a video' } },
       { keys: [['Space'], ['K']], label: { vi: 'Phát / tạm dừng video', en: 'Play or pause a video' } },
-      { keys: [['F']], label: { vi: 'Toàn màn hình (video)', en: 'Fullscreen (video)' } },
+      { keys: [['F']], label: { vi: 'Toàn màn hình: trình chiếu slide (Present) hoặc xem video', en: 'Fullscreen: present the slides, or watch a video' } },
+      { keys: [['Space'], ['Page Down']], label: { vi: 'Sang slide tiếp khi đang trình chiếu', en: 'Next slide while presenting' } },
       { keys: [['C']], label: { vi: 'Bật / tắt phụ đề (video)', en: 'Toggle subtitles (video)' } },
     ],
   },

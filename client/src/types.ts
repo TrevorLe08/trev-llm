@@ -325,7 +325,7 @@ export interface StudioOutput {
 
 // What was chosen in the Studio dialog (server/src/chat/studio.ts StudioOptions); absent = the default.
 export interface StudioOptions {
-  count?: 'fewer' | 'standard' | 'more';
+  count?: 'brief' | 'fewer' | 'standard' | 'more'; // brief: a video only
   difficulty?: 'easy' | 'medium' | 'hard';
   language?: string;
   topic?: string;

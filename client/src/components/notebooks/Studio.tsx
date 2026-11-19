@@ -63,7 +63,7 @@ const KINDS: StudioKind[] = [
     icon: ChartNoAxesCombined,
     bg: 'bg-pink-500/15',
     text: 'text-pink-500',
-    count: 'points',
+    detail: true,
     topic: { label: FOCUS, hints: ['The main numbers and ideas of chapter 2', 'How a computer reads an instruction, step by step', 'Compare two kinds of memory'] },
   },
   {

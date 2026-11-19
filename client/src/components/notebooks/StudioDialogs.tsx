@@ -35,6 +35,7 @@ export interface StudioKind {
   podcast?: boolean; // asks the style, the speakers, the length in minutes and the voices
   narrator?: boolean; // a video: asks the voice that reads it
   length?: boolean; // a video: asks its length in minutes (VIDEO_LENGTHS), not a number of slides
+  detail?: boolean; // an infographic: asks how much it holds (DETAIL), not a number of points
   topic: { label: string; hints: string[] };
 }
 
@@ -55,7 +56,9 @@ const COUNTS = { fewer: 'Fewer', standard: 'Standard', more: 'More' } as const;
 // a podcast's length (server chat/studio.ts KINDS.podcast counts: words for it, as its voices read)
 const LENGTHS = { fewer: 'Short, ~3 min', standard: 'Medium, ~6 min', more: 'Long, ~11 min' } as const;
 // a video's length (server chat/studio.ts KINDS.video counts: slides and words of narration for it)
-const VIDEO_LENGTHS = { fewer: 'Short, ~3–4 min', standard: 'Standard, ~5 min', more: 'Long, ~8–9 min' } as const;
+const VIDEO_LENGTHS = { brief: 'Brief, ~1 min', fewer: 'Short, ~3–4 min', standard: 'Standard, ~5 min', more: 'Long, ~8–9 min' } as const;
+// an infographic's detail (server chat/studio.ts KINDS.infographic askFor)
+const DETAIL = { fewer: 'Concise', standard: 'Standard', more: 'Detailed' } as const;
 // a podcast's formats (server chat/studio.ts PODCAST_FORMATS): how many may speak, the first being the default
 const FORMATS = {
   talk: { label: 'Deep Dive', text: 'A lively conversation between hosts, unpacking and connecting the topics in your sources', speakers: [2, 4] },
@@ -140,7 +143,8 @@ function SourcePicker({ sources, picked, onChange }: { sources: NotebookView['so
 // What to make it from and how, then Create. Only the questions this kind has are asked. onCreate resolves true when
 // it started (the dialog then closes).
 export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind; sources: NotebookView['sources']; onCreate: (o: StudioOptions) => Promise<boolean>; onClose: () => void }) {
-  const [count, setCount] = useState<keyof typeof COUNTS>('standard');
+  const [count, setCount] = useState<keyof typeof VIDEO_LENGTHS>('standard');
+  const three = count === 'brief' ? 'standard' : count; // brief is a video's only
   const [difficulty, setDifficulty] = useState<keyof typeof LEVELS>('medium');
   const [language, setLanguage] = useState('auto');
   const [thinking, setThinking] = useState<keyof typeof THINKING>('low');
@@ -166,7 +170,8 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
   const create = async () => {
     setBusy(true);
     const o: StudioOptions = { sources: picked };
-    if (k.count || k.podcast || k.length) o.count = count;
+    if (k.length) o.count = count;
+    else if (k.count || k.podcast || k.detail) o.count = three;
     if (k.kind === 'infographic' && poster !== 'auto') o.poster = poster;
     if (deck) {
       if (look !== 'auto') o.look = look;
@@ -232,7 +237,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
               )}
               <div className="space-y-2 sm:col-span-2">
                 <p className="text-sm font-medium">Length</p>
-                <Choice label="Length" value={count} options={LENGTHS} onChange={setCount} def="standard" />
+                <Choice label="Length" value={three} options={LENGTHS} onChange={setCount} def="standard" />
               </div>
               <div className="space-y-2 sm:col-span-2">
                 <p className="text-sm font-medium">Voices</p>
@@ -387,7 +392,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
           {k.count && (
             <div className="space-y-2">
               <p className="text-sm font-medium">Number of {k.count}</p>
-              <Choice label={`Number of ${k.count}`} value={count} options={COUNTS} onChange={setCount} def="standard" />
+              <Choice label={`Number of ${k.count}`} value={three} options={COUNTS} onChange={setCount} def="standard" />
               {k.most && <p className="text-xs text-muted-foreground">At most {k.most}, also when you ask for a number below.</p>}
             </div>
           )}
@@ -395,6 +400,13 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
             <div className="space-y-2 sm:col-span-2">
               <p className="text-sm font-medium">Length</p>
               <Choice label="Length" value={count} options={VIDEO_LENGTHS} onChange={setCount} def="standard" />
+            </div>
+          )}
+          {k.detail && (
+            <div className="space-y-2 sm:col-span-2">
+              <p className="text-sm font-medium">Detail level</p>
+              <Choice label="Detail level" value={three} options={DETAIL} onChange={setCount} def="standard" />
+              <p className="text-xs text-muted-foreground">{three === 'fewer' ? 'A few short points, read at a glance.' : three === 'more' ? 'More panels, steps and comparisons, to study from.' : 'The main ideas with a few panels around them.'}</p>
             </div>
           )}
           {k.difficulty && (
@@ -500,9 +512,10 @@ export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind
     options.look && options.look !== 'auto' && `${LOOKS[options.look].label} style`,
     options.poster && options.poster !== 'auto' && `${POSTERS[options.poster].label} poster`,
     options.pictures === 'more' && 'More pictures',
-    k.podcast && options.count && LENGTHS[options.count],
+    k.podcast && options.count && LENGTHS[options.count as keyof typeof LENGTHS],
     k.length && options.count && VIDEO_LENGTHS[options.count],
-    k.count && options.count && `${COUNTS[options.count]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode', ...(options.extras ?? []).map((e) => `+ ${EXTRAS[e].label}`)].filter(
+    k.detail && options.count && `${DETAIL[options.count as keyof typeof DETAIL]} detail`,
+    k.count && options.count && `${COUNTS[options.count as keyof typeof COUNTS]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode', ...(options.extras ?? []).map((e) => `+ ${EXTRAS[e].label}`)].filter(
     (c): c is string => !!c,
   );
   return (

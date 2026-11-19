@@ -197,6 +197,7 @@ test("a notebook chat reads only the selected sources: the passages matching the
   assert.match((await restyle('v1', 'glass')).data.error, /Only a slide deck or an infographic/);
   run("DELETE FROM studio_outputs WHERE id IN ('d1', 'i1', 'v1')");
   assert.match((await studio.run({ kind: 'flashcards', extend: true }, signal)).text, /extend is for a quiz only/);
+  assert.match((await studio.run({ kind: 'slides', count: 'brief' }, signal)).text, /count brief is for a video only/);
   assert.match((await studio.run({ kind: 'quiz', extras: ['faq'] }, signal)).text, /extras is for a studyguide only/);
   assert.match((await studio.run({ kind: 'quiz', sources: ['nope.md'] }, signal)).text, /No source "nope\.md"\. Sources: .*integrals\.md/);
 

@@ -584,6 +584,14 @@ test('infographic: charts of numbers the sources give, checked like the rest; th
   // the model picks the style, or is not asked when it was picked in Studio, which then wins
   assert.match(request(KINDS.infographic, {}), /"style": the poster's look[\s\S]*"insights"[\s\S]*"pop"/);
   assert.doesNotMatch(request(KINDS.infographic, { poster: 'report' }), /"style": the poster's look/);
+  // the detail level: Concise, Standard or Detailed
+  assert.match(request(KINDS.infographic, { count: 'fewer' }), /"points": 3 to 4 main ideas[\s\S]*Keep it concise[\s\S]*"groups" left empty/);
+  assert.match(request(KINDS.infographic, { count: 'more' }), /"points": 5 to 6 main ideas[\s\S]*Make it detailed/);
+  assert.doesNotMatch(request(KINDS.infographic, {}), /Keep it concise|Make it detailed/);
+  // a brief video: about a minute, no parts; asked of another kind, the standard amount
+  assert.match(request(KINDS.video, { count: 'brief' }), /a slide deck of 4 to 5 slides, with 1 to 1\.5 minutes[\s\S]*This is a brief video: no slide announcing the parts/);
+  assert.doesNotMatch(request(KINDS.video, {}), /This is a brief video/);
+  assert.match(request(KINDS.flashcards, { count: 'brief' }), /10 to 15/);
   const id = (await call('POST', '/notebooks', { name: 'Poster 2' })).data.notebook.id as string;
   const text = 'Truy cập L1 mất 1 ns, còn RAM mất 100 ns.';
   run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'ig2', 'a.md', 'text/markdown', text.length, text, Date.now());

@@ -10,6 +10,8 @@ const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
 // The last scene (client HtmlSlide.tsx: VideoOutro): its frames per second and length, as the headless browser steps
 // through it (video-render.ts), and how long the last slide fades into it.
 export const OUTRO = { fps: 25, seconds: 4, fade: 0.5 };
+// how long one slide fades into the next, ending as the next one's narration starts (shorter between very short clips)
+export const CROSSFADE = 0.4;
 
 // A short bell-like chime for the last scene, made here as a 16-bit mono WAV (no sound file to ship): notes timed to its
 // animation, from the start of the fade. A rising arpeggio as the logo lands, a sparkle as the letters rise, a chord
@@ -51,15 +53,13 @@ export function chime(seconds = OUTRO.seconds, rate = 44100): Buffer {
 }
 
 // A video's slides (pictures the browser took of them) and their narration clips made into one MP4, each picture shown
-// as long as its clip: encoded, not played, so a 5-minute video takes seconds. With the last scene's frames, the last
-// slide fades into it and the chime plays over it.
+// as long as its clip and fading into the next (CROSSFADE): encoded, not played, so a 5-minute video takes seconds. With
+// the last scene's frames, the last slide fades into it and the chime plays over it.
 export async function slidesVideo(frames: Uint8Array[], clips: string[], ms: number[], signal?: AbortSignal, outro?: Uint8Array[]): Promise<Buffer> {
   const dir = mkdtempSync(path.join(tmpdir(), 'trev-video-'));
   try {
     frames.forEach((f, i) => writeFileSync(path.join(dir, `${i}.jpg`), f));
-    // ffmpeg's concat list: each picture with its duration, the last named again (else its duration is dropped)
     const quote = (p: string) => `'${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`;
-    writeFileSync(path.join(dir, 'images.txt'), `${frames.map((_, i) => `file '${i}.jpg'\nduration ${(ms[i] / 1000).toFixed(3)}`).join('\n')}\nfile '${frames.length - 1}.jpg'\n`);
     writeFileSync(path.join(dir, 'audio.txt'), clips.map((c) => `file ${quote(c)}`).join('\n'));
     const { fps, seconds, fade } = OUTRO;
     const talk = ms.reduce((a, b) => a + b, 0) / 1000;
@@ -67,17 +67,27 @@ export async function slidesVideo(frames: Uint8Array[], clips: string[], ms: num
     const end = outro?.length ? join + seconds : talk;
     const fit = 'scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p';
     const sound = 'aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo';
-    // the pictures cut at the narration's end: the concat list alone lets the last one run on for seconds
-    let graph = `[0:v]fps=${fps},${fit},trim=duration=${talk},setpts=PTS-STARTPTS[s];[1:a]${sound},atrim=duration=${talk}[n]`;
+    // Each picture decoded once and repeated for its clip; slide k (after the first) runs `t` longer, fading in over the
+    // end of slide k-1, so it is fully shown as its narration starts and the whole lasts exactly as long as the narration.
+    const t = Math.min(CROSSFADE, ...ms.map((m) => m / 2000));
+    const pics = frames.map((_, k) => `[${k}:v]${fit},loop=loop=${Math.max(1, Math.round((ms[k] / 1000 + (k ? t : 0)) * fps)) - 1}:size=1:start=0,setpts=N/${fps}/TB[p${k}]`);
+    let last = 'p0';
+    for (let k = 1, at = 0; k < frames.length; k++) {
+      at += ms[k - 1] / 1000; // where slide k's narration starts
+      pics.push(`[${last}][p${k}]xfade=transition=fade:duration=${t.toFixed(3)}:offset=${(at - t).toFixed(3)}[x${k}]`);
+      last = `x${k}`;
+    }
+    const a = frames.length; // the narration's input, after the pictures
+    let graph = `${pics.join(';')};[${last}]trim=duration=${talk},setpts=PTS-STARTPTS[s];[${a}:a]${sound},atrim=duration=${talk}[n]`;
     if (outro?.length) {
       outro.forEach((f, i) => writeFileSync(path.join(dir, `o${String(i).padStart(3, '0')}.jpg`), f));
       writeFileSync(path.join(dir, 'chime.wav'), chime());
       graph +=
-        `;[2:v]fps=${fps},${fit},setpts=PTS-STARTPTS[o];[s][o]xfade=transition=fade:duration=${fade}:offset=${join},fade=t=out:st=${end - 0.6}:d=0.6[v]` +
-        `;[3:a]${sound},adelay=${Math.round(join * 1000)}:all=1[c];[n][c]amix=inputs=2:normalize=0:duration=longest[a]`;
+        `;[${a + 1}:v]fps=${fps},${fit},setpts=PTS-STARTPTS[o];[s][o]xfade=transition=fade:duration=${fade}:offset=${join},fade=t=out:st=${end - 0.6}:d=0.6[v]` +
+        `;[${a + 2}:a]${sound},adelay=${Math.round(join * 1000)}:all=1[c];[n][c]amix=inputs=2:normalize=0:duration=longest[a]`;
     } else graph = graph.replace('[s]', '[v]').replace('[n]', '[a]');
     // prettier-ignore
-    const args = ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', 'images.txt', '-f', 'concat', '-safe', '0', '-i', 'audio.txt',
+    const args = ['-y', '-v', 'error', ...frames.flatMap((_, k) => ['-i', `${k}.jpg`]), '-f', 'concat', '-safe', '0', '-i', 'audio.txt',
       ...(outro?.length ? ['-framerate', String(fps), '-i', 'o%03d.jpg', '-i', 'chime.wav'] : []),
       '-filter_complex', graph, '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'veryfast',
       '-c:a', 'aac', '-b:a', '160k', '-t', end.toFixed(3), '-movflags', '+faststart', 'out.mp4'];

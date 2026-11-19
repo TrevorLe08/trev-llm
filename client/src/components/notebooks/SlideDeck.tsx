@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { toJpeg, toPng } from 'html-to-image';
 import { zipSync } from 'fflate';
-import { ChevronLeft, ChevronRight, Download, FileDown, Images } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, FileDown, Images, Maximize2 } from 'lucide-react';
 import { dataUrlBytes, imagePdf } from '@/lib/image-pdf.ts';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { cn } from '@/lib/utils';
@@ -27,12 +27,26 @@ export function SlideDeck({ deck, onStyle }: { deck: DeckView; onStyle?: (style:
   const strip = useRef<HTMLDivElement>(null);
   const shown = useRef<HTMLDivElement>(null);
 
-  // arrow keys turn the pages (the dialog has nothing else to type in)
+  // Present: the slide alone, full screen (Esc leaves it); a click there goes on to the next one
+  const stage = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const on = () => setFull(document.fullscreenElement === stage.current);
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  const present = () => void (document.fullscreenElement ? document.exitFullscreen() : stage.current?.requestFullscreen());
+
+  // arrow keys turn the pages (the dialog has nothing else to type in), F presents; presenting, also Space and a clicker's Page keys
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const el = e.target as HTMLElement;
+      if (e.ctrlKey || e.metaKey || e.altKey || el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return; // typing elsewhere
+      if (e.key === 'f' || e.key === 'F') return void (e.preventDefault(), present());
+      const step = ({ ArrowLeft: -1, ArrowRight: 1 } as Record<string, number>)[e.key] ?? (document.fullscreenElement ? ({ ' ': 1, PageDown: 1, PageUp: -1 } as Record<string, number>)[e.key] : undefined);
+      if (!step) return;
       e.preventDefault();
-      setI((v) => Math.min(total - 1, Math.max(0, v + (e.key === 'ArrowRight' ? 1 : -1))));
+      setI((v) => Math.min(total - 1, Math.max(0, v + step)));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -76,7 +90,9 @@ export function SlideDeck({ deck, onStyle }: { deck: DeckView; onStyle?: (style:
   const notes = i ? deck.slides[i - 1].notes : '';
   return (
     <div className="space-y-3">
-      <HtmlSlide ref={shown} deck={deck} n={i} className="w-full rounded-lg border" />
+      <div ref={stage} className={cn(full && 'flex items-center justify-center bg-black')} onClick={full ? () => go(i + 1) : undefined}>
+        <HtmlSlide ref={shown} deck={deck} n={i} className={cn('w-full', full ? 'cursor-pointer' : 'rounded-lg border')} style={full ? { width: 'min(100vw, calc(100vh * 16 / 9))' } : undefined} />
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="icon-sm" onClick={() => go(i - 1)} disabled={i === 0} aria-label="Previous slide">
           <ChevronLeft />
@@ -102,6 +118,9 @@ export function SlideDeck({ deck, onStyle }: { deck: DeckView; onStyle?: (style:
             </SelectContent>
           </Select>
         )}
+        <Button variant="outline" size="sm" onClick={present} title="Full screen, slide by slide (F); Esc to leave">
+          <Maximize2 /> Present
+        </Button>
         <Button variant="outline" size="sm" onClick={() => void savePng()} disabled={!!saving}>
           <Download /> This slide (PNG)
         </Button>

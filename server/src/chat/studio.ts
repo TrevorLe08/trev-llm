@@ -51,7 +51,7 @@ const TOPIC_MIN_SCORE = 0.3; // of the best passage's score, for the passages th
 // sources: the ids to use, none = the ticked ones; ui: Interactive answers is on, so reports may hold ```ui blocks.
 export const POSTER_STYLES = ['dashboard', 'report', 'insights', 'midnight', 'pastel', 'editorial', 'pop', 'forest', 'ocean', 'blueprint', 'minimal'] as const; // an infographic's styles (client lib/infographic.ts STYLES)
 export const StudioOptions = z.object({
-  count: z.enum(['fewer', 'standard', 'more']).optional(),
+  count: z.enum(['brief', 'fewer', 'standard', 'more']).optional(), // brief: a video of about a minute (any other kind: standard)
   difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
   language: z.string().trim().min(1).max(40).optional(),
   topic: z.string().trim().max(2000).optional(),
@@ -81,7 +81,7 @@ interface Kind {
   uiAsk?: string; // added to ask while Interactive answers is on
   room?: number; // tokens of sources instead of STUDIO_ROOM while a big source has no summaries; with them, it reads those first
   extras?: boolean; // takes StudioOptions.extras (the study guide)
-  counts?: Record<'fewer' | 'standard' | 'more', string>;
+  counts?: Record<'fewer' | 'standard' | 'more', string> & { brief?: string };
   shape: z.ZodType<{ title: string }>;
   example: string;
   askFor?: (o: StudioOptions) => string; // instead of ask, when the request depends on the choices (a podcast's style and speakers)
@@ -517,8 +517,15 @@ export const KINDS: Record<string, Kind> = {
       '"takeaway": the one thing to remember, a sentence (at most 200). The stats and the points are what you cite.' +
       CITE_ASK +
       MAIN_ONLY,
-    askFor: (o) => KINDS.infographic.ask + posterAsk(o),
-    counts: { fewer: '3', standard: '4 to 5', more: '6' },
+    // how much it holds, picked as Concise / Standard / Detailed in Studio
+    askFor: (o) =>
+      KINDS.infographic.ask +
+      ({
+        fewer: ' Keep it concise, a poster read at a glance: each point\'s "text" one short sentence (at most 90 characters), "groups" left empty, at most 1 chart, and "steps" or "compare" only when they are the heart of the sources.',
+        more: ' Make it detailed, a poster to study from: 2 or 3 "groups", and "steps", "compare" and charts whenever the sources have what they need.',
+      }[o.count as string] ?? '') +
+      posterAsk(o),
+    counts: { fewer: '3 to 4', standard: '4 to 5', more: '5 to 6' },
     shape: infographic,
     example:
       '{"title": "short title", "subtitle": "one line", "style": "dashboard", "stats": [{"value": "32 bit", "label": "what it measures", "source": "file name", "quote": "words copied exactly from the source"}], "charts": [{"heading": "what it shows", "kind": "column", "unit": "ns", "items": [{"label": "L1", "value": 1}, {"label": "RAM", "value": 100}], "source": "file name", "quote": "words copied exactly from the source"}], "pointsHeading": "short heading", "points": [{"icon": "cpu", "heading": "short heading", "text": "one or two sentences", "source": "file name", "quote": "words copied exactly from the source"}], "groups": [{"heading": "another part", "points": [{"icon": "zap", "heading": "short heading", "text": "one or two sentences", "source": "file name", "quote": "words copied exactly from the source"}]}], "steps": {"heading": "how it works", "items": [{"label": "step", "text": "what happens"}]}, "compare": {"heading": "A or B", "columns": ["A", "B"], "rows": [{"label": "speed", "cells": ["fast", "slow"]}]}, "takeaway": "the one thing to remember"}',
@@ -618,10 +625,15 @@ KINDS.video = {
     SPOKEN.replace('Everything is', 'Every Note: is') +
     DELIVERY +
     MAIN_ONLY,
-  askFor: (o) => KINDS.video.ask + lookAsk(o) + imageAsk(o),
+  askFor: (o) =>
+    KINDS.video.ask +
+    (o.count === 'brief' ? ' This is a brief video: no slide announcing the parts and no dividers; after the opening question, 2 or 3 slides of the key ideas, then the one idea to keep.' : '') +
+    lookAsk(o) +
+    imageAsk(o),
   // its length, as the narrators were heard to read: about 175 words a minute in English, 240 in Vietnamese (a word
   // there is one syllable)
   counts: {
+    brief: '4 to 5 slides, with 1 to 1.5 minutes of narration in all: 180 to 250 words in English, 250 to 340 in Vietnamese',
     fewer: '7 to 9 slides, with 3 to 4 minutes of narration in all: 550 to 650 words in English, 750 to 900 in Vietnamese',
     standard: '10 to 12 slides, with about 5 minutes of narration in all: 850 to 950 words in English, 1150 to 1300 in Vietnamese',
     more: '16 to 19 slides, with 8 to 9 minutes of narration in all: 1400 to 1550 words in English, 1950 to 2150 in Vietnamese',
@@ -643,7 +655,7 @@ export const EditedCard = z.object({
 
 // The request for one kind with what the person chose: how many, how hard, and what to focus on.
 export function request(kind: Kind, o: StudioOptions) {
-  const parts = [((o.extend && kind.extendAsk) || kind.askFor?.(o) || kind.ask).replace('{n}', kind.counts?.[o.count ?? 'standard'] ?? '')];
+  const parts = [((o.extend && kind.extendAsk) || kind.askFor?.(o) || kind.ask).replace('{n}', kind.counts?.[o.count ?? 'standard'] ?? kind.counts?.standard ?? '')];
   if (o.extras?.length && kind.extras) parts.push(extrasRequest(o.extras));
   if (o.ui && kind.uiAsk) parts.push(kind.uiAsk);
   if (o.difficulty && o.difficulty !== 'medium') parts.push(DIFFICULTY[o.difficulty]);
@@ -1012,7 +1024,7 @@ export function startStudio(notebookId: string, kind: string, provider: Provider
 // chat's studio_create and an agent's nb_studio alike, so asking the AI can do all the dialog does.
 export const STUDIO_PARAMS = {
   topic: { type: 'string', description: "What to focus on, in the user's words (e.g. only chapter 2, for a beginner). Leave out for the whole sources" },
-  count: { type: 'string', enum: ['fewer', 'standard', 'more'], description: 'How many cards, questions, parts, points, branches or slides; for a podcast or a video its length: fewer = short (video 3 to 4 minutes), standard (video about 5), more = long (video 8 to 9)' },
+  count: { type: 'string', enum: ['brief', 'fewer', 'standard', 'more'], description: 'How many cards, questions, parts, points, branches or slides; for a podcast or a video its length: brief = a video of about 1 minute (video only), fewer = short (video 3 to 4 minutes), standard (video about 5), more = long (video 8 to 9); for an infographic how detailed: fewer = concise, more = detailed' },
   difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'For flashcards and quiz' },
   extend: { type: 'boolean', description: 'quiz only, Extend mode: new problems developed from the sources and linking them, instead of questions on what they say. True when the user asks for extend / extended / harder applied problems' },
   extras: { type: 'array', items: { type: 'string', enum: ['summary', 'keypoints', 'faq', 'table'] }, description: 'studyguide only: parts to add to it, made in the same call (a summary, key points, a FAQ, a data table). Only those the user asks for' },
@@ -1074,6 +1086,7 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
         if ((o.data.style || o.data.speakers) && kind !== 'podcast') return { ok: false, text: 'style and speakers are for a podcast only: leave them out for this kind.' };
         if ((o.data.look || o.data.pictures) && kind !== 'slides' && kind !== 'video') return { ok: false, text: 'look and pictures are for slides and video only: leave them out for this kind.' };
         if (o.data.poster && kind !== 'infographic') return { ok: false, text: 'poster is for an infographic only: leave it out for this kind.' };
+        if (o.data.count === 'brief' && kind !== 'video') return { ok: false, text: 'count brief is for a video only: use fewer, standard or more.' };
         if (o.data.voices && kind !== 'podcast' && kind !== 'video') return { ok: false, text: 'voices are for a podcast or a video only: leave them out for this kind.' };
         if (o.data.voices && kind === 'video' && o.data.voices.length > 1) return { ok: false, text: 'a video has one narrator: give one voice.' };
         if (kind === 'podcast' || kind === 'video') {

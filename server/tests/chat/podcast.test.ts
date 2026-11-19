@@ -345,6 +345,46 @@ test('a video as one MP4: a JPEG per slide and its narration, encoded by ffmpeg;
   for (const s of ['v:0', 'a:0']) assert.ok(Math.abs(probe(s) - (Math.max(0, talk - OUTRO.fade) + OUTRO.seconds)) < 0.2, `${s}: ${probe(s)} s`);
 });
 
+test('a video: each slide fades into the next, fully shown as its narration starts; as long as the narration', async (t) => {
+  const { execFileSync } = await import('node:child_process');
+  const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+  try {
+    execFileSync(ffmpeg, ['-version']);
+  } catch {
+    return t.skip('ffmpeg is not installed');
+  }
+  const { createCanvas } = await import('@napi-rs/canvas');
+  const { chime, CROSSFADE, slidesVideo } = await import('../../src/chat/video-file.ts');
+  const dir = mkdtempSync(path.join(tmpdir(), 'trev-fade-'));
+  const colour = (fill: string) => {
+    const c = createCanvas(320, 180);
+    const g = c.getContext('2d');
+    g.fillStyle = fill;
+    g.fillRect(0, 0, 320, 180);
+    return c.encodeSync('jpeg');
+  };
+  const ms = [1000, 1500, 800];
+  const clips = ms.map((m, i) => (writeFileSync(path.join(dir, `${i}.wav`), chime(m / 1000)), path.join(dir, `${i}.wav`)));
+  const out = path.join(dir, 'v.mp4');
+  writeFileSync(out, await slidesVideo([colour('#ff0000'), colour('#0000ff'), colour('#00ff00')], clips, ms));
+  // the colour of the whole picture at a moment, as one pixel
+  const at = (s: number) => [...execFileSync(ffmpeg, ['-v', 'error', '-ss', String(s), '-i', out, '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])];
+  const probe = (s: string) => parseFloat(execFileSync(ffmpeg.replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1'), ['-v', 'error', '-select_streams', s, '-show_entries', 'stream=duration', '-of', 'csv=p=0', out]).toString());
+  try {
+    for (const s of ['v:0', 'a:0']) assert.ok(Math.abs(probe(s) - 3.3) < 0.15, `${s}: ${probe(s)} s`);
+    const [r0, , b0] = at(0.3);
+    assert.ok(r0 > 200 && b0 < 50, `red first: ${at(0.3)}`);
+    const [r1, , b1] = at(1 - CROSSFADE / 2); // halfway through the fade: red and blue mixed
+    assert.ok(r1 > 60 && r1 < 200 && b1 > 60 && b1 < 200, `a mix: ${[r1, b1]}`);
+    const [r2, , b2] = at(1.1); // blue's narration has started: blue alone
+    assert.ok(r2 < 50 && b2 > 200, `blue: ${at(1.1)}`);
+    const [, g3] = at(3.1);
+    assert.ok(g3 > 200, `green last: ${at(3.1)}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the chime: a 16-bit mono WAV as long as the last scene, loud but never clipped', async () => {
   const { chime, OUTRO } = await import('../../src/chat/video-file.ts');
   const w = chime();
