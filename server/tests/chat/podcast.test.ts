@@ -126,8 +126,8 @@ test('the request: a talk of 2 to 4, a lesson of 1 or 2, its length in words', (
   assert.equal(podcastSpeakers({}), 2);
   assert.equal(podcastSpeakers({ style: 'lesson', speakers: 4 }), 2);
   assert.equal(podcastSpeakers({ style: 'talk', speakers: 1 }), 2);
-  assert.match(request(KINDS.podcast, { count: 'fewer', speakers: 3 }), /about 350 to 450 words in all \(about 3 minutes\): a deep dive, a real conversation between 3 people: a host .* and 2 guests, one who knows the subject well and the other who asks/);
-  assert.match(request(KINDS.podcast, { style: 'lesson', count: 'more' }), /1500 to 1700 words in all \(about 11 minutes\): a lesson by one teacher/);
+  assert.match(request(KINDS.podcast, { count: 'fewer', speakers: 3 }), /about 3 minutes in all: 450 to 550 words in English, 500 to 600 in Vietnamese: a deep dive, a real conversation between 3 people: a host .* and 2 guests, one who knows the subject well and the other who asks/);
+  assert.match(request(KINDS.podcast, { style: 'lesson', count: 'more' }), /11 minutes in all: 1750 to 1900 words in English, 1900 to 2050 in Vietnamese: a lesson by one teacher/);
   assert.match(request(KINDS.podcast, {}), /no Markdown, lists, emojis, symbols, LaTeX or code/);
   // the other formats: their speakers kept in range, each its own brief
   assert.equal(podcastSpeakers({ style: 'brief', speakers: 3 }), 1);
@@ -221,7 +221,7 @@ test("an agent makes a podcast with nb_studio: every choice, voices by their nam
   assert.match(await go(lesson), new RegExp(`already being made \\(item ${id},`));
   const o = await wait(nb, id);
   assert.equal(o.status, 'done', o.error ?? '');
-  assert.match(asked[0].messages.at(-1)!.content, /1500 to 1700 words in all \(about 11 minutes\): a lesson by one teacher[^]*Chỉ hoán vị lặp/);
+  assert.match(asked[0].messages.at(-1)!.content, /11 minutes in all: 1750 to 1900 words in English, 1900 to 2050 in Vietnamese: a lesson by one teacher[^]*Chỉ hoán vị lặp/);
   assert.deepEqual(new Set(spoken.map((s) => s.model)), new Set(['edge-tts/vi-VN-NamMinhNeural'])); // the voice asked for by its name
   assert.equal(spoken.length, 4);
   assert.match(await go({ kind: 'quiz', speakers: 2 }), /for a podcast only/);
