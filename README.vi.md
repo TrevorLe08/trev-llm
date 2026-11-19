@@ -60,7 +60,7 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 **Trev LLM là dự án dùng AI để phục vụ việc học.** Bạn đưa tài liệu vào: giáo trình, slide bài giảng, đề cương, phiếu bài tập, sách scan. Trev LLM đọc chúng và giúp bạn học từ chúng:
 
 - Trả lời câu hỏi **từ chính tài liệu của bạn, có trích dẫn** tới số trang, để bạn mở nguồn ra kiểm lại.
-- Làm **đồ ôn tập** từ tài liệu: study guide, flashcard, quiz, sơ đồ tư duy, slide, infographic, và **podcast** có giọng đọc, dạng bài giảng hay trò chuyện.
+- Làm **đồ ôn tập** từ tài liệu: study guide, flashcard, quiz, sơ đồ tư duy, slide, infographic, **podcast** có giọng đọc dạng bài giảng hay trò chuyện, và **video** có thuyết minh.
 - Giúp bạn **lập kế hoạch học và theo dõi nó**, ghi lại lỗi sai để ôn, và cùng bạn giải bài tập.
 - Chạy được **hoàn toàn trên máy** bằng model local, để tài liệu và câu hỏi không ra khỏi máy.
 
@@ -76,9 +76,10 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 |---|---|
 | 📚 **Notebooks** | Không gian học kiểu NotebookLM: tối đa 300 nguồn (PDF, Word, PowerPoint, Excel, text, ảnh), trả lời có trích dẫn số trang, tìm theo từ khóa và theo nghĩa, tóm tắt cả cuốn sách |
 | 🔎 **Sách scan** | PDF scan được đọc bằng OCR ngay trên máy (Tesseract), nhiều trang cùng lúc, không tốn token |
-| 🧠 **Studio** | Study guide (kèm tóm tắt, ý chính, FAQ và bảng), flashcard, quiz (có chế độ Extend viết bài tập mới), sơ đồ tư duy, infographic, slide (.pptx) và podcast |
-| 🎧 **Podcast** | Trò chuyện 2–4 người hoặc bài giảng 1–2 giáo viên, từ ngắn tới dài, đọc bằng giọng Edge miễn phí hoặc giọng Gemini, OpenAI; trình phát có sóng âm và kịch bản bên cạnh |
-| 🤖 **Agent** | Làm việc nhiều bước trong một folder (đọc, sửa file, chạy lệnh và dev server ở nền, đọc web, xem lại mọi thay đổi dạng diff, Undo cả lượt hay từng file), trên các notebook (ghi chú, kế hoạch học, mục Studio) hoặc ngay trong app, có mức duyệt |
+| 🧠 **Studio** | Study guide (kèm tóm tắt, ý chính, FAQ và bảng), flashcard, quiz (có chế độ Extend viết bài tập mới), sơ đồ tư duy, infographic (11 style, từ gọn tới chi tiết), slide (10 kiểu, Presenter hoặc Detailed, trình chiếu toàn màn hình, sửa riêng từng slide) và podcast |
+| 🎬 **Video** | Video giảng giải có thuyết minh, xuất MP4: slide theo 10 kiểu kèm ảnh minh hoạ, một người đọc, từ Brief (~1 phút) tới Long (~9 phút), các slide chuyển cảnh mờ dần sang nhau; ffmpeg ghép ngay trên máy trong vài giây |
+| 🎧 **Podcast** | Sáu dạng (deep dive, tóm tắt nhanh, phê bình, tranh luận, talk show, bài giảng) với 1–4 giọng, từ ngắn tới dài, đọc bằng giọng Edge miễn phí hoặc giọng Gemini, OpenAI; trình phát có sóng âm và kịch bản bên cạnh |
+| 🤖 **Agent** | Làm việc nhiều bước trong một folder (đọc, sửa file, chạy lệnh và dev server ở nền, đọc web, xem lại mọi thay đổi dạng diff, Undo cả lượt hay từng file), trên các notebook (ghi chú, kế hoạch học, mục Studio) hoặc ngay trong app, có mức duyệt, trình duyệt xem trực tiếp và **Ultracode** cho việc khó nhất |
 | 🗂️ **Trevs** | Project có hướng dẫn và file nguồn riêng, nơi AI tạo được file Word, Excel, PowerPoint và PDF |
 | 🧩 **Giao diện thông minh** | Biểu đồ, máy tính, checklist, mốc thời gian, so sánh, form, bộ flashcard và quiz theo cấp độ, vẽ ngay trong chat |
 | 🖼️ **Tạo ảnh** | AI vẽ và sửa ảnh trong chat, Trev và Agent |
@@ -87,6 +88,12 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 💸 **Chi phí** | Token và tiền theo từng tin nhắn, từng chat và từng model, giá tự đặt được |
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối; tự chọn bảng màu, font và ảnh nền, ảnh nền tắt được mà không phải xoá |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 16 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
+
+## Có gì mới ở 1.1.0
+
+- **Studio:** video có thuyết minh (MP4), thêm 5 kiểu slide và 4 style poster, đổi style sau khi tạo, slide Presenter hoặc Detailed, trình chiếu toàn màn hình, sửa riêng một slide kèm Undo, video Brief, chuyển cảnh mờ dần giữa các slide, mức chi tiết cho infographic.
+- **Notebooks:** **/tutor**, gia sư kiểu Socrates dựa trên nguồn của bạn; chat notebook không dùng MCP hay skill mà bạn không gọi.
+- **Agent:** bảng lượt chạy mới, trình duyệt xem trực tiếp và dùng được, effort tới Max và **Ultracode**, chip skill và `skill_create`.
 
 ## Công nghệ
 
@@ -178,8 +185,12 @@ Một notebook gồm các **nguồn** (tối đa 300, tính cả ghi chú) và c
 - **Tìm đoạn:** mỗi câu hỏi chỉ gửi các đoạn nguồn khớp với nó (BM25 bỏ dấu, cộng embedding nếu bật, có số trang), ít token hơn nhiều so với gửi nguyên tài liệu. AI tìm thêm bằng `source_search` và đọc bằng `source_read`. Bật **Search first** thì không gửi kèm đoạn nào, AI tự tìm.
 - **PDF scan** được đọc bằng OCR trên máy, tối đa 8 trang cùng lúc: khoảng 0,4–0,5 giây một trang trên CPU 16 luồng.
 - **Prepare summaries** tóm tắt mỗi nguồn lớn một lần, dùng cho chế độ **Overview** và cho Studio.
-- **Studio** làm study guide, flashcard, quiz, sơ đồ tư duy, infographic, slide và podcast. Nhờ trong chat ("tạo 20 flashcard về chương 2") thì AI gửi sang Studio bằng `studio_create`; kết quả hiện ngay trong chat và ở cột Studio.
-- **Podcast:** trò chuyện 2–4 người hoặc bài giảng 1–2 giáo viên, ngắn, vừa hay dài. AI viết kịch bản trước, rồi đọc từng câu bằng model ở tab **Voice**. Trình phát có sóng âm, tốc độ, âm lượng, và kịch bản tô sáng câu đang đọc. Âm thanh nằm ở `server/data/studio-audio/`.
+- **/tutor** ở đầu một chat notebook dạy một chủ đề từ nguồn theo kiểu hỏi từng câu: kiểm tra đầu vào ngắn, bản đồ kỹ năng cập nhật liên tục và bài kiểm tra cuối.
+- **Studio** làm study guide, flashcard, quiz, sơ đồ tư duy, infographic, slide, video và podcast. Nhờ trong chat ("tạo 20 flashcard về chương 2") thì AI gửi sang Studio bằng `studio_create`; kết quả hiện ngay trong chat và ở cột Studio.
+- **Slide:** 10 kiểu (Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass), **Format** (Presenter: ít chữ, giải thích nằm trong ghi chú; Detailed: câu đầy đủ để tự đọc), ảnh minh hoạ do model **Image** vẽ. Đổi kiểu sau khi tạo không tốn token, **Present** trình chiếu toàn màn hình (F), hoặc **Revise slide** để viết lại riêng slide đang xem, có **Undo**. Tải PDF, ảnh PNG hoặc file .zip chứa các ảnh.
+- **Infographic:** một poster dài gồm số liệu, biểu đồ và ý chính do app tự vẽ (chữ luôn đúng chính tả, công thức toán thành chữ thường), 11 style và ba mức chi tiết; đoạn trích chưa đối chiếu được có dấu **!** màu vàng. Tải SVG hoặc PNG đã nhúng font.
+- **Video:** các slide với một người đọc ghi chú của từng slide, từ Brief (~1 phút, 4–5 slide) tới Long (8–9 phút); các slide mờ dần sang nhau và kết thúc bằng cảnh logo. File MP4 do ffmpeg ghép ngay trên máy.
+- **Podcast:** sáu dạng (deep dive, tóm tắt nhanh, phê bình, tranh luận, talk show, bài giảng) với 1–4 giọng, ngắn, vừa hay dài. AI viết kịch bản trước, rồi đọc từng câu bằng model ở tab **Voice**. Trình phát có sóng âm, tốc độ, âm lượng, và kịch bản tô sáng câu đang đọc. Âm thanh nằm ở `server/data/studio-audio/`.
 - Xóa nguồn hay xóa notebook không xóa tệp mà Trev, chat hoặc notebook khác còn dùng.
 
 ### Agent
@@ -190,7 +201,7 @@ Mục **Agent** ở thanh bên nhận một việc nhiều bước:
 - trên các **notebook**: đọc nguồn, viết ghi chú và kế hoạch học, tick nguồn, tạo mục Studio, kể cả podcast với đủ thông số;
 - hoặc **ngay trong app** khi không có folder.
 
-**Approval** hỏi trước mọi thay đổi, chỉ hỏi trước lệnh và mục Studio, hoặc không hỏi gì. **Limits** (bước, token, tiền) mặc định không giới hạn, trừ khi bạn đặt.
+**Approval** hỏi trước mọi thay đổi, chỉ hỏi trước lệnh và mục Studio, hoặc không hỏi gì. **Limits** (bước, token, tiền) mặc định không giới hạn, trừ khi bạn đặt. **Effort** cho lượt agent đi từ Low tới **Max**; **Ultracode** cho model suy nghĩ ở mức cao nhất, gấp đôi giới hạn bước và token bạn đặt, được giao việc đọc và tìm kiếm cho subagent cùng model, và luôn được dặn kiểm chứng mọi thứ.
 
 - **Lệnh chạy nền:** dev server hay trình theo dõi file chạy với `background: true`; agent đọc output mới (`command_output`), chụp trang để kiểm, rồi tắt (`command_stop`). Tối đa 5 lệnh mỗi folder; tắt khi bấm **Stop** hoặc đóng app.
 - **Bấm thử trên trang:** `browser_open` mở một trang trên máy (dev server, hoặc file .html trong folder) bằng trình duyệt ẩn và trả về chữ của trang, với một con số trên mỗi nút, link và ô nhập; `browser_click`, `browser_type`, `browser_press` (phím, giữ hoặc tổ hợp), `browser_drag` (kéo chuột) và `browser_scroll` thao tác trên đó, nên model không xem được ảnh cũng dùng được; `browser_snapshot` với `look` gửi ảnh trang cho model xem được ảnh. Khung trình duyệt cạnh chat hiện trang trực tiếp, với con trỏ của agent di chuyển, cuộn và gõ trên đó. Bấm và gõ đều hỏi trước, trừ **Never ask**; link dẫn ra ngoài máy này không được mở.
@@ -277,10 +288,10 @@ Không đưa lên git: `server/data/` (dữ liệu của app, có cả API key: 
 - [x] Podcast có giọng đọc
 - [x] Agent trên folder, notebook và trong app
 - [x] Gọi thẳng API riêng của Claude và Gemini
-- [ ] Video bài giảng: slide chuyển theo giọng đọc của podcast, xuất ra MP4
+- [x] Video bài giảng có thuyết minh, xuất ra MP4
 - [ ] Đọc lại trang OCR khó bằng model có thị giác
 - [ ] OCR nhanh hơn (Tesseract cài trên máy hoặc chạy trên GPU)
-- [ ] App desktop có bộ cài (Tauri)
+- [x] App desktop có bộ cài (Tauri)
 
 ## Đóng góp
 

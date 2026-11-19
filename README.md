@@ -61,7 +61,7 @@ and hand multi-step study work to an agent, with local models or the cloud model
 **Trev LLM is a project that uses AI to help people study.** You bring the material: textbooks, lecture slides, course outlines, exercise sheets, scanned books. Trev LLM reads them and helps you learn from them:
 
 - It answers questions **from your documents, with citations** to the page, so you can open the source and check.
-- It makes **revision material** from them: study guides, flashcards, quizzes, mind maps, slides, infographics, and **podcasts** read aloud as a lesson or a conversation.
+- It makes **revision material** from them: study guides, flashcards, quizzes, mind maps, slides, infographics, **podcasts** read aloud as a lesson or a conversation, and **narrated videos**.
 - It helps you **plan your study and follow the plan**, keeps a note of your mistakes, and can work through exercises with you.
 - It can run **entirely on your computer** with local models, so your documents and questions never leave it.
 
@@ -77,9 +77,10 @@ It is a web app served from your own computer (a Node.js server and a React page
 |---|---|
 | 📚 **Notebooks** | NotebookLM-style study spaces: up to 300 sources (PDF, Word, PowerPoint, Excel, text, pictures), answers with page citations, search by keyword and by meaning, summaries of whole books |
 | 🔎 **Scanned books** | Scanned PDFs are read with OCR on your computer (Tesseract), several pages at a time, at no token cost |
-| 🧠 **Studio** | Study guide (with summary, key points, FAQ and tables), flashcards, quiz (with an Extend mode that writes new problems), mind map, infographic, slides (.pptx) and podcast |
-| 🎧 **Podcasts** | A conversation of 2 to 4 people or a lesson by 1 or 2 teachers, short to long, read aloud with free Edge voices or Gemini and OpenAI voices, with a waveform player and the script beside it |
-| 🤖 **Agent** | Multi-step work in a folder (read and edit files, run commands and dev servers in the background, read the web, review every change as a diff, undo a run or one file), on your notebooks (notes, study plans, Studio items) or inside the app, with approval levels |
+| 🧠 **Studio** | Study guide (with summary, key points, FAQ and tables), flashcards, quiz (with an Extend mode that writes new problems), mind map, infographic (11 styles, Concise to Detailed), slides (10 looks, Presenter or Detailed, full-screen Present, revise one slide) and podcast |
+| 🎬 **Videos** | Narrated explainer videos as MP4: slides in 10 looks with drawn pictures, one narrator, from Brief (~1 min) to Long (~9 min), each slide fading into the next; encoded on your computer by ffmpeg in seconds |
+| 🎧 **Podcasts** | Six formats (deep dive, brief, critique, debate, talk show, lesson) by 1 to 4 voices, short to long, read aloud with free Edge voices or Gemini and OpenAI voices, with a waveform player and the script beside it |
+| 🤖 **Agent** | Multi-step work in a folder (read and edit files, run commands and dev servers in the background, read the web, review every change as a diff, undo a run or one file), on your notebooks (notes, study plans, Studio items) or inside the app, with approval levels, a live browser view and **Ultracode** for the hardest runs |
 | 🗂️ **Trevs** | Projects with their own instructions and source files, where the AI can create Word, Excel, PowerPoint and PDF files |
 | 🧩 **Interactive answers** | Charts, calculators, checklists, timelines, comparisons, forms and level-based flashcard and quiz sets drawn right in the chat |
 | 🖼️ **Pictures** | The AI draws and edits pictures in chats, Trevs and agent runs |
@@ -88,6 +89,12 @@ It is a web app served from your own computer (a Node.js server and a React page
 | 💸 **Usage** | Tokens and money per message, per chat and per model, with prices you can set |
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark; your own palette, font and background picture, which you can switch off without deleting it |
 | 🌐 **Two languages** | A built-in Help of 16 illustrated guides in Vietnamese and English |
+
+## What's new in 1.1.0
+
+- **Studio:** narrated videos (MP4), 5 more slide looks and 4 more poster styles, the style changed after making, Presenter or Detailed slides, full-screen Present, Revise one slide with Undo, Brief videos, slides fading into each other, infographic detail levels.
+- **Notebooks:** **/tutor**, a Socratic tutor on your sources; notebook chats never use MCP or skills you did not call.
+- **Agent:** a redesigned run panel, a live browser view you can use, effort up to Max and **Ultracode**, skill chips and `skill_create`.
 
 ## Built with
 
@@ -179,8 +186,12 @@ A notebook holds **sources** (up to 300, notes included) and the chats about the
 - **Retrieval:** each question sends only the passages that match it (BM25 without accents, plus embeddings when on, with page numbers), far fewer tokens than whole documents. The AI searches further with `source_search` and reads with `source_read`. With **Search first** on, no passages are sent and the AI searches by itself.
 - **Scanned PDFs** are read with OCR on your computer, up to 8 pages at once: about 0.4 to 0.5 s a page on a 16-thread CPU.
 - **Prepare summaries** summarises each large source once, for the **Overview** mode and for Studio.
-- **Studio** makes study guides, flashcards, quizzes, mind maps, infographics, slides and podcasts. Ask in the chat ("make 20 flashcards on chapter 2") and the AI starts it with `studio_create`; it shows in the chat and in the Studio column.
-- **Podcast:** a talk of 2 to 4 people or a lesson by 1 or 2 teachers, short, medium or long. The script is written first, then each line is read with the model on the **Voice** tab. The player has a waveform, speed, volume, and the script with the current line lit up. The audio is kept in `server/data/studio-audio/`.
+- **/tutor** at the start of a notebook chat teaches a topic from the sources one question at a time: a short diagnostic, a live skill map and a final test.
+- **Studio** makes study guides, flashcards, quizzes, mind maps, infographics, slides, videos and podcasts. Ask in the chat ("make 20 flashcards on chapter 2") and the AI starts it with `studio_create`; it shows in the chat and in the Studio column.
+- **Slides:** 10 looks (Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass), a **Format** (Presenter: few words, the explanation in the notes; Detailed: full sentences to read alone), pictures drawn by the **Image** model. Change the look afterwards at no token cost, **Present** full screen (F), or **Revise slide** to rewrite only the slide on screen, with **Undo**. Download PDF, PNG pictures or a .zip of them.
+- **Infographic:** one long poster of numbers, charts and ideas, drawn by the app (its text is always spelled right, maths as plain text), in 11 styles and three detail levels; quotes that could not be checked carry an amber **!**. Download SVG or PNG with the font inside.
+- **Video:** the slides with one narrator reading each slide's notes, from Brief (~1 min, 4 to 5 slides) to Long (8 to 9 min); each slide fades into the next and it ends on the logo scene. The MP4 is made by ffmpeg on your computer.
+- **Podcast:** six formats (deep dive, brief, critique, debate, talk show, lesson) by 1 to 4 voices, short, medium or long. The script is written first, then each line is read with the model on the **Voice** tab. The player has a waveform, speed, volume, and the script with the current line lit up. The audio is kept in `server/data/studio-audio/`.
 - Deleting a source or a notebook never deletes a file that a Trev, a chat or another notebook still uses.
 
 ### Agent
@@ -191,7 +202,7 @@ The **Agent** in the sidebar takes a multi-step task:
 - on your **notebooks**: read sources, write notes and study plans, tick sources, make Studio items including podcasts with all their options;
 - or **inside the app** when there is no folder.
 
-**Approval** asks before every change, only before commands and Studio items, or never. **Limits** on steps, tokens and money are off unless you set them.
+**Approval** asks before every change, only before commands and Studio items, or never. **Limits** on steps, tokens and money are off unless you set them. **Effort** goes from Low to **Max** for agent runs; **Ultracode** gives the model its highest thinking, twice your step and token limits, subagents of the same model for reading and searching, and tells it to verify everything.
 
 - **Background commands:** a dev server or a watcher starts with `background: true`; the agent reads its new output (`command_output`), screenshots the page, and stops it (`command_stop`). Up to 5 per folder; they stop with **Stop** or when the app closes.
 - **Clicking through a page:** `browser_open` opens a local page (a dev server, or an .html file of the folder) in a headless browser and returns its text with a number on every button, link and field; `browser_click`, `browser_type`, `browser_press` (keys, held or combined), `browser_drag` (the mouse) and `browser_scroll` act on it, so models without vision can use it; `browser_snapshot` with `look` shows the page as a picture to one that can see. A browser view beside the chat shows the page live, with the agent's pointer moving, scrolling and typing on it. Clicks and typing ask first, except under **Never ask**; links that leave this computer are not followed.
@@ -280,10 +291,10 @@ Kept off git: `server/data/` (the app's data, API keys included: never commit it
 - [x] Podcasts with voices
 - [x] Agent on folders, notebooks and the app
 - [x] Native Claude and Gemini APIs
-- [ ] Video lessons: slides that change as the podcast voice reaches them, exported to MP4
+- [x] Narrated video lessons exported to MP4
 - [ ] Re-reading hard OCR pages with a vision model
 - [ ] Faster OCR (native Tesseract or GPU)
-- [ ] A desktop app with an installer (Tauri)
+- [x] A desktop app with an installer (Tauri)
 
 ## Contributing
 
