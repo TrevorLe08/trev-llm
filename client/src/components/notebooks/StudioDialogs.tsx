@@ -75,6 +75,8 @@ const speakerOptions = (f: Format) => {
   return Object.fromEntries(Array.from({ length: max - min + 1 }, (_, i) => [String(min + i), `${min + i} ${noun(min + i)}`]));
 };
 const PICTURES = { default: 'Default', more: 'More' } as const;
+// a slide deck's format (server chat/studio.ts FORMAT_ASK); standard: none asked
+const DECK_FORMATS = { standard: 'Standard', presenter: 'Presenter', detailed: 'Detailed' } as const;
 const AUTO_VOICE = '\u0000auto';
 const LEVELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard' } as const;
 const THINKING = { none: 'Off', low: 'Low', medium: 'Medium', high: 'High' } as const;
@@ -157,6 +159,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
   const [look, setLook] = useState<'auto' | Look>('auto');
   const [poster, setPoster] = useState<'auto' | PosterStyle>('auto');
   const [pictures, setPictures] = useState<keyof typeof PICTURES>('default');
+  const [format, setFormat] = useState<keyof typeof DECK_FORMATS>('standard');
   const deck = k.kind === 'slides' || k.kind === 'video';
   const { data: image } = useQuery({ ...imageQuery, enabled: deck });
   const [speakers, setSpeakers] = useState(2);
@@ -176,6 +179,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
     if (deck) {
       if (look !== 'auto') o.look = look;
       if (pictures !== 'default') o.pictures = pictures;
+      if (k.kind === 'slides' && format !== 'standard') o.deckFormat = format;
     }
     if (k.podcast) {
       o.style = style;
@@ -355,6 +359,13 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
                   })}
                 </div>
               </div>
+              {k.kind === 'slides' && (
+                <div className="space-y-2 sm:col-span-2">
+                  <p className="text-sm font-medium">Format</p>
+                  <Choice label="Format" value={format} options={DECK_FORMATS} onChange={setFormat} def="standard" />
+                  <p className="text-xs text-muted-foreground">{format === 'presenter' ? 'Few words on the slides, the explanation in the speaker notes: for a talk.' : format === 'detailed' ? 'Full sentences on the slides, to read on your own or send to others.' : 'Short points on the slides, more in the speaker notes.'}</p>
+                </div>
+              )}
               <div className="space-y-2 sm:col-span-2">
                 <p className="text-sm font-medium">Pictures</p>
                 <Choice label="Pictures" value={pictures} options={PICTURES} onChange={setPictures} def="default" />
@@ -512,6 +523,7 @@ export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind
     options.look && options.look !== 'auto' && `${LOOKS[options.look].label} style`,
     options.poster && options.poster !== 'auto' && `${POSTERS[options.poster].label} poster`,
     options.pictures === 'more' && 'More pictures',
+    options.deckFormat && `${DECK_FORMATS[options.deckFormat]} format`,
     k.podcast && options.count && LENGTHS[options.count as keyof typeof LENGTHS],
     k.length && options.count && VIDEO_LENGTHS[options.count],
     k.detail && options.count && `${DETAIL[options.count as keyof typeof DETAIL]} detail`,

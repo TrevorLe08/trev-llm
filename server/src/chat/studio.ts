@@ -18,7 +18,7 @@ import type { Entry } from '../tools/index.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { estTokens } from './context.ts';
 import { markdownDeck, SLIDES_FORMAT } from './office.ts';
-import { LOOKS, type Deck, type Look } from './slides.ts';
+import { LOOKS, type Deck, type DeckSlide, type Look } from './slides.ts';
 import { mathAsText } from './latex-text.ts';
 import { notebookSources, readable, type Source } from './notebooks.ts';
 import { fileBudget, fn } from './projects.ts';
@@ -66,6 +66,7 @@ export const StudioOptions = z.object({
   look: z.enum(['auto', ...LOOKS]).optional(), // slides, video: how the slides look; absent or auto = the model picks (Style: line)
   pictures: z.enum(['default', 'more']).optional(), // slides, video: how many drawn pictures (picturesMax)
   poster: z.enum(['auto', ...POSTER_STYLES]).optional(), // infographic: its style; absent or auto = the model picks
+  deckFormat: z.enum(['presenter', 'detailed']).optional(), // slides: shown behind a speaker, or read on their own (FORMAT_ASK); absent = as before
 });
 export type StudioOptions = z.infer<typeof StudioOptions>;
 const DIFFICULTY = {
@@ -343,6 +344,11 @@ const LAYOUTS_ASK =
   'Big numbers are figures only (a number with its unit, like 66 or 9%); a formula is a big statement or a $$…$$ line alone. ' +
   'On some slides (not all) add a Tip:, Warning: or Think: box where a hint, the usual mistake or a question to think about helps the student. Keep table cells to a few words: the explanation goes in Note:. ' +
   'Before the first slide put an Icons: line, and give every content slide an Icon: that fits it. On the slides write maths in LaTeX between $…$ (Note: says it in words). ';
+// A deck's format, picked in Studio: slides behind a speaker who explains them, or slides that explain themselves.
+const FORMAT_ASK = {
+  presenter: ' Presenter format, shown behind a speaker: slide titles of at most 7 words, at most 3 or 4 bullets of a few words each, and the explanation in Note:.',
+  detailed: ` Detailed format, read on its own with no one presenting: each bullet a full sentence that explains its point (at most ${MAX_BULLET} characters), callouts where they help, and Note: for what a reader may want added.`,
+};
 // A deck's pictures, only when there is a model to draw them (the Image tab): each a scene with no text, so nothing is misspelt.
 const picturesMax = (o: StudioOptions) => (o.pictures === 'more' ? 12 : 6);
 const imageAsk = (o: StudioOptions) =>
@@ -565,7 +571,7 @@ export const KINDS: Record<string, Kind> = {
       LAYOUTS_ASK +
       `A deck of ${VARIED_FROM} slides or more uses at least ${VARIED_LAYOUTS} of these layouts, and never 3 slides of plain bullets in a row.` +
       MAIN_ONLY,
-    askFor: (o) => KINDS.slides.ask + lookAsk(o) + imageAsk(o),
+    askFor: (o) => KINDS.slides.ask + (o.deckFormat ? FORMAT_ASK[o.deckFormat] : '') + lookAsk(o) + imageAsk(o),
     counts: { fewer: '5 to 7', standard: '8 to 12', more: '13 to 18' },
     illustrate: true,
     shape: z
@@ -990,6 +996,96 @@ export function retryStudio(id: string) {
   void make(id, row.notebook_id, kind, JSON.parse(row.options) as StudioOptions, provider, row.model, ac.signal).finally(() => running.delete(id));
 }
 
+// One slide of a finished deck written again as the person asks ("shorter", "a table of A and B"), by the model that made
+// the deck, with the passages of its sources nearest to that slide: the rest of the deck stays as it was, and so does the
+// slide's picture (not drawn again). The slide it replaces is kept for Undo (undoRevise), one step back.
+const REVISE_ROOM = 6000; // tokens of sources sent with the slide
+export type Revised = Deck & { undo?: { index: number; slide: DeckSlide } };
+export async function reviseSlide(id: string, index: number, instruction: string, signal: AbortSignal) {
+  const row = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', id);
+  if (!row) throw new HttpError(404, 'Not found');
+  if (row.kind !== 'slides' || row.status !== 'done' || !row.content) throw new HttpError(400, 'Only a finished slide deck has its slides revised');
+  if (running.has(id)) throw new HttpError(409, 'It is being changed now');
+  const deck = JSON.parse(row.content) as Revised;
+  const old = deck.slides[index];
+  if (!old) throw new HttpError(404, 'No such slide');
+  const provider = getProvider(row.provider_id);
+  assertMayUse(provider);
+  const ac = new AbortController();
+  signal.addEventListener('abort', () => ac.abort());
+  running.set(id, ac); // deleting the deck meanwhile stops it (stopStudio)
+  try {
+    const o = JSON.parse(row.options) as StudioOptions;
+    const docs = o.sources?.length ? notebookSources(row.notebook_id).filter((s) => o.sources!.includes(s.id) && s.text !== null) : readable(row.notebook_id);
+    const sources = docs.length ? (await studioSample(docs, REVISE_ROOM, `${old.title} ${instruction}`)).text : '';
+    const { picture: _p, image: _i, ...shown } = old;
+    const shape = z.object({ markdown: z.string().trim().min(1) }).transform((v, ctx) => {
+      try {
+        const slides = markdownDeck(v.markdown).slides;
+        if (slides.length !== 1) throw new Error(`it has ${slides.length} slides: write exactly one (one ## line)`);
+        const long = slides[0].body ? undefined : slides[0].bullets.find((b) => b.length > MAX_BULLET);
+        if (long) throw new Error(`a bullet is longer than ${MAX_BULLET} characters ("${long.slice(0, 40)}…"): shorten it and put the rest in Note:`);
+        return slides[0];
+      } catch (err) {
+        ctx.addIssue({ code: 'custom', path: ['markdown'], message: (err as Error).message });
+        return z.NEVER;
+      }
+    });
+    const base: ChatCompletionMessageParam[] = [
+      { role: 'system', content: STUDIO_SYSTEM },
+      {
+        role: 'user',
+        content:
+          `${sources}\n\n---\n\nThis is slide ${index + 2} of the slide deck "${deck.title}" (slide 1 is its cover), as JSON:\n${JSON.stringify(shown)}\n\n` +
+          `Write this one slide again as the user asks: ${instruction}\nChange only what that asks; keep the rest, its language and its Note: (rewritten only as far as the change needs). Use only what the sources say. ` +
+          `Write it like one slide of this format: ${SLIDES_FORMAT} One ## slide only: no # Deck title, Theme: or Icons: line.\nReply with one JSON object and nothing else: {"markdown": "## Slide title\\n…\\nNote: …"}`,
+      },
+    ];
+    const info = (await listModels(provider).catch(() => [])).find((i) => i.id === row.model);
+    const params = { ...apiParams(Params.parse(settingsFor(provider.id, row.model).params), provider), ...effortParams(info, o.thinking ?? 'low', provider.kind) };
+    const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id };
+    let messages = base;
+    let tokens = 0;
+    let error = '';
+    for (let tries = 1; tries <= 2; tries++) {
+      const splitter = new ThinkSplitter();
+      let text = '';
+      const body = { model: row.model, messages, stream: true, stream_options: { include_usage: true }, ...params } as ChatCompletionCreateParamsStreaming;
+      const r = await streamRound(provider, body, ac.signal, () => {}, (c) => (text += splitter.push(c).content), use);
+      text += splitter.flush().content;
+      tokens += (r.usage?.prompt_tokens ?? 0) + (r.usage?.completion_tokens ?? 0);
+      const p = parseShape(text, shape);
+      if (p.ok) {
+        // read again: a style change may have come in while the model wrote
+        const now = JSON.parse(get<{ content: string }>('SELECT content FROM studio_outputs WHERE id = ?', id)!.content) as Revised;
+        now.slides[index] = { ...p.value, ...(old.image && { image: old.image }), ...(old.picture && { picture: old.picture }) };
+        now.undo = { index, slide: old };
+        run('UPDATE studio_outputs SET content = ?, tokens = ?, updated_at = ? WHERE id = ?', JSON.stringify(now), (row.tokens ?? 0) + tokens || null, Date.now(), id);
+        return;
+      }
+      error = p.error;
+      messages = [...base, { role: 'assistant', content: text.slice(0, 4000) }, { role: 'user', content: `That answer cannot be used: ${p.error}. Reply again with only the JSON object.` }];
+    }
+    run('UPDATE studio_outputs SET tokens = ? WHERE id = ?', (row.tokens ?? 0) + tokens || null, id);
+    throw new HttpError(502, `The model's slide could not be used: ${error}`);
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(ac.signal.aborted ? 499 : 502, ac.signal.aborted ? 'Stopped' : friendlyError(err, provider.name));
+  } finally {
+    running.delete(id);
+  }
+}
+
+// The slide the last Revise replaced, put back (once: there is no redo).
+export function undoRevise(id: string) {
+  const row = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', id);
+  const deck = row?.content ? (JSON.parse(row.content) as Revised) : null;
+  if (!deck?.undo) throw new HttpError(400, 'Nothing to undo');
+  deck.slides[deck.undo.index] = deck.undo.slide;
+  delete deck.undo;
+  run('UPDATE studio_outputs SET content = ?, updated_at = ? WHERE id = ?', JSON.stringify(deck), Date.now(), id);
+}
+
 // A server stopped mid-way leaves rows marked running that nothing will finish.
 run("UPDATE studio_outputs SET status = 'error', error = 'Stopped: the app was restarted while this was being made.' WHERE status = 'running'");
 // the Interactive kind is gone (reports hold ```ui blocks instead); its items would show as empty lists
@@ -1040,6 +1136,7 @@ export const STUDIO_PARAMS = {
   look: { type: 'string', enum: ['auto', ...LOOKS], description: 'slides and video only: how the slides look. Leave out (auto) for the model to pick what fits; only when the user asks for one' },
   pictures: { type: 'string', enum: ['default', 'more'], description: 'slides and video only: more = a drawn picture on most slides (when an Image model is picked). Leave out for the default few' },
   poster: { type: 'string', enum: ['auto', ...POSTER_STYLES], description: 'infographic only: its style: dashboard (cards of charts on a light page), report (outlined cards with pill headings on cream), insights (bold title, numbered sections on squared paper), midnight (dark navy), pastel (soft colours), editorial (black, white and red), pop (bright and bold), forest (greens), ocean (blues, outlined cards), blueprint (white on blue, squared paper) or minimal (black and white with one blue). Leave out (auto) for the model to pick; only when the user asks for one' },
+  deckFormat: { type: 'string', enum: ['presenter', 'detailed'], description: 'slides only: presenter = few words on the slides, the explanation in the speaker notes (for a talk); detailed = full sentences on the slides, to be read without a speaker. Leave out unless the user asks' },
   voices: { type: 'array', items: { type: 'string' }, description: "podcast: each speaker's voice in order; video: one voice, the narrator's. Given by the id or name of a voice of the Voice tab's model, '' for that speaker's default; only when the user names voices (a wrong one gets the list back). Leave out for the defaults, taking turns female and male" },
 };
 
@@ -1077,6 +1174,7 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
           look: a.look || undefined,
           pictures: a.pictures || undefined,
           poster: a.poster || undefined,
+          deckFormat: a.deckFormat || undefined, // not `format`: 9Router strips an argument of that name
           sources: sources.length ? sources : undefined,
           ui: ui || undefined,
         });
@@ -1086,6 +1184,7 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
         if ((o.data.style || o.data.speakers) && kind !== 'podcast') return { ok: false, text: 'style and speakers are for a podcast only: leave them out for this kind.' };
         if ((o.data.look || o.data.pictures) && kind !== 'slides' && kind !== 'video') return { ok: false, text: 'look and pictures are for slides and video only: leave them out for this kind.' };
         if (o.data.poster && kind !== 'infographic') return { ok: false, text: 'poster is for an infographic only: leave it out for this kind.' };
+        if (o.data.deckFormat && kind !== 'slides') return { ok: false, text: 'deckFormat is for slides only: leave it out for this kind.' };
         if (o.data.count === 'brief' && kind !== 'video') return { ok: false, text: 'count brief is for a video only: use fewer, standard or more.' };
         if (o.data.voices && kind !== 'podcast' && kind !== 'video') return { ok: false, text: 'voices are for a podcast or a video only: leave them out for this kind.' };
         if (o.data.voices && kind === 'video' && o.data.voices.length > 1) return { ok: false, text: 'a video has one narrator: give one voice.' };

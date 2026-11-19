@@ -325,6 +325,12 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }:
     const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}`, 'PATCH', { style }));
     if (list) queryClient.setQueryData(studioQuery(notebookId).queryKey, list);
   };
+  // one slide of a deck written again by its model (or the last one put back): answered once saved
+  const revise = async (body: { slide: number; instruction: string } | { undo: true }) => {
+    const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}/revise`, 'POST', body));
+    if (list) queryClient.setQueryData(studioQuery(notebookId).queryKey, list);
+  };
+  const slides = o.kind === 'slides';
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       {/* one height for every output, so moving between parts, cards or questions does not resize the dialog */}
@@ -361,7 +367,10 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }:
           ) : o.content?.root ? (
             <MindMap title={o.title} root={o.content.root} onAsk={onExplain} />
           ) : o.content?.slides ? (
-            <SlideDeck deck={{ ...(o.content as DeckView), pictures: `/api/notebooks/${notebookId}/studio/${o.id}` }} onStyle={o.kind === 'slides' ? restyle : undefined} />
+            <SlideDeck deck={{ ...(o.content as DeckView), pictures: `/api/notebooks/${notebookId}/studio/${o.id}` }} onStyle={slides ? restyle : undefined}
+              onRevise={slides ? (slide, instruction) => revise({ slide, instruction }) : undefined}
+              onUndo={slides && o.content?.undo ? () => void revise({ undo: true }) : undefined}
+            />
           ) : o.content?.rows ? (
             <DataTable title={o.title} columns={o.content.columns ?? []} rows={o.content.rows} />
           ) : (

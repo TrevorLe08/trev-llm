@@ -592,6 +592,10 @@ test('infographic: charts of numbers the sources give, checked like the rest; th
   assert.match(request(KINDS.video, { count: 'brief' }), /a slide deck of 4 to 5 slides, with 1 to 1\.5 minutes[\s\S]*This is a brief video: no slide announcing the parts/);
   assert.doesNotMatch(request(KINDS.video, {}), /This is a brief video/);
   assert.match(request(KINDS.flashcards, { count: 'brief' }), /10 to 15/);
+  // a deck's format: for a talk, or to read on its own
+  assert.match(request(KINDS.slides, { deckFormat: 'presenter' }), /Presenter format[\s\S]*explanation in Note:/);
+  assert.match(request(KINDS.slides, { deckFormat: 'detailed' }), /Detailed format[\s\S]*each bullet a full sentence that explains its point \(at most 120 characters\)/);
+  assert.doesNotMatch(request(KINDS.slides, {}), /Presenter format|Detailed format/);
   const id = (await call('POST', '/notebooks', { name: 'Poster 2' })).data.notebook.id as string;
   const text = 'Truy cập L1 mất 1 ns, còn RAM mất 100 ns.';
   run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'ig2', 'a.md', 'text/markdown', text.length, text, Date.now());

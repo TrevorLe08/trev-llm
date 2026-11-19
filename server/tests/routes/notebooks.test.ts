@@ -195,9 +195,37 @@ test("a notebook chat reads only the selected sources: the passages matching the
   assert.equal((await restyle('d1', 'ocean')).status, 400); // a poster's style, not a deck's
   assert.equal((await restyle('i1', 'glass')).status, 400);
   assert.match((await restyle('v1', 'glass')).data.error, /Only a slide deck or an infographic/);
+
+  // Revise: one slide written again by the deck's model, its picture kept, the rest untouched; Undo puts it back
+  const slide = (title: string, extra = {}) => ({ title, bullets: ['a point'], notes: 'say it', ...extra });
+  run('UPDATE studio_outputs SET content = ? WHERE id = ?', JSON.stringify({ title: 'T', slides: [slide('One', { image: 'a heart', picture: 'png' }), slide('Two')] }), 'd1');
+  const revise = (oid: string, b: object) => call('POST', `/notebooks/${id}/studio/${oid}/revise`, b);
+  seen.length = 0;
+  answer = JSON.stringify({ markdown: '## Shorter one\n- short\nNote: the new words' });
+  const deckOf = () => JSON.parse(get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', 'd1')!.content!) as { slides: { title: string; picture?: string; image?: string; notes: string }[]; undo?: { index: number } };
+  assert.equal((await revise('d1', { slide: 0, instruction: 'make it shorter' })).status, 200);
+  assert.deepEqual(deckOf().slides.map((s) => [s.title, s.notes, s.picture, s.image]), [['Shorter one', 'the new words', 'png', 'a heart'], ['Two', 'say it', undefined, undefined]]);
+  assert.equal(deckOf().undo?.index, 0);
+  assert.match(String(seen[0].messages[1].content), /--- Source[\s\S]*slide 2 of the slide deck "T"[\s\S]*"title":"One"[\s\S]*as the user asks: make it shorter/);
+  assert.doesNotMatch(String(seen[0].messages[1].content), /a heart/); // the picture is not the model's to change
+  assert.equal(seen[0].model, 'main');
+  assert.equal((await revise('d1', { undo: true })).status, 200);
+  assert.deepEqual([deckOf().slides[0].title, deckOf().undo], ['One', undefined]);
+  assert.equal((await revise('d1', { undo: true })).status, 400); // once only
+  // two slides back, twice: refused, the deck as it was
+  answer = JSON.stringify({ markdown: '## A\n- x\nNote: y\n\n## B\n- x\nNote: y' });
+  const bad = await revise('d1', { slide: 1, instruction: 'split it' });
+  assert.equal(bad.status, 502);
+  assert.match(bad.data.error, /write exactly one/);
+  assert.equal(deckOf().slides[1].title, 'Two');
+  answer = 'ok';
+  assert.equal((await revise('d1', { slide: 5, instruction: 'x' })).status, 404);
+  assert.equal((await revise('i1', { slide: 0, instruction: 'x' })).status, 400);
+  assert.equal((await revise('d1', { slide: 0, instruction: ' ' })).status, 400);
   run("DELETE FROM studio_outputs WHERE id IN ('d1', 'i1', 'v1')");
   assert.match((await studio.run({ kind: 'flashcards', extend: true }, signal)).text, /extend is for a quiz only/);
   assert.match((await studio.run({ kind: 'slides', count: 'brief' }, signal)).text, /count brief is for a video only/);
+  assert.match((await studio.run({ kind: 'video', deckFormat: 'detailed' }, signal)).text, /deckFormat is for slides only/);
   assert.match((await studio.run({ kind: 'quiz', extras: ['faq'] }, signal)).text, /extras is for a studyguide only/);
   assert.match((await studio.run({ kind: 'quiz', sources: ['nope.md'] }, signal)).text, /No source "nope\.md"\. Sources: .*integrals\.md/);
 

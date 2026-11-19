@@ -11,7 +11,7 @@ import { MAX_SOURCES, addNote, getNotebook, notebookSources, readable, saveNote,
 import { assertMayUse } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
 import { attachment, deckPptx, fileName, layoutDeck, LOOKS, slidePng, type Deck } from '../chat/slides.ts';
-import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, POSTER_STYLES, recordAgain, retryStudio, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
+import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, POSTER_STYLES, recordAgain, retryStudio, reviseSlide, undoRevise, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
 import { joinSounds } from '../chat/speech.ts';
 import multer from 'multer';
 import { AUTO } from '../models/auto.ts';
@@ -353,6 +353,21 @@ notebooks.post('/:id/studio/:outputId/retry', (req, res) => {
   const n = getNotebook(req.params.id);
   if (!studioOutputs(n.id).some((x) => x.id === req.params.outputId)) throw new HttpError(404, 'Not found');
   retryStudio(req.params.outputId);
+  res.json(studioOutputs(n.id));
+});
+
+// Writes one slide of a finished deck again as asked (index: 0 is the first slide after the cover), or puts back the one
+// the last revise replaced (undo); answered once it is saved.
+notebooks.post('/:id/studio/:outputId/revise', async (req, res) => {
+  const b = z.union([z.object({ undo: z.literal(true) }), z.object({ slide: z.number().int().min(0), instruction: z.string().trim().min(1).max(1000) })]).parse(req.body);
+  const n = getNotebook(req.params.id);
+  if (!studioOutputs(n.id).some((x) => x.id === req.params.outputId)) throw new HttpError(404, 'Not found');
+  if ('undo' in b) undoRevise(req.params.outputId);
+  else {
+    const ac = new AbortController();
+    res.on('close', () => !res.writableEnded && ac.abort()); // the app closed or went away: the model stops
+    await reviseSlide(req.params.outputId, b.slide, b.instruction, ac.signal);
+  }
   res.json(studioOutputs(n.id));
 });
 

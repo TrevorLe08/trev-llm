@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { toJpeg, toPng } from 'html-to-image';
 import { zipSync } from 'fflate';
-import { ChevronLeft, ChevronRight, Download, FileDown, Images, Maximize2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, FileDown, Images, Maximize2, Undo2, WandSparkles } from 'lucide-react';
+import { ask } from '@/components/layout/AskDialog.tsx';
 import { dataUrlBytes, imagePdf } from '@/lib/image-pdf.ts';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { cn } from '@/lib/utils';
@@ -20,10 +21,23 @@ const saveAs = (blob: Blob, name: string) => {
 // A slide deck made by Studio or by the AI in a project, drawn as HTML (HtmlSlide: maths by KaTeX): slide 1 is the
 // title slide made from the deck's title, the others are the slides. Saved as it is drawn: a PDF, or PNG pictures.
 // onStyle: the deck can take another look (Studio), drawn anew here; its pictures stay as they were drawn.
-export function SlideDeck({ deck, onStyle }: { deck: DeckView; onStyle?: (style: string) => void }) {
+// onRevise: one slide can be written again as asked (Studio: slide 0 is the first after the cover); onUndo: puts back
+// the one the last revise replaced.
+export function SlideDeck({ deck, onStyle, onRevise, onUndo }: { deck: DeckView; onStyle?: (style: string) => void; onRevise?: (slide: number, instruction: string) => Promise<void>; onUndo?: () => void }) {
   const [i, setI] = useState(0);
   const total = deck.slides.length + 1;
   const go = (to: number) => setI(Math.min(total - 1, Math.max(0, to)));
+  const [revising, setRevising] = useState(false);
+  const reviseThis = async () => {
+    const instruction = (await ask({ title: `Revise slide ${i + 1}`, description: 'What should change? For example: shorter, a table comparing A and B, an example from the sources. The other slides stay as they are.', input: '', confirm: 'Revise' }))?.trim();
+    if (!instruction || !onRevise) return;
+    setRevising(true);
+    try {
+      await onRevise(i - 1, instruction);
+    } finally {
+      setRevising(false);
+    }
+  };
   const strip = useRef<HTMLDivElement>(null);
   const shown = useRef<HTMLDivElement>(null);
 
@@ -103,6 +117,16 @@ export function SlideDeck({ deck, onStyle }: { deck: DeckView; onStyle?: (style:
         <Button variant="outline" size="icon-sm" onClick={() => go(i + 1)} disabled={i === total - 1} aria-label="Next slide">
           <ChevronRight />
         </Button>
+        {onRevise && (
+          <Button variant="outline" size="sm" onClick={() => void reviseThis()} disabled={!i || revising} title={i ? 'Ask for a change to this slide only; the others stay as they are' : 'The cover is made from the title: rename the deck instead'}>
+            {revising ? <Spinner kind="busy" className="h-4 w-6" /> : <WandSparkles />} Revise slide
+          </Button>
+        )}
+        {onUndo && (
+          <Button variant="ghost" size="sm" onClick={onUndo} disabled={revising} title="Put back the slide as it was before the last revise">
+            <Undo2 /> Undo
+          </Button>
+        )}
         <span className="flex-1" />
         {onStyle && (
           <Select value={deck.style ?? 'classic'} onValueChange={onStyle} disabled={!!saving}>

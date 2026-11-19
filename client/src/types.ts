@@ -311,7 +311,7 @@ export interface StudioOutput {
   kind: string;
   title: string;
   status: 'running' | 'done' | 'error';
-  content: { title: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[]; narration?: number[]; summary?: { sections: StudioSection[] }; faq?: StudioSection[]; table?: { columns: string[]; rows: StudioRow[] } } & Partial<Podcast> | null; // by kind; a study guide may also have points, summary, faq, table (StudioOptions.extras)
+  content: { title: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[]; undo?: { index: number; slide: StudioSlide }; narration?: number[]; summary?: { sections: StudioSection[] }; faq?: StudioSection[]; table?: { columns: string[]; rows: StudioRow[] } } & Partial<Podcast> | null; // by kind; a study guide may also have points, summary, faq, table (StudioOptions.extras)
   error: string | null;
   progress: string; // how far a long job has got ("Recording 12/40"); '' = nothing to say
   model: string;
@@ -338,6 +338,7 @@ export interface StudioOptions {
   look?: 'auto' | 'classic' | 'whiteboard' | 'neon' | 'editorial' | 'pop' | 'chalkboard' | 'blueprint' | 'notebook' | 'minimal' | 'glass'; // slides, video: how the slides look
   poster?: 'auto' | PosterStyle; // infographic: its style
   pictures?: 'default' | 'more'; // slides, video: how many drawn pictures
+  deckFormat?: 'presenter' | 'detailed'; // slides: for a talk, or to read on their own
   speakers?: number; // podcast: how many voices
   voices?: string[]; // podcast: each speaker's voice; none = taking turns female and male
 }
