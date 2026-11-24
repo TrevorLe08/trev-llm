@@ -182,6 +182,7 @@ export function watchPage(key: string, w: (frame: Buffer | null) => void) {
 }
 
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+const NAMES = 'globalThis.__name ??= (f) => f'; // see setUp
 // A pointer drawn on the page that follows the mouse, so the user watching sees where the agent moves and clicks:
 // a black arrow that pops in. Under <html>, not <body>: the page's text (look) does not change.
 const showCursor = (s: Session) => {
@@ -190,21 +191,35 @@ const showCursor = (s: Session) => {
     .evaluate((x, y) => {
       if (document.querySelector('agent-cursor')) return;
       const c = document.createElement('agent-cursor');
-      c.style.cssText = `position:fixed;left:-4px;top:-4px;z-index:2147483647;pointer-events:none;display:block;transform:translate(${x}px,${y}px)`;
+      // a popover: in the top layer, as a <dialog> opened with showModal is, which covers any z-index (the pointer sank
+      // under the page's dialogs); the popover's own look (inset, margin, border, background) undone
+      c.popover = 'manual';
+      c.style.cssText = `position:fixed;inset:auto;left:-4px;top:-4px;margin:0;padding:0;border:0;background:none;overflow:visible;z-index:2147483647;pointer-events:none;display:block;transform:translate(${x}px,${y}px)`;
       c.innerHTML =
         '<svg width="24" height="24" viewBox="0 0 24 24" style="display:block;overflow:visible;transform-origin:4px 4px;filter:drop-shadow(0 2px 3px rgb(0 0 0 / .35))">' +
         '<defs><linearGradient id="agent-cursor-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3f3f46"/><stop offset="1" stop-color="#09090b"/></linearGradient></defs>' +
         '<path d="M4.04 4.69a.5.5 0 0 1 .65-.65l16 6.5a.5.5 0 0 1-.06.95l-6.13 1.58a2 2 0 0 0-1.43 1.43l-1.58 6.13a.5.5 0 0 1-.95.06z" fill="url(#agent-cursor-fill)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
       document.documentElement.append(c);
+      c.showPopover();
+      // a dialog or popover the page opens later goes over it: the pointer and "Thinking" are put back on top of each new one
+      const seen = new WeakSet<Element>();
+      const raise = () => {
+        const fresh = [...document.querySelectorAll('dialog[open], :popover-open')].filter((d) => !d.matches('agent-cursor, agent-status') && !seen.has(d));
+        if (!fresh.length) return;
+        fresh.forEach((d) => seen.add(d));
+        for (const e of document.querySelectorAll<HTMLElement>('agent-cursor, agent-status')) if (e.matches(':popover-open')) (e.hidePopover(), e.showPopover());
+      };
+      new MutationObserver(raise).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
+      document.addEventListener('toggle', raise, true); // showPopover() changes no attribute
       // moved by glide, not by mousemove: the page gets those once a frame, so the pointer drawn would come late
       c.firstElementChild!.animate([{ opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1.15 }, { scale: 1 }], { duration: 320, easing: 'ease-out' });
     }, ...s.cursor)
     .catch(() => undefined);
 };
 // While the model thinks, drawn on the desktop webview (the app cannot draw over it), in the app's colours: its
-// thinking dots (PulsatingDots) beside the pointer drawn, and at the top "Thinking" with the thought as it comes, as
+// thinking dots (PulsatingDots) beside the pointer drawn, and "Thinking" at the top (the word, not the thought), as
 // the headless view shows them over its picture. null: gone. Under <html>, as the pointer: the page's text stays.
-type Thought = { color: string; text: string; bg: string; fg: string };
+type Thought = { color: string; bg: string; fg: string };
 const think = (s: Session, t: Thought | null) =>
   s.page
     .evaluate((t) => {
@@ -233,19 +248,15 @@ const think = (s: Session, t: Thought | null) =>
       if (!box) {
         box = document.createElement('agent-status');
         box.style.cssText =
-          'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;display:flex;gap:8px;align-items:flex-start;box-sizing:border-box;width:max-content;max-width:min(24rem,calc(100vw - 32px));padding:6px 10px;border-radius:8px;box-shadow:0 8px 24px rgb(0 0 0 / .2);font:12px/1.4 system-ui,sans-serif;text-align:left';
+          'position:fixed;inset:auto;top:12px;left:50%;margin:0;overflow:visible;transform:translateX(-50%);z-index:2147483647;pointer-events:none;display:flex;gap:8px;align-items:center;box-sizing:border-box;width:max-content;max-width:min(24rem,calc(100vw - 32px));padding:6px 10px;border-radius:8px;box-shadow:0 8px 24px rgb(0 0 0 / .2);font:12px/1.4 system-ui,sans-serif;text-align:left';
         const word = document.createElement('b');
         word.textContent = 'Thinking';
         word.style.cssText = 'display:block;font-weight:500;background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent';
         word.animate([{ backgroundPosition: '0 0' }, { backgroundPosition: '-200% 0' }], { duration: 1600, iterations: Infinity });
-        const line = document.createElement('em');
-        line.style.cssText = 'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:2px;opacity:.7';
-        const text = document.createElement('span');
-        text.append(word, line);
-        const d = dots(4);
-        d.style.marginTop = '6px';
-        box.append(d, text);
+        box.append(dots(4), word);
+        box.popover = 'manual'; // over the page's dialogs, as the pointer
         document.documentElement.append(box);
+        box.showPopover();
         pop(box);
       }
       // the colours and the thought each time: the thought grows as it streams, the theme may change
@@ -253,8 +264,6 @@ const think = (s: Session, t: Thought | null) =>
       box.style.color = t.fg;
       box.style.border = `1px solid color-mix(in oklab, ${t.fg} 12%, transparent)`;
       box.querySelector<HTMLElement>('b')!.style.backgroundImage = `linear-gradient(90deg, color-mix(in oklab, ${t.fg} 40%, transparent) 0%, ${t.fg} 45%, color-mix(in oklab, ${t.fg} 40%, transparent) 90%)`;
-      box.querySelector('em')!.textContent = t.text;
-      box.querySelector<HTMLElement>('em')!.style.display = t.text ? '-webkit-box' : 'none';
       c?.querySelector<HTMLElement>('agent-think')?.style.setProperty('background', t.bg);
     }, t)
     .catch(() => undefined);
@@ -314,6 +323,10 @@ function show(s: Session, page: Page, frame: Buffer) {
 // A tab as the agent and the user use it: streamed live to the view, its problems kept for the agent, and every
 // address that leaves this computer stopped.
 async function setUp(s: Session, page: Page, key: string, dir: string | null, label?: string) {
+  // The server runs under tsx, whose build wraps a function inside a function with __name(…): one sent to the page
+  // (the pointer's, "Thinking"'s) failed there, "__name is not defined", and drew nothing
+  await page.evaluateOnNewDocument(NAMES).catch(() => undefined);
+  await page.evaluate(NAMES).catch(() => undefined);
   if (s.native) {
     await page.exposeFunction('__trevKey', (k: Extract<NativeEvent, { type: 'key' }>) => emit({ ...k, type: 'key' })).catch(() => undefined);
     await page.evaluateOnNewDocument(FORWARD_KEYS).catch(() => undefined);
@@ -829,9 +842,9 @@ export const UserInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('tab'), action: z.enum(['new', 'switch', 'close']), id: z.number().int().optional() }),
   // a run starts or ends: the user's hands off or back on the desktop webview
   z.object({ kind: z.enum(['hold', 'release']) }),
-  // the agent thinks: the desktop webview shows the app's thinking dots by its pointer and "Thinking" with the thought
-  // at the top, in the app's colours (color: the accent; bg and fg: the box's)
-  z.object({ kind: z.literal('thinking'), on: z.boolean(), color: css.default('#18181b'), text: z.string().max(400).default(''), bg: css.default('#ffffff'), fg: css.default('#18181b') }),
+  // the agent thinks: the desktop webview shows the app's thinking dots by its pointer and "Thinking" at the top, in
+  // the app's colours (color: the accent; bg and fg: the box's)
+  z.object({ kind: z.literal('thinking'), on: z.boolean(), color: css.default('#18181b'), bg: css.default('#ffffff'), fg: css.default('#18181b') }),
   // scale: the screen's pixels per CSS pixel, for a sharp picture on a scaled screen (125%, 200%)
   z.object({ kind: z.literal('size'), width: z.number().int().min(320).max(2560), height: z.number().int().min(240).max(2000), scale: z.number().min(1).max(4).default(1) }),
 ]);
@@ -873,7 +886,7 @@ export async function userInput(key: string, dir: string | null, i: z.infer<type
   }
   if (i.kind === 'thinking') {
     const s = sessions.get(key);
-    return void (s?.native && (await think(s, i.on ? { color: i.color, text: i.text, bg: i.bg, fg: i.fg } : null)));
+    return void (s?.native && (await think(s, i.on ? { color: i.color, bg: i.bg, fg: i.fg } : null)));
   }
   if (i.kind === 'hold' || i.kind === 'release') {
     if (i.kind === 'hold') holds.add(key);

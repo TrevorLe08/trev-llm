@@ -41,7 +41,7 @@ type Input =
   | { kind: 'text'; text: string }
   | { kind: 'size'; width: number; height: number; scale: number }
   | { kind: 'tab'; action: 'new' | 'switch' | 'close'; id?: number }
-  | { kind: 'thinking'; on: boolean; color: string; text: string; bg: string; fg: string };
+  | { kind: 'thinking'; on: boolean; color: string; bg: string; fg: string };
 const BUTTONS = ['left', 'middle', 'right'];
 const pageKey = (id: string) => ['browser', id];
 
@@ -86,7 +86,6 @@ export default function BrowserView({ conversationId, steps, busy, onClose }: { 
   const working = !!step && browserBusy(step);
   // the run goes on after its last browser step: the model is thinking about what it saw (or doing something else)
   const thinking = busy && !!step && !working;
-  const thought = useThought(thinking);
   // where the page is now, whoever moved it; a new browser (n) is a new stream
   const state = useQuery({ queryKey: pageKey(conversationId), queryFn: () => api<PageState>(`/conversations/${conversationId}/browser/page`), refetchInterval: 1000 }).data;
   const live = state?.open ? state : null;
@@ -119,20 +118,12 @@ export default function BrowserView({ conversationId, steps, busy, onClose }: { 
     useCallback(() => showRef.current, []),
   );
   // "Thinking" over the desktop webview, drawn in it (the app cannot draw over it): the dots by the agent's pointer and
-  // the thought at the top, in the app's colours; as the thought streams, sent at most every 300 ms
-  const sent = useRef(0);
+  // the word at the top, in the app's colours
   useEffect(() => {
     if (!native) return;
     const css = (v: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-    const t = setTimeout(
-      () => {
-        sent.current = Date.now();
-        send({ kind: 'thinking', on: thinking, color: css('--primary'), text: (thought || (step ? `Done: ${label(step)}` : '')).slice(0, 400), bg: css('--popover'), fg: css('--popover-foreground') });
-      },
-      thinking ? Math.max(0, sent.current + 300 - Date.now()) : 0,
-    );
-    return () => clearTimeout(t);
-  }, [native, thinking, thought]);
+    send({ kind: 'thinking', on: thinking, color: css('--primary'), bg: css('--popover'), fg: css('--popover-foreground') });
+  }, [native, thinking]);
 
   // the page's window takes the view's size, as a browser's does (the server keeps it for a browser not open yet)
   const box = useRef<HTMLDivElement>(null);
@@ -257,7 +248,7 @@ export default function BrowserView({ conversationId, steps, busy, onClose }: { 
         // which WebView2 paints white first, so the page flashed white as the agent went from a step to thinking
         <div className={cn('flex shrink-0 items-center gap-2 border-b px-2', blank(live?.url) ? 'py-1.5' : 'h-10 overflow-hidden')}>
           {/* "Thinking" is drawn on the page itself, unless no page shows (a new tab) */}
-          <div className="min-w-0 flex-1">{working ? <Pill className="max-w-none [&_.line-clamp-2]:line-clamp-1">{step && label(step)}</Pill> : thinking && blank(live?.url) && <Thinking thought={thought || (step ? `Done: ${label(step)}` : '')} className="max-w-none" />}</div>
+          <div className="min-w-0 flex-1">{working ? <Pill className="max-w-none [&_.line-clamp-2]:line-clamp-1">{step && label(step)}</Pill> : thinking && blank(live?.url) && <Thinking className="max-w-none" />}</div>
           {busy && (
             <button className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-red-600 px-3 py-1 text-xs font-medium text-white hover:bg-red-700" onClick={() => void stop()} title="Stop the agent run">
               <Square className="size-3 fill-current" /> Stop
@@ -341,7 +332,7 @@ export default function BrowserView({ conversationId, steps, busy, onClose }: { 
         {/* what it does now, or thinks: at the top, wrapped, never cut by the edge */}
         {(working || thinking) && !native && (
           <div className="pointer-events-none absolute inset-x-4 top-3 z-10 flex justify-center">
-            {thinking ? <Thinking thought={thought || (step ? `Done: ${label(step)}` : '')} /> : <Pill>{step && label(step)}</Pill>}
+            {thinking ? <Thinking /> : <Pill>{step && label(step)}</Pill>}
           </div>
         )}
         {busy && !native && (
@@ -358,28 +349,11 @@ export default function BrowserView({ conversationId, steps, busy, onClose }: { 
   );
 }
 
-// What the model is thinking now, while the run goes on after its last browser step: the last line of its reasoning
-// (or of the text it writes before its next call) as it streams in, else what it waits on ("Loading the model…").
-function useThought(on: boolean) {
-  return useStore((s) => {
-    if (!on || !s.streaming) return '';
-    const r = s.streaming.rounds.at(-1);
-    const line = ((r?.reasoning || r?.content) ?? '')
-      .split(/\n+/)
-      .map((l) => l.replace(/[#*_`>]+/g, '').trim())
-      .findLast(Boolean);
-    return line ? (line.length > 160 ? `…${line.slice(-160)}` : line) : (s.streaming.phase?.label ?? '');
-  });
-}
-
-// "Thinking" with its animation, and the thought beside it as it comes.
-const Thinking = ({ thought, className }: { thought: string; className?: string }) => (
-  <span className={cn('flex max-w-96 items-start gap-2 rounded-lg bg-popover/95 px-2.5 py-1.5 text-xs text-popover-foreground shadow-lg ring-1 ring-foreground/10', className)} role="status">
-    <Spinner kind="think" className="mt-px size-4 text-primary" />
-    <span className="min-w-0">
-      <span className="thinking-shimmer font-medium">Thinking</span>
-      {thought && <span className="mt-0.5 line-clamp-2 text-muted-foreground italic">{thought}</span>}
-    </span>
+// "Thinking" with its animation: the word only, not what the model thinks.
+const Thinking = ({ className }: { className?: string }) => (
+  <span className={cn('flex max-w-96 items-center gap-2 rounded-lg bg-popover/95 px-2.5 py-1.5 text-xs text-popover-foreground shadow-lg ring-1 ring-foreground/10', className)} role="status">
+    <Spinner kind="think" className="size-4 text-primary" />
+    <span className="thinking-shimmer font-medium">Thinking</span>
   </span>
 );
 
