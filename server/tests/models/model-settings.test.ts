@@ -10,7 +10,7 @@ const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 const { ALL, listSettings, saveSettings, settingsFor } = await import('../../src/models/model-settings.ts');
 const { db } = await import('../../src/core/db.ts');
-const { capEffort, effortParams } = await import('../../src/models/providers.ts');
+const { capEffort, effortParams, oneLower } = await import('../../src/models/providers.ts');
 after(() => {
   db.close();
   rmSync(dataDir, { recursive: true, force: true });
@@ -55,4 +55,14 @@ test('capEffort never sends a level the model does not list', () => {
   assert.equal(capEffort(undefined, 'high'), undefined);
   assert.deepEqual(effortParams(m(basic), 'max', 'openai'), { reasoning_effort: 'high' });
   assert.deepEqual(effortParams(m(claude), 'xhigh', 'anthropic'), { reasoning_effort: 'xhigh' });
+});
+
+test('oneLower: an agent step between plans thinks one level below the one it would take', () => {
+  const basic: Effort[] = ['low', 'medium', 'high']; // 9router "reasoning: true"
+  assert.equal(oneLower(basic, 'ultra'), 'medium'); // ultra comes to high there: one below
+  assert.equal(oneLower(basic, 'high'), 'medium');
+  assert.equal(oneLower(basic, 'low'), 'low'); // its lowest stays
+  assert.equal(oneLower(['none', 'low', 'high'], 'high'), 'low'); // never down to no thinking
+  assert.equal(oneLower(undefined, 'high'), 'high'); // no reasoning control: as it was
+  assert.equal(oneLower(basic, 'none'), 'none');
 });

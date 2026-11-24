@@ -7,7 +7,7 @@ import { emit, endJob, startJob, watch } from '../core/jobs.ts';
 import { AUTO, MAX_AUTO_TRIES, coolDown, needOf, rankModels } from '../models/auto.ts';
 import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
-import { EFFORTS, effortParams, getProvider, listModels, listModelsWithState, type ModelInfo } from '../models/providers.ts';
+import { EFFORTS, capEffort, effortParams, getProvider, oneLower, listModels, listModelsWithState, type ModelInfo } from '../models/providers.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
 import { SKILL_TOKEN } from '../tools/skills.ts';
@@ -304,7 +304,9 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       const p = getProject(conv.project_id);
       return `The user's Trev (project) "${p.name}" is attached: read its files with project_list, project_search and project_read.${p.instructions.trim() ? `\nIts instructions:\n${p.instructions.trim()}` : ''}`;
     };
-    const agentText = agent ? agentPrompt(folder, [attached(), APP_PROMPT, web && WEB_PROMPT, nbTools ? notebooksPrompt(agent.notebooks) : NO_NOTEBOOKS, effort === 'ultra' && ULTRA_PROMPT + (folder ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), agent.planFirst) : '';
+    // the run's notes to the user (AgentOptions.notes): cloud models only, never one on this computer (Ollama, llama.cpp)
+    const notes = !!agent?.notes && provider.location !== 'local' && provider.kind !== 'llamacpp';
+    const agentText = agent ? agentPrompt(folder, [attached(), APP_PROMPT, web && WEB_PROMPT, nbTools ? notebooksPrompt(agent.notebooks) : NO_NOTEBOOKS, effort === 'ultra' && ULTRA_PROMPT + (folder ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), agent.planFirst, notes) : '';
     const about = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : '', aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
     // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
     // may send only the passages matching the latest two questions instead).
@@ -521,6 +523,10 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           const planning = planRound && effort === 'none';
           const stepModel = planRound && agent!.planModel ? agent!.planModel : model;
           const stepInfo = stepModel === model ? info : infos?.find((i) => i.id === stepModel);
+          // Layer 6: the steps between plans (a read, a command, the next edit) think one level less than the one picked;
+          // planning rounds and the final answer at a limit think in full. At Ultracode DeepSeek thought a page on every
+          // step, even over a plain "never mind".
+          const stepEffort = agent && !planRound && !wrapUp ? oneLower(stepInfo?.reasoning, effort) : effort;
           failing = stepModel;
           const body = {
             model: stepModel,
@@ -528,9 +534,10 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             stream: true,
             stream_options: { include_usage: true },
             ...apiParams(stepModel === model ? cfg.params : cfgFor(stepModel).params, provider), // the plan model's own settings (Models page)
-            ...(planning && provider.kind === 'llamacpp' ? { chat_template_kwargs: { enable_thinking: true } } : effortParams(stepInfo, planning ? 'low' : effort, provider.kind)),
+            ...(planning && provider.kind === 'llamacpp' ? { chat_template_kwargs: { enable_thinking: true } } : effortParams(stepInfo, planning ? 'low' : stepEffort, provider.kind)),
             // an agent must answer with a tool call (its answer is finish's summary): llama.cpp then cannot write the call as text
-            ...(useTools && { tools: toolset!.defs, ...(wrapUp ? { tool_choice: 'none' } : agentText || (searchFirst && step === 1) ? { tool_choice: 'required' } : {}) }),
+            // (not with notes: Claude and Gemini forced to call write no words before it; a reply without one is nudged)
+            ...(useTools && { tools: toolset!.defs, ...(wrapUp ? { tool_choice: 'none' } : (agentText && !notes) || (searchFirst && step === 1) ? { tool_choice: 'required' } : {}) }),
           } as ChatCompletionCreateParamsStreaming;
           const started = Date.now();
           usage = undefined;
@@ -768,6 +775,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         ttftMs: ttft,
         thinkMs: rounds.reduce((n, r) => n + (r.thinkMs ?? 0), 0) || undefined,
         totalMs,
+        // the level it answered at, as the model takes it (none: the model has no reasoning control), shown by its name
+        effort: effort === 'ultra' ? effort : capEffort(info?.reasoning, effort),
         sources: project.sources && { ...project.sources, ...checkCites(content, cites) },
         finishReason: ac.signal.aborted ? 'stopped' : (cut ?? finish ?? undefined), // 'length' | 'content_filter' | 'dropped' show a notice under the answer
         after, // a /compact summary: the context the chat now sends

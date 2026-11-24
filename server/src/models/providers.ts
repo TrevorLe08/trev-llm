@@ -154,6 +154,15 @@ export const effortRefused = (err: unknown) =>
 
 // The reasoning picked in the chat box, in the form this model takes. llama.cpp switches thinking off through the
 // chat template; others get reasoning_effort, capped to the levels the model lists.
+// One level below the one `effort` comes to on this model (capEffort), among the levels it takes; its lowest stays its
+// lowest. A model that takes none, or 'none' picked: as it was.
+export function oneLower(ok: readonly Effort[] | undefined, effort: Effort | undefined): Effort | undefined {
+  const at = effort === 'none' ? undefined : capEffort(ok, effort);
+  if (!at || at === 'none') return effort;
+  const levels = EFFORTS.filter((e) => e !== 'none' && ok!.includes(e));
+  return levels[Math.max(0, levels.indexOf(at) - 1)];
+}
+
 export function effortParams(info: ModelInfo | undefined, effort: Effort | undefined, kind: ProviderRow['kind']): Record<string, unknown> {
   if (kind === 'llamacpp') return effort === 'none' && info?.reasoning?.length ? { chat_template_kwargs: { enable_thinking: false } } : {};
   const value = capEffort(info?.reasoning, effort);

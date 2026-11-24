@@ -892,3 +892,25 @@ test('a failing plan model is the one named, and deleting an agent chat deletes 
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
   assert.equal(db.prepare('SELECT 1 FROM attachments WHERE id = ?').get(shot), undefined);
 });
+
+test('progress notes: a cloud model is asked for a line before its calls and not forced to call; a local one never', async () => {
+  run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'cloud', 'Cloud', 'openai', `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`, '', 'cloud');
+  reply = () => ({ call: { name: 'finish', args: { summary: 'ok' } } });
+  const sent = async (agent: object, providerId: string) => {
+    const conv = await newRun({ agent });
+    seen.length = 0;
+    await post(`/conversations/${conv.id}/messages`, { providerId, model: 'small', content: 'go' });
+    return seen[0];
+  };
+  const NOTE = /Before your tool calls, write one short sentence to the user/;
+  const cloud = await sent({}, 'cloud'); // on by default
+  assert.match(String(cloud.messages[0].content), NOTE);
+  assert.equal(cloud.tool_choice, undefined);
+  const off = await sent({ notes: false }, 'cloud');
+  assert.doesNotMatch(String(off.messages[0].content), NOTE);
+  assert.equal(off.tool_choice, 'required');
+  const local = await sent({}, 'lm'); // a model on this computer: never
+  assert.doesNotMatch(String(local.messages[0].content), NOTE);
+  assert.equal(local.tool_choice, 'required');
+  run("DELETE FROM providers WHERE id = 'cloud'");
+});
