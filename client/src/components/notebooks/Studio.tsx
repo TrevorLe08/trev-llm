@@ -358,7 +358,7 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }:
           ) : o.content?.cards ? (
             <Flashcards title={o.title} cards={o.content.cards} onSave={onSaveCards} />
           ) : o.content?.questions ? (
-            <Quiz id={o.id} questions={o.content.questions} onExplain={onExplain} />
+            <Quiz id={o.id} questions={o.content.questions} onExplain={onExplain} autoFocus />
           ) : o.content?.sections && o.kind === 'faq' ? (
             <Faq title={o.title} sections={o.content.sections} onAsk={onExplain} />
           ) : o.content?.sections && o.kind === 'studyguide' ? (

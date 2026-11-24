@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -19,6 +19,7 @@ import {
   Clock,
   Download,
   GraduationCap,
+  Keyboard,
   LayoutGrid,
   ListOrdered,
   MessageCircleQuestion,
@@ -39,7 +40,7 @@ import {
 } from 'lucide-react';
 import type { Cited, StudioCard, StudioCheck, StudioPoint, StudioQuestion, StudioRow, StudioSection } from '@/types.ts';
 import { toast } from 'sonner';
-import { csv, downloadOffice, explainPrompt, isRight, mdTable, pointPrompt, pointText, pointsMarkdown, quizPrompt, reportMarkdown, resultsPrompt, rightPick, savedQuiz, sectionPrompt, sourceLine, type QuizPick } from '@/lib/study-export.ts';
+import { csv, downloadOffice, explainPrompt, isRight, mdTable, pointPrompt, pointText, pointsMarkdown, quizPrompt, reportMarkdown, resultsPrompt, rightPick, savedQuiz, sectionPrompt, shuffle, sourceLine, toRetry, type QuizPick } from '@/lib/study-export.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -362,13 +363,21 @@ export function Flashcards({ title, cards, onSave }: { title: string; cards: Stu
 // A quiz one question at a time in a box of fixed height (long ones scroll): pick an answer to see why each option is
 // right or wrong; Explain asks the notebook's chat about it. After the last one, the score. A multi question is ticked
 // then checked; a cloze one is filled with its pieces (a piece goes to the first empty blank, a filled blank empties on
-// a click), then checked; a match one is joined with lines (MatchBoard), then checked.
-// `onResults`: shown in a chat (StudioInChat), the end screen can send the results there.
-export function Quiz({ id, questions, onExplain, onResults }: { id: string; questions: StudioQuestion[]; onExplain?: (text: string) => void; onResults?: (text: string) => void }) {
+// a click), then checked; a match one is joined with lines (MatchBoard), then checked. Keys, while the focus is in it:
+// 1-9 or A-F pick an option, Enter checks or goes on, left/right arrows move. The end screen lists the questions (a click
+// goes back to one), retries only the wrong and skipped ones, or starts over in a new order.
+// `onResults`: shown in a chat (StudioInChat), the end screen can send the results there. `autoFocus`: the keys work at
+// once (the Studio dialog; not in a chat, where it would take the focus from the chat box).
+export function Quiz({ id, questions, onExplain, onResults, autoFocus = false }: { id: string; questions: StudioQuestion[]; onExplain?: (text: string) => void; onResults?: (text: string) => void; autoFocus?: boolean }) {
   const key = `studio-quiz:${id}`;
   const [saved] = useState(() => savedQuiz(key, questions.length));
+  const [order, setOrder] = useState(saved.order); // the questions being taken, as indexes; `at` is a place in it
   const [at, setAt] = useState(saved.at);
-  const [picked, setPicked] = useState(saved.picked);
+  const [picked, setPicked] = useState(saved.picked); // by question index
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (autoFocus) box.current?.focus({ preventScroll: true });
+  }, [autoFocus]);
   const [hint, setHint] = useState(false);
   const [done, setDone] = useState(saved.done);
   const [draft, setDraft] = useState<(number | undefined)[]>([]); // multi: the options ticked; cloze: the piece in each blank; match: the option of each left item
@@ -376,55 +385,108 @@ export function Quiz({ id, questions, onExplain, onResults }: { id: string; ques
   const [drag, grab] = usePieceDrag((k, b) => setDraft((d) => (b === null ? d.map((x) => (x === k ? undefined : x)) : Object.assign(d.map((x) => (x === k ? undefined : x)), { [b]: k }))));
   useEffect(() => {
     try {
-      localStorage.setItem(key, JSON.stringify({ at, picked, done }));
+      localStorage.setItem(key, JSON.stringify({ at, picked, done, order }));
     } catch {
       // private mode: not remembered
     }
-  }, [key, at, picked, done]);
-  const q = questions[at];
+  }, [key, at, picked, done, order]);
+  const qi = order[at];
+  const q = questions[qi];
   const type = q.type ?? 'single';
-  const chose = picked[at];
+  const chose = picked[qi];
   const shown = chose !== undefined;
-  const right = questions.filter((x, i) => isRight(x, picked[i])).length;
-  const answered = picked.filter((p) => p !== undefined).length;
+  const right = order.filter((i) => isRight(questions[i], picked[i])).length;
+  const answered = order.filter((i) => picked[i] !== undefined).length;
   const move = (i: number) => {
     setAt(i);
     setHint(false);
     setDraft([]);
   };
-  const answer = (p: QuizPick) => setPicked((all) => Object.assign([...all], { [at]: p }));
+  const last = at === order.length - 1;
+  const next = () => (last ? setDone(true) : move(at + 1));
+  const answer = (p: QuizPick) => setPicked((all) => Object.assign([...all], { [qi]: p }));
   const correct = rightPick(q);
   const mine = shown ? (typeof chose === 'number' ? [chose] : chose) : draft;
   // a cloze question opens with its instruction on a line of its own (studio.ts TYPE_ASK), older ones without one
   const cut = type === 'cloze' ? q.question.indexOf('\n') : -1;
   const lead = cut > 0 ? q.question.slice(0, cut).trim() : '';
   const blanks = q.question.slice(cut + 1).split(/_{3,}/);
+  const pick = (k: number) => {
+    if (shown || type === 'cloze' || type === 'match') return;
+    if (type === 'single') answer(k);
+    else setDraft((d) => (d.includes(k) ? d.filter((x) => x !== k) : [...d, k]));
+  };
+  const canCheck = type === 'multi' ? draft.length > 0 : draft.filter((x) => x !== undefined).length >= (type === 'match' ? (q.left?.length ?? 0) : blanks.length - 1);
+  const check = () => answer(type === 'multi' ? [...(draft as number[])].sort((a, b) => a - b) : (draft as number[]));
+  const onKeys = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const t = e.target as HTMLElement;
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || t.closest('input, textarea, [contenteditable="true"]')) return;
+    const k = /^[1-9]$/.test(e.key) ? Number(e.key) - 1 : /^[a-f]$/i.test(e.key) ? e.key.toLowerCase().charCodeAt(0) - 97 : -1;
+    if (k >= 0 && k < q.options.length && (type === 'single' || type === 'multi')) pick(k);
+    // Enter on a button or an option already does what that one does
+    else if (e.key === 'Enter' && !t.closest('button, a, [role="button"], [role="checkbox"], [role="radio"]')) {
+      if (shown) next();
+      else if (type !== 'single' && canCheck) check();
+      else return;
+    } else if (e.key === 'ArrowRight') next();
+    else if (e.key === 'ArrowLeft' && at > 0) move(at - 1);
+    else return;
+    e.preventDefault();
+  };
 
-  if (done)
+  if (done) {
+    const retry = toRetry(questions, picked, order);
     return (
       <div className="space-y-5">
-        <Score right={right} total={questions.length} lines={[['Right', right, 'text-emerald-600 dark:text-emerald-400'], ['Wrong', answered - right, 'text-destructive'], ['Skipped', questions.length - answered]]} />
-        <div className="flex justify-center gap-2">
-          <Button variant="outline" onClick={() => (setDone(false), move(0))}>
-            Review the answers
-          </Button>
-          <Button variant={onResults ? 'outline' : 'default'} onClick={() => (setPicked([]), setDone(false), move(0))}>
-            <RotateCcw /> Start over
+        <Score right={right} total={order.length} lines={[['Right', right, 'text-emerald-600 dark:text-emerald-400'], ['Wrong', answered - right, 'text-destructive'], ['Skipped', order.length - answered]]} />
+        {/* each question by its number: green right, red wrong, plain skipped; a click goes back to it */}
+        <div className="flex flex-wrap justify-center gap-1.5" aria-label="Questions">
+          {order.map((i, k) => {
+            const p = picked[i];
+            const ok = p === undefined ? null : isRight(questions[i], p);
+            return (
+              <button
+                key={i}
+                type="button"
+                onClick={() => (setDone(false), move(k))}
+                title={ok === null ? 'Skipped' : ok ? 'Right' : 'Wrong'}
+                aria-label={`Question ${k + 1}: ${ok === null ? 'skipped' : ok ? 'right' : 'wrong'}`}
+                className={cn(
+                  'flex size-9 cursor-pointer items-center justify-center rounded-lg border text-sm font-medium tabular-nums transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
+                  ok === true && 'border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                  ok === false && 'border-destructive bg-destructive/10 text-destructive',
+                )}
+              >
+                {k + 1}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap justify-center gap-2">
+          {retry.length > 0 && (
+            <Button onClick={() => (setPicked((all) => all.map((p, i) => (retry.includes(i) ? undefined : p))), setOrder(retry), setDone(false), move(0))}>
+              <RotateCcw /> Retry the {retry.length} I missed
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => (setPicked([]), setOrder(shuffle(questions.map((_, i) => i))), setDone(false), move(0))}>
+            <Shuffle /> Start over, new order
           </Button>
           {onResults && (
-            <Button onClick={() => onResults(resultsPrompt(questions, picked))}>
+            <Button variant="outline" onClick={() => onResults(resultsPrompt(order.map((i) => questions[i]), order.map((i) => picked[i])))}>
               <Send /> Send my results to the chat
             </Button>
           )}
         </div>
       </div>
     );
+  }
 
   return (
-    <div className="flex h-full flex-col">
+    <div ref={box} tabIndex={-1} onKeyDown={onKeys} className="flex h-full flex-col outline-none">
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
         <p className="text-xs text-muted-foreground tabular-nums">
-          {at + 1}/{questions.length}
+          {at + 1}/{order.length}
+          {order.length < questions.length && ' · retrying the missed ones'}
           {type === 'multi' && ` · Tick every right answer (${correct.length})`}
           {type === 'cloze' && ' · Drag the pieces below into the blanks, or click them'}
           {type === 'match' && ' · Join each item on the left to its partner: drag a line, or click one then the other'}
@@ -485,7 +547,7 @@ export function Quiz({ id, questions, onExplain, onResults }: { id: string; ques
           </div>
         )}
         {drag && <HeldPiece drag={drag} text={q.options[drag.k]} />}
-        {type === 'match' && <MatchBoard key={at} left={q.left ?? []} options={q.options} pairs={mine} correct={correct} shown={shown} onChange={setDraft} />}
+        {type === 'match' && <MatchBoard key={qi} left={q.left ?? []} options={q.options} pairs={mine} correct={correct} shown={shown} onChange={setDraft} />}
         {type !== 'match' && (type !== 'cloze' || shown) && (
           <div className="space-y-2">
             {q.options.map((o, k) => {
@@ -509,11 +571,6 @@ export function Quiz({ id, questions, onExplain, onResults }: { id: string; ques
                 decoy: 'Not used, rightly: it fits no blank',
               };
               const why = q.reasons?.[k] || (ok && type === 'single' ? q.explanation : '');
-              const pick = () => {
-                if (shown || type === 'cloze') return;
-                if (type === 'single') answer(k);
-                else setDraft((d) => (d.includes(k) ? d.filter((x) => x !== k) : [...d, k]));
-              };
               // not a <button>: an option may hold a code block, whose Copy button cannot sit inside one
               return (
                 <div
@@ -522,11 +579,11 @@ export function Quiz({ id, questions, onExplain, onResults }: { id: string; ques
                   aria-checked={type === 'multi' ? on : undefined}
                   tabIndex={shown || type === 'cloze' ? -1 : 0}
                   aria-disabled={shown}
-                  onClick={(e) => !(e.target as HTMLElement).closest('button, a') && pick()}
+                  onClick={(e) => !(e.target as HTMLElement).closest('button, a') && pick(k)}
                   onKeyDown={(e) => {
                     if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
                     e.preventDefault();
-                    pick();
+                    pick(k);
                   }}
                   className={cn(
                     'block w-full rounded-xl border bg-muted/40 px-4 py-3 text-left text-sm transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
@@ -574,7 +631,7 @@ export function Quiz({ id, questions, onExplain, onResults }: { id: string; ques
           </div>
         )}
         {!shown && type !== 'single' && (
-          <Button className="rounded-full" disabled={type === 'multi' ? !draft.length : draft.filter((x) => x !== undefined).length < (type === 'match' ? (q.left?.length ?? 0) : blanks.length - 1)} onClick={() => answer(type === 'multi' ? [...draft as number[]].sort((a, b) => a - b) : (draft as number[]))}>
+          <Button className="rounded-full" disabled={!canCheck} onClick={check}>
             Check
           </Button>
         )}
@@ -599,11 +656,14 @@ export function Quiz({ id, questions, onExplain, onResults }: { id: string; ques
         <span className="text-xs text-muted-foreground tabular-nums">
           {right}/{answered} right
         </span>
+        <span className="hidden text-muted-foreground sm:inline" title="Keys: 1-9 or A-F pick an answer · Enter checks or goes on · ← → move" aria-label="Keys: 1 to 9 or A to F pick an answer, Enter checks or goes on, arrows move">
+          <Keyboard className="size-4" />
+        </span>
         <Button variant="outline" className="ml-auto rounded-full" disabled={at === 0} onClick={() => move(at - 1)}>
           Previous
         </Button>
-        <Button className="rounded-full" onClick={() => (at === questions.length - 1 ? setDone(true) : move(at + 1))}>
-          {at === questions.length - 1 ? 'Finish' : 'Next'}
+        <Button className="rounded-full" onClick={next}>
+          {last ? 'Finish' : 'Next'}
         </Button>
       </div>
     </div>

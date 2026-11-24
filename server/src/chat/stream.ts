@@ -1,7 +1,7 @@
-import type Anthropic from '@anthropic-ai/sdk';
+import Anthropic from '@anthropic-ai/sdk';
 import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions';
 import type { ProviderRow } from '../core/db.ts';
-import { claudeClient, finishOf, ownBlocks, toClaude, type ClaudeExtra } from '../models/anthropic.ts';
+import { BINDING_BETA, bindsThinking, claudeClient, finishOf, ownBlocks, toClaude, type ClaudeExtra } from '../models/anthropic.ts';
 import { GeminiTurn, googleClient, toGemini, type GeminiExtra } from '../models/gemini.ts';
 import { EFFORTS, effortRefused, lowerEffort, openaiClient, type Effort } from '../models/providers.ts';
 import { vendorOf } from '../models/vendors.ts';
@@ -100,8 +100,11 @@ async function streamOnce(
   let claude: ReturnType<Anthropic['messages']['stream']> | null = null;
   let turn: Anthropic.ContentBlock[] = []; // Claude's turn as built so far (the SDK clears it at message_stop)
   const gemini = provider.kind === 'gemini' ? new GeminiTurn() : null;
+  // safe: the request without thinking blocks and without the beta (models/anthropic.ts toClaude)
+  const openClaude = (safe: boolean) =>
+    claudeClient(provider).messages.stream(toClaude(body, safe), { signal: cut.signal, ...(!safe && bindsThinking(body.model) && { headers: { 'anthropic-beta': BINDING_BETA } }) });
   try {
-    if (vendorOf(provider) === 'anthropic') claude = claudeClient(provider).messages.stream(toClaude(body), { signal: cut.signal });
+    if (vendorOf(provider) === 'anthropic') claude = openClaude(false);
     if (gemini) {
       const req = toGemini(body);
       for await (const chunk of await googleClient(provider).models.generateContentStream({ ...req, config: { ...req.config, abortSignal: cut.signal } })) {
@@ -113,17 +116,30 @@ async function streamOnce(
       finish = gemini.finish;
       if (gemini.failure) throw new Error(gemini.failure);
     } else if (claude)
-      for await (const e of claude) {
-        tick(e.type === 'message_delta' && !!e.delta.stop_reason);
-        turn = claude.currentMessage?.content ?? turn;
-        if (e.type === 'content_block_delta')
-          if (e.delta.type === 'text_delta') onDelta(e.delta.text, '');
-          else if (e.delta.type === 'thinking_delta') onDelta('', e.delta.thinking);
-        if (e.type === 'message_delta') {
-          finish = finishOf(e.delta.stop_reason) ?? finish;
-          const u = claude.currentMessage!.usage; // input counts come with message_start, the output count here
-          const cached = u.cache_read_input_tokens ?? 0;
-          usage = { prompt_tokens: u.input_tokens + cached + (u.cache_creation_input_tokens ?? 0), completion_tokens: e.usage.output_tokens, cached };
+      for (let safe = false; ; ) {
+        try {
+          for await (const e of claude) {
+            tick(e.type === 'message_delta' && !!e.delta.stop_reason);
+            turn = claude.currentMessage?.content ?? turn;
+            if (e.type === 'content_block_delta')
+              if (e.delta.type === 'text_delta') onDelta(e.delta.text, '');
+              else if (e.delta.type === 'thinking_delta') onDelta('', e.delta.thinking);
+            if (e.type === 'message_delta') {
+              finish = finishOf(e.delta.stop_reason) ?? finish;
+              const u = claude.currentMessage!.usage; // input counts come with message_start, the output count here
+              const cached = u.cache_read_input_tokens ?? 0;
+              usage = { prompt_tokens: u.input_tokens + cached + (u.cache_creation_input_tokens ?? 0), completion_tokens: e.usage.output_tokens, cached };
+            }
+          }
+          break;
+        } catch (err) {
+          // refused before a word over its thinking blocks (an edit the drop did not cover) or the beta (an
+          // Anthropic-compatible gateway that lacks it): sent once more without either; the reasoning of the earlier
+          // rounds is lost for this one
+          const overThinking = err instanceof Anthropic.BadRequestError && /thinking|signature|block_binding|beta/i.test(err.message);
+          if (safe || turn.length || !overThinking) throw err;
+          safe = true;
+          claude = openClaude(true);
         }
       }
     else {

@@ -139,12 +139,29 @@ export function explainPrompt(q: Asked, chose: QuizPick) {
 }
 
 // Where the person is in a quiz, kept in this browser: closing the dialog or asking Explain unmounts it. The options were
-// shuffled once on the server, so a saved pick stays the same option.
-export function savedQuiz(key: string, total: number): { at: number; picked: (QuizPick | undefined)[]; done: boolean } {
+// shuffled once on the server, so a saved pick stays the same option. `order`: the questions being taken, as indexes
+// (all of them, shuffled on Start over, or only the ones to retry); `at` is a place in it, `picked` is by question.
+export function savedQuiz(key: string, total: number): { at: number; picked: (QuizPick | undefined)[]; done: boolean; order: number[] } {
+  const all = Array.from({ length: total }, (_, i) => i);
   try {
-    const s = JSON.parse(localStorage.getItem(key) ?? '{}') as { at?: number; picked?: (QuizPick | null)[]; done?: boolean };
-    return { at: s.at !== undefined && s.at >= 0 && s.at < total ? s.at : 0, picked: (s.picked ?? []).map((p) => p ?? undefined), done: !!s.done }; // JSON makes a skipped question null
+    const s = JSON.parse(localStorage.getItem(key) ?? '{}') as { at?: number; picked?: (QuizPick | null)[]; done?: boolean; order?: unknown };
+    const o = s.order;
+    const order = Array.isArray(o) && o.length && o.every((i) => Number.isInteger(i) && i >= 0 && i < total) && new Set(o).size === o.length ? (o as number[]) : all;
+    return { at: s.at !== undefined && s.at >= 0 && s.at < order.length ? s.at : 0, picked: (s.picked ?? []).map((p) => p ?? undefined), done: !!s.done, order }; // JSON makes a skipped question null
   } catch {
-    return { at: 0, picked: [], done: false };
+    return { at: 0, picked: [], done: false, order: all };
   }
 }
+
+// A copy in random order (Fisher-Yates).
+export function shuffle<T>(list: T[], random = Math.random) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+// The questions to take again: the wrong and the skipped ones of `order`, in its order.
+export const toRetry = (questions: Parameters<typeof isRight>[0][], picked: (QuizPick | undefined)[], order: number[]) => order.filter((i) => !isRight(questions[i], picked[i]));

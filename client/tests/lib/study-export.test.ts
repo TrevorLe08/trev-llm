@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { branchPrompt, csv, explainPrompt, fileBody, isRight, mdTable, pointsMarkdown, reportMarkdown, resultsPrompt, savedQuiz, sourceLine } from '../../src/lib/study-export.ts';
+import { branchPrompt, csv, explainPrompt, fileBody, isRight, mdTable, pointsMarkdown, reportMarkdown, resultsPrompt, savedQuiz, shuffle, sourceLine, toRetry } from '../../src/lib/study-export.ts';
 
 test('csv quotes every cell, doubles quotes, keeps commas and line breaks inside cells', () => {
   assert.equal(csv([['a', 'b,c'], ['say "hi"', 'x\ny']]), '﻿"a","b,c"\r\n"say ""hi""","x\ny"');
@@ -38,12 +38,29 @@ test('mdTable: a header line, and a cell keeps a | and loses its line breaks', (
 test('savedQuiz: a skipped question stays unanswered after JSON; a place out of range or broken data starts over', () => {
   let stored: string | null = JSON.stringify({ at: 2, picked: [1, undefined, 3], done: true });
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => stored } });
-  assert.deepEqual(savedQuiz('k', 3), { at: 2, picked: [1, undefined, 3], done: true });
+  assert.deepEqual(savedQuiz('k', 3), { at: 2, picked: [1, undefined, 3], done: true, order: [0, 1, 2] }); // saved before order: all, in turn
   assert.equal(savedQuiz('k', 2).at, 0); // fewer questions than the saved place
   stored = null;
-  assert.deepEqual(savedQuiz('k', 3), { at: 0, picked: [], done: false });
+  assert.deepEqual(savedQuiz('k', 3), { at: 0, picked: [], done: false, order: [0, 1, 2] });
   stored = '[1';
-  assert.deepEqual(savedQuiz('k', 3), { at: 0, picked: [], done: false });
+  assert.deepEqual(savedQuiz('k', 3), { at: 0, picked: [], done: false, order: [0, 1, 2] });
+  stored = JSON.stringify({ at: 1, picked: [], order: [2, 0] }); // a retry of two questions
+  assert.deepEqual(savedQuiz('k', 3), { at: 1, picked: [], done: false, order: [2, 0] });
+  assert.equal(savedQuiz('k', 3).at, 1);
+  stored = JSON.stringify({ at: 1, order: [2, 2] }); // broken: the whole quiz, from the start of it
+  assert.deepEqual(savedQuiz('k', 3).order, [0, 1, 2]);
+  stored = JSON.stringify({ at: 2, order: [5, 0] }); // a question no longer there; the place is past the 2 kept
+  assert.deepEqual([savedQuiz('k', 3).order, savedQuiz('k', 3).at], [[0, 1, 2], 2]);
+});
+
+test('shuffle and toRetry: every question once, in another order; a retry takes the wrong and the skipped ones', () => {
+  const seq = [0.1, 0.9, 0.5, 0.3];
+  let n = 0;
+  const s = shuffle([0, 1, 2, 3, 4], () => seq[n++ % seq.length]);
+  assert.deepEqual([...s].sort(), [0, 1, 2, 3, 4]);
+  assert.notDeepEqual(s, [0, 1, 2, 3, 4]);
+  const qs = [0, 1, 2].map((answer) => ({ question: 'Q?', options: ['a', 'b', 'c'], answer }));
+  assert.deepEqual(toRetry(qs, [0, 0, undefined], [2, 1, 0]), [2, 1]); // 0 right; 1 wrong; 2 skipped
 });
 
 test('resultsPrompt: the score, then each question right, wrong (with the right answer) or skipped', () => {

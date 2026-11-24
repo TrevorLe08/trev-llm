@@ -81,7 +81,7 @@ test("a turn Claude wrote goes back as its own blocks, thinking and its signatur
 });
 
 test('thinking and effort: adaptive and shown on current models, the chosen effort; old models keep their defaults', () => {
-  const c = toClaude(req({ reasoning_effort: 'none' } as never));
+  const c = toClaude(req({ model: 'claude-opus-4-6', reasoning_effort: 'none' } as never));
   assert.deepEqual([c.thinking, c.output_config], [{ type: 'adaptive', display: 'summarized' }, { effort: 'low' }]); // thinking cannot be off: least effort
   assert.equal(toClaude(req({ reasoning_effort: 'high' } as never)).output_config?.effort, 'high');
   assert.equal(toClaude(req({})).output_config, undefined); // no choice: the model's default
@@ -89,6 +89,39 @@ test('thinking and effort: adaptive and shown on current models, the chosen effo
     assert.equal(toClaude(req({ model: old, reasoning_effort: 'high' } as never)).thinking, undefined, old);
   for (const now of ['claude-opus-4-6', 'claude-sonnet-4-6', 'claude-sonnet-5-5', 'claude-haiku-5-5']) assert.ok(toClaude(req({ model: now })).thinking, now);
   assert.deepEqual([finishOf('end_turn'), finishOf('tool_use'), finishOf('max_tokens'), finishOf('refusal'), finishOf(null)], ['stop', 'tool_calls', 'length', 'content_filter', null]);
+});
+
+// A reply that called a tool (thinking, then the call), as the history keeps it.
+const called = (id: string, thought: string) => ({
+  role: 'assistant' as const,
+  content: null,
+  tool_calls: [{ id, type: 'function', function: { name: 'ws_read', arguments: '{}' }, extra_content: { anthropic: [{ type: 'thinking', thinking: thought, signature: `sig-${id}` }, { type: 'tool_use', id, name: 'ws_read', input: {} }] } } as never],
+});
+const thoughts = (c: ReturnType<typeof toClaude>) => c.messages.flatMap((m) => (m.content as { type: string; thinking?: string }[]).flatMap((b) => (b.type === 'thinking' ? [b.thinking] : [])));
+
+test('thinking goes back only for the reply being written; models that bind it ask for a mismatch to be dropped', () => {
+  const messages = [
+    { role: 'user' as const, content: 'First question' },
+    called('a', 'old reply'),
+    { role: 'tool' as const, tool_call_id: 'a', content: 'cut short later' },
+    { role: 'assistant' as const, content: 'Old answer.' },
+    { role: 'user' as const, content: 'Next question' },
+    called('b', 'this reply, round 1'),
+    { role: 'tool' as const, tool_call_id: 'b', content: 'r' },
+    called('c', 'this reply, round 2'),
+    { role: 'tool' as const, tool_call_id: 'c', content: 'r' },
+  ];
+  const c = toClaude(req({ model: 'claude-fable-5-2', messages }));
+  assert.deepEqual(thoughts(c), ['this reply, round 1', 'this reply, round 2']); // the earlier reply's are dropped from the front
+  assert.deepEqual(c.messages[1].content, [{ type: 'tool_use', id: 'a', name: 'ws_read', input: {} }]); // its call stays
+  assert.deepEqual(c.thinking, { type: 'adaptive', display: 'summarized', block_binding: { prefix_mismatch_behavior: 'drop_block' } });
+  const safe = toClaude(req({ model: 'claude-fable-5-2', messages }), true);
+  assert.deepEqual([thoughts(safe), safe.thinking], [[], { type: 'adaptive', display: 'summarized' }]); // the retry: none, no beta field
+  assert.deepEqual((messages[1] as ReturnType<typeof called>).tool_calls[0], called('a', 'old reply').tool_calls[0]); // the history itself is untouched
+  for (const m of ['claude-fable-5-1', 'claude-mythos-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-6'])
+    assert.ok((toClaude(req({ model: m })).thinking as { block_binding?: unknown }).block_binding, m);
+  for (const m of ['claude-fable-5', 'claude-opus-5', 'claude-sonnet-5', 'claude-opus-4-8', 'claude-sonnet-4-6'])
+    assert.equal((toClaude(req({ model: m })).thinking as { block_binding?: unknown }).block_binding, undefined, m);
 });
 
 // Claude's stream for one turn: thinking, a sentence, a tool call, as the Messages API sends it.
@@ -141,6 +174,29 @@ test('streamRound reads Claude through its own API: text, thinking, tool calls k
         { type: 'tool_use', id: 'toolu_1', name: 'source_search', input: { query: 'vòng lặp' } },
       ],
     });
+    assert.equal(sent[0].headers.get('anthropic-beta'), 'thinking-binding-controls-2026-08-01'); // Opus 5.5 binds its thinking
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test('streamRound: refused over its thinking blocks before a word, Claude is asked once more without them or the beta', async () => {
+  const sent: { headers: Headers; body: Record<string, unknown> }[] = [];
+  const real = globalThis.fetch;
+  const refusal = { type: 'error', error: { type: 'invalid_request_error', message: 'messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation.' } };
+  globalThis.fetch = (async (_url: string | URL, init?: RequestInit) => {
+    sent.push({ headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
+    return sent.length === 1 ? new Response(JSON.stringify(refusal), { status: 400, headers: { 'content-type': 'application/json' } }) : new Response(TURN, { headers: { 'content-type': 'text/event-stream' } });
+  }) as typeof fetch;
+  try {
+    const provider = { id: 'c', name: 'Claude', kind: 'anthropic', base_url: 'https://api.anthropic.com/v1', api_key: 'sk-test' } as ProviderRow;
+    const messages = [{ role: 'user' as const, content: 'Q' }, called('a', 'round 1'), { role: 'tool' as const, tool_call_id: 'a', content: 'r' }];
+    const r = await streamRound(provider, req({ model: 'claude-fable-5-2', messages }), new AbortController().signal, () => {}, () => {}, { kind: 'chat' });
+    assert.equal(sent.length, 2);
+    assert.equal(sent[0].headers.get('anthropic-beta'), 'thinking-binding-controls-2026-08-01');
+    assert.equal(sent[1].headers.get('anthropic-beta'), null);
+    assert.equal(JSON.stringify(sent[1].body).includes('"type":"thinking"'), false); // the retry carries none
+    assert.equal(r.finish, 'tool_calls'); // and the reply goes on
   } finally {
     globalThis.fetch = real;
   }
