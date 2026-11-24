@@ -85,7 +85,7 @@ test('thinking and effort: adaptive and shown on current models, the chosen effo
   assert.deepEqual([c.thinking, c.output_config], [{ type: 'adaptive', display: 'summarized' }, { effort: 'low' }]); // thinking cannot be off: least effort
   assert.equal(toClaude(req({ reasoning_effort: 'high' } as never)).output_config?.effort, 'high');
   assert.equal(toClaude(req({})).output_config, undefined); // no choice: the model's default
-  for (const old of ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-1', 'claude-sonnet-4-20250514', 'claude-3-5-haiku-latest'])
+  for (const old of ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-1', 'claude-sonnet-4-20250514', 'claude-3-5-haiku-latest', 'claude-sonnet-4-5-latest', 'claude-sonnet-4-5@20250929', 'anthropic.claude-sonnet-4-5-20250929-v1:0'])
     assert.equal(toClaude(req({ model: old, reasoning_effort: 'high' } as never)).thinking, undefined, old);
   for (const now of ['claude-opus-4-6', 'claude-sonnet-4-6', 'claude-sonnet-5-5', 'claude-haiku-5-5']) assert.ok(toClaude(req({ model: now })).thinking, now);
   assert.deepEqual([finishOf('end_turn'), finishOf('tool_use'), finishOf('max_tokens'), finishOf('refusal'), finishOf(null)], ['stop', 'tool_calls', 'length', 'content_filter', null]);

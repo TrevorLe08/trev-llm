@@ -44,8 +44,10 @@ const state = (j: Bg) => (j.code === null ? `running for ${secs(j)} s` : `ended 
 const mine = (dir: string) => [...jobs.values()].filter((j) => j.dir === dir);
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((done) => {
-    const timer = setTimeout(done, ms);
-    signal?.addEventListener('abort', () => (clearTimeout(timer), done()), { once: true });
+    // the listener goes when the wait ends: a run's signal would otherwise collect one per wait (Node warns past 10)
+    const end = () => (clearTimeout(timer), signal?.removeEventListener('abort', end), done());
+    const timer = setTimeout(end, ms);
+    signal?.addEventListener('abort', end, { once: true });
   });
 
 function find(dir: string, id: unknown) {
@@ -71,16 +73,18 @@ export function startBackground(dir: string, command: string, cmd: string, args:
     }
     woke();
   };
+  const stop = () => kill(child);
   const ended = (code: number | string) => {
     if (job.code !== null) return;
     job.code = code;
     job.endedAt = Date.now();
+    signal?.removeEventListener('abort', stop);
     woke();
   };
   for (const s of [child.stdout!, child.stderr!]) s.setEncoding('utf8').on('data', add);
   child.on('error', (err) => (add(`\n${err.message}\n`), ended('could not start')));
   child.on('close', (code, sig) => ended(code ?? sig ?? 1));
-  signal?.addEventListener('abort', () => kill(child), { once: true });
+  signal?.addEventListener('abort', stop, { once: true });
   jobs.set(job.id, job);
   return job.id;
 }
@@ -93,6 +97,7 @@ export async function readBackground(dir: string, id: unknown, waitMs = 0, signa
       const end = () => {
         clearTimeout(timer);
         j.wake.delete(end);
+        signal?.removeEventListener('abort', end);
         done();
       };
       const timer = setTimeout(end, waitMs);

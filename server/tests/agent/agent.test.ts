@@ -347,7 +347,11 @@ test('run_command runs in the working folder, asks per program, and gives the ex
 test('psAnd turns && outside quotes into a stop on failure, and leaves the rest alone', () => {
   const exit = 'if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }';
   assert.equal(psAnd('g++ a.cpp && ./a.exe && echo ok'), `g++ a.cpp\n${exit}\n./a.exe\n${exit}\necho ok`);
-  for (const same of ['echo "a && b"', "echo 'a && b'", 'echo "say `"hi`" && go"', 'a && b || c', 'g++ a.cpp; ./a.exe']) assert.equal(psAnd(same), same);
+  for (const same of ['echo "a && b"', "echo 'a && b'", 'echo "say `"hi`" && go"', 'a && b || c', 'g++ a.cpp; ./a.exe', '# a && b', '<# x && y #> go']) assert.equal(psAnd(same), same);
+  // a quote in a comment opens no string: the && after it is still turned
+  assert.equal(psAnd("# don't cache\nnpm ci && npm test"), `# don't cache\nnpm ci\n${exit}\nnpm test`);
+  assert.equal(psAnd("<# it's #> a && b"), `<# it's #> a\n${exit}\nb`);
+  assert.equal(psAnd('echo a#b && c'), `echo a#b\n${exit}\nc`); // # inside a word is no comment
 });
 
 test('Undo undoes what the run did (CRLF byte for byte, new files gone) and keeps what the user did after it', async () => {
@@ -870,4 +874,21 @@ test('the approval key: a call its schema refuses needs none (it is not run); on
     throw new TypeError('Cannot convert object to primitive value');
   };
   assert.equal(approvalKey(ts, call('{"skill":"a"}')), 'x:{"skill":"a"}'); // asked, and the run goes on
+});
+
+test('a failing plan model is the one named, and deleting an agent chat deletes the pictures its steps kept', async () => {
+  const conv = await newRun({ agent: { planModel: 'big' } });
+  reply = (b) => (b.model === 'big' ? { status: 400 } : { call: { name: 'finish', args: { summary: 'ok' } } });
+  const r = await ask(conv.id);
+  assert.match(r.text, /Model big HTTP 400/); // the plan model is marked as failing, not the run's own
+  assert.doesNotMatch(r.text, /Model small|small: /);
+  const { clearModelError } = await import('../../src/models/model-errors.ts');
+  clearModelError('lm', 'big');
+
+  const { saveUpload } = await import('../../src/chat/images.ts');
+  const shot = saveUpload('browser_open.jpeg', { bytes: Buffer.from([1]), mime: 'image/jpeg' });
+  const steps = [{ content: '', calls: [{ id: 'c', name: 'browser_open', args: '{}', status: 'done', shot }] }];
+  run("INSERT INTO messages (id, conversation_id, role, steps_json, created_at) VALUES ('with-shot', ?, 'assistant', ?, 0)", conv.id, JSON.stringify(steps));
+  await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
+  assert.equal(db.prepare('SELECT 1 FROM attachments WHERE id = ?').get(shot), undefined);
 });

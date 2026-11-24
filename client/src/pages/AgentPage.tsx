@@ -100,6 +100,8 @@ export default function AgentPage() {
   const dir = setup.dir.trim();
   // 0 or empty: no limit
   const num = (v: string, min: number, max: number) => (Math.round(Number(v)) > 0 ? Math.min(max, Math.max(min, Math.round(Number(v)))) : 0);
+  // a limit as it was kept (clamped, or none): the box shows that, not what was typed
+  const kept = <T extends number | undefined>(e: React.FocusEvent<HTMLInputElement>, v: T) => ((e.currentTarget.value = v ? String(v) : ''), v);
   const limit = 'h-8 px-2 text-sm tabular-nums';
   const card = 'rounded-xl border bg-card p-4';
 
@@ -277,11 +279,11 @@ export default function AgentPage() {
                 <div className="grid grid-cols-3 gap-2">
                   <label className="grid gap-1 text-xs text-muted-foreground">
                     Steps
-                    <Input className={limit} type="number" min={0} max={100} defaultValue={setup.maxSteps || ''} placeholder="none" onBlur={(e) => pick({ maxSteps: num(e.target.value, 1, 100) })} />
+                    <Input className={limit} type="number" min={0} max={100} defaultValue={setup.maxSteps || ''} placeholder="none" onBlur={(e) => pick({ maxSteps: kept(e, num(e.target.value, 1, 100)) })} />
                   </label>
                   <label className="grid gap-1 text-xs text-muted-foreground">
                     Tokens
-                    <Input className={limit} type="number" min={0} step={10_000} defaultValue={setup.maxTokens || ''} placeholder="none" onBlur={(e) => pick({ maxTokens: num(e.target.value, 10_000, 10_000_000) })} />
+                    <Input className={limit} type="number" min={0} step={10_000} defaultValue={setup.maxTokens || ''} placeholder="none" onBlur={(e) => pick({ maxTokens: kept(e, num(e.target.value, 10_000, 10_000_000)) })} />
                   </label>
                   <label className="grid gap-1 text-xs text-muted-foreground">
                     Money, $
@@ -294,7 +296,7 @@ export default function AgentPage() {
                       placeholder="none"
                       onBlur={(e) => {
                         const v = Number(e.target.value);
-                        pick({ maxUsd: v > 0 ? Math.min(v, 1000) : undefined });
+                        pick({ maxUsd: kept(e, v > 0 ? Math.min(v, 1000) : undefined) });
                       }}
                     />
                   </label>

@@ -507,9 +507,15 @@ async function look(s: Session, dir: string | null, did = '', whole = false) {
 // `key`: the chat whose browser it is (its live view: watchPage).
 export function browserTools(dir: string | null, approval: AgentOptions['approval'] = 'ask', mustPlan = false, vision: () => boolean = () => false, key = dir ?? ''): [string, Entry][] {
   const actKey = () => (approval === 'all' || mustPlan ? null : `agent:${dir ?? ''}:browser`); // held: no card for a refusal
-  // Stop ends a call that waits on the page
+  // Stop ends a call that waits on the page, not the page: the user takes it over as it is (a step under way, a page
+  // loading, may still finish meanwhile)
   const during = async <T>(signal: AbortSignal, work: () => Promise<T>) => {
-    const stop = () => void closeBrowser(key);
+    let stop = () => {};
+    const stopping = new Promise<never>((_, no) => {
+      stop = () => no(new Error('Stopped by the user: the page is left as it is.'));
+      if (signal.aborted) stop();
+    });
+    stopping.catch(() => undefined); // nobody may be waiting on it when Stop comes after the step
     signal.addEventListener('abort', stop);
     acting.add(key);
     await hands(sessions.get(key), false);
@@ -517,7 +523,7 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
     const s = sessions.get(key);
     if (s?.native) await think(s, null);
     try {
-      return await work();
+      return await Promise.race([work(), stopping]);
     } finally {
       acting.delete(key);
       if (holds.has(key)) await hands(sessions.get(key), true);

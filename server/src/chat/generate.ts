@@ -397,7 +397,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     let candidates: string[] = [];
     let infos: ModelInfo[] | undefined; // the model list, needed to fit the picked reasoning to each model
     const useModel = (m: string) => {
-      model = m;
+      model = failing = m;
       cfg = cfgFor(m);
       parts.system = estTokens(userPrompt(cfg.systemPrompt)) + estTokens(about) + estTokens(agentText) + (useTools ? estTokens(TOOL_RULE) : 0);
       saveCfg(cfg);
@@ -406,6 +406,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     };
 
     let stopPhase = () => {};
+    let failing = s.model; // the model the latest request went to (an agent's planModel, else `model`): an error is its
 
     for (let attempt = 1; ; attempt++) {
       try {
@@ -455,7 +456,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           const subModel = agent?.subModel ?? model; // a cheaper or faster one may do the reading
           const r = await streamRound(
             provider,
-            { model: subModel, messages, stream: true, stream_options: { include_usage: true }, ...apiParams(cfg.params, provider), tools, tool_choice: 'required' } as ChatCompletionCreateParamsStreaming,
+            { model: subModel, messages, stream: true, stream_options: { include_usage: true }, ...apiParams(subModel === model ? cfg.params : cfgFor(subModel).params, provider), tools, tool_choice: 'required' } as ChatCompletionCreateParamsStreaming,
             ac.signal,
             () => {},
             said.add,
@@ -491,6 +492,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               summarizedAt = step;
               send('phase', { label: 'The run got too long: summarizing the work so far…' });
               const said = answerOnly();
+              failing = model;
               const summary = await streamRound(
                 provider,
                 { model, messages: [...systemMessages(), ...apiMessages, { role: 'user', content: AGENT_SUMMARY }], stream: true, stream_options: { include_usage: true }, ...apiParams(cfg.params, provider), tools: toolset!.defs, tool_choice: 'none' } as ChatCompletionCreateParamsStreaming,
@@ -519,12 +521,13 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           const planning = planRound && effort === 'none';
           const stepModel = planRound && agent!.planModel ? agent!.planModel : model;
           const stepInfo = stepModel === model ? info : infos?.find((i) => i.id === stepModel);
+          failing = stepModel;
           const body = {
             model: stepModel,
             messages: [...systemMessages(), ...withFound(withProjectImages(apiMessages, project.images), asked, project.found)],
             stream: true,
             stream_options: { include_usage: true },
-            ...apiParams(cfg.params, provider),
+            ...apiParams(stepModel === model ? cfg.params : cfgFor(stepModel).params, provider), // the plan model's own settings (Models page)
             ...(planning && provider.kind === 'llamacpp' ? { chat_template_kwargs: { enable_thinking: true } } : effortParams(stepInfo, planning ? 'low' : effort, provider.kind)),
             // an agent must answer with a tool call (its answer is finish's summary): llama.cpp then cannot write the call as text
             ...(useTools && { tools: toolset!.defs, ...(wrapUp ? { tool_choice: 'none' } : agentText || (searchFirst && step === 1) ? { tool_choice: 'required' } : {}) }),
@@ -718,12 +721,12 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         break;
       } catch (err) {
         stopPhase();
-        const flagged = model !== AUTO ? noteModelError(provider.id, model, err) : null;
+        const flagged = failing !== AUTO ? noteModelError(provider.id, failing, err) : null;
         const why = friendlyError(err, provider.name);
-        const msg = flagged ? `Model ${model} ${flagged.label}: ${why}` : model !== AUTO ? `${model}: ${why}` : why;
+        const msg = flagged ? `Model ${failing} ${flagged.label}: ${why}` : failing !== AUTO ? `${failing}: ${why}` : why;
         const next = candidates[candidates.indexOf(model) + 1];
         const nothingYet = ttft === undefined && rounds.length === 1 && !rounds[0].calls.length;
-        if (auto && model !== AUTO && next && nothingYet && attempt < MAX_AUTO_TRIES && !ac.signal.aborted) {
+        if (auto && model !== AUTO && failing === model && next && nothingYet && attempt < MAX_AUTO_TRIES && !ac.signal.aborted) {
           if (!flagged) coolDown(provider.id, model); // flagged models stay out of Auto until they work again
           send('error', { message: `${msg}. Switching to ${next}.` });
           useModel(next);

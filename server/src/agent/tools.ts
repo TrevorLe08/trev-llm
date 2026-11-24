@@ -69,6 +69,9 @@ export function psAnd(command: string) {
       if (c === '`' && quote === '"') i++;
       else if (c === quote) quote = '';
     } else if (c === '"' || c === "'") quote = c;
+    // a comment (# to the line's end, <# … #>): its quotes ("don't") open no string, its && is not run
+    else if (c === '<' && command[i + 1] === '#') i = command.includes('#>', i + 2) ? command.indexOf('#>', i + 2) + 1 : command.length;
+    else if (c === '#' && (i === 0 || /\s/.test(command[i - 1]))) i = command.includes('\n', i) ? command.indexOf('\n', i) : command.length;
     else if (c === '|' && command[i + 1] === '|') return command;
     else if (c === '&' && command[i + 1] === '&') {
       parts.push(command.slice(start, i));

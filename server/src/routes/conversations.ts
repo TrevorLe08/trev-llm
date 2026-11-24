@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { all, get, run, type ConversationRow, type MessageRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
-import { allMessages, attachmentIdsOf, dropUnusedAttachments, flushDeleted, getConversation, getMessage, setLeaf, view } from '../chat/store.ts';
+import { allMessages, attachmentIdsOf, dropUnusedAttachments, flushDeleted, getConversation, getMessage, setLeaf, shotIdsOf, view } from '../chat/store.ts';
+import { closeBrowser } from '../agent/browser.ts';
 import { getNotebook } from '../chat/notebooks.ts';
 import { getProject } from '../chat/projects.ts';
 import { children, descend } from '../chat/tree.ts';
@@ -105,9 +106,11 @@ conversations.patch('/:id', (req, res) => {
 // Deletes the chat with its files (unless another chat or a project still uses them).
 conversations.delete('/:id', (req, res) => {
   activeJob(req.params.id)?.ac.abort();
-  const files = attachmentIdsOf(allMessages(req.params.id));
+  const msgs = allMessages(req.params.id);
+  const files = [...attachmentIdsOf(msgs), ...shotIdsOf(msgs)];
   run('DELETE FROM conversations WHERE id = ?', req.params.id);
   dropSnapshots(req.params.id); // an agent run's undo history; its folder stays as it is
+  void closeBrowser(req.params.id).catch(() => undefined); // its page (the desktop app's hidden webview has no idle timeout)
   dropUnusedAttachments(files);
   flushDeleted();
   res.json({ ok: true });
@@ -256,7 +259,8 @@ messages.delete('/:id', async (req, res) => {
     if (later) undone = { skipped: 'a later run in another branch of this chat is kept, so the folder was left as it is (the Files tab can still undo)' };
     else if (first) undone = await undo(c.id, c.agent_dir, first.id).catch((err: Error) => ({ skipped: err.message }));
   }
-  const files = attachmentIdsOf(all<MessageRow>(`${below} SELECT attachments_json FROM messages WHERE id IN (SELECT id FROM sub)`, m.id));
+  const rows = all<MessageRow>(`${below} SELECT attachments_json, steps_json FROM messages WHERE id IN (SELECT id FROM sub)`, m.id);
+  const files = [...attachmentIdsOf(rows), ...shotIdsOf(rows)];
   run(`${below} DELETE FROM messages WHERE id IN (SELECT id FROM sub)`, m.id);
   dropUnusedAttachments(files);
   flushDeleted();

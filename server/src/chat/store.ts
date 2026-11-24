@@ -48,6 +48,9 @@ export const attachmentsOf = (m: Pick<MessageRow, 'attachments_json'>): { id: st
 // Ids of the files attached anywhere in these messages.
 export const attachmentIdsOf = (rows: Pick<MessageRow, 'attachments_json'>[]) => [...new Set(rows.flatMap((r) => attachmentsOf(r).map((a) => a.id)))];
 
+// Ids of the pictures agent steps kept of the page (a call's `shot`): uploads too, deleted with their messages.
+export const shotIdsOf = (rows: Pick<MessageRow, 'steps_json'>[]) => rows.flatMap((r) => [...(r.steps_json ?? '').matchAll(/"shot":"([\w-]+)"/g)].map((x) => x[1]));
+
 // Deletes uploads that no message or project uses any more: the row (with the text read from the file) and the file.
 export const attachmentUsed = (id: string) =>
   !!(
@@ -75,7 +78,7 @@ export function keepOnlySummary(conversationId: string, summaryId: string) {
   const made = new Map(others.filter((m) => m.role === 'assistant').flatMap((m) => attachmentsOf(m).map((a) => [a.id, a])));
   run('DELETE FROM messages WHERE conversation_id = ? AND id != ?', conversationId, summaryId);
   run('UPDATE messages SET parent_id = NULL, attachments_json = ? WHERE id = ?', JSON.stringify([...made.values()]), summaryId);
-  dropUnusedAttachments(attachmentIdsOf(others));
+  dropUnusedAttachments([...attachmentIdsOf(others), ...shotIdsOf(others)]);
   flushDeleted();
 }
 

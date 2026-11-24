@@ -16,7 +16,8 @@ export const claudeClient = (p: ProviderRow) =>
 export type ClaudeExtra = { anthropic: Anthropic.ContentBlockParam[] };
 
 // Models that predate adaptive thinking (they take a token budget, or none): left at their defaults.
-const NO_ADAPTIVE = /claude-(3|instant|2)|claude-(opus|sonnet|haiku)-4(-[0-5])?(-\d{8})?$/;
+// The 4.x name may end in a date (-20250929, Vertex's @20250929), -latest, or Bedrock's -v1:0.
+const NO_ADAPTIVE = /claude-(3|instant|2)|claude-(opus|sonnet|haiku)-4(-[0-5])?([-@]\d{8})?(-latest|-v\d+(:\d+)?)?$/;
 
 const EFFORT: Record<string, Anthropic.OutputConfig['effort']> = { none: 'low', minimal: 'low', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' };
 
