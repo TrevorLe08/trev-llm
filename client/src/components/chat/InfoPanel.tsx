@@ -1,13 +1,15 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { ChevronDown, Plug, Puzzle } from 'lucide-react';
+import { ChevronDown, PanelRightClose, Plug, Puzzle } from 'lucide-react';
 import { toggleFold, useStore } from '@/state/store.ts';
+import { compact } from '@/state/chat.ts';
 import { useModels, usePrices, useSelectedModel } from '@/state/models.ts';
 import { conversationQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
 import { fmtUsd, replyCost } from '@/lib/cost.ts';
 import type { Attachment, Message } from '@/types.ts';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 import ContextUsage, { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { FileChip } from '@/components/chat/FileChip.tsx';
 import FileTree from '@/components/projects/FileTree.tsx';
@@ -95,12 +97,15 @@ function usage(messages: Message[], skillNames: Set<string>) {
 // Model settings (system prompt, sampling) live on the Models page.
 // notebook: inside a notebook's left panel (components/notebooks/SourcesPanel.tsx), which lists the sources itself:
 // only the context, the skills and the tools.
-export default function InfoPanel({ conversationId, notebook: inPanel }: { conversationId?: string; notebook?: boolean }) {
+export default function InfoPanel({ conversationId, notebook: inPanel, onClose }: { conversationId?: string; notebook?: boolean; onClose?: () => void }) {
   const width = useStore((s) => s.paramsWidth);
   const { data: current } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
   const { data: skillList = [] } = useQuery(skillsQuery);
   const { models } = useModels();
+  const busy = useStore((s) => !!s.streaming) || !!current?.active;
   const messages = conversationId ? (current?.messages ?? []) : [];
+  const lastSummaryIdx = messages.findLastIndex((m) => m.role === 'summary');
+  const canCompact = !!conversationId && messages.slice(lastSummaryIdx + 1).length > 0;
 
   // Context use = what the last reply cost (its prompt + the reply itself) vs. the model's context window.
   // After /compact, until the next reply: what the chat now sends (the summary's own numbers are about the old history).
@@ -122,11 +127,19 @@ export default function InfoPanel({ conversationId, notebook: inPanel }: { conve
   const prices = usePrices();
   const costs = messages.flatMap((m) => (m.role === 'assistant' ? (replyCost(m.stats, m.model, prices) ?? []) : []));
 
-  const Root = inPanel ? 'div' : 'aside';
-  return (
-    <Root style={inPanel ? undefined : { width }} className={inPanel ? 'space-y-6' : 'h-full max-w-full space-y-6 overflow-y-auto bg-sidebar/50 p-4'}>
+  const sections = (
+    <>
       <Section id="context" title="Context">
-        <ContextUsage stats={compacted ? { context: lastReply.stats!.after } : (lastReply?.stats ?? undefined)} compacted={compacted} ctx={ctx} filesLabel={notebookId ? 'Sources' : 'Trev files'} studio={notebookId ? studio : undefined} />
+        <ContextUsage
+          stats={compacted ? { context: lastReply.stats!.after } : (lastReply?.stats ?? undefined)}
+          compacted={compacted}
+          ctx={ctx}
+          filesLabel={notebookId ? 'Sources' : 'Trev files'}
+          studio={notebookId ? studio : undefined}
+          onCompact={conversationId ? () => void compact(conversationId, '') : undefined}
+          canCompact={canCompact}
+          busy={busy}
+        />
         {inPanel && sent && (
           <p className="text-xs text-muted-foreground">
             Last reply got {sent.passages} matching passage{sent.passages === 1 ? '' : 's'} (~{fmtTokens(sent.tokens)} tokens)
@@ -209,6 +222,22 @@ export default function InfoPanel({ conversationId, notebook: inPanel }: { conve
           )}
         </Section>
       )}
-    </Root>
+    </>
+  );
+
+  if (inPanel) return <div className="space-y-6">{sections}</div>;
+
+  return (
+    <aside style={{ width }} className="flex h-full max-w-full flex-col bg-sidebar/50">
+      {onClose && (
+        <div className="flex shrink-0 items-center justify-between pt-3 pr-3 pb-1 pl-4">
+          <span className="text-xs font-medium text-muted-foreground">Info</span>
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:bg-sidebar-accent" onClick={onClose} aria-label="Hide info panel" title="Hide info panel">
+            <PanelRightClose />
+          </Button>
+        </div>
+      )}
+      <div className={cn('min-h-0 flex-1 space-y-6 overflow-y-auto p-4', onClose && 'pt-2')}>{sections}</div>
+    </aside>
   );
 }

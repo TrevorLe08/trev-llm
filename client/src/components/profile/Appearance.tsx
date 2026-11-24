@@ -94,7 +94,7 @@ function PaletteCard({ mode }: { mode: Mode }) {
   return (
     <div className="space-y-2">
       <h3 className="text-sm font-medium">{mode === 'light' ? 'Light theme' : 'Dark theme'}</h3>
-      <div className="divide-y rounded-lg border px-4">
+      <div className="divide-y rounded-lg border bg-card px-4 shadow-xs">
         <Row id={`${mode}-preset`} label="Preset">
           <div className="flex items-center gap-1">
             {preset !== DEFAULT_PRESET[mode] && (
@@ -147,7 +147,7 @@ function BackgroundCard() {
   return (
     <div className="space-y-2">
       <h3 className="text-sm font-medium">Background picture</h3>
-      <div className="divide-y rounded-lg border px-4">
+      <div className="divide-y rounded-lg border bg-card px-4 shadow-xs">
         <Row label="Picture" help="Shown behind the whole app, in this browser. Large pictures are made smaller to fit.">
           <div className="flex shrink-0 gap-2">
             <Button variant="outline" size="sm" onClick={() => file.current?.click()}>
@@ -283,7 +283,7 @@ export function AppearanceSettings() {
 
   return (
     <section className="space-y-6">
-      <div className="divide-y rounded-lg border px-4">
+      <div className="divide-y rounded-lg border bg-card px-4 shadow-xs">
         <Row label="Theme">
           <div role="radiogroup" aria-label="Theme" className="flex shrink-0 gap-0.5 rounded-lg border p-0.5">
             {THEMES.map(([v, Icon, label]) => (

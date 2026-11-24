@@ -13,7 +13,7 @@ import { ThinkSplitter } from '../models/reasoning.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { effortParams, listModels } from '../models/providers.ts';
 import { KINDS, STUDIO_PARAMS, studioTool } from '../chat/studio.ts';
-import type { SelfCheck } from './tools.ts';
+import { approvalOf, type ApprovalSrc, type SelfCheck } from './tools.ts';
 import { ensureIndexed, listPassages } from '../rag/chunks.ts';
 import { hybridSearch } from '../rag/embed.ts';
 import { startImages } from '../rag/images.ts';
@@ -132,9 +132,9 @@ function describe(nb: NotebookRow & { active_at: number }, full: boolean) {
 // The agent's notebook tools. Reading runs freely; writing asks in the "ask" approval mode, and a Studio item (which
 // costs a model's tokens) asks unless nothing asks; `mustPlan` holds every change until the plan is shown, as for files.
 // `dir`: the run's folder, from which nb_add_source takes files (none: that tool is left out).
-export function notebookAgentTools(o: { dir: string | null; approval: AgentOptions['approval']; mustPlan: boolean; conversationId: string; who: () => { provider: ProviderRow; model: string }; ui: boolean; check?: SelfCheck; write?: boolean }): [string, Entry][] {
-  const writeKey = () => (o.approval === 'ask' && !o.mustPlan ? 'agent:notebooks:write' : null);
-  const costKey = () => (o.approval === 'all' || o.mustPlan ? null : 'agent:notebooks:studio');
+export function notebookAgentTools(o: { dir: string | null; approval: ApprovalSrc; mustPlan: boolean; conversationId: string; who: () => { provider: ProviderRow; model: string }; ui: boolean; check?: SelfCheck; write?: boolean }): [string, Entry][] {
+  const writeKey = () => (approvalOf(o.approval) === 'ask' && !o.mustPlan ? 'agent:notebooks:write' : null);
+  const costKey = () => (approvalOf(o.approval) === 'all' || o.mustPlan ? null : 'agent:notebooks:studio');
   const held = () => {
     if (o.mustPlan) throw new Error('Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.');
   };

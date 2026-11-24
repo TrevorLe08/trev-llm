@@ -26,6 +26,8 @@ export const AgentOptions = z.object({
   notes: z.boolean().default(true), // a line to the user before its tool calls; never with a local model (chat/generate.ts)
 });
 export type AgentOptions = z.infer<typeof AgentOptions>;
+export type ApprovalSrc = AgentOptions['approval'] | (() => AgentOptions['approval']);
+export const approvalOf = (a: ApprovalSrc): AgentOptions['approval'] => (typeof a === 'function' ? a() : a);
 export const agentOptions = (json: string | null) => AgentOptions.parse(json ? JSON.parse(json) : {});
 
 // Ultracode, the agent's level above max thinking: the model's highest effort (capEffort), twice the step and token
@@ -261,6 +263,7 @@ export function agentPrompt(dir: string | null, attached = '', planFirst = false
     // Model-facing: the habits a strong coding agent keeps (Claude Code's and DeepSeek Harness's prompts say the same).
     'Working rules:',
     dir && '- Write code the way the files around it are written: same style, same libraries (check that a library is already used before you use it). Make the smallest change that does the task; do not rename, reformat or rewrite what was not asked.',
+    dir && '- Keep your thinking focused on decisions, structure and edge cases; do not draft full file contents or long code blocks inside your thinking — write the code directly in ws_write or ws_edit.',
     dir && '- To look at several things that do not depend on each other, call those tools together in one reply: reads run at the same time.',
     '- When a tool fails, read the error and fix its cause. Never make the same call again hoping for another result: after two tries that fail the same way, take another approach or call ask_user.',
     dir && '- Never delete many files, reset or force-push git, commit or push, unless the user asked for exactly that.',
@@ -296,9 +299,9 @@ export const todoItems = (a: Record<string, unknown>) => {
   const list = a.todos ?? a.items;
   return Array.isArray(list) ? (list as { text?: unknown; done?: unknown }[]) : [];
 };
-export function agentTools(folder: string | null, approval: AgentOptions['approval'] = 'ask', mustPlan = false, check: SelfCheck = { note: '' }): [string, Entry][] {
+export function agentTools(folder: string | null, approval: ApprovalSrc = 'ask', mustPlan = false, check: SelfCheck = { note: '' }): [string, Entry][] {
   const dir = folder ?? '';
-  const writeKey = () => (approval === 'ask' && !mustPlan ? `agent:${dir}:write` : null); // held: no card for a refusal
+  const writeKey = () => (approvalOf(approval) === 'ask' && !mustPlan ? `agent:${dir}:write` : null); // held: no card for a refusal
   const ok = (text: string) => ({ ok: true, text: cap(text) });
   const held = () => {
     if (mustPlan) throw new Error('Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.');
@@ -502,7 +505,7 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
         ),
         // asked every time; "Always" covers that program (its first word) in this folder only, never what is chained
         // to it: a command that runs others (;, &&, |, >, $(…), a second line) is asked as a whole
-        approvalKey: (a) => (approval === 'all' || mustPlan ? null : `agent:${dir}:run:${runKey(String(a.command ?? ''))}`),
+        approvalKey: (a) => (approvalOf(approval) === 'all' || mustPlan ? null : `agent:${dir}:run:${runKey(String(a.command ?? ''))}`),
         run: async (a, signal) => {
           const command = String(a.command ?? '').trim();
           if (!command) return { ok: false, text: 'command is empty' };

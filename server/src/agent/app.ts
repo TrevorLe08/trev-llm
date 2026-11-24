@@ -8,7 +8,7 @@ import YAML from 'yaml';
 import { SKILLS_DIR } from '../core/db.ts';
 import { checkSkill, installFiles, scanSkills } from '../tools/skills.ts';
 import { byName } from './notebooks.ts';
-import type { AgentOptions } from './tools.ts';
+import { approvalOf, type ApprovalSrc } from './tools.ts';
 // The Help page's own text, so the agent explains the app as the user reads it there (the server and the client ship together).
 import { GUIDES } from '../../../client/src/components/help/guides.ts';
 
@@ -40,8 +40,8 @@ async function mcpLine(r: ReturnType<typeof listServers>[number]) {
   return `- ${r.name} (${r.transport}) · ${state}`;
 }
 
-export function appAgentTools(o: { approval: AgentOptions['approval']; mustPlan: boolean }): [string, Entry][] {
-  const writeKey = () => (o.approval === 'ask' && !o.mustPlan ? 'agent:app:write' : null);
+export function appAgentTools(o: { approval: ApprovalSrc; mustPlan: boolean }): [string, Entry][] {
+  const writeKey = () => (approvalOf(o.approval) === 'ask' && !o.mustPlan ? 'agent:app:write' : null);
   const ok = (text: string) => ({ ok: true, text: cap(text) });
   const guides = Object.keys(GUIDES);
   return [

@@ -227,7 +227,7 @@ export function folderPictures(dir: string): PictureStore {
 
 // image_create, offered only once an image model is picked. `approval` null: it runs without asking (an agent run
 // that may change files freely); otherwise the key the user can "Always allow". `held` refuses it until a plan is shown.
-export function imageTool(store: PictureStore, conv: Pick<ConversationRow, 'id' | 'project_id'>, o: { approval?: string | null; held?: () => void } = {}): [string, Entry][] {
+export function imageTool(store: PictureStore, conv: Pick<ConversationRow, 'id' | 'project_id'>, o: { approval?: string | null | (() => string | null); held?: () => void } = {}): [string, Entry][] {
   const choice = imageChoice();
   if (!choice) return [];
   return [
@@ -245,7 +245,7 @@ export function imageTool(store: PictureStore, conv: Pick<ConversationRow, 'id' 
           },
           ['prompt', 'name'],
         ),
-        approvalKey: () => (o.approval === undefined ? 'image_create' : o.approval),
+        approvalKey: () => (o.approval === undefined ? 'image_create' : typeof o.approval === 'function' ? o.approval() : o.approval),
         run: async (a, signal) => {
           o.held?.();
           const prompt = String(a.prompt ?? '').trim();

@@ -79,8 +79,8 @@ projects.post('/:id/files', (req, res) => {
     if (!a) throw new HttpError(400, 'File not found');
     return { a, path: path === a.name ? '' : path };
   });
-  const incoming = new Set(rows.map((r) => r.path || r.a.name));
-  const replaced = have.filter((f) => incoming.has(f.path) && !rows.some((r) => r.a.id === f.id));
+  const incoming = new Set(rows.map((r) => (r.path || r.a.name).toLowerCase())); // Readme.md replaces readme.md, as taken() sees it
+  const replaced = have.filter((f) => incoming.has(f.path.toLowerCase()) &&!rows.some((r) => r.a.id === f.id));
   const kept = have.filter((f) => !replaced.includes(f));
   const count = kept.length + rows.filter((r) => !kept.some((f) => f.id === r.a.id)).length;
   const bytes = kept.reduce((n, f) => n + f.size, 0) + rows.reduce((n, r) => n + (kept.some((f) => f.id === r.a.id) ? 0 : r.a.size), 0);

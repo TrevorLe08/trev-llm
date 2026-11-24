@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { ArrowUp, BookOpenText, Cloud, Paperclip, Plus, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X, type LucideIcon } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { showError, toggleOverview, toggleSearchFirst, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
-import { compact, say, send, stop } from '@/state/chat.ts';
+import { compact, say, send, setConversationApproval, stop } from '@/state/chat.ts';
 import { selectedModel } from '@/state/models.ts';
 import { conversationQuery, notebookQuery, skillsQuery } from '@/api/queries.ts';
 import { confirmCloudSend, useDestination } from '@/state/privacy.ts';
@@ -16,9 +16,12 @@ import { addSources } from '@/state/notebooks.ts';
 import type { AgentOptions, Attachment } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { chatPath } from '@/lib/paths.ts';
 import { slashAt, takeSlash } from '@/lib/slash';
+import { parseApproval } from '@/lib/approval.ts';
+import ApprovalPicker from '@/components/chat/ApprovalPicker.tsx';
 import { CHAT_ACCEPT, FileChip, rejectReason } from '@/components/chat/FileChip.tsx';
 import { projectFilesOnly } from '@/components/projects/NewProjectDialog.tsx';
 import { sourceFilesOnly } from '@/components/notebooks/sources.ts';
@@ -30,12 +33,12 @@ import EffortPicker from '@/components/chat/EffortPicker.tsx';
 import AskCard from '@/components/chat/AskCard.tsx';
 
 // A chip above the text: a picked skill or command, in the accent colour.
-const CHIP = 'inline-flex items-center gap-1.5 rounded-full border border-primary/70 px-2.5 py-0.5 text-xs font-medium text-primary';
+const CHIP = 'inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary';
 
 // `projectId` / `notebookId`: a new chat started here is created in that project or notebook; `agentDir`: as an agent
 // run working in that folder (with `agent`: its approval mode and limits; a project or notebook then is what it may read).
 // `strip`: what the page adds to the strip over the box (an agent run's folder and buttons), after the provider.
-export default function Composer({ conversationId, projectId, notebookId, agentDir, agent, placeholder, strip }: { conversationId?: string; projectId?: string; notebookId?: string; agentDir?: string; agent?: AgentOptions; placeholder?: string; strip?: React.ReactNode }) {
+export default function Composer({ conversationId, projectId, notebookId, agentDir, agent, onApprovalChange, placeholder, strip }: { conversationId?: string; projectId?: string; notebookId?: string; agentDir?: string; agent?: AgentOptions; onApprovalChange?: (approval: AgentOptions['approval']) => void; placeholder?: string; strip?: React.ReactNode }) {
   const toolsEnabled = useStore((s) => s.toolsEnabled);
   const overview = useStore((s) => s.overview);
   const searchFirst = useStore((s) => s.searchFirst);
@@ -279,20 +282,30 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       : []),
   ];
 
+  const isAgent = agentDir !== undefined || chat?.agent_dir != null;
+  const approval = agent?.approval ?? parseApproval(chat?.agent_json);
+  const changeApproval = (v: AgentOptions['approval']) => {
+    if (onApprovalChange) onApprovalChange(v);
+    else if (conversationId) void setConversationApproval(conversationId, v);
+  };
+
+  const canSend = !uploading && !!(text.trim() || files.length || chosen.length || cmd);
+
   return (
     <div className="px-4 pb-4">
       {conversationId && <AskCard conversationId={conversationId} agent={chat?.agent_dir != null} onAnswer={answer} />}
-      {/* the strip and the box in one frame, as Antigravity's: three layers apart, the page, the frame a step lighter (in
-          the light theme a step greyer) and the box another step lighter (white), so what is under what shows */}
-      <div className="mx-auto max-w-4xl rounded-[1.75rem] border bg-muted/70 p-1 dark:bg-card">
-      <ChatStrip lockedProviderId={conversationId ? chat?.provider_id : null} projectId={inProject} panel={!inNotebook}>
+      {/* the strip and the box in one frame, as Antigravity's: three layers apart, the page, the frame and the box,
+          tinted softly by the theme's accent while keeping background-picture blur intact */}
+      <div className="composer-frame mx-auto max-w-4xl rounded-[1.75rem] border p-1">
+      <ChatStrip lockedProviderId={conversationId ? chat?.provider_id : null} projectId={inProject}>
         {strip}
       </ChatStrip>
       <div
         ref={box}
+        data-dragging={dragging || undefined}
         className={cn(
-          'relative rounded-3xl border bg-card dark:bg-[oklch(0.28_0.008_260)] shadow-[0_1px_2px_oklch(0.2_0.01_260/0.06),0_8px_24px_-12px_oklch(0.2_0.01_260/0.12)] transition-[color,box-shadow,border-color] focus-within:border-ring/60 focus-within:ring-[3px] focus-within:ring-ring/15 dark:shadow-[0_1px_2px_oklch(0_0_0/0.3),0_10px_30px_-14px_oklch(0_0_0/0.6)]',
-          dragging && `${DROP_RING} focus-within:border-primary`,
+          'composer-box relative rounded-3xl border transition-[color,box-shadow,border-color,background-color]',
+          dragging && DROP_RING,
         )}
         {...dropProps}
       >
@@ -406,9 +419,9 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
         />
         {/* under the text, as Antigravity's: the + menu and the model on the left, the effort and Send on the right */}
         <div className="flex items-center gap-1 px-2 pb-2">
-          <DropdownMenu open={more} onOpenChange={setMore}>
+          <DropdownMenu open={more} onOpenChange={setMore} modal={false}>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="shrink-0 rounded-full" aria-label={more ? 'Close the menu' : 'Attach files and switches'} title="Attach files, tools, profile…">
+              <Button variant="ghost" size="icon" className="shrink-0 rounded-full hover:bg-muted dark:hover:bg-muted" aria-label={more ? 'Close the menu' : 'Attach files and switches'} title="Attach files, tools, profile…">
                 {uploading ? <Spinner kind="busy" /> : <Plus className={cn('size-5 transition-transform duration-200', more && 'rotate-45')} />}
               </Button>
             </DropdownMenuTrigger>
@@ -437,7 +450,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
                     <span className="block">{w.label}</span>
                     <span className="block truncate text-xs text-muted-foreground">{w.hint}</span>
                   </span>
-                  <span className={cn('text-xs font-medium', w.on ? 'text-primary' : 'text-muted-foreground')}>{w.on ? 'On' : 'Off'}</span>
+                  <Switch checked={w.on} tabIndex={-1} aria-hidden className="pointer-events-none" />
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -455,11 +468,12 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           />
           <ModelPicker />
           <span className="flex-1" />
-          <EffortPicker agent={agentDir !== undefined || chat?.agent_dir != null} />
+          {isAgent && <ApprovalPicker value={approval} onChange={changeApproval} />}
+          <EffortPicker agent={isAgent} />
           {streaming ? (
             <>
               {runBusy && text.trim() && (
-                <Button size="icon" className="shrink-0 rounded-full" onClick={() => void submit()} aria-label="Send to the agent while it works" title="The agent reads it before its next step">
+                <Button size="icon" className="shrink-0 rounded-full shadow-sm shadow-primary/30" onClick={() => void submit()} aria-label="Send to the agent while it works" title="The agent reads it before its next step">
                   <ArrowUp />
                 </Button>
               )}
@@ -468,7 +482,14 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
               </Button>
             </>
           ) : (
-            <Button size="icon" className="shrink-0 rounded-full" onClick={() => void submit()} disabled={uploading || (!text.trim() && !files.length && !chosen.length && !cmd)} aria-label="Send">
+            <Button
+              variant={canSend ? 'default' : 'secondary'}
+              size="icon"
+              className={cn('shrink-0 rounded-full transition-all', canSend && 'shadow-sm shadow-primary/30')}
+              onClick={() => void submit()}
+              disabled={!canSend}
+              aria-label="Send"
+            >
               <ArrowUp />
             </Button>
           )}
@@ -479,10 +500,10 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
         <p
           className={cn(
             'mx-auto mt-2 flex max-w-4xl items-center gap-1.5 px-3 text-xs',
-            blocked ? 'text-destructive' : cloud ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground',
+            blocked ? 'text-destructive' : cloud ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400',
           )}
         >
-          {cloud ? <Cloud className="size-3.5 shrink-0" /> : <ShieldCheck className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-500" />}
+          {cloud ? <Cloud className="size-3.5 shrink-0" /> : <ShieldCheck className="size-3.5 shrink-0" />}
           {blocked
             ? `${blocked}: ${provider.name} is a cloud provider, pick a local one`
             : cloud

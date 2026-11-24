@@ -38,7 +38,7 @@ export function PrivacySettings() {
   return (
     <div className="space-y-8">
       <section>
-        <div className="divide-y rounded-lg border px-4">
+        <div className="divide-y rounded-lg border bg-card px-4 shadow-xs">
           <Row
             id="privacy-local-only"
             title="Local only mode"
@@ -58,7 +58,7 @@ export function PrivacySettings() {
 
       <section className="space-y-2">
         <h2 className="text-sm font-medium">Where your providers run</h2>
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y rounded-lg border bg-card shadow-xs">
           {providers.map((p) => (
             <li key={p.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
               {p.location === 'local' ? (
@@ -107,7 +107,7 @@ function AppLock() {
   };
 
   return (
-    <section className="space-y-3 rounded-lg border p-4">
+    <section className="space-y-3 rounded-lg border bg-card p-4 shadow-xs">
       <div className="flex items-start gap-3">
         <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <div className="flex-1 space-y-1">

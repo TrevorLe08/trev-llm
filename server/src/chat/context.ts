@@ -91,6 +91,28 @@ export function toolParts(t: Toolset | null): Pick<ContextParts, 'mcp' | 'skills
   return { mcp, skills: shared > 0 ? [{ name: 'skill_read + skill_run + instructions', tokens: shared }, ...lines] : lines };
 }
 
+export const AUTO_COMPACT_RATIO = 0.65; // auto-compact earlier messages once context reaches 65% of the model's window
+const MIN_COMPACT_CHAT = 1000;
+
+// Decides whether earlier messages should be summarized before the next turn.
+// Requires enough message tokens so static overhead (system prompt / project files) alone cannot trigger a loop.
+export function shouldAutoCompact(p: {
+  ctx?: number;
+  lastUsed?: number;
+  lastChat?: number;
+  estHistory: number;
+  isAgent: boolean;
+  agentFallback: number;
+}): boolean {
+  if (p.ctx && p.ctx > 0) {
+    const used = Math.max(p.lastUsed ?? 0, p.estHistory);
+    if (used < p.ctx * AUTO_COMPACT_RATIO) return false;
+    const chatTokens = Math.max(p.lastChat ?? 0, p.estHistory);
+    return chatTokens >= Math.min(MIN_COMPACT_CHAT, p.ctx * 0.05);
+  }
+  return p.isAgent && p.estHistory >= p.agentFallback;
+}
+
 // Scales the text estimates so the parts add up to the real prompt_tokens; whatever text can't explain goes to images.
 export function splitContext(p: ContextParts, promptTokens?: number): ContextSplit {
   const text = p.system + sum(p.mcp) + sum(p.skills) + p.chat + (p.summary ?? 0) + (p.project ?? 0) + p.files;

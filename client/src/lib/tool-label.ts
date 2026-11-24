@@ -1,4 +1,4 @@
-import type { ToolCall } from '../types.ts';
+import type { Round, ToolCall } from '../types.ts';
 
 // How a tool call reads in the steps of a reply: "Edited src/a.cpp +3 −1", "Searched "foo"", "Ran g++ main.cpp".
 // `file`: the target is a file, shown with its icon. `kind` groups calls for the summary line of a reply's steps.
@@ -55,6 +55,56 @@ export function stepText(content: string) {
       }
     })
     .trim();
+}
+
+export type StepItem =
+  | { kind: 'said'; text: string; round: number; index: number }
+  | { kind: 'think'; text: string; ms?: number; start?: number; round: number }
+  | { kind: 'call'; call: ToolCall; round: number };
+
+export type LiveSegment =
+  | { kind: 'work'; key: string; items: StepItem[]; calls: ToolCall[] }
+  | { kind: 'note'; key: string; text: string; round: number };
+
+function workKey(first: StepItem) {
+  const suffix = first.kind === 'call' ? first.call.id : first.kind === 'said' ? String(first.index) : '0';
+  return `work-${first.round}-${first.kind}-${suffix}`;
+}
+
+// Splits a live tool-using reply into alternating work segments (thinking + tool calls) and standalone progress notes
+// written between tool calls, so live notes can appear outside the work card while keeping chronological order.
+export function splitLiveSteps(rounds: Round[], perRound: boolean): LiveSegment[] {
+  const segments: LiveSegment[] = [];
+  let items: StepItem[] = [];
+  let calls: ToolCall[] = [];
+
+  const flush = () => {
+    if (!items.length) return;
+    segments.push({ kind: 'work', key: workKey(items[0]), items, calls });
+    items = [];
+    calls = [];
+  };
+
+  for (let i = 0; i < rounds.length; i++) {
+    const r = rounds[i];
+    if (r.said?.length) {
+      for (let n = 0; n < r.said.length; n++) items.push({ kind: 'said', text: r.said[n], round: i, index: n });
+    }
+    if (perRound && r.reasoning) {
+      items.push({ kind: 'think', text: r.reasoning, ms: r.thinkMs, start: r.thinkStart, round: i });
+    }
+    const note = stepText(r.content);
+    if (note) {
+      flush();
+      segments.push({ kind: 'note', key: `note-${i}`, text: note, round: i });
+    }
+    for (const call of r.calls) {
+      items.push({ kind: 'call', call, round: i });
+      calls.push(call);
+    }
+  }
+  flush();
+  return segments;
 }
 
 // A browser step with the description the agent gave it: "Using browser · Try W to walk forward".

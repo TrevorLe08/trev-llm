@@ -15,6 +15,7 @@ import { Panel } from '@/pages/ProjectPage.tsx';
 import BrowseButton from '@/components/layout/BrowseButton.tsx';
 import RisingText from '@/components/layout/RisingText.tsx';
 import { pickable, useModels } from '@/state/models.ts';
+import { APPROVAL_MODES, approvalMeta } from '@/lib/approval.ts';
 import type { AgentOptions } from '@/types.ts';
 
 // What the next task starts with: the last folder and choices, so a run is set up once.
@@ -30,13 +31,6 @@ const load = (): Setup => {
   } catch {
     return DEFAULTS;
   }
-};
-
-// the choice's short name for the menu, and what it means under it
-const APPROVAL: Record<AgentOptions['approval'], [string, string]> = {
-  ask: ['Ask before each change', 'You approve every change (files, notes, sources) and every command.'],
-  edits: ['Ask only for commands', 'It changes files and notes without asking; you approve each command and Studio item.'],
-  all: ['Never ask', ''],
 };
 
 // The Study buttons: a task each, put in the box to read and send (the agent asks what it needs with its card).
@@ -122,6 +116,7 @@ export default function AgentPage() {
               <Composer
                 agentDir={dir}
                 agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, planModel, subModel, notebooks: !!setup.notebooks, notes: setup.notes !== false }}
+                onApprovalChange={(approval) => pick({ approval })}
                 projectId={read ? read.slice('trev:'.length) : undefined}
                 placeholder={
                   dir
@@ -199,14 +194,14 @@ export default function AgentPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {Object.entries(APPROVAL).map(([v, [label]]) => (
-                      <SelectItem key={v} value={v}>
-                        {label}
+                    {APPROVAL_MODES.map((m) => (
+                      <SelectItem key={m.id} value={m.id}>
+                        {m.title}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-                {setup.approval !== 'all' && <p className="mt-2 text-xs text-muted-foreground">{APPROVAL[setup.approval][1]}</p>}
+                {setup.approval !== 'all' && <p className="mt-2 text-xs text-muted-foreground">{approvalMeta(setup.approval).description}</p>}
                 {setup.approval === 'all' && <Warning>It changes files and runs commands without asking. Undo puts files back; what commands did outside the folder stays.</Warning>}
               </Panel>
             </div>

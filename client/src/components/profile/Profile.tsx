@@ -43,7 +43,7 @@ export function ProfileSettings() {
   const dirty = JSON.stringify(p) !== JSON.stringify(saved);
 
   return (
-    <section className="space-y-5 rounded-lg border p-4">
+    <section className="space-y-5 rounded-lg border bg-card p-4 shadow-xs">
       <div className="flex items-center gap-4">
         <UserAvatar profile={p} className="size-20 text-2xl" />
         <div className="flex flex-wrap gap-2">

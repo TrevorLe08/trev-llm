@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useShallow } from 'zustand/react/shallow';
-import { useMatch } from 'react-router';
-import { Cpu, Lock, PanelLeftOpen, PanelRightClose, PanelRightOpen, RefreshCw, WifiOff } from 'lucide-react';
-import { toggleParams, toggleSidebar, useStore } from '@/state/store.ts';
+import { Cpu, Lock, RefreshCw, WifiOff } from 'lucide-react';
+import { useStore } from '@/state/store.ts';
 import { loadModel, loadModels, setProvider, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
 import { providersQuery } from '@/api/queries.ts';
 import { useLlamaProgress } from '@/api/llama.ts';
@@ -18,12 +17,12 @@ import { cn } from '@/lib/utils';
 
 // The strip over the chat box, as Antigravity has its folder and branch there; the app has no top bar, so the chat
 // keeps the height. The provider (with its reload and whether it can be reached), a llama.cpp model's loading, then
-// what the page adds (`children`: an agent run's folder and buttons), and the info panel's button on the right.
+// what the page adds (`children`: an agent run's folder and buttons).
 // lockedProviderId: the chat's provider, which cannot change mid-chat. projectId: a Trev whose "local only" rules out
-// cloud providers. panel: the page has the info panel (not a notebook, which has its own side panels).
-export default function ChatStrip({ lockedProviderId, projectId, panel = true, children }: { lockedProviderId?: string | null; projectId?: string | null; panel?: boolean; children?: React.ReactNode }) {
+// cloud providers.
+export default function ChatStrip({ lockedProviderId, projectId, children }: { lockedProviderId?: string | null; projectId?: string | null; children?: React.ReactNode }) {
   // only the fields shown here: the stream itself changes every frame and must not re-render the strip
-  const s = useStore(useShallow((st) => ({ providerId: st.providerId, model: st.model, showParams: st.narrow ? st.drawer === 'info' : st.showParams, busy: !!st.streaming })));
+  const s = useStore(useShallow((st) => ({ providerId: st.providerId, model: st.model, busy: !!st.streaming })));
   const { data: providers = [] } = useQuery(providersQuery);
   const { models, error: modelsError, loading: modelsLoading } = useModels();
   const provider = useCurrentProvider();
@@ -36,18 +35,11 @@ export default function ChatStrip({ lockedProviderId, projectId, panel = true, c
   const checked = useQuery(networkQuery).isSuccess; // shown only once the server has really checked
   const cutOff = !online && !!provider && !isLocal(provider); // the chosen provider needs internet that isn't there
   const cloudBlock = useCloudBlock(projectId);
-  // on the Agent tab a collapsed sidebar is gone, rail and all (Sidebar.tsx): its button to open it again is here
-  const sidebarGone = !!useMatch('/agent/*') && !useStore((st) => (st.narrow ? st.drawer === 'sidebar' : st.showSidebar));
   const icon = 'size-7 text-muted-foreground';
 
   return (
     // as tall as the provider's name: the strip takes little room above the box
     <div className="flex min-w-0 flex-wrap items-center gap-0.5 px-1.5 pt-0.5 text-xs">
-      {sidebarGone && (
-        <Button variant="ghost" size="icon-sm" className={icon} onClick={toggleSidebar} aria-label="Open sidebar" title="Open sidebar (Ctrl+B)">
-          <PanelLeftOpen />
-        </Button>
-      )}
       <Select value={s.providerId} onValueChange={(v) => void setProvider(v)} disabled={s.busy || !!locked}>
         <SelectTrigger
           aria-label="Provider"
@@ -110,12 +102,7 @@ export default function ChatStrip({ lockedProviderId, projectId, panel = true, c
         </>
       )}
       {modelsError && <span className="min-w-0 truncate text-destructive" title={modelsError}>{modelsError}</span>}
-      {children ?? <span className="flex-1" />}
-      {panel && (
-        <Button variant="ghost" size="icon-sm" className={icon} onClick={toggleParams} aria-label={s.showParams ? 'Hide info panel' : 'Show info panel'} title={s.showParams ? 'Hide info panel' : 'Show info panel'}>
-          {s.showParams ? <PanelRightClose /> : <PanelRightOpen />}
-        </Button>
-      )}
+      {children}
       <LlamaLoadDialog target={loadCfg} onClose={() => setLoadCfg(null)} />
     </div>
   );

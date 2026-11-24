@@ -36,6 +36,7 @@ export function startOcr() {
 
 // At startup: the unfinished jobs, and a job for the PDF sources added before garbled pages were looked for.
 export function resumeOcr() {
+  run("DELETE FROM attachment_pages WHERE attachment_id IN (SELECT id FROM attachments WHERE mime LIKE 'image/%')"); // saved by earlier versions
   for (const a of all<{ id: string; text: string }>("SELECT id, text FROM attachments WHERE mime = 'application/pdf' AND text IS NOT NULL AND id IN (SELECT attachment_id FROM notebook_sources) AND id NOT IN (SELECT attachment_id FROM ocr_jobs)")) {
     const saved = get<{ starts: string }>('SELECT starts FROM attachment_pages WHERE attachment_id = ?', a.id);
     if (!saved || !existsSync(path.join(UPLOAD_DIR, a.id))) continue;
@@ -135,18 +136,18 @@ async function runJob(job: Job) {
     };
     await Promise.all(Array.from({ length: Math.max(1, Math.min(LANES, todo.length)) }, (_, i) => lane(i === 0)));
     if (failure) throw failure;
-    if (exists(id) && layer) finish(id, layer);
+    if (exists(id) && layer) finish(id, layer, workerData.image);
   } catch (err) {
     setJob(id, 'error', (err instanceof Error ? err.message : String(err)).slice(0, 200));
   }
 }
 
 // Every page again, as pdfText joins them: the text layer's text, or the OCR text for the pages that were read.
-function finish(id: string, layer: string[]) {
+function finish(id: string, layer: string[], image: boolean) {
   const read = new Map(all<{ page: number; text: string }>('SELECT page, text FROM ocr_pages WHERE attachment_id = ?', id).map((r) => [r.page, r.text]));
   const { text, starts } = joinPages(layer.map((t, i) => read.get(i + 1) || t)); // ||: a page OCR could not read keeps the text it had
   run('UPDATE attachments SET text = ? WHERE id = ?', text.slice(0, MAX_TEXT), id);
-  savePages(id, starts);
+  if (!image) savePages(id, starts); // an image has no pages: its passages cite no "page 1" of a PDF
   dropIndex(id);
   setJob(id, 'done');
 }

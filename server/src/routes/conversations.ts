@@ -11,7 +11,7 @@ import { getProject } from '../chat/projects.ts';
 import { children, descend } from '../chat/tree.ts';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { AgentOptions, agentFolder, inDir, readText, walk } from '../agent/tools.ts';
+import { AgentOptions, agentFolder, agentOptions, inDir, readText, walk } from '../agent/tools.ts';
 import { awaitsDecision } from '../tools/index.ts';
 import { dropSnapshots, hasGit, review, undo } from '../agent/snapshot.ts';
 import { jobsIn, stopBackground } from '../agent/background.ts';
@@ -84,14 +84,21 @@ conversations.get('/:id', (req, res) => {
   res.json(view(req.params.id));
 });
 
-// Rename, or move into / out of a project (projectId null).
+// Rename, move into / out of a project (projectId null), or update an agent run's approval mode.
 conversations.patch('/:id', (req, res) => {
-  const b = z.object({ title: z.string().trim().min(1).max(200), projectId: z.string().min(1) }).partial().parse(req.body);
+  const b = z
+    .object({ title: z.string().trim().min(1).max(200), projectId: z.string().min(1), approval: AgentOptions.shape.approval })
+    .partial()
+    .parse(req.body);
   const c = getConversation(req.params.id);
   // A project chat belongs to its project for good; only a plain chat can join one.
   if (b.projectId !== undefined && c.project_id && b.projectId !== c.project_id) throw new HttpError(400, 'A chat in a Trev stays in that Trev');
   if (b.projectId && c.notebook_id) throw new HttpError(400, 'A chat in a notebook stays in that notebook');
   if (b.projectId !== undefined && c.agent_dir !== null) throw new HttpError(400, 'An agent run stays on the Agent tab');
+  if (b.approval !== undefined) {
+    if (c.agent_dir === null) throw new HttpError(400, 'Only an agent run has an approval mode');
+    run('UPDATE conversations SET agent_json = ? WHERE id = ?', JSON.stringify({ ...agentOptions(c.agent_json), approval: b.approval }), c.id);
+  }
   if (b.title !== undefined) run('UPDATE conversations SET title = ? WHERE id = ?', b.title, c.id);
   if (b.projectId) {
     // a chat already answered by a cloud model can't join a local-only project: its history has left the computer

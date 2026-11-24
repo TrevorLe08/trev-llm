@@ -1,13 +1,29 @@
 // A model's id as people read it. Ids are lowercase words joined by dashes ("gemini-3.6-flash"), behind a router's
 // route ("openrouter/anthropic/claude-haiku-5.5"). The id itself stays what is sent and saved; only the label changes.
 
-// "gemini-3.6-flash" → "Gemini 3.6 Flash": dashes and underscores become spaces and each word starts upper case; the
-// rest of a word is kept ("DeepSeek", "V4.1", "8b"), so a name already written out stays as it is.
-export const prettyModel = (name: string) =>
-  name
-    .replace(/[-_]+/g, ' ')
-    .trim()
+const VERSION_NUM = /^(?:0|[1-9]\d{0,2})$/;
+const VERSION_HEAD = /^(?:v)?(?:0|[1-9]\d{0,2})(?:\.\d+)*$/i;
+
+// "gemini-3.6-flash" → "Gemini 3.6 Flash": dashes and underscores become spaces, numeric version tokens join with "."
+// ("claude-opus-5-5" → "Claude Opus 5.5", "deepseek v 4 1" → "Deepseek V4.1", while "mistral 3 14b" stays "Mistral 3 14b"),
+// and each word starts upper case; the rest of a word is kept ("DeepSeek", "V4.1", "8b").
+export function prettyModel(name: string) {
+  const words = name.replace(/[-_]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const out: string[] = [];
+  for (const w of words) {
+    const prev = out.at(-1);
+    if (prev && /^v$/i.test(prev) && VERSION_NUM.test(w)) {
+      out[out.length - 1] = `${prev}${w}`;
+    } else if (prev && VERSION_HEAD.test(prev) && VERSION_NUM.test(w)) {
+      out[out.length - 1] = `${prev}.${w}`;
+    } else {
+      out.push(w);
+    }
+  }
+  return out
+    .join(' ')
     .replace(/(^|\s)(\p{Ll})/gu, (_, space: string, c: string) => space + c.toUpperCase());
+}
 
 // The id after its route: "openrouter/anthropic/claude-haiku-5.5" → "claude-haiku-5.5".
 export const baseModel = (id: string) => id.slice(id.lastIndexOf('/') + 1) || id;

@@ -13,6 +13,13 @@ import ZoomImage from '@/components/chat/ZoomImage.tsx';
 // What a notebook answer was given from its sources, for its [n] buttons (lib/remark-cite.ts makes them).
 export const CiteContext = createContext<NonNullable<Stats['sources']> | undefined>(undefined);
 
+// The notebook whose sources are shown, where the URL has none (Studio results opened in an agent chat).
+export const NotebookIdContext = createContext('');
+function useNotebookId() {
+  const given = useContext(NotebookIdContext);
+  return useParams().notebookId ?? given;
+}
+
 const EXCERPT = 2000; // characters of the passage shown
 
 // [n] in an answer: a passage the AI was given opens on click; any other number shows as an error.
@@ -42,7 +49,7 @@ export function CiteRef({ n }: { n: number }) {
 
 // The pictures of a source at a place in its text: on its page, slide or nearby.
 export function SourcePictures({ id, start, length, name }: { id: string; start: number; length: number; name: string }) {
-  const { notebookId = '' } = useParams();
+  const notebookId = useNotebookId();
   const { data: pictures = [] } = useQuery({
     queryKey: ['notebook-source-pictures', notebookId, id, start, length],
     queryFn: () => api<{ id: string }[]>(`/notebooks/${notebookId}/sources/${id}/pictures?start=${start}&length=${length}`),
@@ -60,7 +67,7 @@ export function SourcePictures({ id, start, length, name }: { id: string; start:
 }
 
 function CiteDialog({ n, cite, onClose }: { n: number; cite: Cite; onClose: () => void }) {
-  const { notebookId = '' } = useParams();
+  const notebookId = useNotebookId();
   const { data, error } = useQuery({
     queryKey: ['notebook-source-text', notebookId, cite.attachment_id],
     queryFn: () => api<{ text: string | null }>(`/notebooks/${notebookId}/sources/${cite.attachment_id}/text`),

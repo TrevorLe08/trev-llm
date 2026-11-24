@@ -52,6 +52,7 @@ const KINDS: StudioKind[] = [
     most: 50,
     difficulty: true,
     extend: true,
+    types: true,
     topic: { label: FOCUS, hints: ['A quiz to get me ready for the exam on chapter 2', 'Only about one source, e.g. "the lecture notes"', 'Only the key concepts, not the details'] },
   },
   { kind: 'summary', label: 'Summary', icon: FileText, bg: 'bg-emerald-500/15', text: 'text-emerald-500', hidden: true, count: 'parts', reads: 30_000, topic: { label: FOCUS, hints: ['A one-page summary of chapter 3', 'Only the parts about memory', 'Short, in bullet points'] } },

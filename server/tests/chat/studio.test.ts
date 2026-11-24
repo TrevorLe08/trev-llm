@@ -88,6 +88,9 @@ test('parseShape: fences and words around the object are fine; bad JSON or shape
   const shape = z.object({ title: z.string(), points: z.array(z.string()).min(1) });
   assert.deepEqual(parseShape('Here:\n```json\n{"title":"T","points":["a"]}\n```', shape), { ok: true, value: { title: 'T', points: ['a'] } });
   assert.deepEqual(parseShape('no object', shape), { ok: false, error: 'there is no JSON object in it' });
+  // braces in the words around the block (LaTeX) do not spoil it; ``` inside the JSON's strings do not cut it short
+  assert.deepEqual(parseShape('Note $\\frac{1}{2}$:\n```json\n{"title":"T","points":["a"]}\n```\nSee $x^{2}$.', shape), { ok: true, value: { title: 'T', points: ['a'] } });
+  assert.deepEqual(parseShape('```json\n{"title":"T","points":["```js\\nx\\n```"]}\n```', shape), { ok: true, value: { title: 'T', points: ['```js\nx\n```'] } });
   assert.match((parseShape('{"title": "T", "points": ["a",', shape) as { error: string }).error, /^there is no JSON object|^it is not valid JSON/);
   assert.match((parseShape('{"title":"T","points":[}', shape) as { error: string }).error, /^it is not valid JSON/);
   assert.match((parseShape('{"title":"T","points":[]}', shape) as { error: string }).error, /^it does not have the right shape: points:/);
@@ -380,6 +383,56 @@ test('quiz: each option keeps its reason through the shuffle; a hint is kept; re
     assert.equal(x.options[x.answer], 'Ổ cứng');
     assert.equal(x.hint, 'không mất khi tắt máy');
   }
+});
+
+test('quiz types: multi and cloze checked, their answers follow the shuffle; the request asks for the types picked', async () => {
+  const shape = (q: unknown) => KINDS.quiz.shape.safeParse({ title: 'T', questions: [q, q, q] }).success;
+  const multi = { type: 'multi', question: 'Lưu lâu dài? (Chọn 2)', options: ['Ổ cứng', 'RAM', 'SSD', 'Cache'], answers: [0, 2], explanation: 'e', source: 'r.md', quote: 'Ổ cứng lưu dữ liệu lâu dài' };
+  const cloze = { type: 'cloze', question: '___ lưu dữ liệu ___ còn ___ thì mất khi tắt máy.', options: ['lâu dài', 'Ổ cứng', 'RAM', 'cache', 'tạm'], answers: [1, 0, 2], explanation: 'e', source: 'r.md', quote: 'Ổ cứng lưu dữ liệu lâu dài' };
+  assert.ok(shape(multi) && shape(cloze));
+  assert.ok(!shape({ ...multi, answers: [0] })); // one right option is a single question
+  assert.ok(!shape({ ...multi, answers: [0, 1, 2, 3] })); // every option right
+  assert.ok(!shape({ ...cloze, answers: [1, 0] })); // a blank with no piece
+  assert.ok(!shape({ ...cloze, answers: [1, 1, 2] })); // one piece in two blanks
+  assert.ok(!shape({ ...cloze, options: ['lâu dài', 'Ổ cứng', 'RAM', 'tạm'] })); // only one piece to spare
+  assert.ok(!shape({ ...cloze, question: 'Không có ô trống.' }));
+
+  const id = (await call('POST', '/notebooks', { name: 'Types' })).data.notebook.id as string;
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'ty', 'r.md', 'text/plain', 10, 'Ổ cứng lưu dữ liệu lâu dài.', Date.now());
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'ty' }] });
+  type Q = { options: string[]; answers: number[] };
+  const o = (await make(id, [{ content: JSON.stringify({ title: 'Q', questions: [multi, cloze, multi, cloze, multi, cloze] }) }], 'quiz', { questionTypes: ['multi', 'cloze'] })) as Out & { content: { questions: Q[] } };
+  assert.equal(o.status, 'done');
+  for (const [i, x] of (o.content.questions as Q[]).entries())
+    if (i % 2) assert.deepEqual(x.answers.map((k) => x.options[k]), ['Ổ cứng', 'lâu dài', 'RAM']); // in the order of the blanks
+    else assert.deepEqual(x.answers.map((k) => x.options[k]).sort(), ['SSD', 'Ổ cứng'].sort());
+
+  assert.match(request(KINDS.quiz, { questionTypes: ['single', 'cloze'] }), /Mix these types about evenly[\s\S]*"single": 4 options[\s\S]*"cloze": "question" opens with a short instruction[\s\S]*then a line break/);
+  assert.doesNotMatch(request(KINDS.quiz, {}), /Mix these types|"multi"/);
+});
+
+test('quiz match: checked; its left items stay in order and each keeps its partner through the shuffle', async () => {
+  const shape = (q: unknown) => KINDS.quiz.shape.safeParse({ title: 'T', questions: [q, q, q] }).success;
+  const match = { type: 'match', question: 'Nối thiết bị với chức năng:', left: ['RAM', 'Ổ cứng', 'CPU'], options: ['xử lý lệnh', 'nhớ tạm', 'lưu lâu dài'], answers: [1, 2, 0], explanation: 'e', source: 'r.md', quote: 'Ổ cứng lưu dữ liệu lâu dài' };
+  assert.ok(shape(match));
+  assert.ok(!shape({ ...match, left: ['RAM', 'Ổ cứng'], answers: [1, 2] })); // under 3 pairs
+  assert.ok(!shape({ ...match, options: [...match.options, 'thừa'] })); // an option with no partner
+  assert.ok(!shape({ ...match, answers: [1, 1, 0] })); // one option for two items
+  assert.ok(!shape({ ...match, answers: [1, 2] })); // an item with no option
+  const eight = [...'abcdefgh'];
+  assert.ok(shape({ ...match, left: eight, options: eight.map((x) => x + '!'), answers: [7, 6, 5, 4, 3, 2, 1, 0] })); // up to 8 pairs
+  assert.ok(!shape({ type: 'single', question: 'Q?', options: eight.slice(0, 7), answer: 0, explanation: 'e', source: 'r.md', quote: 'q' })); // 7 options only in a match
+
+  const id = (await call('POST', '/notebooks', { name: 'Match' })).data.notebook.id as string;
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'mt', 'r.md', 'text/plain', 10, 'Ổ cứng lưu dữ liệu lâu dài.', Date.now());
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'mt' }] });
+  const o = (await make(id, [{ content: JSON.stringify({ title: 'Q', questions: [match, match, match] }) }], 'quiz', { questionTypes: ['match'] })) as Out & { content: { questions: { left: string[]; options: string[]; answers: number[] }[] } };
+  assert.equal(o.status, 'done');
+  for (const x of o.content.questions) {
+    assert.deepEqual(x.left, ['RAM', 'Ổ cứng', 'CPU']);
+    assert.deepEqual(x.answers.map((k) => x.options[k]), ['nhớ tạm', 'lưu lâu dài', 'xử lý lệnh']);
+  }
+  assert.match(request(KINDS.quiz, { questionTypes: ['match'] }), /"match": "question" is a short instruction[\s\S]*"left" lists 3 to 8/);
 });
 
 test("an output is tied to the chat it was made in (for its tokens); a deleted chat leaves it tied to none; a chat of another notebook is refused", async () => {

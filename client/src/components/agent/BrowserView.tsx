@@ -81,7 +81,7 @@ export const openPage = (conversationId: string, url: string) => sendInput(conve
 // The page the run's browser shows, live, its window as big as the view: the user clicks, types, scrolls and opens
 // addresses in it as in a browser, on the same page the agent works on (its pointer drawn in it), but not while a run
 // goes on: then the page is the agent's. A browser closed is an empty view, not its last picture.
-export default function BrowserView({ conversationId, steps, busy, onClose }: { conversationId: string; steps: ToolCall[]; busy: boolean; onClose: () => void }) {
+export default function BrowserView({ conversationId, steps, busy, onClose, rightAction }: { conversationId: string; steps: ToolCall[]; busy: boolean; onClose: () => void; rightAction?: ReactNode }) {
   const step = steps.at(-1);
   const working = !!step && browserBusy(step);
   // the run goes on after its last browser step: the model is thinking about what it saw (or doing something else)
@@ -203,9 +203,12 @@ export default function BrowserView({ conversationId, steps, busy, onClose }: { 
             <span className="size-1.5 animate-pulse rounded-full bg-current" /> Live
           </span>
         )}
-        <button className="mb-1 ml-auto flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground" onClick={onClose} aria-label="Hide the browser view" title="Hide the browser view (the browser stays open: close its tabs to shut it)">
-          <PanelRightClose className="size-4" />
-        </button>
+        <div className="mb-1 ml-auto flex shrink-0 items-center gap-0.5">
+          <button className="flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground" onClick={onClose} aria-label="Hide the browser view" title="Hide the browser view (the browser stays open: close its tabs to shut it)">
+            <PanelRightClose className="size-4" />
+          </button>
+          {rightAction}
+        </div>
       </div>
       <div className="flex shrink-0 items-center gap-1 border-b px-2 py-1.5">
         <button className={nav} disabled={!mine} onClick={() => send({ kind: 'back' })} aria-label="Back" title="Back">

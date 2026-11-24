@@ -155,7 +155,8 @@ export function projectTools(projectId: string, vision: () => boolean): [string,
   const files = projectFiles(projectId);
   const now = () => projectFiles(projectId);
   const find = (p: unknown) => {
-    const f = now().find((x) => x.path === String(p));
+    const want = String(p).replaceAll('\\', '/').replace(/^\.?\/+/, '').toLowerCase(); // "/src/App.ts" finds src/app.ts: paths ignore case, as on upload
+    const f = now().find((x) => x.path.toLowerCase() === want);
     if (!f) throw new Error(`No file "${String(p)}" in the project. Call project_list to see the paths.`);
     return f;
   };

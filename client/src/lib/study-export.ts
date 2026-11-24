@@ -101,12 +101,29 @@ export function downloadBlob(name: string, blob: Blob) {
   URL.revokeObjectURL(a.href);
 }
 
+// A quiz answer: the option picked (single, as saved before types came), the options ticked (multi), the piece put in
+// each blank (cloze) or the option joined to each left item (match).
+export type QuizPick = number | number[];
+type Asked = Pick<StudioQuestion, 'question' | 'options' | 'answer'> & Partial<Pick<StudioQuestion, 'type' | 'answers' | 'left'>>;
+const BLANK = /_{3,}/g;
+const asList = (q: Asked, p: QuizPick) => (typeof p === 'number' ? [p] : q.type === 'multi' ? [...p].sort((a, b) => a - b) : p);
+export const rightPick = (q: Asked): number[] => q.answers ?? [q.answer ?? -1];
+export const isRight = (q: Asked, p: QuizPick | undefined) => p !== undefined && asList(q, p).join() === rightPick(q).join();
+// The answer in words: the options, the sentence with its blanks filled ([piece]), or the pairs joined (a → b).
+export function pickText(q: Asked, p: QuizPick) {
+  const list = asList(q, p);
+  if (q.type === 'match') return (q.left ?? []).map((l, i) => `${l} → ${q.options[list[i]] ?? '?'}`).join('; ');
+  if (q.type !== 'cloze') return list.map((k) => q.options[k]).join('; ');
+  let i = 0;
+  return q.question.replace(BLANK, () => `[${q.options[list[i++]] ?? '___'}]`);
+}
+
 // A finished quiz's results, sent to the chat it shows in: an agent then notes the mistakes (agent/notebooks.ts).
-export function resultsPrompt(questions: Pick<StudioQuestion, 'question' | 'options' | 'answer'>[], picked: (number | undefined)[]) {
-  const right = questions.filter((q, i) => picked[i] === q.answer).length;
+export function resultsPrompt(questions: Asked[], picked: (QuizPick | undefined)[]) {
+  const right = questions.filter((q, i) => isRight(q, picked[i])).length;
   const lines = questions.map((q, i) => {
     const p = picked[i];
-    const said = p === undefined ? 'bỏ qua' : p === q.answer ? `✓ ${q.options[p]}` : `✗ ${q.options[p]} (đúng: ${q.options[q.answer]})`;
+    const said = p === undefined ? 'bỏ qua' : isRight(q, p) ? `✓ ${pickText(q, p)}` : `✗ ${pickText(q, p)} (đúng: ${pickText(q, rightPick(q))})`;
     return `${i + 1}. ${q.question}\n→ ${said}`;
   });
   return `Kết quả bài quiz: đúng ${right}/${questions.length}.\n\n${lines.join('\n\n')}`;
@@ -114,18 +131,18 @@ export function resultsPrompt(questions: Pick<StudioQuestion, 'question' | 'opti
 
 // What "Explain" sends to the notebook's chat about a quiz question: the question, the answer picked and, when it was
 // wrong, the right one.
-export function explainPrompt(q: Pick<StudioQuestion, 'question' | 'options' | 'answer'>, chose: number) {
-  const asked = `Tôi đang làm một bài kiểm tra về tài liệu này và nhận được câu hỏi: "${q.question}"\n\nTôi đã chọn câu trả lời: "${q.options[chose]}"\n\n`;
-  return chose === q.answer
+export function explainPrompt(q: Asked, chose: QuizPick) {
+  const asked = `Tôi đang làm một bài kiểm tra về tài liệu này và nhận được câu hỏi: "${q.question}"\n\nTôi đã chọn câu trả lời: "${pickText(q, chose)}"\n\n`;
+  return isRight(q, chose)
     ? `${asked}Câu trả lời đó đúng. Hãy giải thích vì sao nó đúng và vì sao các câu trả lời còn lại không đúng.`
-    : `${asked}Câu trả lời đó không đúng. Câu trả lời đúng là "${q.options[q.answer]}"\n\nHãy giúp tôi hiểu vì sao câu trả lời của tôi không đúng.`;
+    : `${asked}Câu trả lời đó không đúng. Câu trả lời đúng là "${pickText(q, rightPick(q))}"\n\nHãy giúp tôi hiểu vì sao câu trả lời của tôi không đúng.`;
 }
 
 // Where the person is in a quiz, kept in this browser: closing the dialog or asking Explain unmounts it. The options were
 // shuffled once on the server, so a saved pick stays the same option.
-export function savedQuiz(key: string, total: number): { at: number; picked: (number | undefined)[]; done: boolean } {
+export function savedQuiz(key: string, total: number): { at: number; picked: (QuizPick | undefined)[]; done: boolean } {
   try {
-    const s = JSON.parse(localStorage.getItem(key) ?? '{}') as { at?: number; picked?: (number | null)[]; done?: boolean };
+    const s = JSON.parse(localStorage.getItem(key) ?? '{}') as { at?: number; picked?: (QuizPick | null)[]; done?: boolean };
     return { at: s.at !== undefined && s.at >= 0 && s.at < total ? s.at : 0, picked: (s.picked ?? []).map((p) => p ?? undefined), done: !!s.done }; // JSON makes a skipped question null
   } catch {
     return { at: 0, picked: [], done: false };

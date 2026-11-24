@@ -64,8 +64,11 @@ function fnName(raw: string, taken: Map<string, Entry>) {
 // `mcp`: false leaves the MCP servers out (a notebook chat answers from its sources, not the web).
 // An agent run's `approval` and `mustPlan` (agent/tools.ts) hold MCP tools and skill scripts as they hold run_command:
 // "Never ask" asks nothing, and until a plan-first run's plan is shown only MCP tools marked read-only run.
-export async function buildToolset(agent: false | { approval: 'ask' | 'edits' | 'all'; mustPlan: boolean } = false, only?: Set<string>, mcp = true): Promise<Toolset> {
-  const asks = (key: string) => (agent && (agent.approval === 'all' || agent.mustPlan) ? null : key); // held: no card for a refusal
+type ApprovalSrc = 'ask' | 'edits' | 'all' | (() => 'ask' | 'edits' | 'all');
+const approvalOf = (a: ApprovalSrc) => (typeof a === 'function' ? a() : a);
+
+export async function buildToolset(agent: false | { approval: ApprovalSrc; mustPlan: boolean } = false, only?: Set<string>, mcp = true): Promise<Toolset> {
+  const asks = (key: string) => (agent && (approvalOf(agent.approval) === 'all' || agent.mustPlan) ? null : key); // held: no card for a refusal
   const held = () => {
     if (agent && agent.mustPlan) throw new Error('Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.');
   };
@@ -82,7 +85,7 @@ export async function buildToolset(agent: false | { approval: 'ask' | 'edits' | 
             const name = fnName(`mcp__${s.name}__${t.name}`, entries);
             entries.set(name, {
               def: { type: 'function', function: { name, description: `[MCP ${s.name}] ${t.description ?? ''}`.slice(0, 1024), parameters: t.inputSchema } },
-              approvalKey: () => (t.annotations?.readOnlyHint && agent && agent.approval !== 'all' ? name : asks(name)), // a read-only one asks as it always did
+              approvalKey: () => (t.annotations?.readOnlyHint && agent && approvalOf(agent.approval) !== 'all' ? name : asks(name)), // a read-only one asks as it always did
               run: async (args, signal) => {
                 if (!t.annotations?.readOnlyHint) held();
                 const r = await client.callTool({ name: t.name, arguments: args }, undefined, { signal, timeout: 300_000 });

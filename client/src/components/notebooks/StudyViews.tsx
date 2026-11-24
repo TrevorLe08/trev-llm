@@ -1,12 +1,15 @@
-import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowDown,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowRight,
   ArrowUp,
   ArrowUpDown,
   BarChart3,
+  Ban,
   BookOpen,
   Check,
   ChevronDown,
@@ -36,7 +39,7 @@ import {
 } from 'lucide-react';
 import type { Cited, StudioCard, StudioCheck, StudioPoint, StudioQuestion, StudioRow, StudioSection } from '@/types.ts';
 import { toast } from 'sonner';
-import { csv, downloadOffice, explainPrompt, mdTable, pointPrompt, pointText, pointsMarkdown, quizPrompt, reportMarkdown, resultsPrompt, savedQuiz, sectionPrompt, sourceLine } from '@/lib/study-export.ts';
+import { csv, downloadOffice, explainPrompt, isRight, mdTable, pointPrompt, pointText, pointsMarkdown, quizPrompt, reportMarkdown, resultsPrompt, rightPick, savedQuiz, sectionPrompt, sourceLine, type QuizPick } from '@/lib/study-export.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -46,7 +49,7 @@ import { ask } from '@/components/layout/AskDialog.tsx';
 import { SourcePictures } from '@/components/chat/Citations.tsx';
 import Markdown from '@/components/chat/Markdown.tsx';
 import Chart from '@/components/ui-intelligent/Chart.tsx';
-import { Rich } from '@/components/ui-intelligent/Tex.tsx';
+import { Rich, Tex } from '@/components/ui-intelligent/Tex.tsx';
 import { numOf } from '@/components/ui-intelligent/parse.ts';
 
 // Flashcards and quizzes made by Studio. Every card and question carries the passage it came from; the server looked
@@ -357,7 +360,9 @@ export function Flashcards({ title, cards, onSave }: { title: string; cards: Stu
 }
 
 // A quiz one question at a time in a box of fixed height (long ones scroll): pick an answer to see why each option is
-// right or wrong; Explain asks the notebook's chat about it. After the last one, the score.
+// right or wrong; Explain asks the notebook's chat about it. After the last one, the score. A multi question is ticked
+// then checked; a cloze one is filled with its pieces (a piece goes to the first empty blank, a filled blank empties on
+// a click), then checked; a match one is joined with lines (MatchBoard), then checked.
 // `onResults`: shown in a chat (StudioInChat), the end screen can send the results there.
 export function Quiz({ id, questions, onExplain, onResults }: { id: string; questions: StudioQuestion[]; onExplain?: (text: string) => void; onResults?: (text: string) => void }) {
   const key = `studio-quiz:${id}`;
@@ -366,6 +371,9 @@ export function Quiz({ id, questions, onExplain, onResults }: { id: string; ques
   const [picked, setPicked] = useState(saved.picked);
   const [hint, setHint] = useState(false);
   const [done, setDone] = useState(saved.done);
+  const [draft, setDraft] = useState<(number | undefined)[]>([]); // multi: the options ticked; cloze: the piece in each blank; match: the option of each left item
+  // a cloze piece dropped on a blank takes it (the piece there goes back); dropped anywhere else it goes back to the pieces
+  const [drag, grab] = usePieceDrag((k, b) => setDraft((d) => (b === null ? d.map((x) => (x === k ? undefined : x)) : Object.assign(d.map((x) => (x === k ? undefined : x)), { [b]: k }))));
   useEffect(() => {
     try {
       localStorage.setItem(key, JSON.stringify({ at, picked, done }));
@@ -374,13 +382,23 @@ export function Quiz({ id, questions, onExplain, onResults }: { id: string; ques
     }
   }, [key, at, picked, done]);
   const q = questions[at];
+  const type = q.type ?? 'single';
   const chose = picked[at];
-  const right = questions.filter((x, i) => picked[i] === x.answer).length;
+  const shown = chose !== undefined;
+  const right = questions.filter((x, i) => isRight(x, picked[i])).length;
   const answered = picked.filter((p) => p !== undefined).length;
   const move = (i: number) => {
     setAt(i);
     setHint(false);
+    setDraft([]);
   };
+  const answer = (p: QuizPick) => setPicked((all) => Object.assign([...all], { [at]: p }));
+  const correct = rightPick(q);
+  const mine = shown ? (typeof chose === 'number' ? [chose] : chose) : draft;
+  // a cloze question opens with its instruction on a line of its own (studio.ts TYPE_ASK), older ones without one
+  const cut = type === 'cloze' ? q.question.indexOf('\n') : -1;
+  const lead = cut > 0 ? q.question.slice(0, cut).trim() : '';
+  const blanks = q.question.slice(cut + 1).split(/_{3,}/);
 
   if (done)
     return (
@@ -407,61 +425,162 @@ export function Quiz({ id, questions, onExplain, onResults }: { id: string; ques
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
         <p className="text-xs text-muted-foreground tabular-nums">
           {at + 1}/{questions.length}
+          {type === 'multi' && ` · Tick every right answer (${correct.length})`}
+          {type === 'cloze' && ' · Drag the pieces below into the blanks, or click them'}
+          {type === 'match' && ' · Join each item on the left to its partner: drag a line, or click one then the other'}
         </p>
-        <div className="text-base font-medium">
-          <Markdown text={q.question} />
-        </div>
+        {type === 'cloze' && lead && (
+          <p className="text-sm font-semibold">
+            <Tex text={lead} />
+          </p>
+        )}
+        {type === 'cloze' ? (
+          <p className="text-base leading-10 font-medium">
+            {blanks.map((text, b) => (
+              <Fragment key={b}>
+                <Tex text={text} />
+                {b < blanks.length - 1 && (
+                  <Blank
+                    piece={mine[b] === undefined ? undefined : q.options[mine[b]!]}
+                    state={!shown ? undefined : mine[b] === correct[b] ? 'right' : correct.includes(mine[b]!) ? 'misplaced' : 'wrong'}
+                    rightPiece={q.options[correct[b]]}
+                    label={`Blank ${b + 1}`}
+                    onClick={() => !shown && setDraft((d) => Object.assign([...d], { [b]: undefined }))}
+                    blank={b}
+                    dragging={drag !== null && drag.k === mine[b]}
+                    over={drag?.over === b}
+                    onGrab={shown || mine[b] === undefined ? undefined : (e) => grab(e, mine[b]!)}
+                  />
+                )}
+              </Fragment>
+            ))}
+          </p>
+        ) : (
+          <div className="text-base font-medium">
+            <Markdown text={q.question} />
+          </div>
+        )}
         {hint && q.hint && <p className="rounded-lg bg-muted px-3 py-2 text-sm">{q.hint}</p>}
-        <div className="space-y-2">
-          {q.options.map((o, k) => {
-            const shown = chose !== undefined;
-            const isRight = k === q.answer;
-            const why = q.reasons?.[k] || (isRight ? q.explanation : '');
-            const pick = () => !shown && setPicked((p) => Object.assign([...p], { [at]: k }));
-            // not a <button>: an option may hold a code block, whose Copy button cannot sit inside one
-            return (
-              <div
-                key={k}
-                role="button"
-                tabIndex={shown ? -1 : 0}
-                aria-disabled={shown}
-                onClick={(e) => !(e.target as HTMLElement).closest('button, a') && pick()}
-                onKeyDown={(e) => {
-                  if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
-                  e.preventDefault();
-                  pick();
-                }}
-                className={cn(
-                  'block w-full rounded-xl border bg-muted/40 px-4 py-3 text-left text-sm transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
-                  !shown && 'cursor-pointer hover:bg-accent',
-                  shown && isRight && 'border-emerald-500',
-                  shown && !isRight && chose === k && 'border-destructive',
-                  shown && !isRight && chose !== k && 'text-muted-foreground',
-                )}
-              >
-                <span className="flex items-baseline gap-2">
-                  <span className="font-medium">{String.fromCharCode(65 + k)}.</span>
-                  {/* a $$…$$ option starts where the letter's text would, not in the middle of the box (!: katex.css is outside Tailwind's layers, so it wins otherwise) */}
-                  <span className="min-w-0 flex-1 [&_.katex-display]:my-0! [&_.katex-display]:text-left! [&_.katex-display>.katex]:text-left!">
-                    <Markdown text={o} />
+        {type === 'cloze' && !shown && (
+          <div className="flex min-h-10 flex-wrap gap-2" aria-label="Pieces">
+            {q.options.map((o, k) =>
+              draft.includes(k) ? null : (
+                <button
+                  key={k}
+                  type="button"
+                  onPointerDown={(e) => grab(e, k)}
+                  onClick={() => {
+                    const empty = Array.from({ length: blanks.length - 1 }, (_, b) => b).find((b) => draft[b] === undefined);
+                    if (empty !== undefined) setDraft((d) => Object.assign([...d], { [empty]: k }));
+                  }}
+                  className={cn(
+                    'cursor-grab touch-none rounded-full border bg-muted/40 px-3.5 py-1.5 text-sm select-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
+                    drag?.k === k && 'opacity-0', // it is in the hand
+                  )}
+                >
+                  <Tex text={o} />
+                </button>
+              ),
+            )}
+          </div>
+        )}
+        {drag && <HeldPiece drag={drag} text={q.options[drag.k]} />}
+        {type === 'match' && <MatchBoard key={at} left={q.left ?? []} options={q.options} pairs={mine} correct={correct} shown={shown} onChange={setDraft} />}
+        {type !== 'match' && (type !== 'cloze' || shown) && (
+          <div className="space-y-2">
+            {q.options.map((o, k) => {
+              const on = mine.includes(k);
+              const ok = correct.includes(k);
+              // single: the right one is shown as such; multi: a right one not ticked was missed
+              // cloze, only the pieces put in a blank are coloured: right there, in another blank's place, or fitting none;
+              // one left out only says where it goes
+              const [at, goes] = [mine.indexOf(k), correct.indexOf(k)];
+              const status = !shown
+                ? null
+                : type === 'cloze'
+                  ? at < 0 ? (goes < 0 ? 'decoy' : 'unused') : at === goes ? 'right' : goes < 0 ? 'wrong' : 'misplaced'
+                  : ok && on ? 'right' : on ? 'wrong' : ok ? (type === 'multi' ? 'missed' : 'right') : null;
+              const said = {
+                right: type === 'cloze' ? `You put it in blank ${at + 1}: right` : 'Right answer',
+                wrong: type === 'cloze' ? `You put it in blank ${at + 1}, but it fits no blank` : 'Not quite',
+                missed: 'Missed: this one is right too',
+                misplaced: `You put it in blank ${at + 1}, but it goes in blank ${goes + 1}`,
+                unused: `Not used, but it goes in blank ${goes + 1}`,
+                decoy: 'Not used, rightly: it fits no blank',
+              };
+              const why = q.reasons?.[k] || (ok && type === 'single' ? q.explanation : '');
+              const pick = () => {
+                if (shown || type === 'cloze') return;
+                if (type === 'single') answer(k);
+                else setDraft((d) => (d.includes(k) ? d.filter((x) => x !== k) : [...d, k]));
+              };
+              // not a <button>: an option may hold a code block, whose Copy button cannot sit inside one
+              return (
+                <div
+                  key={k}
+                  role={type === 'multi' ? 'checkbox' : 'button'}
+                  aria-checked={type === 'multi' ? on : undefined}
+                  tabIndex={shown || type === 'cloze' ? -1 : 0}
+                  aria-disabled={shown}
+                  onClick={(e) => !(e.target as HTMLElement).closest('button, a') && pick()}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+                    e.preventDefault();
+                    pick();
+                  }}
+                  className={cn(
+                    'block w-full rounded-xl border bg-muted/40 px-4 py-3 text-left text-sm transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
+                    !shown && type !== 'cloze' && 'cursor-pointer hover:bg-accent',
+                    !shown && on && 'border-primary bg-primary/10',
+                    status === 'right' && 'border-emerald-500',
+                    status === 'wrong' && 'border-destructive',
+                    (status === 'missed' || status === 'misplaced') && 'border-amber-500',
+                    shown && !status && 'text-muted-foreground',
+                  )}
+                >
+                  <span className="flex items-baseline gap-2">
+                    {type === 'multi' ? (
+                      // a box to tick, not a letter: several may be right
+                      <span className={cn('flex size-4 shrink-0 translate-y-0.5 items-center justify-center self-start rounded border-2 border-muted-foreground/60', on && 'border-primary bg-primary text-primary-foreground')}>
+                        {on && <Check className="size-3" strokeWidth={3} />}
+                      </span>
+                    ) : (
+                      <span className="font-medium">{String.fromCharCode(65 + k)}.</span>
+                    )}
+                    {/* a $$…$$ option starts where the letter's text would, not in the middle of the box (!: katex.css is outside Tailwind's layers, so it wins otherwise) */}
+                    <span className="min-w-0 flex-1 [&_.katex-display]:my-0! [&_.katex-display]:text-left! [&_.katex-display>.katex]:text-left!">
+                      <Markdown text={o} />
+                    </span>
                   </span>
-                </span>
-                {shown && (isRight || chose === k) && (
-                  <span className={cn('mt-2 flex items-center gap-1.5 font-medium', isRight ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive')}>
-                    {isRight ? <Check className="size-4" /> : <X className="size-4" />} {isRight ? 'Right answer' : 'Not quite'}
-                  </span>
-                )}
-                {shown && why && (
-                  <span className="mt-1 block">
-                    <Markdown text={why} />
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-        {chose !== undefined && (
+                  {status && (
+                    <span
+                      className={cn(
+                        'mt-2 flex items-center gap-1.5 font-medium',
+                        status === 'right' ? 'text-emerald-600 dark:text-emerald-400' : status === 'wrong' ? 'text-destructive' : status === 'unused' || status === 'decoy' ? 'text-muted-foreground' : 'text-amber-600 dark:text-amber-400',
+                      )}
+                    >
+                      {status === 'right' ? <Check className="size-4" /> : status === 'wrong' ? <X className="size-4" /> : status === 'misplaced' ? <ArrowLeftRight className="size-4" /> : status === 'unused' ? <ArrowRight className="size-4" /> : status === 'decoy' ? <Ban className="size-4" /> : <AlertTriangle className="size-4" />}{' '}
+                      {said[status]}
+                    </span>
+                  )}
+                  {shown && why && (
+                    <span className="mt-1 block">
+                      <Markdown text={why} />
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {!shown && type !== 'single' && (
+          <Button className="rounded-full" disabled={type === 'multi' ? !draft.length : draft.filter((x) => x !== undefined).length < (type === 'match' ? (q.left?.length ?? 0) : blanks.length - 1)} onClick={() => answer(type === 'multi' ? [...draft as number[]].sort((a, b) => a - b) : (draft as number[]))}>
+            Check
+          </Button>
+        )}
+        {shown && (
           <div className="space-y-3">
+            {type !== 'single' && <p className="text-sm">{q.explanation}</p>}
             {q.quote && <Source c={q} />}
             {onExplain && (
               <Button variant="outline" size="sm" onClick={() => onExplain(explainPrompt(q, chose))}>
@@ -487,6 +606,294 @@ export function Quiz({ id, questions, onExplain, onResults }: { id: string; ques
           {at === questions.length - 1 ? 'Finish' : 'Next'}
         </Button>
       </div>
+    </div>
+  );
+}
+
+// Stops the click a mouse drag ends with (on the element under both its press and its release). Only that one: the
+// next press ends it, so a drag that made no click cannot eat the next real one (a background tab's timers lag).
+function swallowDragClick() {
+  const swallow = (c: MouseEvent) => c.stopPropagation();
+  const stop = () => window.removeEventListener('click', swallow, true);
+  window.addEventListener('click', swallow, { capture: true, once: true });
+  window.addEventListener('pointerdown', stop, { capture: true, once: true });
+  setTimeout(stop);
+}
+
+type PieceDrag = { k: number; x: number; y: number; dx: number; dy: number; over: number | null };
+
+// Drags a cloze piece with the pointer (mouse, pen or finger): the piece itself follows it, and where it is let go it
+// lands on the blank under it ([data-blank]), or on nothing (null). A press that does not move stays a click.
+function usePieceDrag(drop: (k: number, blank: number | null) => void) {
+  const [drag, setDrag] = useState<PieceDrag | null>(null);
+  const grab = (e: PointerEvent<HTMLElement>, k: number) => {
+    if (e.button !== 0) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    const [x0, y0] = [e.clientX, e.clientY];
+    let moved = false;
+    const blankAt = (x: number, y: number) => {
+      const b = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-blank]')?.dataset.blank;
+      return b === undefined ? null : Number(b);
+    };
+    const move = (ev: globalThis.PointerEvent) => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+      moved = true;
+      document.documentElement.classList.add('holding-piece'); // index.css: the grabbing hand everywhere
+      setDrag({ k, x: ev.clientX, y: ev.clientY, dx: x0 - box.left, dy: y0 - box.top, over: blankAt(ev.clientX, ev.clientY) });
+    };
+    const up = (ev: globalThis.PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (!moved) return;
+      document.documentElement.classList.remove('holding-piece');
+      setDrag(null);
+      if (ev.type === 'pointerup') drop(k, blankAt(ev.clientX, ev.clientY));
+      swallowDragClick(); // it must not also put the piece in or take it out
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+  return [drag, grab] as const;
+}
+
+// The piece in the hand, over everything (a portal: the dialog's transform would move a fixed element).
+function HeldPiece({ drag, text }: { drag: PieceDrag; text: string }) {
+  return createPortal(
+    <div
+      className="pointer-events-none fixed z-[100] scale-105 rounded-full border border-primary bg-card px-3.5 py-1.5 text-sm shadow-lg"
+      style={{ left: drag.x - drag.dx, top: drag.y - drag.dy }}
+    >
+      <Tex text={text} />
+    </div>,
+    document.body,
+  );
+}
+
+// A blank of a cloze question: empty, or the piece put in it (a click takes it out, or drag it to another blank or
+// away). `over`: a piece is held over it. Checked: green when right; when not, amber if its piece belongs in another
+// blank, red if it fits none, either one with an arrow to the right piece.
+function Blank({ piece: put, state, rightPiece, label, onClick, blank, dragging, over, onGrab }: { piece?: string; state?: 'right' | 'misplaced' | 'wrong'; rightPiece: string; label: string; onClick: () => void; blank: number; dragging: boolean; over: boolean; onGrab?: (e: PointerEvent<HTMLElement>) => void }) {
+  const piece = dragging ? undefined : put; // its piece is in the hand
+  return (
+    // one piece of the line: a wrong blank and the arrow to its right piece never part at a line end
+    <span className="inline-flex items-center align-middle">
+      <button
+        type="button"
+        data-blank={blank}
+        onClick={onClick}
+        onPointerDown={onGrab}
+        disabled={!!state || piece === undefined}
+        aria-label={piece === undefined ? `${label}, empty` : `${label}: ${piece}${state ? '' : ', click to take it out'}`}
+        className={cn(
+          'mx-1 inline-flex min-w-20 items-center justify-center rounded-full border-2 border-dashed px-3 align-middle text-sm leading-7 font-normal transition-colors select-none',
+          piece !== undefined && 'border-solid bg-primary/10 enabled:hover:bg-accent',
+          onGrab && 'cursor-grab touch-none',
+          over && 'border-primary bg-primary/20',
+          state && 'gap-1 pl-2',
+          state === 'right' && 'border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+          state === 'misplaced' && 'border-amber-500 bg-amber-500/10 text-amber-700 dark:text-amber-300 [&>span]:line-through',
+          state === 'wrong' && 'border-destructive bg-destructive/10 text-destructive [&>span]:line-through',
+        )}
+      >
+        {state === 'right' && <Check className="size-3.5 shrink-0" strokeWidth={3} />}
+        {state === 'misplaced' && <ArrowLeftRight className="size-3.5 shrink-0" strokeWidth={3} />}
+        {state === 'wrong' && <X className="size-3.5 shrink-0" strokeWidth={3} />}
+        {piece === undefined ? ' ' : <span><Tex text={piece} /></span>}
+      </button>
+      {/* a wrong blank: an arrow to the piece that goes there, drawn apart from a right answer (dashed, no tick) */}
+      {(state === 'wrong' || state === 'misplaced') && (
+        <span className="mr-1 inline-flex items-center gap-1 align-middle" aria-label={`should be ${rightPiece}`}>
+          <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="inline-flex items-center rounded-full border-2 border-dashed border-emerald-500 px-3 text-sm leading-7 font-normal text-emerald-700 dark:text-emerald-300">
+            <Tex text={rightPiece} />
+          </span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+type Pt = { x: number; y: number };
+type End = { side: 'l' | 'r'; i: number };
+// one colour per pair of a match question (the left item's), up to 8; no green or red, which mean right and wrong
+const PAIR_COLORS = ['#60a5fa', '#fb923c', '#a78bfa', '#facc15', '#f472b6', '#22d3ee', '#a3e635', '#e879f9']; // hues far apart, next ones unalike
+const tint = (c: string | undefined) => (c ? { borderColor: c, backgroundColor: `${c}1f` } : undefined);
+
+// A match question: the left items in order, their partners on the right (shuffled on the server), joined by lines.
+// A line is drawn by dragging from an item to one in the other column, or by clicking one then the other; joining an
+// item again moves its line, and clicking a joined item takes its line off and picks it. While answering, each pair has
+// its own colour (PAIR_COLORS). Checked, it shows one of two views, never both at once: the person's lines (right ones
+// green with a tick, wrong ones red with a cross) or the right matches, each pair in its colour.
+function MatchBoard({ left, options, pairs, correct, shown, onChange }: { left: string[]; options: string[]; pairs: (number | undefined)[]; correct: number[]; shown: boolean; onChange: (pairs: (number | undefined)[]) => void }) {
+  const board = useRef<HTMLDivElement>(null);
+  const [geo, setGeo] = useState<{ l: Pt[]; r: Pt[] }>({ l: [], r: [] }); // where each item's line starts, in the board
+  const [sel, setSel] = useState<End | null>(null);
+  const [pull, setPull] = useState<(End & Pt) | null>(null); // a line being dragged to the pointer
+  const [view, setView] = useState<'mine' | 'right'>('mine');
+  const showRight = shown && view === 'right'; // the right matches are drawn instead of the person's
+  const allRight = left.every((_, i) => pairs[i] === correct[i]);
+  useLayoutEffect(() => {
+    const el = board.current!;
+    const measure = () => {
+      const b = el.getBoundingClientRect();
+      const at = (side: End['side']) =>
+        [...el.querySelectorAll<HTMLElement>(`[data-side="${side}"]`)].map((n) => {
+          const r = n.getBoundingClientRect();
+          return { x: (side === 'l' ? r.right : r.left) - b.left, y: r.top + r.height / 2 - b.top };
+        });
+      setGeo({ l: at('l'), r: at('r') });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [left, options]);
+
+  const joinedTo = (e: End) => (e.side === 'l' ? pairs[e.i] : pairs.indexOf(e.i));
+  const join = (a: End, b: End) => {
+    const [l, r] = a.side === 'l' ? [a.i, b.i] : [b.i, a.i];
+    onChange(Object.assign(pairs.map((x) => (x === r ? undefined : x)), { [l]: r }));
+    setSel(null);
+  };
+  const unjoin = (e: End) => onChange(e.side === 'l' ? Object.assign([...pairs], { [e.i]: undefined }) : pairs.map((x) => (x === e.i ? undefined : x)));
+  const click = (e: End) => {
+    if (sel && sel.side !== e.side) return join(sel, e);
+    if (sel && sel.i === e.i) return setSel(null);
+    const j = joinedTo(e);
+    if (j !== undefined && j >= 0) unjoin(e);
+    setSel(e);
+  };
+  // a press that moves draws a line to the pointer; let go on an item of the other column to join them
+  const press = (ev: PointerEvent<HTMLElement>, e: End) => {
+    if (ev.button !== 0 || shown) return;
+    const [x0, y0] = [ev.clientX, ev.clientY];
+    let moved = false;
+    const here = (p: globalThis.PointerEvent) => {
+      const b = board.current!.getBoundingClientRect();
+      return { x: p.clientX - b.left, y: p.clientY - b.top };
+    };
+    const move = (p: globalThis.PointerEvent) => {
+      if (!moved && Math.hypot(p.clientX - x0, p.clientY - y0) < 5) return;
+      moved = true;
+      document.documentElement.classList.add('holding-piece'); // index.css: the grabbing hand everywhere
+      setPull({ ...e, ...here(p) });
+    };
+    const up = (p: globalThis.PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (!moved) return;
+      document.documentElement.classList.remove('holding-piece');
+      setPull(null);
+      const to = document.elementFromPoint(p.clientX, p.clientY)?.closest<HTMLElement>('[data-side]');
+      if (p.type === 'pointerup' && to && board.current!.contains(to) && to.dataset.side !== e.side) join(e, { side: to.dataset.side as End['side'], i: Number(to.dataset.i) });
+      swallowDragClick(); // it must not also pick the item
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+
+  // an S curve that leaves each item level with it, bending more the farther apart the ends
+  const line = (a: Pt | undefined, b: Pt | undefined, cls: string, id: string, color?: string) => {
+    if (!a || !b) return null;
+    const c = Math.max(24, Math.abs(b.x - a.x) / 2) * Math.sign(b.x - a.x || 1);
+    return (
+      <g key={id} className={cls} style={color ? { color } : undefined}>
+        <path d={`M${a.x},${a.y} C${a.x + c},${a.y} ${b.x - c},${b.y} ${b.x},${b.y}`} fill="none" strokeWidth={2.5} strokeLinecap="round" className="stroke-current" />
+        <circle cx={a.x} cy={a.y} r={4} className="fill-current" />
+        <circle cx={b.x} cy={b.y} r={4} className="fill-current" />
+      </g>
+    );
+  };
+  const item = (e: End, text: string) => {
+    const j = joinedTo(e);
+    const joined = j !== undefined && j >= 0;
+    // the person's view: both ends of a line marked right or wrong; the right-answer view marks nothing
+    const ok = !shown || showRight || !joined ? null : e.side === 'l' ? pairs[e.i] === correct[e.i] : correct[j] === e.i;
+    // the colour of its pair: the one it is joined in while answering, its right one in the right-answer view
+    const pair = !shown ? (joined ? (e.side === 'l' ? e.i : j) : -1) : showRight ? (e.side === 'l' ? e.i : correct.indexOf(e.i)) : -1;
+    return (
+      <button
+        key={`${e.side}${e.i}`}
+        type="button"
+        data-side={e.side}
+        data-i={e.i}
+        disabled={shown}
+        aria-pressed={sel?.side === e.side && sel.i === e.i}
+        onPointerDown={(ev) => press(ev, e)}
+        onClick={() => click(e)}
+        style={tint(PAIR_COLORS[pair])}
+        className={cn(
+          'flex min-h-11 items-center gap-2 rounded-xl border-2 bg-muted/40 px-3 py-2 text-left text-sm transition-colors select-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
+          !shown && 'cursor-grab touch-none hover:bg-accent',
+          sel?.side === e.side && sel.i === e.i && 'border-primary ring-[3px] ring-primary/30',
+          ok === true && 'border-emerald-500 bg-emerald-500/10',
+          ok === false && 'border-destructive bg-destructive/10',
+        )}
+      >
+        {ok === true && <Check className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" strokeWidth={3} />}
+        {ok === false && <X className="size-4 shrink-0 text-destructive" strokeWidth={3} />}
+        <span className="min-w-0 flex-1">
+          <Tex text={text} />
+        </span>
+      </button>
+    );
+  };
+
+  return (
+    <div className="space-y-3">
+      {shown && !allRight && (
+        <div role="radiogroup" aria-label="Lines shown" className="flex w-fit rounded-full border p-0.5 text-sm">
+          {(['mine', 'right'] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={view === v}
+              onClick={() => setView(v)}
+              className={cn('rounded-full px-3 py-1 transition-colors', view === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}
+            >
+              {v === 'mine' ? 'Your answer' : 'Right answer'}
+            </button>
+          ))}
+        </div>
+      )}
+      <div ref={board} className="relative flex justify-between gap-16">
+        <div className="flex min-w-0 flex-1 flex-col justify-around gap-3">{left.map((t, i) => item({ side: 'l', i }, t))}</div>
+        <div className="flex min-w-0 flex-1 flex-col justify-around gap-3">{options.map((t, i) => item({ side: 'r', i }, t))}</div>
+        <svg className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden>
+          {left.map((_, i) => {
+            const r = showRight ? correct[i] : pairs[i];
+            if (r === undefined) return null;
+            return line(geo.l[i], geo.r[r], !shown || showRight ? '' : r === correct[i] ? 'text-emerald-500' : 'text-destructive', `p${i}`, !shown || showRight ? PAIR_COLORS[i] : undefined);
+          })}
+          {pull && line(pull.side === 'l' ? geo.l[pull.i] : geo.r[pull.i], pull, 'text-primary', 'pull', pull.side === 'l' ? PAIR_COLORS[pull.i] : undefined)}
+        </svg>
+      </div>
+      {shown && (
+        <ul className="space-y-1 text-sm">
+          {left.map((t, i) => {
+            const ok = pairs[i] === correct[i];
+            return (
+              <li key={i} className="flex items-baseline gap-2">
+                {ok ? <Check className="size-4 shrink-0 translate-y-0.5 text-emerald-600 dark:text-emerald-400" /> : <X className="size-4 shrink-0 translate-y-0.5 text-destructive" />}
+                <span>
+                  <Tex text={t} /> → <Tex text={options[pairs[i]!] ?? '?'} />
+                  {!ok && (
+                    <span className="text-emerald-700 dark:text-emerald-300">
+                      {' '}
+                      · right: <Tex text={options[correct[i]]} />
+                    </span>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

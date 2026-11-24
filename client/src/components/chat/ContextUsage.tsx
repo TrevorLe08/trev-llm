@@ -1,7 +1,11 @@
 import { ChevronRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import type { Stats } from '@/types.ts';
 import type { StudioSpend } from '@/lib/studio-tokens.ts';
 import { cn } from '@/lib/utils';
+
+export const COMPACT_WARN = 0.4;
+export const AUTO_COMPACT = 0.65;
 
 type Item = { name: string; tokens: number };
 
@@ -57,7 +61,25 @@ export function StudioRow({ spend }: { spend: StudioSpend }) {
 // Context of the last reply: what its prompt was made of + the reply itself, against the model's context window.
 // filesLabel: what the project part is called (a notebook's sources). studio: in a notebook's chat, what Studio spent in it.
 // compacted: stats are the estimate a /compact summary left, not a reply's.
-export default function ContextUsage({ stats, ctx, filesLabel = 'Trev files', studio, compacted }: { stats?: Stats; ctx?: number; filesLabel?: string; studio?: StudioSpend; compacted?: boolean }) {
+export default function ContextUsage({
+  stats,
+  ctx,
+  filesLabel = 'Trev files',
+  studio,
+  compacted,
+  onCompact,
+  canCompact = false,
+  busy = false,
+}: {
+  stats?: Stats;
+  ctx?: number;
+  filesLabel?: string;
+  studio?: StudioSpend;
+  compacted?: boolean;
+  onCompact?: () => void;
+  canCompact?: boolean;
+  busy?: boolean;
+}) {
   if (!stats)
     return (
       <div className="space-y-3">
@@ -85,21 +107,34 @@ export default function ContextUsage({ stats, ctx, filesLabel = 'Trev files', st
   const total = Math.max(ctx ?? used, used, 1);
   const pct = (n: number) => `${((n / total) * 100).toFixed(1)}%`;
   const free = ctx ? Math.max(0, ctx - used) : 0;
+  const ratio = ctx ? used / ctx : 0;
+  const usedPct = ctx ? +((used / ctx) * 100).toFixed(used / ctx < 0.1 ? 1 : 0) : 0;
+  const untilAuto = ctx ? Math.max(0, Math.round(ctx * AUTO_COMPACT - used)) : 0;
 
   return (
     <div className="space-y-3 text-xs">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-sm font-medium">{ctx ? `${+((used / ctx) * 100).toFixed(used / ctx < 0.1 ? 1 : 0)}% used` : `${fmtTokens(used)} tokens`}</span>
+        <span className={cn('text-sm font-medium', ratio >= 0.85 ? 'text-destructive' : ratio >= COMPACT_WARN && 'text-amber-600 dark:text-amber-400')}>
+          {ctx ? `${usedPct}% used` : `${fmtTokens(used)} tokens`}
+        </span>
         {ctx && (
           <span className="text-muted-foreground tabular-nums">
             {fmtTokens(used)} / {fmtTokens(ctx)}
           </span>
         )}
       </div>
-      <div className="flex h-1.5 gap-px overflow-hidden rounded-full bg-muted">
+      <div className="relative flex h-1.5 gap-px overflow-hidden rounded-full bg-muted">
         {rows.map((r) => (
           <div key={r.label} className={r.color} style={{ width: `${(r.tokens / total) * 100}%` }} title={`${r.label}: ${r.tokens.toLocaleString()}`} />
         ))}
+        {ctx && (
+          <span
+            aria-hidden
+            style={{ left: `${AUTO_COMPACT * 100}%` }}
+            title={`Auto-compact threshold (${AUTO_COMPACT * 100}%)`}
+            className="pointer-events-none absolute inset-y-0 w-px bg-foreground/40"
+          />
+        )}
       </div>
       <ul className="space-y-1.5">
         {rows.map((r) => (
@@ -125,10 +160,11 @@ export default function ContextUsage({ stats, ctx, filesLabel = 'Trev files', st
           {!!split.skillItems?.length && <List title="Skills" items={split.skillItems} color="bg-orange-500" total={total} />}
         </div>
       )}
-      {/* every message sends the whole history again: past half the window, it costs more than anything else */}
-      {ctx && split && split.chat / ctx > 0.5 && (
+      {ctx && !compacted && ratio >= COMPACT_WARN && (
         <p role="status" className="rounded-md bg-amber-500/15 px-2 py-1.5 text-amber-700 dark:text-amber-400">
-          Messages take {pct(split.chat)} of the window and are sent again with every message. Type <b>/compact</b> to replace them with a short summary.
+          {ratio >= AUTO_COMPACT
+            ? `Context is at ${usedPct}% (≥ ${AUTO_COMPACT * 100}%). Earlier messages will auto-compact before your next message, or compact now.`
+            : `Context is at ${usedPct}%. Consider compacting now to save tokens and keep replies focused (auto-compacts at ${AUTO_COMPACT * 100}%).`}
         </p>
       )}
       <p className="text-[0.6875rem] text-muted-foreground">
@@ -138,6 +174,23 @@ export default function ContextUsage({ stats, ctx, filesLabel = 'Trev files', st
             ? 'Estimated: the provider reports no token counts.'
             : 'Total from the provider; the breakdown is estimated.'}
       </p>
+      {onCompact && (ctx || canCompact) && (
+        <div className="flex items-center justify-between gap-2 border-t pt-2.5">
+          <span className="text-[0.6875rem] text-muted-foreground tabular-nums">
+            {ctx ? (ratio >= AUTO_COMPACT && !compacted ? 'Auto-compacts on next message' : `${fmtTokens(untilAuto)} until auto-compact`) : 'Free up context'}
+          </span>
+          <Button
+            type="button"
+            variant={ctx && !compacted && ratio >= COMPACT_WARN ? 'secondary' : 'outline'}
+            size="sm"
+            className="h-7 px-2.5 text-xs"
+            disabled={busy || !canCompact}
+            onClick={onCompact}
+          >
+            Compact
+          </Button>
+        </div>
+      )}
       {studio && <StudioRow spend={studio} />}
     </div>
   );

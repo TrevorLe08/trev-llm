@@ -7,6 +7,7 @@ import { ThinkSplitter } from '../models/reasoning.ts';
 import { pageStarts } from '../routes/uploads.ts';
 import { estTokens } from './context.ts';
 import type { Source } from './notebooks.ts';
+import { assertMayUse } from './privacy.ts';
 import { Params, apiParams } from './schema.ts';
 import { cutOff, streamRound } from './stream.ts';
 
@@ -219,6 +220,7 @@ async function summarise(job: JobRow, provider: ProviderRow, system: string, use
   let error = '';
   for (let tries = 0; tries <= RETRIES; tries++) {
     if (tries) await new Promise((r) => setTimeout(r, RETRY_MS * tries)); // a busy model (503) may answer a little later
+    assertMayUse(provider); // local-only mode may have been turned on since the job started: no further section goes out
     const splitter = new ThinkSplitter();
     let text = '';
     try {

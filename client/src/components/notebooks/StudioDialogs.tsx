@@ -29,6 +29,7 @@ export interface StudioKind {
   most?: number; // the most it can make (server chat/studio.ts: Kind.most)
   difficulty?: boolean;
   extend?: boolean;
+  types?: boolean; // a quiz: asks the kinds of question (QUESTION_TYPES)
   reads?: number; // tokens of sources it reads while a big one has no summaries (server chat/studio.ts: Kind.room)
   extras?: boolean; // offers parts made in the same call (the study guide)
   hidden?: boolean; // no tile: now a part of the study guide, kept for what was made before
@@ -87,6 +88,10 @@ const EXTRAS: Record<StudioExtra, { label: string; icon: LucideIcon; text: strin
   faq: { label: 'FAQ', icon: MessageSquare, text: 'text-teal-500' },
   table: { label: 'Data table', icon: Table2, text: 'text-orange-500' },
 };
+// a quiz's kinds of question (server chat/studio.ts TYPE_ASK); none asked = single, as quizzes were before
+type QuestionType = NonNullable<StudioOptions['questionTypes']>[number];
+const QUESTION_TYPES: Record<QuestionType, string> = { single: 'Single answer', multi: 'Multiple answers', cloze: 'Fill in with pieces', match: 'Match pairs' };
+const DEFAULT_TYPES: QuestionType[] = ['single', 'multi'];
 const READS = 12_000; // tokens of sources Studio sends at most (server chat/studio.ts: STUDIO_ROOM)
 const BIG = 8000; // tokens: a source above this gets summaries (the server's MIN_SOURCE)
 
@@ -151,6 +156,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
   const [language, setLanguage] = useState('auto');
   const [thinking, setThinking] = useState<keyof typeof THINKING>('low');
   const [extend, setExtend] = useState(false);
+  const [types, setTypes] = useState(DEFAULT_TYPES);
   const [extras, setExtras] = useState<StudioExtra[]>([]);
   const [topic, setTopic] = useState('');
   const [picked, setPicked] = useState(() => sources.filter((s) => s.selected).map((s) => s.id));
@@ -192,6 +198,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
     if (language !== 'auto') o.language = language;
     if (thinking !== 'low') o.thinking = thinking;
     if (extend) o.extend = true;
+    if (k.types) o.questionTypes = types;
     if (extras.length) o.extras = extras;
     if (topic.trim()) o.topic = topic.trim();
     if (await onCreate(o)) onClose();
@@ -420,6 +427,21 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
               <p className="text-xs text-muted-foreground">{three === 'fewer' ? 'A few short points, read at a glance.' : three === 'more' ? 'More panels, steps and comparisons, to study from.' : 'The main ideas with a few panels around them.'}</p>
             </div>
           )}
+          {k.types && (
+            <div className="space-y-2 sm:col-span-2">
+              <p className="text-sm font-medium">Question types</p>
+              <div className="flex flex-wrap gap-2">
+                {(Object.keys(QUESTION_TYPES) as QuestionType[]).map((t) => (
+                  <label key={t} className={cn('flex cursor-pointer items-center gap-2 rounded-full border py-1.5 pr-3.5 pl-2.5 text-sm transition-colors hover:bg-accent', types.includes(t) && 'border-primary/60 bg-accent')}>
+                    {/* the last one ticked stays: a quiz needs a kind of question */}
+                    <Checkbox checked={types.includes(t)} disabled={types.length === 1 && types[0] === t} onCheckedChange={(v) => setTypes(v === true ? (Object.keys(QUESTION_TYPES) as QuestionType[]).filter((x) => x === t || types.includes(x)) : types.filter((x) => x !== t))} />
+                    {QUESTION_TYPES[t]}
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">Mixed about evenly. Fill in with pieces: a sentence with 2 to 4 blanks and the pieces to put in them, two of which fit nowhere.</p>
+            </div>
+          )}
           {k.difficulty && (
             <div className="space-y-2">
               <p className="text-sm font-medium">Difficulty</p>
@@ -527,7 +549,7 @@ export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind
     k.podcast && options.count && LENGTHS[options.count as keyof typeof LENGTHS],
     k.length && options.count && VIDEO_LENGTHS[options.count],
     k.detail && options.count && `${DETAIL[options.count as keyof typeof DETAIL]} detail`,
-    k.count && options.count && `${COUNTS[options.count as keyof typeof COUNTS]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode', ...(options.extras ?? []).map((e) => `+ ${EXTRAS[e].label}`)].filter(
+    k.count && options.count && `${COUNTS[options.count as keyof typeof COUNTS]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode', options.questionTypes && options.questionTypes.map((t) => QUESTION_TYPES[t]).join(' + '), ...(options.extras ?? []).map((e) => `+ ${EXTRAS[e].label}`)].filter(
     (c): c is string => !!c,
   );
   return (

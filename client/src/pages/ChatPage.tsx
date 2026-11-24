@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams, useSearchParams } from 'react-router';
-import { BookOpen, Bot, FolderOpen, Globe, Play, Undo2, X } from 'lucide-react';
+import { Link, useMatch, useParams, useSearchParams } from 'react-router';
+import { BookOpen, Bot, FolderOpen, Globe, PanelRightOpen, Play, Undo2, X } from 'lucide-react';
 import BrowserView, { useBrowserSteps } from '@/components/agent/BrowserView.tsx';
 import { cn } from '@/lib/utils';
 import HelperChat, { HelperIcon, helperBusy, helperName, useHelpers } from '@/components/agent/HelperChat.tsx';
 import { Button } from '@/components/ui/button';
-import { closeDrawer, setParamsWidth, useStore } from '@/state/store.ts';
+import { closeDrawer, setParamsWidth, toggleParams, useStore } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { applyConversationSettings, resume, send } from '@/state/chat.ts';
 import { conversationQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
@@ -28,6 +28,9 @@ export function ChatPage() {
   const narrow = useStore((s) => s.narrow);
   const showParams = useStore((s) => (s.narrow ? s.drawer === 'info' : s.showParams));
   const paramsWidth = useStore((s) => s.paramsWidth);
+  const inAgent = !!useMatch('/agent/*');
+  const sidebarOpen = useStore((s) => (s.narrow ? s.drawer === 'sidebar' : s.showSidebar)); // always called: see Layout
+  const sidebarGone = inAgent && !sidebarOpen;
   const { data } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
   const project = useQuery(projectsQuery).data?.find((p) => p.id === data?.conversation.project_id);
   const notebook = useQuery({ ...notebooksQuery, enabled: !!data?.conversation.notebook_id }).data?.find((n) => n.id === data?.conversation.notebook_id);
@@ -79,20 +82,23 @@ export function ChatPage() {
     if (desktop && agentRun && conversationId) void api(`/conversations/${conversationId}/browser/input`, 'POST', { kind: busy ? 'hold' : 'release' }).catch(() => undefined);
   }, [busy, agentRun, conversationId]);
   // an agent run's right panel: its plan, files, commands and cost, with the chat's Info as one tab
-  const panel = conversationId && data && data.conversation.agent_dir !== null ? <RunPanel conversationId={conversationId} data={data} /> : <InfoPanel conversationId={conversationId} />;
+  const panel = conversationId && data && data.conversation.agent_dir !== null ? <RunPanel conversationId={conversationId} data={data} onClose={toggleParams} /> : <InfoPanel conversationId={conversationId} onClose={toggleParams} />;
 
   // an agent run's folder, helper tabs and run buttons sit in the strip over the chat box, after the provider
   const agentBar = conversationId && data && data.conversation.agent_dir !== null && (
     <div className="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
       <Link to="/agent" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden hover:text-foreground" title={data.conversation.agent_dir ? 'Agent run: the folder it works in' : 'Agent run with no folder'}>
-        <Bot className="size-3.5 shrink-0" />
         {data.conversation.agent_dir ? (
           <>
+            <FolderOpen className="size-3.5 shrink-0" />
             <span className="shrink-0 font-medium text-foreground">{data.conversation.agent_dir.split(/[\\/]/).filter(Boolean).at(-1)}</span>
             <span className="truncate">{data.conversation.agent_dir}</span>
           </>
         ) : (
-          <span className="font-medium text-foreground">{JSON.parse(data.conversation.agent_json ?? '{}').notebooks ? 'Notebooks' : 'In the app'}</span>
+          <>
+            <Bot className="size-3.5 shrink-0" />
+            <span className="font-medium text-foreground">{JSON.parse(data.conversation.agent_json ?? '{}').notebooks ? 'Notebooks' : 'In the app'}</span>
+          </>
         )}
       </Link>
       {/* a helper's page was opened (the Helpers tab of the run panel): the agent's chat and each opened helper are tabs */}
@@ -141,7 +147,7 @@ export function ChatPage() {
   return (
     <>
       {conversationId && project && (
-        <Link to={`/trevs/${project.id}`} className="flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground" title="Open this chat's Trev">
+        <Link to={`/trevs/${project.id}`} className={cn('flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground', sidebarGone && 'pl-12')} title="Open this chat's Trev">
           <FolderOpen className="size-3.5" /> {project.name}
         </Link>
       )}
@@ -150,7 +156,19 @@ export function ChatPage() {
           <BookOpen className="size-3.5" /> {notebook.name}
         </Link>
       )}
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
+        {!inNotebook && !showParams && !browserShown && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="absolute top-3 right-3 z-20 bg-background/70 text-muted-foreground backdrop-blur-sm hover:bg-accent/80 hover:text-foreground"
+            onClick={toggleParams}
+            aria-label={agentRun ? 'Show run panel' : 'Show info panel'}
+            title={agentRun ? 'Show run panel' : 'Show info panel'}
+          >
+            <PanelRightOpen />
+          </Button>
+        )}
         {/* the chat stays mounted under a helper's page, so it keeps its place and goes on following the run */}
         <div className={helper || (narrow && browserShown) ? 'hidden' : 'contents'}>
           <ChatView conversationId={conversationId} strip={agentBar || undefined} />
@@ -165,13 +183,25 @@ export function ChatPage() {
               steps={browserSteps}
               busy={busy}
               onClose={() => showBrowser(null)}
+              rightAction={
+                !inNotebook && !showParams ? (
+                  <button
+                    className="flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground"
+                    onClick={toggleParams}
+                    aria-label={agentRun ? 'Show run panel' : 'Show info panel'}
+                    title={agentRun ? 'Show run panel' : 'Show info panel'}
+                  >
+                    <PanelRightOpen className="size-4" />
+                  </button>
+                ) : undefined
+              }
             />
           </div>
         )}
         {!inNotebook && !narrow && showParams && <ResizeHandle label="Info panel width" edge="left" value={paramsWidth} onChange={setParamsWidth} min={260} max={560} reset={320} />}
         {/* Stays mounted so closing can animate; inert while closed so it is out of the tab order. */}
         {!inNotebook && narrow && (
-          <Drawer side="right" open={showParams} onClose={closeDrawer} width={paramsWidth} label="Info panel" header>
+          <Drawer side="right" open={showParams} onClose={closeDrawer} width={paramsWidth} label={agentRun ? 'Run panel' : 'Info panel'}>
             {panel}
           </Drawer>
         )}

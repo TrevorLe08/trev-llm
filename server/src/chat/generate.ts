@@ -11,7 +11,7 @@ import { EFFORTS, capEffort, effortParams, getProvider, oneLower, listModels, li
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
 import { SKILL_TOKEN } from '../tools/skills.ts';
-import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
+import { AUTO_COMPACT_RATIO, aboutUser, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
 import { chatPictures, folderPictures, imageTool, saveUpload, trevPictures } from './images.ts';
 import { NOT_RUN, midRun, thoughtOf, toApiMessages, toolCallParams } from './history.ts';
@@ -138,6 +138,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
   send('start', view(conv.id));
   const { ac } = job;
   let snapped = false; // an agent run whose folder was saved before it: saved again after, for Undo
+  let cachedInfos: ModelInfo[] | undefined;
   try {
     await reply();
   } catch (err) {
@@ -155,29 +156,43 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
   for (const text of job.inbox.splice(0)) send('error', { message: `The run ended before it read your message "${text.slice(0, 80)}": send it again as a new message.` });
   endJob(job, () => (get('SELECT 1 FROM conversations WHERE id = ?', conv.id) ? view(conv.id) : null)); // null: chat was deleted meanwhile
 
-  // A long agent conversation: before a new task, the runs before it are summarized as /compact does, but nothing is
-  // deleted: the summary goes between them and the task (pathTo still reaches them; afterSummary sends from it), so each
-  // task does not resend them all. On any failure the task just goes on with the whole history.
-  async function compactBefore(path: typeof history) {
+  // A long conversation: before the next turn (when context hits 65%), earlier messages are summarized non-destructively.
+  // Nothing is deleted: the summary goes between them and the new message (pathTo still reaches them; afterSummary sends from it).
+  // On any failure the turn just goes on with the whole history.
+  async function compactBefore(path: typeof history, isAgent: boolean) {
     const task = path.at(-1);
     const { summary, rest } = afterSummary(path.slice(0, -1));
-    // shortcut: with Auto the model is not picked yet, so this waits for the run's own summary (in the loop below)
-    if (task?.role !== 'user' || rest.length < 2 || s.model === AUTO) return path;
-    const infos = await listModels(provider).catch(() => []);
-    const i = infos.find((m) => m.id === s.model);
-    const old = toApiMessages(rest, '', false); // the runs' answers, without their steps
-    if (estTokens(JSON.stringify(old)) + estTokens(summary) < agentBudget(i?.loaded[0]?.contextLength ?? i?.maxContext ?? undefined) * AUTO_COMPACT) return path;
-    send('phase', { label: 'The conversation got long: compacting the earlier runs…' });
+    const compactModel = s.model === AUTO ? rest.findLast((m) => m.role === 'assistant' && m.model && m.model !== AUTO)?.model : s.model;
+    if (task?.role !== 'user' || rest.length < 2 || !compactModel) return path;
+    const lastReply = rest.findLast((m) => m.role === 'assistant' && m.stats_json);
+    const lastStats = lastReply?.stats_json
+      ? (JSON.parse(lastReply.stats_json) as {
+          promptTokens?: number;
+          completionTokens?: number;
+          context?: { system: number; mcp?: number; skills?: number; chat: number; summary?: number; project?: number; files: number; images: number };
+        })
+      : undefined;
+    const ctxParts = lastStats?.context;
+    const promptSum = ctxParts ? ctxParts.system + (ctxParts.mcp ?? 0) + (ctxParts.skills ?? 0) + ctxParts.chat + (ctxParts.summary ?? 0) + (ctxParts.project ?? 0) + ctxParts.files + ctxParts.images : 0;
+    const lastUsed = lastStats ? (lastStats.promptTokens ?? promptSum) + (lastStats.completionTokens ?? 0) : undefined;
+    const lastChat = ctxParts ? ctxParts.chat + (lastStats?.completionTokens ?? 0) : undefined;
+    const old = toApiMessages(rest, '', false, !!conv.notebook_id); // earlier answers, without their steps
+    const estHistory = estTokens(JSON.stringify(old)) + estTokens(summary);
+    cachedInfos ??= await listModels(provider).catch(() => []);
+    const i = cachedInfos.find((m) => m.id === compactModel);
+    const ctx = i?.loaded[0]?.contextLength ?? i?.maxContext ?? undefined;
+    if (!shouldAutoCompact({ ctx, lastUsed, lastChat, estHistory, isAgent, agentFallback: agentBudget(undefined) * AUTO_COMPACT })) return path;
+    send('phase', { label: `Context reached ${Math.round(AUTO_COMPACT_RATIO * 100)}%: auto-compacting earlier messages…` });
     try {
       const said = answerOnly();
       const r = await streamRound(
         provider,
         {
-          model: s.model,
+          model: compactModel,
           messages: [...(summary ? [{ role: 'system' as const, content: earlierText(summary) }] : []), ...old, { role: 'user', content: COMPACT_PROMPT }],
           stream: true,
           stream_options: { include_usage: true },
-          ...apiParams(cfg.params, provider),
+          ...apiParams(cfgFor(compactModel).params, provider),
         } as ChatCompletionCreateParamsStreaming,
         ac.signal,
         () => {},
@@ -195,14 +210,14 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         task.parent_id,
         'summary',
         text.trim(),
-        s.model,
+        compactModel,
         JSON.stringify(stats),
         task.created_at - 1,
       );
       run('UPDATE messages SET parent_id = ? WHERE id = ?', id, task.id);
       return pathTo(allMessages(conv.id), task.id);
     } catch (err) {
-      if (!ac.signal.aborted) send('error', { message: `Could not compact the conversation, so the run gets all of it: ${friendlyError(err, provider.name)}` });
+      if (!ac.signal.aborted) send('error', { message: `Could not compact the conversation, so the turn gets all of it: ${friendlyError(err, provider.name)}` });
       return path;
     }
   }
@@ -228,9 +243,14 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const effort = conv.agent_dir !== null ? s.agentEffort : s.effort && EFFORTS.indexOf(s.effort) > EFFORTS.indexOf('high') ? 'high' : s.effort;
     const opts = conv.agent_dir !== null && !compact ? agentOptions(conv.agent_json) : null;
     const agent = opts && effort === 'ultra' ? ultraOptions(opts) : opts;
+    // reads the latest approval mode so switching it in the chat box applies to the next tool call in the active run
+    const liveApproval = () => {
+      const row = get<{ agent_json: string | null }>('SELECT agent_json FROM conversations WHERE id = ?', conv.id);
+      return agentOptions(row ? row.agent_json : conv.agent_json).approval;
+    };
     const folder = conv.agent_dir || null;
     const nbChat = !!conv.notebook_id && !agent;
-    if (agent) history = await compactBefore(history);
+    if (!compact) history = await compactBefore(history, !!agent);
     // plan-first: a reply of this task asked the user (ask_user) and they answered, so the plan has been shown. A reply
     // that finished ends the task: the next message is a new one, whose plan is shown again.
     // With it, the plan's unticked steps as this task's last todo_write left them, for finish's check (agent/tools.ts).
@@ -259,24 +279,24 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     let subRound!: SubRound; // a helper's model request (agent/sub.ts): set below, once the model and its price are known
     const toolset = withEntries(
       // a notebook chat answers from its sources: no MCP, and a skill only once the user names it with /name
-      withTools ? await (nbChat ? buildToolset(false, new Set(history.flatMap((m) => (m.role === 'user' ? [...m.content.matchAll(SKILL_TOKEN)].map((x) => x[1]) : []))), false) : buildToolset(agent ? { approval: agent.approval, mustPlan: agent.planFirst && !planShown } : false)) : null,
+      withTools ? await (nbChat ? buildToolset(false, new Set(history.flatMap((m) => (m.role === 'user' ? [...m.content.matchAll(SKILL_TOKEN)].map((x) => x[1]) : []))), false) : buildToolset(agent ? { approval: liveApproval, mustPlan: agent.planFirst && !planShown } : false)) : null,
       compact ? []
       : agent
         ? [
-            ...agentTools(folder, agent.approval, agent.planFirst && !planShown, check),
+            ...agentTools(folder, liveApproval, agent.planFirst && !planShown, check),
             screenshotTool(folder, () => info?.vision !== false), // to see the pages it made
-            ...browserTools(folder, agent.approval, agent.planFirst && !planShown, () => info?.vision !== false, conv.id), // and to click through them
+            ...browserTools(folder, liveApproval, agent.planFirst && !planShown, () => info?.vision !== false, conv.id), // and to click through them
             // a subagent reads the folder in a context of its own; a run in the app only has nothing for one to read.
             // Only when the user's last message asks for subagents, or the run is Ultracode (ULTRA_SPLIT says when to use one).
             ...(folder && (effort === 'ultra' || SUBAGENT_ASKED.test(history.findLast((m) => m.role === 'user')?.content ?? '')) ? [subAgentTool({ dir: folder, toolset: () => toolset!, round: (m, t) => subRound(m, t), model: () => agent.subModel ?? model, context: () => info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined, note: (label) => send('phase', { label }) })] : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
-            ...(nbTools ? notebookAgentTools({ dir: folder, approval: agent.approval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks }) : []),
-            ...appAgentTools({ approval: agent.approval, mustPlan: agent.planFirst && !planShown }),
-            ...(web ? webTools(agent.approval) : []),
+            ...(nbTools ? notebookAgentTools({ dir: folder, approval: liveApproval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks }) : []),
+            ...appAgentTools({ approval: liveApproval, mustPlan: agent.planFirst && !planShown }),
+            ...(web ? webTools(liveApproval) : []),
             ...attachedTools(),
             // pictures go to its folder, else they are kept with the reply; asked for like a change to the folder
             ...imageTool(folder ? folderPictures(folder) : chatPictures(conv.id), conv, {
-              approval: agent.approval === 'ask' && !(agent.planFirst && !planShown) ? 'image_create' : null,
+              approval: () => (liveApproval() === 'ask' && !(agent.planFirst && !planShown) ? 'image_create' : null),
               held: () => {
                 if (agent.planFirst && !planShown) throw new Error('Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.');
               },
@@ -397,7 +417,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // with a `model` event before any text. A model that fails before writing anything is swapped for the next one.
     let model = s.model;
     let candidates: string[] = [];
-    let infos: ModelInfo[] | undefined; // the model list, needed to fit the picked reasoning to each model
+    let infos: ModelInfo[] | undefined = cachedInfos; // the model list, needed to fit the picked reasoning to each model
     const useModel = (m: string) => {
       model = failing = m;
       cfg = cfgFor(m);

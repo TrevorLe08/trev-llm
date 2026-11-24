@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { all, DATA_DIR, get, run, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import { pageAt } from '../core/documents.ts';
 import { friendlyError, HttpError, outOfCredit, transient } from '../core/http.ts';
-import { defaultVoices, heygenVoicesOf, speak, voiceChoice, voicesFor, type Sound } from './speech.ts';
+import { defaultVoices, heygenVoicesOf, speak, voiceChoice, voiceOf, voicesFor, type Sound } from './speech.ts';
 import { imageChoice, makeImage } from './images.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { effortParams, getProvider, listModels } from '../models/providers.ts';
@@ -59,6 +59,7 @@ export const StudioOptions = z.object({
   ui: z.boolean().optional(),
   thinking: z.enum(['none', 'low', 'medium', 'high']).optional(), // how much a reasoning model may think; absent = low
   extend: z.boolean().optional(), // quiz: new problems developed from the sources and linking them (Kind.extendAsk)
+  questionTypes: z.array(z.enum(['single', 'multi', 'cloze', 'match'])).min(1).max(4).optional(), // quiz: the kinds of question (TYPE_ASK); absent = single, as before
   extras: z.array(z.enum(['summary', 'keypoints', 'faq', 'table'])).max(4).optional(), // study guide: parts made in the same call (EXTRAS)
   style: z.enum(['talk', 'brief', 'critique', 'debate', 'talkshow', 'lesson']).optional(), // podcast: its format (PODCAST_FORMATS); absent = talk, the deep dive
   speakers: z.number().int().min(1).max(4).optional(), // podcast: how many voices (podcastSpeakers keeps it within the style's range)
@@ -255,19 +256,73 @@ const infographic = z.object({
   takeaway: short(200),
 });
 
+// A quiz question: single (one right option, `answer`), multi (two or more right options, `answers`), cloze (a
+// sentence with blanks ___ and pieces to put in them: `options` are the pieces, `answers` the piece of each blank) or
+// match (items in `left` to join to `options`, as many: `answers` the option of each left item).
+const BLANK = /_{3,}/g;
 const Question = z
   .object({
+    type: z.enum(['single', 'multi', 'cloze', 'match']).default('single'),
     question: z.string().trim().min(1),
-    options: z.array(z.string().trim().min(1)).min(2).max(6),
-    answer: z.number().int().min(0),
+    left: z.array(z.string().trim().min(1)).optional(),
+    options: z.array(z.string().trim().min(1)).min(2).max(8), // 6 at most but in a match (superRefine)
+    answer: z.number().int().min(0).optional(),
+    answers: z.array(z.number().int().min(0)).optional(),
     explanation: z.string().trim().min(1),
     // optional: a model that leaves them out still makes a usable quiz
     reasons: z.array(z.string().trim()).optional(),
     hint: z.string().trim().optional(),
     ...Cited,
   })
-  .refine((q) => q.answer < q.options.length, { message: 'answer is not the number of one of the options', path: ['answer'] })
-  .refine((q) => !q.reasons || q.reasons.length === q.options.length, { message: 'reasons must have one sentence per option', path: ['reasons'] });
+  .superRefine((q, ctx) => {
+    const bad = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
+    const a = q.answers ?? [];
+    if (q.type !== 'match' && q.options.length > 6) bad('options', 'at most 6 options');
+    if (q.type === 'single') {
+      if (q.answer === undefined || q.answer >= q.options.length) bad('answer', 'answer is not the number of one of the options');
+    } else if (a.some((i) => i >= q.options.length) || new Set(a).size !== a.length) bad('answers', 'answers must be different option numbers, counting from 0');
+    else if (q.type === 'multi' && (a.length < 2 || a.length >= q.options.length)) bad('answers', 'a multi question has 2 or more right options and at least one wrong, all listed in answers');
+    else if (q.type === 'cloze') {
+      const blanks = q.question.match(BLANK)?.length ?? 0;
+      if (blanks < 2 || blanks > 4) bad('question', 'a cloze question has 2 to 4 blanks, each written ___');
+      else if (a.length !== blanks) bad('answers', `answers must give one piece for each of the ${blanks} blanks, in order`);
+      else if (q.options.length < blanks + 2) bad('options', 'a cloze question has 2 more pieces than blanks');
+    } else if (q.type === 'match') {
+      const n = q.left?.length ?? 0;
+      if (n < 3 || n > 8) bad('left', 'a match question has 3 to 8 items in left');
+      else if (q.options.length !== n) bad('options', 'a match question has as many options as items in left');
+      else if (a.length !== n) bad('answers', `answers must give one option for each of the ${n} items in left, in order`);
+    }
+    if (q.reasons && q.reasons.length !== q.options.length) bad('reasons', 'reasons must have one sentence per option');
+  });
+// What the request says of each kind of question; the rest of a question (explanation, reasons, hint) is the same.
+const TYPE_ASK = {
+  single: '4 options with exactly one correct; "answer" is the number of the correct option, counting from 0',
+  multi: '4 to 6 options of which 2 or more are correct and at least one is wrong; "answers" lists the numbers of every correct option, counting from 0; the question says how many to choose ("Choose 2"); each option is right or wrong on its own, never "all of the above"',
+  cloze:
+    '"question" opens with a short instruction of its own in the quiz\'s language that names what to fill in and what about (e.g. "Điền vào chỗ trống để hoàn thành định nghĩa của Unicode:"), then a line break (\\n), then one or two clear, natural sentences stating an idea of the sources with 2 to 4 key words or expressions replaced by ___ (three underscores; nothing else in it has underscores); "options" are the pieces: the one for each blank plus 2 that fit none, in any order; "answers" gives for each blank, in order, the number of the piece that goes there, counting from 0. Each piece fits one blank only, so there is one right way to fill them: the words around each blank make clear what kind of thing goes there, and no two blanks take the same kind of piece (two features, two numbers) that could be swapped and still read true',
+  match:
+    '"question" is a short instruction in the quiz\'s language naming what to join to what (e.g. "Nối mỗi thiết bị với chức năng của nó:"); "left" lists 3 to 8 short items (terms, causes, parts, examples; 4 to 6 is usual, more only when the sources list that many alike); "options" lists as many short items, one belonging to each left item, in any order; "answers" gives for each left item, in order, the number of its option, counting from 0. Each option belongs to one left item only, so there is one right way to join them; every item is a few words, never a whole sentence',
+};
+type QuestionType = keyof typeof TYPE_ASK;
+const typesOf = (o: StudioOptions): QuestionType[] => o.questionTypes ?? ['single'];
+function typesAsk(o: StudioOptions) {
+  const types = typesOf(o);
+  if (types.length === 1 && types[0] === 'single') return `Each has ${TYPE_ASK.single}, the wrong ones plausible`;
+  return `Mix these types about evenly, each question with its "type": ${types.map((t) => `"${t}": ${TYPE_ASK[t]}`).join('. ')}. The wrong options and pieces are plausible`;
+}
+const QUIZ_EXAMPLE = {
+  single: { type: 'single', question: '...', options: ['a', 'b', 'c', 'd'], answer: 0, explanation: 'why', reasons: ['why a is right', 'why b is wrong', 'why c is wrong', 'why d is wrong'] },
+  multi: { type: 'multi', question: '... (Choose 2)', options: ['a', 'b', 'c', 'd'], answers: [0, 2], explanation: 'why', reasons: ['why a is right', 'why b is wrong', 'why c is right', 'why d is wrong'] },
+  match: { type: 'match', question: 'Match each X with its Y:', left: ['l0', 'l1', 'l2', 'l3'], options: ['r0', 'r1', 'r2', 'r3'], answers: [2, 0, 3, 1], explanation: 'why', reasons: ['goes with l1', 'goes with l3', 'goes with l0', 'goes with l2'] },
+  cloze: { type: 'cloze', question: 'Fill in the blanks to complete how X works:\nA ___ uses ___ so it runs in ___.', options: ['p0', 'p1', 'p2', 'p3', 'p4'], answers: [2, 0, 4], explanation: 'why', reasons: ['blank 2', 'fits no blank', 'blank 1', 'fits no blank', 'blank 3'] },
+};
+// single alone: the example as it was, with no "type"
+const quizExample = (o: StudioOptions) => {
+  const types = typesOf(o);
+  const one = (t: QuestionType) => ({ ...QUIZ_EXAMPLE[t], ...(types.length === 1 && t === 'single' && { type: undefined }), hint: 'a clue', source: 'file name', quote: 'words copied exactly from the source' });
+  return JSON.stringify({ title: 'a short title', questions: types.map(one) });
+};
 
 // What a study guide may hold besides its own sections (StudioOptions.extras). Each was a kind of its own; made in the
 // guide's call, the sources are sent once (~16k tokens a call). A bad part is dropped rather than paying for it all again.
@@ -453,7 +508,7 @@ export const KINDS: Record<string, Kind> = {
   quiz: {
     label: 'Quiz',
     ask:
-      'Write {n} multiple-choice questions to test understanding of these sources. Each has 4 options with exactly one correct, the wrong ones plausible; "answer" is the number of the correct option, counting from 0; "explanation" is one sentence on why; "reasons" has one short sentence per option, in the same order, on why that option is right or wrong; "hint" is a short clue that does not give the answer away. ' +
+      'Write {n} multiple-choice questions to test understanding of these sources. {types}; "explanation" is one sentence on why; "reasons" has one short sentence per option, in the same order, on why that option is right or wrong; "hint" is a short clue that does not give the answer away. ' +
       'A question must make sense to someone who does not have the document open: about the subject, never about the document itself (what a slide shows, in what order, on which page).' +
       MARKDOWN_ASK +
       CITE_ASK +
@@ -467,7 +522,7 @@ export const KINDS: Record<string, Kind> = {
       'Develop the material by connecting it: how an idea in one source is used by, depends on or explains an idea in another (for example an operating-system mechanism and how programs manipulate data on it). With two or more related sources about a third of the questions each join two sources, and their "explanation" says what each one contributes, naming them; with a single source, join distant chapters instead. Never force a link the ideas do not have. ' +
       'Together they cover every main topic of the sources, from start to end and more where the sources dwell longer, each question on a different idea. ' +
       'Ask about the subject only, never about side parts (cover, author or teacher, table of contents, course organisation, references, appendix) or about the document itself (what a slide shows, in what order, on which page), unless the user asks for that below; a question must make sense to someone who does not have the document open. ' +
-      'Each has 4 options with exactly one correct, the wrong ones being what a real mistake would give; "answer" is the number of the correct option, counting from 0; "explanation" is how to reach the answer with the idea or method of the sources, in 1 to 3 sentences; "reasons" has one short sentence per option, in the same order, on why that option is right or wrong; "hint" is a short clue that does not give the answer away.' +
+      '{types}, being what a real mistake would give; "explanation" is how to reach the answer with the idea or method of the sources, in 1 to 3 sentences; "reasons" has one short sentence per option, in the same order, on why that option is right or wrong; "hint" is a short clue that does not give the answer away.' +
       MARKDOWN_ASK +
       CITE_QUOTE +
       ' For a new problem, "quote" is the definition, rule or method in the source that solves it; for one joining two sources, the passage with the main rule.',
@@ -482,14 +537,22 @@ export const KINDS: Record<string, Kind> = {
         return good.length >= MIN_QUESTIONS ? good.slice(0, MAX_QUESTIONS) : v;
       }, z.array(Question).min(MIN_QUESTIONS)),
     }),
-    example:
-      '{"title": "a short title", "questions": [{"question": "...", "options": ["a", "b", "c", "d"], "answer": 0, "explanation": "why", "reasons": ["why a is right", "why b is wrong", "why c is wrong", "why d is wrong"], "hint": "a clue", "source": "file name", "quote": "words copied exactly from the source"}]}',
+    example: quizExample({}),
+    exampleFor: quizExample,
     check: async (v, docs) => ({
       ...v,
-      questions: (await verifyCites(docs, v.questions as { options: string[]; reasons?: string[]; answer: number; source: string; quote: string }[])).map((q) => {
-        // each option keeps its reason
+      questions: (await verifyCites(docs, v.questions as z.infer<typeof Question>[])).map((q) => {
+        // each option keeps its reason, and the answers follow their options
         const order = shuffled(q.options.map((_, i) => i));
-        return { ...q, options: order.map((i) => q.options[i]), reasons: q.reasons && order.map((i) => q.reasons![i]), answer: order.indexOf(q.answer) };
+        const at = (i: number) => order.indexOf(i);
+        const single = q.type === 'single';
+        return {
+          ...q,
+          options: order.map((i) => q.options[i]),
+          reasons: q.reasons && order.map((i) => q.reasons![i]),
+          answer: single ? at(q.answer!) : undefined,
+          answers: single ? undefined : q.type === 'multi' ? q.answers!.map(at).sort((a, b) => a - b) : q.answers!.map(at), // a cloze's stay in the order of its blanks, a match's of its left items
+        };
       }),
     }),
   },
@@ -661,7 +724,7 @@ export const EditedCard = z.object({
 
 // The request for one kind with what the person chose: how many, how hard, and what to focus on.
 export function request(kind: Kind, o: StudioOptions) {
-  const parts = [((o.extend && kind.extendAsk) || kind.askFor?.(o) || kind.ask).replace('{n}', kind.counts?.[o.count ?? 'standard'] ?? kind.counts?.standard ?? '')];
+  const parts = [((o.extend && kind.extendAsk) || kind.askFor?.(o) || kind.ask).replace('{n}', kind.counts?.[o.count ?? 'standard'] ?? kind.counts?.standard ?? '').replace('{types}', typesAsk(o))];
   if (o.extras?.length && kind.extras) parts.push(extrasRequest(o.extras));
   if (o.ui && kind.uiAsk) parts.push(kind.uiAsk);
   if (o.difficulty && o.difficulty !== 'medium') parts.push(DIFFICULTY[o.difficulty]);
@@ -783,19 +846,28 @@ export function repairJson(s: string) {
 // The model's answer as the kind's JSON: fences and words around the object are ignored; anything else is an error
 // the next try is told about.
 export function parseShape<T>(raw: string, shape: z.ZodType<T>): { ok: true; value: T } | { ok: false; error: string } {
-  const a = raw.indexOf('{');
-  const b = raw.lastIndexOf('}');
-  if (a < 0 || b < a) return { ok: false, error: 'there is no JSON object in it' };
+  // the ```json block first: a note around it with braces of its own (LaTeX's \frac{1}{2}) would spoil the cut;
+  // greedy to the last fence, as the JSON's own strings may hold ``` (code in a study guide)
+  const fenced = /```(?:json)?\s*\n([\s\S]*)```/.exec(raw)?.[1];
   let data: unknown;
-  try {
-    data = JSON.parse(raw.slice(a, b + 1));
-  } catch (err) {
+  let error = 'there is no JSON object in it';
+  for (const text of fenced ? [fenced, raw] : [raw]) {
+    const a = text.indexOf('{');
+    const b = text.lastIndexOf('}');
+    if (a < 0 || b < a) continue;
     try {
-      data = JSON.parse(repairJson(raw.slice(a, b + 1))); // a slip that loses nothing: fixed here rather than paid for again
-    } catch {
-      return { ok: false, error: `it is not valid JSON (${(err as Error).message})` };
+      data = JSON.parse(text.slice(a, b + 1));
+      break;
+    } catch (err) {
+      try {
+        data = JSON.parse(repairJson(text.slice(a, b + 1))); // a slip that loses nothing: fixed here rather than paid for again
+        break;
+      } catch {
+        error = `it is not valid JSON (${(err as Error).message})`;
+      }
     }
   }
+  if (data === undefined) return { ok: false, error };
   const r = shape.safeParse(data);
   if (r.success) return { ok: true, value: r.data };
   return { ok: false, error: `it does not have the right shape: ${r.error.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'the object'}: ${i.message}`).join('; ')}` };
@@ -825,7 +897,7 @@ export async function recordPodcast(id: string, p: Podcast, o: StudioOptions, si
   if (!choice) throw new Error('no voice model is picked: pick one on the Models page, Voice tab, then press Record again');
   await heygenVoicesOf(choice); // after a restart HeyGen's voices are not known yet: the speakers' defaults need them
   const auto = defaultVoices(choice.model, p.speakers.length, o.language);
-  const voices = p.speakers.map((_, i) => o.voices?.[i] || auto[i]);
+  const voices = p.speakers.map((_, i) => voiceOf(choice.model, o.voices?.[i]) || auto[i]);
   const row = get<{ notebook_id: string; conversation_id: string | null }>('SELECT notebook_id, conversation_id FROM studio_outputs WHERE id = ?', id);
   const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id };
   dropAudio(id);
@@ -857,7 +929,7 @@ export async function narrateVideo(id: string, v: Video, o: StudioOptions, signa
   const choice = voiceChoice();
   if (!choice) throw new Error('no voice model is picked: pick one on the Models page, Voice tab, then press Record again');
   await heygenVoicesOf(choice);
-  const voice = o.voices?.[0] || defaultVoices(choice.model, 1, o.language)[0] || '';
+  const voice = voiceOf(choice.model, o.voices?.[0]) || defaultVoices(choice.model, 1, o.language)[0] || '';
   const row = get<{ notebook_id: string; conversation_id: string | null }>('SELECT notebook_id, conversation_id FROM studio_outputs WHERE id = ?', id);
   const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id };
   dropAudio(id);
@@ -1123,6 +1195,7 @@ export const STUDIO_PARAMS = {
   count: { type: 'string', enum: ['brief', 'fewer', 'standard', 'more'], description: 'How many cards, questions, parts, points, branches or slides; for a podcast or a video its length: brief = a video of about 1 minute (video only), fewer = short (video 3 to 4 minutes), standard (video about 5), more = long (video 8 to 9); for an infographic how detailed: fewer = concise, more = detailed' },
   difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'For flashcards and quiz' },
   extend: { type: 'boolean', description: 'quiz only, Extend mode: new problems developed from the sources and linking them, instead of questions on what they say. True when the user asks for extend / extended / harder applied problems' },
+  questionTypes: { type: 'array', items: { type: 'string', enum: ['single', 'multi', 'cloze', 'match'] }, description: 'quiz only, the kinds of question mixed in it: single = one right option, multi = choose two or more, cloze = fill the blanks of a sentence with given pieces, match = join each item of one column to its partner in the other. Leave out for single only, unless the user asks for other kinds' },
   extras: { type: 'array', items: { type: 'string', enum: ['summary', 'keypoints', 'faq', 'table'] }, description: 'studyguide only: parts to add to it, made in the same call (a summary, key points, a FAQ, a data table). Only those the user asks for' },
   language: { type: 'string', description: "A language name, e.g. Vietnamese. Leave out for the sources' language" },
   sources: { type: 'array', items: { type: 'string' }, description: 'The sources to make it from, by name as listed, ticked or not. Leave out for the ticked ones' },
@@ -1167,6 +1240,7 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
           language: a.language || undefined,
           thinking: a.thinking || (a.extend === true ? 'medium' : undefined), // as the dialog: new problems take working out
           extend: a.extend === true || undefined,
+          questionTypes: Array.isArray(a.questionTypes) && a.questionTypes.length ? a.questionTypes : undefined,
           extras: Array.isArray(a.extras) && a.extras.length ? a.extras : undefined,
           style: a.style || undefined,
           speakers: a.speakers ? Number(a.speakers) : undefined,
@@ -1180,6 +1254,7 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
         });
         if (!o.success) return { ok: false, text: `Wrong options: ${o.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}` };
         if (o.data.extend && kind !== 'quiz') return { ok: false, text: 'extend is for a quiz only: leave it out for this kind.' };
+        if (o.data.questionTypes && kind !== 'quiz') return { ok: false, text: 'questionTypes is for a quiz only: leave it out for this kind.' };
         if (o.data.extras && kind !== 'studyguide') return { ok: false, text: 'extras is for a studyguide only: make each of those as its part of a studyguide.' };
         if ((o.data.style || o.data.speakers) && kind !== 'podcast') return { ok: false, text: 'style and speakers are for a podcast only: leave them out for this kind.' };
         if ((o.data.look || o.data.pictures) && kind !== 'slides' && kind !== 'video') return { ok: false, text: 'look and pictures are for slides and video only: leave them out for this kind.' };

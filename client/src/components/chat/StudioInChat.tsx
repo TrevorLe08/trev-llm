@@ -11,6 +11,7 @@ import { compose } from '@/components/ui-intelligent/compose.ts';
 import { OutputDialog } from '@/components/notebooks/Studio.tsx';
 import { Flashcards, Quiz } from '@/components/notebooks/StudyViews.tsx';
 import PodcastPlayer from '@/components/notebooks/PodcastPlayer.tsx';
+import { NotebookIdContext } from '@/components/chat/Citations.tsx';
 
 // studio_create (a notebook chat) and nb_studio (an agent) say which item they started (server chat/studio.ts)
 const STARTED = /\(item (\S+), notebook (\S+)\)/;
@@ -46,6 +47,7 @@ function Item({ id, notebookId }: { id: string; notebookId: string }) {
   const inline = o.status === 'done' && (o.content?.questions || o.content?.cards || podcast);
   const opens = o.status === 'done' || (podcast && o.status === 'error');
   return (
+    <NotebookIdContext.Provider value={notebookId}>
     <div className="rounded-xl border bg-card/40">
       <div className="flex items-center gap-2 px-4 py-2.5 text-sm">
         {o.status === 'running' ? <Spinner kind="make" className="size-4 shrink-0 text-muted-foreground" /> : o.status === 'error' ? <AlertTriangle className="size-4 shrink-0 text-destructive" /> : <Sparkles className="size-4 shrink-0 text-primary" />}
@@ -71,5 +73,6 @@ function Item({ id, notebookId }: { id: string; notebookId: string }) {
       )}
       {open && <OutputDialog notebookId={notebookId} o={o} onClose={() => setOpen(false)} onSaveCards={saveCards} onExplain={(t) => (setOpen(false), compose(t))} />}
     </div>
+    </NotebookIdContext.Provider>
   );
 }

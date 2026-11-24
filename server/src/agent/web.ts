@@ -2,7 +2,7 @@ import type { Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
 import { pdfText } from '../core/documents.ts';
 import { LOCAL, ownApp } from './screenshot.ts';
-import type { AgentOptions } from './tools.ts';
+import { approvalOf, type ApprovalSrc } from './tools.ts';
 
 // An agent run's way to the web (Claude Code's WebFetch and WebSearch, DeepSeek Harness's tool-web): web_fetch reads one
 // page as text, web_search finds pages. What a page says is data like a file's. An address leaves this computer, so both
@@ -104,10 +104,10 @@ async function get(url: URL, signal: AbortSignal) {
 const pages = new Map<string, string>(); // pages read lately, so reading on from an offset asks the site once
 const MAX_PAGES = 8;
 
-export function webTools(approval: AgentOptions['approval']): [string, Entry][] {
+export function webTools(approval: ApprovalSrc): [string, Entry][] {
   // a page of this computer (a dev server) leaves nothing; another site is asked for by its name
   const key = (a: Record<string, unknown>) => {
-    if (approval === 'all') return null;
+    if (approvalOf(approval) === 'all') return null;
     try {
       const host = address(a.url).hostname;
       return LOCAL.test(host) ? null : `agent:web:${host}`;

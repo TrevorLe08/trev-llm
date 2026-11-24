@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Popover, Slider } from 'radix-ui';
 import { ChevronDown, Zap } from 'lucide-react';
 import { setEffort, useStore } from '@/state/store.ts';
@@ -52,7 +52,7 @@ export function EffortSlider({ agent }: { agent: boolean }) {
   if (!e) return null;
   const { levels, level, picked, i, top, tone, name, isAuto, own } = e;
   return (
-    <div className={cn('relative overflow-hidden rounded-lg p-2 transition-shadow duration-700', burst && 'shadow-[0_0_28px_rgb(139_92_246/0.45)] ring-1 ring-violet-400')}>
+    <div data-burst={burst ? '' : undefined} className="relative p-3.5">
       <p className={cn('mb-2.5 text-center text-sm font-semibold', top && tone)}>
         {top ? 'Consumes tokens faster' : <><span className={tone}>{EFFORT_LABEL[level]}</span> effort</>}
       </p>
@@ -76,7 +76,7 @@ export function EffortSlider({ agent }: { agent: boolean }) {
             className="absolute inset-y-0 left-0 overflow-hidden rounded-full bg-primary transition-[width] duration-300 ease-out motion-reduce:transition-none"
             style={{ width: `calc(2rem + (100% - 2rem) * ${levels.length > 1 ? i / (levels.length - 1) : 0})` }}
           >
-            <span className={cn('absolute inset-0 bg-linear-to-r from-blue-600 to-violet-400 transition-opacity duration-500', !top && 'opacity-0')} />
+            <span className={cn('ultracode-bar absolute inset-0 transition-opacity duration-500', !top && 'opacity-0')} />
           </span>
           {top && SPARKS.map(([y, t, d, px]) => <span key={y} className="effort-spark absolute rounded-full bg-white" style={{ top: `${y}%`, width: px, height: px, animationDuration: `${t}s`, animationDelay: `-${d}s` }} />)}
           {/* a dot per level, under the knob's centre at that level (Radix keeps the knob inside the track) */}
@@ -107,16 +107,34 @@ export function EffortSlider({ agent }: { agent: boolean }) {
 // How hard the model thinks, beside Send in the chat box: "⚡ High", Ultracode in its gradient. It opens the slider.
 // Nothing for a model without reasoning control.
 export default function EffortPicker({ agent }: { agent: boolean }) {
+  const gradId = useId();
   const e = useEffort(agent);
   if (!e) return null;
+  const ultra = e.level === 'ultra';
+  const animate = typeof window !== 'undefined' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   return (
     <Popover.Root>
       <Popover.Trigger
         title="How much the model thinks before answering"
-        className="group flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-sm outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-muted"
+        className="group relative flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-sm outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-muted"
       >
-        <Zap className={cn('size-3.5 shrink-0 fill-current', e.level === 'ultra' ? 'text-violet-500' : 'text-muted-foreground')} />
-        <span className={cn('font-medium', e.level === 'ultra' ? 'ultracode-text' : e.tone)}>{EFFORT_LABEL[e.level]}</span>
+        {ultra && (
+          <svg width="0" height="0" className="pointer-events-none absolute" aria-hidden>
+            <defs>
+              <linearGradient id={gradId} gradientUnits="objectBoundingBox" x1="0" y1="0" x2="2" y2="0" spreadMethod="repeat">
+                <stop offset="0%" stopColor="#3b82f6" />
+                <stop offset="50%" stopColor="#8b5cf6" />
+                <stop offset="100%" stopColor="#3b82f6" />
+                {animate && <animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="-2 0" dur="4s" repeatCount="indefinite" />}
+              </linearGradient>
+            </defs>
+          </svg>
+        )}
+        <Zap
+          className={cn('size-3.5 shrink-0 fill-current', !ultra && 'text-muted-foreground')}
+          style={ultra ? { fill: `url(#${gradId})`, stroke: `url(#${gradId})` } : undefined}
+        />
+        <span className={cn('font-medium', ultra ? 'ultracode-text' : e.tone)}>{EFFORT_LABEL[e.level]}</span>
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180" />
       </Popover.Trigger>
       <Popover.Portal>
@@ -125,7 +143,7 @@ export default function EffortPicker({ agent }: { agent: boolean }) {
           align="end"
           sideOffset={8}
           collisionPadding={8}
-          className="z-50 w-64 max-w-[calc(100vw-1rem)] rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+          className="effort-popover relative z-50 w-64 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border bg-popover p-0 text-popover-foreground shadow-lg transition-[box-shadow,border-color] duration-700 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
           <EffortSlider agent={agent} />
         </Popover.Content>

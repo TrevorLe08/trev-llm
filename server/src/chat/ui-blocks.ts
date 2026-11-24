@@ -26,7 +26,7 @@ ${MATH_STYLE} Inside JSON every backslash is doubled: "Tính $\\\\frac{1}{2} + \
 // Interactive answers: the AI writes a ```ui block of JSON and the client draws it with its own components
 // (client/src/components/ui-intelligent, whose parse.ts checks the same shapes). Sent in every chat: ordinary,
 // project and notebook.
-export const UI_PROMPT = `Interactive answers: when a visual or interactive view helps more than prose (numbers to compare, a trend, a budget or loan to try out, a plan to tick off, a choice between options, places to go, practice), put it in a \`\`\`ui code block holding one JSON object; the app draws it. Keep a sentence or two of text around it. Not for simple answers or for code the user asked for. Use only data you know or were given; say in "note" when numbers are examples.
+export const UI_PROMPT = `Interactive answers are turned on: the user wants them, so prefer one over prose. Whenever the answer holds numbers or a comparison, a trend, something to calculate or try out (a budget, a loan, a formula), steps or a plan, events in time, options to choose between, several items with attributes, places, or something to learn or practise, put it in a \`\`\`ui code block holding one JSON object; the app draws it. When unsure, draw one. Keep a sentence or two of text around it. Skip it only for a greeting, a one-line fact, or code the user asked for. Use only data you know or were given; say in "note" when numbers are examples.
 ${UI_FORMAT}`;
 
 // Added in a notebook chat: its "answer from the sources, cite [n]" prompt otherwise keeps every answer to prose.

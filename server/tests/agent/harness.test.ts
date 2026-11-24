@@ -66,10 +66,24 @@ test('the agent prompt names the computer, the branch, and where to keep what it
   assert.match(p, process.platform === 'win32' ? /This computer: Windows; run_command is Windows PowerShell 5\.1/ : /This computer: (macOS|Linux); run_command is sh/);
   assert.match(p, /background set: read it with command_output/);
   assert.match(p, /add it to AGENTS\.md/);
+  assert.match(p, /do not draft full file contents/);
   assert.doesNotMatch(p, /git repository/);
   writeFileSync(path.join(work, 'CLAUDE.md'), 'Build with make.');
   assert.match(agentPrompt(work), /add it to CLAUDE\.md/); // the rules file the folder already has
-  assert.doesNotMatch(agentPrompt(null), /This computer|AGENTS\.md/); // a run in the app only
+  assert.doesNotMatch(agentPrompt(null), /This computer|AGENTS\.md|do not draft full file contents/); // a run in the app only
+});
+
+test('agentTools approval callback takes effect immediately across approval modes', () => {
+  let mode: 'ask' | 'edits' | 'all' = 'ask';
+  const live = Object.fromEntries(agentTools(work, () => mode));
+  assert.ok(live.ws_write.approvalKey({ path: 'x.txt', content: 'hi' }));
+  assert.ok(live.run_command.approvalKey({ command: 'echo hi' }));
+  mode = 'edits';
+  assert.equal(live.ws_write.approvalKey({ path: 'x.txt', content: 'hi' }), null);
+  assert.ok(live.run_command.approvalKey({ command: 'echo hi' }));
+  mode = 'all';
+  assert.equal(live.ws_write.approvalKey({ path: 'x.txt', content: 'hi' }), null);
+  assert.equal(live.run_command.approvalKey({ command: 'echo hi' }), null);
 });
 
 test('web_fetch reads a page as text, asks per site, pages a long one, and stops at another site or a file that is not text', async () => {

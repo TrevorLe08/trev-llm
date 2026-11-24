@@ -334,8 +334,8 @@ export default function Sidebar() {
   const narrow = useStore((s) => s.narrow);
   const showSidebar = useStore((s) => (s.narrow ? s.drawer === 'sidebar' : s.showSidebar));
   const width = useStore((s) => s.sidebarWidth);
-  // the Agent tab and its runs: collapsed, the sidebar leaves no rail, for the room; the top bar has the button that
-  // opens it again (TopBar.tsx)
+  // the Agent tab and its runs: collapsed, the sidebar leaves no rail, for the room; the top-left corner has the button that
+  // opens it again (Layout.tsx)
   const roomy = !!useMatch('/agent/*');
   const currentId = useOpenChatId();
   const currentProject = useMatch('/trevs/:projectId')?.params.projectId;

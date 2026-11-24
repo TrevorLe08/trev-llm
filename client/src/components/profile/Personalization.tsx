@@ -48,7 +48,7 @@ export function PersonalizationSettings() {
           <RotateCcw /> Reset
         </Button>
       </div>
-      <div className="divide-y rounded-lg border px-4">
+      <div className="divide-y rounded-lg border bg-card px-4 shadow-xs">
         <Row id="style-tone" label="Base style and tone" help="The overall voice of the answers">
           <Select value={style.tone} onValueChange={(v) => setStyle({ tone: v as Tone })}>
             <SelectTrigger id="style-tone" size="sm" className="w-40 shrink-0">

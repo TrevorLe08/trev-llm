@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { noAnsi } from '@/lib/tool-view.ts';
-import { Bot, ChevronRight, Circle, CircleCheck, CircleDollarSign, FileDiff, Info, ListChecks, SquareTerminal } from 'lucide-react';
+import { Bot, ChevronRight, Circle, CircleCheck, CircleDollarSign, FileDiff, Info, ListChecks, PanelRightClose, SquareTerminal } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
@@ -12,11 +12,13 @@ import { closeDrawer, guard, useStore } from '@/state/store.ts';
 import { usePrices } from '@/state/models.ts';
 import { fmtUsd, replyCost } from '@/lib/cost.ts';
 import { cn, fmtDuration } from '@/lib/utils';
+import { approvalMeta } from '@/lib/approval.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import { Elapsed } from '@/components/chat/Thinking.tsx';
 import { HelperIcon, helperBusy, helperName } from '@/components/agent/HelperChat.tsx';
 import type { ConvView, Message, ToolCall } from '@/types.ts';
+import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 
 // Undoes what reply `messageId` and every later one did to the folder (`paths`: only those files), after asking.
@@ -83,7 +85,7 @@ const Empty = ({ icon, children }: { icon: ReactNode; children: string }) => (
 
 // An agent run's side panel: its plan, the files it changed (each run and file can be undone), the commands it ran
 // with their output, the helpers it gave searches to (each opens as a page of its own), and what it cost. Built from the replies' steps, and from the reply being written while it runs.
-export default function RunPanel({ conversationId, data }: { conversationId: string; data: ConvView }) {
+export default function RunPanel({ conversationId, data, onClose }: { conversationId: string; data: ConvView; onClose?: () => void }) {
   const [tab, setTab] = useState<Tab>('plan');
   const [params, setParams] = useSearchParams(); // ?helper=<call id>: the helper whose page is open
   const streaming = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming : null));
@@ -151,25 +153,32 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
   return (
     <div className="flex h-full flex-col bg-sidebar/50">
       {/* one row of icons; the open tab is wider and shows its name */}
-      <div className="mx-2 mt-3 flex gap-0.5 rounded-lg bg-muted p-0.5" role="tablist" aria-label="Run">
-        {TABS.map(([id, label, Icon]) => (
-          <button
-            key={id}
-            role="tab"
-            aria-selected={tab === id}
-            aria-label={label}
-            title={label}
-            onClick={() => setTab(id)}
-            className={cn(
-              'relative flex h-7 min-w-6 cursor-pointer items-center justify-center gap-1.5 rounded-md px-1 text-[0.8125rem] text-muted-foreground transition-colors hover:text-foreground',
-              tab === id && 'min-w-0 flex-1 bg-background font-medium text-foreground shadow-xs',
-            )}
-          >
-            <Icon className="size-4 shrink-0" />
-            {tab === id && <span className="truncate">{label}</span>}
-            {id === 'commands' && live > 0 && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-green-500" title={`${live} running in the background`} />}
-          </button>
-        ))}
+      <div className="flex shrink-0 items-center gap-1.5 pt-3 pr-3 pl-2">
+        <div className="flex min-w-0 flex-1 gap-0.5 rounded-lg bg-muted p-0.5" role="tablist" aria-label="Run">
+          {TABS.map(([id, label, Icon]) => (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={tab === id}
+              aria-label={label}
+              title={label}
+              onClick={() => setTab(id)}
+              className={cn(
+                'relative flex h-7 min-w-6 cursor-pointer items-center justify-center gap-1.5 rounded-md px-1 text-[0.8125rem] text-muted-foreground transition-colors hover:text-foreground',
+                tab === id && 'min-w-0 flex-1 bg-background font-medium text-foreground shadow-xs',
+              )}
+            >
+              <Icon className="size-4 shrink-0" />
+              {tab === id && <span className="truncate">{label}</span>}
+              {id === 'commands' && live > 0 && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-green-500" title={`${live} running in the background`} />}
+            </button>
+          ))}
+        </div>
+        {onClose && (
+          <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground hover:bg-sidebar-accent" onClick={onClose} aria-label="Hide run panel" title="Hide run panel">
+            <PanelRightClose />
+          </Button>
+        )}
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm">
         {tab === 'plan' &&
@@ -310,7 +319,7 @@ export default function RunPanel({ conversationId, data }: { conversationId: str
               </dd>
               <dt className="text-muted-foreground">Approval</dt>
               <dd>
-                {limits.approval === 'ask' ? 'Ask before each change' : limits.approval === 'edits' ? 'Ask only for commands' : 'Never ask'}
+                {approvalMeta(limits.approval).title}
                 {limits.planFirst ? ' · plan first' : ''}
               </dd>
             </dl>

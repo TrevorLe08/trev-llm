@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Sparkles, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, CornerDownRight, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { splitAnswers, type AskQuestion } from '@/lib/ask.ts';
 import { useStore } from '@/state/store.ts';
@@ -99,6 +99,18 @@ export default memo(function MessageItem({ m, isLast, asked, agent = false }: { 
   const perRound = usedTools && !!rounds?.some((r) => r.reasoning);
   const first = live?.rounds[0];
   const thinking = !!live && !usedTools && first?.thinkMs === undefined;
+  // Between steps the model sends nothing (it is writing a tool call, or the next turn has not started), so after text
+  // stops for a moment a "working" line shows; a running tool, a waiting approval or live thinking already shows one.
+  const tail = live?.rounds.at(-1);
+  const [quiet, setQuiet] = useState(false);
+  useEffect(() => {
+    setQuiet(false);
+    if (!live) return;
+    const t = setTimeout(() => setQuiet(true), 800);
+    return () => clearTimeout(t);
+  }, [live?.rounds, live?.reasoning]);
+  const tailBusy = !!tail && (tail.calls.some((c) => c.status === 'running' || c.status === 'pending') || (!!tail.reasoning && tail.thinkMs === undefined));
+  const working = !!live && !live.phase && !thinking && !tailBusy && (!!content || usedTools || !!reasoning) && (quiet || !tail?.content);
   // Tool replies: the final turn's text is the answer, shown in full; everything before it folds into the steps group.
   const lastRound = rounds?.at(-1);
   // an agent's ask_user: its questions are on the card above the chat box, then with the answer, not in the reply's text
@@ -235,6 +247,11 @@ export default memo(function MessageItem({ m, isLast, asked, agent = false }: { 
                     <Spinner kind="reply" className="h-4 w-6" />
                   </span>
                 )
+              )}
+              {working && (
+                <span className="flex py-2 text-muted-foreground" role="status" aria-label="Working">
+                  <Spinner kind="reply" className="h-4 w-6" />
+                </span>
               )}
               {live?.phase && (
                 <div className="flex items-center gap-2 py-1 text-sm text-muted-foreground" role="status">

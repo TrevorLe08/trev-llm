@@ -31,13 +31,36 @@ export function ShotThumb({ id, alt }: { id: string; alt: string }) {
   const shown = !!at;
   useEffect(() => {
     if (!shown) return;
-    const follow = () => thumb.current && setAt(thumb.current.getBoundingClientRect()); // the chat scrolls (a run follows its end)
+    const hide = () => setAt(null);
+    const follow = () => {
+      if (!thumb.current || !thumb.current.matches(':hover')) return setAt(null);
+      setAt(thumb.current.getBoundingClientRect()); // the chat scrolls (a run follows its end)
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAt(null);
+    };
     addEventListener('scroll', follow, true);
-    return () => removeEventListener('scroll', follow, true);
+    addEventListener('blur', hide);
+    addEventListener('keydown', onKey);
+    return () => {
+      removeEventListener('scroll', follow, true);
+      removeEventListener('blur', hide);
+      removeEventListener('keydown', onKey);
+    };
   }, [shown]);
   return (
-    <span ref={thumb} className="group/shot relative flex shrink-0" onPointerEnter={(e) => e.pointerType === 'mouse' && setAt(e.currentTarget.getBoundingClientRect())} onPointerLeave={() => setAt(null)}>
-      <ZoomImage src={`/api/uploads/${id}`} alt={alt} className="h-6 w-10 rounded border bg-muted object-cover object-top transition-colors group-hover/shot:border-primary" />
+    <span
+      ref={thumb}
+      className="group/shot relative flex shrink-0"
+      onPointerEnter={(e) => {
+        // Radix Dialog portals inside ZoomImage bubble React pointer events up to this span: ignore them.
+        if (e.pointerType === 'mouse' && e.currentTarget.contains(e.target as Node)) setAt(e.currentTarget.getBoundingClientRect());
+      }}
+      onPointerDown={() => setAt(null)}
+      onClick={() => setAt(null)}
+      onPointerLeave={() => setAt(null)}
+    >
+      <ZoomImage src={`/api/uploads/${id}`} alt={alt} className="h-6 w-10 rounded border bg-muted object-cover object-top transition-colors group-hover/shot:border-primary" onOpenChange={() => setAt(null)} />
       {at &&
         createPortal(
           <img

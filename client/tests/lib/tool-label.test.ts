@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lineDiff, stepText, stepsSummary, toolAction } from '../../src/lib/tool-label.ts';
-import type { ToolCall } from '../../src/types.ts';
+import { lineDiff, splitLiveSteps, stepText, stepsSummary, toolAction } from '../../src/lib/tool-label.ts';
+import type { Round, ToolCall } from '../../src/types.ts';
 
 const call = (name: string, args: object, status: ToolCall['status'] = 'done', result?: string) => ({ id: name, name, args: JSON.stringify(args), status, result }) as ToolCall;
 
@@ -83,4 +83,48 @@ test('toolAction: a click at a point and a drag', () => {
   assert.equal(`${toolAction(call('browser_click', { x: 10, y: 20 }, 'running')).verb} ${toolAction(call('browser_click', { x: 10, y: 20 }, 'running')).target}`, 'Clicked at 10, 20');
   assert.equal(toolAction(call('browser_drag', { x: 1, y: 2, dx: 120, dy: 0 }, 'done', 'Dragged from 1, 2 by 120, 0.\n\nApp')).target, 'from 1, 2 by 120, 0');
   assert.equal(toolAction(call('browser_drag', { ref: 4, dx: -5, dy: 0 }, 'running')).target, 'by -5, 0');
+});
+
+test('splitLiveSteps: splits work segments at intermediate progress notes and preserves chronological order', () => {
+  const c1 = call('ws_read', { path: 'a.ts' });
+  const c2 = call('ws_edit', { path: 'a.ts', old_str: 'x', new_str: 'y' });
+  const c3 = call('run_command', { command: 'npm test' }, 'running');
+  const rounds: Round[] = [
+    { content: 'Checking the config first.', reasoning: 'think 1', thinkMs: 1200, calls: [c1] },
+    { content: '', reasoning: 'think 2', thinkMs: 800, calls: [c2] },
+    { content: 'Running tests now.', reasoning: 'think 3', thinkMs: 500, calls: [c3], said: ['hurry up'] },
+  ];
+
+  const segs = splitLiveSteps(rounds, true);
+  assert.equal(segs.length, 5);
+  assert.deepEqual(
+    segs.map((s) => (s.kind === 'note' ? ['note', s.text] : ['work', s.items.map((it) => it.kind), s.calls.map((c) => c.name)])),
+    [
+      ['work', ['think'], []],
+      ['note', 'Checking the config first.'],
+      ['work', ['call', 'think', 'call', 'said', 'think'], ['ws_read', 'ws_edit']],
+      ['note', 'Running tests now.'],
+      ['work', ['call'], ['run_command']],
+    ],
+  );
+});
+
+test('splitLiveSteps: omits leading empty work segment, omits think when perRound is false, and ignores empty ui blocks', () => {
+  const c1 = call('ws_list', {});
+  const c2 = call('ws_read', { path: 'b.ts' });
+  const rounds: Round[] = [
+    { content: 'Starting.', reasoning: 'hidden think', calls: [c1] },
+    { content: '```ui\n{broken\n```', reasoning: 'more think', calls: [c2] },
+    { content: '   ', calls: [] },
+  ];
+
+  const segs = splitLiveSteps(rounds, false);
+  assert.equal(segs.length, 2);
+  assert.equal(segs[0].kind, 'note');
+  assert.equal(segs[0].kind === 'note' ? segs[0].text : '', 'Starting.');
+  assert.equal(segs[1].kind, 'work');
+  assert.deepEqual(
+    segs[1].kind === 'work' ? segs[1].items.map((it) => it.kind) : [],
+    ['call', 'call'],
+  );
 });

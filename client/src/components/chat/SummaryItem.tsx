@@ -17,7 +17,7 @@ export default function SummaryItem({ m, content, live, busy }: { m: Message; co
   const to = m.stats?.completionTokens;
   const label = live
     ? content ? 'Compacting…' : (live.phase?.label ?? 'Compacting…')
-    : content ? `${m.stats?.auto ? 'Agent compacted the conversation' : 'Conversation compacted'}${from && to ? ` · ${fmtTokens(from)} → ${fmtTokens(to)} tokens` : ''}` : 'Compaction failed';
+    : content ? `${m.stats?.auto ? 'Auto-compacted the conversation' : 'Conversation compacted'}${from && to ? ` · ${fmtTokens(from)} → ${fmtTokens(to)} tokens` : ''}` : 'Compaction failed';
   return (
     <div data-msg={m.id} className="group scroll-mt-4">
       <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -27,7 +27,7 @@ export default function SummaryItem({ m, content, live, busy }: { m: Message; co
           aria-expanded={open}
           disabled={!content}
           className="flex items-center gap-1.5 rounded-full border bg-background px-3 py-1 hover:bg-accent disabled:cursor-default disabled:hover:bg-background"
-          title={m.stats?.auto ? 'The agent made this summary of the runs above, which it no longer gets; they are kept here' : 'The model now gets this summary instead of the earlier messages, which were deleted'}
+          title={m.stats?.auto ? 'Auto-compacted because context filled up: the model now gets this summary instead of the messages above (kept here for reading).' : 'The model now gets this summary instead of the earlier messages, which were deleted'}
         >
           <Minimize2 className="size-3.5" /> {label}
           {live && <Elapsed start={live.startedAt} />}

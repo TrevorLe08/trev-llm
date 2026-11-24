@@ -121,6 +121,13 @@ export function voicesFor(model: string): Voice[] {
   return [];
 }
 
+// `voice` when `model` has it, else '' (its default is used): a voice picked for another model, before the Voice tab
+// changed, would be refused. shortcut: a model whose voices are not known keeps any voice, upgrade if typed voices clash.
+export function voiceOf(model: string, voice?: string) {
+  const known = voicesFor(model);
+  return voice && (!known.length || known.some((v) => v.id === voice)) ? voice : '';
+}
+
 // Voices for `count` speakers taking turns female and male, in the podcast's language where the model's voices have one.
 export function defaultVoices(model: string, count: number, language?: string) {
   const all = voicesFor(model);

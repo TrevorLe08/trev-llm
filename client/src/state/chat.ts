@@ -31,6 +31,10 @@ export async function renameConversation(id: string, title: string) {
   });
 }
 
+export async function setConversationApproval(id: string, approval: AgentOptions['approval']) {
+  await guard(async () => setConversation(await api<ConvView>(`/conversations/${id}`, 'PATCH', { approval })));
+}
+
 export const deleteConversation = (id: string) => deleteConversations([id]);
 
 export async function deleteConversations(ids: string[]) {

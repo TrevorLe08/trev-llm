@@ -6,7 +6,7 @@ import type { Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
 import { headless, PAGE } from '../chat/video-render.ts';
 import { LOCAL, ownApp } from './screenshot.ts';
-import { inDir, type AgentOptions } from './tools.ts';
+import { approvalOf, inDir, type ApprovalSrc } from './tools.ts';
 
 // The agent's hands on a page it made: a headless browser that stays open between calls, read as text with a number
 // on each thing to click or type in (Claude Code's read_page and click by ref), so a model that cannot see images uses
@@ -518,8 +518,8 @@ async function look(s: Session, dir: string | null, did = '', whole = false) {
 
 // `vision`: the model can see images, so browser_snapshot may send the page as a picture (a canvas, a 3D scene, a layout).
 // `key`: the chat whose browser it is (its live view: watchPage).
-export function browserTools(dir: string | null, approval: AgentOptions['approval'] = 'ask', mustPlan = false, vision: () => boolean = () => false, key = dir ?? ''): [string, Entry][] {
-  const actKey = () => (approval === 'all' || mustPlan ? null : `agent:${dir ?? ''}:browser`); // held: no card for a refusal
+export function browserTools(dir: string | null, approval: ApprovalSrc = 'ask', mustPlan = false, vision: () => boolean = () => false, key = dir ?? ''): [string, Entry][] {
+  const actKey = () => (approvalOf(approval) === 'all' || mustPlan ? null : `agent:${dir ?? ''}:browser`); // held: no card for a refusal
   // Stop ends a call that waits on the page, not the page: the user takes it over as it is (a step under way, a page
   // loading, may still finish meanwhile)
   const during = async <T>(signal: AbortSignal, work: () => Promise<T>) => {
@@ -602,7 +602,7 @@ export function browserTools(dir: string | null, approval: AgentOptions['approva
         ),
         // the user is asked before a browser opens in front of them (unless the run may do anything); going to another
         // page in an open one only looks, and only at this computer
-        approvalKey: () => (approval === 'all' || sessions.get(key)?.browser.connected ? null : `agent:${dir ?? ''}:browser-open`),
+        approvalKey: () => (approvalOf(approval) === 'all' || sessions.get(key)?.browser.connected ? null : `agent:${dir ?? ''}:browser-open`),
         run: (a, signal) =>
           during(signal, async () => {
             const to = addressOf(String(a.url ?? '').trim(), dir);

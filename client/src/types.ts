@@ -244,8 +244,11 @@ export interface StudioCard extends Cited {
 }
 export interface StudioQuestion extends Cited {
   question: string;
-  options: string[];
-  answer: number; // index in options
+  type?: 'single' | 'multi' | 'cloze' | 'match'; // absent: single (quizzes made before the types)
+  left?: string[]; // match: the items to join, in order
+  options: string[]; // a cloze question's pieces; a match question's partners of `left`
+  answer?: number; // single: index in options
+  answers?: number[]; // multi: every right option, ascending; cloze: the piece of each blank (___ in question), in order; match: the option of each left item
   explanation: string;
   reasons?: string[]; // why each option is right or wrong, in the order of options (quizzes made since these were asked)
   hint?: string;
@@ -335,6 +338,7 @@ export interface StudioOptions {
   ui?: boolean; // Interactive answers was on: report sections may hold ```ui blocks
   thinking?: 'none' | 'low' | 'medium' | 'high'; // how much a reasoning model may think; absent = low
   extend?: boolean; // quiz: new problems developed from the sources and linking them
+  questionTypes?: ('single' | 'multi' | 'cloze' | 'match')[]; // quiz: the kinds of question; absent = single
   extras?: StudioExtra[]; // study guide: parts made in the same call
   style?: 'talk' | 'brief' | 'critique' | 'debate' | 'talkshow' | 'lesson'; // podcast: its format (talk: the deep dive)
   look?: 'auto' | 'classic' | 'whiteboard' | 'neon' | 'editorial' | 'pop' | 'chalkboard' | 'blueprint' | 'notebook' | 'minimal' | 'glass'; // slides, video: how the slides look

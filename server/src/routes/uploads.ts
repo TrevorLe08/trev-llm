@@ -113,7 +113,7 @@ async function ingest(id: string, name: string, type: string, size: number, ocr:
   run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', id, name, mime, size, text?.slice(0, MAX_TEXT) ?? null, Date.now());
   if (starts) savePages(id, starts);
   if (toOcr) {
-    run("INSERT INTO ocr_jobs VALUES (?, 'queued', ?, NULL, ?, ?)", id, JSON.stringify([...scanned, ...(broken ?? [])]), Date.now(), Date.now());
+    run("INSERT INTO ocr_jobs VALUES (?, 'queued', ?, NULL, ?, ?)", id, JSON.stringify([...new Set([...scanned, ...(broken ?? [])])]) /* a page can be both */, Date.now(), Date.now());
     startOcr();
   }
   return { id, name, mime, ...(toOcr && { ocr: toOcr }) };

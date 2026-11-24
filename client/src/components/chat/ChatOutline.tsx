@@ -4,8 +4,8 @@ import { cn } from '@/lib/utils';
 
 const el = (scroller: HTMLElement, id: string) => scroller.querySelector<HTMLElement>(`[data-msg="${id}"]`);
 
-// Outline of a chat at the left edge: one tick per message you sent. The tick of the part you are reading is the
-// longest; /compact points get a coloured tick. Hovering (or focusing) one makes it longer and previews that message; clicking scrolls to it.
+// Outline of a chat at the left edge: one dot per message you sent. The dot of the part you are reading is the
+// brightest; /compact points get a coloured dot. Hovering (or focusing) one highlights it and previews that message; clicking scrolls to it.
 // reveal: shows a message the chat has not put in the page yet (ChatView adds older messages as you scroll up).
 export default function ChatOutline({ messages, scroller, reveal }: { messages: Message[]; scroller: RefObject<HTMLDivElement | null>; reveal: (id: string) => void }) {
   const mine = messages.filter((m) => m.role === 'user' || m.role === 'summary');
@@ -46,17 +46,18 @@ export default function ChatOutline({ messages, scroller, reveal }: { messages: 
 
   return (
     // centred with flex, not a transform: a transformed ancestor would anchor the fixed preview to itself
-    <div className="pointer-events-none absolute inset-y-0 left-2 z-10 flex items-center">
-    <nav aria-label="Chat outline" className="pointer-events-auto flex max-h-[70%] flex-col items-start overflow-y-auto py-1 [scrollbar-width:none]">
+    <div className="pointer-events-none absolute inset-y-0 left-2.5 z-10 flex items-center">
+    <nav aria-label="Chat outline" className="pointer-events-auto flex max-h-[70%] flex-col items-center overflow-y-auto py-1 [scrollbar-width:none]">
       {mine.map((m) => {
         const isSummary = m.role === 'summary';
         const text = isSummary ? 'The model gets a summary instead of the messages above this point.' : m.content.trim() || m.attachments.map((a) => a.name).join(', ') || '(empty)';
         const isCurrent = m.id === current;
         const isHover = m.id === hover?.id;
         return (
-          <div key={m.id} className="flex justify-start" onMouseEnter={(e) => show(m.id, e.currentTarget)} onMouseLeave={() => setHover(null)}>
+          <div key={m.id} className="flex items-center justify-center" onMouseEnter={(e) => show(m.id, e.currentTarget)} onMouseLeave={() => setHover(null)}>
             <button
-              className="flex h-3 w-10 cursor-pointer items-center justify-start rounded-sm focus-visible:outline-none"
+              type="button"
+              className="group flex h-3.5 w-5 cursor-pointer items-center justify-center rounded-full focus-visible:outline-none"
               onClick={() => {
                 const e = scroller.current && el(scroller.current, m.id);
                 if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -69,9 +70,19 @@ export default function ChatOutline({ messages, scroller, reveal }: { messages: 
             >
               <span
                 className={cn(
-                  'h-0.5 rounded-full transition-all duration-150',
-                  isCurrent ? 'w-9' : isHover ? 'w-6' : 'w-3',
-                  isSummary ? 'bg-teal-500' : isCurrent ? 'bg-foreground' : isHover ? 'bg-foreground/70' : 'bg-muted-foreground/40',
+                  'size-2 rounded-full transition-all duration-150 group-focus-visible:ring-2 group-focus-visible:ring-ring',
+                  isHover && 'scale-110',
+                  isSummary
+                    ? isCurrent
+                      ? 'bg-teal-500'
+                      : isHover
+                        ? 'bg-teal-500/80'
+                        : 'bg-teal-500/45'
+                    : isCurrent
+                      ? 'bg-foreground/85'
+                      : isHover
+                        ? 'bg-foreground/60'
+                        : 'bg-muted-foreground/30',
                 )}
               />
             </button>

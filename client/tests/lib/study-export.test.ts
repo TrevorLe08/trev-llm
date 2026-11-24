@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { branchPrompt, csv, explainPrompt, fileBody, mdTable, pointsMarkdown, reportMarkdown, resultsPrompt, savedQuiz, sourceLine } from '../../src/lib/study-export.ts';
+import { branchPrompt, csv, explainPrompt, fileBody, isRight, mdTable, pointsMarkdown, reportMarkdown, resultsPrompt, savedQuiz, sourceLine } from '../../src/lib/study-export.ts';
 
 test('csv quotes every cell, doubles quotes, keeps commas and line breaks inside cells', () => {
   assert.equal(csv([['a', 'b,c'], ['say "hi"', 'x\ny']]), '﻿"a","b,c"\r\n"say ""hi""","x\ny"');
@@ -53,6 +53,22 @@ test('resultsPrompt: the score, then each question right, wrong (with the right 
     { question: 'C?', options: ['m', 'n'], answer: 0 },
   ];
   assert.equal(resultsPrompt(qs, [1, 1]), 'Kết quả bài quiz: đúng 1/3.\n\n1. A?\n→ ✓ y\n\n2. B?\n→ ✗ q (đúng: p)\n\n3. C?\n→ bỏ qua');
+});
+
+test('quiz types: multi is right only with every right option ticked, in any order; cloze fills its blanks in order', () => {
+  const multi = { type: 'multi' as const, question: 'Lâu dài? (Chọn 2)', options: ['Ổ cứng', 'RAM', 'SSD'], answers: [0, 2] };
+  const cloze = { type: 'cloze' as const, question: '___ lưu ___ dữ liệu.', options: ['lâu dài', 'Ổ cứng', 'tạm', 'RAM'], answers: [1, 0] };
+  assert.ok(isRight(multi, [2, 0]) && !isRight(multi, [0]) && !isRight(multi, [0, 1, 2]));
+  assert.ok(isRight(cloze, [1, 0]) && !isRight(cloze, [0, 1]));
+  assert.equal(isRight({ question: 'A?', options: ['x', 'y'], answer: 1 }, 1), true); // a single pick, as saved before the types
+  assert.equal(resultsPrompt([multi, cloze], [[0, 1], [1, 0]]), 'Kết quả bài quiz: đúng 1/2.\n\n1. Lâu dài? (Chọn 2)\n→ ✗ Ổ cứng; RAM (đúng: Ổ cứng; SSD)\n\n2. ___ lưu ___ dữ liệu.\n→ ✓ [Ổ cứng] lưu [lâu dài] dữ liệu.');
+  assert.match(explainPrompt(cloze, [0, 1]), /chọn câu trả lời: "\[lâu dài\] lưu \[Ổ cứng\] dữ liệu\."[\s\S]*đúng là "\[Ổ cứng\] lưu \[lâu dài\] dữ liệu\."/);
+});
+
+test('quiz match: right only with every left item joined to its own partner; said as the pairs', () => {
+  const match = { type: 'match' as const, question: 'Nối:', left: ['RAM', 'Ổ cứng', 'CPU'], options: ['xử lý', 'nhớ tạm', 'lưu lâu dài'], answers: [1, 2, 0] };
+  assert.ok(isRight(match, [1, 2, 0]) && !isRight(match, [2, 1, 0]));
+  assert.equal(resultsPrompt([match], [[2, 1, 0]]), 'Kết quả bài quiz: đúng 0/1.\n\n1. Nối:\n→ ✗ RAM → lưu lâu dài; Ổ cứng → nhớ tạm; CPU → xử lý (đúng: RAM → nhớ tạm; Ổ cứng → lưu lâu dài; CPU → xử lý)');
 });
 
 test('files: a ```ui block becomes Markdown (no JSON in a Word file); a cell starting with = stays text in Excel', () => {
