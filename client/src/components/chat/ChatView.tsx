@@ -1,9 +1,10 @@
-import { startTransition, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, startTransition, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useStore } from '@/state/store.ts';
 import { conversationQuery } from '@/api/queries.ts';
 import Composer from '@/components/chat/Composer.tsx';
 import MessageItem from '@/components/chat/MessageItem.tsx';
+import { ModelSwitch, modelSwitches } from '@/components/chat/ModelSwitch.tsx';
 import { askedIn } from '@/lib/ask.ts';
 import ChatOutline from '@/components/chat/ChatOutline.tsx';
 import RisingText from '@/components/layout/RisingText.tsx';
@@ -26,7 +27,8 @@ const GREETINGS = [
 
 const PAGE = 20;
 
-export default function ChatView({ conversationId }: { conversationId?: string }) {
+// strip: what the page adds to the strip over the chat box (Composer)
+export default function ChatView({ conversationId, strip }: { conversationId?: string; strip?: React.ReactNode }) {
   const { data: current } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
   const name = useStore((s) => s.profile.name);
   const [greeting] = useState(() => GREETINGS[Math.floor(Math.random() * GREETINGS.length)]);
@@ -52,6 +54,8 @@ export default function ChatView({ conversationId }: { conversationId?: string }
 
   const messages = conversationId ? (current?.messages ?? []) : [];
   const lastSummary = messages.findLastIndex((m) => m.role === 'summary' && m.content.trim());
+  const switches = modelSwitches(messages); // where the model changed: "Switched to …" above
+  const agent = current?.conversation.agent_dir != null;
 
   // Like a feed: only some messages are in the page, the latest PAGE at first; nearing the top adds the PAGE before
   // them, nearing the bottom the PAGE after (after a jump back with the outline). A long chat would otherwise lay out
@@ -131,7 +135,7 @@ export default function ChatView({ conversationId }: { conversationId?: string }
           </h1>
         </div>
         <div className="w-full max-w-3xl">
-          <Composer />
+          <Composer strip={strip} />
         </div>
       </div>
     );
@@ -166,13 +170,18 @@ export default function ChatView({ conversationId }: { conversationId?: string }
         <div className="mx-auto flex max-w-4xl flex-col gap-8 px-6 py-8">
           <div ref={top} aria-hidden />
           {messages.map((m, i) =>
-            i < start || i >= end ? null : // messages before the latest /compact summary are only shown, no longer sent to the model
-            i < lastSummary ? (
-              <div key={m.id} className="opacity-60 transition-opacity hover:opacity-100">
-                <MessageItem m={m} isLast={false} asked={m.role === 'user' ? askedIn(messages[i - 1]) : undefined} />
-              </div>
-            ) : (
-              <MessageItem key={m.id} m={m} isLast={i === messages.length - 1} asked={m.role === 'user' ? askedIn(messages[i - 1]) : undefined} />
+            i < start || i >= end ? null : (
+              <Fragment key={m.id}>
+                {switches.has(i) && <ModelSwitch m={switches.get(i)!} agent={agent} />}
+                {/* messages before the latest /compact summary are only shown, no longer sent to the model */}
+                {i < lastSummary ? (
+                  <div className="opacity-60 transition-opacity hover:opacity-100">
+                    <MessageItem m={m} isLast={false} agent={agent} asked={m.role === 'user' ? askedIn(messages[i - 1]) : undefined} />
+                  </div>
+                ) : (
+                  <MessageItem m={m} isLast={i === messages.length - 1} agent={agent} asked={m.role === 'user' ? askedIn(messages[i - 1]) : undefined} />
+                )}
+              </Fragment>
             ),
           )}
           <div ref={bottom} aria-hidden />
@@ -195,7 +204,7 @@ export default function ChatView({ conversationId }: { conversationId?: string }
         </button>
       )}
       </div>
-      <Composer conversationId={conversationId} />
+      <Composer conversationId={conversationId} strip={strip} />
     </div>
   );
 }

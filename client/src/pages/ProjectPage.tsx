@@ -16,7 +16,6 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ask } from '@/components/layout/AskDialog.tsx';
-import TopBar from '@/components/layout/TopBar.tsx';
 import Composer from '@/components/chat/Composer.tsx';
 import { ChatList } from '@/components/chat/ChatList.tsx';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
@@ -38,7 +37,6 @@ export default function ProjectPage() {
   if (!data) return <Spinner className="m-auto size-5 text-muted-foreground" />;
   return (
     <>
-      <TopBar projectId={data.project.id} />
       <div className="flex-1 overflow-y-auto p-6 sm:p-10">
         <Project key={data.project.id} v={data} chats={chats.filter((c) => c.project_id === data.project.id && c.agent_dir == null)} />
       </div>

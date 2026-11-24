@@ -13,7 +13,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { EmojiButton } from '@/components/layout/EmojiPicker.tsx';
 import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
-import TopBar from '@/components/layout/TopBar.tsx';
 import NoteEditor from '@/components/notebooks/NoteEditor.tsx';
 import SourcesPanel from '@/components/notebooks/SourcesPanel.tsx';
 import Studio from '@/components/notebooks/Studio.tsx';
@@ -106,10 +105,8 @@ export function NotebookWorkspace() {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        {/* the model picker lives here, not over the lesson in the middle */}
-        <div className="ml-auto flex shrink-0 items-center">
-          <TopBar bare lockedProviderId={chat?.conversation.provider_id} />
-        </div>
+        {/* the provider and the model are picked in the chat box (components/chat/ChatStrip.tsx, ModelPicker.tsx) */}
+        <span className="flex-1" />
         <Button variant="ghost" size="icon-sm" onClick={() => toggleNotebookPanel('right')} aria-label={openRight ? 'Hide Studio' : 'Show Studio'} title={openRight ? 'Hide Studio' : 'Show Studio'} aria-pressed={openRight}>
           {openRight ? <PanelRightClose /> : <PanelRightOpen />}
         </Button>

@@ -5,6 +5,8 @@ import { useStore } from '@/state/store.ts';
 import { deleteMessage, editAndSend, editInPlace, regenerate, send, switchBranch, roundsText } from '@/state/chat.ts';
 import { AUTO, useModels, usePrices } from '@/state/models.ts';
 import ModelIcon from '@/components/models/ModelIcon.tsx';
+import { EffortTag, useReplyEffort } from '@/components/chat/ModelSwitch.tsx';
+import { modelLabel } from '@/lib/model-name.ts';
 import type { Message } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -65,7 +67,8 @@ function AskAnswers({ questions, text }: { questions: AskQuestion[]; text: strin
 
 // memo: while a reply streams, only that message re-renders (it subscribes to the stream itself), not the whole history.
 // asked: the questions of the reply before, when it ended asking the user (lib/ask.ts askedIn); this message answers them.
-export default memo(function MessageItem({ m, isLast, asked }: { m: Message; isLast: boolean; asked?: AskQuestion[] }) {
+// agent: an agent run's message, whose effort goes up to Ultracode.
+export default memo(function MessageItem({ m, isLast, asked, agent = false }: { m: Message; isLast: boolean; asked?: AskQuestion[]; agent?: boolean }) {
   const live = useStore((s) => (s.streaming?.id === m.id ? s.streaming : null));
   const busy = useStore((s) => !!s.streaming);
   const prices = usePrices();
@@ -89,6 +92,7 @@ export default memo(function MessageItem({ m, isLast, asked }: { m: Message; isL
   const reasoning = live?.reasoning ?? m.reasoning;
   const model = live?.model ?? m.model;
   const icon = useModels().models.find((x) => x.id === model)?.icon; // picked on the Models page (current provider's list)
+  const effort = useReplyEffort(m, agent);
   const isUser = m.role === 'user';
   const idx = m.siblings.indexOf(m.id);
   // Tool replies show each turn's thinking between its tool calls; older ones only have one block for all of it.
@@ -139,18 +143,22 @@ export default memo(function MessageItem({ m, isLast, asked }: { m: Message; isL
         {!isUser && (
           <div className="flex items-center gap-2">
           {m.auto ? (
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Sparkles className="size-3.5 text-primary" />
+            <div className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+              <Sparkles className="size-4 shrink-0 text-primary" />
               {model && model !== AUTO ? (
-                <span>
-                  Used model <span className="font-medium text-foreground">{model}</span>
+                <span className="truncate" title={model}>
+                  Used model <span className="font-medium text-foreground">{modelLabel(model)}</span>
                 </span>
               ) : (
                 <span className="animate-pulse">Auto is picking a model…</span>
               )}
+              {effort && model !== AUTO && <EffortTag effort={effort} />}
             </div>
           ) : (
-            <div className="text-xs font-medium text-muted-foreground">{m.model ?? 'AI'}</div>
+            <div className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+              <span className="truncate font-medium text-foreground" title={m.model ?? undefined}>{m.model ? modelLabel(m.model) : 'AI'}</span>
+              {effort && <EffortTag effort={effort} />}
+            </div>
           )}
           {live && <Elapsed start={live.startedAt} />}
           </div>

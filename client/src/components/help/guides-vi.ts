@@ -40,15 +40,15 @@ Bấm **Add**, rồi **Test connection**.
 
 ## 2. Chọn model
 
-Thanh trên cùng: ô trái là **provider**, ô phải là **model**.
+Trong khung chat: **provider** ở dải phía trên (có nút **reload** bên cạnh), **model** ở dưới ô nhập, **effort** bên phải cạnh nút Gửi.
 
-![Danh sách model ở thanh trên](help:model-picker)
+![Danh sách model trong khung chat](help:model-picker)
 
 - **Auto** tự chọn model cho từng tin nhắn: model gắn sao ⭐ trước; việc khó thì model mạnh trước, việc thường thì model rẻ trước.
 - Chấm xanh **Online**: máy đang có internet. Mất mạng thì provider cloud bị khóa.
-- **Bình thí nghiệm:** gửi thử một tin ngắn để biết model có trả lời được không.
-- **Thanh trượt:** cài đặt riêng của model (system prompt, tham số).
-- Nút ở góc phải: bật tắt **panel bên phải**.
+- Menu model có ô tìm kiếm: gõ một phần tên ("gemini 3.6").
+- Thử model và cài đặt riêng của model (system prompt, tham số) nằm ở trang **Models**.
+- Nút ở góc phải của dải: bật tắt **panel bên phải**.
 
 > Một chat luôn dùng một provider. Ô provider có ổ khóa nghĩa là chat đã gắn với provider đó; muốn đổi thì mở chat mới.
 
@@ -62,7 +62,7 @@ Gõ ở ô dưới cùng, **Enter** để gửi, **Shift + Enter** để xuống
 
 ![Thanh bên](help:sidebar)
 
-- Dòng trên cùng: logo, công tắc chuyển **Chat / Code (Agent)** (**Alt + 1** / **Alt + 2**; hiện chuyển động khi chế độ kia đang chạy và chấm vàng trên **Code** khi một lượt đang chờ bạn), cùng nút **thu gọn** thanh bên (thu thành dải icon; ở chế độ Agent thì ẩn hẳn, mở lại từ thanh trên hoặc **Ctrl + B**).
+- Dòng trên cùng: logo, công tắc chuyển **Chat / Code (Agent)** (**Alt + 1** / **Alt + 2**; hiện chuyển động khi chế độ kia đang chạy và chấm vàng trên **Code** khi một lượt đang chờ bạn), cùng nút **thu gọn** thanh bên (thu thành dải icon; ở chế độ Agent thì ẩn hẳn, mở lại từ dải trên khung chat hoặc **Ctrl + B**).
 - **New chat** mở chat mới (hoặc **New task** ở Code). **Search** (hoặc **Ctrl + K**) tìm chat, lượt agent, Trev, notebook, bài Help và trang.
 - **Trevs**, **Notebooks** và **Chats**: Trevs và Notebooks mỗi mục hiện 5 chat mới nhất; bấm mũi tên hoặc icon để gập/mở, nút bên phải tiêu đề để tạo mới. Mục đang gập (và icon khi thu gọn) vẫn hiện chuyển động khi AI đang trả lời bên trong. Menu **…** của chat thường có **Rename**, **Move to Trev**, **Delete**.
 - Dưới cùng: **Help**, **Manage** (Models, Usage, MCP, Skills, Settings, Theme) và hồ sơ của bạn.
@@ -304,7 +304,7 @@ Gõ **/tutor** (có thể kèm chủ đề, ví dụ \`/tutor chương 2 bộ nh
 
 Câu hỏi bao quát cả cuốn khó trả lời từ vài đoạn trích. Với nguồn lớn:
 
-1. Chọn model ở thanh trên (không dùng **Auto**), bấm **Prepare summaries** dưới danh sách nguồn. App tóm tắt từng phần **một lần** rồi lưu (dòng nguồn hiện *Summarizing 3/12*).
+1. Chọn model trong khung chat (không dùng **Auto**), bấm **Prepare summaries** dưới danh sách nguồn. App tóm tắt từng phần **một lần** rồi lưu (dòng nguồn hiện *Summarizing 3/12*).
 2. Bật **Overview on** dưới ô chat: AI trả lời từ bản tóm tắt. Tắt khi hỏi chi tiết.
 3. Nút sách cạnh nguồn mở bản tóm tắt. Sửa nguồn thì bản tóm tắt bị đánh dấu là cũ.
 
@@ -312,7 +312,7 @@ Studio và Agent cũng dùng các bản tóm tắt này.
 
 ## Studio
 
-Studio làm tài liệu học từ các nguồn đã tick, bằng model đang chọn ở thanh trên.
+Studio làm tài liệu học từ các nguồn đã tick, bằng model đang chọn trong khung chat.
 
 | Loại | Kết quả |
 |---|---|
@@ -406,18 +406,18 @@ Trang nhớ folder và lựa chọn của lần trước. Ba nút **Study** đi�
 - **Cần hỏi bạn:** thẻ câu hỏi (tối đa 4 câu, có lựa chọn và dòng **Other**). **Skip** bỏ một câu, **Continue** gửi tất cả.
 - Đang chờ bạn thì nút **Code** có **chấm vàng**, lượt đó ở thanh bên có vòng xoay tới khi bạn trả lời; lượt đang chạy trong folder gập hoặc ở chế độ kia sẽ hiện biểu tượng đang chạy.
 - **Gõ thêm trong lúc chạy:** agent đọc tin của bạn trước bước kế tiếp.
-- **Stop** dừng lượt. **Continue** (thanh trên) chạy tiếp, cả khi app khởi động lại giữa lượt.
+- **Stop** dừng lượt. **Continue** (trên khung chat) chạy tiếp, cả khi app khởi động lại giữa lượt.
 - Agent tự kiểm: sửa code thì phải chạy thử trước khi báo xong; viết ghi chú notebook thì phải đối chiếu lại với nguồn.
 - **Tự compact:** lượt dài thì bỏ bớt kết quả cũ, rồi tóm tắt nếu vẫn quá dài; chat hiện mốc **Agent compacted the conversation**. Tin cũ chỉ mờ đi, không bị xoá.
 
-Thanh trên của lượt chạy ghi tên folder, nút **Undo last run** và **Continue** khi cần. Panel bên phải có sáu tab, hiện thành một hàng icon (tab đang mở hiện tên):
+Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, nút **Undo last run** và **Continue** khi cần. Panel bên phải có sáu tab, hiện thành một hàng icon (tab đang mở hiện tên):
 
 | Tab | Nội dung |
 |---|---|
 | **Plan** | Danh sách việc của agent, tick dần |
 | **Files** | File đã đổi, diff, Undo, cây folder |
 | **Commands** | Lệnh đang chạy ngầm (dev server, watcher) với output trực tiếp và nút **Stop**, rồi các lệnh đã chạy, mã thoát, output |
-| **Subagents** | Các subagent chỉ đọc mà nó giao việc tìm, khi bạn bảo dùng subagent trong việc giao (vd "dùng subagent để tìm…") hoặc lượt chạy ở mức Ultracode; mỗi cái mở thành một tab ở thanh trên |
+| **Subagents** | Các subagent chỉ đọc mà nó giao việc tìm, khi bạn bảo dùng subagent trong việc giao (vd "dùng subagent để tìm…") hoặc lượt chạy ở mức Ultracode; mỗi cái mở thành một tab ở dải trên khung chat |
 | **Cost** | Token và tiền của từng lượt, cùng giới hạn |
 | **Info** | Như panel của chat thường |
 
@@ -442,7 +442,7 @@ Thanh trên của lượt chạy ghi tên folder, nút **Undo last run** và **C
 ## Lệnh nền, web và tài liệu
 
 - **Lệnh chạy nền:** chương trình chạy mãi (\`npm run dev\`, trình theo dõi file) được khởi động ở nền rồi agent làm tiếp: đọc output mới, chụp trang đang chạy để kiểm, tắt khi xong. Tối đa 5 lệnh nền mỗi folder. Lệnh nền tắt khi agent tắt nó, khi bạn bấm **Stop** trong lượt đã khởi động nó, hoặc khi đóng app. Câu trả lời cuối ghi lệnh nào còn chạy.
-- **Trình duyệt trực tiếp dùng chung:** agent mở một trang trên máy này (dev server ở \`localhost\`, hoặc file \`.html\` / \`.svg\` trong folder) trong trình duyệt dùng chung với bạn, đọc trang dưới dạng chữ có đánh số từng nút, link, ô nhập, rồi bấm và gõ theo số, nhấn phím (phím tắt, Escape, hay giữ W trong game), kéo chuột (xoay cảnh 3D, kéo thanh trượt), bấm một điểm trên canvas, cuộn trang và đổi cỡ cửa sổ để thử thứ nó vừa làm. Model xem được ảnh còn có thể nhìn trang dưới dạng ảnh (canvas, cảnh 3D); model chỉ có chữ cũng dùng được. Mở và đọc thì không hỏi; mỗi lần bấm và gõ đều hỏi trước, trừ **Never ask**. Link dẫn ra ngoài máy này bị chặn, và không mở được trang của chính app. Bấm nút **Browser** trên thanh trên (hoặc nút quả cầu ở file \`.html\` / \`.svg\` trong tab **Files**) để mở khung trình duyệt cạnh chat — khung không tự bật lên; khi agent đang dùng trình duyệt lúc khung đóng, nút **Browser** có chấm đỏ nhấp nháy. Khung có **nhiều tab** (**+** mở tab mới; đóng tab cuối sẽ tắt trình duyệt), **Back / Forward / Reload** và **thanh địa chỉ** (gõ \`localhost:5173\` không cần \`http://\`, hoặc file trong folder như \`index.html\`). Giữa các lượt chạy bạn có thể bấm, gõ, dán, cuộn và đi lại trực tiếp trên trang, và lượt kế tiếp của agent sẽ biết bạn vừa thao tác gì; trong lúc agent đang chạy thì bạn không chạm vào trang được, chỉ theo dõi nhãn **Live**, con trỏ lướt, vòng bấm chuột, bước hiện tại hoặc dòng **Thinking** và nút **Stop**. Ở **app desktop**, mỗi tab là một webview thật của hệ thống; ở bản web và \`pnpm dev\`, trang được phát trực tiếp khớp cỡ khung. Kéo mép để đổi độ rộng; nút ẩn chỉ giấu khung đi còn trình duyệt vẫn mở ngầm. Thu gọn sidebar trái ở chế độ Agent sẽ ẩn hẳn nó để lấy chỗ (mở lại từ thanh trên hoặc Ctrl + B).
+- **Trình duyệt trực tiếp dùng chung:** agent mở một trang trên máy này (dev server ở \`localhost\`, hoặc file \`.html\` / \`.svg\` trong folder) trong trình duyệt dùng chung với bạn, đọc trang dưới dạng chữ có đánh số từng nút, link, ô nhập, rồi bấm và gõ theo số, nhấn phím (phím tắt, Escape, hay giữ W trong game), kéo chuột (xoay cảnh 3D, kéo thanh trượt), bấm một điểm trên canvas, cuộn trang và đổi cỡ cửa sổ để thử thứ nó vừa làm. Model xem được ảnh còn có thể nhìn trang dưới dạng ảnh (canvas, cảnh 3D); model chỉ có chữ cũng dùng được. Mở và đọc thì không hỏi; mỗi lần bấm và gõ đều hỏi trước, trừ **Never ask**. Link dẫn ra ngoài máy này bị chặn, và không mở được trang của chính app. Bấm nút **Browser** trên dải trên khung chat (hoặc nút quả cầu ở file \`.html\` / \`.svg\` trong tab **Files**) để mở khung trình duyệt cạnh chat — khung không tự bật lên; khi agent đang dùng trình duyệt lúc khung đóng, nút **Browser** có chấm đỏ nhấp nháy. Khung có **nhiều tab** (**+** mở tab mới; đóng tab cuối sẽ tắt trình duyệt), **Back / Forward / Reload** và **thanh địa chỉ** (gõ \`localhost:5173\` không cần \`http://\`, hoặc file trong folder như \`index.html\`). Giữa các lượt chạy bạn có thể bấm, gõ, dán, cuộn và đi lại trực tiếp trên trang, và lượt kế tiếp của agent sẽ biết bạn vừa thao tác gì; trong lúc agent đang chạy thì bạn không chạm vào trang được, chỉ theo dõi nhãn **Live**, con trỏ lướt, vòng bấm chuột, bước hiện tại hoặc dòng **Thinking** và nút **Stop**. Ở **app desktop**, mỗi tab là một webview thật của hệ thống; ở bản web và \`pnpm dev\`, trang được phát trực tiếp khớp cỡ khung. Kéo mép để đổi độ rộng; nút ẩn chỉ giấu khung đi còn trình duyệt vẫn mở ngầm. Thu gọn sidebar trái ở chế độ Agent sẽ ẩn hẳn nó để lấy chỗ (mở lại từ dải trên khung chat hoặc Ctrl + B).
 - **Lượt chạy dài và lúc kết thúc:** khi lượt chạy dài, kết quả tool cũ bị bỏ khỏi phần model đọc nhưng vẫn được giữ: agent lấy lại bằng id (\`old_result\`). Trước khi được kết thúc, agent bị trả về một lần nếu plan còn bước chưa tick, nếu code nó sửa chưa từng được chạy, hoặc (sau 3 lần gọi tool lỗi) để ghi điều đã học vào file rules của folder, dưới mục "Lessons". File JSON hay YAML không còn parse được thì được báo ngay khi ghi.
 - **Web:** \`web_search\` tìm trên DuckDuckGo, \`web_fetch\` đọc một trang (HTML, text, JSON, PDF). Trừ **Never ask**, mỗi lần tìm và mỗi trang đều hỏi trước; **Always allow** nhớ việc tìm kiếm, hoặc riêng **tên miền** đó. Chuyển hướng sang tên miền khác thì phải xin lại. Trang \`localhost\` không hỏi. **Local only mode** hoặc Trev local only thì không có web.
 - **Tài liệu trong folder:** agent đọc được chữ của **PDF, Word, PowerPoint, Excel** (tối đa 50 MB), từng đoạn; file scan thì thêm vào notebook để OCR.
@@ -699,7 +699,7 @@ Chọn provider **llama.cpp** để chạy file \`.gguf\`. App tự bật \`llam
 
 1. Cài llama.cpp (ví dụ \`winget install ggml.llamacpp\`). Bản cài desktop thì đặt llama.cpp vào thư mục \`bin\` của folder llama chọn lúc cài (xem Settings → **Storage**).
 2. Trang Models, provider llama.cpp: **Add folder…** chọn thư mục chứa \`.gguf\`, chọn **GPU**, lưu. Đường dẫn \`llama-server.exe\` chọn bằng **Browse…**.
-3. Model được nạp khi chat hoặc bấm **Load** (có %). Thanh trên cùng có **Load / Unload** và nút **Load settings**.
+3. Model được nạp khi chat hoặc bấm **Load** (có %). Dải trên khung chat có **Load / Unload** và nút **Load settings**.
 4. **Load settings:** context, GPU offload, batch, Flash Attention, KV cache…
 5. Card NVIDIA thì dùng bản CUDA cho nhanh.
 
@@ -709,7 +709,7 @@ Nhóm tham số **llama.cpp only** (Top K, Min P, Repeat penalty) chỉ llama.cp
 
 - Gắn sao 2–3 model hay dùng, thường ngày cứ để **Auto**.
 - Đổi model giữa chừng được trong cùng provider; model mới nhận toàn bộ lịch sử.
-- Model lỗi? Bấm bình thí nghiệm ở thanh trên để xem lý do ([Xử lý sự cố](/help/troubleshooting)).
+- Model lỗi? Bấm **Test** ở trang Models để xem lý do ([Xử lý sự cố](/help/troubleshooting)).
 `,
 
   privacy: `Trev LLM cho bạn biết **tin nhắn đi đâu** và cho bạn chặn khi cần.
@@ -891,8 +891,8 @@ Summarize the transcript as: Decisions, Action items (owner, due date), Open que
 
 ## Model không trả lời hoặc báo lỗi
 
-1. Bấm **bình thí nghiệm** ở thanh trên (hoặc **Test** ở trang Models) để xem lý do.
-2. Thường gặp: **key sai hoặc hết hạn** (Settings → Providers, dán lại, **Save**, **Test connection**); **hết quota hoặc hết tiền** (xem trang của hãng); **mất mạng** (thanh trên không còn chấm **Online**, provider cloud bị khoá).
+1. Bấm **Test** ở trang Models để xem lý do.
+2. Thường gặp: **key sai hoặc hết hạn** (Settings → Providers, dán lại, **Save**, **Test connection**); **hết quota hoặc hết tiền** (xem trang của hãng); **mất mạng** (dải trên khung chat không còn chấm **Online**, provider cloud bị khoá).
 3. Thử model khác cùng provider, hoặc để **Auto**.
 
 ## Không thấy model nào

@@ -40,15 +40,15 @@ Click **Add**, then **Test connection**.
 
 ## 2. Pick a model
 
-In the top bar, the left box is the **provider**, the right box the **model**.
+In the chat box: the **provider** is in the strip above it (with **reload** beside it), the **model** under the text, the **effort** on the right beside Send.
 
-![The model list in the top bar](help:model-picker)
+![The model list in the chat box](help:model-picker)
 
 - **Auto** picks a model for each message: starred ⭐ models first; strong models first for hard work, cheaper ones for everyday work.
 - The green **Online** dot: the computer is connected. Offline, cloud providers are locked.
-- **The flask** sends a short test message to see whether the model answers.
-- **The sliders** open the model's own settings (system prompt, parameters).
-- The button at the right shows or hides the **right panel**.
+- The model's menu has a search box: type part of a name ("gemini 3.6").
+- A model's test and its own settings (system prompt, parameters) are on the **Models** page.
+- The button at the right of the strip shows or hides the **right panel**.
 
 > A chat always uses one provider. A lock in the provider box means this chat is tied to it; start a new chat to switch.
 
@@ -62,7 +62,7 @@ Type in the box at the bottom, **Enter** to send, **Shift + Enter** for a new li
 
 ![The sidebar](help:sidebar)
 
-- Top row: the logo, the **Chat / Code (Agent)** mode switch (**Alt + 1** / **Alt + 2**; shows an animation when the other mode is at work, and a yellow dot on **Code** when a run is waiting for you), and the **collapse** button (shrinks to a strip of icons; in Agent mode it hides completely and reopens from the top bar or **Ctrl + B**).
+- Top row: the logo, the **Chat / Code (Agent)** mode switch (**Alt + 1** / **Alt + 2**; shows an animation when the other mode is at work, and a yellow dot on **Code** when a run is waiting for you), and the **collapse** button (shrinks to a strip of icons; in Agent mode it hides completely and reopens from the strip over the chat box or **Ctrl + B**).
 - **New chat** opens a new chat (or **New task** in Code). **Search** (or **Ctrl + K**) finds chats, agent runs, Trevs, notebooks, Help guides and pages.
 - **Trevs**, **Notebooks** and **Chats**: Trevs and Notebooks each show their 5 newest chats; click the arrow or icon to fold or unfold, and the button beside the heading makes a new one. Folded sections (and collapsed icons) show an animation while the AI is replying inside them. Each ordinary chat's **…** menu has **Rename**, **Move to Trev**, **Delete**.
 - At the bottom: **Help**, **Manage** (Models, Usage, MCP, Skills, Settings, Theme) and your profile.
@@ -304,7 +304,7 @@ Type **/tutor** (optionally with a topic, e.g. \`/tutor chapter 2 cache\`) at th
 
 Questions about a whole book are hard to answer from a few passages. For large sources:
 
-1. Pick a model in the top bar (not **Auto**) and click **Prepare summaries** under the sources. The app summarises each part **once** and keeps it (the row shows *Summarizing 3/12*).
+1. Pick a model in the chat box (not **Auto**) and click **Prepare summaries** under the sources. The app summarises each part **once** and keeps it (the row shows *Summarizing 3/12*).
 2. Turn **Overview on** under the message box: answers come from the summaries. Turn it off for detailed questions.
 3. The book button beside a source opens its summary. Editing the source marks the summary as old.
 
@@ -312,7 +312,7 @@ Studio and the Agent use these summaries too.
 
 ## Studio
 
-Studio makes study material from the ticked sources, with the model picked in the top bar.
+Studio makes study material from the ticked sources, with the model picked in the chat box.
 
 | Kind | What you get |
 |---|---|
@@ -406,18 +406,18 @@ The page remembers the last folder and choices. The three **Study** buttons fill
 - **Questions:** a question card (up to 4 questions with choices and an **Other** line). **Skip** passes one, **Continue** sends them all.
 - While a run waits for you, the **Code** switch has a **yellow dot** and the run in the sidebar shows a spinner until you answer; runs working in folded folders or the other mode show a working animation.
 - **Type while it runs:** the agent reads your message before its next step.
-- **Stop** ends the run. **Continue** (top bar) carries on, also after the app restarted mid-run.
+- **Stop** ends the run. **Continue** (over the chat box) carries on, also after the app restarted mid-run.
 - The agent checks itself: after changing code it must run something before it says it's done; after writing a notebook note it must check it against the sources.
 - **Auto-compact:** a long run drops old results, then summarises if still too long; the chat shows **Agent compacted the conversation**. Old messages only fade, they are not deleted.
 
-The run's top bar shows its folder, **Undo last run**, and **Continue** when needed. The right panel has six tabs, shown as a row of icons (the open one shows its name):
+The strip over the run's chat box shows its folder, **Browser**, **Undo last run**, and **Continue** when needed. The right panel has six tabs, shown as a row of icons (the open one shows its name):
 
 | Tab | Content |
 |---|---|
 | **Plan** | The agent's to-do list, ticked as it goes |
 | **Files** | Changed files, diffs, Undo, the folder tree |
 | **Commands** | Commands still running in the background (dev servers, watchers) with their live output and **Stop**, then the commands run, exit codes, output |
-| **Subagents** | Read-only subagents it gave searches to, when you asked for subagents in the job (e.g. "use subagents to find…") or the run is on Ultracode; each opens as a tab in the top bar |
+| **Subagents** | Read-only subagents it gave searches to, when you asked for subagents in the job (e.g. "use subagents to find…") or the run is on Ultracode; each opens as a tab in the strip over the chat box |
 | **Cost** | Tokens and money per run, and the limits |
 | **Info** | Like an ordinary chat's panel |
 
@@ -442,7 +442,7 @@ The run's top bar shows its folder, **Undo last run**, and **Continue** when nee
 ## Background commands, web and documents
 
 - **Background commands:** programs that keep running (\`npm run dev\`, file watchers) start in the background while the agent goes on: it reads new output, screenshots the running page to check it, and stops it when done. Up to 5 per folder. They stop when the agent stops them, when you click **Stop** in the run that started them, or when the app closes. The final answer lists any still running.
-- **Shared live browser:** the agent opens a page on this computer (a dev server on \`localhost\`, or an \`.html\` / \`.svg\` file of the folder) in a browser shared with you, reads it as text with a number on every button, link and field, then clicks and types by number, presses keys (shortcuts, Escape, or a game's W held down), drags the mouse (turn a 3D view, move a slider), clicks a point of a canvas, scrolls, and sets the window size to try what it built. A model that can see images may also look at the page as a picture (a canvas, a 3D scene); text-only models can use it too. Opening and reading don't ask; each click and each typing asks first, except under **Never ask**. Links that leave this computer are blocked, and the app's own page cannot be opened. Click **Browser** in the top bar (or the globe button on an \`.html\` / \`.svg\` file in **Files**) to open the browser view beside the chat — it never pops open by itself, and when the agent uses it unseen the **Browser** button shows a pulsing red dot. The view has **tabs** (**+** for a new tab; closing the last tab shuts the browser), **Back / Forward / Reload**, and an **address bar** (\`localhost:5173\` works without \`http://\`, or a folder file like \`index.html\`). Between runs you can click, type, paste, scroll and navigate right in the live page, and the agent's next step is told what you did meanwhile; while a run is going your hands are off it and you watch **Live**, the gliding pointer, click ring, current step or **Thinking** banner, and **Stop**. In the **desktop app** each tab is a real native webview; in the web app and \`pnpm dev\` it streams live frames fitted to the panel. Drag its edge to resize; the hide button keeps the browser open in the background. Collapsing the left sidebar in Agent mode hides it completely (reopen from the top bar or with Ctrl + B).
+- **Shared live browser:** the agent opens a page on this computer (a dev server on \`localhost\`, or an \`.html\` / \`.svg\` file of the folder) in a browser shared with you, reads it as text with a number on every button, link and field, then clicks and types by number, presses keys (shortcuts, Escape, or a game's W held down), drags the mouse (turn a 3D view, move a slider), clicks a point of a canvas, scrolls, and sets the window size to try what it built. A model that can see images may also look at the page as a picture (a canvas, a 3D scene); text-only models can use it too. Opening and reading don't ask; each click and each typing asks first, except under **Never ask**. Links that leave this computer are blocked, and the app's own page cannot be opened. Click **Browser** over the chat box (or the globe button on an \`.html\` / \`.svg\` file in **Files**) to open the browser view beside the chat — it never pops open by itself, and when the agent uses it unseen the **Browser** button shows a pulsing red dot. The view has **tabs** (**+** for a new tab; closing the last tab shuts the browser), **Back / Forward / Reload**, and an **address bar** (\`localhost:5173\` works without \`http://\`, or a folder file like \`index.html\`). Between runs you can click, type, paste, scroll and navigate right in the live page, and the agent's next step is told what you did meanwhile; while a run is going your hands are off it and you watch **Live**, the gliding pointer, click ring, current step or **Thinking** banner, and **Stop**. In the **desktop app** each tab is a real native webview; in the web app and \`pnpm dev\` it streams live frames fitted to the panel. Drag its edge to resize; the hide button keeps the browser open in the background. Collapsing the left sidebar in Agent mode hides it completely (reopen from the strip over the chat box or with Ctrl + B).
 - **Long runs and finishing:** when a run gets long, old tool results are removed from what the model reads, but kept: the agent gets one back by its id (\`old_result\`). Before it may finish, the agent is sent back once if steps of its plan are not ticked, if code it changed was never run, or (after 3 failed calls) to write what it learned into the folder's rules file under "Lessons". A JSON or YAML file that no longer parses is said at once with the write.
 - **Web:** \`web_search\` searches DuckDuckGo, \`web_fetch\` reads a page (HTML, text, JSON, PDF). Except under **Never ask**, each search and each page asks first; **Always allow** remembers searching, or that one **domain**. A redirect to another domain must be asked again. \`localhost\` pages don't ask. **Local only mode** or a local-only Trev means no web.
 - **Documents in the folder:** the agent reads the text of **PDF, Word, PowerPoint, Excel** files (up to 50 MB), part by part; for scans, add them to a notebook for OCR.
@@ -699,7 +699,7 @@ Pick the **llama.cpp** provider to run \`.gguf\` files. The app starts \`llama-s
 
 1. Install llama.cpp (e.g. \`winget install ggml.llamacpp\`). With the desktop installer, put llama.cpp in the \`bin\` folder of the llama folder chosen at install (see Settings → **Storage**).
 2. On Models with llama.cpp: **Add folder…** for the folder of \`.gguf\` files, pick the **GPU**, save. Set \`llama-server.exe\` with **Browse…**.
-3. A model loads when you chat or click **Load** (with %). The top bar has **Load / Unload** and **Load settings**.
+3. A model loads when you chat or click **Load** (with %). The strip over the chat box has **Load / Unload** and **Load settings**.
 4. **Load settings:** context, GPU offload, batch, Flash Attention, KV cache…
 5. With an NVIDIA card, use the CUDA build for speed.
 
@@ -709,7 +709,7 @@ The **llama.cpp only** parameters (Top K, Min P, Repeat penalty) are used by lla
 
 - Star 2–3 models you use; leave everyday chats on **Auto**.
 - You can switch model mid-chat within one provider; the new one gets the whole history.
-- A model failing? Click the flask in the top bar for the reason ([Troubleshooting](/help/troubleshooting)).
+- A model failing? Click **Test** on the Models page for the reason ([Troubleshooting](/help/troubleshooting)).
 `,
 
   privacy: `Trev LLM shows you **where your messages go** and lets you block it.
@@ -891,8 +891,8 @@ Reading a skill's files doesn't ask. **Running a script always asks** (**Allow /
 
 ## A model doesn't answer or shows an error
 
-1. Click **the flask** in the top bar (or **Test** on the Models page) for the reason.
-2. Usual causes: **a wrong or expired key** (Settings → Providers, paste it again, **Save**, **Test connection**); **no quota or credit** (check the company's page); **no internet** (no green **Online** dot in the top bar; cloud providers are locked).
+1. Click **Test** on the Models page for the reason.
+2. Usual causes: **a wrong or expired key** (Settings → Providers, paste it again, **Save**, **Test connection**); **no quota or credit** (check the company's page); **no internet** (no green **Online** dot over the chat box; cloud providers are locked).
 3. Try another model of the same provider, or **Auto**.
 
 ## No models listed

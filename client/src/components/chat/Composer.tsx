@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { ArrowUp, BookOpenText, Cloud, Paperclip, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X } from 'lucide-react';
+import { ArrowUp, BookOpenText, Cloud, Paperclip, Plus, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X, type LucideIcon } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { showError, toggleOverview, toggleSearchFirst, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
 import { compact, say, send, stop } from '@/state/chat.ts';
@@ -15,6 +15,7 @@ import { addProjectFiles } from '@/state/projects.ts';
 import { addSources } from '@/state/notebooks.ts';
 import type { AgentOptions, Attachment } from '@/types.ts';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { chatPath } from '@/lib/paths.ts';
 import { slashAt, takeSlash } from '@/lib/slash';
@@ -23,6 +24,8 @@ import { projectFilesOnly } from '@/components/projects/NewProjectDialog.tsx';
 import { sourceFilesOnly } from '@/components/notebooks/sources.ts';
 import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.tsx';
 import SlashMenu, { COMMANDS, commandIcon, ranked, type Option } from '@/components/chat/SlashMenu.tsx';
+import ModelPicker from '@/components/chat/ModelPicker.tsx';
+import ChatStrip from '@/components/chat/ChatStrip.tsx';
 import EffortPicker from '@/components/chat/EffortPicker.tsx';
 import AskCard from '@/components/chat/AskCard.tsx';
 
@@ -31,7 +34,8 @@ const CHIP = 'inline-flex items-center gap-1.5 rounded-full border border-primar
 
 // `projectId` / `notebookId`: a new chat started here is created in that project or notebook; `agentDir`: as an agent
 // run working in that folder (with `agent`: its approval mode and limits; a project or notebook then is what it may read).
-export default function Composer({ conversationId, projectId, notebookId, agentDir, agent, placeholder }: { conversationId?: string; projectId?: string; notebookId?: string; agentDir?: string; agent?: AgentOptions; placeholder?: string }) {
+// `strip`: what the page adds to the strip over the box (an agent run's folder and buttons), after the provider.
+export default function Composer({ conversationId, projectId, notebookId, agentDir, agent, placeholder, strip }: { conversationId?: string; projectId?: string; notebookId?: string; agentDir?: string; agent?: AgentOptions; placeholder?: string; strip?: React.ReactNode }) {
   const toolsEnabled = useStore((s) => s.toolsEnabled);
   const overview = useStore((s) => s.overview);
   const searchFirst = useStore((s) => s.searchFirst);
@@ -56,6 +60,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const area = useRef<HTMLTextAreaElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [below, setBelow] = useState(false); // the slash menu opens under the box when the box sits too high for it above
+  const [more, setMore] = useState(false); // the + menu: attach and the switches (its + turns into an X while open)
 
   // Slash menu: a "/word" being typed anywhere (start of the text or after a space) lists skills; at the very start
   // it also lists commands. The server inlines each named skill's SKILL.md; commands run here.
@@ -227,19 +232,72 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
     void send(conversationId, t, []);
   };
 
+  // The + menu's switches: what the AI may use and know (the notebook's two only in a notebook chat)
+  const notebookChat = inNotebook && chat?.agent_dir == null && agentDir === undefined;
+  const switches: { label: string; hint: string; title: string; icon: LucideIcon; on: boolean; flip: () => void }[] = [
+    {
+      label: 'Tools',
+      hint: notebookChat ? 'A /skill may read its files' : 'MCP and skills',
+      title: notebookChat
+        ? toolsEnabled ? 'A skill you call with /name may read its files. Notebook chats never use MCP or other skills.' : 'Skills called with /name only get their SKILL.md.'
+        : toolsEnabled ? 'The AI can use MCP + skills (each tool call asks you first).' : 'The AI uses no tools.',
+      icon: Wrench,
+      on: toolsEnabled,
+      flip: toggleTools,
+    },
+    {
+      label: 'Profile',
+      hint: 'Your name and bio',
+      title: !shareProfile ? 'The AI does not know who you are.'
+        : cloud && !shareWithCloud ? `Local models get your profile name + bio; ${provider?.name} (cloud) does not (Settings → Privacy).`
+        : 'The AI gets your profile name + bio (Settings → Profile).',
+      icon: UserRound,
+      on: shareProfile,
+      flip: toggleShareProfile,
+    },
+    ...(inNotebook
+      ? [
+          {
+            label: 'Overview',
+            hint: 'From summaries of whole sources',
+            title: `Answer from the prepared summaries of whole sources (for questions about the whole book); off: from the passages that match the question.${prepared ? '' : ' None of the selected sources has summaries yet: prepare them on the sources panel.'}`,
+            icon: BookOpenText,
+            on: overview,
+            flip: toggleOverview,
+          },
+          {
+            label: 'Search first',
+            hint: 'The AI searches the sources',
+            title: searchFirst
+              ? 'No passages are sent with your message; the AI must search the sources with its tools first (fewer tokens, one more step).'
+              : 'The app searches the sources and sends the best passages with your message. On: the AI searches with its tools instead (fewer tokens).',
+            icon: SearchCheck,
+            on: searchFirst,
+            flip: toggleSearchFirst,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div className="px-4 pb-4">
       {conversationId && <AskCard conversationId={conversationId} agent={chat?.agent_dir != null} onAnswer={answer} />}
+      {/* the strip and the box in one frame, as Antigravity's: three layers apart, the page, the frame a step lighter (in
+          the light theme a step greyer) and the box another step lighter (white), so what is under what shows */}
+      <div className="mx-auto max-w-4xl rounded-[1.75rem] border bg-muted/70 p-1 dark:bg-card">
+      <ChatStrip lockedProviderId={conversationId ? chat?.provider_id : null} projectId={inProject} panel={!inNotebook}>
+        {strip}
+      </ChatStrip>
       <div
         ref={box}
         className={cn(
-          'relative mx-auto max-w-4xl rounded-2xl border bg-card shadow-[0_1px_2px_oklch(0.2_0.01_260/0.06),0_8px_24px_-12px_oklch(0.2_0.01_260/0.12)] transition-[color,box-shadow,border-color] focus-within:border-ring/60 focus-within:ring-[3px] focus-within:ring-ring/15 dark:shadow-[0_1px_2px_oklch(0_0_0/0.3),0_10px_30px_-14px_oklch(0_0_0/0.6)]',
+          'relative rounded-3xl border bg-card dark:bg-[oklch(0.28_0.008_260)] shadow-[0_1px_2px_oklch(0.2_0.01_260/0.06),0_8px_24px_-12px_oklch(0.2_0.01_260/0.12)] transition-[color,box-shadow,border-color] focus-within:border-ring/60 focus-within:ring-[3px] focus-within:ring-ring/15 dark:shadow-[0_1px_2px_oklch(0_0_0/0.3),0_10px_30px_-14px_oklch(0_0_0/0.6)]',
           dragging && `${DROP_RING} focus-within:border-primary`,
         )}
         {...dropProps}
       >
         {menuOpen && <SlashMenu options={options} active={active} skills={skills} below={below} onHover={setActive} onPick={pick} />}
-        {dragging && <DropOverlay label={inProject ? 'Drop files or folders to add them to the Trev' : inNotebook ? 'Drop documents to add them as sources' : 'Drop files here to attach'} className="rounded-2xl" />}
+        {dragging && <DropOverlay label={inProject ? 'Drop files or folders to add them to the Trev' : inNotebook ? 'Drop documents to add them as sources' : 'Drop files here to attach'} className="rounded-3xl" />}
         {adding && (
           <div className="flex items-center gap-1.5 px-3 pt-3 text-xs text-muted-foreground">
             <Spinner kind="busy" className="size-3.5" /> {adding}
@@ -306,7 +364,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           placeholder={runBusy ? 'Tell the agent something while it works (it reads it before its next step)…' : quote ? 'Reply…' : (placeholder ?? 'Message…  / for commands and skills')}
           aria-label="Message"
           title="Enter to send, Shift+Enter for a new line, / for commands and skills; drop or paste files"
-          className="field-sizing-content block max-h-60 min-h-13 w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[0.9375rem] outline-none placeholder:text-muted-foreground/80"
+          className="field-sizing-content block max-h-60 min-h-12 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[0.9375rem] outline-none placeholder:text-muted-foreground/80"
           onChange={(e) => {
             setText(e.target.value);
             setCaret(e.target.selectionStart);
@@ -346,107 +404,76 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
             }
           }}
         />
-        <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
-          {!inProject && !inNotebook && (
-            <>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => fileInput.current?.click()}
-                disabled={uploading}
-                aria-label="Attach files"
-                title="Attach images or documents: PDF, Word, Excel, PowerPoint, text, Markdown, CSV (up to 20 MB). Code and folders go in a Trev."
-              >
-                {uploading ? <Spinner kind="busy" /> : <Paperclip />}
+        {/* under the text, as Antigravity's: the + menu and the model on the left, the effort and Send on the right */}
+        <div className="flex items-center gap-1 px-2 pb-2">
+          <DropdownMenu open={more} onOpenChange={setMore}>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="shrink-0 rounded-full" aria-label={more ? 'Close the menu' : 'Attach files and switches'} title="Attach files, tools, profile…">
+                {uploading ? <Spinner kind="busy" /> : <Plus className={cn('size-5 transition-transform duration-200', more && 'rotate-45')} />}
               </Button>
-              <input
-                ref={fileInput}
-                type="file"
-                multiple
-                hidden
-                accept={CHAT_ACCEPT}
-                onChange={(e) => {
-                  if (e.target.files) void upload(e.target.files);
-                  e.target.value = '';
-                }}
-              />
-            </>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={toggleTools}
-            aria-pressed={toolsEnabled}
-            title={
-              inNotebook && chat?.agent_dir == null && agentDir === undefined
-                ? toolsEnabled ? 'A skill you call with /name may read its files. Notebook chats never use MCP or other skills. Click to turn off.' : 'Skills called with /name only get their SKILL.md. Click to let them read their files.'
-                : toolsEnabled ? 'The AI can use MCP + skills (each tool call asks you first). Click to turn off.' : 'The AI uses no tools. Click to turn on MCP + skills.'
-            }
-            className={cn('h-8 gap-1.5 px-2 text-xs', toolsEnabled ? 'text-primary' : 'text-muted-foreground')}
-          >
-            <Wrench /> Tools {toolsEnabled ? 'on' : 'off'}
-          </Button>
-          {inNotebook && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={toggleOverview}
-              aria-pressed={overview}
-              title={`Answer from the prepared summaries of whole sources (for questions about the whole book); off: from the passages that match the question. Click to turn ${overview ? 'off' : 'on'}.${prepared ? '' : ' None of the selected sources has summaries yet: prepare them on the sources panel.'}`}
-              className={cn('h-8 gap-1.5 px-2 text-xs', overview ? 'text-primary' : 'text-muted-foreground')}
-            >
-              <BookOpenText /> Overview {overview ? 'on' : 'off'}
-            </Button>
-          )}
-          {inNotebook && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={toggleSearchFirst}
-              aria-pressed={searchFirst}
-              title={
-                searchFirst
-                  ? 'Search first: no passages are sent with your message; the AI must search the sources with its tools first (fewer tokens, one more step). Click to turn off.'
-                  : 'Off: the app searches the sources and sends the best passages with your message. Click to make the AI search with its tools instead (fewer tokens).'
-              }
-              className={cn('h-8 gap-1.5 px-2 text-xs', searchFirst ? 'text-primary' : 'text-muted-foreground')}
-            >
-              <SearchCheck /> Search first {searchFirst ? 'on' : 'off'}
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={toggleShareProfile}
-            aria-pressed={shareProfile}
-            title={
-              !shareProfile ? 'The AI does not know who you are. Click to send your name + bio.'
-              : cloud && !shareWithCloud ? `Local models get your profile name + bio; ${provider?.name} (cloud) does not (Settings → Privacy). Click to turn off.`
-              : 'The AI gets your profile name + bio (Settings → Profile). Click to turn off.'
-            }
-            className={cn('h-8 gap-1.5 px-2 text-xs', shareProfile ? 'text-primary' : 'text-muted-foreground')}
-          >
-            <UserRound /> Profile {shareProfile ? 'on' : 'off'}
-          </Button>
-          <EffortPicker agent={agentDir !== undefined || chat?.agent_dir != null} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-72 rounded-xl p-1.5">
+              {!inProject && !inNotebook && (
+                <>
+                  <DropdownMenuItem disabled={uploading} onSelect={() => fileInput.current?.click()} className="gap-3 rounded-lg px-2.5 py-2" title="Images or documents: PDF, Word, Excel, PowerPoint, text, Markdown, CSV (up to 20 MB). Code and folders go in a Trev.">
+                    <Paperclip /> Attach files
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              )}
+              {switches.map((w) => (
+                <DropdownMenuItem
+                  key={w.label}
+                  role="menuitemcheckbox"
+                  aria-checked={w.on}
+                  aria-label={w.label}
+                  title={w.title}
+                  // a switch flips and the menu stays, to flip another
+                  onSelect={(e) => (e.preventDefault(), w.flip())}
+                  className="gap-3 rounded-lg px-2.5 py-2"
+                >
+                  <w.icon className={w.on ? 'text-primary' : undefined} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block">{w.label}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{w.hint}</span>
+                  </span>
+                  <span className={cn('text-xs font-medium', w.on ? 'text-primary' : 'text-muted-foreground')}>{w.on ? 'On' : 'Off'}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            hidden
+            accept={CHAT_ACCEPT}
+            onChange={(e) => {
+              if (e.target.files) void upload(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          <ModelPicker />
           <span className="flex-1" />
+          <EffortPicker agent={agentDir !== undefined || chat?.agent_dir != null} />
           {streaming ? (
             <>
               {runBusy && text.trim() && (
-                <Button size="icon-sm" className="rounded-full" onClick={() => void submit()} aria-label="Send to the agent while it works" title="The agent reads it before its next step">
+                <Button size="icon" className="shrink-0 rounded-full" onClick={() => void submit()} aria-label="Send to the agent while it works" title="The agent reads it before its next step">
                   <ArrowUp />
                 </Button>
               )}
-              <Button variant="destructive" size="icon-sm" className="rounded-full" onClick={stop} aria-label="Stop" title="Stop">
+              <Button variant="destructive" size="icon" className="shrink-0 rounded-full" onClick={stop} aria-label="Stop" title="Stop">
                 <Square className="fill-current" />
               </Button>
             </>
           ) : (
-            <Button size="icon-sm" className="rounded-full" onClick={() => void submit()} disabled={uploading || (!text.trim() && !files.length && !chosen.length && !cmd)} aria-label="Send">
+            <Button size="icon" className="shrink-0 rounded-full" onClick={() => void submit()} disabled={uploading || (!text.trim() && !files.length && !chosen.length && !cmd)} aria-label="Send">
               <ArrowUp />
             </Button>
           )}
         </div>
+      </div>
       </div>
       {provider && (
         <p

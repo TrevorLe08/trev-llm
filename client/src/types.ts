@@ -106,6 +106,7 @@ export interface Stats {
   sources?: { tokens: number; passages: number; cites?: Record<number, Cite>; bad?: number[]; queries?: string[] }; // a notebook chat: what went from its sources, what the answer cited
   finishReason?: string;
   auto?: boolean; // a summary the agent made by itself between runs; the messages before it are kept
+  effort?: Effort; // the level the reply was made at, as its model takes it; none: no reasoning control, or an older reply
   after?: Stats['context']; // a /compact summary: what the chat sends from now on (estimated)
 }
 
@@ -211,6 +212,7 @@ export interface AgentOptions {
   planModel?: string; // the same provider's model for the planning rounds; none = the run's model
   subModel?: string; // the same provider's model for the helpers it gives searches to (sub_agent); none = the run's model
   notebooks?: boolean; // it may read and change the user's notebooks
+  notes?: boolean; // a line to the user before its tool calls; cloud models only (default on)
 }
 
 // A set of sources to study from; its chats answer from the sources that are selected.

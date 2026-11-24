@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
-import { AlertTriangle, BookOpen, CalendarCheck, CalendarDays, FolderOpen, Gauge, GraduationCap, ListChecks, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, BookOpen, CalendarCheck, CalendarDays, FolderOpen, Gauge, GraduationCap, ListChecks, MessageSquareText, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { conversationsQuery, projectsQuery } from '@/api/queries.ts';
-import TopBar from '@/components/layout/TopBar.tsx';
 import Composer from '@/components/chat/Composer.tsx';
 import { compose } from '@/components/ui-intelligent/compose.ts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { cn } from '@/lib/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Panel } from '@/pages/ProjectPage.tsx';
 import BrowseButton from '@/components/layout/BrowseButton.tsx';
@@ -23,7 +23,7 @@ interface Setup extends AgentOptions {
   read: string; // '' | 'trev:<id>': a Trev it may read besides the folder (the notebooks have their own switch)
 }
 const KEY = 'agent-setup';
-const DEFAULTS: Setup = { dir: '', read: '', approval: 'ask', maxSteps: 0, maxTokens: 0, planFirst: false, notebooks: false };
+const DEFAULTS: Setup = { dir: '', read: '', approval: 'ask', maxSteps: 0, maxTokens: 0, planFirst: false, notebooks: false, notes: true };
 const load = (): Setup => {
   try {
     return { ...DEFAULTS, dir: localStorage.getItem('agent-dir') ?? '', ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
@@ -107,7 +107,6 @@ export default function AgentPage() {
 
   return (
     <>
-      <TopBar />
       <div className="flex-1 overflow-y-auto px-6 sm:px-10">
         <div className="mx-auto flex min-h-full max-w-4xl flex-col">
           {/* the task box sits in the middle of the first screen, under a heading that rises in word by word; the settings are below it */}
@@ -122,7 +121,7 @@ export default function AgentPage() {
             <div className="-mx-4">
               <Composer
                 agentDir={dir}
-                agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, planModel, subModel, notebooks: !!setup.notebooks }}
+                agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, planModel, subModel, notebooks: !!setup.notebooks, notes: setup.notes !== false }}
                 projectId={read ? read.slice('trev:'.length) : undefined}
                 placeholder={
                   dir
@@ -302,6 +301,14 @@ export default function AgentPage() {
                   </label>
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">Empty or 0: no limit. Steps up to 100; tokens not counting cache. At a limit it stops and sums up what it did.</p>
+              </Panel>
+            </div>
+            <div className={cn(card, 'md:col-span-2')}>
+              <Panel icon={<MessageSquareText />} title="Progress notes" action={<Switch checked={setup.notes !== false} onCheckedChange={(v) => pick({ notes: v })} aria-label="Say in one line what it does before each group of steps" />}>
+                <p className="text-xs text-muted-foreground">
+                  {setup.notes !== false ? 'Before each group of steps it says in one line what it is about to do, so you can follow the run.' : 'Off: it works without saying what it is doing; open the steps to follow it.'} Never with a model on this computer (Ollama,
+                  llama.cpp): a small model told it may write then forgets to call its tools.
+                </p>
               </Panel>
             </div>
           </section>

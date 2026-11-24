@@ -11,7 +11,6 @@ import Drawer from '@/components/layout/Drawer.tsx';
 import { applyConversationSettings, resume, send } from '@/state/chat.ts';
 import { conversationQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
 import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
-import TopBar from '@/components/layout/TopBar.tsx';
 import ChatView from '@/components/chat/ChatView.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import RunPanel, { undoRun } from '@/components/agent/RunPanel.tsx';
@@ -82,9 +81,9 @@ export function ChatPage() {
   // an agent run's right panel: its plan, files, commands and cost, with the chat's Info as one tab
   const panel = conversationId && data && data.conversation.agent_dir !== null ? <RunPanel conversationId={conversationId} data={data} /> : <InfoPanel conversationId={conversationId} />;
 
-  // an agent run's folder, helper tabs and run buttons sit in the top bar's spare room, so the chat keeps its height
+  // an agent run's folder, helper tabs and run buttons sit in the strip over the chat box, after the provider
   const agentBar = conversationId && data && data.conversation.agent_dir !== null && (
-    <div className={cn('flex min-w-0 items-center gap-2 text-xs text-muted-foreground', inNotebook ? 'border-b px-4 py-1' : 'flex-1')}>
+    <div className="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
       <Link to="/agent" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden hover:text-foreground" title={data.conversation.agent_dir ? 'Agent run: the folder it works in' : 'Agent run with no folder'}>
         <Bot className="size-3.5 shrink-0" />
         {data.conversation.agent_dir ? (
@@ -141,11 +140,6 @@ export function ChatPage() {
 
   return (
     <>
-      {!inNotebook && (
-        <TopBar lockedProviderId={conversationId ? data?.conversation.provider_id : null} projectId={conversationId ? data?.conversation.project_id : null}>
-          {agentBar}
-        </TopBar>
-      )}
       {conversationId && project && (
         <Link to={`/trevs/${project.id}`} className="flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground" title="Open this chat's Trev">
           <FolderOpen className="size-3.5" /> {project.name}
@@ -156,11 +150,10 @@ export function ChatPage() {
           <BookOpen className="size-3.5" /> {notebook.name}
         </Link>
       )}
-      {inNotebook && agentBar}
       <div className="flex min-h-0 flex-1">
         {/* the chat stays mounted under a helper's page, so it keeps its place and goes on following the run */}
         <div className={helper || (narrow && browserShown) ? 'hidden' : 'contents'}>
-          <ChatView conversationId={conversationId} />
+          <ChatView conversationId={conversationId} strip={agentBar || undefined} />
         </div>
         {helper && <HelperChat key={helper.id} call={helper} onBack={() => openHelper(null)} />}
         {/* the agent's browser beside the chat, as wide as the user drags it; on a narrow screen in its place */}

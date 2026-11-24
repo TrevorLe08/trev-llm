@@ -391,6 +391,22 @@ code,
   .thinking-shimmer { animation: none; color: var(--popover-foreground); }
 }
 
+/* "Ultracode" by a reply's model (components/chat/ModelSwitch.tsx EffortTag): the agent's top level, in a violet,
+   pink and cyan gradient that drifts slowly across the word. */
+.ultracode-text {
+  background: linear-gradient(90deg, #8b5cf6, #d946ef, #06b6d4, #8b5cf6) 0 0 / 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ultracode-drift 4s linear infinite;
+}
+@keyframes ultracode-drift {
+  to { background-position: -300% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ultracode-text { animation: none; }
+}
+
 /* A video's last scene (HtmlSlide.tsx: VideoOutro): an entrance like a slide show's Zoom with a bounce, letters that
    rise, a line wiped open, sparks and rings. */
 @keyframes outro-pop {
