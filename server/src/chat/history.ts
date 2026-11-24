@@ -13,6 +13,8 @@ export const toolCallParams = (calls: ToolCall[]) =>
 // An earlier reply's tool results are sent again with every later message: only their start, since the full result
 // (a source_read is up to 10k+ tokens) was for that reply. The model can call the tool again for the rest.
 export const OLD_RESULT = 2000; // characters
+// Model-facing: a call the user stopped (or a server restart cut) before it ran or finished.
+export const NOT_RUN = 'Not run: the user stopped the reply before this call finished.';
 export const oldResult = (s = '') =>
   s.length > OLD_RESULT ? `${s.slice(0, OLD_RESULT)}\n…[${s.length - OLD_RESULT} more characters left out of this earlier result: call the tool again if you need them]` : s;
 
@@ -22,7 +24,11 @@ export const midRun = (said: string[] = []) => said.map((t): ChatCompletionMessa
 
 // A past tool-using reply is replayed as real tool messages when tools are on; otherwise (other model, tools off)
 // it is flattened to text, since many providers reject tool messages in a request without tools.
-function assistantHistory(m: MessageRow, nativeTools: boolean): ChatCompletionMessageParam[] {
+// A round's thinking, sent back with its message to providers that take it (`thoughts`): DeepSeek with tools requires it
+// (400 without it, or through a gateway the model thinks it all over again every step), llama.cpp's templates use it.
+export const thoughtOf = (r: Pick<Round, 'reasoning'>, thoughts: boolean) => (thoughts && r.reasoning ? { reasoning_content: r.reasoning } : {});
+
+function assistantHistory(m: MessageRow, nativeTools: boolean, thoughts: boolean): ChatCompletionMessageParam[] {
   const rounds: Round[] | null = m.steps_json ? JSON.parse(m.steps_json) : null;
   if (!rounds) return [{ role: 'assistant', content: m.content }];
   if (!nativeTools) {
@@ -36,11 +42,12 @@ function assistantHistory(m: MessageRow, nativeTools: boolean): ChatCompletionMe
     ...midRun(r.said),
     ...((r.calls.length
       ? [
-          { role: 'assistant', content: r.content || null, tool_calls: toolCallParams(r.calls) },
-          ...r.calls.map((c) => ({ role: 'tool' as const, tool_call_id: c.id, content: oldResult(c.result) })),
+          { role: 'assistant', content: r.content || null, tool_calls: toolCallParams(r.calls), ...thoughtOf(r, thoughts) },
+          // pending/running: saved mid-run before a restart, or by a version that kept them as Stop left them
+          ...r.calls.map((c) => ({ role: 'tool' as const, tool_call_id: c.id, content: c.status === 'pending' || c.status === 'running' ? NOT_RUN : oldResult(c.result) })),
         ]
       : r.content
-        ? [{ role: 'assistant', content: r.content }]
+        ? [{ role: 'assistant', content: r.content, ...thoughtOf(r, thoughts) }]
         : []) as ChatCompletionMessageParam[]),
   ]);
 }
@@ -51,12 +58,12 @@ export const imagePart = (f: AttachmentRow): ChatCompletionContentPartImage => (
 });
 
 // notebook: a notebook chat, where "/tutor" starts a tutoring session (chat/tutor.ts)
-export function toApiMessages(history: MessageRow[], systemPrompt: string, nativeTools: boolean, notebook = false): ChatCompletionMessageParam[] {
+export function toApiMessages(history: MessageRow[], systemPrompt: string, nativeTools: boolean, notebook = false, thoughts = false): ChatCompletionMessageParam[] {
   const out: ChatCompletionMessageParam[] = systemPrompt.trim() ? [{ role: 'system', content: systemPrompt }] : [];
   const skills = history.some((m) => m.role === 'user' && m.content.includes('/')) ? scanSkills() : [];
   for (const m of history) {
     if (m.role === 'assistant') {
-      out.push(...assistantHistory(m, nativeTools));
+      out.push(...assistantHistory(m, nativeTools, thoughts));
       continue;
     }
     const content = (notebook && expandTutor(m.content)) || expandSkillCommand(m.content, skills);

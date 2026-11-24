@@ -62,7 +62,13 @@ function fnName(raw: string, taken: Map<string, Entry>) {
 // tools are there even before the first skill, and a skill made during the run is found by name.
 // `only`: the skills this chat may use (a notebook chat: the ones the user named with /name); others are left out.
 // `mcp`: false leaves the MCP servers out (a notebook chat answers from its sources, not the web).
-export async function buildToolset(agent = false, only?: Set<string>, mcp = true): Promise<Toolset> {
+// An agent run's `approval` and `mustPlan` (agent/tools.ts) hold MCP tools and skill scripts as they hold run_command:
+// "Never ask" asks nothing, and until a plan-first run's plan is shown only MCP tools marked read-only run.
+export async function buildToolset(agent: false | { approval: 'ask' | 'edits' | 'all'; mustPlan: boolean } = false, only?: Set<string>, mcp = true): Promise<Toolset> {
+  const asks = (key: string) => (agent && (agent.approval === 'all' || agent.mustPlan) ? null : key); // held: no card for a refusal
+  const held = () => {
+    if (agent && agent.mustPlan) throw new Error('Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.');
+  };
   const entries = new Map<string, Entry>();
   const errors: string[] = [];
 
@@ -76,8 +82,9 @@ export async function buildToolset(agent = false, only?: Set<string>, mcp = true
             const name = fnName(`mcp__${s.name}__${t.name}`, entries);
             entries.set(name, {
               def: { type: 'function', function: { name, description: `[MCP ${s.name}] ${t.description ?? ''}`.slice(0, 1024), parameters: t.inputSchema } },
-              approvalKey: () => name,
+              approvalKey: () => (t.annotations?.readOnlyHint && agent && agent.approval !== 'all' ? name : asks(name)), // a read-only one asks as it always did
               run: async (args, signal) => {
+                if (!t.annotations?.readOnlyHint) held();
                 const r = await client.callTool({ name: t.name, arguments: args }, undefined, { signal, timeout: 300_000 });
                 return { ok: !r.isError, text: resultText(r.content) || JSON.stringify(r.structuredContent ?? '') };
               },
@@ -130,8 +137,8 @@ export async function buildToolset(agent = false, only?: Set<string>, mcp = true
           },
         },
       },
-      approvalKey: (a) => `skill_run:${String(a.skill)}/${String(a.script)}`,
-      run: (a, signal) => runSkillScript(pick(a), String(a.script), Array.isArray(a.args) ? a.args.map(String) : [], signal),
+      approvalKey: (a) => asks(`skill_run:${String(a.skill)}/${String(a.script)}`),
+      run: async (a, signal) => (held(), runSkillScript(pick(a), String(a.script), Array.isArray(a.args) ? a.args.map(String) : [], signal)),
     });
     // Model-facing. Small local models skip steps and guess arguments unless told plainly, so the rules are explicit.
     prompt = [

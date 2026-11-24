@@ -93,7 +93,7 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
               {call.startedAt && fmtDuration(now - call.startedAt)}
             </span>
           )}
-          {call.status === 'pending' && <span className="shrink-0 text-amber-600 dark:text-amber-400">· awaiting approval above the chat box</span>}
+          {waiting && <span className="shrink-0 text-amber-600 dark:text-amber-400">· awaiting approval above the chat box</span>}
           {failed && <span className="shrink-0">· {call.status === 'denied' ? 'denied' : 'failed'}</span>}
           <ChevronRight className={cn('size-3.5 shrink-0 transition-[transform,opacity] pointer-fine:opacity-0 pointer-fine:group-hover/call:opacity-100', shown && 'rotate-90 pointer-fine:opacity-100')} />
         </button>

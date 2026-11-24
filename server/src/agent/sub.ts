@@ -13,7 +13,7 @@ const NAME = 'sub_agent';
 const SUB_STEPS = 15; // model requests one helper may make before it must report
 
 // One model request of a helper, made by the run (generate.ts) so its tokens count towards the run's cost and limits.
-export type SubRound = (messages: ChatCompletionMessageParam[], tools: ChatCompletionTool[]) => Promise<{ calls: PendingCall[]; text: string }>;
+export type SubRound = (messages: ChatCompletionMessageParam[], tools: ChatCompletionTool[]) => Promise<{ calls: PendingCall[]; text: string; thought?: object }>; // thought: sent back with the calls (history.ts thoughtOf)
 
 const REPORT = fn('report', 'End the job: everything you found, with file paths and line numbers.', { findings: { type: 'string' } }, ['findings']);
 // Model-facing: all a helper knows besides its job.
@@ -74,7 +74,7 @@ export function subAgentTool(o: { dir: string; toolset: () => Toolset; round: Su
           steps.push(...shown);
           show();
           o.note(`Helper (step ${step}): ${calls.map((c) => c.name).join(', ')}…`);
-          messages.push({ role: 'assistant', content: r.text || null, tool_calls: toolCallParams(calls) });
+          messages.push({ role: 'assistant', content: r.text || null, tool_calls: toolCallParams(calls), ...r.thought });
           const results = await Promise.all(calls.map((c) => (names.has(c.name) ? runTool(ts, c, signal) : { ok: false, text: `No tool named ${c.name} here: you have ${[...names].join(', ')} and report.` })));
           calls.forEach((c, i) => {
             messages.push({ role: 'tool', tool_call_id: c.id, content: results[i].text });

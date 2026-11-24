@@ -78,10 +78,14 @@ export function psAnd(command: string) {
   return parts.length ? [...parts, command.slice(start)].map((p) => p.trim()).join(`\n${PS_EXIT}\n`) : command;
 }
 
-// What "Always" for a command covers: its program, or the whole command when it runs more than one.
+// What "Always" for a command covers: its program with its first word when that is a subcommand or a flag ("git status"
+// does not cover "git reset", "python x.py" not "python -c"), or the whole command when it can run more than one:
+// chained, redirected, or with anything PowerShell runs inside an argument ($x, $(…), (…), @(…), { … }).
 export const runKey = (command: string) => {
   const c = command.trim().toLowerCase();
-  return /[;&|<>`\r\n]|\$\(/.test(c) ? c : c.split(/\s+/)[0];
+  if (/[;&|<>`\r\n(){}$]/.test(c)) return c;
+  const [program, first] = c.split(/\s+/);
+  return first && !/[./\\:]/.test(first) ? `${program} ${first}` : program; // a file or path argument: the program alone
 };
 
 // A command as this computer's shell runs it.
@@ -274,8 +278,16 @@ export function agentPrompt(dir: string | null, attached = '', planFirst = false
 // (Gemma 4 E4B, only told so in the prompt, wrote and ran at once). `folder` null: a run in the app only, which
 // gets the plan, finish and ask_user tools.
 // A run's notes not yet checked against the sources, shared with notebookAgentTools: finish sends the model back once.
-// `fails`: the run's tool calls that failed so far, counted where they are run (generate.ts).
-export type SelfCheck = { note: string; fails?: number };
+// `fails`: the run's tool calls that failed so far, counted where they are run (generate.ts). `todoLeft`: the steps the
+// task's plan had unticked when this reply started (a run that asked the user goes on with it). `known`: the files
+// whose text the model has in its context, cleared by generate.ts when old results are dropped or the run summarized.
+export type SelfCheck = { note: string; fails?: number; todoLeft?: number; known?: Set<string> };
+
+// todo_write's list (`items`: the name it had before)
+export const todoItems = (a: Record<string, unknown>) => {
+  const list = a.todos ?? a.items;
+  return Array.isArray(list) ? (list as { text?: unknown; done?: unknown }[]) : [];
+};
 export function agentTools(folder: string | null, approval: AgentOptions['approval'] = 'ask', mustPlan = false, check: SelfCheck = { note: '' }): [string, Entry][] {
   const dir = folder ?? '';
   const writeKey = () => (approval === 'ask' && !mustPlan ? `agent:${dir}:write` : null); // held: no card for a refusal
@@ -283,17 +295,17 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
   const held = () => {
     if (mustPlan) throw new Error('Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.');
   };
-  // Self-check: code changed since the last command must be built or run before finish, once (the model may then say
-  // why it cannot). Per reply, as this list is made per reply.
+  // Self-check: code changed since the last command must be built or run before finish, once per change (the model may
+  // then say why it cannot). Per reply, as this list is made per reply.
   let unchecked = '';
   let reminded = false;
-  let noteReminded = false;
-  let todoLeft = 0; // steps of the plan not ticked, as todo_write last had them
+  let noteReminded = ''; // the note finish last sent the model back for: a new one is asked about again
+  let todoLeft = check.todoLeft ?? 0; // steps of the plan not ticked, as todo_write last had them
   let todoReminded = false;
   let lessonAsked = false; // finish asked once for what the failed calls taught, or the rules file was written
   // Files this run has read or written. An existing file outside it is not replaced whole (Claude Code and DeepSeek
   // Harness both refuse a write to a file the model has not seen): ws_write then says to read it first.
-  const known = new Set<string>();
+  const known = (check.known ??= new Set<string>());
   const unseen = (a: Record<string, unknown>) => {
     try {
       const file = inDir(dir, a.path, true);
@@ -304,7 +316,10 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
   };
   const wrote = (file: string) => {
     known.add(file);
-    if (CODE.test(file)) unchecked = rel(dir, file);
+    if (CODE.test(file)) {
+      unchecked = rel(dir, file);
+      reminded = false; // changed again after a reminder: this change is checked too
+    }
     if (rel(dir, file) === rulesName(dir)) lessonAsked = true;
   };
   const tools: [string, Entry][] = [
@@ -528,8 +543,7 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
         ),
         approvalKey: () => null,
         run: async (a) => {
-          const list = a.todos ?? a.items; // items: the name before
-          const items = Array.isArray(list) ? (list as { text?: unknown; done?: unknown }[]) : [];
+          const items = todoItems(a);
           if (!items.length) return { ok: false, text: 'todos is empty: give the steps as [{"text": "…", "done": false}]' };
           const left = (todoLeft = items.filter((i) => !i.done).length);
           return ok(`${items.map((i) => `${i.done ? '[x]' : '[ ]'} ${String(i.text ?? '')}`).join('\n')}\n${left ? `${left} left: do the next one.` : 'All done: check the result, then call finish.'}`);
@@ -548,8 +562,8 @@ export function agentTools(folder: string | null, approval: AgentOptions['approv
             reminded = true;
             why.push(`you changed ${unchecked} and have not built, run or tested it since. Check it with run_command first. If it cannot be run here, call finish again and say why.`);
           }
-          if (check.note && !noteReminded) {
-            noteReminded = true;
+          if (check.note && check.note !== noteReminded) {
+            noteReminded = check.note;
             why.push(`you wrote the note "${check.note}" and have not checked it against the sources since. Check each answer, fact and figure in it with nb_search or nb_read on the sources (not the note), fix what is wrong with nb_note_edit, then finish. If it holds nothing taken from the sources, call finish again.`);
           }
           if (todoLeft && !todoReminded) {
@@ -625,7 +639,7 @@ export const ENDS_RUN = ['finish', 'ask_user'];
 
 // Old tool results are dropped only when the request nears the model's context (60% of it), at most this many tokens
 // (a cloud model's 1M context would cost too much per request; maxTokens caps a run too). Dropping is a last resort:
-// a small model forgets what was dropped and makes it up (beta/ai-tests.md T9: Gemma 4 E4B, told to read again, wrote
+// a small model forgets what was dropped and makes it up (.agent/ai-tests.md T9: Gemma 4 E4B, told to read again, wrote
 // "KEY_FROM_PART01" instead of the values).
 const AGENT_CONTEXT = 128_000;
 const CONTEXT_SHARE = 0.6;

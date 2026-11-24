@@ -5,6 +5,7 @@ import type { Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
 import { PAGE, pagePicture } from '../chat/video-render.ts';
 import { inDir } from './tools.ts';
+import { stopped } from './browser.ts';
 
 const PICTURES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 const PAGES = new Set(['.html', '.htm', '.svg']);
@@ -63,7 +64,8 @@ export function screenshotTool(dir: string | null, vision: () => boolean): [stri
         }
         const width = Math.min(2560, Math.max(320, Number(a.width) || 1280));
         const height = Math.min(2000, Math.max(240, Number(a.height) || 800));
-        const shot = await pagePicture(url, { width, height, whole: a.whole_page === true || a.whole_page === 'true' }, signal);
+        // a redirect or link to the web or to the app itself, and files outside the folder, are not loaded (as browser_open)
+        const shot = await pagePicture(url, { width, height, whole: a.whole_page === true || a.whole_page === 'true' }, signal, (u, main) => stopped(u, main, dir));
         const problems = shot.problems.length ? `\nWhat went wrong on the page:\n${shot.problems.map((p) => `- ${p}`).join('\n')}` : '\nNo script errors or failed loads.';
         return {
           ok: true,

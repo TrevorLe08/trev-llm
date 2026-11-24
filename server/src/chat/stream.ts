@@ -127,7 +127,11 @@ async function streamOnce(
         }
       }
     else {
-      const stream = await (await openaiClient(provider)).chat.completions.create(body, { signal: cut.signal });
+      // DeepSeek thinks unless told not to, and refuses a forced tool call while thinking (400): a gateway passing it on
+      // anyway gets made-up calls such as web_search("..."). Asked freely, a reply without a call is nudged (generate.ts).
+      // shortcut: told apart by model name, so a DeepSeek model renamed by a gateway is still forced.
+      const free = body.tool_choice === 'required' && /deepseek/i.test(body.model) ? { ...body, tool_choice: 'auto' as const } : body;
+      const stream = await (await openaiClient(provider)).chat.completions.create(free, { signal: cut.signal });
       for await (const chunk of stream) {
         const choice = chunk.choices[0];
         const d = choice?.delta as

@@ -34,18 +34,29 @@ export const headless = () => {
 
 // A page as a JPEG, as a browser shows it at that size (the agent's screenshot tool): the window only, or with
 // `whole` the page down to at most 4000 px; with what went wrong on it (script errors, failed requests, console errors).
-export async function pagePicture(url: string, size: { width: number; height: number; whole: boolean }, signal: AbortSignal) {
+// `stop`: why a request is not let through, or null (`main`: the top page is being sent there, a redirect too).
+export async function pagePicture(url: string, size: { width: number; height: number; whole: boolean }, signal: AbortSignal, stop: (url: string, main: boolean) => string | null) {
   const browser = await headless();
-  const stop = () => void browser.close().catch(() => undefined);
-  signal.addEventListener('abort', stop);
+  const quit = () => void browser.close().catch(() => undefined);
+  signal.addEventListener('abort', quit);
   try {
     const page = await browser.newPage();
     const problems: string[] = [];
     page.on('pageerror', (e) => problems.push(`script error: ${(e as Error).message}`));
     page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text()}`));
-    page.on('requestfailed', (r) => problems.push(`failed to load ${r.url()}: ${r.failure()?.errorText ?? ''}`));
+    const refused = new Set<string>();
+    page.on('requestfailed', (r) => !refused.has(r.url()) && problems.push(`failed to load ${r.url()}: ${r.failure()?.errorText ?? ''}`));
+    await page.setRequestInterception(true);
+    page.on('request', (r) => {
+      const why = stop(r.url(), r.isNavigationRequest() && r.frame() === page.mainFrame());
+      if (why) refused.add(r.url()) && problems.push(`not loaded: ${r.url()} (${why})`);
+      void (why ? r.abort() : r.continue()).catch(() => undefined);
+    });
     await page.setViewport({ width: size.width, height: size.height, deviceScaleFactor: 1 });
-    const res = await page.goto(url, { waitUntil: 'networkidle0', timeout: 30_000 });
+    const res = await page.goto(url, { waitUntil: 'networkidle0', timeout: 30_000 }).catch((err: Error) => {
+      if (refused.size) return null; // a redirect that was stopped: the picture shows where it stopped, the problems say why
+      throw err;
+    });
     if (res && !res.ok()) problems.unshift(`the page answered ${res.status()} ${res.statusText()}`);
     if (size.whole) {
       const tall = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -54,7 +65,7 @@ export async function pagePicture(url: string, size: { width: number; height: nu
     const jpeg = await page.screenshot({ type: 'jpeg', quality: 80 });
     return { jpeg, problems: problems.slice(0, 20), height: page.viewport()!.height };
   } finally {
-    signal.removeEventListener('abort', stop);
+    signal.removeEventListener('abort', quit);
     await browser.close().catch(() => undefined);
   }
 }

@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 const { screenshotTool } = await import('../../src/agent/screenshot.ts');
@@ -33,4 +34,21 @@ test('screenshot: a picture file as it is; what it refuses', async () => {
   assert.match((await run({ target: 'page.html' }, false)).text, /cannot see images/);
   assert.match((await run({ target: 'page.html' }, true, null)).text, /no working folder/);
   await assert.rejects(run({ target: '../outside.html' }), /outside the working folder/);
+});
+
+test('screenshot: a redirect off this computer and a file outside the folder are not loaded', { skip: !browser && 'no Edge or Chrome here' }, async () => {
+  const outside = mkdtempSync(path.join(tmpdir(), 'webgenai-outside-'));
+  writeFileSync(path.join(outside, 'secret.txt'), 'secret');
+  const secret = pathToFileURL(path.join(outside, 'secret.txt')).href;
+  writeFileSync(path.join(work, 'frame.html'), `<h1>Frame</h1><iframe src="${secret}"></iframe>`);
+  writeFileSync(path.join(work, 'away.html'), '<script>location.href = "https://example.com/"</script>');
+  try {
+    const framed = await run({ target: 'frame.html' });
+    assert.match(framed.text, /not loaded: file:\/\/\/.*secret\.txt \(Only files of the working folder/);
+    const away = await run({ target: 'away.html' });
+    assert.equal(away.ok, true, away.text);
+    assert.match(away.text, /not loaded: https:\/\/example\.com\/ \(Only pages on this computer/);
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+  }
 });

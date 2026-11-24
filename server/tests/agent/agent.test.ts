@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -6,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import express, { type ErrorRequestHandler } from 'express';
+import type { SelfCheck } from '../../src/agent/tools.ts';
 
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
@@ -27,7 +29,8 @@ writeFileSync(path.join(work, 'src', 'main.cpp'), 'int main() {\r\n  return 1;\r
 type Body = { model: string; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[]; tool_choice?: string };
 type Call = { name: string; args: unknown };
 // `calls`: several tool calls in one reply; `status`: the request fails with it instead
-let reply: (b: Body) => { content?: string; call?: Call; calls?: Call[]; status?: number; usage?: { prompt_tokens: number; completion_tokens: number }; sameId?: string } = () => ({ content: 'ok' });
+// `thinking`: reasoning_content sent before the answer, as DeepSeek does
+let reply: (b: Body) => { content?: string; call?: Call; calls?: Call[]; status?: number; usage?: { prompt_tokens: number; completion_tokens: number }; sameId?: string; thinking?: string } = () => ({ content: 'ok' });
 const seen: Body[] = [];
 const mock = http.createServer((req, res) => {
   if (req.url!.endsWith('/models')) return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'small', object: 'model' }] }));
@@ -44,6 +47,7 @@ const mock = http.createServer((req, res) => {
       : { role: 'assistant', content: r.content };
     const chunk = (c: object) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: 'm', ...c })}\n\n`;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    if (r.thinking) res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: r.thinking } }] }));
     res.write(chunk({ choices: [{ index: 0, delta }] }));
     res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: calls.length ? 'tool_calls' : 'stop' }] }));
     if (r.usage) res.write(chunk({ choices: [], usage: r.usage }));
@@ -219,6 +223,24 @@ test('sub_agent gives a job to a helper with the reading tools only, and only it
   assert.match(sub.steps[0].result, /^1: int main\(\) \{/);
 });
 
+test('DeepSeek is not forced to call a tool, and gets its thinking back with its calls', async () => {
+  const conv = JSON.parse((await post('/conversations', { agentDir: work })).text).conversation;
+  reply = (b) =>
+    b.messages.at(-1)?.role === 'tool'
+      ? { call: { name: 'finish', args: { summary: 'Done.' } }, thinking: 'It returns 1.' }
+      : { call: { name: 'ws_read', args: { path: 'src/main.cpp' } }, thinking: 'Read main first.' };
+  seen.length = 0;
+  assert.equal((await post(`/conversations/${conv.id}/messages`, { providerId: 'lm', model: 'deepseek-v4-flash', content: 'Xem main.cpp' })).status, 200);
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].tool_choice, 'auto'); // 'required' is refused while DeepSeek thinks
+  const asked = (b: Body) => b.messages.find((m) => m.role === 'assistant') as { reasoning_content?: string } | undefined;
+  assert.equal(asked(seen[1])?.reasoning_content, 'Read main first.');
+  // the next task in the chat sends the earlier steps' thinking too
+  seen.length = 0;
+  assert.equal((await post(`/conversations/${conv.id}/messages`, { providerId: 'lm', model: 'deepseek-v4-flash', content: 'Again' })).status, 200);
+  assert.equal(asked(seen[0])?.reasoning_content, 'Read main first.');
+});
+
 test('an agent run must call tools, has no ui format, and ends with finish', async () => {
   assert.equal((await post('/conversations', { agentDir: 'not/a/full/path' })).status, 400);
   assert.equal((await post('/conversations', { agentDir: dataDir })).status, 400); // the app's own data
@@ -296,7 +318,14 @@ test('run_command runs in the working folder, asks per program, and gives the ex
   const runCmd = agentTools(work).find(([n]) => n === 'run_command')![1];
   assert.equal(runCmd.approvalKey({ command: 'G++ main.cpp -o m.exe' }), `agent:${work}:run:g++`);
   // "Always" for git does not cover what is chained to it: such a command is asked as a whole
-  for (const c of ['git status && curl x', 'git status; rm -r x', 'git log | sh', 'git status > out.txt', 'git $(curl x)', 'git status\ncurl x']) assert.equal(runCmd.approvalKey({ command: c }), `agent:${work}:run:${c.toLowerCase()}`, c);
+  for (const c of ['git status && curl x', 'git status; rm -r x', 'git log | sh', 'git status > out.txt', 'git $(curl x)', 'git status\ncurl x', 'git status @(Remove-Item x)', 'git status (rm x)', 'git status { rm x }', 'git status $env:x'])
+    assert.equal(runCmd.approvalKey({ command: c }), `agent:${work}:run:${c.toLowerCase()}`, c);
+  // nor another subcommand or flag of the same program
+  assert.equal(runCmd.approvalKey({ command: 'git status --short' }), `agent:${work}:run:git status`);
+  assert.equal(runCmd.approvalKey({ command: 'git reset --hard' }), `agent:${work}:run:git reset`);
+  assert.equal(runCmd.approvalKey({ command: 'python tests/run.py' }), `agent:${work}:run:python`);
+  assert.equal(runCmd.approvalKey({ command: 'python -c "print(1)"' }), `agent:${work}:run:python -c "print(1)"`);
+  assert.equal(runCmd.approvalKey({ command: 'python -m pytest' }), `agent:${work}:run:python -m`);
   const r = await runCmd.run({ command: 'node -e "console.log(process.cwd())"' }, new AbortController().signal);
   assert.match(r.text, /^exit code: 0\nstdout:\n/);
   assert.ok(r.text.includes(work), r.text);
@@ -365,9 +394,73 @@ test('Undo undoes what the run did (CRLF byte for byte, new files gone) and keep
   rmSync(dir, { recursive: true, force: true });
 });
 
+test('Undo of a run whose end was not marked keeps every file unless the user picks them, and copies no big file that came since', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-nomark-'));
+  writeFileSync(path.join(dir, 'a.txt'), 'one');
+  const conv = JSON.parse((await post('/conversations', { agentDir: dir })).text).conversation;
+  reply = () => {
+    writeFileSync(path.join(dir, 'a.txt'), 'run');
+    writeFileSync(path.join(dir, 'new.txt'), 'new');
+    return { call: { name: 'finish', args: { summary: 'Done.' } } };
+  };
+  await post(`/conversations/${conv.id}/messages`, { providerId: 'lm', model: 'small', content: 'go' });
+  const id = (await lastReply(conv.id)).id;
+  const repo = path.join(dataDir, 'agent-git', conv.id);
+  execFileSync('git', ['--git-dir', repo, 'tag', '-d', 'last-run-end']); // as when marking the end failed
+  writeFileSync(path.join(dir, 'a.txt'), 'mine'); // the user's own change after the run
+  writeFileSync(path.join(dir, 'model.bin'), Buffer.alloc(21 * 1024 * 1024, 1));
+  assert.deepEqual(JSON.parse((await post(`/conversations/${conv.id}/undo`, { messageId: id })).text), { restored: [], removed: [], kept: ['a.txt', 'new.txt'] });
+  assert.equal(readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'mine');
+  assert.ok(existsSync(path.join(dir, 'new.txt')));
+  assert.match(readFileSync(path.join(repo, 'info', 'exclude'), 'utf8'), /^\/model\.bin$/m);
+  // picked by the user from the run's diff: taken back
+  assert.deepEqual(JSON.parse((await post(`/conversations/${conv.id}/undo`, { messageId: id, paths: ['new.txt'] })).text), { restored: [], removed: ['new.txt'], kept: [] });
+  await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('finish asks again after each new change, goes on with the plan of the task, and a file out of context is read again', async () => {
+  const check: SelfCheck = { note: '', todoLeft: 2 }; // as the task's last todo_write left it, before ask_user
+  const t = new Map(agentTools(work, 'all', false, check));
+  const sig = new AbortController().signal;
+  const call = (name: string, a: Record<string, unknown>) => t.get(name)!.run(a, sig).catch((e: Error) => ({ ok: false, text: e.message }));
+  assert.match((await call('finish', { summary: 'x' })).text, /2 of the steps in your plan are not ticked/);
+  await call('ws_write', { path: 'src/two.cpp', content: 'int a;' });
+  assert.match((await call('finish', { summary: 'x' })).text, /you changed src\/two\.cpp/);
+  await call('run_command', { command: 'node -e 0' });
+  await call('ws_write', { path: 'src/two.cpp', content: 'int b;' }); // fixed after the test, not tested again
+  assert.match((await call('finish', { summary: 'x' })).text, /you changed src\/two\.cpp/);
+  check.known!.clear(); // its text was dropped from the context
+  assert.match((await call('ws_write', { path: 'src/two.cpp', content: 'int c;' })).text, /you have not read it in this run/);
+  rmSync(path.join(work, 'src', 'two.cpp'));
+});
+
 const newRun = async (body: object = {}) => JSON.parse((await post('/conversations', { agentDir: work, ...body })).text).conversation as { id: string; notebook_id: string | null };
 const ask = (id: string, content = 'go') => post(`/conversations/${id}/messages`, { providerId: 'lm', model: 'small', content });
 const lastReply = async (id: string) => (await (await fetch(`${base}/conversations/${id}`)).json()).messages.at(-1);
+
+test('Stop during an approval saves the call as not run, and the next message says so', async () => {
+  const conv = await newRun(); // asks before writing: the run waits there
+  seen.length = 0;
+  reply = () => ({ call: { name: 'ws_write', args: { path: 'stopped.txt', content: 'x' } } });
+  const running = ask(conv.id, 'write it');
+  let replyId = '';
+  for (let i = 0; i < 50 && !replyId; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    replyId = (await (await fetch(`${base}/conversations/${conv.id}`)).json()).active ?? '';
+  }
+  while (seen.length < 1) await new Promise((r) => setTimeout(r, 20));
+  await new Promise((r) => setTimeout(r, 50));
+  await post(`/messages/${replyId}/stop`, {});
+  await running;
+  const call = (await lastReply(conv.id)).steps[0].calls[0];
+  assert.deepEqual([call.status, call.result], ['error', 'Not run: the user stopped the reply before this call finished.']);
+  seen.length = 0;
+  reply = () => ({ call: { name: 'finish', args: { summary: 'ok' } } });
+  await ask(conv.id, 'go on');
+  assert.equal(seen[0].messages.find((m) => m.role === 'tool')?.content, 'Not run: the user stopped the reply before this call finished.');
+  assert.ok(!existsSync(path.join(work, 'stopped.txt')));
+});
 
 test('review lists what the runs changed with a diff; deleting a message puts the folder back to before it', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-review-'));
@@ -565,6 +658,12 @@ test('AGENTS.md goes into the prompt; plan-first holds changes until the plan wa
   assert.equal(seen.length, 3);
   assert.match(String(seen[2].messages.at(-1)!.content), /^Not finished: you changed main\.cpp and have not built, run or tested it/);
   assert.equal((await lastReply(conv.id)).content, 'Done after 2.');
+  // a new task in the same chat: its plan is shown first again
+  seen.length = 0;
+  reply = (b) => (b.messages.at(-1)?.role === 'tool' ? { call: { name: 'ask_user', args: { question: 'Plan 2. OK?' } } } : { call: { name: 'ws_write', args: { path: 'b.cpp', content: '' } } });
+  await ask(conv.id, 'Now add b.cpp');
+  assert.match(String(seen[1].messages.at(-1)!.content), /^Not yet: the user wants to see the plan first/);
+  assert.ok(!existsSync(path.join(dir, 'b.cpp')));
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
   rmSync(dir, { recursive: true, force: true });
 });

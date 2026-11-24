@@ -131,6 +131,14 @@ function refusal(raw: string, dir: string | null): string | null {
   return null;
 }
 
+// Why a request a page makes is stopped, or null (`main`: the top page is being sent there, by a link or a redirect).
+// What a page loads from the web (fonts, scripts) goes through; a file outside the folder (an <iframe> or <img> of
+// file:///C:/…) and the app's own server never do, in any frame.
+export function stopped(url: string, main: boolean, dir: string | null) {
+  const why = refusal(url, dir);
+  return why && (main || url.startsWith('file:') || ownApp(url)) ? why : null;
+}
+
 // What the agent or the user typed as an address: a local URL ("localhost:5173" too) or a file of the folder.
 function addressOf(target: string, dir: string | null): { url: string } | { why: string } {
   if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(target)) target = `http://${target}`;
@@ -354,12 +362,12 @@ async function setUp(s: Session, page: Page, key: string, dir: string | null, la
   });
   // a link or a form that leaves this computer is stopped before anything is sent; what the page itself loads (fonts, scripts) is not
   await page.setRequestInterception(true);
-  // the app's own server is refused in every frame and every request: an <iframe> of it could be clicked by x, y
+  // the app's own server and files outside the folder are refused in every frame and every request (stopped)
   page.on('request', (r) => {
     const leaves = r.isNavigationRequest() && r.frame() === page.mainFrame() && !!refusal(r.url(), dir);
     if (leaves && s.native && !acting.has(key)) s.refused = refusal(r.url(), dir) ?? undefined;
     else if (leaves) s.blocked = r.url();
-    void (leaves || ownApp(r.url()) ? r.abort() : r.continue()).catch(() => undefined);
+    void (leaves || stopped(r.url(), false, dir) ? r.abort() : r.continue()).catch(() => undefined);
   });
   s.tabs.push({ id: ++s.lastTab, page, label });
 }

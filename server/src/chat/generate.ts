@@ -14,7 +14,8 @@ import { SKILL_TOKEN } from '../tools/skills.ts';
 import { aboutUser, estTokens, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
 import { chatPictures, folderPictures, imageTool, saveUpload, trevPictures } from './images.ts';
-import { midRun, toApiMessages, toolCallParams } from './history.ts';
+import { NOT_RUN, midRun, thoughtOf, toApiMessages, toolCallParams } from './history.ts';
+import { vendorOf } from '../models/vendors.ts';
 import { checkCites, getNotebook, notebookContext, notebookTools, withFound, type Cite, type NotebookPlan } from './notebooks.ts';
 import { fileBudget, getProject, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
@@ -28,11 +29,12 @@ import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 import { screenshotTool } from '../agent/screenshot.ts';
 import { browserTools } from '../agent/browser.ts';
-import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, oldResultTool, today, ultraOptions, type SelfCheck } from '../agent/tools.ts';
+import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, oldResultTool, today, todoItems, ultraOptions, type SelfCheck } from '../agent/tools.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { APP_PROMPT, appAgentTools } from '../agent/app.ts';
 import { callFromText } from '../agent/repair.ts';
-import { markEnd, snapshot } from '../agent/snapshot.ts';
+import { gitDir, markEnd, snapshot } from '../agent/snapshot.ts';
+import { existsSync } from 'node:fs';
 import { subAgentTool, type SubRound } from '../agent/sub.ts';
 import { WEB_PROMPT, webTools } from '../agent/web.ts';
 import { localOnlyMode } from './privacy.ts';
@@ -76,6 +78,19 @@ const COMPACT_PROMPT =
 
 // Model-facing: sent after a reply that was cut off by a dropped connection.
 const RESUME_PROMPT = 'Your last reply was cut off. Continue exactly where you stopped, without repeating anything and without any preamble.';
+
+// An answer read whole (a summary, a helper's report) without the <think>…</think> part llama.cpp models write in the
+// text: `add` takes streamRound's pieces, `done` gives the words and the thinking apart.
+const answerOnly = () => {
+  const split = new ThinkSplitter();
+  let text = '';
+  let thought = '';
+  const take = (x: { content: string; reasoning: string }) => ((text += x.content), (thought += x.reasoning));
+  return {
+    add: (c: string, r: string) => (take(split.push(c)), (thought += r)),
+    done: () => (take(split.flush()), { text, thought }),
+  };
+};
 
 // The user asking for subagents in a task ("use subagents", "dùng sub-agent"): only then does the agent get sub_agent.
 export const SUBAGENT_ASKED = /sub[\s_-]?agents?/i;
@@ -134,7 +149,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
   // before `done`, so the chat list it refreshes shows the new title; Stop, or 30 s, gives up on it
   if (first) await nameChat(conv, first, assistantId, AbortSignal.any([ac.signal, AbortSignal.timeout(30_000)]));
   // without it Undo treats later changes as the run's (snapshot.ts); a chat deleted while it ran has none to keep
-  if (snapped && get('SELECT 1 FROM conversations WHERE id = ?', conv.id)) await markEnd(conv.id, conv.agent_dir!).catch(() => {});
+  if (snapped && get('SELECT 1 FROM conversations WHERE id = ?', conv.id))
+    await markEnd(conv.id, conv.agent_dir!).catch((err: Error) => send('error', { message: `The end of this run could not be saved for Undo (${err.message}): Undo will keep the files changed since it started.` }));
   // said too late for any step (no await from here to endJob, after which /say answers 409)
   for (const text of job.inbox.splice(0)) send('error', { message: `The run ended before it read your message "${text.slice(0, 80)}": send it again as a new message.` });
   endJob(job, () => (get('SELECT 1 FROM conversations WHERE id = ?', conv.id) ? view(conv.id) : null)); // null: chat was deleted meanwhile
@@ -153,7 +169,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     if (estTokens(JSON.stringify(old)) + estTokens(summary) < agentBudget(i?.loaded[0]?.contextLength ?? i?.maxContext ?? undefined) * AUTO_COMPACT) return path;
     send('phase', { label: 'The conversation got long: compacting the earlier runs…' });
     try {
-      let text = '';
+      const said = answerOnly();
       const r = await streamRound(
         provider,
         {
@@ -165,9 +181,10 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         } as ChatCompletionCreateParamsStreaming,
         ac.signal,
         () => {},
-        (c) => (text += c),
+        said.add,
         { kind: 'compact', conversationId: conv.id, notebookId: conv.notebook_id },
       );
+      const { text } = said.done();
       if (!text.trim()) return path;
       const id = randomUUID();
       const stats = { auto: true, promptTokens: r.usage?.prompt_tokens, completionTokens: r.usage?.completion_tokens };
@@ -214,8 +231,21 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const folder = conv.agent_dir || null;
     const nbChat = !!conv.notebook_id && !agent;
     if (agent) history = await compactBefore(history);
-    // plan-first: an earlier reply asked the user (ask_user) and they answered, so the plan has been shown
-    const planShown = history.some((m) => m.role === 'assistant' && m.stats_json && JSON.parse(m.stats_json).finishReason === 'ask');
+    // plan-first: a reply of this task asked the user (ask_user) and they answered, so the plan has been shown. A reply
+    // that finished ends the task: the next message is a new one, whose plan is shown again.
+    // With it, the plan's unticked steps as this task's last todo_write left them, for finish's check (agent/tools.ts).
+    let planShown = false;
+    let todoLeft = 0;
+    for (const m of history) {
+      if (m.role !== 'assistant') continue;
+      for (const c of (m.steps_json ? (JSON.parse(m.steps_json) as Round[]) : []).flatMap((r) => r.calls))
+        if (c.name === 'todo_write' && c.status === 'done') todoLeft = todoItems(parses(c.args) ? JSON.parse(c.args || '{}') : {}).filter((i) => !i.done).length;
+      const end = m.stats_json ? JSON.parse(m.stats_json).finishReason : undefined;
+      if (end === 'stop') {
+        planShown = false;
+        todoLeft = 0;
+      } else planShown ||= end === 'ask';
+    }
     // a notebook's or Trev's tools; an agent run may have one of them to read from, besides its folder
     const attachedTools = () =>
       conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false), ...(agent ? [] : imageTool(trevPictures(conv.project_id), conv))]
@@ -225,11 +255,11 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const web = !!agent && !localOnlyMode() && !(conv.project_id && getProject(conv.project_id).local_only);
     // the nb_ tools and their lines are a fifth of a run's prompt: only when there is a notebook to read, or the run may make one
     const nbTools = !!agent && (agent.notebooks || !!get('SELECT 1 FROM notebooks LIMIT 1'));
-    const check: SelfCheck = { note: '' }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
+    const check: SelfCheck = { note: '', todoLeft }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
     let subRound!: SubRound; // a helper's model request (agent/sub.ts): set below, once the model and its price are known
     const toolset = withEntries(
       // a notebook chat answers from its sources: no MCP, and a skill only once the user names it with /name
-      withTools ? await (nbChat ? buildToolset(false, new Set(history.flatMap((m) => (m.role === 'user' ? [...m.content.matchAll(SKILL_TOKEN)].map((x) => x[1]) : []))), false) : buildToolset(!!agent)) : null,
+      withTools ? await (nbChat ? buildToolset(false, new Set(history.flatMap((m) => (m.role === 'user' ? [...m.content.matchAll(SKILL_TOKEN)].map((x) => x[1]) : []))), false) : buildToolset(agent ? { approval: agent.approval, mustPlan: agent.planFirst && !planShown } : false)) : null,
       compact ? []
       : agent
         ? [
@@ -260,7 +290,10 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const { summary, rest } = afterSummary(history);
     const earlier = earlierText(summary);
     // The system message is built per request: with Auto, the picked model's own prompt applies.
-    const messages = toApiMessages(rest, '', useTools, !!conv.notebook_id);
+    // thinking goes back only where tools are on (DeepSeek ignores it otherwise) and the provider is not one that refuses
+    // fields it does not know (OpenAI) or builds its own messages (Claude, Gemini: their parts travel in `extra`)
+    const thoughts = useTools && !vendorOf(provider);
+    const messages = toApiMessages(rest, '', useTools, !!conv.notebook_id, thoughts);
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
     // An agent's results are files, not drawn answers: the ```ui format would only teach a small model to write JSON as text.
     const ui = s.ui && !compact && conv.agent_dir === null;
@@ -418,21 +451,22 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         let usd = 0;
         // a helper's request: no thinking shown and nothing streamed to the page, but paid for like the run's own
         subRound = async (messages, tools) => {
-          let text = '';
+          const said = answerOnly();
           const subModel = agent?.subModel ?? model; // a cheaper or faster one may do the reading
           const r = await streamRound(
             provider,
             { model: subModel, messages, stream: true, stream_options: { include_usage: true }, ...apiParams(cfg.params, provider), tools, tool_choice: 'required' } as ChatCompletionCreateParamsStreaming,
             ac.signal,
             () => {},
-            (c) => (text += c),
+            said.add,
             { kind: 'chat', conversationId: conv.id, notebookId: conv.notebook_id },
           );
+          const { text, thought } = said.done();
           usd += costOf(r.usage, subModel);
           billed.prompt += r.usage?.prompt_tokens ?? 0;
           billed.cached += r.usage?.cached ?? 0;
           completionTokens += r.usage?.completion_tokens ?? 0;
-          return { calls: r.calls, text };
+          return { calls: r.calls, text, thought: thoughtOf({ reasoning: thought }, thoughts) };
         };
         for (const m of agent?.maxUsd ? new Set([model, agent.planModel ?? model, agent.subModel ?? model]) : [])
           if (!priceOf(m)) send('error', { message: `No price is known for ${m}, so the $${agent!.maxUsd} limit does not count it: set its price on the Models page.` });
@@ -451,19 +485,21 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               // the tool that gives them back joins the run only now: until then it would cost every request its lines
               if (!toolset!.entries.has('old_result')) withEntries(toolset, [oldResultTool(kept)]);
               apiMessages.push({ role: 'user', content: AFTER_DROP });
+              check.known?.clear(); // a file read before may have gone with them: it is read again before being replaced whole
             }
             else if (step - summarizedAt > RESUMMARIZE && (usage?.prompt_tokens ?? 0) > agentBudget(context)) {
               summarizedAt = step;
               send('phase', { label: 'The run got too long: summarizing the work so far…' });
-              let text = '';
+              const said = answerOnly();
               const summary = await streamRound(
                 provider,
                 { model, messages: [...systemMessages(), ...apiMessages, { role: 'user', content: AGENT_SUMMARY }], stream: true, stream_options: { include_usage: true }, ...apiParams(cfg.params, provider), tools: toolset!.defs, tool_choice: 'none' } as ChatCompletionCreateParamsStreaming,
                 ac.signal,
                 () => {},
-                (c) => (text += c),
+                said.add,
                 { kind: 'compact', conversationId: conv.id, notebookId: conv.notebook_id },
               );
+              const { text } = said.done();
               usd += costOf(summary.usage, model);
               billed.prompt += summary.usage?.prompt_tokens ?? 0; // it counts towards the run's cost and limits
               billed.cached += summary.usage?.cached ?? 0;
@@ -472,6 +508,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               // the plan goes along as it was last written, so the steps it ticks stay the same ones
               const plan = rounds.flatMap((r) => r.calls).findLast((c) => c.name === 'todo_write' && c.status === 'done')?.result;
               // a summary that came back empty (only thinking, or cut) keeps the run's messages as they are
+              if (text.trim()) check.known?.clear(); // the files read are in the summary only in short, so read again before replaced whole
               if (text.trim()) apiMessages.splice(0, apiMessages.length, { role: 'user', content: `${task}\n\n${SUMMARY_LEAD}\n${text.trim()}${plan ? `\n\nYour plan, as you last wrote it with todo_write:\n${plan}` : ''}` });
             }
           }
@@ -569,7 +606,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               rounds.at(-1)!.content = '';
             } else if (nudges < MAX_NUDGES) {
               nudges++;
-              apiMessages.push(...(said ? [{ role: 'assistant' as const, content: said }] : []), { role: 'user', content: NUDGE });
+              apiMessages.push(...(said ? [{ role: 'assistant' as const, content: said, ...thoughtOf(rounds.at(-1)!, thoughts) }] : []), { role: 'user', content: NUDGE });
               rounds.push({ content: '', calls: [] });
               send('round', {});
               continue;
@@ -607,7 +644,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             ids.add(id);
             return { id, name: c.name, args: c.args || '{}', status: 'pending' as const, extra: c.extra };
           });
-          apiMessages.push({ role: 'assistant', content: round.content || null, tool_calls: toolCallParams(round.calls) });
+          apiMessages.push({ role: 'assistant', content: round.content || null, tool_calls: toolCallParams(round.calls), ...thoughtOf(round, thoughts) });
           const shown: ChatCompletionContentPart[] = []; // images tools opened, for a message after the results
           const isRead = (x: ToolCall) => !!toolset!.entries.get(x.name)?.parallel;
           const early = new Map<string, ReturnType<typeof runTool>>(); // calls already started, by id
@@ -699,7 +736,9 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
 
     if (!error && model !== AUTO) clearModelError(provider.id, model);
 
-    // Always persist what was generated, including after Stop.
+    // Always persist what was generated, including after Stop. A call Stop caught waiting for approval or running is
+    // saved as not run: the page stops showing it as busy, and the next message does not tell the model it ran.
+    for (const c of rounds.flatMap((r) => r.calls)) if (c.status === 'pending' || c.status === 'running') Object.assign(c, { status: 'error', result: NOT_RUN });
     const content = contentOf();
     const steps = stepsOf();
     const totalMs = Date.now() - t0;
@@ -743,8 +782,17 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
 // A server restart ends every reply that was running. An agent run keeps its steps as it goes: it is marked
 // 'interrupted', so its page offers to continue it.
 export function markInterruptedRuns() {
-  run(
-    `UPDATE messages SET stats_json = '{"finishReason":"interrupted"}' WHERE role = 'assistant' AND stats_json IS NULL AND steps_json IS NOT NULL
-     AND conversation_id IN (SELECT id FROM conversations WHERE agent_dir IS NOT NULL)`,
+  const cut = all<{ id: string; conversation_id: string; agent_dir: string; steps_json: string }>(
+    `SELECT m.id, m.conversation_id, c.agent_dir, m.steps_json FROM messages m JOIN conversations c ON c.id = m.conversation_id
+     WHERE c.agent_dir IS NOT NULL AND m.role = 'assistant' AND m.stats_json IS NULL AND m.steps_json IS NOT NULL`,
   );
+  for (const m of cut) {
+    // the calls it was waiting on or running never finished: shown as not run, not as busy forever
+    const rounds = JSON.parse(m.steps_json) as Round[];
+    for (const c of rounds.flatMap((r) => r.calls)) if (c.status === 'pending' || c.status === 'running') Object.assign(c, { status: 'error', result: NOT_RUN });
+    run(`UPDATE messages SET stats_json = '{"finishReason":"interrupted"}', steps_json = ? WHERE id = ?`, JSON.stringify(rounds), m.id);
+  }
+  // their end was never marked: the folder now is the nearest to how they left it, so Undo can still take them back
+  // (a folder gone or grown too big gets no mark, and Undo keeps its files)
+  for (const c of new Map(cut.map((m) => [m.conversation_id, m.agent_dir]))) if (existsSync(gitDir(c[0]))) void markEnd(c[0], c[1]).catch(() => {});
 }
