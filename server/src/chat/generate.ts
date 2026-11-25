@@ -178,7 +178,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
   for (const text of job.inbox.splice(0)) send('error', { message: `The run ended before it read your message "${text.slice(0, 80)}": send it again as a new message.` });
   endJob(job, () => (get('SELECT 1 FROM conversations WHERE id = ?', conv.id) ? view(conv.id) : null)); // null: chat was deleted meanwhile
 
-  // A long conversation: before the next turn (when context hits 65%), earlier messages are summarized non-destructively.
+  // A long conversation: before the next turn (when context hits 90%, AUTO_COMPACT_RATIO), earlier messages are summarized non-destructively.
   // Nothing is deleted: the summary goes between them and the new message (pathTo still reaches them; afterSummary sends from it).
   // On any failure the turn just goes on with the whole history.
   async function compactBefore(path: typeof history, isAgent: boolean) {

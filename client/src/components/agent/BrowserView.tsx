@@ -1,4 +1,7 @@
-import { ArrowLeft, ArrowRight, Globe, PanelRightClose, Plus, RotateCw, Square, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Camera, Check, Copy, Eraser, ExternalLink, Globe, Maximize2, Minimize2, MonitorSmartphone, MoreHorizontal, PanelRightClose, Plus, RotateCw, Square, SquareTerminal, X } from 'lucide-react';
+import { useSearchParams } from 'react-router';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { downloadBlob } from '@/lib/study-export.ts';
 import { useStore } from '@/state/store.ts';
 import { stop } from '@/state/chat.ts';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -41,9 +44,18 @@ type Input =
   | { kind: 'text'; text: string }
   | { kind: 'size'; width: number; height: number; scale: number }
   | { kind: 'tab'; action: 'new' | 'switch' | 'close'; id?: number }
-  | { kind: 'thinking'; on: boolean; color: string; bg: string; fg: string };
+  | { kind: 'thinking'; on: boolean; color: string; bg: string; fg: string }
+  | { kind: 'clear' };
 const BUTTONS = ['left', 'middle', 'right'];
 const pageKey = (id: string) => ['browser', id];
+// the window's size to try a page at (the view's frame takes it, and the page's window follows the frame); none: the view's
+const DEVICES = [
+  { id: 'responsive', label: 'Responsive' },
+  { id: 'mobile', label: 'Mobile', size: [375, 812] },
+  { id: 'tablet', label: 'Tablet', size: [768, 1024] },
+  { id: 'desktop', label: 'Desktop', size: [1280, 800] },
+] as const;
+type Device = (typeof DEVICES)[number]['id'];
 
 // One after another, as the user did them: a click's down and up never cross. Moves and wheel turns that come while
 // one is on its way wait as one (the latest place, the turns added up), so a fast hand never builds a backlog.
@@ -81,7 +93,12 @@ export const openPage = (conversationId: string, url: string) => sendInput(conve
 // The page the run's browser shows, live, its window as big as the view: the user clicks, types, scrolls and opens
 // addresses in it as in a browser, on the same page the agent works on (its pointer drawn in it), but not while a run
 // goes on: then the page is the agent's. A browser closed is an empty view, not its last picture.
-export default function BrowserView({ conversationId, steps, busy, onClose, rightAction }: { conversationId: string; steps: ToolCall[]; busy: boolean; onClose: () => void; rightAction?: ReactNode }) {
+// expanded: the view takes the chat's place too (ChatPage, ?browser=full)
+export default function BrowserView({ conversationId, steps, busy, onClose, rightAction, expanded = false, onExpand }: { conversationId: string; steps: ToolCall[]; busy: boolean; onClose: () => void; rightAction?: ReactNode; expanded?: boolean; onExpand?: () => void }) {
+  const [device, setDevice] = useState<Device>('responsive');
+  const frame = DEVICES.find((d) => d.id === device);
+  const frameSize = frame && 'size' in frame ? frame.size : null;
+  const [, setParams] = useSearchParams();
   const step = steps.at(-1);
   const working = !!step && browserBusy(step);
   // the run goes on after its last browser step: the model is thinking about what it saw (or doing something else)
@@ -162,6 +179,21 @@ export default function BrowserView({ conversationId, steps, busy, onClose, righ
   // pointer events carry no click count: a second press soon after and near the first is a double click
   const last = useRef({ t: 0, x: 0, y: 0, count: 1 });
   const held = useRef(new Map<string, string>()); // keys down (by code) with the name sent, to let go of the same one
+  const bar = 'flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground';
+  const pageUrl = live && /^https?:/.test(live.url) ? live.url : ''; // a page of the web or a local server, not a file
+  const saveShot = async () => {
+    const res = await fetch(`/api/conversations/${conversationId}/browser/still?t=${Date.now()}`);
+    if (!res.ok) return void toast.error('No picture of the page to save');
+    const name = (live?.title || 'page').slice(0, 60);
+    downloadBlob(`${name} ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.jpg`, await res.blob());
+  };
+  // Ctrl+Shift+\ expands the view and puts the chat back, as the browser pane of Claude's app
+  useEffect(() => {
+    if (!onExpand) return;
+    const key = (e: KeyboardEvent) => e.ctrlKey && e.shiftKey && e.code === 'Backslash' && (e.preventDefault(), onExpand());
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, [onExpand]);
   const nav = 'flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent [&_svg]:size-4';
 
   return (
@@ -177,11 +209,19 @@ export default function BrowserView({ conversationId, steps, busy, onClose, righ
                   {on && working ? <Spinner kind="tool" className="size-3.5 shrink-0" /> : <Globe className="size-3.5 shrink-0 text-muted-foreground" />}
                   <span className={cn('truncate', on && 'font-medium')}>{blank(t.url) ? 'New tab' : t.title || t.url}</span>
                 </button>
-                {live && (
-                  <button className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-foreground/10 disabled:invisible" disabled={!mine} onClick={() => send({ kind: 'tab', action: 'close', id: t.id })} aria-label={`Close the tab ${blank(t.url) ? 'New tab' : t.title}`} title={live.tabs.length === 1 ? 'Close the tab (shuts the browser)' : 'Close the tab'}>
-                    <X className="size-3" />
-                  </button>
-                )}
+                {/* the last tab closed (or the New tab of a browser not started) closes the browser and its view */}
+                <button
+                  className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-foreground/10 disabled:invisible"
+                  disabled={!!live && !mine}
+                  onClick={() => {
+                    if (live) send({ kind: 'tab', action: 'close', id: t.id });
+                    if (!live || live.tabs.length <= 1) onClose();
+                  }}
+                  aria-label={`Close the tab ${blank(t.url) ? 'New tab' : t.title}`}
+                  title={!live || live.tabs.length <= 1 ? 'Close the browser' : 'Close the tab'}
+                >
+                  <X className="size-3" />
+                </button>
               </div>
             );
           })}
@@ -204,7 +244,49 @@ export default function BrowserView({ conversationId, steps, busy, onClose, righ
           </span>
         )}
         <div className="mb-1 ml-auto flex shrink-0 items-center gap-0.5">
-          <button className="flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground" onClick={onClose} aria-label="Hide the browser view" title="Hide the browser view (the browser stays open: close its tabs to shut it)">
+          <DropdownMenu>
+            <DropdownMenuTrigger className={bar} aria-label="More" title="More">
+              <MoreHorizontal className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem disabled={!pageUrl} onSelect={() => window.open(pageUrl, '_blank', 'noopener')}>
+                <ExternalLink /> Open in your browser
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!pageUrl} onSelect={() => void navigator.clipboard.writeText(pageUrl).then(() => toast('Link copied'))}>
+                <Copy /> Copy link
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!live || blank(live.url)} onSelect={() => void saveShot()}>
+                <Camera /> Save screenshot
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <MonitorSmartphone className="size-4 text-muted-foreground" /> Viewport <span className="ml-auto pl-3 text-xs text-muted-foreground">{frame?.label}</span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  {DEVICES.map((d) => (
+                    <DropdownMenuItem key={d.id} onSelect={() => setDevice(d.id)}>
+                      <Check className={cn(device !== d.id && 'invisible')} /> {d.label}
+                      {'size' in d && <span className="ml-auto pl-3 text-xs text-muted-foreground tabular-nums">{d.size.join('×')}</span>}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuItem onSelect={() => setParams((p) => (p.set('tab', 'commands'), p))}>
+                <SquareTerminal /> Show dev server logs
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" disabled={!pageUrl || busy} onSelect={() => void sendInput(conversationId, { kind: 'clear' }).then(() => toast(`Cleared the cookies and stored data of ${new URL(pageUrl).host}`))}>
+                <Eraser /> Clear browsing data
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {onExpand && (
+            <button className={bar} onClick={onExpand} aria-label={expanded ? 'Put the chat back' : 'Expand the browser'} title={expanded ? 'Put the chat back (Ctrl+Shift+\\)' : 'Expand the browser over the chat (Ctrl+Shift+\\)'} aria-pressed={expanded}>
+              {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+            </button>
+          )}
+          <button className={bar} onClick={onClose} aria-label="Hide the browser view" title="Hide the browser view (the browser stays open: close its tabs to shut it)">
             <PanelRightClose className="size-4" />
           </button>
           {rightAction}
@@ -259,7 +341,9 @@ export default function BrowserView({ conversationId, steps, busy, onClose, righ
           )}
         </div>
       )}
-      <div ref={box} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/30">
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/30">
+      {/* the page's frame: the view's whole place, or a device's size inside it (never bigger than the place) */}
+      <div ref={box} className={cn('relative flex items-center justify-center overflow-hidden', frameSize ? 'rounded-lg border bg-background shadow-sm' : 'size-full')} style={frameSize ? { width: `min(${frameSize[0]}px, 100%)`, height: `min(${frameSize[1]}px, 100%)` } : undefined}>
         {live && blank(live.url) ? (
           // the New tab page: nothing but where to go
           <div className="flex size-full flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted-foreground">
@@ -347,6 +431,7 @@ export default function BrowserView({ conversationId, steps, busy, onClose, righ
             <Square className="size-3.5 fill-current" /> Stop
           </button>
         )}
+      </div>
       </div>
     </div>
   );

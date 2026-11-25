@@ -107,6 +107,13 @@ export default function RunPanel({ conversationId, data, onClose }: { conversati
   useEffect(() => {
     if (showFile) setTab('files');
   }, [showFile]);
+  // ?tab=<tab>: a tab asked for from elsewhere (the browser's "Show dev server logs"), opened once
+  const askedTab = params.get('tab');
+  useEffect(() => {
+    if (!askedTab) return;
+    if (TABS.some(([id]) => id === askedTab)) setTab(askedTab as Tab);
+    setParams((p) => (p.delete('tab'), p), { replace: true });
+  }, [askedTab]);
   const fileShown = () => setParams((p) => (p.delete('file'), p), { replace: true });
   const streaming = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming : null));
   const prices = usePrices();

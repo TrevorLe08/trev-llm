@@ -5,7 +5,7 @@ import { getSetting, setSetting } from './settings.ts';
 // Optional app lock: with a password set, the API answers only a browser that unlocked it (session cookie).
 // It keeps other programs and people on this computer out; it does not encrypt the data on disk.
 // Sessions live in memory, so restarting the server locks the app again.
-const COOKIE = 'webgenai_session';
+export const COOKIE = 'webgenai_session';
 const sessions = new Set<string>();
 
 export const lockEnabled = () => !!getSetting('lock_hash');

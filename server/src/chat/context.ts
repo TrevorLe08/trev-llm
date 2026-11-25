@@ -91,7 +91,7 @@ export function toolParts(t: Toolset | null): Pick<ContextParts, 'mcp' | 'skills
   return { mcp, skills: shared > 0 ? [{ name: 'skill_read + skill_run + instructions', tokens: shared }, ...lines] : lines };
 }
 
-export const AUTO_COMPACT_RATIO = 0.65; // auto-compact earlier messages once context reaches 65% of the model's window
+export const AUTO_COMPACT_RATIO = 0.9; // auto-compact earlier messages once context reaches 90% of the model's window
 const MIN_COMPACT_CHAT = 1000;
 
 // Decides whether earlier messages should be summarized before the next turn.

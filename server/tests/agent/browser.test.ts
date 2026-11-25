@@ -210,3 +210,24 @@ test('browser_batch runs multiple actions in one call, stops on error or navigat
   assert.equal(bad.ok, false);
   assert.match(bad.text, /Step 1 \(click\) failed/);
 });
+
+test("browser: Clear browsing data clears the page's cookies and storage, not the app's lock cookie", { skip: !browser && 'no Edge or Chrome here' }, async () => {
+  const http = await import('node:http');
+  // the page shows what it finds, then stores some of its own
+  const server = http.createServer((_q, res) =>
+    res.end(`<p id="o"></p><script>o.textContent = 'cookie=[' + document.cookie + '] stored=[' + (localStorage.getItem('k') ?? '') + ']'; document.cookie = 'site=1; path=/'; document.cookie = 'webgenai_session=keep; path=/'; localStorage.setItem('k', 'v');</script>`),
+  );
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  try {
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+    await userInput(work, work, { kind: 'open', url });
+    await userInput(work, work, { kind: 'reload' });
+    assert.match((await run('browser_snapshot')).text, /stored=\[v\]/); // set on the first load
+    await userInput(work, work, { kind: 'clear' }); // and the page again
+    const text = (await run('browser_snapshot')).text;
+    assert.match(text, /stored=\[\]/);
+    assert.match(text, /cookie=\[webgenai_session=keep\]/);
+  } finally {
+    server.close();
+  }
+});

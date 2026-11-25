@@ -8,6 +8,7 @@ import { fn } from '../chat/projects.ts';
 import { headless, PAGE } from '../chat/video-render.ts';
 import { LOCAL, ownApp } from './screenshot.ts';
 import { approvalOf, inWorkspace, workspaceRoots, type ApprovalSrc } from './tools.ts';
+import { COOKIE } from '../core/auth.ts';
 
 // The agent's hands on a page it made: a headless browser that stays open between calls, read as text with a number
 // on each thing to click or type in (Claude Code's read_page and click by ref), so a model that cannot see images uses
@@ -1002,6 +1003,8 @@ export const UserInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('tab'), action: z.enum(['new', 'switch', 'close']), id: z.number().int().optional() }),
   // a run starts or ends: the user's hands off or back on the desktop webview
   z.object({ kind: z.enum(['hold', 'release']) }),
+  // the user's "Clear browsing data": the page's cookies and what it stored, then the page again
+  z.object({ kind: z.literal('clear') }),
   // the agent thinks: the desktop webview shows the app's thinking dots by its pointer and "Thinking" at the top, in
   // the app's colours (color: the accent; bg and fg: the box's)
   z.object({ kind: z.literal('thinking'), on: z.boolean(), color: css.default('#18181b'), bg: css.default('#ffffff'), fg: css.default('#18181b') }),
@@ -1052,6 +1055,24 @@ export async function userInput(key: string, dir: string | string[] | null, i: z
     if (i.kind === 'hold') holds.add(key);
     else holds.delete(key);
     return hands(sessions.get(key), i.kind === 'hold');
+  }
+  if (i.kind === 'clear') {
+    const s = sessions.get(key);
+    const url = s?.browser.connected ? s.page.url() : '';
+    if (!s || !/^https?:/.test(url)) return;
+    // only this page's: the desktop webview shares the app's cookie jar, and cookies ignore the port, so the app's own
+    // lock cookie on localhost is kept (and a whole-browser clear would sign the app out)
+    const cdp = await s.page.createCDPSession();
+    try {
+      const { cookies } = await cdp.send('Network.getCookies', { urls: [url] });
+      for (const c of cookies) if (c.name !== COOKIE) await cdp.send('Network.deleteCookies', { name: c.name, domain: c.domain, path: c.path });
+      await cdp.send('Storage.clearDataForOrigin', { origin: new URL(url).origin, storageTypes: 'local_storage,indexeddb,cache_storage,service_workers,websql,file_systems' });
+    } finally {
+      await cdp.detach().catch(() => undefined);
+    }
+    s.byUser.push("cleared the page's cookies and stored data");
+    await s.page.reload({ waitUntil: 'domcontentloaded', timeout: 30_000 }).catch(() => undefined);
+    return;
   }
   if (i.kind === 'tab' && i.action !== 'new' && !sessions.get(key)?.browser.connected) return;
   const fresh = !sessions.get(key)?.browser.connected;

@@ -5,7 +5,7 @@ import type { StudioSpend } from '@/lib/studio-tokens.ts';
 import { cn } from '@/lib/utils';
 
 export const COMPACT_WARN = 0.4;
-export const AUTO_COMPACT = 0.65;
+export const AUTO_COMPACT = 0.9; // as the server's AUTO_COMPACT_RATIO (chat/context.ts)
 
 type Item = { name: string; tokens: number };
 

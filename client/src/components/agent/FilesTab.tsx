@@ -55,9 +55,9 @@ export default function FilesTab({ conversationId, replies, busy, touched, onUnd
     setOpen(show);
     onShown?.();
   }, [show]);
-  // the panel goes back to its width with the file closed, or this tab left
+  // a file opens wide, to read; the panel goes back to its width with the file closed, or this tab left
   useEffect(() => {
-    if (!open) setPanelWide(false);
+    setPanelWide(!!open);
   }, [open]);
   useEffect(() => () => void setPanelWide(false), []);
   const live = { refetchInterval: busy ? 5000 : (false as const), placeholderData: <T,>(p: T) => p }; // a run changes the folder as it goes

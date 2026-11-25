@@ -36,12 +36,12 @@ test('aboutUser puts the profile into the system prompt, empty when there is non
   assert.equal(aboutUser({ name: ' Triết ', bio: 'Sinh viên CNTT' }), 'Thông tin về người dùng:\nTên: Triết\nGiới thiệu: Sinh viên CNTT');
 });
 
-test('shouldAutoCompact triggers at >= 65% of known context for both chats and agents, and guards tiny chat history', () => {
-  assert.equal(shouldAutoCompact({ ctx: 100_000, lastUsed: 64_999, lastChat: 30_000, estHistory: 10_000, isAgent: false, agentFallback: 64_000 }), false);
-  assert.equal(shouldAutoCompact({ ctx: 100_000, lastUsed: 65_000, lastChat: 30_000, estHistory: 10_000, isAgent: false, agentFallback: 64_000 }), true);
-  assert.equal(shouldAutoCompact({ ctx: 100_000, lastUsed: 10_000, lastChat: 10_000, estHistory: 65_000, isAgent: true, agentFallback: 64_000 }), true);
-  // static overhead alone above 65% while messages are tiny does not loop
-  assert.equal(shouldAutoCompact({ ctx: 100_000, lastUsed: 80_000, lastChat: 200, estHistory: 200, isAgent: false, agentFallback: 64_000 }), false);
+test('shouldAutoCompact triggers at >= 90% of known context for both chats and agents, and guards tiny chat history', () => {
+  assert.equal(shouldAutoCompact({ ctx: 100_000, lastUsed: 89_999, lastChat: 30_000, estHistory: 10_000, isAgent: false, agentFallback: 64_000 }), false);
+  assert.equal(shouldAutoCompact({ ctx: 100_000, lastUsed: 90_000, lastChat: 30_000, estHistory: 10_000, isAgent: false, agentFallback: 64_000 }), true);
+  assert.equal(shouldAutoCompact({ ctx: 100_000, lastUsed: 10_000, lastChat: 10_000, estHistory: 90_000, isAgent: true, agentFallback: 64_000 }), true);
+  // static overhead alone above 90% while messages are tiny does not loop
+  assert.equal(shouldAutoCompact({ ctx: 100_000, lastUsed: 95_000, lastChat: 200, estHistory: 200, isAgent: false, agentFallback: 64_000 }), false);
   // unknown context falls back to agent budget only
   assert.equal(shouldAutoCompact({ estHistory: 70_000, isAgent: false, agentFallback: 64_000 }), false);
   assert.equal(shouldAutoCompact({ estHistory: 70_000, isAgent: true, agentFallback: 64_000 }), true);
