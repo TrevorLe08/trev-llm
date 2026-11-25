@@ -29,9 +29,9 @@ import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 import { screenshotTool } from '../agent/screenshot.ts';
 import { browserTools } from '../agent/browser.ts';
-import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, oldResultTool, pruneOldImages, today, todoItems, ultraOptions, type SelfCheck } from '../agent/tools.ts';
+import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, pruneOldImages, today, todoItems, ultraOptions, type SelfCheck } from '../agent/tools.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
-import { APP_PROMPT, appAgentTools } from '../agent/app.ts';
+import { appAgentTools, appPrompt } from '../agent/app.ts';
 import { callFromText, canonicalCall, normalizeToolResult } from '../agent/repair.ts';
 import { gitDir, markEnd, snapshot } from '../agent/snapshot.ts';
 import { existsSync } from 'node:fs';
@@ -112,10 +112,16 @@ const answerOnly = () => {
 };
 
 // The user asking for subagents in a task ("use subagents", "dùng sub-agent"): only then does the agent get sub_agent.
+const SEES = new Set(['project_view_image', 'source_view_page']);
+
 export const SUBAGENT_ASKED = /sub[\s_-]?agents?/i;
 // A task about pages, sites or a UI: only then does the agent get the browser_ tools (~1.5k tokens on every round).
 // shortcut: a task that needs a browser without saying so gets none; widen the words if runs miss it.
 export const BROWSER_ASKED = /\b(browser|website|web ?page|web ?site|web ?app|localhost|https?:\/\/|url|click|log ?in|sign ?in|form|ui|frontend|front-end|dev server)\b|trình duyệt|trang web|giao diện|đăng nhập|bấm|nhấn/i;
+// A task about the app itself (its Trevs, notebooks, MCP, skills, Help): only then, or with no folder, does a run get
+// app_overview and app_help; a task about skills gets skill_create. Their defs go with every round of a run.
+export const APP_ASKED = /\b(trevs?|notebooks?|mcp|skills?|help|settings?|manage|app)\b|trev llm|ứng dụng|cài đặt|hướng dẫn|cách dùng|sổ tay/i;
+export const SKILL_ASKED = /\bskills?\b|skill\.md|kỹ năng/i;
 
 // The files a reply made with create_file and the pictures of image_create: kept as its attachments, so they are deleted
 // with it. A picture saved in a Trev is the Trev's file instead.
@@ -303,8 +309,10 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const mentionsNb = /\b(notebook|sổ tay|study plan|kế hoạch học|flashcard|quiz|studio|ôn tập)\b/i.test(lastUserText);
     const hasAnyNb = !!get('SELECT 1 FROM notebooks LIMIT 1');
     const nbTools = !!agent && (agent.notebooks || !!conv.notebook_id || ((!hasFolders || mentionsNb) && hasAnyNb));
+    // like the browser's: on when the task asks, or once a run of this chat used them
+    const usedBefore = (re: RegExp) => history.some((m) => !!m.steps_json && re.test(m.steps_json));
+    const appUse = { app: !hasFolders || APP_ASKED.test(lastUserText) || usedBefore(/"app_(overview|help)"/), skill: SKILL_ASKED.test(lastUserText) || usedBefore(/"skill_create"/) };
     const check: SelfCheck = { note: '', todoLeft }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
-    const kept = new Map<string, string>(); // tool results removed from a long run, by the id old_result takes
     let trackNbUsage: ((usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void) | undefined;
     let subRound!: SubRound; // a helper's model request (agent/sub.ts): set below, once the model and its price are known
     const planTarget = agent ? (agent.planModel ? { provider, model: agent.planModel } : resolveAgentModel(planChoice(), conv)) : null;
@@ -320,7 +328,6 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       : agent
         ? [
             ...agentTools(folders, liveApproval, agent.planFirst && !planShown, check),
-            oldResultTool(kept), // registered up front so dropOldResults never mutates tool defs and breaks prompt cache
             screenshotTool(folders, () => info?.vision !== false), // to see the pages it made
             // and to click through them: when the task asks for it, or a browser was already used in this chat
             ...(BROWSER_ASKED.test(lastUserText) || history.some((m) => m.steps_json?.includes('"browser_'))
@@ -348,7 +355,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
             ...(nbTools ? notebookAgentTools({ dir: folders, approval: liveApproval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks, onUsage: (u, pid, m) => trackNbUsage?.(u, pid, m) }) : []),
-            ...appAgentTools({ approval: liveApproval, mustPlan: agent.planFirst && !planShown }),
+            ...appAgentTools({ approval: liveApproval, mustPlan: agent.planFirst && !planShown, ...appUse }),
             ...(web ? webTools(liveApproval) : []),
             ...attachedTools(),
             // pictures go to its folder, else they are kept with the reply; asked for like a change to the folder
@@ -363,6 +370,9 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       : [createFileTool(), ...imageTool(chatPictures(conv.id), conv)],
     );
     const useTools = !!toolset?.defs.length;
+    // tools that only show a picture, left out for a model that cannot see one: known only once the model is (Auto picks
+    // it after the tools are built). A call to one anyway is still answered: "This model cannot see images".
+    const defs = () => toolset!.defs.filter((d) => info?.vision !== false || !('function' in d && SEES.has(d.function.name)));
     // Only messages after the latest /compact summary are sent; the summary goes into the system message.
     const { summary, rest } = afterSummary(history);
     const earlier = earlierText(summary);
@@ -384,7 +394,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // the run's notes to the user (AgentOptions.notes): cloud models only, never one on this computer (Ollama, llama.cpp)
     const notes = !!agent?.notes && provider.location !== 'local' && provider.kind !== 'llamacpp';
     const nbNote = nbTools ? notebooksPrompt(agent.notebooks) : hasAnyNb ? 'Turn on "My notebooks" on the Agent page if a task needs your notebooks.' : NO_NOTEBOOKS;
-    const agentText = agent ? agentPrompt(folders, [attached(), APP_PROMPT, web && WEB_PROMPT, nbNote, effort === 'ultra' && ULTRA_PROMPT + (hasFolders ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), agent.planFirst, notes) : '';
+    const agentText = agent ? agentPrompt(folders, [attached(), appPrompt(appUse), web && WEB_PROMPT, nbNote, effort === 'ultra' && ULTRA_PROMPT + (hasFolders ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), agent.planFirst, notes) : '';
     const about = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : '', aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
     // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
     // may send only the passages matching the latest two questions instead).
@@ -599,7 +609,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           if (agentText) {
             // a long run: old tool results go first; when that is not enough (nothing left to drop), the run so far is summarized, once
             const context = info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined;
-            if (dropOldResults(apiMessages, context, 3, usage?.prompt_tokens, kept)) {
+            if (dropOldResults(apiMessages, context, 3, usage?.prompt_tokens)) {
               apiMessages.push({ role: 'user', content: AFTER_DROP });
               check.known?.clear(); // a file read before may have gone with them: it is read again before being replaced whole
             }
@@ -611,7 +621,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               failing = model;
               const summary = await streamRound(
                 provider,
-                { model, messages: [...systemMessages(), ...apiMessages, { role: 'user', content: AGENT_SUMMARY }], stream: true, stream_options: { include_usage: true }, ...apiParams(cfg.params, provider), tools: toolset!.defs, tool_choice: 'none' } as ChatCompletionCreateParamsStreaming,
+                { model, messages: [...systemMessages(), ...apiMessages, { role: 'user', content: AGENT_SUMMARY }], stream: true, stream_options: { include_usage: true }, ...apiParams(cfg.params, provider), tools: defs(), tool_choice: 'none' } as ChatCompletionCreateParamsStreaming,
                 ac.signal,
                 () => {},
                 said.add,
@@ -656,7 +666,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             ...(planning && stepProvider.kind === 'llamacpp' ? { chat_template_kwargs: { enable_thinking: true } } : effortParams(stepInfo, planning ? 'low' : stepEffort, stepProvider.kind)),
             // an agent must answer with a tool call (its answer is finish's summary): llama.cpp then cannot write the call as text
             // (not with notes: Claude and Gemini forced to call write no words before it; a reply without one is nudged)
-            ...(useTools && { tools: toolset!.defs, ...(wrapUp ? { tool_choice: 'none' } : (agentText && !notes) || (searchFirst && step === 1) ? { tool_choice: 'required' } : {}) }),
+            ...(useTools && { tools: defs(), ...(wrapUp ? { tool_choice: 'none' } : (agentText && !notes) || (searchFirst && step === 1) ? { tool_choice: 'required' } : {}) }),
           } as ChatCompletionCreateParamsStreaming;
           const started = Date.now();
           usage = undefined;
@@ -730,7 +740,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           if (agent && useTools && !calls.length && !wrapUp && !ac.signal.aborted) {
             // Layer 2: a call written out as JSON text becomes the real call. Layer 3: anything else gets a reminder.
             const said = rounds.at(-1)!.content;
-            const fixed = callFromText(said, toolset!.defs);
+            const fixed = callFromText(said, defs());
             if (fixed) {
               calls = [{ id: '', ...fixed }];
               rounds.at(-1)!.content = '';

@@ -170,7 +170,6 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         if (call.name === 'notebook_create_note' && call.status === 'done') void queryClient.invalidateQueries({ queryKey: ['notebook'] });
         // an agent changed a notebook (a note, a source, a new notebook, a Studio item): its pages show it at once
         if (/^nb_(note|note_edit|add_source|tick|create|studio)$/.test(call.name) && call.status === 'done') for (const key of ['notebook', 'notebooks', 'studio']) void queryClient.invalidateQueries({ queryKey: [key] });
-        if (call.name === 'app_set_icon' && call.status === 'done') for (const key of ['projects', 'project', 'notebooks', 'notebook']) void queryClient.invalidateQueries({ queryKey: [key] });
         const run = get().streaming?.conversationId;
         const pendingSub = call.sub?.steps.find((s) => s.status === 'pending');
         if ((call.status === 'pending' || pendingSub) && run && queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation.agent_dir != null) {

@@ -68,7 +68,7 @@ test('browser: opens a page of the folder, types, picks, clicks, and does not fo
   assert.match(pressed.text, /^Pressed Escape\.[\s\S]*key Escape/);
   assert.match((await run('browser_press', { keys: 'Shift+W', hold_ms: 50 })).text, /^Pressed Shift\+w for 50 ms\./);
   assert.match((await run('browser_press', { keys: 'Nope' })).text, /Unknown key: "Nope"\. Keys are named as in a browser/);
-  assert.match((await run('browser_scroll', { down: 300 })).text, /^Scrolled down 300 px\./);
+  assert.match((await run('browser_batch', { actions: [{ kind: 'scroll', down: 300 }] })).text, /Scrolled down 300 px\./);
   // the mouse: a point of the window, a drag from a point or a thing, and a point outside
   const atPoint = await run('browser_click', { x: 600, y: 700 });
   assert.match(atPoint.text, /^Clicked at 600, 700\.[\s\S]*\+ 0 dragged 0/);
@@ -150,7 +150,8 @@ test('browser: what it refuses, and when it asks', async () => {
   const key = (approval: 'ask' | 'edits' | 'all', name: string, mustPlan = false) => tools(approval, mustPlan).get(name)!.approvalKey({});
   assert.equal(key('ask', 'browser_press'), `agent:${work}:browser`);
   assert.equal(key('ask', 'browser_drag'), `agent:${work}:browser`);
-  assert.equal(key('ask', 'browser_scroll'), null);
+  assert.equal(key('ask', 'browser_batch'), `agent:${work}:browser`);
+  assert.equal(tools('ask').get('browser_batch')!.approvalKey({ actions: [{ kind: 'scroll', down: 300 }, { kind: 'wait' }] }), null); // only moves the view
   await closeBrowser(work);
   assert.equal(key('ask', 'browser_open'), `agent:${work}:browser-open`); // a browser opening in front of the user: asked
   assert.equal(key('all', 'browser_open'), null);
@@ -232,15 +233,16 @@ test("browser: Clear browsing data clears the page's cookies and storage, not th
   }
 });
 
-test('browser_resize tries the page at a device size, the view sees it, and fit goes back', { skip: !browser && 'no Edge or Chrome here' }, async () => {
+test('browser_open with a size and no url tries the open page at a device size, the view sees it, and fit goes back', { skip: !browser && 'no Edge or Chrome here' }, async () => {
   await userInput(work, work, { kind: 'size', width: 900, height: 600, scale: 1 });
   await run('browser_open', { url: 'page.html' }, tools('all'));
-  const phone = await run('browser_resize', { device: 'mobile' }, tools('all'));
+  assert.equal((await run('browser_open', {}, tools('all'))).ok, false); // neither a page nor a size
+  const phone = await run('browser_open', { device: 'mobile' }, tools('all'));
   assert.match(phone.text, /The window is now 375×812 px[\s\S]*Window 375×812 px/);
   assert.deepEqual((await pageState(work)).frame, { width: 375, height: 812 }); // the view draws its frame at this size
   await userInput(work, work, { kind: 'size', width: 1000, height: 700, scale: 1 }); // the view's own size does not undo it
   assert.match((await run('browser_snapshot')).text, /Window 375×812 px/);
-  assert.match((await run('browser_resize', { device: 'fit' }, tools('all'))).text, /back to the size of the browser view[\s\S]*Window 1000×700 px/);
+  assert.match((await run('browser_open', { device: 'fit' }, tools('all'))).text, /back to the size of the browser view[\s\S]*Window 1000×700 px/);
   await userInput(work, work, { kind: 'frame', width: 768, height: 1024 }); // the user's Viewport menu
   assert.match((await run('browser_snapshot')).text, /Window 768×1024 px/);
   await userInput(work, work, { kind: 'frame' });

@@ -1,4 +1,4 @@
-import { all, run, type NotebookRow, type ProjectRow } from '../core/db.ts';
+import { all, type NotebookRow, type ProjectRow } from '../core/db.ts';
 import type { Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
 import { listServers, status } from '../tools/mcp.ts';
@@ -7,24 +7,27 @@ import path from 'node:path';
 import YAML from 'yaml';
 import { SKILLS_DIR } from '../core/db.ts';
 import { checkSkill, installFiles, scanSkills } from '../tools/skills.ts';
-import { byName } from './notebooks.ts';
 import { approvalOf, type ApprovalSrc } from './tools.ts';
 // The Help page's own text, so the agent explains the app as the user reads it there (the server and the client ship together).
 import { GUIDES } from '../../../client/src/components/help/guides.ts';
 
-// An agent run's way around the app itself, in every run: what the user has in it (Trevs, notebooks, MCP servers,
-// skills), the Help guides, and a Trev's or notebook's icon. Reading runs freely; an icon asks in the "ask" mode.
+// An agent run's way around the app itself: what the user has in it (Trevs, notebooks, MCP servers, skills) and the Help
+// guides, when the task is about the app (or the run has no folder); skill_create when it is about skills. Their defs go
+// with every round of a run, so a coding task does not carry them (chat/generate.ts APP_ASKED, SKILL_ASKED).
 
 const MAX_OUT = 12_000;
 const MCP_WAIT = 8_000; // ms a server gets to answer for the overview
 
-// Model-facing: the lines of the agent prompt about the app.
-export const APP_PROMPT = [
-  'You run inside the app Trev LLM. app_overview lists what the user has in it: Trevs (projects), notebooks, MCP servers and skills.',
-  "app_help reads the app's Help guides: read the matching one before you explain how the app works or where to click, and say what it says rather than guess.",
-  "app_set_icon sets a Trev's or notebook's icon (an emoji).",
-  'skill_create makes a skill (SKILL.md with optional scripts/ and references/) in Manage → Skills, or rewrites one of yours with replace. Make one when the user asks, or offer it for a task they will repeat. Then test its scripts with skill_run and fix them until they work.',
-].join('\n');
+// Model-facing: the lines of the agent prompt about the app, for the tools the run has.
+export const appPrompt = (o: { app: boolean; skill: boolean }) =>
+  [
+    'You run inside the app Trev LLM.',
+    o.app && 'app_overview lists what the user has in it: Trevs (projects), notebooks, MCP servers and skills.',
+    o.app && "app_help reads the app's Help guides: read the matching one before you explain how the app works or where to click, and say what it says rather than guess.",
+    o.skill && 'skill_create makes a skill (SKILL.md with optional scripts/ and references/) in Manage → Skills, or rewrites one of yours with replace. Make one when the user asks, or offer it for a task they will repeat. Then test its scripts with skill_run and fix them until they work.',
+  ]
+    .filter(Boolean)
+    .join('\n');
 
 const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
@@ -32,7 +35,6 @@ const cap = (s: string) => (s.length > MAX_OUT ? `${s.slice(0, MAX_OUT)}\n…[cu
 const trevs = () => all<ProjectRow>('SELECT * FROM projects ORDER BY updated_at DESC');
 const notebooks = () => all<NotebookRow>('SELECT * FROM notebooks ORDER BY updated_at DESC');
 const icon = (s: string) => s || '(default icon)';
-const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
 
 async function mcpLine(r: ReturnType<typeof listServers>[number]) {
   const s = await Promise.race([status(r), new Promise<null>((ok) => setTimeout(ok, MCP_WAIT, null).unref())]);
@@ -40,11 +42,11 @@ async function mcpLine(r: ReturnType<typeof listServers>[number]) {
   return `- ${r.name} (${r.transport}) · ${state}`;
 }
 
-export function appAgentTools(o: { approval: ApprovalSrc; mustPlan: boolean }): [string, Entry][] {
+export function appAgentTools(o: { approval: ApprovalSrc; mustPlan: boolean; app?: boolean; skill?: boolean }): [string, Entry][] {
   const writeKey = () => (approvalOf(o.approval) === 'ask' && !o.mustPlan ? 'agent:app:write' : null);
   const ok = (text: string) => ({ ok: true, text: cap(text) });
   const guides = Object.keys(GUIDES);
-  return [
+  const list: [string, Entry][] = [
     [
       'app_overview',
       {
@@ -98,31 +100,6 @@ export function appAgentTools(o: { approval: ApprovalSrc; mustPlan: boolean }): 
       },
     ],
     [
-      'app_set_icon',
-      {
-        def: fn(
-          'app_set_icon',
-          "Set a Trev's or notebook's icon to an emoji, or back to the default with an empty icon.",
-          {
-            kind: { type: 'string', enum: ['trev', 'notebook'] },
-            name: { type: 'string', description: 'Its name or id, as app_overview lists it' },
-            icon: { type: 'string', description: 'One emoji, or "" for the default icon' },
-          },
-          ['kind', 'name', 'icon'],
-        ),
-        approvalKey: writeKey,
-        run: async (a) => {
-          if (o.mustPlan) throw new Error('Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.');
-          const emoji = String(a.icon ?? '').trim();
-          if (emoji && (emoji.length > 16 || !EMOJI.test(emoji))) return { ok: false, text: `"${emoji}" is not an emoji: give one emoji, or "" for the default icon.` };
-          const trev = a.kind === 'trev';
-          const it = trev ? byName(trevs(), a.name, 'Trev') : byName(notebooks(), a.name, 'notebook');
-          run(`UPDATE ${trev ? 'projects' : 'notebooks'} SET icon = ?, updated_at = ? WHERE id = ?`, emoji, Date.now(), it.id);
-          return ok(`The ${trev ? 'Trev' : 'notebook'} "${it.name}" now has ${emoji ? `the icon ${emoji}` : 'the default icon'}.`);
-        },
-      },
-    ],
-    [
       'skill_create',
       {
         def: fn(
@@ -164,4 +141,5 @@ export function appAgentTools(o: { approval: ApprovalSrc; mustPlan: boolean }): 
       },
     ],
   ];
+  return list.filter(([n]) => (n === 'skill_create' ? o.skill !== false : o.app !== false));
 }

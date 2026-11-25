@@ -109,7 +109,7 @@ const inputs = new WeakMap<Page, CDPSession>(); // each desktop tab's, to keep t
 const holds = new Set<string>(); // chats whose run is going on: the user's hands are off their desktop browser
 const acting = new Set<string>(); // chats whose agent is doing a browser step now
 const viewSize = new Map<string, { width: number; height: number; deviceScaleFactor: number }>(); // each chat's browser view, for the window to fill it
-// The window's size the user (the view's Viewport menu) or the agent (browser_resize) picked, to try the page as on a
+// The window's size the user (the view's Viewport menu) or the agent (browser_open with a size) picked, to try the page as on a
 // phone or a tablet; none: the view's size. The view draws its frame at this size, so the desktop webview takes it.
 type Frame = { width: number; height: number };
 const frames = new Map<string, Frame | null>();
@@ -568,7 +568,7 @@ async function look(s: Session, dir: string | string[] | null, did = '', whole =
   };
 }
 
-// The agent's size for the window (browser_resize, browser_open's width and height): the frame, then a wait for the
+// The agent's size for the window (browser_open's device, width and height): the frame, then a wait for the
 // window to have it (the desktop webview gets it from the view's layout). Says what it got.
 async function resizeTo(key: string, s: Session, a: Record<string, unknown>) {
   const preset = DEVICES[String(a.device ?? '') as keyof typeof DEVICES];
@@ -733,20 +733,27 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
       {
         def: fn(
           'browser_open',
-          'LOCALHOST AND WORKSPACE FILES ONLY (never pass external https:// web URLs — use web_fetch or web_search for external websites). Open a page on this computer to try what you built: a dev server at http://localhost:… (start it first) or an .html file of the folder. Returns its text and a numbered list of what can be clicked or typed in, for the other browser_ tools (prefer browser_batch for multi-step form filling or short click sequences). The page stays open.',
+          "LOCALHOST AND WORKSPACE FILES ONLY (never pass external https:// web URLs — use web_fetch or web_search for external websites). Open a page on this computer to try what you built: a dev server at http://localhost:… (start it first) or an .html file of the folder. Returns its text and a numbered list of what can be clicked or typed in, for the other browser_ tools (prefer browser_batch for multi-step form filling, short click sequences or scrolling). The page stays open. Without url: the open page, as it is, at another window size (device, or width and height), to check a responsive layout; the user's browser view shows the same size.",
           {
-            url: { type: 'string', description: 'A local URL (e.g. http://localhost:5173/login) or a file path in the working folder' },
-            width: { type: 'number', description: 'Window width in pixels (default 1280; 390 to try it as on a phone)' },
+            url: { type: 'string', description: 'A local URL (e.g. http://localhost:5173/login) or a file path in the working folder; omit to resize the open page' },
+            device: { type: 'string', enum: ['mobile', 'tablet', 'desktop', 'fit'], description: 'mobile 375×812, tablet 768×1024, desktop 1280×800; fit: back to the view’s size' },
+            width: { type: 'number', description: 'Window width in pixels (default 1280)' },
             height: { type: 'number', description: 'Window height in pixels (default 800)' },
             description,
           },
-          ['url'],
+          [],
         ),
         // the user is asked before a browser opens in front of them (unless the run may do anything); going to another
         // page in an open one only looks, and only at this computer
         approvalKey: () => (approvalOf(approval) === 'all' || sessions.get(key)?.browser.connected ? null : `agent:${scopeKey}:browser-open`),
         run: (a, signal) =>
           during(signal, async () => {
+            const sized = !!(a.device || a.width || a.height);
+            if (!String(a.url ?? '').trim()) {
+              if (!sized) return { ok: false, text: 'Give url to open a page, or device (or width and height) to resize the open one.' };
+              const s = await session(key, dir, false);
+              return look(s, dir, await resizeTo(key, s, a), true);
+            }
             const to = addressOf(String(a.url ?? '').trim(), dir);
             if ('why' in to) return { ok: false, text: to.why };
             const { url } = to;
@@ -757,27 +764,10 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
               return { ok: false, text: 'Stopped by the user.' };
             }
             s.blocked = '';
-            if (a.width || a.height) await resizeTo(key, s, a);
+            if (sized) await resizeTo(key, s, a);
             const res = await s.page.goto(url, { waitUntil: 'networkidle0', timeout: 30_000 });
             if (res && !res.ok()) s.problems.unshift(`the page answered ${res.status()} ${res.statusText()}`);
             return look(s, dir, '', true);
-          }),
-      },
-    ],
-    [
-      'browser_resize',
-      {
-        def: fn(
-          'browser_resize',
-          "Try the page at another window size, to check a responsive layout: the user's browser view shows the same size. Give a device, or width and height.",
-          { device: { type: 'string', enum: ['mobile', 'tablet', 'desktop', 'fit'], description: 'mobile 375×812, tablet 768×1024, desktop 1280×800; fit: back to the view’s size' }, width: { type: 'number' }, height: { type: 'number' }, description },
-          [],
-        ),
-        approvalKey: () => null, // only a size: nothing on the page changes
-        run: (a, signal) =>
-          during(signal, async () => {
-            const s = await session(key, dir, false);
-            return look(s, dir, await resizeTo(key, s, a), true);
           }),
       },
     ],
@@ -890,7 +880,7 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
             } else {
               const got = await at(a);
               s = got.s;
-              if (!got.pointer) return { ok: false, text: 'That thing is not on the screen: scroll to it first, or give x and y.' };
+              if (!got.pointer) return { ok: false, text: 'That thing is not on the screen: scroll to it first (browser_batch with a scroll step and its ref), or give x and y.' };
               from = { x: got.pointer[0] * vp.width, y: got.pointer[1] * vp.height };
               what = `"${got.name}"`;
             }
@@ -911,29 +901,11 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
       },
     ],
     [
-      'browser_scroll',
-      {
-        def: fn(
-          'browser_scroll',
-          'Scroll the page down or up; with ref, scroll that thing into view.',
-          { down: { type: 'number', description: 'Pixels to scroll down (negative: up), e.g. 600' }, ref, description },
-          [],
-        ),
-        approvalKey: () => null, // it only moves the view
-        run: (a, signal) =>
-          during(signal, async () => {
-            const s = await now();
-            const r = await doScroll(s, a);
-            return { ...(await look(s, dir, r.did)), ...(r.pointer ? { pointer: r.pointer } : {}) };
-          }),
-      },
-    ],
-    [
       'browser_batch',
       {
         def: fn(
           'browser_batch',
-          'Run several browser actions in one call (up to 15) on the current page—e.g. fill multiple form fields and click Submit—returning the page state once at the end. Stops early if an action fails or the page navigates.',
+          'Run several browser actions in one call (up to 15) on the current page—e.g. fill multiple form fields and click Submit, or scroll—returning the page state once at the end. Stops early if an action fails or the page navigates.',
           {
             actions: {
               type: 'array',
@@ -950,7 +922,7 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
                   keys: { type: 'string', description: 'For press: key or combination' },
                   hold_ms: { type: 'number', description: `For press: hold duration up to ${MAX_HOLD_MS}` },
                   times: { type: 'number', description: 'For press: repeat count up to 20' },
-                  down: { type: 'number', description: 'For scroll: pixels down (negative: up)' },
+                  down: { type: 'number', description: 'For scroll: pixels down (negative: up); with ref instead, scroll that thing into view' },
                   wait_ms: { type: 'number', description: 'For wait: milliseconds to pause (0 to 5000)' },
                 },
                 required: ['kind'],
@@ -960,7 +932,8 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
           },
           ['actions'],
         ),
-        approvalKey: actKey,
+        // a batch that only scrolls or waits moves the view and changes nothing: no card for it
+        approvalKey: (a) => (Array.isArray(a.actions) && a.actions.length && (a.actions as { kind?: unknown }[]).every((x) => x?.kind === 'scroll' || x?.kind === 'wait') ? null : actKey()),
         run: (a, signal) =>
           during(signal, async () => {
             const s = await now();

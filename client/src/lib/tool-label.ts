@@ -159,6 +159,7 @@ export function toolAction(c: ToolCall): ToolAction {
     // an agent's hands on a local page (server agent/browser.ts): the step's own description when it gave one, else what
     // the result says it did (a click's and a typing's result starts with what it was on)
     case 'browser_open':
+      if (!a.url) return browserStep(c, { kind: 'other', verb: 'Resized the page to', target: a.device ? str(a.device) : `${str(a.width)}×${str(a.height)}` });
       return browserStep(c, { kind: 'read', verb: 'Opened page', target: str(a.url), noun: 'page' });
     case 'browser_snapshot':
       return browserStep(c, { kind: 'read', verb: a.look === true ? 'Looked at' : 'Read', target: 'the open page', noun: 'page' });
@@ -170,6 +171,7 @@ export function toolAction(c: ToolCall): ToolAction {
       return browserStep(c, { kind: 'other', verb: `Typed "${str(a.text)}" in`, target: /^Typed in "(.*)"\./.exec(c.result ?? '')?.[1] ?? `[${str(a.ref)}]` });
     case 'browser_press':
       return browserStep(c, { kind: 'other', verb: 'Pressed', target: str(a.keys) });
+    // browser_scroll, browser_resize: tools of older runs, still shown in their chats
     case 'browser_scroll':
       return browserStep(c, { kind: 'other', verb: 'Scrolled', target: /^Scrolled (.*)\./.exec(c.result ?? '')?.[1] ?? 'the page' });
     case 'browser_resize':
@@ -192,10 +194,14 @@ export function toolAction(c: ToolCall): ToolAction {
     // an agent's notebook tools (server agent/notebooks.ts)
     case 'nb_overview':
       return { kind: 'list', verb: 'Looked over', target: a.notebook ? str(a.notebook) : 'the notebooks' };
+    case 'nb_read':
+      if (a.chat) return { kind: 'read', verb: 'Read chat', target: str(a.chat), noun: 'chat' };
+      if (a.item) return { kind: 'read', verb: 'Read Studio item', target: str(a.item) };
+      if (a.outline === true) return { kind: 'read', verb: 'Mapped', target: str(a.source), file: true };
+      return { kind: 'read', verb: 'Read', target: `${str(a.source)}${a.page ? ` p.${str(a.page)}` : ''}`, file: true };
+    // nb_chat, nb_outline, app_set_icon: tools of older runs (now nb_read with chat or outline), still shown in their chats
     case 'nb_chat':
       return { kind: 'read', verb: 'Read chat', target: str(a.chat), noun: 'chat' };
-    case 'nb_read':
-      return { kind: 'read', verb: 'Read', target: `${str(a.source)}${a.page ? ` p.${str(a.page)}` : ''}`, file: true };
     case 'nb_outline':
       return { kind: 'read', verb: 'Mapped', target: str(a.source), file: true };
     case 'nb_search':

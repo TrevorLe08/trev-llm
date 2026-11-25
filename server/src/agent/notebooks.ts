@@ -30,7 +30,7 @@ import { editText, inWorkspace, lineChange, workspaceRoots, type AgentOptions } 
 const MAX_OUT = 12_000; // characters of one result
 const READ_CHUNK = 12_000; // characters nb_read returns
 const RANKED = 8;
-const OUTLINE_LINE = 240; // characters of each part's summary in nb_outline
+const OUTLINE_LINE = 240; // characters of each part's summary in a source's map (nb_read with outline)
 const CHATS = 8; // chats per notebook in the overview
 const ASKED = 3; // of each, the latest questions shown
 
@@ -38,14 +38,14 @@ const ASKED = 3; // of each, the latest questions shown
 // switch) lets it change them too.
 const READ_PROMPT = [
   "The user's notebooks are open to you with the nb_ tools. Each notebook is a subject they study: its sources (documents), notes, Studio items (quizzes, flashcards, summaries…) and the chats where they asked about it.",
-  'To understand what they study and how far they are, start with nb_overview, then read what matters: chats with nb_chat (what they asked and were answered), notes and sources with nb_read and nb_search. Name notebooks, sources and chats exactly as nb_overview lists them.',
-  'A long source (over about 15k tokens, a book or a long course) is not read whole: nb_outline gives its parts with their pages (from its summaries), nb_search with that source finds the passages a task needs, by meaning and by words; then nb_read only those parts, by page or offset.',
+  'To understand what they study and how far they are, start with nb_overview, then read what matters with nb_read: a chat (what they asked and were answered), a note, a source; and nb_search. Name notebooks, sources and chats exactly as nb_overview lists them.',
+  'A long source (over about 15k tokens, a book or a long course) is not read whole: nb_read with outline gives its parts with their pages (from its summaries), nb_search with that source finds the passages a task needs, by meaning and by words; then nb_read only those parts, by page or offset.',
   // the user asks here what their documents say: the notebook answers, not what the model knows
   'When the user asks about what they study (a definition, a rule, an exercise, what a course says), and a notebook holds it, ask that notebook with nb_ask rather than answering from what you know: it answers from the ticked sources only, with each claim cited to a source and page. Give the user its answer with those sources, and add no facts it does not give; when it says the sources do not cover something, say so too.',
-  'To see what a Studio item holds (the questions of a quiz, the cards, a summary, the slides), read it with nb_studio_read.',
+  'To see what a Studio item holds (the questions of a quiz, the cards, a summary, the slides), read it with nb_read and item.',
 ];
 const READ_ONLY = 'You can only read the notebooks in this run: to write notes, tick sources or make Studio items, the user turns on "My notebooks" on the Agent page for a new run. Say so when a task needs it.';
-const READS = new Set(['nb_overview', 'nb_chat', 'nb_read', 'nb_outline', 'nb_search', 'nb_ask', 'nb_studio_read']);
+const READS = new Set(['nb_overview', 'nb_read', 'nb_search', 'nb_ask']);
 // Model-facing, for nb_ask's own call: it has no tools, and unlike the notebook chat no general knowledge to fall back on.
 const ASK_RULES =
   'This answer goes to an assistant that passes it on to the user, so it must hold only what the passages below say. You have no tools in it: use only these passages. ' +
@@ -155,6 +155,54 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
   };
   const nbArg = { type: 'string', description: 'The notebook, by its name or id as nb_overview lists it' };
 
+  // nb_read's other kinds: a chat, a long source's map, a Studio item (one tool for all reading, as each def goes with
+  // every round of a run)
+  const readChat = async (a: Record<string, unknown>) => {
+    const ref = String(a.chat ?? '').trim();
+    const chat = ref.length >= 4 ? get<Chat & { notebook_id: string }>('SELECT id, title, updated_at, leaf_id, notebook_id FROM conversations WHERE id LIKE ? AND notebook_id IS NOT NULL AND agent_dir IS NULL', `${ref}%`) : undefined;
+    if (!chat) return { ok: false, text: `No notebook chat "${ref}": use a chat id from nb_overview.` };
+    const msgs = branch(chat).filter((m) => m.content.trim());
+    const blocks = msgs.map((m, i) => `[${i + 1}] ${m.role === 'user' ? 'User' : 'AI'}: ${m.content.length > 1500 ? `${m.content.slice(0, 1500)}…[cut]` : m.content}`);
+    const from = Math.floor(Number(a.from) || 0);
+    let start = from > 0 ? Math.min(from, blocks.length) - 1 : blocks.length;
+    let end = start;
+    let size = 0;
+    if (from > 0) for (; end < blocks.length && size + blocks[end].length < READ_CHUNK; end++) size += blocks[end].length;
+    else for (; start > 0 && size + blocks[start - 1].length < READ_CHUNK; start--) size += blocks[start - 1].length;
+    if (from <= 0) end = blocks.length;
+    const head = `Chat "${chat.title}" in ${get<NotebookRow>('SELECT * FROM notebooks WHERE id = ?', chat.notebook_id)?.name ?? 'a notebook'}, ${blocks.length} messages${start > 0 ? `; messages 1-${start} left out (from 1 reads them)` : ''}${end < blocks.length ? `; ${end + 1}-${blocks.length} left out (from ${end + 1})` : ''}:`;
+    return ok([head, ...blocks.slice(start, end)].join('\n\n'));
+  };
+  const readOutline = async (a: Record<string, unknown>) => {
+    const s = sourceOf(notebookOf(a.notebook), a.source);
+    if (s.text === null) return { ok: false, text: `${s.name} has no text yet (a picture or a scan still being read).` };
+    const starts = await pageStarts(s.id);
+    const head = `${s.name}: ${s.text.length} characters${starts ? `, ${starts.length} pages` : ''}.`;
+    const rows = freshSummaries(s.id, s.text.length);
+    // shortcut: no summaries, no map (the user makes them in the Sources panel); the run then searches instead
+    if (!rows?.length) return ok(`${head} It has no summaries yet, so no map: find what you need with nb_search and this source, then nb_read those parts. (The user can make them once with Prepare summaries under the notebook's sources, the source ticked.)`);
+    const parts = rows.filter((r) => r.level === 0);
+    return ok(
+      [
+        head,
+        `About: ${rows.at(-1)!.text.trim()}`,
+        `Parts (${parts.length}):`,
+        ...parts.map((r) => `- ${pagesLabel(r.page_from, r.page_to) || 'part'} (offset ${r.start}): ${oneLine(r.text, OUTLINE_LINE)}`),
+      ].join('\n'),
+    );
+  };
+  const readStudio = async (a: Record<string, unknown>) => {
+    const nb = notebookOf(a.notebook);
+    const rows = all<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ? ORDER BY created_at DESC', nb.id);
+    const it = byName(rows.map((r) => ({ ...r, name: r.title })), a.item, 'Studio item');
+    if (!it.content) return ok(`"${it.title}" (${KINDS[it.kind]?.label ?? it.kind}) has no content: it is ${it.status}${it.error ? `, ${it.error}` : ''}.`);
+    // the passages each item quotes are left out: long, and nb_read opens the source itself
+    const data = JSON.stringify(JSON.parse(it.content), (k, v) => (k === 'quote' ? undefined : v));
+    const from = Math.max(0, Math.floor(Number(a.offset) || 0));
+    const end = from + READ_CHUNK;
+    return ok(`${KINDS[it.kind]?.label ?? it.kind} "${it.title}" (${it.status}, ${day(it.created_at)}), characters ${from}-${Math.min(end, data.length)} of ${data.length}:\n${data.slice(from, end)}${end < data.length ? `\n…[more: nb_read with this item and offset ${end}]` : ''}`);
+  };
+
   const tools: [string, Entry][] = [
     [
       'nb_overview',
@@ -187,49 +235,29 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
       },
     ],
     [
-      'nb_chat',
-      {
-        def: fn(
-          'nb_chat',
-          "Read one of the notebook chats: the user's questions and the answers, in order (long answers cut). From the end when it is long; give from to read earlier messages.",
-          { chat: { type: 'string', description: 'The chat id as nb_overview lists it' }, from: { type: 'number', description: 'Message number to start from, from 1 (optional)' } },
-          ['chat'],
-        ),
-        approvalKey: () => null,
-        run: async (a) => {
-          const ref = String(a.chat ?? '').trim();
-          const chat = ref.length >= 4 ? get<Chat & { notebook_id: string }>('SELECT id, title, updated_at, leaf_id, notebook_id FROM conversations WHERE id LIKE ? AND notebook_id IS NOT NULL AND agent_dir IS NULL', `${ref}%`) : undefined;
-          if (!chat) return { ok: false, text: `No notebook chat "${ref}": use a chat id from nb_overview.` };
-          const msgs = branch(chat).filter((m) => m.content.trim());
-          const blocks = msgs.map((m, i) => `[${i + 1}] ${m.role === 'user' ? 'User' : 'AI'}: ${m.content.length > 1500 ? `${m.content.slice(0, 1500)}…[cut]` : m.content}`);
-          const from = Math.floor(Number(a.from) || 0);
-          let start = from > 0 ? Math.min(from, blocks.length) - 1 : blocks.length;
-          let end = start;
-          let size = 0;
-          if (from > 0) for (; end < blocks.length && size + blocks[end].length < READ_CHUNK; end++) size += blocks[end].length;
-          else for (; start > 0 && size + blocks[start - 1].length < READ_CHUNK; start--) size += blocks[start - 1].length;
-          if (from <= 0) end = blocks.length;
-          const head = `Chat "${chat.title}" in ${get<NotebookRow>('SELECT * FROM notebooks WHERE id = ?', chat.notebook_id)?.name ?? 'a notebook'}, ${blocks.length} messages${start > 0 ? `; messages 1-${start} left out (from 1 reads them)` : ''}${end < blocks.length ? `; ${end + 1}-${blocks.length} left out (from ${end + 1})` : ''}:`;
-          return ok([head, ...blocks.slice(start, end)].join('\n\n'));
-        },
-      },
-    ],
-    [
       'nb_read',
       {
         def: fn(
           'nb_read',
-          `Read a source or note of a notebook (ticked or not): its text, up to ${READ_CHUNK / 1000}k characters from offset, or from the start of a page.`,
+          `Read one thing of a notebook, named as nb_overview lists it. source: a source or note (ticked or not), up to ${READ_CHUNK / 1000}k characters from offset or from a page; with outline, instead the map of a long source (its parts with pages and offsets, from its summaries). item: a Studio item as data (a quiz's questions and answers, flashcards, a summary, a mind map, slides, a podcast's script, a table). chat: a notebook chat, the questions and answers in order, from the end when long.`,
           {
             notebook: nbArg,
-            source: { type: 'string', description: 'The source or note as nb_overview lists it' },
-            offset: { type: 'number', description: 'Character to start from (default 0)' },
+            source: { type: 'string', description: 'A source or note' },
+            outline: { type: 'boolean', description: "With source: the source's map instead of its text" },
+            item: { type: 'string', description: "A Studio item's title (or the start of its id)" },
+            chat: { type: 'string', description: 'A chat id (no notebook needed)' },
+            offset: { type: 'number', description: 'Character to start from, for a source or an item (default 0)' },
             page: { type: 'number', description: 'A PDF: the page to start from, instead of offset' },
+            from: { type: 'number', description: 'A chat: the message number to start from, from 1' },
           },
-          ['notebook', 'source'],
+          [],
         ),
         approvalKey: () => null,
         run: async (a) => {
+          if (a.chat) return readChat(a);
+          if (a.item) return readStudio(a);
+          if (!a.source) return { ok: false, text: 'Name what to read: source (and notebook), item (and notebook) or chat.' };
+          if (a.outline === true || a.outline === 'true') return readOutline(a);
           const s = sourceOf(notebookOf(a.notebook), a.source);
           if (s.text === null) return { ok: false, text: `${s.name} has no text yet (a picture or a scan still being read).` };
           if (!s.note) check.note = '';
@@ -241,36 +269,6 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
           const end = from + READ_CHUNK;
           const pages = starts ? `, ${pagesLabel(pageAt(starts, from), pageAt(starts, Math.max(from, Math.min(end, s.text.length) - 1)))}` : '';
           return ok(`${s.name}${s.note ? ' (note)' : ''}, characters ${from}-${Math.min(end, s.text.length)} of ${s.text.length}${pages}:\n${s.text.slice(from, end)}${end < s.text.length ? `\n…[more: nb_read with offset ${end}]` : ''}`);
-        },
-      },
-    ],
-    [
-      'nb_outline',
-      {
-        def: fn(
-          'nb_outline',
-          "The map of a long source: what it is about, then its parts in order, each with its pages, the offset to nb_read from and what it says. Made from the source's summaries.",
-          { notebook: nbArg, source: { type: 'string', description: 'The source as nb_overview lists it' } },
-          ['notebook', 'source'],
-        ),
-        approvalKey: () => null,
-        run: async (a) => {
-          const s = sourceOf(notebookOf(a.notebook), a.source);
-          if (s.text === null) return { ok: false, text: `${s.name} has no text yet (a picture or a scan still being read).` };
-          const starts = await pageStarts(s.id);
-          const head = `${s.name}: ${s.text.length} characters${starts ? `, ${starts.length} pages` : ''}.`;
-          const rows = freshSummaries(s.id, s.text.length);
-          // shortcut: no summaries, no map (the user makes them in the Sources panel); the run then searches instead
-          if (!rows?.length) return ok(`${head} It has no summaries yet, so no map: find what you need with nb_search and this source, then nb_read those parts. (The user can make them once with Prepare summaries under the notebook's sources, the source ticked.)`);
-          const parts = rows.filter((r) => r.level === 0);
-          return ok(
-            [
-              head,
-              `About: ${rows.at(-1)!.text.trim()}`,
-              `Parts (${parts.length}):`,
-              ...parts.map((r) => `- ${pagesLabel(r.page_from, r.page_to) || 'part'} (offset ${r.start}): ${oneLine(r.text, OUTLINE_LINE)}`),
-            ].join('\n'),
-          );
         },
       },
     ],
@@ -346,29 +344,6 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
               bad.length ? `Cited but not among its passages, so unchecked: [${bad.join('], [')}]` : '',
             ].filter(Boolean).join('\n\n'),
           );
-        },
-      },
-    ],
-    [
-      'nb_studio_read',
-      {
-        def: fn(
-          'nb_studio_read',
-          "Read a Studio item of a notebook (a quiz's questions and answers, flashcards, a summary or study guide, a mind map, slides and their notes, a podcast's script, a table), as data. Name it by its title as nb_overview lists it.",
-          { notebook: nbArg, item: { type: 'string', description: 'Its title (or the start of its id)' }, offset: { type: 'number', description: 'Characters to skip, to read on (optional)' } },
-          ['notebook', 'item'],
-        ),
-        approvalKey: () => null,
-        run: async (a) => {
-          const nb = notebookOf(a.notebook);
-          const rows = all<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ? ORDER BY created_at DESC', nb.id);
-          const it = byName(rows.map((r) => ({ ...r, name: r.title })), a.item, 'Studio item');
-          if (!it.content) return ok(`"${it.title}" (${KINDS[it.kind]?.label ?? it.kind}) has no content: it is ${it.status}${it.error ? `, ${it.error}` : ''}.`);
-          // the passages each item quotes are left out: long, and nb_read opens the source itself
-          const data = JSON.stringify(JSON.parse(it.content), (k, v) => (k === 'quote' ? undefined : v));
-          const from = Math.max(0, Math.floor(Number(a.offset) || 0));
-          const end = from + READ_CHUNK;
-          return ok(`${KINDS[it.kind]?.label ?? it.kind} "${it.title}" (${it.status}, ${day(it.created_at)}), characters ${from}-${Math.min(end, data.length)} of ${data.length}:\n${data.slice(from, end)}${end < data.length ? `\n…[more: nb_studio_read with offset ${end}]` : ''}`);
         },
       },
     ],

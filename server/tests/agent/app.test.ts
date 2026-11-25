@@ -17,24 +17,22 @@ run('INSERT INTO projects (id, name, created_at, updated_at) VALUES (?, ?, 0, 0)
 run('INSERT INTO notebooks (id, name, created_at, updated_at) VALUES (?, ?, 0, 0)', 'n2222222', 'English');
 
 const tools = (approval: 'ask' | 'all' = 'all', mustPlan = false) => new Map(appAgentTools({ approval, mustPlan }));
+const { appPrompt } = await import('../../src/agent/app.ts');
 const call = (name: string, args: Record<string, unknown>, t = tools()) => t.get(name)!.run(args, new AbortController().signal);
 
-test('app_set_icon sets an emoji on a Trev or notebook, and refuses text', async () => {
-  assert.equal((await call('app_set_icon', { kind: 'trev', name: 'c++ lab', icon: '🧠' })).ok, true);
-  assert.equal(get<{ icon: string }>('SELECT icon FROM projects WHERE id = ?', 'p1111111')!.icon, '🧠');
-  assert.equal((await call('app_set_icon', { kind: 'notebook', name: 'n222', icon: '🇬🇧' })).ok, true);
-  assert.equal(get<{ icon: string }>('SELECT icon FROM notebooks WHERE id = ?', 'n2222222')!.icon, '🇬🇧');
-  assert.equal((await call('app_set_icon', { kind: 'trev', name: 'C++ lab', icon: 'brain' })).ok, false);
-  await assert.rejects(call('app_set_icon', { kind: 'trev', name: 'Nope', icon: '🧠' }), /No Trev "Nope"\. Trevs: C\+\+ lab/);
-  // asks in the ask mode; held while a plan-first run has not shown its plan
-  assert.equal(tools('ask').get('app_set_icon')!.approvalKey({}), 'agent:app:write');
-  await assert.rejects(call('app_set_icon', { kind: 'trev', name: 'C++ lab', icon: '' }, tools('all', true)), /plan first/);
+test('a run gets the app tools and skill_create only when asked for, and their prompt lines with them', () => {
+  assert.deepEqual([...tools().keys()], ['app_overview', 'app_help', 'skill_create']);
+  assert.deepEqual([...new Map(appAgentTools({ approval: 'all', mustPlan: false, app: false, skill: false })).keys()], []);
+  assert.deepEqual([...new Map(appAgentTools({ approval: 'all', mustPlan: false, app: false, skill: true })).keys()], ['skill_create']);
+  assert.equal(appPrompt({ app: false, skill: false }), 'You run inside the app Trev LLM.');
+  assert.match(appPrompt({ app: true, skill: false }), /app_help reads/);
+  assert.doesNotMatch(appPrompt({ app: true, skill: false }), /skill_create/);
 });
 
 test('app_overview and app_help read the app', async () => {
   const o = await call('app_overview', {});
-  assert.match(o.text, /Trevs \(1\): C\+\+ lab 🧠/);
-  assert.match(o.text, /Notebooks \(1\): English 🇬🇧/);
+  assert.match(o.text, /Trevs \(1\): C\+\+ lab \(default icon\)/);
+  assert.match(o.text, /Notebooks \(1\): English \(default icon\)/);
   const h = await call('app_help', { guide: 'agent', lang: 'vi' });
   assert.equal(h.ok, true);
   assert.doesNotMatch(h.text, /\(help:/);

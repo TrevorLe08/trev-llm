@@ -89,7 +89,7 @@ test('a run with no folder works on the notebooks: its tools, its prompt, and no
   reply = () => ({ name: 'finish', args: { summary: 'x' } });
   await post(`/conversations/${reading.id}/messages`, { providerId: 'lm', model: 'small', content: 'Bài 3.9 trong sách?' });
   const reads = seen[0].tools!.map((t) => t.function.name);
-  assert.ok(['nb_overview', 'nb_read', 'nb_search', 'nb_outline', 'nb_chat'].every((n) => reads.includes(n)), reads.join());
+  assert.ok(['nb_overview', 'nb_read', 'nb_search', 'nb_ask'].every((n) => reads.includes(n)), reads.join());
   assert.ok(!['nb_note', 'nb_note_edit', 'nb_tick', 'nb_create', 'nb_studio'].some((n) => reads.includes(n)), reads.join());
   assert.match(String(seen[0].messages[0].content), /You can only read the notebooks/);
   const conv = JSON.parse((await post('/conversations', { agent: { notebooks: true, approval: 'all' } })).text).conversation;
@@ -110,7 +110,7 @@ test('a run with no folder works on the notebooks: its tools, its prompt, and no
 });
 
 test('notebook tools: read, write notes (the old text kept), tick, add a source, and what asks first', async () => {
-  assert.match((await call('nb_chat', { chat: 'chat1234' })).text, /\[1\] User: What is a pointer\?\n\n\[2\] AI: A variable/);
+  assert.match((await call('nb_read', { chat: 'chat1234' })).text, /\[1\] User: What is a pointer\?\n\n\[2\] AI: A variable/);
   assert.match((await call('nb_read', { notebook: 'learning cpp', source: 'Study plan' })).text, /Week 2: classes/);
   assert.throws(() => notebookOf('Physics'), /No notebook "Physics"\. Notebooks: Learning Cpp/);
 
@@ -159,11 +159,11 @@ test('a long source: its map from the summaries, reading by page, and searching 
   run('INSERT INTO attachment_pages (attachment_id, starts) VALUES (?, ?)', book.id, JSON.stringify(starts));
 
   // no summaries yet: no map, and what to do instead
-  assert.match((await call('nb_outline', { notebook: 'Learning Cpp', source: 'book.md' })).text, /3 pages\. It has no summaries yet, so no map: find what you need with nb_search/);
+  assert.match((await call('nb_read', { notebook: 'Learning Cpp', source: 'book.md', outline: true })).text, /3 pages\. It has no summaries yet, so no map: find what you need with nb_search/);
   run("INSERT INTO summary_jobs (attachment_id, status, provider_id, model, text_len, created_at, updated_at) VALUES (?, 'done', 'lm', 'small', ?, 1, 1)", book.id, book.text!.length);
   pages.forEach((p, i) => run('INSERT INTO source_summaries VALUES (?, 0, ?, ?, ?, ?, ?, ?)', book.id, i, starts[i], starts[i] + p.length, i + 1, i + 1, `Part ${i + 1}: ${p.slice(0, 20)}`));
   run('INSERT INTO source_summaries VALUES (?, 1, 0, 0, ?, 1, 3, ?)', book.id, book.text!.length, 'A short C++ book.');
-  const map = (await call('nb_outline', { notebook: 'Learning Cpp', source: 'book.md' })).text;
+  const map = (await call('nb_read', { notebook: 'Learning Cpp', source: 'book.md', outline: true })).text;
   assert.match(map, /About: A short C\+\+ book\.\nParts \(3\):\n- page 1 \(offset 0\): Part 1: Pointers hold/);
   assert.ok(map.includes(`- page 3 (offset ${starts[2]}): Part 3: Virtual`));
   assert.match((await call('nb_overview', { notebook: 'Learning Cpp' })).text, /book\.md \(~[\d.]+k tokens, summarized\)/);
@@ -202,7 +202,7 @@ test('a note the agent wrote is checked against the sources before finish, once;
   assert.equal((await use('finish', { summary: 'Done.' })).ok, true); // sent back once only
 });
 
-test('nb_ask: the notebook answers from its ticked sources alone, its citations checked and listed; nb_studio_read', async () => {
+test('nb_ask: the notebook answers from its ticked sources alone, its citations checked and listed; a Studio item with nb_read', async () => {
   addNote('nb1aaaaa-0000', 'Pointer basics', 'A pointer holds the address of another variable. Dereferencing it with * reads that variable.', true);
   const lm = get<import('../../src/core/db.ts').ProviderRow>("SELECT * FROM providers WHERE id = 'lm'")!;
   const who = () => ({ provider: lm, model: 'small' });
@@ -225,10 +225,11 @@ test('nb_ask: the notebook answers from its ticked sources alone, its citations 
   const quiz = { title: 'Pointers quiz', questions: [{ question: 'What does * do?', options: ['reads', 'adds'], answer: 0, source: 'Pointer basics', quote: 'Dereferencing it with * reads that variable', verified: true }] };
   run("INSERT INTO studio_outputs (id, notebook_id, kind, title, status, content, provider_id, model, created_at, updated_at) VALUES ('q1', 'nb1aaaaa-0000', 'quiz', 'Pointers quiz', 'done', ?, 'lm', 'small', 1, 1)", JSON.stringify(quiz));
   run("INSERT INTO studio_outputs (id, notebook_id, kind, title, status, provider_id, model, created_at, updated_at) VALUES ('q2', 'nb1aaaaa-0000', 'summary', 'Summary', 'running', 'lm', 'small', 2, 2)");
-  const read = await call('nb_studio_read', { notebook: 'Learning Cpp', item: 'pointers quiz' });
+  const read = await call('nb_read', { notebook: 'Learning Cpp', item: 'pointers quiz' });
   assert.match(read.text, /Quiz "Pointers quiz"[\s\S]*"question":"What does \* do\?"[\s\S]*"answer":0/);
   assert.doesNotMatch(read.text, /"quote"/);
-  assert.match((await call('nb_studio_read', { notebook: 'Learning Cpp', item: 'Summary' })).text, /has no content: it is running/);
+  assert.match((await call('nb_read', { notebook: 'Learning Cpp', item: 'Summary' })).text, /has no content: it is running/);
   // both only read, so a run without the My notebooks switch has them
-  assert.ok(tools({ write: false }).has('nb_ask') && tools({ write: false }).has('nb_studio_read'));
+  assert.ok(tools({ write: false }).has('nb_ask') && tools({ write: false }).has('nb_read'));
+  assert.equal((await call('nb_read', { notebook: 'Learning Cpp' })).ok, false); // nothing named to read
 });

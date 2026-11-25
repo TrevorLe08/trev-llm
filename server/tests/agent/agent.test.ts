@@ -789,7 +789,7 @@ test('a long agent conversation is compacted before the next task, keeping its m
   assert.equal((await post(`/messages/${v.messages[2].id}/regenerate`, { providerId: 'lm', model: 'small' })).status, 400);
 });
 
-const { oldResultTool, syntaxNote } = await import('../../src/agent/tools.ts');
+const { syntaxNote } = await import('../../src/agent/tools.ts');
 const none = new AbortController().signal;
 
 test('finish is sent back once for a plan with steps left and for what failed calls taught, then goes through', async () => {
@@ -815,21 +815,6 @@ test('a JSON or YAML file that no longer parses is said with the write', async (
   const write = agentTools(work, 'all').find(([n]) => n === 'ws_write')![1];
   assert.match((await write.run({ path: 'broken-test.json', content: '{' }, none)).text, /^Created broken-test\.json\nBut the file does not parse now/);
   rmSync(path.join(work, 'broken-test.json'));
-});
-
-test('a removed tool result is kept by an id and old_result gives it back', async () => {
-  const call = (i: number) => ({ role: 'assistant' as const, content: null, tool_calls: [{ id: `c${i}`, type: 'function' as const, function: { name: 'run_command', arguments: '{}' } }] });
-  const long = Array.from({ length: 5 }, (_, i) => [call(i), { role: 'tool' as const, tool_call_id: `c${i}`, content: `${i}`.repeat(80_000) }]).flat();
-  const kept = new Map<string, string>();
-  assert.equal(dropOldResults(long, 131_072, 3, undefined, kept), true);
-  assert.match(String(long[1].content), /old_result with id r1 gives it back/);
-  assert.match(String(long[3].content), /id r2 /);
-  const old = oldResultTool(kept)[1];
-  assert.equal((await old.run({ id: 'r2' }, none)).text, '1'.repeat(80_000));
-  assert.match((await old.run({ id: 'r9' }, none)).text, /No removed result "r9"\. The ids: r1, r2/);
-  dropOldResults(long, 131_072, 1, 90_000, kept); // two more go; the notes themselves are not removed again
-  assert.equal(kept.size, 4);
-  assert.match(String(long[1].content), /id r1 /);
 });
 
 test('two calls with one id each run; an empty summary keeps the run; a second reply while one runs is refused', async () => {
@@ -993,7 +978,7 @@ test('coding agent run omits nb_* tools when notebooks switch is off and prompt 
   await ask(conv.id, 'Fix the bug in src/main.cpp');
   const names = seen[0].tools!.map((t) => t.function.name);
   assert.ok(!names.some((n) => n.startsWith('nb_')), names.join(','));
-  assert.ok(names.includes('old_result'));
+  assert.ok(!names.includes('old_result') && !names.includes('app_help') && !names.includes('skill_create')); // a coding task: no app tools
   // When the user explicitly mentions notebooks, read-only nb_* tools are included
   seen.length = 0;
   await ask(conv.id, 'Check my notebook for the formula');

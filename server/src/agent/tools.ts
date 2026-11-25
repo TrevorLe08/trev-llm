@@ -870,22 +870,6 @@ export function pruneOldImages(messages: ChatCompletionMessageParam[], keep = 2)
 // Model-facing, after results were dropped: Gemma 4 E4B read 12 files, lost 8 to the drop and wrote the 4 it still saw
 // as "all of them". (Gemma still does not always read again; a bigger model should.)
 export const AFTER_DROP = 'Older tool results were just removed to keep this conversation short (they now say "removed"). Before you use anything from one, get it back the way its note says.';
-// With `kept` (a run's own store), a removed result can be had again by its id: a command's output or a helper's
-// report cannot be read again like a file (Harness²: evidence is kept whole and pointed to, never cut for good).
-const droppedAs = (id: string) => `(An older tool result, removed to keep the conversation short. old_result with id ${id} gives it back; for a file, read the file again.)`;
-export function oldResultTool(kept: Map<string, string>): [string, Entry] {
-  return [
-    'old_result',
-    {
-      def: fn('old_result', 'Get back a tool result that was removed to keep the conversation short, by the id in its note (e.g. r3). For a file, read the file again instead: it may have changed since.', { id: { type: 'string' } }, ['id']),
-      approvalKey: () => null,
-      run: async (a) => {
-        const text = kept.get(String(a.id ?? '').trim());
-        return text === undefined ? { ok: false, text: `No removed result "${String(a.id)}". The ids: ${[...kept.keys()].join(', ') || 'none'}` } : { ok: true, text };
-      },
-    },
-  ];
-}
 export const agentBudget = (context: number | undefined) => Math.min(AGENT_CONTEXT, context ? context * CONTEXT_SHARE : AGENT_CONTEXT);
 
 // Model-facing: when a run is still too long with old results dropped (big files written, long history), it is replaced
@@ -898,14 +882,10 @@ export const SUMMARY_LEAD = 'The work so far, summarized because the conversatio
 // `keep` is replaced by a short note, all at once, so a provider's prompt cache breaks once and not on every step.
 // `measured`: the prompt tokens the provider reported for the last request, truer than the estimate (which let a run
 // reach 53k before dropping). The calls themselves stay, todo_write's plan with them. Returns whether anything was dropped.
-export function dropOldResults(messages: ChatCompletionMessageParam[], context: number | undefined, keep = 3, measured?: number, kept?: Map<string, string>) {
+export function dropOldResults(messages: ChatCompletionMessageParam[], context: number | undefined, keep = 3, measured?: number) {
   if ((measured ?? estTokens(JSON.stringify(messages))) <= agentBudget(context)) return false;
   const results = messages.flatMap((m, i) => (m.role === 'tool' && typeof m.content === 'string' && m.content.length > DROPPED.length && !m.content.startsWith(DROPPED.slice(0, 30)) ? [i] : []));
-  for (const i of results.slice(0, -keep)) {
-    const id = kept && `r${kept.size + 1}`;
-    if (id) kept.set(id, messages[i].content as string);
-    messages[i] = { ...(messages[i] as ChatCompletionToolMessageParam), content: id ? droppedAs(id) : DROPPED };
-  }
+  for (const i of results.slice(0, -keep)) messages[i] = { ...(messages[i] as ChatCompletionToolMessageParam), content: DROPPED };
   const prunedImgs = pruneOldImages(messages, 1);
   return results.length > keep || prunedImgs > 0;
 }
