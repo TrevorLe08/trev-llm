@@ -1,6 +1,6 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useNavigate } from 'react-router';
-import { FilePen, GraduationCap, Minimize2, Puzzle, ScanSearch } from 'lucide-react';
+import { FilePen, Globe, GraduationCap, Lightbulb, ListChecks, Minimize2, Puzzle, ScanSearch } from 'lucide-react';
 import type { Skill } from '@/types.ts';
 import { cn } from '@/lib/utils';
 
@@ -11,6 +11,9 @@ export const COMMANDS: { name: string; description: string; icon: typeof Minimiz
   { name: 'tutor', description: "Be taught a topic from this notebook's sources, one question at a time (add the topic after it)", icon: GraduationCap, notebook: true },
   { name: 'init', description: 'Write AGENTS.md for this folder: how to build, test and run it, for later runs', icon: FilePen, agent: true },
   { name: 'review', description: 'Review code changes and report problems (uncommitted by default; or a commit, branch or PR after it)', icon: ScanSearch, agent: true },
+  { name: 'plan', description: 'Ask what is unclear, plan the steps and wait for your OK before changing anything (add the task after it)', icon: ListChecks, agent: true },
+  { name: 'browser', description: 'Do the task in the browser: open the page, use it and say what it saw (add the task after it)', icon: Globe, agent: true },
+  { name: 'learn', description: 'Write what this chat taught (your corrections, what failed) into AGENTS.md for later runs', icon: Lightbulb, agent: true },
 ];
 export const commandIcon = (name: string) => COMMANDS.find((c) => c.name === name)?.icon ?? Minimize2;
 export type Option = { kind: 'command' | 'skill'; name: string; description: string; dir?: string };

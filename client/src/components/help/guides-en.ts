@@ -479,6 +479,12 @@ No file yet? Type **/init**: the agent reads the folder (README, package and bui
 
 Type **/review** in an agent chat: the agent reads the uncommitted changes (git diff) and the code around them, and lists the problems it finds, most serious first, with file and line. It changes nothing. To review something else, say it after: \`/review the last commit\`, \`/review branch feat-x\`, \`/review PR 12\` (needs gh).
 
+## More agent commands
+
+- **/plan** with a task: the agent looks first, asks what is unclear (a card with choices), writes the steps and waits for your OK before it changes anything. The **Plan first** switch does the same for a whole new task.
+- **/browser** with a task: the agent opens the page in the browser (starting the dev server first), uses it and says what it saw: \`/browser check the login form\`. Without it, the browser tools come only when your message talks about a page, localhost or the UI.
+- **/learn**: the agent looks back over the chat (what you corrected, what failed before it worked) and writes it as short lessons in AGENTS.md, so later runs do not repeat it.
+
 ## Picking a model
 
 - The model must support **tool calling**. Either local or cloud models with strong tool calling work well for agent runs.

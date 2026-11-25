@@ -479,6 +479,12 @@ Chưa có file? Gõ **/init**: agent đọc folder (README, file package và bui
 
 Gõ **/review** trong chat agent: agent đọc các thay đổi chưa commit (git diff) cùng code xung quanh, rồi liệt kê lỗi tìm được, nặng nhất trước, kèm file và dòng. Nó không sửa gì. Muốn soát thứ khác thì ghi sau lệnh: \`/review commit cuối\`, \`/review nhánh feat-x\`, \`/review PR 12\` (cần gh).
 
+## Các lệnh agent khác
+
+- **/plan** kèm việc cần làm: agent xem trước, hỏi điều chưa rõ (thẻ có lựa chọn), viết các bước rồi chờ bạn OK mới sửa. Công tắc **Plan first** làm việc này cho cả một task mới.
+- **/browser** kèm việc cần làm: agent mở trang trong trình duyệt (bật dev server trước nếu cần), dùng thử và kể lại những gì thấy: \`/browser kiểm tra form đăng nhập\`. Không có lệnh này thì tool trình duyệt chỉ bật khi tin nhắn nói tới trang web, localhost hay giao diện.
+- **/learn**: agent xem lại cuộc chat (chỗ bạn sửa nó, lệnh hỏng rồi mới được) và ghi thành bài học ngắn trong AGENTS.md để các lượt sau không lặp lại.
+
 ## Chọn model
 
 - Model phải hỗ trợ **tool calling**. Model chạy trên máy hay model cloud hỗ trợ tốt tool calling đều dùng ổn cho lượt agent.
