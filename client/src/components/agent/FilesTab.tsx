@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ChevronRight, FileDiff, Globe, Maximize2, Minimize2, Undo2 } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, FileDiff, Globe, ListTree, Maximize2, Minimize2, MoreHorizontal, Undo2 } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { openPage } from './BrowserView.tsx';
 import { api } from '@/api/client.ts';
 import { folderKey } from '@/state/chat.ts';
@@ -16,7 +17,7 @@ import { FileIcon } from '@/components/chat/FileChip.tsx';
 import { Code, MarkdownFile } from '@/components/chat/Markdown.tsx';
 import { LineCounts } from '@/components/chat/ToolCallCard.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
-import { setPanelWide, useStore } from '@/state/store.ts';
+import { setFileView, setPanelWide, useStore, type FileView } from '@/state/store.ts';
 
 interface Review {
   runs: string[]; // the replies that have a snapshot to compare with
@@ -60,6 +61,25 @@ export default function FilesTab({ conversationId, replies, busy, touched, onUnd
     setPanelWide(!!open);
   }, [open]);
   useEffect(() => () => void setPanelWide(false), []);
+  const view = useStore((s) => s.fileView);
+  const side = useStore((s) => s.panelSide);
+  const [shut, setShut] = useState(0); // Collapse all folders: the tree drawn again, every folder closed
+  const filterRef = useRef<HTMLInputElement>(null);
+  // Go to file: the filter of the folder's tree, shown beside an open file if it was hidden
+  const goTo = () => {
+    if (open && !view.tree) setFileView({ tree: true });
+    setTimeout(() => (filterRef.current?.focus(), filterRef.current?.select())); // once the tree is drawn
+  };
+  // the editor's keys while this tab shows: Ctrl+P goes to a file, Ctrl+Shift+Y shows or hides the tree beside a file
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.code === 'KeyP' && !e.shiftKey) (e.preventDefault(), goTo());
+      else if (e.code === 'KeyY' && e.shiftKey && open) (e.preventDefault(), setFileView({ tree: !view.tree }));
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  });
   const live = { refetchInterval: busy ? 5000 : (false as const), placeholderData: <T,>(p: T) => p }; // a run changes the folder as it goes
   const changes = useQuery({
     queryKey: [...folderKey(conversationId), 'changes', picked ?? '', replies.length, busy],
@@ -85,7 +105,7 @@ export default function FilesTab({ conversationId, replies, busy, touched, onUnd
     const c = byPath.get(path);
     return (
       <li key={path} className="group/file relative">
-        <button type="button" className={ROW} style={{ paddingLeft: `${0.25 + depth * 0.875}rem` }} onClick={() => setOpen(path)} title={path}>
+        <button type="button" className={cn(ROW, open === path && 'bg-accent')} style={{ paddingLeft: `${0.25 + depth * 0.875}rem` }} onClick={() => setOpen(path)} title={path} aria-current={open === path || undefined}>
           <FileIcon name={path} className="size-4" />
           <span className={cn('min-w-0 truncate', c && statusOf(c)[2], c?.status === 'D' && 'line-through')}>{base(path)}</span>
           {whole && path.includes('/') && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{path.slice(0, path.lastIndexOf('/'))}</span>}
@@ -112,8 +132,49 @@ export default function FilesTab({ conversationId, replies, busy, touched, onUnd
     );
   };
 
-  // the open file takes the tab's place, beside the chat, as an editor's file pane (not a dialog over the chat)
-  if (open) return <FileReview key={open} conversationId={conversationId} path={open} change={byPath.get(open)} from={from ?? undefined} busy={busy} onUndo={onUndo} onClose={() => setOpen(null)} />;
+  // the folder's tree with its filter (Enter opens the first file found): under the changed files, or beside an open file
+  const folder = (className?: string) => (
+    <section className={cn('space-y-2', className)} aria-label="Folder">
+      <Input
+        ref={filterRef}
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && found?.[0]) setOpen(found[0]);
+          if (e.key === 'Escape' && filter) (e.stopPropagation(), setFilter(''));
+        }}
+        placeholder="Go to file… (Ctrl+P)"
+        aria-label="Filter files"
+        className="h-8 text-sm"
+      />
+      {tree.error ? (
+        <p className="text-muted-foreground">{tree.error.message}</p>
+      ) : !tree.data ? (
+        <Spinner className="mx-auto size-5 text-muted-foreground" />
+      ) : found ? (
+        <ul>{found.length ? found.map((p) => fileRow(p, 0, true)) : <li className="px-1 text-muted-foreground">No file matches.</li>}</ul>
+      ) : (
+        <ul key={shut}>
+          <Folder dir={folderTree(tree.data.files, files)} depth={0} fileRow={fileRow} />
+        </ul>
+      )}
+      {tree.data?.more && <p className="text-xs text-muted-foreground">A big folder: only its first 5,000 entries are listed.</p>}
+    </section>
+  );
+
+  // the open file takes the tab's place, beside the chat, as an editor's file pane (not a dialog over the chat), with the
+  // tree beside it when asked: on the panel's outer edge by default, so the file sits next to the chat
+  if (open) {
+    const file = <FileReview key={open} conversationId={conversationId} path={open} change={byPath.get(open)} from={from ?? undefined} busy={busy} onUndo={onUndo} onClose={() => setOpen(null)} view={view} onGoTo={goTo} onCollapse={() => setShut((n) => n + 1)} />;
+    if (!view.tree) return file;
+    const treeLeft = view.treeAt === 'auto' ? side === 'left' : view.treeAt === 'left';
+    return (
+      <div className={cn('flex min-h-full gap-3', !treeLeft && 'flex-row-reverse')}>
+        <aside className={cn('sticky top-0 max-h-[calc(100dvh-7rem)] w-56 shrink-0 self-start overflow-y-auto', treeLeft ? 'border-r pr-2' : 'border-l pl-2')}>{folder()}</aside>
+        <div className="min-w-0 flex-1">{file}</div>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -178,21 +239,7 @@ export default function FilesTab({ conversationId, replies, busy, touched, onUnd
         )}
       </section>
 
-      <section className="space-y-2 border-t pt-3" aria-label="Folder">
-        <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter files…" aria-label="Filter files" className="h-8 text-sm" />
-        {tree.error ? (
-          <p className="text-muted-foreground">{tree.error.message}</p>
-        ) : !tree.data ? (
-          <Spinner className="mx-auto size-5 text-muted-foreground" />
-        ) : found ? (
-          <ul>{found.length ? found.map((p) => fileRow(p, 0, true)) : <li className="px-1 text-muted-foreground">No file matches.</li>}</ul>
-        ) : (
-          <ul>
-            <Folder dir={folderTree(tree.data.files, files)} depth={0} fileRow={fileRow} />
-          </ul>
-        )}
-        {tree.data?.more && <p className="text-xs text-muted-foreground">A big folder: only its first 5,000 entries are listed.</p>}
-      </section>
+      {folder('border-t pt-3')}
 
     </>
   );
@@ -230,7 +277,8 @@ function FolderRow({ dir, depth, fileRow }: { dir: Dir; depth: number; fileRow: 
 }
 
 // One file of the folder: its path, what changed in it since `from` (red and green lines), and the file as it is now.
-function FileReview({ conversationId, path, change, from, busy, onUndo, onClose }: { conversationId: string; path: string; change?: Changed; from?: string; busy: boolean; onUndo: (replyId: string, paths?: string[]) => void; onClose: () => void }) {
+// view: how it is drawn (the store's, set from its ⋯ menu as an editor's view settings)
+function FileReview({ conversationId, path, change, from, busy, onUndo, onClose, view, onGoTo, onCollapse }: { conversationId: string; path: string; change?: Changed; from?: string; busy: boolean; onUndo: (replyId: string, paths?: string[]) => void; onClose: () => void; view: FileView; onGoTo: () => void; onCollapse: () => void }) {
   const gone = change?.status === 'D';
   const [tab, setTab] = useState<'diff' | 'file'>(change ? 'diff' : 'file');
   const picture = PICTURE.test(path);
@@ -245,13 +293,18 @@ function FileReview({ conversationId, path, change, from, busy, onUndo, onClose 
   const parts = path.split('/');
   const markdown = /\.(md|markdown)$/i.test(path);
   const wide = useStore((st) => st.panelWide);
+  const codeView = { className: cn('my-0 text-xs', view.wrap && 'code-wrap', view.guides && 'code-guides', view.whitespace && 'show-ws'), show: { whitespace: view.whitespace, guides: view.guides, tabSize: view.tabSize } };
+  const toggle = (k: 'wrap' | 'guides' | 'whitespace' | 'pastEnd' | 'tree') => setFileView({ [k]: !view[k] });
+  const checked = (on: boolean) => <Check className={cn('ml-auto', !on && 'invisible')} />;
+  const keys = (k: string) => <span className="ml-auto text-xs text-muted-foreground">{k}</span>;
   const tabBtn = (on: boolean, label: string, pick: () => void) => (
     <button key={label} role="tab" aria-selected={on} onClick={pick} className={cn('cursor-pointer rounded-md px-2.5 py-1 text-sm text-muted-foreground hover:text-foreground', on && 'bg-muted font-medium text-foreground')}>
       {label}
     </button>
   );
   return (
-    <section className="flex min-h-full flex-col gap-3" aria-label={`File ${path}`} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+    // Esc goes back to the files, but not an Esc that closes its menu: a portal, whose keys still come up here
+    <section className={cn('flex min-h-full flex-col gap-3', view.pastEnd && 'pb-[60vh]')} style={{ tabSize: view.tabSize }} aria-label={`File ${path}`} onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.contains(e.target as Node) && onClose()}>
       <div className="flex items-center gap-1.5">
         <Button variant="ghost" size="icon-sm" className="-ml-1.5 shrink-0" onClick={onClose} aria-label="Back to the files" title="Back to the files (Esc)" autoFocus>
           <ArrowLeft />
@@ -265,6 +318,59 @@ function FileReview({ conversationId, path, change, from, busy, onUndo, onClose 
           </span>
         )}
         <span className="flex-1" />
+        <Button variant="ghost" size="icon-sm" className={cn('shrink-0', view.tree && 'bg-accent')} onClick={() => toggle('tree')} aria-label="Show file tree" aria-pressed={view.tree} title="Show file tree (Ctrl+Shift+Y)">
+          <ListTree />
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label="View options" title="View options">
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuItem onSelect={onGoTo}>Go to file {keys('Ctrl+P')}</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => toggle('tree')}>Show file tree {view.tree ? checked(true) : keys('Ctrl+Shift+Y')}</DropdownMenuItem>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                File tree position <span className="ml-auto pl-3 text-xs text-muted-foreground capitalize">{view.treeAt === 'auto' ? 'Automatic' : view.treeAt}</span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {(['auto', 'left', 'right'] as const).map((at) => (
+                  <DropdownMenuItem key={at} onSelect={() => setFileView({ treeAt: at, tree: true })} title={at === 'auto' ? 'On the panel’s outer edge, so the file sits next to the chat' : undefined}>
+                    {at === 'auto' ? 'Automatic' : at === 'left' ? 'Left' : 'Right'} {checked(view.treeAt === at)}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={!view.tree} onSelect={onCollapse}>
+              Collapse all folders
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={(e) => (e.preventDefault(), toggle('wrap'))}>Word wrap {checked(view.wrap)}</DropdownMenuItem>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                Tab size <span className="ml-auto pl-3 text-xs text-muted-foreground">{view.tabSize}</span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {[2, 4, 8].map((n) => (
+                  <DropdownMenuItem key={n} onSelect={() => setFileView({ tabSize: n })}>
+                    {n} {checked(view.tabSize === n)}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>More settings</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="w-52">
+                <DropdownMenuItem onSelect={(e) => (e.preventDefault(), toggle('guides'))}>Indent guides {checked(view.guides)}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={(e) => (e.preventDefault(), toggle('whitespace'))}>Show whitespace {checked(view.whitespace)}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={(e) => (e.preventDefault(), toggle('pastEnd'))}>Scroll past end {checked(view.pastEnd)}</DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={() => setPanelWide(!wide)} aria-label={wide ? 'Narrow the panel' : 'Widen the panel to read'} title={wide ? 'Narrow the panel' : 'Widen the panel to read'} aria-pressed={wide}>
           {wide ? <Minimize2 /> : <Maximize2 />}
         </Button>
@@ -298,7 +404,7 @@ function FileReview({ conversationId, path, change, from, busy, onUndo, onClose 
           ) : lines === undefined ? (
             <Spinner className="mx-auto size-5 text-muted-foreground" />
           ) : lines ? (
-            <Code lang={langOf(path)} text={lines.text} gutter={lines.gutter} marks={lines.marks} bare className="my-0 text-xs" />
+            <Code lang={langOf(path)} text={lines.text} gutter={lines.gutter} marks={lines.marks} bare {...codeView} />
           ) : (
             <p className="text-sm text-muted-foreground">{diff.data?.patch ? 'Not a text file: there are no lines to compare.' : 'Nothing differs in this file now.'}</p>
           )
@@ -311,7 +417,7 @@ function FileReview({ conversationId, path, change, from, busy, onUndo, onClose 
         ) : markdown ? (
           <MarkdownFile text={file.data.text} />
         ) : (
-          <Code lang={langOf(path)} text={file.data.text.replace(/\r\n/g, '\n').replace(/\n$/, '')} start={1} bare className="my-0 text-xs" />
+          <Code lang={langOf(path)} text={file.data.text.replace(/\r\n/g, '\n').replace(/\n$/, '')} start={1} bare {...codeView} />
         )}
       </div>
     </section>

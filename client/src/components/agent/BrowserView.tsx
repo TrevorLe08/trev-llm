@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Camera, Check, Copy, Eraser, ExternalLink, Globe, Maximize2, Minimize2, MonitorSmartphone, MoreHorizontal, PanelRightClose, Plus, RotateCw, Server, Square, SquareTerminal, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Camera, Check, Copy, Eraser, ExternalLink, Globe, Maximize2, Minimize2, MonitorSmartphone, MoreHorizontal, Plus, RotateCw, Server, Square, SquareTerminal, X } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { downloadBlob } from '@/lib/study-export.ts';
@@ -162,7 +162,7 @@ export function ServerList({ conversationId, jobs, busy, className }: { conversa
 // addresses in it as in a browser, on the same page the agent works on (its pointer drawn in it), but not while a run
 // goes on: then the page is the agent's. A browser closed is an empty view, not its last picture.
 // expanded: the view takes the chat's place too (ChatPage, ?browser=full)
-export default function BrowserView({ conversationId, steps, busy, onClose, rightAction, expanded = false, onExpand }: { conversationId: string; steps: ToolCall[]; busy: boolean; onClose: () => void; rightAction?: ReactNode; expanded?: boolean; onExpand?: () => void }) {
+export default function BrowserView({ conversationId, steps, busy, onClose, expanded = false, onExpand }: { conversationId: string; steps: ToolCall[]; busy: boolean; onClose: () => void; expanded?: boolean; onExpand?: () => void }) {
   const [, setParams] = useSearchParams();
   const step = steps.at(-1);
   const working = !!step && browserBusy(step);
@@ -356,10 +356,6 @@ export default function BrowserView({ conversationId, steps, busy, onClose, righ
               {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
             </button>
           )}
-          <button className={bar} onClick={onClose} aria-label="Hide the browser view" title="Hide the browser view (the browser stays open: close its tabs to shut it)">
-            <PanelRightClose className="size-4" />
-          </button>
-          {rightAction}
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1 border-b px-2 py-1.5">

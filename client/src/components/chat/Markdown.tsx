@@ -12,7 +12,7 @@ import type { Stats } from '@/types.ts';
 import { CiteContext, CiteRef } from '@/components/chat/Citations.tsx';
 import ZoomImage from '@/components/chat/ZoomImage.tsx';
 import { hostOf, isOwnImage } from '@/lib/images';
-import { PLAIN, stripLineNumbers } from '@/lib/code-lines';
+import { PLAIN, indentStarts, stripLineNumbers } from '@/lib/code-lines';
 import UiBlock, { UiLive, UiOpen } from '@/components/ui-intelligent/UiBlock.tsx';
 import { cn } from '@/lib/utils';
 
@@ -34,7 +34,10 @@ function CodeBlock({ children }: ComponentProps<'pre'> & ExtraProps) {
 // and what a tool call read, ran, wrote or found (lib/tool-view.ts). `start`: the lines are numbered from it. `gutter`:
 // each line's own number instead. `marks`: per line, '+' for a line an edit added and '-' for one it removed.
 // `bare`: no bar with the language and Copy above the code (a tool call's blocks: the step's line already names them).
-export function Code({ lang, text, start, bare, gutter, marks, className }: { lang?: string; text: string; start?: number; bare?: boolean; gutter?: string[]; marks?: string; className?: string }) {
+// show: spaces and tabs (whitespace) and the indent levels (guides) as spans the caller's CSS draws (.show-ws,
+// .code-guides in index.css): the text itself is not changed, so a copy gets the real characters
+type Show = { whitespace?: boolean; guides?: boolean; tabSize?: number };
+export function Code({ lang, text, start, bare, gutter, marks, show, className }: { lang?: string; text: string; start?: number; bare?: boolean; gutter?: string[]; marks?: string; show?: Show; className?: string }) {
   const lines = text.split('\n');
   const numbered = start !== undefined || !!gutter;
   const first = start ?? 1;
@@ -49,6 +52,7 @@ export function Code({ lang, text, start, bare, gutter, marks, className }: { la
 
   useEffect(() => {
     let alive = true;
+    const guideStarts: Set<number>[] = [];
     const known = !!lang && (lang in bundledLanguages || lang in bundledLanguagesAlias);
     // A block that grows every frame is highlighted once its text holds still (shiki on each frame would stall the
     // stream); the first run, for a finished message, goes straight away.
@@ -64,6 +68,25 @@ export function Code({ lang, text, start, bare, gutter, marks, className }: { la
                 if (gutter) node.properties['data-n'] = gutter[n - 1] ?? '';
                 if (markOf(n - 1)) this.addClassToHast(node, markOf(n - 1));
               },
+              span(node, n, col) {
+                if (!show?.whitespace && !show?.guides) return;
+                const t = node.children[0];
+                if (node.children.length !== 1 || t.type !== 'text' || !/[ \t]/.test(t.value)) return;
+                const starts = show.guides ? (guideStarts[n - 1] ??= indentStarts(lines[n - 1] ?? '', show.tabSize ?? 4)) : null;
+                const out: typeof node.children = [];
+                let plain = '';
+                [...t.value].forEach((ch, i) => {
+                  const ws = ch === ' ' || ch === '\t';
+                  const guide = !!starts?.has(col + i);
+                  if (!guide && !(ws && show.whitespace)) return void (plain += ch);
+                  if (plain) out.push({ type: 'text', value: plain });
+                  plain = '';
+                  const cls = [ws && show.whitespace && 'ws', guide && 'ig', ch === '\t' && 'tab'].filter(Boolean).join(' ');
+                  out.push({ type: 'element', tagName: 'span', properties: { class: cls }, children: [{ type: 'text', value: ch }] });
+                });
+                if (plain) out.push({ type: 'text', value: plain });
+                node.children = out;
+              },
             },
           ],
         })
@@ -77,7 +100,7 @@ export function Code({ lang, text, start, bare, gutter, marks, className }: { la
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- gutter by its text (gutterKey), markOf by marks
-  }, [text, lang, gutterKey, marks]);
+  }, [text, lang, gutterKey, marks, show?.whitespace, show?.guides, show?.tabSize]);
 
   return (
     <div className={cn('not-prose my-3 overflow-hidden rounded-lg border bg-[#fafafa] text-[0.875rem] dark:border-white/10 dark:bg-[#282c34]', className)}>

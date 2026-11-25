@@ -29,6 +29,8 @@ interface State {
   sidebarWidth: number;
   paramsWidth: number;
   panelWide: boolean; // a file is read in the right panel made wide (agent/FilesTab.tsx); not kept
+  panelSide: 'left' | 'right'; // which side of the chat the info / run panel sits on
+  fileView: FileView; // how the run panel's Files tab shows a file (agent/FilesTab.tsx)
   notebookPanels: NotebookPanels; // the side panels of a notebook's own screen
   theme: Theme;
   dark: boolean; // what is shown: the theme, or the OS setting for 'system'
@@ -82,6 +84,18 @@ const OS_DARK = matchMedia('(prefers-color-scheme: dark)');
 const resolveDark = (t: Theme) => (t === 'system' ? OS_DARK.matches : t === 'dark');
 const NARROW = matchMedia('(max-width: 1024px)'); // css px, whatever the text size
 
+// tree: the folder's tree beside an open file (at: auto puts it on the panel's outer edge); pastEnd: room after the last line
+export interface FileView {
+  wrap: boolean;
+  tabSize: number;
+  guides: boolean;
+  whitespace: boolean;
+  pastEnd: boolean;
+  tree: boolean;
+  treeAt: 'auto' | 'left' | 'right';
+}
+const FILE_VIEW: FileView = { wrap: true, tabSize: 4, guides: true, whitespace: false, pastEnd: false, tree: false, treeAt: 'auto' };
+
 export const useStore = create<State>()(
   persist(
     (): State => ({
@@ -99,6 +113,8 @@ export const useStore = create<State>()(
       sidebarWidth: 256,
       paramsWidth: 320,
       panelWide: false,
+      panelSide: 'right',
+      fileView: FILE_VIEW,
       notebookPanels: { left: 320, right: 360, showLeft: true, showRight: true },
       theme: 'system',
       dark: OS_DARK.matches,
@@ -117,8 +133,8 @@ export const useStore = create<State>()(
     {
       name: 'web-genai',
       version: 3,
-      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }) =>
-        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }),
+      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }) =>
+        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
       // Before v2 a light/dark choice was stored as `dark`. Before v3 Personalization had its own custom instructions:
       // they join the default system prompt too.
@@ -161,6 +177,9 @@ export const toggleSidebar = () => (get().narrow ? toggleDrawer('sidebar') : set
 export const setSidebarWidth = (sidebarWidth: number) => set({ sidebarWidth });
 export const setParamsWidth = (paramsWidth: number) => set({ paramsWidth });
 export const setPanelWide = (panelWide: boolean) => set({ panelWide });
+export const setPanelSide = (panelSide: 'left' | 'right') => set({ panelSide });
+// fields added later come in with their default (an older saved fileView lacks them)
+export const setFileView = (v: Partial<FileView>) => set((s) => ({ fileView: { ...FILE_VIEW, ...s.fileView, ...v } }));
 export const setNotebookPanels = (patch: Partial<NotebookPanels>) => set((s) => ({ notebookPanels: { ...s.notebookPanels, ...patch } }));
 export const toggleNotebookPanel = (side: 'left' | 'right') =>
   get().narrow ? toggleDrawer(side === 'left' ? 'sources' : 'studio') : set((s) => ({ notebookPanels: { ...s.notebookPanels, [side === 'left' ? 'showLeft' : 'showRight']: !s.notebookPanels[side === 'left' ? 'showLeft' : 'showRight'] } }));

@@ -18,3 +18,15 @@ export function stripLineNumbers(code: string): { text: string; start: number } 
   const pad = tab ? 1 : Math.min(...filled.map((r) => /^ */.exec(r)![0].length));
   return { text: rest.map((r) => r.slice(Math.min(pad, r.length - r.trimStart().length))).join('\n'), start };
 }
+
+// Where each indent level begins in a line's leading spaces and tabs: a tab is a level, and so is every `tab` columns of spaces.
+export function indentStarts(line: string, tab: number) {
+  const starts = new Set<number>();
+  if (line.trim() === '') return starts; // a blank line draws none
+  let col = 0;
+  for (let i = 0; i < line.length && (line[i] === ' ' || line[i] === '\t'); i++) {
+    if (line[i] === '\t' || col % tab === 0) starts.add(i);
+    col += line[i] === '\t' ? tab - (col % tab) : 1;
+  }
+  return starts;
+}

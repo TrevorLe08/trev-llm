@@ -1,14 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { noAnsi } from '@/lib/tool-view.ts';
-import { Bot, ChevronRight, Circle, CircleCheck, CircleDollarSign, FileDiff, Info, ListChecks, PanelRightClose, SquareTerminal } from 'lucide-react';
+import { Bot, Check, ChevronRight, Circle, CircleCheck, CircleDollarSign, FileDiff, Globe, Info, ListChecks, MoreHorizontal, PanelLeftClose, PanelRightClose, SquareTerminal } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
 import { folderKey, undoneText, type Undone } from '@/state/chat.ts';
 import FilesTab from '@/components/agent/FilesTab.tsx';
-import { ServerList, useBackground } from '@/components/agent/BrowserView.tsx';
+import BrowserView, { ServerList, useBackground, useBrowserSteps } from '@/components/agent/BrowserView.tsx';
 import { useSearchParams } from 'react-router';
-import { closeDrawer, guard, useStore } from '@/state/store.ts';
+import { closeDrawer, guard, setPanelSide, useStore } from '@/state/store.ts';
 import { usePrices } from '@/state/models.ts';
 import { fmtUsd, replyCost } from '@/lib/cost.ts';
 import { cn, fmtDuration } from '@/lib/utils';
@@ -40,6 +41,7 @@ const TABS = [
   ['plan', 'Plan', ListChecks],
   ['files', 'Files', FileDiff],
   ['commands', 'Commands', SquareTerminal],
+  ['browser', 'Browser', Globe],
   ['helpers', 'Subagents', Bot],
   ['cost', 'Cost', CircleDollarSign],
   ['info', 'Info', Info],
@@ -77,9 +79,23 @@ const Empty = ({ icon, children }: { icon: ReactNode; children: string }) => (
 
 // An agent run's side panel: its plan, the files it changed (each run and file can be undone), the commands it ran
 // with their output, the helpers it gave searches to (each opens as a page of its own), and what it cost. Built from the replies' steps, and from the reply being written while it runs.
-export default function RunPanel({ conversationId, data, onClose }: { conversationId: string; data: ConvView; onClose?: () => void }) {
-  const [tab, setTab] = useState<Tab>('plan');
+// The Browser tab is the agent's browser (BrowserView.tsx), shown while the address has ?browser (live, or full: the
+// panel takes the chat's place too); any other tab drops it, so the Composer's Browser button and links to a page open it.
+// inset: room on the left for the app's sidebar button (Layout.tsx), which floats over a panel on the left
+export default function RunPanel({ conversationId, data, onClose, inset = false }: { conversationId: string; data: ConvView; onClose?: () => void; inset?: boolean }) {
+  const [picked, setPicked] = useState<Exclude<Tab, 'browser'>>('plan');
   const [params, setParams] = useSearchParams(); // ?helper=<call id>: the helper whose page is open
+  const browserAt = params.get('browser');
+  const tab: Tab = browserAt ? 'browser' : picked;
+  // one change of the address for each (`drop`: more params to take off): two in a row would each start from the same
+  // address, the second undoing the first
+  const setTab = (t: Tab, drop: string[] = []) => {
+    if (t !== 'browser') setPicked(t);
+    if (!drop.length && (t === 'browser') === !!browserAt) return;
+    setParams((p) => (t === 'browser' ? p.get('browser') || p.set('browser', 'live') : p.delete('browser'), drop.forEach((k) => p.delete(k)), p), { replace: true });
+  };
+  const side = useStore((s) => s.panelSide);
+  const narrow = useStore((s) => s.narrow);
   // ?file=<path>: a file named in the chat (ToolCallCard), opened in the Files tab once and then dropped from the address
   // a path the model wrote in full is made relative to its folder, as the tab lists them
   // shortcut: two folders with the same name get "-2" in the tab, not matched here; match workspaceRoots' names if that bites
@@ -102,9 +118,7 @@ export default function RunPanel({ conversationId, data, onClose }: { conversati
   // ?tab=<tab>: a tab asked for from elsewhere (the browser's "Show dev server logs"), opened once
   const askedTab = params.get('tab');
   useEffect(() => {
-    if (!askedTab) return;
-    if (TABS.some(([id]) => id === askedTab)) setTab(askedTab as Tab);
-    setParams((p) => (p.delete('tab'), p), { replace: true });
+    if (askedTab) setTab(TABS.some(([id]) => id === askedTab) ? (askedTab as Tab) : tab, ['tab']);
   }, [askedTab]);
   const fileShown = () => setParams((p) => (p.delete('file'), p), { replace: true });
   const streaming = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming : null));
@@ -115,6 +129,8 @@ export default function RunPanel({ conversationId, data, onClose }: { conversati
   if (streaming && !replies.some((r) => r.id === streaming.id)) replies.push({ id: streaming.id, stats: null, model: null, calls: streaming.rounds.flatMap((r) => r.calls) });
   const busy = !!streaming || !!data.active;
   const calls = replies.flatMap((r) => r.calls);
+  const browserSteps = useBrowserSteps(conversationId, data);
+  const browsing = !!streaming && streaming.rounds.some((r) => r.calls.some((c) => c.name.startsWith('browser_'))); // the agent uses it now
 
   const plan = calls.findLast((c) => c.name === 'todo_write');
   const items = ((plan && (argsOf(plan).todos ?? argsOf(plan).items)) ?? []) as { text?: string; done?: boolean }[]; // items: the name before
@@ -175,9 +191,9 @@ export default function RunPanel({ conversationId, data, onClose }: { conversati
 
   return (
     <div className="flex h-full flex-col bg-sidebar/50">
-      {/* one row of icons; the open tab is wider and shows its name */}
-      <div className="flex shrink-0 items-center gap-1.5 pt-3 pr-3 pl-2">
-        <div className="flex min-w-0 flex-1 gap-0.5 rounded-lg bg-muted p-0.5" role="tablist" aria-label="Run">
+      {/* a row of icon buttons, each a tab named by its tooltip; the panel's menu and close at the end */}
+      <div className={cn('flex shrink-0 items-center gap-0.5 border-b px-2 py-1.5', inset && 'pl-12')}>
+        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto" role="tablist" aria-label="Run">
           {TABS.map(([id, label, Icon]) => (
             <button
               key={id}
@@ -186,24 +202,48 @@ export default function RunPanel({ conversationId, data, onClose }: { conversati
               aria-label={label}
               title={label}
               onClick={() => setTab(id)}
-              className={cn(
-                'relative flex h-7 min-w-6 cursor-pointer items-center justify-center gap-1.5 rounded-md px-1 text-[0.8125rem] text-muted-foreground transition-colors hover:text-foreground',
-                tab === id && 'min-w-0 flex-1 bg-background font-medium text-foreground shadow-xs',
-              )}
+              className={cn('relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground', tab === id && 'bg-sidebar-accent text-foreground')}
             >
-              <Icon className="size-4 shrink-0" />
-              {tab === id && <span className="truncate">{label}</span>}
-              {id === 'commands' && live > 0 && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-green-500" title={`${live} running in the background`} />}
+              <Icon className="size-4" />
+              {id === 'commands' && live > 0 && <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-green-500" title={`${live} running in the background`} />}
+              {id === 'browser' && browsing && tab !== 'browser' && <span className="absolute top-1.5 right-1.5 size-1.5 animate-pulse rounded-full bg-red-500" title="The agent is using the browser" />}
             </button>
           ))}
         </div>
+        {!narrow && (
+          <DropdownMenu>
+            <DropdownMenuTrigger className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground" aria-label="Panel options" title="Panel options">
+              <MoreHorizontal className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <div className="px-2 py-1.5 text-xs text-muted-foreground">Panel position</div>
+              {(['left', 'right'] as const).map((s) => (
+                <DropdownMenuItem key={s} onSelect={() => setPanelSide(s)}>
+                  <Check className={cn(side !== s && 'invisible')} /> {s === 'left' ? 'Left of the chat' : 'Right of the chat'}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         {onClose && (
           <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground hover:bg-sidebar-accent" onClick={onClose} aria-label="Hide run panel" title="Hide run panel">
-            <PanelRightClose />
+            {side === 'left' && !narrow ? <PanelLeftClose /> : <PanelRightClose />}
           </Button>
         )}
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm">
+      {tab === 'browser' && (
+        <div className="flex min-h-0 flex-1">
+        <BrowserView
+          conversationId={conversationId}
+          steps={browserSteps}
+          busy={busy}
+          onClose={() => setTab(picked)}
+          expanded={browserAt === 'full'}
+          onExpand={narrow ? undefined : () => setParams((p) => (p.set('browser', browserAt === 'full' ? 'live' : 'full'), p), { replace: true })}
+        />
+        </div>
+      )}
+      <div className={cn('min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm', tab === 'browser' && 'hidden')}>
         {tab === 'plan' &&
           (items.length ? (
             <>

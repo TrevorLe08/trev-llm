@@ -298,6 +298,56 @@ code,
   box-shadow: inset 3px 0 0 rgb(248 81 73);
 }
 
+/* The Files tab's file view (agent/FilesTab.tsx). code-wrap: long lines wrap, each line a row whose number hangs
+   before its wrapped part. show-ws, code-guides: Code's `show` spans, a dot for a space, an arrow for a tab, and a
+   thin line where each indent level begins. */
+.code-wrap pre {
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere;
+}
+.code-wrap code {
+  display: flex !important;
+  flex-direction: column;
+  width: auto !important;
+}
+.code-wrap .code-lines .line {
+  padding-left: calc(var(--gutter) + 1.25rem);
+  text-indent: calc(-1 * (var(--gutter) + 1.25rem));
+}
+.code-wrap .code-rows .line {
+  padding-left: calc(1rem + var(--gutter) + 1.25rem);
+}
+.code-wrap .line::before,
+.code-wrap .line span {
+  text-indent: 0;
+}
+.show-ws .ws {
+  position: relative;
+}
+.show-ws .ws::after {
+  content: '·';
+  position: absolute;
+  inset: 0;
+  text-align: center;
+  opacity: 0.4;
+  pointer-events: none;
+}
+.show-ws .ws.tab::after {
+  content: '→';
+  text-align: left;
+}
+.code-guides .ig {
+  box-shadow: inset 1px 0 0 rgb(0 0 0 / 0.14);
+}
+.dark .code-guides .ig {
+  box-shadow: inset 1px 0 0 rgb(255 255 255 / 0.12);
+}
+.code-guides .ig:not(.tab) {
+  display: inline-block;
+  height: 1lh;
+  vertical-align: top;
+}
+
 /* Collapsible <details> in chat (remark-br.ts): content slides open/closed, chevron turns. Browsers without
    ::details-content just open instantly. */
 .prose details {

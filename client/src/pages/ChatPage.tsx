@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useMatch, useParams, useSearchParams } from 'react-router';
-import { BookOpen, Bot, FolderOpen, Globe, PanelRightOpen, Pencil, Play, Undo2, X } from 'lucide-react';
+import { BookOpen, Bot, FolderOpen, Globe, PanelLeftOpen, PanelRightOpen, Pencil, Play, Undo2, X } from 'lucide-react';
 import AgentProjectDialog from '@/components/agent/AgentProjectDialog.tsx';
-import BrowserView, { useBrowserSteps } from '@/components/agent/BrowserView.tsx';
 import { cn } from '@/lib/utils';
 import HelperChat, { HelperIcon, helperBusy, helperName, useHelpers } from '@/components/agent/HelperChat.tsx';
 import { Button } from '@/components/ui/button';
@@ -33,6 +32,7 @@ export function ChatPage() {
   const showParams = useStore((s) => (s.narrow ? s.drawer === 'info' : s.showParams));
   const paramsWidth = useStore((s) => s.paramsWidth);
   const panelWide = useStore((s) => s.panelWide); // a file open wide in the run panel
+  const left = useStore((s) => s.panelSide === 'left'); // the panel on the chat's left
   const sidebarWidth = useStore((s) => s.sidebarWidth);
   const winWidth = useSyncExternalStore((on) => (addEventListener('resize', on), () => removeEventListener('resize', on)), () => innerWidth); // for the panel's widest
   const inAgent = !!useMatch('/agent/*');
@@ -71,17 +71,17 @@ export function ChatPage() {
     if (helperId) setOpened((ids) => (ids.includes(helperId) ? ids : [...ids, helperId]));
   }, [helperId]);
   const tabs = helpers.filter((c) => opened.includes(c.id)); // another run's ids match none
-  // The agent's browser (components/agent/BrowserView.tsx), shown with ?browser=live. It never opens by itself: the
-  // user opens it, or allows the agent's browser_open (AskCard.tsx); a run using it unseen puts a dot on the button.
-  const browserSteps = useBrowserSteps(conversationId ?? '', data);
+  // The agent's browser: the run panel's Browser tab (RunPanel.tsx), shown with ?browser=live, the panel opening for it.
+  // It never opens by itself: the user opens it, or allows the agent's browser_open (AskCard.tsx); a run using it unseen
+  // puts a dot on the button.
   const browserAt = params.get('browser');
-  const browserFull = browserAt === 'full'; // expanded over the chat's place (BrowserView's expand, Ctrl+Shift+\)
+  const browserFull = browserAt === 'full'; // the panel over the chat's place too (BrowserView's expand, Ctrl+Shift+\)
   const browserShown = !!browserAt && !!data && data.conversation.agent_dir !== null; // the user can open one before the agent does
   const browsing = useStore((s) => !!s.streaming && s.streaming.conversationId === conversationId && s.streaming.rounds.some((r) => r.calls.some((c) => c.name.startsWith('browser_'))));
   const showBrowser = (at: string | null) => setParams((p) => (at ? p.set('browser', at) : p.delete('browser'), p), { replace: true });
-  // about half the window, leaving the chat some 400 px beside the sidebar and the run panel
-  const browserStart = () => Math.round(Math.max(360, Math.min(window.innerWidth * 0.45, window.innerWidth - 980)));
-  const [browserWidth, setBrowserWidth] = useState(browserStart);
+  useEffect(() => {
+    if (browserShown && !showParams) toggleParams();
+  }, [browserShown]);
   const openHelper = (id: string | null) => setParams((p) => (id ? p.set('helper', id) : p.delete('helper'), p));
   const tabClass = 'flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md py-1 text-muted-foreground transition-colors hover:text-foreground';
   const tabOn = 'bg-muted font-medium text-foreground';
@@ -97,7 +97,10 @@ export function ChatPage() {
     if (desktop && agentRun && conversationId) void api(`/conversations/${conversationId}/browser/input`, 'POST', { kind: busy ? 'hold' : 'release' }).catch(() => undefined);
   }, [busy, agentRun, conversationId]);
   // an agent run's right panel: its plan, files, commands and cost, with the chat's Info as one tab
-  const panel = conversationId && data && data.conversation.agent_dir !== null ? <RunPanel conversationId={conversationId} data={data} onClose={toggleParams} /> : <InfoPanel conversationId={conversationId} onClose={toggleParams} />;
+  // hiding it puts the browser away too, or the panel would open again for it
+  const hidePanel = () => (browserAt && showBrowser(null), toggleParams());
+  const panel = conversationId && data && data.conversation.agent_dir !== null ? <RunPanel conversationId={conversationId} data={data} onClose={hidePanel} inset={left && sidebarGone && !narrow} /> : <InfoPanel conversationId={conversationId} onClose={toggleParams} />;
+  const ShowIcon = left ? PanelLeftOpen : PanelRightOpen;
 
   // an agent run's folder(s), helper tabs and run buttons sit in the strip over the chat box, after the provider
   const agentDirs = data?.conversation.agent_dirs?.length ? data.conversation.agent_dirs : data?.conversation.agent_dir ? [data.conversation.agent_dir] : [];
@@ -191,59 +194,39 @@ export function ChatPage() {
           <BookOpen className="size-3.5" /> {notebook.name}
         </Link>
       )}
-      <div className="relative flex min-h-0 flex-1">
-        {!inNotebook && !showParams && !browserShown && (
+      {/* the panel on the chat's right, or its left (row-reversed: the same order of parts, drawn the other way) */}
+      <div className={cn('relative flex min-h-0 flex-1', left && !narrow && 'flex-row-reverse')}>
+        {!inNotebook && !showParams && (
           <Button
             variant="ghost"
             size="icon-sm"
-            className="absolute top-3 right-3 z-20 bg-background/70 text-muted-foreground backdrop-blur-sm hover:bg-accent/80 hover:text-foreground"
+            className={cn('absolute top-3 z-20 bg-background/70 text-muted-foreground backdrop-blur-sm hover:bg-accent/80 hover:text-foreground', left && !narrow ? (sidebarGone ? 'left-12' : 'left-3') : 'right-3')}
             onClick={toggleParams}
             aria-label={agentRun ? 'Show run panel' : 'Show info panel'}
             title={agentRun ? 'Show run panel' : 'Show info panel'}
           >
-            <PanelRightOpen />
+            <ShowIcon />
           </Button>
         )}
         {/* the chat stays mounted under a helper's page, so it keeps its place and goes on following the run */}
-        <div className={helper || (browserShown && (narrow || browserFull)) ? 'hidden' : 'contents'}>
+        <div className={helper || (browserFull && !narrow) ? 'hidden' : 'contents'}>
           <ChatView conversationId={conversationId} strip={agentBar || undefined} />
         </div>
-        {helper && <HelperChat key={helper.id} call={helper} onBack={() => openHelper(null)} />}
-        {/* the agent's browser beside the chat, as wide as the user drags it; on a narrow screen in its place */}
-        {browserShown && !narrow && !browserFull && <ResizeHandle label="Browser width" edge="left" value={browserWidth} onChange={setBrowserWidth} min={360} max={1600} reset={browserStart()} />}
-        {browserShown && (
-          <div style={narrow || browserFull ? undefined : { width: browserWidth }} className={cn('flex min-w-0', narrow || browserFull ? 'flex-1' : 'shrink')}>
-            <BrowserView
-              conversationId={conversationId!}
-              steps={browserSteps}
-              busy={busy}
-              onClose={() => showBrowser(null)}
-              expanded={browserFull}
-              onExpand={narrow ? undefined : () => showBrowser(browserFull ? 'live' : 'full')}
-              rightAction={
-                !inNotebook && !showParams ? (
-                  <button
-                    className="flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground"
-                    onClick={toggleParams}
-                    aria-label={agentRun ? 'Show run panel' : 'Show info panel'}
-                    title={agentRun ? 'Show run panel' : 'Show info panel'}
-                  >
-                    <PanelRightOpen className="size-4" />
-                  </button>
-                ) : undefined
-              }
-            />
-          </div>
-        )}
-        {!inNotebook && !narrow && showParams && <ResizeHandle label="Info panel width" edge="left" value={paramsWidth} onChange={setParamsWidth} min={260} max={Math.max(560, winWidth - (sidebarOpen ? sidebarWidth : 0) - CHAT_ROOM)} reset={320} />}
+        {helper && !(browserFull && !narrow) && <HelperChat key={helper.id} call={helper} onBack={() => openHelper(null)} />}
+        {!inNotebook && !narrow && showParams && !browserFull && <ResizeHandle label="Info panel width" edge={left ? 'right' : 'left'} value={paramsWidth} onChange={setParamsWidth} min={260} max={Math.max(560, winWidth - (sidebarOpen ? sidebarWidth : 0) - CHAT_ROOM)} reset={320} />}
         {/* Stays mounted so closing can animate; inert while closed so it is out of the tab order. */}
         {!inNotebook && narrow && (
-          <Drawer side="right" open={showParams} onClose={closeDrawer} width={paramsWidth} label={agentRun ? 'Run panel' : 'Info panel'}>
+          <Drawer side={left ? 'left' : 'right'} open={showParams} onClose={closeDrawer} width={paramsWidth} label={agentRun ? 'Run panel' : 'Info panel'}>
             {panel}
           </Drawer>
         )}
+        {/* wide while it reads a file or shows the browser; all the place with the browser expanded */}
         {!inNotebook && !narrow && (
-          <div style={{ width: showParams ? (panelWide ? `min(max(${paramsWidth}px, 60vw), calc(100% - ${CHAT_ROOM}px))` : `min(${paramsWidth}px, max(260px, calc(100% - ${CHAT_ROOM}px)))`) : 0 }} className="panel-anim shrink-0 overflow-hidden" inert={!showParams}>
+          <div
+            style={{ width: !showParams ? 0 : browserFull ? undefined : panelWide || browserShown ? `min(max(${paramsWidth}px, 60vw), calc(100% - ${CHAT_ROOM}px))` : `min(${paramsWidth}px, max(260px, calc(100% - ${CHAT_ROOM}px)))` }}
+            className={cn('panel-anim overflow-hidden', showParams && browserFull ? 'min-w-0 flex-1' : 'shrink-0')}
+            inert={!showParams}
+          >
             {panel}
           </div>
         )}
