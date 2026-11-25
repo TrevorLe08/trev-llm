@@ -17,6 +17,7 @@ import { ask } from '@/components/layout/AskDialog.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import { PlanView, useOpenPlan } from '@/components/chat/PlanCard.tsx';
 import { planOf, type AskPlan } from '@/lib/ask.ts';
+import { latestTodo } from '@/lib/tool-label.ts';
 import { Elapsed } from '@/components/chat/Thinking.tsx';
 import { HelperIcon, helperBusy, helperName } from '@/components/agent/HelperChat.tsx';
 import type { ConvView, Message, ToolCall } from '@/types.ts';
@@ -138,9 +139,9 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
   const browserSteps = useBrowserSteps(conversationId, data);
   const browsing = !!streaming && streaming.rounds.some((r) => r.calls.some((c) => c.name.startsWith('browser_'))); // the agent uses it now
 
-  const plan = calls.findLast((c) => c.name === 'todo_write');
-  const items = ((plan && (argsOf(plan).todos ?? argsOf(plan).items)) ?? []) as { text?: string; done?: boolean }[]; // items: the name before
-  const next = items.findIndex((i) => !i.done);
+  // the checklist as its latest todo_write left it (tool-label.ts todoOf: old calls' {text, done} too)
+  const items = (latestTodo(calls) ?? []).map((i) => ({ text: i.text, done: i.status === 'completed', now: i.status === 'in_progress' }));
+  const next = items.some((i) => i.now) ? items.findIndex((i) => i.now) : items.findIndex((i) => !i.done); // older lists mark none
   const plans = calls.map(planOf).filter((p): p is AskPlan => !!p); // the plans it showed for an OK, oldest first
   const shownPlan = planId ? plans.find((p) => p.id === planId) : undefined;
   const allCalls = calls.flatMap((c) => (c.sub?.steps.length ? [c, ...c.sub.steps] : [c]));

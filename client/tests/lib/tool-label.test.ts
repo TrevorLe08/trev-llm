@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lineDiff, splitLiveSteps, stepText, stepsSummary, toolAction } from '../../src/lib/tool-label.ts';
+import { latestTodo, lineDiff, splitLiveSteps, stepText, stepsSummary, todoOf, toolAction } from '../../src/lib/tool-label.ts';
 import type { Round, ToolCall } from '../../src/types.ts';
 
 const call = (name: string, args: object, status: ToolCall['status'] = 'done', result?: string) => ({ id: name, name, args: JSON.stringify(args), status, result }) as ToolCall;
@@ -127,4 +127,14 @@ test('splitLiveSteps: omits leading empty work segment, omits think when perRoun
     segs[1].kind === 'work' ? segs[1].items.map((it) => it.kind) : [],
     ['call', 'call'],
   );
+});
+
+test('todoOf: the checklist a todo_write call is kept with, new and old shapes; latestTodo skips a move not resolved yet', () => {
+  const list = call('todo_write', { todos: [{ text: 'Look', status: 'completed' }, { text: 'Fix', status: 'in_progress' }, { text: 'Test' }] });
+  assert.deepEqual(todoOf(list)?.map((i) => i.status), ['completed', 'in_progress', 'pending']);
+  assert.deepEqual(todoOf(call('todo_write', { items: [{ text: 'Old', done: true }] })), [{ text: 'Old', status: 'completed' }]);
+  assert.equal(todoOf(call('todo_write', { advance: true }, 'running')), null);
+  assert.equal(todoOf(call('todo_write', { todos: [{ text: 'x' }] }, 'error')), null);
+  assert.equal(latestTodo([list, call('todo_write', { advance: true }, 'running')])?.length, 3);
+  assert.deepEqual(toolAction(list), { kind: 'plan', verb: 'Updated the plan', target: '1/3 steps' });
 });

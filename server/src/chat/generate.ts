@@ -29,7 +29,7 @@ import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 import { screenshotTool } from '../agent/screenshot.ts';
 import { browserTools } from '../agent/browser.ts';
-import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, pruneOldImages, today, todoItems, ultraOptions, type SelfCheck } from '../agent/tools.ts';
+import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, pruneOldImages, today, todoList, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { appAgentTools, appPrompt } from '../agent/app.ts';
 import { callFromText, canonicalCall, normalizeToolResult } from '../agent/repair.ts';
@@ -284,9 +284,10 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     if (!compact) history = await compactBefore(history, !!agent);
     // plan-first: a reply of this task asked the user (ask_user) and they answered, so the plan has been shown. A reply
     // that finished ends the task: the next message is a new one, whose plan is shown again.
-    // With it, the plan's unticked steps as this task's last todo_write left them, for finish's check (agent/tools.ts).
+    // With it, the task's checklist as its last todo_write left them: a call of this reply with only "advance" moves on
+    // from it, and finish checks the steps not done (agent/tools.ts).
     let planShown = false;
-    let todoLeft = 0;
+    let todo: Todo[] = [];
     // every tool call id this chat used: a gateway (DeepSeek through 9Router) sends the same id again in later rounds and
     // replies, and an approval or a saved plan keyed by it then belongs to two calls
     const usedIds = new Set<string>();
@@ -294,12 +295,12 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       if (m.role !== 'assistant') continue;
       for (const c of (m.steps_json ? (JSON.parse(m.steps_json) as Round[]) : []).flatMap((r) => r.calls)) {
         usedIds.add(c.id);
-        if (c.name === 'todo_write' && c.status === 'done') todoLeft = todoItems(parses(c.args) ? JSON.parse(c.args || '{}') : {}).filter((i) => !i.done).length;
+        if (c.name === 'todo_write' && c.status === 'done' && parses(c.args)) todo = todoList(JSON.parse(c.args || '{}'), todo) ?? todo;
       }
       const end = m.stats_json ? JSON.parse(m.stats_json).finishReason : undefined;
       if (end === 'stop') {
         planShown = false;
-        todoLeft = 0;
+        todo = [];
       } else planShown ||= end === 'ask';
     }
     // a notebook's or Trev's tools; an agent run may have one of them to read from, besides its folder
@@ -318,7 +319,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // like the browser's: on when the task asks, or once a run of this chat used them
     const usedBefore = (re: RegExp) => history.some((m) => !!m.steps_json && re.test(m.steps_json));
     const appUse = { app: !hasFolders || APP_ASKED.test(lastUserText) || usedBefore(/"app_(overview|help)"/), skill: SKILL_ASKED.test(lastUserText) || usedBefore(/"skill_create"/) };
-    const check: SelfCheck = { note: '', todoLeft }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
+    const check: SelfCheck = { note: '', todo, todoLeft: todo.filter((i) => i.status !== 'completed').length }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
     let trackNbUsage: ((usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void) | undefined;
     let subRound!: SubRound; // a helper's model request (agent/sub.ts): set below, once the model and its price are known
     const planTarget = agent ? (agent.planModel ? { provider, model: agent.planModel } : resolveAgentModel(planChoice(), conv)) : null;
@@ -861,6 +862,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               } else if (agent && oscillating) {
                 text += '\n\n[You are alternating between the same two calls with the same results. Break the loop: try a different approach or call ask_user.]';
               }
+              if (r.args) c.args = r.args; // todo_write's whole list in place of its move: the saved and shown call (the model's own goes on in apiMessages)
               Object.assign(c, { status: r.ok ? 'done' : 'error', result: text, ms: Date.now() - c.startedAt! });
               if (!r.ok && !ENDS_RUN.includes(c.name)) check.fails = (check.fails ?? 0) + 1; // finish asks what they taught (agent/tools.ts)
               // what a browser call left on the page, for the user to watch: not sent to the model

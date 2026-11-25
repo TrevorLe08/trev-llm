@@ -5,7 +5,8 @@ import { cn, fmtDuration } from '@/lib/utils';
 import Markdown from '@/components/chat/Markdown.tsx';
 import Thinking from '@/components/chat/Thinking.tsx';
 import ToolCallCard, { LineCounts, ShotThumb } from '@/components/chat/ToolCallCard.tsx';
-import { splitLiveSteps, stepsSummary, type LiveSegment } from '@/lib/tool-label.ts';
+import { latestTodo, splitLiveSteps, stepsSummary, type LiveSegment } from '@/lib/tool-label.ts';
+import TodoBlock from '@/components/chat/TodoBlock.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 
 function LiveWorkBlock({ seg, lastRoundIdx, active }: { seg: Extract<LiveSegment, { kind: 'work' }>; lastRoundIdx: number; active: boolean }) {
@@ -74,39 +75,59 @@ function LiveWorkBlock({ seg, lastRoundIdx, active }: { seg: Extract<LiveSegment
 // While a tool-using reply streams (`live`), progress notes sit outside the step cards between work segments so the
 // user can read them cleanly as prose. Once finished (`live === false`), those progress notes are dropped and all steps
 // fold into one consolidated group.
+// A reply with a checklist (todo_write) shows it as a block of its own (TodoBlock), not as steps: while it runs, the
+// rounds done are above it and the round going on (its thinking, note and calls) below, as Claude Code pins its list.
 export default function StepsGroup({ rounds, live, perRound }: { rounds: Round[]; live: boolean; perRound: boolean }) {
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
+  const todo = latestTodo(rounds.flatMap((r) => r.calls));
+  const steps = todo ? rounds.map((r) => ({ ...r, calls: r.calls.filter((c) => c.name !== 'todo_write') })) : rounds;
 
   if (live) {
-    const segments = splitLiveSteps(rounds, perRound);
     const lastRoundIdx = rounds.length - 1;
+    const before: LiveSegment[] = [];
+    const now: LiveSegment[] = [];
+    for (const seg of splitLiveSteps(steps, perRound)) {
+      if (!todo) before.push(seg);
+      else if (seg.kind === 'note') (seg.round < lastRoundIdx ? before : now).push(seg);
+      else {
+        const part = (items: typeof seg.items, key: string) => ({ ...seg, key, items, calls: items.flatMap((it) => (it.kind === 'call' ? [it.call] : [])) });
+        const old = seg.items.filter((it) => it.round < lastRoundIdx);
+        const cur = seg.items.filter((it) => it.round === lastRoundIdx);
+        if (old.length) before.push(part(old, seg.key));
+        if (cur.length) now.push(part(cur, `${seg.key}-now`));
+      }
+    }
+    const show = (seg: LiveSegment) => {
+      if (seg.kind === 'note') {
+        return (
+          <div key={seg.key} className="w-full min-w-0">
+            <Markdown text={seg.text} live />
+          </div>
+        );
+      }
+      // the wait between steps shows as one "working" line under the reply (MessageItem), not on a block
+      const segActive = seg.calls.some((c) => c.status === 'running') || seg.items.some((it) => it.kind === 'think' && it.round === lastRoundIdx && it.ms === undefined);
+      return <LiveWorkBlock key={seg.key} seg={seg} lastRoundIdx={lastRoundIdx} active={segActive} />;
+    };
     return (
       <div className="flex w-full flex-col gap-2.5">
-        {segments.map((seg) => {
-          if (seg.kind === 'note') {
-            return (
-              <div key={seg.key} className="w-full min-w-0">
-                <Markdown text={seg.text} live />
-              </div>
-            );
-          }
-          // the wait between steps shows as one "working" line under the reply (MessageItem), not on a block
-          const segActive = seg.calls.some((c) => c.status === 'running') || seg.items.some((it) => it.kind === 'think' && it.round === lastRoundIdx && it.ms === undefined);
-          return <LiveWorkBlock key={seg.key} seg={seg} lastRoundIdx={lastRoundIdx} active={segActive} />;
-        })}
+        {before.map(show)}
+        {todo && <TodoBlock items={todo} live />}
+        {now.map(show)}
       </div>
     );
   }
 
   const calls = rounds.flatMap((r) => r.calls);
   const open = userOpen ?? false;
+  const shownRounds = steps.filter((r) => r.said?.length || (perRound && r.reasoning) || r.calls.length);
   const ms = rounds.reduce((n, r) => n + (r.thinkMs ?? 0) + r.calls.reduce((m, c) => m + (c.ms ?? 0), 0), 0);
   const summary = stepsSummary(calls);
   const shot = calls.findLast((c) => c.shot)?.shot; // on the line while the steps are folded
-  const visibleRounds = rounds.filter((r) => r.said?.length || (perRound && r.reasoning) || r.calls.length);
 
   return (
     <div className="w-full text-sm">
+      {todo && <TodoBlock items={todo} live={false} />}
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -124,7 +145,7 @@ export default function StepsGroup({ rounds, live, perRound }: { rounds: Round[]
       {open && (
         // the steps as one card, blurred over a background picture like the other cards (index.css)
         <div className="mt-1 flex flex-col gap-1 rounded-xl border bg-card px-4 py-3">
-          {visibleRounds.map((r, i) => (
+          {shownRounds.map((r, i) => (
             <div key={i} className="flex flex-col gap-2">
               {r.said?.map((t, n) => (
                 <div key={n} className="self-end rounded-xl bg-primary/10 px-3 py-1.5 text-sm" title="You said this while the agent worked; it read it before this step">

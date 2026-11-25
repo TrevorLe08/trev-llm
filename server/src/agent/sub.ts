@@ -176,7 +176,7 @@ export function subAgentTool(o: {
         const task = String(a.task ?? '').trim();
         if (!task) return { ok: false, text: 'task is empty: say what to look for, where, and what to report back' };
         const ts = o.toolset();
-        const allowed = [...ts.entries].filter(([name, e]) => (e.parallel || (writeMode && WORKER_TOOLS.has(name))) && name !== NAME); // never recursive, never ask_user/finish
+        const allowed = [...ts.entries].filter(([name, e]) => (e.parallel || (writeMode && WORKER_TOOLS.has(name))) && name !== NAME && name !== 'todo_write'); // never recursive, never ask_user/finish, nor the run's checklist
         const subTs: Toolset = { ...ts, entries: new Map(allowed), defs: allowed.map(([, e]) => e.def) };
         const names = new Set(allowed.map(([name]) => name));
         const defs = [...subTs.defs, REPORT];

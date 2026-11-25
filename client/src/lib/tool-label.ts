@@ -57,6 +57,23 @@ export function stepText(content: string) {
     .trim();
 }
 
+// todo_write's checklist as the call is kept: the server puts the whole list in a done call's args (agent/tools.ts
+// todoList), so a move like {"advance": true} is resolved already. Older calls: {text, done}, or the name `items`.
+// null: no list in it (a move still running, or one that failed).
+export type TodoStep = { text: string; status: 'pending' | 'in_progress' | 'completed' };
+const STEP: TodoStep['status'][] = ['pending', 'in_progress', 'completed'];
+export function todoOf(c: ToolCall): TodoStep[] | null {
+  if (c.name !== 'todo_write' || c.status === 'error' || c.status === 'denied') return null;
+  const a = argsOf(c);
+  const list = a.todos ?? a.items;
+  if (!Array.isArray(list)) return null;
+  return (list as Record<string, unknown>[])
+    .map((i): TodoStep => ({ text: str(i?.text).trim(), status: STEP.includes(i?.status as TodoStep['status']) ? (i.status as TodoStep['status']) : i?.done === true ? 'completed' : 'pending' }))
+    .filter((i) => i.text);
+}
+// The reply's checklist now: its latest todo_write that holds a list
+export const latestTodo = (calls: ToolCall[]) => calls.filter((c) => c.name === 'todo_write').map(todoOf).findLast((l) => !!l?.length) ?? null;
+
 export type StepItem =
   | { kind: 'said'; text: string; round: number; index: number }
   | { kind: 'think'; text: string; ms?: number; start?: number; round: number }
@@ -185,9 +202,8 @@ export function toolAction(c: ToolCall): ToolAction {
     case 'skill_read':
       return { kind: 'read', verb: `Read skill ${str(a.skill)}`, target: str(a.path) || 'SKILL.md', file: true };
     case 'todo_write': {
-      const list = a.todos ?? a.items; // items: the name before
-      const items = Array.isArray(list) ? (list as { done?: unknown }[]) : [];
-      return { kind: 'plan', verb: 'Updated the plan', target: `${items.filter((i) => i?.done).length}/${items.length} done` };
+      const list = todoOf(c);
+      return { kind: 'plan', verb: 'Updated the plan', target: list ? `${list.filter((i) => i.status === 'completed').length}/${list.length} steps` : '' };
     }
     case 'studio_create':
       return { kind: 'other', verb: 'Made', target: str(a.kind) };

@@ -404,8 +404,8 @@ export function agentPrompt(folders: string | string[] | null, attached = '', pl
   return [
     `# Agent\nYou work as an agent ${where}. Do the user's task yourself with the tools, step by step:`,
     planFirst
-      ? `0. Plan first, for a task of several steps or files: look at what you need (read, search, run checks), write the steps with todo_write, then call ask_user with the whole plan in Markdown in "plan" (goal, the steps with the files each changes, how you will check them) and wait for the OK; once they agree, tick the steps with todo_write as you go. A question, a check or a small change to one file needs no plan and no todo list: just do it. Until a plan is OK'd, every change and command asks the user first, so never call ask_user only to ask whether to do a small thing.`
-      : '0. Plan: for a task of more than two steps, first call todo_write with the steps; call it again to tick each one as you finish it.',
+      ? `0. Plan first, for a task of several steps or files: look at what you need (read, search, run checks), write the steps with todo_write, then call ask_user with the whole plan in Markdown in "plan" (goal, the steps with the files each changes, how you will check them) and wait for the OK; once they agree, send todo_write {"advance": true} with the call that starts each next step. A question, a check or a small change to one file needs no plan and no todo list: just do it. Until a plan is OK'd, every change and command asks the user first, so never call ask_user only to ask whether to do a small thing.`
+      : '0. Plan: when the task edits files or needs more than one command, call todo_write in your first reply together with your first tool call (e.g. with the first ws_read), the steps in "todos", the first in_progress. Then put todo_write {"advance": true} in the reply that starts each next step, beside that step\'s call. A question or a single command gets no list. todo_write never asks the user and never ends your turn.',
     hasFolder && '1. Look first: ws_list, ws_search and ws_read the files that matter. Never guess what a file holds.',
     // a model on Windows ran Select-String through run_command: a card to approve, a PowerShell start, output uncapped
     hasFolder && '   Look only with these tools, never with ls, dir, find, cat, type, Get-Content, grep, Select-String or findstr in run_command: they need no approval and keep the output short.',
@@ -445,13 +445,42 @@ export function agentPrompt(folders: string | string[] | null, attached = '', pl
 // `fails`: the run's tool calls that failed so far, counted where they are run (generate.ts). `todoLeft`: the steps the
 // task's plan had unticked when this reply started (a run that asked the user goes on with it). `known`: the files
 // whose text the model has in its context, cleared by generate.ts when old results are dropped or the run summarized.
-export type SelfCheck = { note: string; fails?: number; todoLeft?: number; known?: Set<string> };
+// `todo`: the task's checklist as todo_write last left it, so a call with only "advance" resolves against it.
+export type SelfCheck = { note: string; fails?: number; todoLeft?: number; todo?: Todo[]; known?: Set<string> };
 
-// todo_write's list (`items`: the name it had before)
-export const todoItems = (a: Record<string, unknown>) => {
-  const list = a.todos ?? a.items;
-  return Array.isArray(list) ? (list as { text?: unknown; done?: unknown }[]) : [];
-};
+// todo_write's checklist, as Claude Code desktop's update_plan keeps one: the whole list once, then small moves.
+export type Todo = { text: string; status: 'pending' | 'in_progress' | 'completed' };
+const STATUSES = ['pending', 'in_progress', 'completed'] as const;
+// The list after call `a` on `prev`: `todos` (or the old name `items`, or old saved calls' {text, done}) replaces it;
+// `advance` completes the step in progress and starts the next; `done` / `start` (1-based) move steps out of order.
+// Exactly one step is in progress while any is left. null: only moves, and no list to move in.
+export function todoList(a: Record<string, unknown>, prev: Todo[] = []): Todo[] | null {
+  const given = a.todos ?? a.items;
+  let list: Todo[] = Array.isArray(given)
+    ? (given as Record<string, unknown>[])
+        .map((i) => ({ text: String(i?.text ?? '').trim(), status: STATUSES.includes(i?.status as Todo['status']) ? (i.status as Todo['status']) : i?.done === true ? 'completed' : 'pending' }))
+        .filter((i) => i.text)
+    : prev.map((i) => ({ ...i }));
+  if (!list.length) return Array.isArray(given) ? [] : null;
+  const at = (n: unknown) => list[Math.floor(Number(n)) - 1];
+  if (a.advance === true || a.advance === 'true') {
+    const now = list.find((i) => i.status === 'in_progress');
+    if (now) now.status = 'completed';
+  }
+  for (const n of Array.isArray(a.done) ? a.done : []) if (at(n)) at(n).status = 'completed';
+  if (at(a.start)) {
+    for (const i of list) if (i.status === 'in_progress') i.status = 'pending';
+    at(a.start).status = 'in_progress';
+  }
+  // one in progress: the first of several kept, or the first left started
+  let seen = false;
+  list = list.map((i) => (i.status === 'in_progress' ? (seen ? { ...i, status: 'pending' } : ((seen = true), i)) : i));
+  if (!seen) {
+    const next = list.find((i) => i.status === 'pending');
+    if (next) next.status = 'in_progress';
+  }
+  return list;
+}
 export function agentTools(folders: string | string[] | null, approval: ApprovalSrc = 'ask', mustPlan = false, check: SelfCheck = { note: '' }): [string, Entry][] {
   const roots = workspaceRoots(folders);
   const dirs = roots.map((r) => r.dir);
@@ -733,17 +762,28 @@ export function agentTools(folders: string | string[] | null, approval: Approval
       {
         def: fn(
           'todo_write',
-          'Write your plan for the task as a checklist (the whole list each time). Call it first for a task of several steps, then again to tick what is done.',
+          'Your checklist for the task. First call: the whole list in "todos" (the first step in_progress, the rest pending). After that send only {"advance": true} when the step in progress is done (it starts the next one), or {"done": [2], "start": 4} to move out of order; send "todos" again only when the plan changes. Send it in the same reply as your next tool call, never alone.',
           // not `items`: 9Router's Gemini translation drops a property of that name, then Gemini rejects the tool
-          { todos: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, done: { type: 'boolean' } }, required: ['text', 'done'] } } },
-          ['todos'],
+          {
+            todos: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, status: { type: 'string', enum: [...STATUSES] } }, required: ['text'] } },
+            advance: { type: 'boolean', description: 'The step in progress is done: start the next one' },
+            done: { type: 'array', items: { type: 'number' }, description: 'Steps done, by number (1 = first)' },
+            start: { type: 'number', description: 'The step to work on now, by number' },
+          },
+          [],
         ),
         approvalKey: () => null,
+        parallel: true, // only the list changes: it runs with the reads beside it, in order
         run: async (a) => {
-          const items = todoItems(a);
-          if (!items.length) return { ok: false, text: 'todos is empty: give the steps as [{"text": "…", "done": false}]' };
-          const left = (todoLeft = items.filter((i) => !i.done).length);
-          return ok(`${items.map((i) => `${i.done ? '[x]' : '[ ]'} ${String(i.text ?? '')}`).join('\n')}\n${left ? `${left} left: do the next one.` : 'All done: check the result, then call finish.'}`);
+          const list = todoList(a, check.todo);
+          if (!list) return { ok: false, text: 'No plan yet: send the whole list in "todos" first.' };
+          if (!list.length) return { ok: false, text: 'todos is empty: give the steps as [{"text": "…", "status": "in_progress"}, {"text": "…", "status": "pending"}]' };
+          check.todo = list;
+          todoLeft = list.filter((i) => i.status !== 'completed').length;
+          const next = list.find((i) => i.status === 'in_progress');
+          const lines = list.map((i) => `${i.status === 'completed' ? '[x]' : i.status === 'in_progress' ? '[>]' : '[ ]'} ${i.text}`).join('\n');
+          // the call is kept with the whole list, so the chat and the run panel never work it out again
+          return { ok: true, text: `${lines}\n${next ? `Next: ${next.text}` : 'All steps done: check the result, then call finish.'}`, args: JSON.stringify({ todos: list }) };
         },
       },
     ],
@@ -765,7 +805,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
           }
           if (todoLeft && !todoReminded) {
             todoReminded = true;
-            why.push(`${todoLeft} of the steps in your plan ${todoLeft > 1 ? 'are' : 'is'} not ticked. Do what is left, or tick with todo_write what is done; if a step was dropped, call finish again and say which and why.`);
+            why.push(`${todoLeft} of the steps in your plan ${todoLeft > 1 ? 'are' : 'is'} not done. Do what is left, or mark what is done with todo_write (advance or done); if a step was dropped, call finish again and say which and why.`);
           }
           // What a run learned the hard way is kept for the next one in the folder's rules file, read at every start
           // (Harness²'s experience library: cue, lesson, evidence). The write asks the user like any other.

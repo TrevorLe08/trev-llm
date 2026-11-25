@@ -291,20 +291,30 @@ test('an agent run must call tools, has no ui format, and ends with finish', asy
   assert.equal(readFileSync(path.join(work, 'src', 'main.cpp'), 'utf8'), 'int main() {\r\n  return 1;\r\n}\r\n');
 });
 
-test('todo_write echoes the plan as a checklist and says what comes next', async () => {
-  const todo = agentTools(work).find(([n]) => n === 'todo_write')![1];
-  const r = await todo.run(
-    {
-      todos: [
-        { text: 'Read main.cpp', done: true },
-        { text: 'Add printf', done: false },
-      ],
-    },
-    new AbortController().signal,
-  );
-  assert.equal(r.text, '[x] Read main.cpp\n[ ] Add printf\n1 left: do the next one.');
-  assert.equal((await todo.run({ todos: [] }, new AbortController().signal)).ok, false);
-  assert.match((await todo.run({ items: [{ text: 'Old name', done: false }] }, new AbortController().signal)).text, /\[ \] Old name/);
+test('todo_write keeps a checklist as update_plan does: the whole list once, then advance, done and start', async () => {
+  const none = new AbortController().signal;
+  const check: SelfCheck = { note: '' };
+  const todo = agentTools(work, 'ask', false, check).find(([n]) => n === 'todo_write')![1];
+  assert.equal(todo.parallel, true); // it runs beside the reads of the same reply
+  assert.match((await todo.run({ advance: true }, none)).text, /^No plan yet: send the whole list in "todos" first/);
+  // the first step is started when none is said to be
+  const first = await todo.run({ todos: [{ text: 'Read main.cpp' }, { text: 'Add printf' }, { text: 'Build' }] }, none);
+  assert.equal(first.text, '[>] Read main.cpp\n[ ] Add printf\n[ ] Build\nNext: Read main.cpp');
+  const step = (r: { args?: string }) => (JSON.parse(r.args!).todos as { status: string }[]).map((i) => i.status).join(' ');
+  assert.equal(step(first), 'in_progress pending pending');
+  // advance: done, and the next started; the call is kept with the whole list (args)
+  assert.equal(step(await todo.run({ advance: true }, none)), 'completed in_progress pending');
+  // out of order: done and start by number
+  assert.equal(step(await todo.run({ done: [2], start: 3 }, none)), 'completed completed in_progress');
+  const last = await todo.run({ advance: true }, none);
+  assert.match(last.text, /All steps done: check the result, then call finish\.$/);
+  assert.equal(check.todo!.every((i) => i.status === 'completed'), true);
+  // older calls: {text, done} and the name items; an empty list is refused
+  assert.equal((await todo.run({ todos: [{ text: 'Read', done: true }, { text: 'Fix', done: false }] }, none)).text, '[x] Read\n[>] Fix\nNext: Fix');
+  assert.match((await todo.run({ items: [{ text: 'Old name', done: false }] }, none)).text, /\[>\] Old name/);
+  assert.equal((await todo.run({ todos: [] }, none)).ok, false);
+  // two in progress: the first is kept
+  assert.equal(step(await todo.run({ todos: [{ text: 'a', status: 'in_progress' }, { text: 'b', status: 'in_progress' }] }, none)), 'in_progress pending');
 });
 
 // 9Router, sending to Gemini, deletes the keys it takes for schema words wherever they are, a tool's properties too: the
@@ -454,7 +464,7 @@ test('finish asks again after each new change, goes on with the plan of the task
   const t = new Map(agentTools(work, 'all', false, check));
   const sig = new AbortController().signal;
   const call = (name: string, a: Record<string, unknown>) => t.get(name)!.run(a, sig).catch((e: Error) => ({ ok: false, text: e.message }));
-  assert.match((await call('finish', { summary: 'x' })).text, /2 of the steps in your plan are not ticked/);
+  assert.match((await call('finish', { summary: 'x' })).text, /2 of the steps in your plan are not done/);
   await call('ws_write', { path: 'src/two.cpp', content: 'int a;' });
   assert.match((await call('finish', { summary: 'x' })).text, /you changed src\/two\.cpp/);
   await call('run_command', { command: 'node -e 0' });
@@ -833,7 +843,7 @@ test('finish is sent back once for a plan with steps left and for what failed ca
   await tools.get('todo_write')!.run({ todos: [{ text: 'Build', done: true }, { text: 'Test', done: false }] }, none);
   const back = await tools.get('finish')!.run({ summary: 'Done.' }, none);
   assert.equal(back.ok, false);
-  assert.match(back.text, /^Not finished: 1 of the steps in your plan is not ticked[\s\S]*\nAlso: 3 tool calls failed in this run[\s\S]*under a "Lessons" heading/);
+  assert.match(back.text, /^Not finished: 1 of the steps in your plan is not done[\s\S]*\nAlso: 3 tool calls failed in this run[\s\S]*under a "Lessons" heading/);
   assert.deepEqual(await tools.get('finish')!.run({ summary: 'Done.' }, none), { ok: true, text: 'Done.' });
   // a plan all ticked and a run with few failures finish at once
   const calm = new Map(agentTools(work, 'ask', false, { note: '', fails: 2 }));
@@ -1021,4 +1031,22 @@ test('coding agent run omits nb_* tools when notebooks switch is off and prompt 
   const withNb = seen[0].tools!.map((t) => t.function.name);
   assert.ok(withNb.includes('nb_overview'));
   run("DELETE FROM notebooks WHERE id = 'nb-omit'");
+});
+
+test('a todo_write move is kept as the whole list, goes on from the last reply of the task, and runs beside a read', async () => {
+  const conv = await newRun({ agent: { approval: 'all' } });
+  const results = (b: Body) => b.messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
+  const todoArgs = async () => (await lastReply(conv.id)).steps.flatMap((r: { calls: { name: string; args: string }[] }) => r.calls).filter((c: { name: string }) => c.name === 'todo_write').map((c: { args: string }) => JSON.parse(c.args));
+  // reply 1: the list with the first read, then asks
+  seen.length = 0;
+  reply = (b) => (results(b).length ? { call: { name: 'ask_user', args: { question: 'Which file?' } } } : { calls: [{ name: 'todo_write', args: { todos: [{ text: 'Look' }, { text: 'Fix' }] } }, { name: 'ws_list', args: { path: 'src' } }] });
+  await ask(conv.id);
+  assert.deepEqual(results(seen[1]), ['[>] Look\n[ ] Fix\nNext: Look', 'src/main.cpp']);
+  // reply 2, after the answer: only {"advance": true}, resolved against reply 1's list and kept whole
+  seen.length = 0;
+  reply = (b) => (results(b).length > results(seen[0]).length ? { call: { name: 'finish', args: { summary: 'ok' } } } : { calls: [{ name: 'todo_write', args: { advance: true } }, { name: 'ws_read', args: { path: 'src/main.cpp' } }] });
+  await ask(conv.id, 'main.cpp');
+  assert.deepEqual(await todoArgs(), [{ todos: [{ text: 'Look', status: 'completed' }, { text: 'Fix', status: 'in_progress' }] }]);
+  // finish found a step left and sent it back once
+  assert.match(String(seen.at(-1)!.messages.at(-1)!.content), /1 of the steps in your plan is not done/);
 });

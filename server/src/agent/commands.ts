@@ -34,7 +34,7 @@ Then decide whether to ask:
 - The user asked to be consulted: ask what you need to know.
 
 # 2. Write the plan
-Call ask_user with the whole plan in "plan" (Markdown) and one question: "Proceed with this plan?", options "Proceed" and "Change the plan". Also write the tasks with todo_write. Size it to the task: a small change gets Goal, Assumptions, one to three tasks and Verification; leave out sections with nothing to say. In the user's language:
+Call ask_user with the whole plan in "plan" (Markdown) and one question: "Proceed with this plan?", options "Proceed" and "Change the plan". Also write the tasks with todo_write, in the same reply. Size it to the task: a small change gets Goal, Assumptions, one to three tasks and Verification; leave out sections with nothing to say. In the user's language:
 
 ## Goal
 What changes for the user when this is done, and what is out of scope.
@@ -61,7 +61,7 @@ v1 for the first plan; a line per change after feedback.
 Change no file and run nothing that changes one until the user answers "Proceed" (or says to go ahead). When they ask for changes instead, change the plan, add a line to Revision history, and ask again the same way.
 
 # 4. Carry it out
-Do the tasks in order and tick each with todo_write when its check passed. A task whose check you could not run is "not verified", not done. When something fails: fix the cause; if it fails again, take another approach; a third time, rethink the plan's assumption. After three failures on the same thing, stop and call ask_user with what you tried and the options. When a discovery changes the plan, say what changed and keep the work already done.
+Do the tasks in order; when one's check passed, send todo_write {"advance": true} with the call that starts the next. A task whose check you could not run is "not verified", not done. When something fails: fix the cause; if it fails again, take another approach; a third time, rethink the plan's assumption. After three failures on the same thing, stop and call ask_user with what you tried and the options. When a discovery changes the plan, say what changed and keep the work already done.
 
 # 5. Hand over
 Finish with: the files changed and what each change does, the checks you ran and what they showed, and anything not verified.`;
