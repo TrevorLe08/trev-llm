@@ -109,6 +109,21 @@ const inputs = new WeakMap<Page, CDPSession>(); // each desktop tab's, to keep t
 const holds = new Set<string>(); // chats whose run is going on: the user's hands are off their desktop browser
 const acting = new Set<string>(); // chats whose agent is doing a browser step now
 const viewSize = new Map<string, { width: number; height: number; deviceScaleFactor: number }>(); // each chat's browser view, for the window to fill it
+// The window's size the user (the view's Viewport menu) or the agent (browser_resize) picked, to try the page as on a
+// phone or a tablet; none: the view's size. The view draws its frame at this size, so the desktop webview takes it.
+type Frame = { width: number; height: number };
+const frames = new Map<string, Frame | null>();
+export const DEVICES = { mobile: { width: 375, height: 812 }, tablet: { width: 768, height: 1024 }, desktop: { width: 1280, height: 800 } } as const;
+// A headless window takes it at once; the desktop webview once the view has laid itself out (waited for by the caller).
+async function setFrame(key: string, f: Frame | null) {
+  frames.set(key, f);
+  const s = sessions.get(key);
+  if (!s?.browser.connected || s.native) return;
+  s.fit = !f;
+  const dsf = s.page.viewport()?.deviceScaleFactor ?? 1;
+  const to = f ? { ...f, deviceScaleFactor: dsf } : viewSize.get(key);
+  if (to) await s.page.setViewport(to);
+}
 
 // Why an address may not be opened, or null when it may.
 function refusal(raw: string, dirs: string | string[] | null): string | null {
@@ -161,6 +176,7 @@ function addressOf(target: string, dirs: string | string[] | null): { url: strin
 export async function closeBrowser(key: string) {
   const s = sessions.get(key);
   sessions.delete(key);
+  frames.delete(key); // a size picked to try the page at ends with the browser
   clearTimeout(s?.timer);
   if (s) unwatch(s);
   if (!s?.native) return void (await s?.browser.close().catch(() => undefined));
@@ -351,7 +367,7 @@ async function setUp(s: Session, page: Page, key: string, dir: string | string[]
       const what = `went to ${f.url()}`;
       if (s.byUser.at(-1) !== what && s.byUser.length < 20) s.byUser.push(what);
     });
-  } else await page.setViewport(s.tabs.length ? s.page.viewport()! : (viewSize.get(key) ?? { width: 1280, height: 800, deviceScaleFactor: 1 }));
+  } else await page.setViewport(s.tabs.length ? s.page.viewport()! : (frames.get(key) ? { ...frames.get(key)!, deviceScaleFactor: viewSize.get(key)?.deviceScaleFactor ?? 1 } : (viewSize.get(key) ?? { width: 1280, height: 800, deviceScaleFactor: 1 })));
   // the page as it changes, for the user to watch live (watchPage); the desktop webview is seen as it is
   const cdp = s.native ? null : await page.createCDPSession();
   // The screencast's pictures are 1x even on a scaled screen (125%, 200%), so the view would blur them: once the page
@@ -433,7 +449,7 @@ async function session(key: string, dir: string | string[] | null, open: boolean
     const native = !!page;
     browser ??= await headless();
     page ??= await browser.newPage();
-    const made: Session = (s = { browser, page, tabs: [], lastTab: 0, problems: [], blocked: '', watchers: new Set(), cursor: [640, 400], n: ++browsers, byUser: [], fit: true, native });
+    const made: Session = (s = { browser, page, tabs: [], lastTab: 0, problems: [], blocked: '', watchers: new Set(), cursor: [640, 400], n: ++browsers, byUser: [], fit: !frames.get(key), native });
     browser.on('disconnected', () => unwatch(made)); // the browser crashed or was closed: the live views end too
     await setUp(made, page, key, dir, native ? label : undefined);
     sessions.set(key, s);
@@ -550,6 +566,24 @@ async function look(s: Session, dir: string | string[] | null, did = '', whole =
       .filter(Boolean)
       .join('\n\n'),
   };
+}
+
+// The agent's size for the window (browser_resize, browser_open's width and height): the frame, then a wait for the
+// window to have it (the desktop webview gets it from the view's layout). Says what it got.
+async function resizeTo(key: string, s: Session, a: Record<string, unknown>) {
+  const preset = DEVICES[String(a.device ?? '') as keyof typeof DEVICES];
+  const vp = await size(s);
+  const f = a.device === 'fit' ? null : preset ?? { width: Math.min(2560, Math.max(320, Number(a.width) || vp.width)), height: Math.min(2000, Math.max(240, Number(a.height) || vp.height)) };
+  await setFrame(key, f);
+  if (!f) return 'The window is back to the size of the browser view.';
+  for (let i = 0; i < 20; i++) {
+    const now = await size(s);
+    if (Math.abs(now.width - f.width) <= 4 && Math.abs(now.height - f.height) <= 4) return `The window is now ${now.width}×${now.height} px.`;
+    if (!s.native) break;
+    await sleep(150);
+  }
+  const now = await size(s);
+  return `Asked for ${f.width}×${f.height} px; the window is ${now.width}×${now.height} px (the browser view may be hidden or smaller than that).`;
 }
 
 // `vision`: the model can see images, so browser_snapshot may send the page as a picture (a canvas, a 3D scene, a layout).
@@ -723,15 +757,27 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
               return { ok: false, text: 'Stopped by the user.' };
             }
             s.blocked = '';
-            // the desktop webview keeps the view's size: a size set on it is emulated, which makes it blurry and slow
-            if (!s.native && (a.width || a.height)) {
-              s.fit = false;
-              const vp = await size(s);
-              await s.page.setViewport({ width: Math.min(2560, Math.max(320, Number(a.width) || vp.width)), height: Math.min(2000, Math.max(240, Number(a.height) || vp.height)), deviceScaleFactor: vp.deviceScaleFactor });
-            }
+            if (a.width || a.height) await resizeTo(key, s, a);
             const res = await s.page.goto(url, { waitUntil: 'networkidle0', timeout: 30_000 });
             if (res && !res.ok()) s.problems.unshift(`the page answered ${res.status()} ${res.statusText()}`);
             return look(s, dir, '', true);
+          }),
+      },
+    ],
+    [
+      'browser_resize',
+      {
+        def: fn(
+          'browser_resize',
+          "Try the page at another window size, to check a responsive layout: the user's browser view shows the same size. Give a device, or width and height.",
+          { device: { type: 'string', enum: ['mobile', 'tablet', 'desktop', 'fit'], description: 'mobile 375×812, tablet 768×1024, desktop 1280×800; fit: back to the view’s size' }, width: { type: 'number' }, height: { type: 'number' }, description },
+          [],
+        ),
+        approvalKey: () => null, // only a size: nothing on the page changes
+        run: (a, signal) =>
+          during(signal, async () => {
+            const s = await session(key, dir, false);
+            return look(s, dir, await resizeTo(key, s, a), true);
           }),
       },
     ],
@@ -1005,6 +1051,8 @@ export const UserInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.enum(['hold', 'release']) }),
   // the user's "Clear browsing data": the page's cookies and what it stored, then the page again
   z.object({ kind: z.literal('clear') }),
+  // the view's Viewport menu: a size to try the page at; none: the view's own
+  z.object({ kind: z.literal('frame'), width: z.number().int().min(320).max(2560).optional(), height: z.number().int().min(240).max(2000).optional() }),
   // the agent thinks: the desktop webview shows the app's thinking dots by its pointer and "Thinking" at the top, in
   // the app's colours (color: the accent; bg and fg: the box's)
   z.object({ kind: z.literal('thinking'), on: z.boolean(), color: css.default('#18181b'), bg: css.default('#ffffff'), fg: css.default('#18181b') }),
@@ -1022,7 +1070,8 @@ export async function still(key: string) {
 // Where the page is, for the view's address bar; open false when no browser is.
 export async function pageState(key: string) {
   const s = sessions.get(key);
-  if (!s?.browser.connected) return { open: false as const };
+  const frame = frames.get(key) ?? null;
+  if (!s?.browser.connected) return { open: false as const, frame };
   const refused = s.refused; // said once
   s.refused = undefined;
   const vp = await size(s);
@@ -1030,7 +1079,7 @@ export async function pageState(key: string) {
   const pointer = s.pointed ? [s.cursor[0] / vp.width, s.cursor[1] / vp.height] : undefined;
   const tabs = await Promise.all(s.tabs.map(async (t) => ({ id: t.id, label: t.label, url: t.page.url(), title: await t.page.title().catch(() => '') })));
   const on = tabs[s.tabs.findIndex((t) => t.page === s.page)];
-  return { open: true as const, n: s.n, url: on?.url ?? '', title: on?.title ?? '', tab: on?.id, tabs, refused, pointer, size: [vp.width, vp.height], native: !!s.native };
+  return { open: true as const, n: s.n, url: on?.url ?? '', title: on?.title ?? '', tab: on?.id, tabs, refused, pointer, size: [vp.width, vp.height], native: !!s.native, frame };
 }
 
 // Answered as soon as the page has the input, so the next one is not held up: a link it led to that leaves this
@@ -1055,6 +1104,13 @@ export async function userInput(key: string, dir: string | string[] | null, i: z
     if (i.kind === 'hold') holds.add(key);
     else holds.delete(key);
     return hands(sessions.get(key), i.kind === 'hold');
+  }
+  if (i.kind === 'frame') {
+    const f = i.width && i.height ? { width: i.width, height: i.height } : null;
+    await setFrame(key, f);
+    const s = sessions.get(key);
+    if (s && s.byUser.length < 20) s.byUser.push(f ? `set the window to ${f.width}×${f.height} px` : "put the window back to the view's size");
+    return;
   }
   if (i.kind === 'clear') {
     const s = sessions.get(key);

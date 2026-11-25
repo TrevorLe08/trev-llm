@@ -131,7 +131,7 @@ test('browser: the user uses the same page, and the agent hears of it', { skip: 
   await new Promise((r) => setTimeout(r, 1000));
   assert.match((await run('browser_snapshot')).text, /^300 · file:/);
   await userInput(work, work, { kind: 'tab', action: 'close', id: second.id });
-  assert.deepEqual(await pageState(work), { open: false });
+  assert.deepEqual(await pageState(work), { open: false, frame: null });
   await assert.rejects(run('browser_snapshot'), /No page is open/);
 });
 
@@ -230,4 +230,18 @@ test("browser: Clear browsing data clears the page's cookies and storage, not th
   } finally {
     server.close();
   }
+});
+
+test('browser_resize tries the page at a device size, the view sees it, and fit goes back', { skip: !browser && 'no Edge or Chrome here' }, async () => {
+  await userInput(work, work, { kind: 'size', width: 900, height: 600, scale: 1 });
+  await run('browser_open', { url: 'page.html' }, tools('all'));
+  const phone = await run('browser_resize', { device: 'mobile' }, tools('all'));
+  assert.match(phone.text, /The window is now 375×812 px[\s\S]*Window 375×812 px/);
+  assert.deepEqual((await pageState(work)).frame, { width: 375, height: 812 }); // the view draws its frame at this size
+  await userInput(work, work, { kind: 'size', width: 1000, height: 700, scale: 1 }); // the view's own size does not undo it
+  assert.match((await run('browser_snapshot')).text, /Window 375×812 px/);
+  assert.match((await run('browser_resize', { device: 'fit' }, tools('all'))).text, /back to the size of the browser view[\s\S]*Window 1000×700 px/);
+  await userInput(work, work, { kind: 'frame', width: 768, height: 1024 }); // the user's Viewport menu
+  assert.match((await run('browser_snapshot')).text, /Window 768×1024 px/);
+  await userInput(work, work, { kind: 'frame' });
 });

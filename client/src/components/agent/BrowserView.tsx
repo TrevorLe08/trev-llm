@@ -34,7 +34,9 @@ const label = (c: ToolCall) => {
 type Tab = { id: number; url: string; title: string; label?: string }; // label: its desktop webview
 // pointer: where the agent's pointer is, as parts of the window (size, in pixels); none until it has moved
 // native: the desktop app's own webview, laid over the page's place (lib/native-browser.ts), not pictures
-type PageState = { open: false } | { open: true; n: number; url: string; title: string; tab?: number; tabs: Tab[]; refused?: string; pointer?: [number, number]; size: [number, number]; native?: boolean };
+// frame: the window's size picked to try the page at (the Viewport menu, or the agent's browser_resize); none: the view's
+type Frame = { width: number; height: number } | null;
+type PageState = { open: false; frame?: Frame } | { open: true; n: number; url: string; title: string; tab?: number; tabs: Tab[]; refused?: string; pointer?: [number, number]; size: [number, number]; native?: boolean; frame?: Frame };
 type Input =
   | { kind: 'open'; url: string }
   | { kind: 'back' | 'forward' | 'reload' }
@@ -45,7 +47,8 @@ type Input =
   | { kind: 'size'; width: number; height: number; scale: number }
   | { kind: 'tab'; action: 'new' | 'switch' | 'close'; id?: number }
   | { kind: 'thinking'; on: boolean; color: string; bg: string; fg: string }
-  | { kind: 'clear' };
+  | { kind: 'clear' }
+  | { kind: 'frame'; width?: number; height?: number };
 const BUTTONS = ['left', 'middle', 'right'];
 const pageKey = (id: string) => ['browser', id];
 // the window's size to try a page at (the view's frame takes it, and the page's window follows the frame); none: the view's
@@ -95,9 +98,6 @@ export const openPage = (conversationId: string, url: string) => sendInput(conve
 // goes on: then the page is the agent's. A browser closed is an empty view, not its last picture.
 // expanded: the view takes the chat's place too (ChatPage, ?browser=full)
 export default function BrowserView({ conversationId, steps, busy, onClose, rightAction, expanded = false, onExpand }: { conversationId: string; steps: ToolCall[]; busy: boolean; onClose: () => void; rightAction?: ReactNode; expanded?: boolean; onExpand?: () => void }) {
-  const [device, setDevice] = useState<Device>('responsive');
-  const frame = DEVICES.find((d) => d.id === device);
-  const frameSize = frame && 'size' in frame ? frame.size : null;
   const [, setParams] = useSearchParams();
   const step = steps.at(-1);
   const working = !!step && browserBusy(step);
@@ -105,6 +105,10 @@ export default function BrowserView({ conversationId, steps, busy, onClose, righ
   const thinking = busy && !!step && !working;
   // where the page is now, whoever moved it; a new browser (n) is a new stream
   const state = useQuery({ queryKey: pageKey(conversationId), queryFn: () => api<PageState>(`/conversations/${conversationId}/browser/page`), refetchInterval: 1000 }).data;
+  // the size the page is tried at, kept by the server so the agent's browser_resize shows here too
+  const frameSize = state?.frame ? ([state.frame.width, state.frame.height] as const) : null;
+  const device: Device | null = frameSize ? (DEVICES.find((d) => 'size' in d && d.size[0] === frameSize[0] && d.size[1] === frameSize[1])?.id ?? null) : 'responsive';
+  const frameLabel = device ? DEVICES.find((d) => d.id === device)!.label : `${frameSize![0]}×${frameSize![1]}`;
   const live = state?.open ? state : null;
   const refused = live?.refused;
   useEffect(() => void (refused && toast(refused)), [refused]); // a link the user clicked that leaves this computer
@@ -261,11 +265,11 @@ export default function BrowserView({ conversationId, steps, busy, onClose, righ
               <DropdownMenuSeparator />
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
-                  <MonitorSmartphone className="size-4 text-muted-foreground" /> Viewport <span className="ml-auto pl-3 text-xs text-muted-foreground">{frame?.label}</span>
+                  <MonitorSmartphone className="size-4 text-muted-foreground" /> Viewport <span className="ml-auto pl-3 text-xs text-muted-foreground">{frameLabel}</span>
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent>
                   {DEVICES.map((d) => (
-                    <DropdownMenuItem key={d.id} onSelect={() => setDevice(d.id)}>
+                    <DropdownMenuItem key={d.id} onSelect={() => send({ kind: 'frame', ...('size' in d && { width: d.size[0], height: d.size[1] }) })}>
                       <Check className={cn(device !== d.id && 'invisible')} /> {d.label}
                       {'size' in d && <span className="ml-auto pl-3 text-xs text-muted-foreground tabular-nums">{d.size.join('×')}</span>}
                     </DropdownMenuItem>
