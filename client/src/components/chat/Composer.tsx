@@ -75,7 +75,8 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const slash = at?.query;
   const menuOpen = !!at && !dismissed;
   const q = slash?.toLowerCase() ?? '';
-  const available = COMMANDS.filter((c) => !c.notebook || inNotebook);
+  const isAgent = agentDir !== undefined || agentProjectId !== undefined || chat?.agent_dir != null;
+  const available = COMMANDS.filter((c) => (!c.notebook || inNotebook) && (!c.agent || isAgent));
   const commands = menuOpen && at?.start === 0 ? ranked(available, q) : [];
   const skillMatches = menuOpen && at ? ranked((skills ?? []).filter((s) => s.enabled), q) : [];
   const options: Option[] = [...commands.map((c) => ({ ...c, kind: 'command' as const })), ...skillMatches.map((s) => ({ ...s, kind: 'skill' as const }))];
@@ -282,7 +283,6 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       : []),
   ];
 
-  const isAgent = agentDir !== undefined || agentProjectId !== undefined || chat?.agent_dir != null;
   const approval = agent?.approval ?? parseApproval(chat?.agent_json);
   const changeApproval = (v: AgentOptions['approval']) => {
     if (onApprovalChange) onApprovalChange(v);

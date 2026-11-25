@@ -370,7 +370,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // thinking goes back only where tools are on (DeepSeek ignores it otherwise) and the provider is not one that refuses
     // fields it does not know (OpenAI) or builds its own messages (Claude, Gemini: their parts travel in `extra`)
     const thoughts = useTools && !vendorOf(provider);
-    const messages = toApiMessages(rest, '', useTools, !!conv.notebook_id, thoughts);
+    const messages = toApiMessages(rest, '', useTools, !!conv.notebook_id, thoughts, !!agent);
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
     // An agent's results are files, not drawn answers: the ```ui format would only teach a small model to write JSON as text.
     const ui = s.ui && !compact && conv.agent_dir === null;

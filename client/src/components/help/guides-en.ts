@@ -473,6 +473,12 @@ Put **AGENTS.md** (or **AGENT.md**, **CLAUDE.md**) at the folder's root to say h
 
 It is also the agent's **memory**: say "remember we build with \`make test\`" and it writes that into the file for later runs. The agent's prompt also has the OS, the shell and the folder's git branch.
 
+No file yet? Type **/init**: the agent reads the folder (README, package and build files) and writes AGENTS.md with its commands, layout and conventions. Add what to stress after it: \`/init note the Docker setup\`.
+
+## /review: check changes before you commit
+
+Type **/review** in an agent chat: the agent reads the uncommitted changes (git diff) and the code around them, and lists the problems it finds, most serious first, with file and line. It changes nothing. To review something else, say it after: \`/review the last commit\`, \`/review branch feat-x\`, \`/review PR 12\` (needs gh).
+
 ## Picking a model
 
 - The model must support **tool calling**. Either local or cloud models with strong tool calling work well for agent runs.

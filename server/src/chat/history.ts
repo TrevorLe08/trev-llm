@@ -6,6 +6,7 @@ import { expandSkillCommand, scanSkills } from '../tools/skills.ts';
 import type { Round, ToolCall } from '../tools/index.ts';
 import { attachmentsOf, loadAttachments } from './store.ts';
 import { expandTutor } from './tutor.ts';
+import { expandAgentCommand } from '../agent/commands.ts';
 
 export const toolCallParams = (calls: ToolCall[]) =>
   calls.map((c) => ({ id: c.id, type: 'function' as const, function: { name: c.name, arguments: c.args }, ...(c.extra ? { extra_content: c.extra } : {}) }));
@@ -57,8 +58,9 @@ export const imagePart = (f: AttachmentRow): ChatCompletionContentPartImage => (
   image_url: { url: `data:${f.mime};base64,${readFileSync(path.join(UPLOAD_DIR, f.id)).toString('base64')}` },
 });
 
-// notebook: a notebook chat, where "/tutor" starts a tutoring session (chat/tutor.ts)
-export function toApiMessages(history: MessageRow[], systemPrompt: string, nativeTools: boolean, notebook = false, thoughts = false): ChatCompletionMessageParam[] {
+// notebook: a notebook chat, where "/tutor" starts a tutoring session (chat/tutor.ts); agent: an agent chat, where
+// "/init" and "/review" are sent as their instructions (agent/commands.ts)
+export function toApiMessages(history: MessageRow[], systemPrompt: string, nativeTools: boolean, notebook = false, thoughts = false, agent = false): ChatCompletionMessageParam[] {
   const out: ChatCompletionMessageParam[] = systemPrompt.trim() ? [{ role: 'system', content: systemPrompt }] : [];
   const skills = history.some((m) => m.role === 'user' && m.content.includes('/')) ? scanSkills() : [];
   for (const m of history) {
@@ -66,7 +68,7 @@ export function toApiMessages(history: MessageRow[], systemPrompt: string, nativ
       out.push(...assistantHistory(m, nativeTools, thoughts));
       continue;
     }
-    const content = (notebook && expandTutor(m.content)) || expandSkillCommand(m.content, skills);
+    const content = (notebook && expandTutor(m.content)) || (agent && expandAgentCommand(m.content)) || expandSkillCommand(m.content, skills);
     const files = loadAttachments(attachmentsOf(m).map((a) => a.id));
     if (!files.length) {
       out.push({ role: 'user', content });

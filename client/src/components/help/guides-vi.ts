@@ -473,6 +473,12 @@ Lượt nào cũng làm được: xem Trev, notebook, MCP server, skill (bật, 
 
 Đây cũng là **trí nhớ**: bảo "nhớ là build bằng \`make test\`" thì agent ghi vào file này, các lượt sau đọc lại. Prompt của agent còn có hệ điều hành, shell và nhánh git của folder.
 
+Chưa có file? Gõ **/init**: agent đọc folder (README, file package và build) rồi viết AGENTS.md gồm lệnh, cấu trúc và quy ước. Muốn nhấn mạnh gì thì ghi sau lệnh: \`/init ghi rõ phần Docker\`.
+
+## /review: soát thay đổi trước khi commit
+
+Gõ **/review** trong chat agent: agent đọc các thay đổi chưa commit (git diff) cùng code xung quanh, rồi liệt kê lỗi tìm được, nặng nhất trước, kèm file và dòng. Nó không sửa gì. Muốn soát thứ khác thì ghi sau lệnh: \`/review commit cuối\`, \`/review nhánh feat-x\`, \`/review PR 12\` (cần gh).
+
 ## Chọn model
 
 - Model phải hỗ trợ **tool calling**. Model chạy trên máy hay model cloud hỗ trợ tốt tool calling đều dùng ổn cho lượt agent.

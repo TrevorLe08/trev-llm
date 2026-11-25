@@ -1,13 +1,16 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useNavigate } from 'react-router';
-import { GraduationCap, Minimize2, Puzzle } from 'lucide-react';
+import { FilePen, GraduationCap, Minimize2, Puzzle, ScanSearch } from 'lucide-react';
 import type { Skill } from '@/types.ts';
 import { cn } from '@/lib/utils';
 
-// Built-in slash commands; only offered at the start of the message. notebook: only in a notebook's chats.
-export const COMMANDS = [
-  { name: 'compact', description: 'Summarize the chat so far and delete the messages it replaces (add instructions after it)', icon: Minimize2, notebook: false },
+// Built-in slash commands; only offered at the start of the message. notebook: only in a notebook's chats; agent: only
+// in agent chats (the server sends them as instructions: agent/commands.ts).
+export const COMMANDS: { name: string; description: string; icon: typeof Minimize2; notebook?: boolean; agent?: boolean }[] = [
+  { name: 'compact', description: 'Summarize the chat so far and delete the messages it replaces (add instructions after it)', icon: Minimize2 },
   { name: 'tutor', description: "Be taught a topic from this notebook's sources, one question at a time (add the topic after it)", icon: GraduationCap, notebook: true },
+  { name: 'init', description: 'Write AGENTS.md for this folder: how to build, test and run it, for later runs', icon: FilePen, agent: true },
+  { name: 'review', description: 'Review code changes and report problems (uncommitted by default; or a commit, branch or PR after it)', icon: ScanSearch, agent: true },
 ];
 export const commandIcon = (name: string) => COMMANDS.find((c) => c.name === name)?.icon ?? Minimize2;
 export type Option = { kind: 'command' | 'skill'; name: string; description: string; dir?: string };
