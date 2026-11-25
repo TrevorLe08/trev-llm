@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { noAnsi } from '@/lib/tool-view.ts';
 import { Bot, ChevronRight, Circle, CircleCheck, CircleDollarSign, FileDiff, Info, ListChecks, PanelRightClose, SquareTerminal } from 'lucide-react';
@@ -88,6 +88,26 @@ const Empty = ({ icon, children }: { icon: ReactNode; children: string }) => (
 export default function RunPanel({ conversationId, data, onClose }: { conversationId: string; data: ConvView; onClose?: () => void }) {
   const [tab, setTab] = useState<Tab>('plan');
   const [params, setParams] = useSearchParams(); // ?helper=<call id>: the helper whose page is open
+  // ?file=<path>: a file named in the chat (ToolCallCard), opened in the Files tab once and then dropped from the address
+  // a path the model wrote in full is made relative to its folder, as the tab lists them
+  // shortcut: two folders with the same name get "-2" in the tab, not matched here; match workspaceRoots' names if that bites
+  const showFile = (() => {
+    const raw = params.get('file');
+    if (!raw) return null;
+    const dirs = data.conversation.agent_dirs?.length ? data.conversation.agent_dirs : data.conversation.agent_dir ? [data.conversation.agent_dir] : [];
+    for (const d of dirs) {
+      const root = d.replace(/\\/g, '/').replace(/\/+$/, '');
+      if (raw.toLowerCase().startsWith(`${root.toLowerCase()}/`)) {
+        const rest = raw.slice(root.length + 1);
+        return dirs.length > 1 ? `${root.slice(root.lastIndexOf('/') + 1)}/${rest}` : rest;
+      }
+    }
+    return raw;
+  })();
+  useEffect(() => {
+    if (showFile) setTab('files');
+  }, [showFile]);
+  const fileShown = () => setParams((p) => (p.delete('file'), p), { replace: true });
   const streaming = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming : null));
   const prices = usePrices();
   const replies: (Pick<Message, 'id' | 'stats' | 'model'> & { calls: ToolCall[] })[] = data.messages
@@ -212,7 +232,7 @@ export default function RunPanel({ conversationId, data, onClose }: { conversati
             <Empty icon={<ListChecks />}>No plan yet: the agent writes one for tasks of several steps.</Empty>
           ))}
 
-        {tab === 'files' && <FilesTab conversationId={conversationId} replies={replies.map((r) => r.id)} busy={busy} touched={touched} onUndo={(id, paths) => void undoRun(conversationId, id, paths)} />}
+        {tab === 'files' && <FilesTab conversationId={conversationId} replies={replies.map((r) => r.id)} busy={busy} touched={touched} onUndo={(id, paths) => void undoRun(conversationId, id, paths)} show={showFile} onShown={fileShown} />}
 
         {tab === 'commands' &&
           (cmds.length ? (

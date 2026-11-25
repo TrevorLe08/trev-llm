@@ -403,7 +403,7 @@ export function agentPrompt(folders: string | string[] | null, attached = '', pl
   return [
     `# Agent\nYou work as an agent ${where}. Do the user's task yourself with the tools, step by step:`,
     planFirst
-      ? '0. Plan first: look at what you need, write the steps with todo_write, then call ask_user with the plan in short and wait for the OK. Change nothing before the user agrees. Once they do, tick the steps with todo_write as you go.'
+      ? '0. Plan first: look at what you need, write the steps with todo_write, then call ask_user with the whole plan in Markdown in "plan" (goal, the steps with the files each changes, how you will check them) and wait for the OK. Change nothing before the user agrees. Once they do, tick the steps with todo_write as you go.'
       : '0. Plan: for a task of more than two steps, first call todo_write with the steps; call it again to tick each one as you finish it.',
     hasFolder && '1. Look first: ws_list, ws_search and ws_read the files that matter. Never guess what a file holds.',
     // a model on Windows ran Select-String through run_command: a card to approve, a PowerShell start, output uncapped
@@ -804,6 +804,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
                 required: ['question'],
               },
             },
+            plan: { type: 'string', description: 'A plan for the user to approve, in Markdown: shown in full above the questions' },
           },
           [], // not required: a call with one `question` (as the tool took before) still asks it
         ),

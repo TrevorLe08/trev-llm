@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, FileDiff, Globe, Undo2 } from 'lucide-react';
@@ -45,10 +45,16 @@ const ROW = 'group flex h-7 w-full items-center gap-1.5 rounded-md px-1 text-lef
 // An agent run's Files tab, as a code editor's review of a session: the files that differ from how the folder was
 // before a run (each opens as a diff, each can be undone), and the folder's tree with those files marked. What the
 // list shows is what Undo takes back.
-export default function FilesTab({ conversationId, replies, busy, touched, onUndo }: { conversationId: string; replies: string[]; busy: boolean; touched: string[]; onUndo: (replyId: string, paths?: string[]) => void }) {
+// show: a file to open now (named in the chat), then onShown
+export default function FilesTab({ conversationId, replies, busy, touched, onUndo, show, onShown }: { conversationId: string; replies: string[]; busy: boolean; touched: string[]; onUndo: (replyId: string, paths?: string[]) => void; show?: string | null; onShown?: () => void }) {
   const [picked, setPicked] = useState<string>(); // the reply to compare with; none: the first
   const [filter, setFilter] = useState('');
   const [open, setOpen] = useState<string | null>(null); // the file shown
+  useEffect(() => {
+    if (!show) return;
+    setOpen(show);
+    onShown?.();
+  }, [show]);
   const live = { refetchInterval: busy ? 5000 : (false as const), placeholderData: <T,>(p: T) => p }; // a run changes the folder as it goes
   const changes = useQuery({
     queryKey: [...folderKey(conversationId), 'changes', picked ?? '', replies.length, busy],

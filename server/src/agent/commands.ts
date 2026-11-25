@@ -22,11 +22,49 @@ const LEARN = `The user ran /learn: look back over this chat for what later runs
 Write each as one line under a "Lessons" heading of the rules file your instructions name (AGENTS.md when there is none yet): "When <situation>: <what to do>". Leave out what the file already says, what mattered only for this task, and general advice. Keep the heading under 15 lines: merge or drop old lines to make room. ws_read the file, then ws_edit it (ws_write when there is none).
 Finish with the lines you added, or say in one line that nothing was worth keeping.`;
 
-const PLAN = `The user ran /plan: plan before you change anything.
-1. Look at what the task touches with ws_list, ws_search and ws_read.
-2. When something the plan depends on is unclear (what is in scope, how it should behave, a trade-off), ask it in one ask_user call: up to 4 short questions, each with options. Skip this when the task is clear.
-3. Write the steps with todo_write, then call ask_user with the plan in short and wait for the OK. Change no file and run nothing that changes one before the user agrees.
-Once they agree, carry out the plan and tick the steps with todo_write as you go.`;
+// After the trev-plan skill (Antigravity's implementation_plan.md with Proceed): the plan goes in ask_user's "plan",
+// which the chat shows as a document, and the card's "Proceed" is the approval.
+const PLAN = `The user ran /plan: write a clear implementation plan, get it approved, then carry it out.
+
+# 1. Look first
+Read what the task touches (ws_list, ws_search, ws_read): the files, how the code around them is written, how the project builds and tests. Never invent a path, a function or a command.
+Then decide whether to ask:
+- The goal is concrete, or the code already shows the usual way: ask nothing. Make the choices the project's own conventions point to and write them under Assumptions.
+- A real fork (two designs with different costs, a choice that loses data or breaks users): one ask_user call, without "plan", with 2-3 options, the one you recommend first with "(Recommended)".
+- The user asked to be consulted: ask what you need to know.
+
+# 2. Write the plan
+Call ask_user with the whole plan in "plan" (Markdown) and one question: "Proceed with this plan?", options "Proceed" and "Change the plan". Also write the tasks with todo_write. Size it to the task: a small change gets Goal, Assumptions, one to three tasks and Verification; leave out sections with nothing to say. In the user's language:
+
+## Goal
+What changes for the user when this is done, and what is out of scope.
+## Approach
+The main technical choices and why, from what you read in the project.
+## Assumptions
+What you decided without asking, so the user can correct it.
+## Needs your attention
+Breaking changes, data that could be lost, risky or costly choices, each in bold first words. Leave out when there are none.
+## Tasks
+### T1: <title>
+- **Output:** the behaviour or file it delivers
+- **Files:** [NEW] path · [MODIFY] path · [DELETE] path (only paths you saw or will create)
+- **Depends on:** earlier task ids, if any
+- **Done when:** what can be observed
+- **Check:** the exact command or step, and what it should show
+### T2: …
+## Verification
+The commands to run at the end (build, tests, lint) and anything to try by hand.
+## Revision history
+v1 for the first plan; a line per change after feedback.
+
+# 3. Wait for the approval
+Change no file and run nothing that changes one until the user answers "Proceed" (or says to go ahead). When they ask for changes instead, change the plan, add a line to Revision history, and ask again the same way.
+
+# 4. Carry it out
+Do the tasks in order and tick each with todo_write when its check passed. A task whose check you could not run is "not verified", not done. When something fails: fix the cause; if it fails again, take another approach; a third time, rethink the plan's assumption. After three failures on the same thing, stop and call ask_user with what you tried and the options. When a discovery changes the plan, say what changed and keep the work already done.
+
+# 5. Hand over
+Finish with: the files changed and what each change does, the checks you ran and what they showed, and anything not verified.`;
 
 export function expandAgentCommand(text: string): string | null {
   const m = /^\/(init|review|browser|learn|plan)(?=\s|$)\s*/.exec(text);

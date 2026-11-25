@@ -55,6 +55,11 @@ export function ChatPage() {
   const helpers = useHelpers(conversationId ?? '', data);
   const helperId = params.get('helper');
   const helper = helpers.find((c) => c.id === helperId);
+  // a file named in the chat (?file=, RunPanel's Files tab): the panel opens for it when it was hidden
+  const fileAsked = !!params.get('file');
+  useEffect(() => {
+    if (fileAsked && !showParams) toggleParams();
+  }, [fileAsked]);
   const [opened, setOpened] = useState<string[]>([]);
   useEffect(() => {
     if (helperId) setOpened((ids) => (ids.includes(helperId) ? ids : [...ids, helperId]));

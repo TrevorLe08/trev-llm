@@ -6,7 +6,8 @@ import { FileIcon } from '@/components/chat/FileChip.tsx';
 import { Code } from '@/components/chat/Markdown.tsx';
 import { useNow } from '@/lib/use-now';
 import { cn, fmtDuration } from '@/lib/utils';
-import { toolAction } from '@/lib/tool-label.ts';
+import { argsOf, toolAction } from '@/lib/tool-label.ts';
+import { useSearchParams } from 'react-router';
 import { searchHits, toolParts } from '@/lib/tool-view.ts';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import ZoomImage from '@/components/chat/ZoomImage.tsx';
@@ -94,6 +95,10 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
   const failed = call.status === 'error' || call.status === 'denied';
   const parts = useMemo(() => (shown ? toolParts(call) : []), [shown, call]);
   const found = searchHits(call); // "3 matches in 2 files", and where it looked
+  // an agent's file: its name opens it in the run panel's Files tab (?file=, RunPanel)
+  const [, setParams] = useSearchParams();
+  const filePath = /^ws_(read|write|edit)$/.test(call.name) ? String(argsOf(call).path ?? '').replace(/\\/g, '/') : '';
+  const openFile = () => setParams((p) => (p.set('file', filePath), p));
 
   return (
     <div className="w-full text-sm">
@@ -106,7 +111,19 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
         >
           <span className="shrink-0">{act.verb}</span>
           {act.file && act.target && <FileIcon name={act.target} className="size-4" />}
-          {act.target && <span className={cn('min-w-0 truncate', !failed && 'text-foreground/80')}>{act.target}</span>}
+          {act.target &&
+            (filePath ? (
+              // a mouse shortcut inside the row's button; the open card below has the same as a button of its own
+              <span
+                className={cn('min-w-0 truncate underline-offset-2 hover:underline', !failed && 'text-foreground/80')}
+                title={`${filePath}: open in the Files tab`}
+                onClick={(e) => (e.stopPropagation(), openFile())}
+              >
+                {act.target}
+              </span>
+            ) : (
+              <span className={cn('min-w-0 truncate', !failed && 'text-foreground/80')}>{act.target}</span>
+            ))}
           {act.lines && <span className="shrink-0 tabular-nums">{act.lines}</span>}
           {found && <span className="shrink-0">· {found.note}</span>}
           {!failed && <LineCounts add={act.add} del={act.del} />}
@@ -128,6 +145,11 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
             {call.name}
             {call.ms !== undefined && ` · ${fmtDuration(call.ms)}`}
             {found?.where}
+            {filePath && (
+              <button type="button" className="ml-2 cursor-pointer text-primary hover:underline" onClick={openFile}>
+                Open in Files
+              </button>
+            )}
           </div>
           {parts.map(({ failed: bad, label, ...p }, i) => (
             <div key={i}>
