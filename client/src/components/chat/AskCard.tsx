@@ -6,7 +6,7 @@ import { conversationQuery } from '@/api/queries.ts';
 import { useStore } from '@/state/store.ts';
 import { decideTool, say } from '@/state/chat.ts';
 import { useCurrentProvider } from '@/state/models.ts';
-import { answersText, askQuestions, type AskAnswer } from '@/lib/ask.ts';
+import { answersText, askQuestions, planOf, type AskAnswer } from '@/lib/ask.ts';
 import { toolAction } from '@/lib/tool-label.ts';
 import { toolParts, type ToolPart } from '@/lib/tool-view.ts';
 import { Code } from '@/components/chat/Markdown.tsx';
@@ -35,7 +35,7 @@ const APPROVE: Option[] = [
 ];
 
 // What waits on the user above the chat box: the tool calls of the reply running now that need an OK, else the
-// questions an agent asked (ask_user) at the end of its run. Answering a question sends it as the next message
+// questions an agent asked (ask_user) at the end of its run, unless they came with a plan. Answering a question sends it as the next message
 // (`onAnswer`, through the chat box's own checks); an approval goes straight to the run.
 export default function AskCard({ conversationId, agent, onAnswer }: { conversationId: string; agent: boolean; onAnswer: (text: string) => void }) {
   const run = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming : null));
@@ -55,7 +55,8 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
   }
   const last = messages?.at(-1);
   const asked = !run && last?.role === 'assistant' && last.stats?.finishReason === 'ask' ? last.steps?.flatMap((r) => r.calls).findLast((c) => c.name === 'ask_user') : undefined;
-  const qs = asked ? askQuestions(asked.args) : [];
+  // a plan's OK is its card's Proceed in the chat (PlanCard.tsx): a card here covered the plan
+  const qs = asked && !planOf(asked) ? askQuestions(asked.args) : [];
 
   const card: Card | null = pending.length
     ? {

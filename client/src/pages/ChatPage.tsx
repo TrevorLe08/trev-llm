@@ -62,7 +62,7 @@ export function ChatPage() {
   const helperId = params.get('helper');
   const helper = helpers.find((c) => c.id === helperId);
   // a file named in the chat (?file=, RunPanel's Files tab): the panel opens for it when it was hidden
-  const fileAsked = !!params.get('file') || !!params.get('tab'); // ?tab=: a run panel tab asked for (the browser's menu)
+  const fileAsked = !!params.get('file') || !!params.get('tab') || !!params.get('plan'); // ?tab=: a run panel tab asked for (the browser's menu); ?plan=: a plan opened from the chat
   useEffect(() => {
     if (fileAsked && !showParams) toggleParams();
   }, [fileAsked]);

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { noAnsi } from '@/lib/tool-view.ts';
-import { Bot, ChevronRight, Circle, CircleCheck, CircleDollarSign, FileDiff, Globe, Info, ListChecks, SquareTerminal } from 'lucide-react';
+import { Bot, ChevronRight, Circle, CircleCheck, CircleDollarSign, FileDiff, FileText, Globe, Info, ListChecks, SquareTerminal } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
@@ -15,6 +15,8 @@ import { cn, fmtDuration } from '@/lib/utils';
 import { approvalMeta } from '@/lib/approval.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
+import { PlanView, useOpenPlan } from '@/components/chat/PlanCard.tsx';
+import { planOf, type AskPlan } from '@/lib/ask.ts';
 import { Elapsed } from '@/components/chat/Thinking.tsx';
 import { HelperIcon, helperBusy, helperName } from '@/components/agent/HelperChat.tsx';
 import type { ConvView, Message, ToolCall } from '@/types.ts';
@@ -118,6 +120,12 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
   useEffect(() => {
     if (askedTab) setTab(TABS.some(([id]) => id === askedTab) ? (askedTab as Tab) : tab, ['tab']);
   }, [askedTab]);
+  // ?plan=<call id>: a plan opened from the chat or the list below (PlanCard.tsx), read in the Plan tab
+  const planId = params.get('plan');
+  useEffect(() => {
+    if (planId) setTab('plan');
+  }, [planId]);
+  const openPlan = useOpenPlan(conversationId);
   const fileShown = () => setParams((p) => (p.delete('file'), p), { replace: true });
   const streaming = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming : null));
   const prices = usePrices();
@@ -133,6 +141,8 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
   const plan = calls.findLast((c) => c.name === 'todo_write');
   const items = ((plan && (argsOf(plan).todos ?? argsOf(plan).items)) ?? []) as { text?: string; done?: boolean }[]; // items: the name before
   const next = items.findIndex((i) => !i.done);
+  const plans = calls.map(planOf).filter((p): p is AskPlan => !!p); // the plans it showed for an OK, oldest first
+  const shownPlan = planId ? plans.find((p) => p.id === planId) : undefined;
   const allCalls = calls.flatMap((c) => (c.sub?.steps.length ? [c, ...c.sub.steps] : [c]));
   // the files its own steps (and worker subagents) wrote: all the Files tab has to show when the folder has no snapshot
   const touched = [...new Set(allCalls.filter((c) => (c.name === 'ws_write' || c.name === 'ws_edit') && c.status === 'done').map((c) => String(argsOf(c).path ?? '').replace(/\\/g, '/')))];
@@ -216,7 +226,10 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
         </div>
       )}
       <div className={cn('min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm', tab === 'browser' && 'hidden')}>
-        {tab === 'plan' &&
+        {tab === 'plan' && planId && (
+          <PlanView key={planId} conversationId={conversationId} id={planId} title={shownPlan?.title ?? 'Plan'} onBack={() => setTab('plan', ['plan'])} />
+        )}
+        {tab === 'plan' && !planId &&
           (items.length ? (
             <>
               <p className="text-xs text-muted-foreground tabular-nums">
@@ -235,8 +248,26 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
               </ul>
             </>
           ) : (
-            <Empty icon={<ListChecks />}>No plan yet: the agent writes one for tasks of several steps.</Empty>
+            !plans.length && <Empty icon={<ListChecks />}>No plan yet: the agent writes one for tasks of several steps.</Empty>
           ))}
+        {tab === 'plan' && !planId && plans.length > 0 && (
+          <section className="space-y-2 pt-2" aria-label="Plans">
+            <h3 className="text-sm text-muted-foreground">Plans</h3>
+            <ul className="space-y-1">
+              {plans.map((p) => (
+                <li key={p.id}>
+                  <button onClick={() => void openPlan(p.id)} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg border bg-background px-3 py-2 text-left transition-colors hover:bg-accent/50">
+                    <FileText className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">{p.title}</span>
+                      {p.about && <span className="block truncate text-xs text-muted-foreground">{p.about}</span>}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {tab === 'files' && <FilesTab conversationId={conversationId} replies={replies.map((r) => r.id)} busy={busy} touched={touched} onUndo={(id, paths) => void undoRun(conversationId, id, paths)} show={showFile} onShown={fileShown} />}
 

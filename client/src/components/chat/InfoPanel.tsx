@@ -7,10 +7,11 @@ import { compact } from '@/state/chat.ts';
 import { useModels, usePrices, useSelectedModel } from '@/state/models.ts';
 import { conversationQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
 import { fmtUsd, replyCost } from '@/lib/cost.ts';
-import type { Attachment, Message } from '@/types.ts';
+import type { Attachment, Message, Stats } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import ContextUsage, { fmtTokens } from '@/components/chat/ContextUsage.tsx';
+import type { StudioSpend } from '@/lib/studio-tokens.ts';
 import { FileChip } from '@/components/chat/FileChip.tsx';
 import FileTree from '@/components/projects/FileTree.tsx';
 import FileViewer from '@/components/projects/FileViewer.tsx';
@@ -92,6 +93,52 @@ function usage(messages: Message[], skillNames: Set<string>) {
   return { skills: count(skills), tools: count(tools) };
 }
 
+// Subscribes to live streaming context in its own component so InfoPanel does not re-render every frame.
+function LiveContext({
+  conversationId,
+  stats,
+  compacted,
+  lastModel,
+  filesLabel,
+  studio,
+  onCompact,
+  canCompact,
+  busy,
+}: {
+  conversationId?: string;
+  stats?: Stats;
+  compacted?: boolean;
+  lastModel?: string | null;
+  filesLabel: string;
+  studio?: StudioSpend;
+  onCompact?: () => void;
+  canCompact: boolean;
+  busy: boolean;
+}) {
+  const { models } = useModels();
+  const selectedModel = useSelectedModel();
+  const ctxNow = useStore((s) => (conversationId && s.streaming?.conversationId === conversationId ? s.streaming.ctx : undefined));
+  const live = useStore((s) => (conversationId && s.streaming?.conversationId === conversationId ? s.streaming.live : 0));
+  const liveModel = useStore((s) => (conversationId && s.streaming?.conversationId === conversationId ? s.streaming.model : undefined));
+  // With Auto there is no selected model: use the window of the model that is answering (or answered).
+  const model = selectedModel ?? models.find((m) => m.id === (liveModel ?? lastModel));
+  const ctx = model?.loaded[0]?.contextLength ?? model?.maxContext ?? undefined;
+  const liveStats = ctxNow ? { ...ctxNow, completionTokens: (ctxNow.completionTokens ?? 0) + Math.round(live) } : stats;
+  return (
+    <ContextUsage
+      stats={liveStats}
+      compacted={ctxNow ? false : compacted}
+      live={!!ctxNow}
+      ctx={ctx}
+      filesLabel={filesLabel}
+      studio={studio}
+      onCompact={onCompact}
+      canCompact={canCompact}
+      busy={busy}
+    />
+  );
+}
+
 // Right panel of a chat: how full the context is, which skills / MCP tools were used, and which files were sent
 // (a project chat takes no attachments: its Sources are listed instead).
 // Model settings (system prompt, sampling) live on the Models page.
@@ -101,7 +148,6 @@ export default function InfoPanel({ conversationId, notebook: inPanel, sources: 
   const width = useStore((s) => s.paramsWidth);
   const { data: current } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
   const { data: skillList = [] } = useQuery(skillsQuery);
-  const { models } = useModels();
   const busy = useStore((s) => !!s.streaming) || !!current?.active;
   const messages = conversationId ? (current?.messages ?? []) : [];
   const lastSummaryIdx = messages.findLastIndex((m) => m.role === 'summary');
@@ -111,9 +157,6 @@ export default function InfoPanel({ conversationId, notebook: inPanel, sources: 
   // After /compact, until the next reply: what the chat now sends (the summary's own numbers are about the old history).
   const lastReply = messages.findLast((m) => (m.role === 'assistant' && (m.stats?.promptTokens || m.stats?.context)) || (m.role === 'summary' && m.stats?.after));
   const compacted = lastReply?.role === 'summary';
-  // With Auto there is no selected model: use the window of the model that actually answered.
-  const model = useSelectedModel() ?? models.find((m) => m.id === lastReply?.model);
-  const ctx = model?.loaded[0]?.contextLength ?? model?.maxContext ?? undefined;
   const { skills, tools } = usage(messages, new Set(skillList.map((s) => s.name)));
   const files: Attachment[] = messages.flatMap((m) => (m.role === 'user' ? m.attachments : []));
   const projectId = current?.conversation.project_id;
@@ -130,10 +173,11 @@ export default function InfoPanel({ conversationId, notebook: inPanel, sources: 
   const sections = (
     <>
       <Section id="context" title="Context">
-        <ContextUsage
+        <LiveContext
+          conversationId={conversationId}
           stats={compacted ? { context: lastReply.stats!.after } : (lastReply?.stats ?? undefined)}
           compacted={compacted}
-          ctx={ctx}
+          lastModel={lastReply?.model}
           filesLabel={notebookId ? 'Sources' : 'Trev files'}
           studio={notebookId ? studio : undefined}
           onCompact={conversationId ? () => void compact(conversationId, '') : undefined}

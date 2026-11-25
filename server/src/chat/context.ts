@@ -1,3 +1,4 @@
+import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import type { Toolset } from '../tools/index.ts';
 import type { Style } from './schema.ts';
 
@@ -79,6 +80,19 @@ export function estTokens(s: string): number {
   let other = 0;
   for (const ch of s) ch.charCodeAt(0) < 128 ? ascii++ : other++;
   return ascii / 4 + other / 2;
+}
+
+// Estimated tokens of API messages as sent (text parts only; images are counted apart).
+export function estMessages(msgs: ChatCompletionMessageParam[]): number {
+  let total = 0;
+  for (const m of msgs) {
+    if (typeof m.content === 'string') total += estTokens(m.content);
+    else if (Array.isArray(m.content)) {
+      for (const p of m.content) if (p.type === 'text') total += estTokens(p.text);
+    }
+    if ('tool_calls' in m && m.tool_calls) total += estTokens(JSON.stringify(m.tool_calls));
+  }
+  return total;
 }
 
 export const sum = (items: Item[]) => items.reduce((n, i) => n + i.tokens, 0);

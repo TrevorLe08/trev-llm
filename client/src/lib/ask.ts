@@ -31,12 +31,40 @@ export function answersText(questions: AskQuestion[], answers: AskAnswer[]) {
 
 // The questions of a reply that ended asking the user (its last ask_user call), so the message answering it is shown
 // as questions and answers rather than as a chat bubble.
-export function askedIn(m: { role: string; stats?: { finishReason?: string } | null; steps?: { calls: { name: string; args: string }[] }[] | null } | undefined) {
+export function askedIn(m: { role: string; stats?: { finishReason?: string } | null; steps?: { calls: { id: string; name: string; args: string }[] }[] | null } | undefined) {
   if (m?.role !== 'assistant' || m.stats?.finishReason !== 'ask') return NONE;
   const call = m.steps?.flatMap((r) => r.calls).findLast((c) => c.name === 'ask_user');
   return call ? askQuestions(call.args) : NONE;
 }
 const NONE: AskQuestion[] = []; // one array, so a memoised message is not drawn again for a new empty one
+
+// The plan an ask_user call carries (/plan and Plan first), as a card in the chat (components/chat/PlanCard.tsx).
+export interface AskPlan {
+  id: string; // the call's: its saved file on the server (agent/plans.ts)
+  text: string;
+  title: string; // its first heading
+  about: string; // its first paragraph
+}
+export function planOf(c: { id: string; name: string; args: string } | undefined): AskPlan | null {
+  if (c?.name !== 'ask_user') return null;
+  let text = '';
+  try {
+    const p: unknown = JSON.parse(c.args)?.plan;
+    text = typeof p === 'string' ? p.trim() : '';
+  } catch {
+    return null;
+  }
+  if (!text) return null;
+  const plain = (s: string) => s.replace(/[*_`>]|\[([^\]]*)\]\([^)]*\)/g, '$1').trim();
+  const title = /^#\s+(.+)$/m.exec(text)?.[1]; // its own title only: a "## Goal" is a section, not a name
+  const about = text.split(/\n\s*\n/).find((b) => b.trim() && !/^\s*(#|[-*+] |\d+\. |\||```|<)/.test(b));
+  return { id: c.id, text, title: title ? plain(title) : 'Implementation Plan', about: about ? plain(about.replace(/\s+/g, ' ')) : '' };
+}
+// the plan of a reply that ended asking the user
+export const askedPlan = (m: Parameters<typeof askedIn>[0]) =>
+  m?.role === 'assistant' && m.stats?.finishReason === 'ask' ? planOf(m.steps?.flatMap((r) => r.calls).findLast((c) => c.name === 'ask_user')) : null;
+// Proceed on a plan: each question gets its first choice (the one the agent recommends)
+export const proceedText = (qs: AskQuestion[]) => answersText(qs, qs.map((q) => ({ picked: [q.options[0] ?? 'Proceed'], other: '' })));
 
 // answersText read back: one answer per question. A message typed in the chat box instead is the answer to them all
 // (null: shown once, under every question).

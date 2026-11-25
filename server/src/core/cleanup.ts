@@ -2,6 +2,7 @@ import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gitDir } from '../agent/snapshot.ts';
+import { PLANS_DIR } from '../agent/plans.ts';
 import { attachmentUsed, dropUnusedAttachments, unsentUploads } from '../chat/store.ts';
 import { readConfig, writeConfig } from './config.ts';
 import { DATA_DIR, LLAMA_DIR, UPLOAD_DIR, db, get } from './db.ts';
@@ -67,6 +68,11 @@ const kinds: Record<string, { label: string; detail: string; find: () => string[
       dirs(path.join(DATA_DIR, 'note-history'))
         .filter((s) => !get('SELECT 1 FROM attachments WHERE id = ?', s))
         .map((s) => path.join(DATA_DIR, 'note-history', s)),
+  },
+  plans: {
+    label: 'Saved plans',
+    detail: 'The plans agents showed you for an OK, kept as Markdown files. The chats stay; their plans no longer open.',
+    find: () => dirs(PLANS_DIR).map((c) => path.join(PLANS_DIR, c)),
   },
   temp: {
     label: 'Temporary files',

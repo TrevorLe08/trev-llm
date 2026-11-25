@@ -11,7 +11,7 @@ import { EFFORTS, capEffort, effortParams, getProvider, oneLower, listModels, li
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
 import { SKILL_TOKEN } from '../tools/skills.ts';
-import { AUTO_COMPACT_RATIO, aboutUser, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
+import { AUTO_COMPACT_RATIO, aboutUser, estMessages, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
 import { chatPictures, folderPictures, imageTool, saveUpload, trevPictures } from './images.ts';
 import { NOT_RUN, midRun, thoughtOf, toApiMessages, toolCallParams } from './history.ts';
@@ -35,6 +35,7 @@ import { appAgentTools, appPrompt } from '../agent/app.ts';
 import { callFromText, canonicalCall, normalizeToolResult } from '../agent/repair.ts';
 import { gitDir, markEnd, snapshot } from '../agent/snapshot.ts';
 import { existsSync } from 'node:fs';
+import { savePlan } from '../agent/plans.ts';
 import { subAgentTool, type SubRound } from '../agent/sub.ts';
 import { WEB_PROMPT, webTools } from '../agent/web.ts';
 import { planChoice, resolveAgentModel, subChoice } from '../agent/models.ts';
@@ -484,6 +485,12 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       send('phase', { label: `Writing ${what}… ${args.length.toLocaleString('en')} characters`, key: `call:${name}` });
     };
     const apiMessages = [...messages];
+    // The context window as it is now, for the Info panel while the reply is written (client state/chat.ts 'context').
+    let known: { prompt: number; len: number } | undefined; // the latest request's real prompt_tokens and how many apiMessages it sent
+    let reshaped = false; // old results dropped or the run summarized: apiMessages no longer grows from `messages`
+    const chatNow = () => (reshaped ? estMessages(apiMessages) : parts.chat + estMessages(apiMessages.slice(messages.length)));
+    const liveContext = (promptTokens?: number, completionTokens?: number, estimated = !promptTokens) =>
+      send('context', { context: { ...splitContext({ ...parts, chat: chatNow() }, promptTokens), estimated }, promptTokens: estimated ? undefined : promptTokens, completionTokens });
     const contentOf = () =>
       rounds
         .map((r) => r.content)
@@ -612,6 +619,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             if (dropOldResults(apiMessages, context, 3, usage?.prompt_tokens)) {
               apiMessages.push({ role: 'user', content: AFTER_DROP });
               check.known?.clear(); // a file read before may have gone with them: it is read again before being replaced whole
+              reshaped = true;
+              known = undefined;
             }
             else if (step - summarizedAt > RESUMMARIZE && (usage?.prompt_tokens ?? 0) > agentBudget(context)) {
               summarizedAt = step;
@@ -636,8 +645,12 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
               // the plan goes along as it was last written, so the steps it ticks stay the same ones
               const plan = rounds.flatMap((r) => r.calls).findLast((c) => c.name === 'todo_write' && c.status === 'done')?.result;
               // a summary that came back empty (only thinking, or cut) keeps the run's messages as they are
-              if (text.trim()) check.known?.clear(); // the files read are in the summary only in short, so read again before replaced whole
-              if (text.trim()) apiMessages.splice(0, apiMessages.length, { role: 'user', content: `${task}\n\n${SUMMARY_LEAD}\n${text.trim()}${plan ? `\n\nYour plan, as you last wrote it with todo_write:\n${plan}` : ''}` });
+              if (text.trim()) {
+                check.known?.clear(); // the files read are in the summary only in short, so read again before replaced whole
+                apiMessages.splice(0, apiMessages.length, { role: 'user', content: `${task}\n\n${SUMMARY_LEAD}\n${text.trim()}${plan ? `\n\nYour plan, as you last wrote it with todo_write:\n${plan}` : ''}` });
+                reshaped = true;
+                known = undefined;
+              }
             }
           }
           // An agent's planning rounds (the first, and after a tool failed) may use another model (planModel: a stronger one
@@ -654,6 +667,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           const stepEffort = agent && !planRound && !wrapUp ? oneLower(stepInfo?.reasoning, effort) : effort;
           failingProvider = stepProvider;
           failing = stepModel;
+          liveContext(known ? Math.round(known.prompt + estMessages(apiMessages.slice(known.len))) : undefined, undefined, true);
           const rawMessages = [...systemMessages(), ...withFound(withProjectImages(apiMessages, project.images), asked, project.found)];
           const stepMessages = stepProvider.id === provider.id ? rawMessages : stripForeign(rawMessages);
           const stepParams = stepProvider.id === provider.id && stepModel === model ? cfg.params : settingsFor(stepProvider.id, stepModel).params;
@@ -707,6 +721,10 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             }
           }
           usage = streamed.usage;
+          if (usage?.prompt_tokens) {
+            known = { prompt: usage.prompt_tokens, len: apiMessages.length };
+            liveContext(usage.prompt_tokens, usage.completion_tokens);
+          }
           finish = streamed.finish ?? finish;
           cut = cutOff(streamed);
           stopPhase();
@@ -868,6 +886,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           // An agent's finish or ask_user: its text is the answer, and the run ends here ('ask': it waits for the user).
           const done = agent ? round.calls.find((c) => ENDS_RUN.includes(c.name) && c.status === 'done') : undefined;
           if (done) {
+            if (done.name === 'ask_user') savePlan(conv.id, done);
             add(done.result ?? '', '');
             finish = done.name === 'ask_user' ? 'ask' : 'stop';
             break;

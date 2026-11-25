@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AlertTriangle, Sparkles, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, CornerDownRight, ListChecks, Pencil, RefreshCw, Trash2 } from 'lucide-react';
-import { splitAnswers, type AskQuestion } from '@/lib/ask.ts';
+import { AlertTriangle, Sparkles, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, CornerDownRight, Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { askQuestions, planOf, proceedText, splitAnswers, type AskPlan, type AskQuestion } from '@/lib/ask.ts';
+import { PlanCard, PlanChip } from '@/components/chat/PlanCard.tsx';
 import { useStore } from '@/state/store.ts';
 import { deleteMessage, editAndSend, editInPlace, regenerate, send, switchBranch, roundsText } from '@/state/chat.ts';
 import { AUTO, useModels, usePrices } from '@/state/models.ts';
@@ -67,8 +68,9 @@ function AskAnswers({ questions, text }: { questions: AskQuestion[]; text: strin
 
 // memo: while a reply streams, only that message re-renders (it subscribes to the stream itself), not the whole history.
 // asked: the questions of the reply before, when it ended asking the user (lib/ask.ts askedIn); this message answers them.
+// askedPlan: the plan those questions came with; an answer that took it as it was shows as "Proceeded with" it.
 // agent: an agent run's message, whose effort goes up to Ultracode.
-export default memo(function MessageItem({ m, isLast, asked, agent = false }: { m: Message; isLast: boolean; asked?: AskQuestion[]; agent?: boolean }) {
+export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = false }: { m: Message; isLast: boolean; asked?: AskQuestion[]; askedPlan?: AskPlan | null; agent?: boolean }) {
   const live = useStore((s) => (s.streaming?.id === m.id ? s.streaming : null));
   const busy = useStore((s) => !!s.streaming);
   const prices = usePrices();
@@ -118,16 +120,11 @@ export default memo(function MessageItem({ m, isLast, asked, agent = false }: { 
   const answer = usedTools && lastRound && !lastRound.calls.length && !askedHere ? lastRound.content : '';
   // the answer is shown below the steps; an ask_user's question is on its card and with the reply to it, so neither repeats in the steps
   const steps = usedTools && rounds ? (answer || askedHere ? [...rounds.slice(0, -1), { ...lastRound!, content: '' }] : rounds) : [];
-  // a plan the agent asked to approve (ask_user's "plan", /plan and Plan first): shown whole, as a document
-  const plan = (() => {
-    const c = rounds?.flatMap((r) => r.calls).findLast((x) => x.name === 'ask_user' && x.status === 'done');
-    try {
-      const p: unknown = c && JSON.parse(c.args).plan;
-      return typeof p === 'string' ? p.trim() : '';
-    } catch {
-      return '';
-    }
-  })();
+  // a plan the agent asked to approve (ask_user's "plan", /plan and Plan first): a card that opens it in the run panel,
+  // with Proceed while it waits (AskCard.tsx leaves the chat box free for changes)
+  const askCall = rounds?.flatMap((r) => r.calls).findLast((x) => x.name === 'ask_user' && x.status === 'done');
+  const plan = planOf(askCall);
+  const proceed = plan && askCall && isLast && !busy && m.stats?.finishReason === 'ask' ? () => void send(m.conversation_id, proceedText(askQuestions(askCall.args)), []) : undefined;
 
   const saveEdit = () => {
     setEditing(false);
@@ -212,6 +209,8 @@ export default memo(function MessageItem({ m, isLast, asked, agent = false }: { 
               </Button>
             </div>
           </div>
+        ) : isUser && asked?.length && askedPlan && content === proceedText(asked) ? (
+          <PlanChip conversationId={m.conversation_id} plan={askedPlan} />
         ) : isUser && asked?.length ? (
           <AskAnswers questions={asked} text={content} />
         ) : isUser ? (
@@ -242,14 +241,7 @@ export default memo(function MessageItem({ m, isLast, asked, agent = false }: { 
               {usedTools ? (
                 <div className="flex flex-col gap-2">
                   <StepsGroup rounds={steps} live={!!live} perRound={perRound} />
-                  {plan && (
-                    <section aria-label="The plan" className="rounded-2xl border bg-card px-5 py-4">
-                      <div className="mb-1 flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                        <ListChecks className="size-4 text-primary" /> Plan
-                      </div>
-                      <Markdown text={plan} />
-                    </section>
-                  )}
+                  {plan && <PlanCard conversationId={m.conversation_id} plan={plan} proceed={proceed} />}
                   {answer &&<Markdown text={answer} cites={m.stats?.sources} live={!!live} />}
                   {rounds && <CreatedFiles conversationId={m.conversation_id} rounds={rounds} />}
                   {rounds && <StudioInChat rounds={rounds} />}

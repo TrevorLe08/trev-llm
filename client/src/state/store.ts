@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { toast } from 'sonner';
-import type { Effort, Params, Round } from '@/types.ts';
+import type { Effort, Params, Round, Stats } from '@/types.ts';
 
 // UI state and the live stream only; anything that comes from the server is a query (see queries.ts).
 interface Streaming {
@@ -12,6 +12,8 @@ interface Streaming {
   model?: string; // the model Auto picked for this reply
   startedAt: number;
   phase?: { label: string; key?: string; at: number }; // what it waits on before tokens flow (loading model, upstream…)
+  ctx?: Stats; // the window as the server last reported it during this reply ('context' event)
+  live: number; // estimated tokens streamed / tool results since that report
 }
 
 interface State {

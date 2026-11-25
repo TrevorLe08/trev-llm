@@ -5,7 +5,7 @@ import { conversationQuery } from '@/api/queries.ts';
 import Composer from '@/components/chat/Composer.tsx';
 import MessageItem from '@/components/chat/MessageItem.tsx';
 import { ModelSwitch, modelSwitches } from '@/components/chat/ModelSwitch.tsx';
-import { askedIn } from '@/lib/ask.ts';
+import { askedIn, askedPlan } from '@/lib/ask.ts';
 import ChatOutline from '@/components/chat/ChatOutline.tsx';
 import RisingText from '@/components/layout/RisingText.tsx';
 import { ArrowDown } from 'lucide-react';
@@ -176,10 +176,10 @@ export default function ChatView({ conversationId, strip }: { conversationId?: s
                 {/* messages before the latest /compact summary are only shown, no longer sent to the model */}
                 {i < lastSummary ? (
                   <div className="opacity-60 transition-opacity hover:opacity-100">
-                    <MessageItem m={m} isLast={false} agent={agent} asked={m.role === 'user' ? askedIn(messages[i - 1]) : undefined} />
+                    <MessageItem m={m} isLast={false} agent={agent} asked={m.role === 'user' ? askedIn(messages[i - 1]) : undefined} askedPlan={m.role === 'user' ? askedPlan(messages[i - 1]) : undefined} />
                   </div>
                 ) : (
-                  <MessageItem m={m} isLast={i === messages.length - 1} agent={agent} asked={m.role === 'user' ? askedIn(messages[i - 1]) : undefined} />
+                  <MessageItem m={m} isLast={i === messages.length - 1} agent={agent} asked={m.role === 'user' ? askedIn(messages[i - 1]) : undefined} askedPlan={m.role === 'user' ? askedPlan(messages[i - 1]) : undefined} />
                 )}
               </Fragment>
             ),

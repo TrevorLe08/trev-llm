@@ -16,6 +16,7 @@ import { conversationDirs, getAgentProject, parseAgentProject } from './agent-pr
 import { awaitsDecision } from '../tools/index.ts';
 import { dropSnapshots, hasGit, review, undo } from '../agent/snapshot.ts';
 import { jobsIn, stopBackground } from '../agent/background.ts';
+import { readPlan } from '../agent/plans.ts';
 import { nativeEvents, pageState, setNative, still, UserInput, userInput, watchPage } from '../agent/browser.ts';
 
 export const conversations = Router();
@@ -177,6 +178,13 @@ conversations.post('/:id/undo', async (req, res) => {
   if (activeJob(c.id)) throw new HttpError(409, 'Stop the run first');
   if (!allMessages(c.id).some((m) => m.id === messageId && m.role === 'assistant')) throw new HttpError(404, 'Reply not found');
   res.json(await undo(c.id, dirs, messageId, paths));
+});
+
+// A plan an agent showed for an OK (agent/plans.ts); 404 once Clean up deleted its file.
+conversations.get('/:id/plans/:call', (req, res) => {
+  const text = readPlan(getConversation(req.params.id).id, req.params.call);
+  if (text === null) throw new HttpError(404, 'This plan file was deleted');
+  res.json({ text });
 });
 
 // The page the run's agent works on, live (agent/browser.ts): pictures one after another, which an <img> shows as they

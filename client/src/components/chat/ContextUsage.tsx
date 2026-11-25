@@ -67,6 +67,7 @@ export default function ContextUsage({
   filesLabel = 'Trev files',
   studio,
   compacted,
+  live = false,
   onCompact,
   canCompact = false,
   busy = false,
@@ -76,6 +77,7 @@ export default function ContextUsage({
   filesLabel?: string;
   studio?: StudioSpend;
   compacted?: boolean;
+  live?: boolean;
   onCompact?: () => void;
   canCompact?: boolean;
   busy?: boolean;
@@ -102,7 +104,7 @@ export default function ContextUsage({
           { label: `Images (${split.imageCount})`, tokens: split.images, color: 'bg-pink-500' },
         ]
       : [{ label: 'Input', tokens: stats.promptTokens ?? 0, color: 'bg-blue-500' }]),
-    { label: 'Last reply', tokens: stats.completionTokens ?? 0, color: 'bg-sky-400' },
+    { label: live ? 'This reply (live)' : 'Last reply', tokens: stats.completionTokens ?? 0, color: 'bg-sky-400' },
   ].filter((r) => r.tokens > 0);
   const used = rows.reduce((n, r) => n + r.tokens, 0);
   const total = Math.max(ctx ?? used, used, 1);
@@ -115,7 +117,8 @@ export default function ContextUsage({
   return (
     <div className="space-y-3 text-xs">
       <div className="flex items-baseline justify-between gap-2">
-        <span className={cn('text-sm font-medium', ratio >= 0.85 ? 'text-destructive' : ratio >= COMPACT_WARN && 'text-amber-600 dark:text-amber-400')}>
+        <span className={cn('inline-flex items-center gap-1.5 text-sm font-medium', ratio >= 0.85 ? 'text-destructive' : ratio >= COMPACT_WARN && 'text-amber-600 dark:text-amber-400')}>
+          {live && <span aria-hidden className="size-1.5 rounded-full bg-sky-400 animate-pulse" />}
           {ctx ? `${usedPct}% used` : `${fmtTokens(used)} tokens`}
         </span>
         {ctx && (
@@ -126,7 +129,7 @@ export default function ContextUsage({
       </div>
       <div className="relative flex h-1.5 gap-px overflow-hidden rounded-full bg-muted">
         {rows.map((r) => (
-          <div key={r.label} className={r.color} style={{ width: `${(r.tokens / total) * 100}%` }} title={`${r.label}: ${r.tokens.toLocaleString()}`} />
+          <div key={r.label} className={cn(r.color, 'transition-[width] duration-300')} style={{ width: `${(r.tokens / total) * 100}%` }} title={`${r.label}: ${r.tokens.toLocaleString()}`} />
         ))}
         {ctx && (
           <span
@@ -162,7 +165,7 @@ export default function ContextUsage({
           {!!split.skillItems?.length && <List title="Skills" items={split.skillItems} color="bg-orange-500" total={total} />}
         </div>
       )}
-      {ctx && !compacted && ratio >= COMPACT_WARN && (
+      {ctx && !compacted && !live && ratio >= COMPACT_WARN && (
         <p role="status" className="rounded-md bg-amber-500/15 px-2 py-1.5 text-amber-700 dark:text-amber-400">
           {ratio >= AUTO_COMPACT
             ? `Context is at ${usedPct}% (≥ ${AUTO_COMPACT * 100}%). Earlier messages will auto-compact before your next message, or compact now.`
@@ -170,11 +173,13 @@ export default function ContextUsage({
         </p>
       )}
       <p className="text-[0.6875rem] text-muted-foreground">
-        {compacted
-          ? 'Estimated after /compact: what the chat sends from now on, before your message. The next reply shows the real total.'
-          : split?.estimated
-            ? 'Estimated: the provider reports no token counts.'
-            : 'Total from the provider; the breakdown is estimated.'}
+        {live
+          ? "Live: updates as the AI thinks, writes and uses tools. Estimated between steps; each step's provider count corrects it."
+          : compacted
+            ? 'Estimated after /compact: what the chat sends from now on, before your message. The next reply shows the real total.'
+            : split?.estimated
+              ? 'Estimated: the provider reports no token counts.'
+              : 'Total from the provider; the breakdown is estimated.'}
       </p>
       {onCompact && (ctx || canCompact) && (
         <div className="flex items-center justify-between gap-2 border-t pt-2.5">

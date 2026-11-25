@@ -1,8 +1,9 @@
 import { api, sse } from '@/api/client.ts';
 import { conversationQuery, queryClient, refreshAgentProjects, refreshConversations, setConversation } from '@/api/queries.ts';
 import { isLocal, isOnline } from '@/api/network.ts';
-import type { AgentOptions, ConvView, Round, ToolCall } from '@/types.ts';
+import type { AgentOptions, ConvView, Round, Stats, ToolCall } from '@/types.ts';
 import { effortOf } from '@/types.ts';
+import { estTokens } from '@/lib/tokens.ts';
 import { get, guard, set, showError } from '@/state/store.ts';
 import { AUTO, currentProvider, loadModels, selectedModel } from '@/state/models.ts';
 import { askToNotify, notifyAgent } from '@/lib/notify.ts';
@@ -84,6 +85,7 @@ async function follow(path: string, body: object | null, onFail: (message: strin
   // contentAt/reasoningAt: server time of the first buffered piece of each (timers stay right when replaying)
   let buffered: { content: string; reasoning: string; contentAt?: number; reasoningAt?: number } = { content: '', reasoning: '' };
   let frame = 0;
+  const counted = new Set<string>();
   const flush = () => apply(buffered.content, true);
   // Puts `text` (a start of the buffered answer text; all of it with `all`) on screen with all the buffered thinking text, and keeps the rest.
   const apply = (text: string, all = false) => {
@@ -99,14 +101,14 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         // thinking ends with the first answer text of the turn
         const thinkMs = r.thinkMs ?? (content && thinkStart !== undefined ? contentAt - thinkStart : undefined);
         return { ...r, content: r.content + content, reasoning: (r.reasoning ?? '') + reasoning, thinkStart, thinkMs };
-      }, reasoning);
+      }, reasoning, estTokens(content + reasoning));
     if (content || reasoning) clearPhase(); // tokens are flowing: the thinking block / text says what happens now
   };
   // Rounds are only ever appended to or updated at the end, so this rebuilds just the last one.
-  const lastRound = (fn: (r: Round) => Round, reasoning = '') =>
+  const lastRound = (fn: (r: Round) => Round, reasoning = '', grow = 0) =>
     set((s) =>
       s.streaming
-        ? { streaming: { ...s.streaming, reasoning: s.streaming.reasoning + reasoning, rounds: [...s.streaming.rounds.slice(0, -1), fn(s.streaming.rounds.at(-1)!)] } }
+        ? { streaming: { ...s.streaming, reasoning: s.streaming.reasoning + reasoning, live: s.streaming.live + grow, rounds: [...s.streaming.rounds.slice(0, -1), fn(s.streaming.rounds.at(-1)!)] } }
         : {},
     );
 
@@ -149,7 +151,7 @@ async function follow(path: string, body: object | null, onFail: (message: strin
       await drained(); // keep order: text written before a tool call shows before its card
       if (event === 'start') {
         setConversation(data);
-        set({ streaming: { conversationId: data.conversation.id, id: data.messages.at(-1).id, reasoning: '', rounds: [{ content: '', calls: [] }], startedAt: at } });
+        set({ streaming: { conversationId: data.conversation.id, id: data.messages.at(-1).id, reasoning: '', rounds: [{ content: '', calls: [] }], startedAt: at, live: 0 } });
         void refreshConversations(); // sidebar shows this chat as busy
       } else if (event === 'phase') {
         // progress updates of one phase (same key) keep its timer running
@@ -176,12 +178,28 @@ async function follow(path: string, body: object | null, onFail: (message: strin
           const target = pendingSub ?? call;
           notifyAgent('Agent: waiting for your approval', `${target.name} ${target.args}`);
         }
-        lastRound((r) => ({
-          ...r,
-          thinkMs: r.thinkMs ?? (r.thinkStart !== undefined ? at - r.thinkStart : undefined), // a tool call also ends thinking
-          calls: r.calls.some((c) => c.id === call.id) ? r.calls.map((c) => (c.id === call.id ? call : c)) : [...r.calls, call],
-        }));
+        let grow = 0;
+        const argsKey = `${call.id}:args`;
+        if (!counted.has(argsKey)) {
+          counted.add(argsKey);
+          grow += estTokens(call.args);
+        }
+        const resultKey = `${call.id}:result`;
+        if ((call.status === 'done' || call.status === 'error' || call.status === 'denied') && call.result && !counted.has(resultKey)) {
+          counted.add(resultKey);
+          grow += estTokens(call.result);
+        }
+        lastRound(
+          (r) => ({
+            ...r,
+            thinkMs: r.thinkMs ?? (r.thinkStart !== undefined ? at - r.thinkStart : undefined), // a tool call also ends thinking
+            calls: r.calls.some((c) => c.id === call.id) ? r.calls.map((c) => (c.id === call.id ? call : c)) : [...r.calls, call],
+          }),
+          '',
+          grow,
+        );
       } else if (event === 'round') set((s) => (s.streaming ? { streaming: { ...s.streaming, rounds: [...s.streaming.rounds, { content: '', calls: [] }] } } : {}));
+      else if (event === 'context') set((s) => (s.streaming ? { streaming: { ...s.streaming, ctx: data as Stats, live: 0 } } : {}));
       else if (event === 'model') set((s) => (s.streaming ? { streaming: { ...s.streaming, model: data.model } } : {}));
       else if (event === 'said') lastRound((r) => ({ ...r, said: [...(r.said ?? []), data.text] }));
       else if (event === 'error') showError(data.message);
