@@ -52,12 +52,11 @@ test('skill_create writes a skill the agent can run at once, refuses bad names, 
   const agentTools = await buildToolset({ approval: 'ask', mustPlan: false });
   const ran = await agentTools.entries.get('skill_run')!.run({ skill: 'say-hi', script: 'scripts/hi.js', args: ['Trev'] }, new AbortController().signal);
   assert.match(ran.text, /hi Trev/);
-  // "Never ask" asks nothing; before a plan-first run's plan is shown, a script does not run
+  // "Never ask" asks nothing; before a plan-first run's plan is OK'd, a script asks even then, and only this once
   const args = { skill: 'say-hi', script: 'scripts/hi.js' };
   assert.equal(agentTools.entries.get('skill_run')!.approvalKey(args), 'skill_run:say-hi/scripts/hi.js');
   assert.equal((await buildToolset({ approval: 'all', mustPlan: false })).entries.get('skill_run')!.approvalKey(args), null);
-  const held = (await buildToolset({ approval: 'ask', mustPlan: true })).entries.get('skill_run')!;
-  await assert.rejects(held.run(args, new AbortController().signal), /Not yet: the user wants to see the plan first/);
+  assert.equal((await buildToolset({ approval: 'all', mustPlan: true })).entries.get('skill_run')!.approvalKey(args), 'plan-first:skill_run:say-hi/scripts/hi.js');
   assert.equal((await buildToolset(false)).entries.has('skill_run'), false);
   assert.equal((await call('skill_create', { name: 'say-hi', description: 'x', instructions: 'y' })).ok, false);
   assert.equal((await call('skill_create', { name: 'Say Hi', description: 'x', instructions: 'y' })).ok, false);

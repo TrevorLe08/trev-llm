@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { all, DATA_DIR, get, run, type NotebookRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
-import type { Entry } from '../tools/index.ts';
+import { PLAN_KEY, type Entry } from '../tools/index.ts';
 import { fileBudget, fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
 import { MAX_SOURCES, addNote, checkCites, notebookContext, notebookSources, readable, saveNote, type Cite, type Source } from '../chat/notebooks.ts';
@@ -130,15 +130,12 @@ function describe(nb: NotebookRow & { active_at: number }, full: boolean) {
 }
 
 // The agent's notebook tools. Reading runs freely; writing asks in the "ask" approval mode, and a Studio item (which
-// costs a model's tokens) asks unless nothing asks; `mustPlan` holds every change until the plan is shown, as for files.
+// costs a model's tokens) asks unless nothing asks; `mustPlan` asks for every change until a plan is OK'd, as for files.
 // `dir`: the run's folder, from which nb_add_source takes files (none: that tool is left out).
 export function notebookAgentTools(o: { dir: string | string[] | null; approval: ApprovalSrc; mustPlan: boolean; conversationId: string; who: () => { provider: ProviderRow; model: string }; ui: boolean; check?: SelfCheck; write?: boolean; onUsage?: (usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void }): [string, Entry][] {
   const roots = workspaceRoots(o.dir);
-  const writeKey = () => (approvalOf(o.approval) === 'ask' && !o.mustPlan ? 'agent:notebooks:write' : null);
-  const costKey = () => (approvalOf(o.approval) === 'all' || o.mustPlan ? null : 'agent:notebooks:studio');
-  const held = () => {
-    if (o.mustPlan) throw new Error('Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.');
-  };
+  const writeKey = () => (o.mustPlan ? `${PLAN_KEY}agent:notebooks:write` : approvalOf(o.approval) === 'ask' ? 'agent:notebooks:write' : null);
+  const costKey = () => (o.mustPlan ? `${PLAN_KEY}agent:notebooks:studio` : approvalOf(o.approval) === 'all' ? null : 'agent:notebooks:studio');
   const ok = (text: string) => ({ ok: true, text: cap(text) });
   // shortcut: the old text is kept as a file with no way back in the app; add a restore button if notes get lost this way
   const keepOld = (s: Source) => {
@@ -364,7 +361,6 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
         ),
         approvalKey: writeKey,
         run: async (a) => {
-          held();
           const nb = notebookOf(a.notebook);
           const title =
             String(a.name ?? a.title ?? '') // title: the name before
@@ -401,7 +397,6 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
         ),
         approvalKey: writeKey,
         run: async (a) => {
-          held();
           const nb = notebookOf(a.notebook);
           const s = sourceOf(nb, a.note);
           if (!s.note) return { ok: false, text: `${s.name} is a source the user added, not a note: only notes can be changed.` };
@@ -426,7 +421,6 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
         ),
         approvalKey: writeKey,
         run: async (a) => {
-          held();
           const nb = notebookOf(a.notebook);
           if (notebookSources(nb.id).length >= MAX_SOURCES) return { ok: false, text: `${nb.name} already holds ${MAX_SOURCES} sources, the most a notebook can.` };
           const up = await uploadFile(inWorkspace(roots, a.path).full);
@@ -448,7 +442,6 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
         ),
         approvalKey: writeKey,
         run: async (a) => {
-          held();
           const nb = notebookOf(a.notebook);
           const list = (Array.isArray(a.sources) ? a.sources : [a.sources]).map((r) => sourceOf(nb, r));
           for (const s of list) run('UPDATE notebook_sources SET selected = ? WHERE notebook_id = ? AND attachment_id = ?', a.ticked ? 1 : 0, nb.id, s.id);
@@ -462,7 +455,6 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
         def: fn('nb_create', 'Create a new, empty notebook for a subject.', { name: { type: 'string' } }, ['name']),
         approvalKey: writeKey,
         run: async (a) => {
-          held();
           const name = String(a.name ?? '')
             .trim()
             .slice(0, 100);
@@ -489,7 +481,6 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
         ),
         approvalKey: costKey,
         run: async (a, signal) => {
-          held();
           const { notebook, ...rest } = a;
           return studioTool(notebookOf(notebook).id, o.conversationId, o.who, o.ui)[1].run(rest, signal);
         },

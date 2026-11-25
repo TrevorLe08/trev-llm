@@ -151,12 +151,16 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
               </button>
             )}
           </div>
-          {parts.map(({ failed: bad, label, ...p }, i) => (
-            <div key={i}>
-              {label && <div className="mb-1 truncate font-mono text-xs text-muted-foreground">{label}</div>}
-              <Code {...p} bare className={cn('my-0 text-xs [&_pre]:max-h-72 [&_pre]:overflow-y-auto [&_pre]:py-3', bad && 'border-destructive/50 dark:border-destructive/50')} />
-            </div>
-          ))}
+          {parts.map(({ failed: bad, label, ...p }, i) => {
+            // a change that failed: its diff is what it tried, not what the file now holds
+            const tried = failed && !bad && /^ws_(write|edit)$/.test(call.name);
+            return (
+              <div key={i} className={cn(tried && 'opacity-50')}>
+                {(label || tried) && <div className="mb-1 truncate font-mono text-xs text-muted-foreground">{tried ? 'Not applied: what it tried' : label}</div>}
+                <Code {...p} bare className={cn('my-0 text-xs [&_pre]:max-h-72 [&_pre]:overflow-y-auto [&_pre]:py-3', bad && 'border-destructive/50 dark:border-destructive/50')} />
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

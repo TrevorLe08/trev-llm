@@ -41,15 +41,15 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
   const run = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming : null));
   const messages = useQuery(conversationQuery(conversationId)).data?.messages;
   const provider = useCurrentProvider();
-  const [decided, setDecided] = useState<string[]>([]); // calls answered here, until the stream says so
+  const [decided, setDecided] = useState<string[]>([]); // calls answered here (by reply and id), until the stream says so
   const [, setParams] = useSearchParams();
 
-  const pending: { call: ToolCall; owner?: string }[] = [];
+  const pending: { call: ToolCall; owner?: string; parent?: string }[] = [];
   for (const r of run?.rounds ?? []) {
     for (const c of r.calls) {
-      if (c.status === 'pending' && !decided.includes(c.id)) pending.push({ call: c });
+      if (c.status === 'pending' && !decided.includes(`${run!.id}/${c.id}`)) pending.push({ call: c });
       for (const sub of c.sub?.steps ?? []) {
-        if (sub.status === 'pending' && !decided.includes(sub.id)) pending.push({ call: sub, owner: helperName(c) });
+        if (sub.status === 'pending' && !decided.includes(`${run!.id}/${c.id}/${sub.id}`)) pending.push({ call: sub, owner: helperName(c), parent: c.id });
       }
     }
   }
@@ -66,8 +66,10 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
           const a = toolAction(c);
           const lead = owner ? `[${owner}] ` : '';
           // a command: the question, then the command itself as a highlighted block (toolParts' first part)
-          if (a.kind === 'run') return { title: `${lead}Allow to run this command?`, options: APPROVE, multi: false, code: toolParts(c)[0] };
-          return { title: `${lead}Allow: ${a.verb}${a.target ? ` ${a.target}` : ''}?`, options: APPROVE, multi: false };
+          // plan first, before a plan was OK'd: this once or not (server PLAN_KEY), Always would let the next ones through
+          const options = c.once ? APPROVE.filter((o) => o.label !== 'Always allow') : APPROVE;
+          if (a.kind === 'run') return { title: `${lead}Allow to run this command?`, options, multi: false, code: toolParts(c)[0] };
+          return { title: `${lead}Allow: ${a.verb}${a.target ? ` ${a.target}` : ''}?`, options, multi: false };
         }),
         other: agent ? 'Deny, and tell it what to do instead' : '',
         skip: false,
@@ -95,13 +97,13 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
           const c = pending[i]?.call;
           if (!a || !c) return;
           const other = a.other.trim();
-          const decision = other ? 'deny' : (DECISIONS[APPROVE.findIndex((o) => o.label === a.picked[0])] ?? 'allow');
+          const decision = other ? 'deny' : (DECISIONS[APPROVE.findIndex((o) => o.label === a.picked[0])] ?? 'allow'); // by label: a plan-first card has no Always
           void decideTool(run!.id, c.id, decision);
           if (other) void say(other);
           // the user let the agent open a page: the browser view shows it (ChatPage.tsx), and only then
           if (c.name === 'browser_open' && decision !== 'deny') setParams((p) => (p.set('browser', 'live'), p), { replace: true });
         });
-        setDecided((d) => [...d, ...pending.map((p) => p.call.id)]);
+        setDecided((d) => [...d, ...pending.map((p) => [run!.id, p.parent, p.call.id].filter(Boolean).join('/'))]);
       }}
     />
   );

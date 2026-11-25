@@ -9,7 +9,7 @@ import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { EFFORTS, capEffort, effortParams, getProvider, oneLower, listModels, listModelsWithState, type ModelInfo } from '../models/providers.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
-import { allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
+import { PLAN_KEY, allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
 import { SKILL_TOKEN } from '../tools/skills.ts';
 import { AUTO_COMPACT_RATIO, aboutUser, estMessages, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
@@ -287,10 +287,15 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // With it, the plan's unticked steps as this task's last todo_write left them, for finish's check (agent/tools.ts).
     let planShown = false;
     let todoLeft = 0;
+    // every tool call id this chat used: a gateway (DeepSeek through 9Router) sends the same id again in later rounds and
+    // replies, and an approval or a saved plan keyed by it then belongs to two calls
+    const usedIds = new Set<string>();
     for (const m of history) {
       if (m.role !== 'assistant') continue;
-      for (const c of (m.steps_json ? (JSON.parse(m.steps_json) as Round[]) : []).flatMap((r) => r.calls))
+      for (const c of (m.steps_json ? (JSON.parse(m.steps_json) as Round[]) : []).flatMap((r) => r.calls)) {
+        usedIds.add(c.id);
         if (c.name === 'todo_write' && c.status === 'done') todoLeft = todoItems(parses(c.args) ? JSON.parse(c.args || '{}') : {}).filter((i) => !i.done).length;
+      }
       const end = m.stats_json ? JSON.parse(m.stats_json).finishReason : undefined;
       if (end === 'stop') {
         planShown = false;
@@ -361,10 +366,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
             ...attachedTools(),
             // pictures go to its folder, else they are kept with the reply; asked for like a change to the folder
             ...imageTool(hasFolders ? folderPictures(dirs) : chatPictures(conv.id), conv, {
-              approval: () => (liveApproval() === 'ask' && !(agent.planFirst && !planShown) ? 'image_create' : null),
-              held: () => {
-                if (agent.planFirst && !planShown) throw new Error('Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.');
-              },
+              approval: () => (agent.planFirst && !planShown ? `${PLAN_KEY}image_create` : liveApproval() === 'ask' ? 'image_create' : null),
             }),
           ]
       : conv.project_id || conv.notebook_id ? attachedTools()
@@ -796,10 +798,9 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           // "Drawing it now, wait…" written before image_create: the picture shows it, the words only clutter the reply
           if (calls.every((c) => c.name === 'image_create')) round.content = '';
           // a model (or gateway) may give two calls the same id: each gets its own, or the second would take the first's result
-          const ids = new Set<string>();
           round.calls = calls.map((c) => {
-            const id = c.id && !ids.has(c.id) ? c.id : randomUUID();
-            ids.add(id);
+            const id = c.id && !usedIds.has(c.id) ? c.id : randomUUID();
+            usedIds.add(id);
             return { id, name: c.name, args: c.args || '{}', status: 'pending' as const, extra: stepProvider.id === provider.id ? c.extra : undefined };
           });
           apiMessages.push({ role: 'assistant', content: round.content || null, tool_calls: toolCallParams(round.calls), ...thoughtOf(round, thoughts && stepProvider.id === provider.id) });
@@ -809,6 +810,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           for (const [i, c] of round.calls.entries()) {
             const key = approvalKey(toolset!, c);
             if (key && !isAlwaysAllowed(key)) {
+              if (key.startsWith(PLAN_KEY)) c.once = true;
               send('tool', c); // pending: the client shows Allow / Deny
               const d = await waitDecision(`${assistantId}/${c.id}`, ac.signal);
               if (ac.signal.aborted) break; // Stop, not a No: the call stays as it was, unrun

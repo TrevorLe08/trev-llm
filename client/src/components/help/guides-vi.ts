@@ -399,7 +399,7 @@ Trang nhớ project và lựa chọn của lần trước. Ba nút **Study** đi
 |---|---|
 | **Approval** | Đổi trực tiếp ngay trên khung chat (cả trước khi chạy lẫn trong lượt chạy). **Ask before each change**: hỏi trước mỗi lần sửa và mỗi lệnh. **Ask only for commands**: tự sửa file, ghi chú; chỉ hỏi lệnh và mục Studio. **Never ask**: không hỏi gì (hiện màu đỏ) |
 | **Also reads a Trev** | Cho agent đọc file và Instructions của một Trev |
-| **Plan first** | Agent trình kế hoạch và chờ bạn đồng ý; app chặn mọi thay đổi tới lúc đó. Trong thẻ có tóm tắt và link **Configure in Models** mở **Manage → Models → Agent**, nơi đặt **Plan model** (bước đầu và khi sửa lỗi tool) và **Subagent model** (subagent chỉ đọc; mặc định cùng model với chat) |
+| **Plan first** | Với task nhiều bước, agent trình kế hoạch và chờ bạn đồng ý. Tới khi bạn OK một plan, mọi thay đổi, lệnh chạy và thao tác trên trang đều hỏi bạn trước, bất kể chế độ duyệt (không có **Always allow**), nên câu hỏi hay sửa nhỏ vẫn làm được mà không cần plan, mỗi bước một lần OK. Trong thẻ có tóm tắt và link **Configure in Models** mở **Manage → Models → Agent**, nơi đặt **Plan model** (bước đầu và khi sửa lỗi tool) và **Subagent model** (subagent chỉ đọc; mặc định cùng model với chat) |
 | **Limits** | **Steps** (tối đa 100), **Tokens** (từ 10.000, không tính cache), **Money** ($). Để trống hoặc 0 là **không giới hạn**. Chạm giới hạn thì agent dừng và tóm tắt |
 
 ## Trong lúc chạy
@@ -481,7 +481,7 @@ Gõ **/review** trong chat agent: agent đọc các thay đổi chưa commit (gi
 
 ## Các lệnh agent khác
 
-- **/plan** kèm việc cần làm: agent xem trước, hỏi điều chưa rõ (thẻ có lựa chọn), viết các bước rồi chờ bạn OK mới sửa. Công tắc **Plan first** làm việc này cho cả một task mới.
+- **/plan** kèm việc cần làm: agent xem trước, hỏi điều chưa rõ (thẻ có lựa chọn), viết các bước rồi chờ bạn OK mới sửa. Công tắc **Plan first** làm việc này cho mỗi task mới nhiều bước.
 - **/browser** kèm việc cần làm: agent mở trang trong trình duyệt (bật dev server trước nếu cần), dùng thử và kể lại những gì thấy: \`/browser kiểm tra form đăng nhập\`. Không có lệnh này thì tool trình duyệt chỉ bật khi tin nhắn nói tới trang web, localhost hay giao diện.
 - **/learn**: agent xem lại cuộc chat (chỗ bạn sửa nó, lệnh hỏng rồi mới được) và ghi thành bài học ngắn trong AGENTS.md để các lượt sau không lặp lại.
 

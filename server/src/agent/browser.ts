@@ -3,7 +3,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer, { type Browser, type CDPSession, type KeyInput, type MouseOptions, type Page } from 'puppeteer-core';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { z } from 'zod';
-import type { Entry } from '../tools/index.ts';
+import { PLAN_KEY, type Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
 import { headless, PAGE } from '../chat/video-render.ts';
 import { LOCAL, ownApp } from './screenshot.ts';
@@ -26,7 +26,6 @@ const MAX_HOLD_MS = 5000;
 // checks e.key === 'w'; "W" would be a shifted one).
 const KEYS: Record<string, string> = { space: ' ', spacebar: ' ', ctrl: 'Control', control: 'Control', cmd: 'Meta', meta: 'Meta', win: 'Meta', alt: 'Alt', option: 'Alt', shift: 'Shift', esc: 'Escape', escape: 'Escape', enter: 'Enter', return: 'Enter', tab: 'Tab', del: 'Delete', delete: 'Delete', backspace: 'Backspace', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', pageup: 'PageUp', pagedown: 'PageDown', home: 'Home', end: 'End' };
 export const keyName = (k: string) => (k.length === 1 ? k.toLowerCase() : (KEYS[k.toLowerCase()] ?? (/^arrow[a-z]+$/i.test(k) ? `Arrow${k[5].toUpperCase()}${k.slice(6).toLowerCase()}` : k)));
-const PLAN_FIRST = 'Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.';
 
 interface Tab {
   id: number;
@@ -590,7 +589,7 @@ async function resizeTo(key: string, s: Session, a: Record<string, unknown>) {
 // `key`: the chat whose browser it is (its live view: watchPage).
 export function browserTools(dir: string | string[] | null, approval: ApprovalSrc = 'ask', mustPlan = false, vision: () => boolean = () => false, key = (Array.isArray(dir) ? dir.join('|') : dir) ?? ''): [string, Entry][] {
   const scopeKey = Array.isArray(dir) ? dir.join('|') : (dir ?? '');
-  const actKey = () => (approvalOf(approval) === 'all' || mustPlan ? null : `agent:${scopeKey}:browser`); // held: no card for a refusal
+  const actKey = () => (mustPlan ? `${PLAN_KEY}agent:${scopeKey}:browser` : approvalOf(approval) === 'all' ? null : `agent:${scopeKey}:browser`);
   // Stop ends a call that waits on the page, not the page: the user takes it over as it is (a step under way, a page
   // loading, may still finish meanwhile)
   const during = async <T>(signal: AbortSignal, work: () => Promise<T>) => {
@@ -615,7 +614,6 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
     }
   };
   const at = async (a: Record<string, unknown>) => {
-    if (mustPlan) throw new Error(PLAN_FIRST);
     const s = await session(key, dir, false);
     const n = String(a.ref ?? '').replace(/\D/g, ''); // 3, "3", "[3]"
     if (!n) throw new Error('Give ref, the number of the thing in the latest result (or x and y for a point of the window).');
@@ -647,10 +645,7 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
     if (!(x >= 0 && x < vp.width && y >= 0 && y < vp.height)) throw new Error(`x and y must be inside the window, which is ${vp.width}×${vp.height} px.`);
     return { x, y, pointer: [x / vp.width, y / vp.height] as [number, number] };
   };
-  const now = async () => {
-    if (mustPlan) throw new Error(PLAN_FIRST);
-    return session(key, dir, false);
-  };
+  const now = async () => session(key, dir, false);
   const settle = (s: Session) => s.page.waitForNetworkIdle({ idleTime: 300, timeout: SETTLE_MS }).catch(() => undefined);
   const doClick = async (s0: Session, a: Record<string, unknown>) => {
     const p = await point(s0, a);

@@ -142,9 +142,6 @@ test('browser: what it refuses, and when it asks', async () => {
   assert.match((await run('browser_open', { url: 'page.html' }, tools('ask', false, null))).text, /no working folder/);
   await assert.rejects(run('browser_open', { url: '../outside.html' }), /outside the working folder/);
   await assert.rejects(run('browser_click', { ref: 1 }, tools('ask', false, null)), /No page is open/);
-  await assert.rejects(run('browser_click', { ref: 1 }, tools('ask', true)), /plan first/);
-
-  await assert.rejects(run('browser_press', { keys: 'Enter' }, tools('ask', true)), /plan first/);
   assert.deepEqual(['W', 'space', 'ctrl', 'arrowup', 'Up', 'F5', 'Enter'].map(keyName), ['w', ' ', 'Control', 'ArrowUp', 'ArrowUp', 'F5', 'Enter']);
 
   const key = (approval: 'ask' | 'edits' | 'all', name: string, mustPlan = false) => tools(approval, mustPlan).get(name)!.approvalKey({});
@@ -158,7 +155,8 @@ test('browser: what it refuses, and when it asks', async () => {
   assert.equal(key('ask', 'browser_click'), `agent:${work}:browser`);
   assert.equal(key('edits', 'browser_type'), `agent:${work}:browser`);
   assert.equal(key('all', 'browser_click'), null);
-  assert.equal(key('ask', 'browser_click', true), null); // refused, so no card
+  assert.equal(key('all', 'browser_click', true), `plan-first:agent:${work}:browser`); // plan first: asked whatever the mode
+  assert.equal(key('ask', 'browser_click', true), `plan-first:agent:${work}:browser`);
 });
 
 test("browser: the app's own server is refused in a frame too, and web_fetch does not read it", { skip: !browser && 'no Edge or Chrome here' }, async () => {

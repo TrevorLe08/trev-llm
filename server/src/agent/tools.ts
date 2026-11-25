@@ -2,7 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import path from 'node:path';
 import { DATA_DIR } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
-import type { Entry } from '../tools/index.ts';
+import { PLAN_KEY, type Entry } from '../tools/index.ts';
 import type { ChatCompletionContentPart, ChatCompletionMessageParam, ChatCompletionToolMessageParam } from 'openai/resources/chat/completions';
 import { fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
@@ -292,8 +292,9 @@ async function readDoc(file: string) {
 }
 
 // Every file and folder under `from` (folders end with /), skipping dependency and build folders, at most `max`,
-// `depth` levels down.
+// `depth` levels down. A file `from` is just that file: models search "js/enemies.js" as often as a folder.
 export function walk(dir: string, from: string, max: number, depth = Infinity) {
+  if (statSync(from).isFile()) return [rel(dir, from)];
   const out: string[] = [];
   const go = (d: string, level = 1) => {
     for (const e of readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -403,7 +404,7 @@ export function agentPrompt(folders: string | string[] | null, attached = '', pl
   return [
     `# Agent\nYou work as an agent ${where}. Do the user's task yourself with the tools, step by step:`,
     planFirst
-      ? '0. Plan first: look at what you need, write the steps with todo_write, then call ask_user with the whole plan in Markdown in "plan" (goal, the steps with the files each changes, how you will check them) and wait for the OK. Change nothing before the user agrees. Once they do, tick the steps with todo_write as you go.'
+      ? `0. Plan first, for a task of several steps or files: look at what you need (read, search, run checks), write the steps with todo_write, then call ask_user with the whole plan in Markdown in "plan" (goal, the steps with the files each changes, how you will check them) and wait for the OK; once they agree, tick the steps with todo_write as you go. A question, a check or a small change to one file needs no plan and no todo list: just do it. Until a plan is OK'd, every change and command asks the user first, so never call ask_user only to ask whether to do a small thing.`
       : '0. Plan: for a task of more than two steps, first call todo_write with the steps; call it again to tick each one as you finish it.',
     hasFolder && '1. Look first: ws_list, ws_search and ws_read the files that matter. Never guess what a file holds.',
     // a model on Windows ran Select-String through run_command: a card to approve, a PowerShell start, output uncapped
@@ -436,8 +437,9 @@ export function agentPrompt(folders: string | string[] | null, attached = '', pl
 
 // The agent's tools over its folder. Reading runs freely; writing and commands ask first, unless "Always" was picked for
 // this folder or the run's approval mode lets them through.
-// `mustPlan`: plan-first is on and the plan has not been shown yet, so changing and running are refused until it is
-// (Gemma 4 E4B, only told so in the prompt, wrote and ran at once). `folder` null: a run in the app only, which
+// `mustPlan`: plan-first is on and no plan has been OK'd yet, so every change and command asks the user (PLAN_KEY),
+// whatever the approval mode: a small task goes with an OK per step, a big one with an OK of its plan. (Gemma 4 E4B,
+// only told so in the prompt, wrote and ran at once; refusing them instead made agents ask_user for every small thing.) `folder` null: a run in the app only, which
 // gets the plan, finish and ask_user tools.
 // A run's notes not yet checked against the sources, shared with notebookAgentTools: finish sends the model back once.
 // `fails`: the run's tool calls that failed so far, counted where they are run (generate.ts). `todoLeft`: the steps the
@@ -456,11 +458,8 @@ export function agentTools(folders: string | string[] | null, approval: Approval
   const hasFolder = roots.length > 0;
   const multi = roots.length > 1;
   const scopeKey = dirs.length === 1 ? dirs[0] : dirs.join('|');
-  const writeKey = () => (approvalOf(approval) === 'ask' && !mustPlan ? `agent:${scopeKey}:write` : null); // held: no card for a refusal
+  const writeKey = () => (mustPlan ? `${PLAN_KEY}agent:${scopeKey}:write` : approvalOf(approval) === 'ask' ? `agent:${scopeKey}:write` : null);
   const ok = (text: string) => ({ ok: true, text: cap(text) });
-  const held = () => {
-    if (mustPlan) throw new Error('Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.');
-  };
   // Self-check: code changed since the last command must be built or run before finish, once per change (the model may
   // then say why it cannot). Per reply, as this list is made per reply.
   let unchecked = '';
@@ -566,7 +565,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
           'Find the lines that contain a text (case ignored) in the files of the working folder. Returns file:line: text; with context, the lines around each match too (file-line- text).',
           {
             query: { type: 'string' },
-            path: { type: 'string', description: 'Only under this folder (optional)' },
+            path: { type: 'string', description: 'Only in this folder or file, e.g. src or src/app.ts (optional)' },
             regex: { type: 'boolean', description: 'query is a regular expression, e.g. "class \\w+Service" (default: plain text)' },
             glob: { type: 'string', description: 'Only files whose path or name matches, e.g. *.ts (optional)' },
             context: { type: 'number', description: 'Lines to show before and after each match, 0 to 5 (default 0)' },
@@ -633,7 +632,6 @@ export function agentTools(folders: string | string[] | null, approval: Approval
         ),
         approvalKey: (a) => (unseen(a) ? null : writeKey()), // no card for a refusal
         run: async (a) => {
-          held();
           const { root, full: file, display } = inWorkspace(roots, a.path, true, true);
           if (unseen(a)) return { ok: false, text: `${display} already exists and you have not read it in this run. ws_read it first; then ws_edit changes a part of it, or ws_write replaces it all.` };
           const before = existsSync(file) ? readFileSync(file, 'utf8') : null;
@@ -660,7 +658,6 @@ export function agentTools(folders: string | string[] | null, approval: Approval
         ),
         approvalKey: writeKey,
         run: async (a) => {
-          held();
           const { root, full: file, display } = inWorkspace(roots, a.path, true, false);
           const text = readText(file);
           // not UTF-8 (an older encoding): written back, every letter it could not read would become \uFFFD
@@ -689,11 +686,13 @@ export function agentTools(folders: string | string[] | null, approval: Approval
         ),
         // asked every time; "Always" covers that program (its first word) in this folder only, never what is chained
         // to it: a command that runs others (;, &&, |, >, $(…), a second line) is asked as a whole
-        approvalKey: (a) => (approvalOf(approval) === 'all' || mustPlan ? null : `agent:${scopeKey}:run:${runKey(String(a.command ?? ''))}`),
+        approvalKey: (a) => {
+          const k = `agent:${scopeKey}:run:${runKey(String(a.command ?? ''))}`;
+          return mustPlan ? PLAN_KEY + k : approvalOf(approval) === 'all' ? null : k;
+        },
         run: async (a, signal) => {
           const command = String(a.command ?? '').trim();
           if (!command) return { ok: false, text: 'command is empty' };
-          held();
           const cwd = resolveCommandCwd(roots, a.folder);
           const [cmd, args] = shell(command);
           if (a.background === true || a.background === 'true') {
@@ -927,6 +926,9 @@ export function editText(text: string, oldStr: string, newStr: string, save: (t:
       save(text.slice(0, found[0].index) + conv(fixed) + text.slice(found[0].index + found[0][0].length));
       return `line ${lineOf(found[0].index)} (matched ignoring indentation)\n${diff(found[0][0], fixed)}`;
     }
+    // the model wrote the new text already (a ws_write of the whole file, or this same edit before) and edits it again
+    const already = newStr.trim() ? text.indexOf(conv(newStr.trim())) : -1;
+    if (already >= 0) throw new Error(`old_str was not found, but new_str is already in the file at line ${lineOf(already)}: this change looks done already. ws_read the file to check before changing it again.`);
     const first = oldStr.trim().split(/\r?\n/)[0].trim();
     const near = first
       ? text

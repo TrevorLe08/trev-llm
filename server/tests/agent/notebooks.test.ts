@@ -139,7 +139,7 @@ test('notebook tools: read, write notes (the old text kept), tick, add a source,
   await assert.rejects(call('nb_add_source', { notebook: 'Learning Cpp', path: '../x.md' }), /outside the working folder/);
   assert.match((await call('nb_create', { name: 'learning cpp' })).text, /already exists/);
 
-  // ask mode asks before every change, edits mode only before a Studio item, all mode never; plan first holds changes
+  // ask mode asks before every change, edits mode only before a Studio item, all mode never; plan first asks for every change
   const key = (approval: 'ask' | 'edits' | 'all', name: string) => tools({ approval }).get(name)!.approvalKey({});
   assert.deepEqual([key('ask', 'nb_note'), key('edits', 'nb_note'), key('all', 'nb_note')], ['agent:notebooks:write', null, null]);
   assert.deepEqual([key('edits', 'nb_studio'), key('all', 'nb_studio'), key('ask', 'nb_overview')], ['agent:notebooks:studio', null, null]);
@@ -147,7 +147,7 @@ test('notebook tools: read, write notes (the old text kept), tick, add a source,
   const { StudioOptions } = await import('../../src/chat/studio.ts');
   const offered = Object.keys((tools().get('nb_studio')!.def as unknown as { function: { parameters: { properties: object } } }).function.parameters.properties);
   for (const k of Object.keys(StudioOptions.shape).filter((k) => k !== 'ui')) assert.ok(offered.includes(k), k);
-  await assert.rejects(call('nb_note', { notebook: 'Learning Cpp', name: 'x', content: 'y' }, { mustPlan: true }), /see the plan first/);
+  assert.deepEqual([tools({ approval: 'all', mustPlan: true }).get('nb_note')!.approvalKey({}), tools({ approval: 'all', mustPlan: true }).get('nb_studio')!.approvalKey({})], ['plan-first:agent:notebooks:write', 'plan-first:agent:notebooks:studio']);
 });
 
 test('a long source: its map from the summaries, reading by page, and searching only in it', async () => {

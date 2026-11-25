@@ -1,5 +1,5 @@
 import { all, type NotebookRow, type ProjectRow } from '../core/db.ts';
-import type { Entry } from '../tools/index.ts';
+import { PLAN_KEY, type Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
 import { listServers, status } from '../tools/mcp.ts';
 import { existsSync } from 'node:fs';
@@ -43,7 +43,7 @@ async function mcpLine(r: ReturnType<typeof listServers>[number]) {
 }
 
 export function appAgentTools(o: { approval: ApprovalSrc; mustPlan: boolean; app?: boolean; skill?: boolean }): [string, Entry][] {
-  const writeKey = () => (approvalOf(o.approval) === 'ask' && !o.mustPlan ? 'agent:app:write' : null);
+  const writeKey = () => (o.mustPlan ? `${PLAN_KEY}agent:app:write` : approvalOf(o.approval) === 'ask' ? 'agent:app:write' : null);
   const ok = (text: string) => ({ ok: true, text: cap(text) });
   const guides = Object.keys(GUIDES);
   const list: [string, Entry][] = [
@@ -120,7 +120,6 @@ export function appAgentTools(o: { approval: ApprovalSrc; mustPlan: boolean; app
         ),
         approvalKey: writeKey,
         run: async (a) => {
-          if (o.mustPlan) throw new Error('Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.');
           const name = String(a.name ?? '').trim();
           if (!SKILL_NAME.test(name)) return { ok: false, text: `"${name}" is not a good skill name: use lowercase letters, digits and dashes, e.g. pdf-to-slides.` };
           if (existsSync(path.join(SKILLS_DIR, name)) && a.replace !== true) return { ok: false, text: `A skill named ${name} already exists. Pick another name, or pass replace: true to rewrite it.` };

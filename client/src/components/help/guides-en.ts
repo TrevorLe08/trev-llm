@@ -399,7 +399,7 @@ The page remembers the last project and choices. The three **Study** buttons fil
 |---|---|
 | **Approval** | Also in the chat box (both before starting and inside a run). **Ask before each change**: asks before every change and every command. **Ask only for commands**: changes files and notes itself; asks for commands and Studio items. **Never ask**: asks nothing (shown in red) |
 | **Also reads a Trev** | Lets the agent read a Trev's files and Instructions |
-| **Plan first** | The agent shows its plan and waits for your go; the app blocks every change until then. The card shows a summary and a **Configure in Models** link to **Manage → Models → Agent**, where you set **Plan model** (step 1 and recovery after a failed tool call) and **Subagent model** (read-only subagents; both default to the chat model) |
+| **Plan first** | For a task of several steps the agent shows its plan and waits for your go. Until you OK a plan, every change, command and page action asks you first, whatever the approval mode (no **Always allow**), so a question or a small fix goes ahead without a plan, one OK at a time. The card shows a summary and a **Configure in Models** link to **Manage → Models → Agent**, where you set **Plan model** (step 1 and recovery after a failed tool call) and **Subagent model** (read-only subagents; both default to the chat model) |
 | **Limits** | **Steps** (up to 100), **Tokens** (10,000 or more, cache not counted), **Money** ($). Empty or 0 means **no limit**. At a limit the agent stops and sums up |
 
 ## While it runs
@@ -481,7 +481,7 @@ Type **/review** in an agent chat: the agent reads the uncommitted changes (git 
 
 ## More agent commands
 
-- **/plan** with a task: the agent looks first, asks what is unclear (a card with choices), writes the steps and waits for your OK before it changes anything. The **Plan first** switch does the same for a whole new task.
+- **/plan** with a task: the agent looks first, asks what is unclear (a card with choices), writes the steps and waits for your OK before it changes anything. The **Plan first** switch does the same for each new task of several steps.
 - **/browser** with a task: the agent opens the page in the browser (starting the dev server first), uses it and says what it saw: \`/browser check the login form\`. Without it, the browser tools come only when your message talks about a page, localhost or the UI.
 - **/learn**: the agent looks back over the chat (what you corrected, what failed before it worked) and writes it as short lessons in AGENTS.md, so later runs do not repeat it.
 

@@ -4,7 +4,7 @@ import type { ChatCompletionMessageParam, ChatCompletionTool } from 'openai/reso
 import { toolCallParams } from '../chat/history.ts';
 import { fn } from '../chat/projects.ts';
 import type { PendingCall } from '../chat/stream.ts';
-import { approvalKey, isAlwaysAllowed, runTool, type Decision, type Entry, type ToolCall, type ToolResult, type Toolset } from '../tools/index.ts';
+import { PLAN_KEY, approvalKey, isAlwaysAllowed, runTool, type Decision, type Entry, type ToolCall, type ToolResult, type Toolset } from '../tools/index.ts';
 import { AFTER_DROP, dropOldResults, inWorkspace, workspaceRoots, type WorkspaceRoot } from './tools.ts';
 
 // A helper the agent gives a job to (Claude Code's Task tool, DeepSeek Harness's subagent): it works in a context of
@@ -199,7 +199,8 @@ export function subAgentTool(o: {
             }
             return found.trim() ? { ok: true, text: found.trim() } : { ok: false, text: 'The helper ended without a report. Do the job yourself, or give it a smaller job.' };
           }
-          const calls: ToolCall[] = r.calls.map((c) => ({ ...c, id: c.id || randomUUID(), args: c.args || '{}', status: 'done' }));
+          // an id the gateway sent before (as generate.ts does for the run's own calls): its approval would be another's
+          const calls: ToolCall[] = r.calls.map((c) => ({ ...c, id: c.id && !steps.some((s) => s.id === c.id) ? c.id : randomUUID(), args: c.args || '{}', status: 'done' }));
           const shown = calls.map((c): ToolCall => ({ id: c.id, name: c.name, args: c.args, status: writeMode ? 'pending' : 'running', startedAt: writeMode ? undefined : Date.now() }));
           steps.push(...shown);
           show();
@@ -237,6 +238,7 @@ export function subAgentTool(o: {
             let denied = false;
             if (key && !isAlwaysAllowed(key) && o.approve) {
               sCall.status = 'pending';
+              if (key.startsWith(PLAN_KEY)) sCall.once = true;
               show();
               const d = await o.approve(sCall, key);
               if (d === 'deny' || signal.aborted) {

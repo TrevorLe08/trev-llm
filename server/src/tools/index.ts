@@ -16,6 +16,7 @@ export interface ToolCall {
   file?: { id: string; path: string }; // a project file the call created, for the chat to link to
   shot?: string; // the upload id of the picture the call showed the model (screenshot): a thumbnail on its step
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height (agent/browser.ts)
+  once?: boolean; // its approval was asked by plan first (PLAN_KEY): no "Always" on its card
   sub?: { model: string; mode?: 'read' | 'write'; steps: ToolCall[] }; // a sub_agent call: its helper's model, mode and steps so far, for the run panel's Helpers tab (agent/sub.ts)
 }
 
@@ -63,7 +64,7 @@ function fnName(raw: string, taken: Map<string, Entry>) {
 // `only`: the skills this chat may use (a notebook chat: the ones the user named with /name); others are left out.
 // `mcp`: false leaves the MCP servers out (a notebook chat answers from its sources, not the web).
 // An agent run's `approval` and `mustPlan` (agent/tools.ts) hold MCP tools and skill scripts as they hold run_command:
-// "Never ask" asks nothing, and until a plan-first run's plan is shown only MCP tools marked read-only run.
+// "Never ask" asks nothing, and until a plan-first run's plan is OK'd every one not marked read-only asks (PLAN_KEY).
 type ApprovalSrc = 'ask' | 'edits' | 'all' | (() => 'ask' | 'edits' | 'all');
 const approvalOf = (a: ApprovalSrc) => (typeof a === 'function' ? a() : a);
 
@@ -79,10 +80,7 @@ export function chatLine(description: string) {
 }
 
 export async function buildToolset(agent: false | { approval: ApprovalSrc; mustPlan: boolean } = false, only?: Set<string>, mcp = true): Promise<Toolset> {
-  const asks = (key: string) => (agent && (approvalOf(agent.approval) === 'all' || agent.mustPlan) ? null : key); // held: no card for a refusal
-  const held = () => {
-    if (agent && agent.mustPlan) throw new Error('Not yet: the user wants to see the plan first. Write it with todo_write, then call ask_user with it in short, and wait for the OK.');
-  };
+  const asks = (key: string) => (agent && agent.mustPlan ? PLAN_KEY + key : agent && approvalOf(agent.approval) === 'all' ? null : key);
   const entries = new Map<string, Entry>();
   const errors: string[] = [];
 
@@ -98,7 +96,6 @@ export async function buildToolset(agent: false | { approval: ApprovalSrc; mustP
               def: { type: 'function', function: { name, description: `[MCP ${s.name}] ${t.description ?? ''}`.slice(0, 1024), parameters: t.inputSchema } },
               approvalKey: () => (t.annotations?.readOnlyHint && agent && approvalOf(agent.approval) !== 'all' ? name : asks(name)), // a read-only one asks as it always did
               run: async (args, signal) => {
-                if (!t.annotations?.readOnlyHint) held();
                 const r = await client.callTool({ name: t.name, arguments: args }, undefined, { signal, timeout: 300_000 });
                 return { ok: !r.isError, text: resultText(r.content) || JSON.stringify(r.structuredContent ?? '') };
               },
@@ -154,7 +151,7 @@ export async function buildToolset(agent: false | { approval: ApprovalSrc; mustP
         },
       },
       approvalKey: (a) => asks(`skill_run:${String(a.skill)}/${String(a.script)}`),
-      run: async (a, signal) => (held(), runSkillScript(pick(a), String(a.script), Array.isArray(a.args) ? a.args.map(String) : [], signal)),
+      run: async (a, signal) => (runSkillScript(pick(a), String(a.script), Array.isArray(a.args) ? a.args.map(String) : [], signal)),
     });
     // Model-facing. Small local models skip steps and guess arguments unless told plainly, so the rules are explicit; a
     // chat, which cannot run scripts, gets them in one paragraph (half the tokens) since it reads and follows only.
@@ -265,4 +262,7 @@ export function decide(key: string, d: Decision): boolean {
 }
 
 export const isAlwaysAllowed = (key: string) => !!get('SELECT 1 FROM tool_allow WHERE key = ?', key);
-export const allowAlways = (key: string) => run('INSERT OR IGNORE INTO tool_allow VALUES (?)', key);
+export const allowAlways = (key: string) => void (key.startsWith(PLAN_KEY) || run('INSERT OR IGNORE INTO tool_allow VALUES (?)', key));
+// Plan first (agent/tools.ts): before the user OKs a plan, every change, command and page action asks, whatever the
+// approval mode, and "Always" is only this once. A key with this start is never kept.
+export const PLAN_KEY = 'plan-first:';

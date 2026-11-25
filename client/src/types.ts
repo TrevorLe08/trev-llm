@@ -123,6 +123,7 @@ export interface ToolCall {
   file?: { id: string; path: string }; // a project file the call created (project_create_file)
   shot?: string; // the upload id of the picture it showed the model (screenshot): a thumbnail on its step
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height
+  once?: boolean; // asked by plan first before a plan was OK'd: its card has no Always allow (server PLAN_KEY)
   sub?: { model: string; mode?: 'read' | 'write'; steps: ToolCall[] }; // a sub_agent call: its helper's model, mode and steps so far (the run panel's Helpers tab)
 }
 
