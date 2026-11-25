@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, FileDiff, Globe, Undo2 } from 'lucide-react';
+import { ArrowLeft, ChevronRight, FileDiff, Globe, Maximize2, Minimize2, Undo2 } from 'lucide-react';
 import { openPage } from './BrowserView.tsx';
 import { api } from '@/api/client.ts';
 import { folderKey } from '@/state/chat.ts';
@@ -10,13 +10,13 @@ import { folderTree, patchView, type Changed, type Dir } from '@/lib/patch.ts';
 import { langOf } from '@/lib/tool-view.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
 import { Code, MarkdownFile } from '@/components/chat/Markdown.tsx';
 import { LineCounts } from '@/components/chat/ToolCallCard.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
+import { setPanelWide, useStore } from '@/state/store.ts';
 
 interface Review {
   runs: string[]; // the replies that have a snapshot to compare with
@@ -55,6 +55,11 @@ export default function FilesTab({ conversationId, replies, busy, touched, onUnd
     setOpen(show);
     onShown?.();
   }, [show]);
+  // the panel goes back to its width with the file closed, or this tab left
+  useEffect(() => {
+    if (!open) setPanelWide(false);
+  }, [open]);
+  useEffect(() => () => void setPanelWide(false), []);
   const live = { refetchInterval: busy ? 5000 : (false as const), placeholderData: <T,>(p: T) => p }; // a run changes the folder as it goes
   const changes = useQuery({
     queryKey: [...folderKey(conversationId), 'changes', picked ?? '', replies.length, busy],
@@ -106,6 +111,9 @@ export default function FilesTab({ conversationId, replies, busy, touched, onUnd
       </li>
     );
   };
+
+  // the open file takes the tab's place, beside the chat, as an editor's file pane (not a dialog over the chat)
+  if (open) return <FileReview key={open} conversationId={conversationId} path={open} change={byPath.get(open)} from={from ?? undefined} busy={busy} onUndo={onUndo} onClose={() => setOpen(null)} />;
 
   return (
     <>
@@ -186,7 +194,6 @@ export default function FilesTab({ conversationId, replies, busy, touched, onUnd
         {tree.data?.more && <p className="text-xs text-muted-foreground">A big folder: only its first 5,000 entries are listed.</p>}
       </section>
 
-      {open && <FileReview conversationId={conversationId} path={open} change={byPath.get(open)} from={from ?? undefined} busy={busy} onUndo={onUndo} onClose={() => setOpen(null)} />}
     </>
   );
 }
@@ -236,73 +243,77 @@ function FileReview({ conversationId, path, change, from, busy, onUndo, onClose 
   const file = useQuery({ queryKey: [...folderKey(conversationId), 'file', path, change?.add, change?.del], queryFn: () => api<{ text: string }>(url), enabled: tab === 'file' && !picture && !gone });
   const lines = diff.data?.patch !== undefined ? patchView(diff.data.patch) : undefined;
   const parts = path.split('/');
+  const markdown = /\.(md|markdown)$/i.test(path);
+  const wide = useStore((st) => st.panelWide);
+  const tabBtn = (on: boolean, label: string, pick: () => void) => (
+    <button key={label} role="tab" aria-selected={on} onClick={pick} className={cn('cursor-pointer rounded-md px-2.5 py-1 text-sm text-muted-foreground hover:text-foreground', on && 'bg-muted font-medium text-foreground')}>
+      {label}
+    </button>
+  );
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex max-h-[90vh] flex-col gap-3 sm:max-w-4xl">
-        <DialogHeader className="pr-8">
-          <DialogTitle className="flex items-center gap-2 text-base">
-            <FileIcon name={path} className="size-4" />
-            <span className="truncate">{base(path)}</span>
-            {change && <span className={cn('shrink-0 text-xs font-medium', statusOf(change)[2])}>{statusOf(change)[1]}</span>}
-            {change && (
-              <span className="text-xs font-normal">
-                <LineCounts add={change.add} del={change.del} />
-              </span>
-            )}
-          </DialogTitle>
-          {/* the path, folder by folder */}
-          <DialogDescription className="truncate font-mono text-xs" title={path}>
-            {parts.map((p, i) => (
-              <span key={i}>
-                {i > 0 && <span className="mx-1 opacity-60">›</span>}
-                <span className={cn(i === parts.length - 1 && 'text-foreground')}>{p}</span>
-              </span>
-            ))}
-          </DialogDescription>
-        </DialogHeader>
+    <section className="flex min-h-full flex-col gap-3" aria-label={`File ${path}`} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+      <div className="flex items-center gap-1.5">
+        <Button variant="ghost" size="icon-sm" className="-ml-1.5 shrink-0" onClick={onClose} aria-label="Back to the files" title="Back to the files (Esc)" autoFocus>
+          <ArrowLeft />
+        </Button>
+        <FileIcon name={path} className="size-4" />
+        <h3 className="min-w-0 truncate text-base font-medium">{base(path)}</h3>
+        {change && <span className={cn('shrink-0 text-xs font-medium', statusOf(change)[2])}>{statusOf(change)[1]}</span>}
         {change && (
-          <div className="flex items-center gap-1">
-            <div className="flex flex-1 gap-1" role="tablist" aria-label="What to show">
-              {(['diff', 'file'] as const).map(
-                (t) =>
-                  !(t === 'file' && gone) && (
-                    <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cn('cursor-pointer rounded-md px-2.5 py-1 text-sm text-muted-foreground hover:text-foreground', tab === t && 'bg-muted font-medium text-foreground')}>
-                      {t === 'diff' ? 'Changes' : 'File'}
-                    </button>
-                  ),
-              )}
-            </div>
-            {from && (
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => (onUndo(from, [path]), onClose())}>
-                <Undo2 /> Undo this file
-              </Button>
-            )}
-          </div>
+          <span className="shrink-0 text-xs">
+            <LineCounts add={change.add} del={change.del} />
+          </span>
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {tab === 'diff' ? (
-            diff.error ? (
-              <p className="text-sm text-muted-foreground">{diff.error.message}</p>
-            ) : lines === undefined ? (
-              <Spinner className="mx-auto size-5 text-muted-foreground" />
-            ) : lines ? (
-              <Code lang={langOf(path)} text={lines.text} gutter={lines.gutter} marks={lines.marks} bare className="my-0 text-xs" />
-            ) : (
-              <p className="text-sm text-muted-foreground">{diff.data?.patch ? 'Not a text file: there are no lines to compare.' : 'Nothing differs in this file now.'}</p>
-            )
-          ) : picture ? (
-            <img src={`/api${url}&raw=1`} alt={path} className="mx-auto max-h-[70vh] max-w-full rounded-lg border object-contain" />
-          ) : file.error ? (
-            <p className="text-sm text-muted-foreground">{file.error.message}</p>
-          ) : !file.data ? (
-            <Spinner className="mx-auto size-5 text-muted-foreground" />
-          ) : /\.(md|markdown)$/i.test(path) ? (
-            <MarkdownFile text={file.data.text} />
-          ) : (
-            <Code lang={langOf(path)} text={file.data.text.replace(/\r\n/g, '\n').replace(/\n$/, '')} start={1} bare className="my-0 text-xs" />
+        <span className="flex-1" />
+        <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={() => setPanelWide(!wide)} aria-label={wide ? 'Narrow the panel' : 'Widen the panel to read'} title={wide ? 'Narrow the panel' : 'Widen the panel to read'} aria-pressed={wide}>
+          {wide ? <Minimize2 /> : <Maximize2 />}
+        </Button>
+      </div>
+      {/* the path, folder by folder */}
+      <p className="-mt-2 truncate font-mono text-xs text-muted-foreground" title={path}>
+        {parts.map((p, i) => (
+          <span key={i}>
+            {i > 0 && <span className="mx-1 opacity-60">›</span>}
+            <span className={cn(i === parts.length - 1 && 'text-foreground')}>{p}</span>
+          </span>
+        ))}
+      </p>
+      {change && (
+        <div className="flex flex-wrap items-center gap-1">
+          <div className="flex flex-1 gap-1" role="tablist" aria-label="What to show">
+            {tabBtn(tab === 'diff', 'Changes', () => setTab('diff'))}
+            {!gone && tabBtn(tab === 'file', 'File', () => setTab('file'))}
+          </div>
+          {from && (
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => (onUndo(from, [path]), onClose())}>
+              <Undo2 /> Undo this file
+            </Button>
           )}
         </div>
-      </DialogContent>
-    </Dialog>
+      )}
+      <div className="min-w-0">
+        {tab === 'diff' ? (
+          diff.error ? (
+            <p className="text-sm text-muted-foreground">{diff.error.message}</p>
+          ) : lines === undefined ? (
+            <Spinner className="mx-auto size-5 text-muted-foreground" />
+          ) : lines ? (
+            <Code lang={langOf(path)} text={lines.text} gutter={lines.gutter} marks={lines.marks} bare className="my-0 text-xs" />
+          ) : (
+            <p className="text-sm text-muted-foreground">{diff.data?.patch ? 'Not a text file: there are no lines to compare.' : 'Nothing differs in this file now.'}</p>
+          )
+        ) : picture ? (
+          <img src={`/api${url}&raw=1`} alt={path} className="mx-auto max-h-[70vh] max-w-full rounded-lg border object-contain" />
+        ) : file.error ? (
+          <p className="text-sm text-muted-foreground">{file.error.message}</p>
+        ) : !file.data ? (
+          <Spinner className="mx-auto size-5 text-muted-foreground" />
+        ) : markdown ? (
+          <MarkdownFile text={file.data.text} />
+        ) : (
+          <Code lang={langOf(path)} text={file.data.text.replace(/\r\n/g, '\n').replace(/\n$/, '')} start={1} bare className="my-0 text-xs" />
+        )}
+      </div>
+    </section>
   );
 }

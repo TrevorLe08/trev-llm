@@ -29,6 +29,7 @@ export function ChatPage() {
   const narrow = useStore((s) => s.narrow);
   const showParams = useStore((s) => (s.narrow ? s.drawer === 'info' : s.showParams));
   const paramsWidth = useStore((s) => s.paramsWidth);
+  const panelWide = useStore((s) => s.panelWide); // a file open wide in the run panel
   const inAgent = !!useMatch('/agent/*');
   const sidebarOpen = useStore((s) => (s.narrow ? s.drawer === 'sidebar' : s.showSidebar)); // always called: see Layout
   const sidebarGone = inAgent && !sidebarOpen;
@@ -234,7 +235,7 @@ export function ChatPage() {
           </Drawer>
         )}
         {!inNotebook && !narrow && (
-          <div style={{ width: showParams ? paramsWidth : 0 }} className="panel-anim shrink-0 overflow-hidden" inert={!showParams}>
+          <div style={{ width: showParams ? (panelWide ? 'min(60vw, calc(100% - 460px))' : paramsWidth) : 0 }} className="panel-anim shrink-0 overflow-hidden" inert={!showParams}>
             {panel}
           </div>
         )}

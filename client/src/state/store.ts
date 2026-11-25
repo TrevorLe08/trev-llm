@@ -28,6 +28,7 @@ interface State {
   agentEffort: Effort | ''; // the same for agent runs (up to ultra)
   sidebarWidth: number;
   paramsWidth: number;
+  panelWide: boolean; // a file is read in the right panel made wide (agent/FilesTab.tsx); not kept
   notebookPanels: NotebookPanels; // the side panels of a notebook's own screen
   theme: Theme;
   dark: boolean; // what is shown: the theme, or the OS setting for 'system'
@@ -97,6 +98,7 @@ export const useStore = create<State>()(
       agentEffort: '',
       sidebarWidth: 256,
       paramsWidth: 320,
+      panelWide: false,
       notebookPanels: { left: 320, right: 360, showLeft: true, showRight: true },
       theme: 'system',
       dark: OS_DARK.matches,
@@ -158,6 +160,7 @@ export const toggleFold = (key: string) => set((s) => ({ folded: s.folded.includ
 export const toggleSidebar = () => (get().narrow ? toggleDrawer('sidebar') : set((s) => ({ showSidebar: !s.showSidebar })));
 export const setSidebarWidth = (sidebarWidth: number) => set({ sidebarWidth });
 export const setParamsWidth = (paramsWidth: number) => set({ paramsWidth });
+export const setPanelWide = (panelWide: boolean) => set({ panelWide });
 export const setNotebookPanels = (patch: Partial<NotebookPanels>) => set((s) => ({ notebookPanels: { ...s.notebookPanels, ...patch } }));
 export const toggleNotebookPanel = (side: 'left' | 'right') =>
   get().narrow ? toggleDrawer(side === 'left' ? 'sources' : 'studio') : set((s) => ({ notebookPanels: { ...s.notebookPanels, [side === 'left' ? 'showLeft' : 'showRight']: !s.notebookPanels[side === 'left' ? 'showLeft' : 'showRight'] } }));
