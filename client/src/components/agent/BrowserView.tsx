@@ -1,9 +1,9 @@
-import { ArrowLeft, ArrowRight, Camera, Check, Copy, Eraser, ExternalLink, Globe, Maximize2, Minimize2, MonitorSmartphone, MoreHorizontal, PanelRightClose, Plus, RotateCw, Square, SquareTerminal, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Camera, Check, Copy, Eraser, ExternalLink, Globe, Maximize2, Minimize2, MonitorSmartphone, MoreHorizontal, PanelRightClose, Plus, RotateCw, Server, Square, SquareTerminal, X } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { downloadBlob } from '@/lib/study-export.ts';
 import { useStore } from '@/state/store.ts';
-import { stop } from '@/state/chat.ts';
+import { folderKey, stop } from '@/state/chat.ts';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useCovered, useNativePlace } from '@/lib/native-browser.ts';
 import { useQuery } from '@tanstack/react-query';
@@ -93,6 +93,71 @@ function post(conversationId: string, i: Input) {
 // Open an address or a file of the folder in the run's browser (the address bar, the Files tab).
 export const openPage = (conversationId: string, url: string) => sendInput(conversationId, { kind: 'open', url });
 
+// A command the agent left running in the folder (run_command with background, server agent/background.ts); url: the
+// address it says it serves on, while it runs.
+export interface BgJob {
+  id: string;
+  command: string;
+  code: number | string | null; // null: still running
+  startedAt: number;
+  endedAt: number | null;
+  out: string; // the end of what it printed
+  url: string | null;
+}
+// Checked every 2 s while one runs or the agent works (it may start one); shared by the Commands tab and the New tab page.
+export const useBackground = (conversationId: string, busy: boolean, enabled = true) =>
+  useQuery({
+    queryKey: [...folderKey(conversationId), 'background'],
+    queryFn: () => api<BgJob[]>(`/conversations/${conversationId}/background`),
+    enabled,
+    refetchInterval: (q) => (busy || q.state.data?.some((j) => j.code === null) ? 2000 : false),
+  });
+
+// The dev servers running for the folder, as the Servers list of Claude's app: one opens in the run's browser, Stop ends it.
+export function ServerList({ conversationId, jobs, busy, className }: { conversationId: string; jobs: BgJob[]; busy: boolean; className?: string }) {
+  const [, setParams] = useSearchParams();
+  const servers = jobs.filter((j) => j.code === null && j.url);
+  if (!servers.length) return null;
+  return (
+    <ul className={cn('w-full space-y-1.5', className)} aria-label="Servers">
+      {servers.map((j) => {
+        const port = /:(\d+)/.exec(j.url!.replace(/^https?:\/\//, ''))?.[1];
+        return (
+          <li key={j.id} className="flex items-center gap-1 rounded-xl border bg-card pr-1.5 text-sm">
+            <button
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-l-xl py-2.5 pl-3 text-left hover:bg-accent/50 disabled:cursor-default disabled:hover:bg-transparent"
+              disabled={busy}
+              onClick={() => {
+                setParams((p) => (p.get('browser') || p.set('browser', 'live'), p), { replace: true }); // the browser shown, expanded or not
+                void openPage(conversationId, j.url!);
+              }}
+              title={busy ? 'The agent is using the browser' : `Open ${j.url} in the browser`}
+            >
+              <Server className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate font-mono text-xs" title={j.command}>
+                {j.command}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{port ? `:${port}` : j.url}</span>
+            </button>
+            <button
+              className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-red-500 hover:bg-red-500/15"
+              onClick={() =>
+                void api(`/conversations/${conversationId}/background/${j.id}/stop`, 'POST')
+                  .catch((e: Error) => toast.error(e.message))
+                  .then(() => queryClient.invalidateQueries({ queryKey: [...folderKey(conversationId), 'background'] }))
+              }
+              aria-label={`Stop ${j.command}`}
+              title="Stop the server"
+            >
+              <Square className="size-3 fill-current" />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 // The page the run's browser shows, live, its window as big as the view: the user clicks, types, scrolls and opens
 // addresses in it as in a browser, on the same page the agent works on (its pointer drawn in it), but not while a run
 // goes on: then the page is the agent's. A browser closed is an empty view, not its last picture.
@@ -103,6 +168,7 @@ export default function BrowserView({ conversationId, steps, busy, onClose, righ
   const working = !!step && browserBusy(step);
   // the run goes on after its last browser step: the model is thinking about what it saw (or doing something else)
   const thinking = busy && !!step && !working;
+  const jobs = useBackground(conversationId, busy).data ?? []; // its dev servers, for the New tab page
   // where the page is now, whoever moved it; a new browser (n) is a new stream
   const state = useQuery({ queryKey: pageKey(conversationId), queryFn: () => api<PageState>(`/conversations/${conversationId}/browser/page`), refetchInterval: 1000 }).data;
   // the size the page is tried at, kept by the server so the agent's browser_resize shows here too
@@ -349,10 +415,11 @@ export default function BrowserView({ conversationId, steps, busy, onClose, righ
       {/* the page's frame: the view's whole place, or a device's size inside it (never bigger than the place) */}
       <div ref={box} className={cn('relative flex items-center justify-center overflow-hidden', frameSize ? 'rounded-lg border bg-background shadow-sm' : 'size-full')} style={frameSize ? { width: `min(${frameSize[0]}px, 100%)`, height: `min(${frameSize[1]}px, 100%)` } : undefined}>
         {live && blank(live.url) ? (
-          // the New tab page: nothing but where to go
-          <div className="flex size-full flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted-foreground">
+          // the New tab page: nothing but where to go, the folder's dev servers first
+          <div className="flex size-full flex-col items-center justify-center gap-3 overflow-y-auto p-8 text-center text-sm text-muted-foreground">
             <Globe className="size-8" />
             <span className="text-base font-medium text-foreground">New tab</span>
+            <ServerList conversationId={conversationId} jobs={jobs} busy={busy} className="max-w-md" />
             Type an address on this computer (localhost:5173) or a file of the folder (index.html) above.
           </div>
         ) : native ? (
@@ -411,6 +478,7 @@ export default function BrowserView({ conversationId, steps, busy, onClose, righ
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted-foreground">
             {working ? <Spinner kind="tool" className="size-6" /> : <Globe className="size-6" />}
+            {!working && <ServerList conversationId={conversationId} jobs={jobs} busy={busy} className="max-w-md" />}
             {working ? 'Opening the page…' : 'No page is open. Type an address on this computer, or a file of the folder, above.'}
           </div>
         )}

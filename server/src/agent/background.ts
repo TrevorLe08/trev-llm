@@ -135,9 +135,22 @@ export async function stopBackground(dirs: string | string[], id: unknown) {
   return was ? `Stopped. ${text}` : `It had already ended. ${text}`;
 }
 
-// The folder's commands for the run panel: how each stands and the end of what it printed (not marked as read by the model).
+// The address a dev server says it serves on, from what it printed: the first one on this computer ("Local:
+// http://localhost:5173/", "Server running at http://127.0.0.1:3000"), else a port it listens on ("listening on port 8080").
+// shortcut: read from its output only, so a server that prints neither is not one; probe its ports if that bites
+const LOCAL_URL = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?::\d{2,5})?(?:\/[^\s'"`<>)\]]*)?/i;
+const PORT = /\b(?:port|listening on|running on)\s*:?\s*(\d{2,5})\b/i;
+export function serverUrl(out: string) {
+  const url = LOCAL_URL.exec(out)?.[0].replace(/\/\/(?:0\.0\.0\.0|\[::\])/, '//localhost').replace(/[.,;:]+$/, '');
+  if (url) return url;
+  const port = PORT.exec(out)?.[1];
+  return port ? `http://localhost:${port}` : null;
+}
+
+// The folder's commands for the run panel: how each stands and the end of what it printed (not marked as read by the
+// model), and the address of one still running that serves on this computer.
 export const jobsIn = (dirs: string | string[]) =>
-  mine(dirs).map((j) => ({ id: j.id, command: j.command, code: j.code, startedAt: j.startedAt, endedAt: j.endedAt ?? null, out: j.out.slice(-SHOWN) }));
+  mine(dirs).map((j) => ({ id: j.id, command: j.command, code: j.code, startedAt: j.startedAt, endedAt: j.endedAt ?? null, out: j.out.slice(-SHOWN), url: j.code === null ? serverUrl(j.out) : null }));
 
 // Whether a folder has commands still running, for finish to remind of them.
 export const runningIn = (dirs: string | string[]) => mine(dirs).filter((j) => j.code === null).map((j) => `${j.id} (${j.command})`);

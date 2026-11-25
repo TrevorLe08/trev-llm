@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { noAnsi } from '@/lib/tool-view.ts';
 import { Bot, ChevronRight, Circle, CircleCheck, CircleDollarSign, FileDiff, Info, ListChecks, PanelRightClose, SquareTerminal } from 'lucide-react';
 import { toast } from 'sonner';
@@ -7,6 +6,7 @@ import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
 import { folderKey, undoneText, type Undone } from '@/state/chat.ts';
 import FilesTab from '@/components/agent/FilesTab.tsx';
+import { ServerList, useBackground } from '@/components/agent/BrowserView.tsx';
 import { useSearchParams } from 'react-router';
 import { closeDrawer, guard, useStore } from '@/state/store.ts';
 import { usePrices } from '@/state/models.ts';
@@ -57,14 +57,6 @@ interface CmdRow {
   code?: string;
   out: string;
   failed: boolean;
-}
-interface BgJob {
-  id: string;
-  command: string;
-  code: number | string | null; // null: still running
-  startedAt: number;
-  endedAt: number | null;
-  out: string; // the end of what it printed
 }
 
 const argsOf = (c: ToolCall): Record<string, unknown> => {
@@ -135,13 +127,8 @@ export default function RunPanel({ conversationId, data, onClose }: { conversati
     ...(c.sub?.steps.filter((s) => s.name === 'run_command').map((s) => ({ c: s, owner: helperName(c) })) ?? []),
   ]);
   const helpers = calls.filter((c) => c.name === 'sub_agent');
-  // commands left running (a dev server, a watcher): checked every 2 s while one runs or the agent works
-  const bg = useQuery({
-    queryKey: [...folderKey(conversationId), 'background'],
-    queryFn: () => api<BgJob[]>(`/conversations/${conversationId}/background`),
-    enabled: !!data.conversation.agent_dir || (data.conversation.agent_dirs?.length ?? 0) > 0,
-    refetchInterval: (q) => (busy || q.state.data?.some((j) => j.code === null) ? 2000 : false),
-  });
+  // commands left running (a dev server, a watcher)
+  const bg = useBackground(conversationId, busy, !!data.conversation.agent_dir || (data.conversation.agent_dirs?.length ?? 0) > 0);
   const jobs = bg.data ?? [];
   const live = jobs.filter((j) => j.code === null).length;
   // run_command with background answers "Started in the background as bg1": that command shows as its job, live
@@ -241,6 +228,12 @@ export default function RunPanel({ conversationId, data, onClose }: { conversati
 
         {tab === 'files' && <FilesTab conversationId={conversationId} replies={replies.map((r) => r.id)} busy={busy} touched={touched} onUndo={(id, paths) => void undoRun(conversationId, id, paths)} show={showFile} onShown={fileShown} />}
 
+        {tab === 'commands' && jobs.some((j) => j.code === null && j.url) && (
+          <section className="space-y-2" aria-label="Servers">
+            <h3 className="text-sm text-muted-foreground">Servers</h3>
+            <ServerList conversationId={conversationId} jobs={jobs} busy={busy} />
+          </section>
+        )}
         {tab === 'commands' &&
           (cmds.length ? (
             (['Running', 'Finished'] as const).map((group) => {

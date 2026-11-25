@@ -39,6 +39,15 @@ test('a background command starts and returns, is read as it prints, shows in fi
   await assert.rejects(other.command_stop.run({ id: qid }, signal()), /No background command/);
 });
 
+test('a dev server’s address is read from what it printed', async () => {
+  const { serverUrl } = await import('../../src/agent/background.ts');
+  assert.equal(serverUrl('  VITE v5.0.0  ready\n  ➜  Local:   http://localhost:5173/\n  ➜  Network: http://192.168.1.5:5173/'), 'http://localhost:5173/');
+  assert.equal(serverUrl('Server running at http://0.0.0.0:3000.'), 'http://localhost:3000');
+  assert.equal(serverUrl('  ▲ Next.js 14\n  - Local:        http://127.0.0.1:3001/app'), 'http://127.0.0.1:3001/app');
+  assert.equal(serverUrl('Example app listening on port 8080'), 'http://localhost:8080');
+  assert.equal(serverUrl('compiled 12 files'), null);
+});
+
 test('ws_search gives the lines around a match; ws_read reads Word and PDF files, pages long lines, and sends a picture to screenshot', async () => {
   writeFileSync(path.join(work, 'a.txt'), ['one', 'two', 'needle here', 'four', 'five', 'six', 'seven', 'needle again', 'nine'].join('\n'));
   assert.equal(await go('ws_search', { query: 'needle', context: 1 }), ['a.txt-2- two', 'a.txt:3: needle here', 'a.txt-4- four', '--', 'a.txt-7- seven', 'a.txt:8: needle again', 'a.txt-9- nine'].join('\n'));
