@@ -10,6 +10,7 @@ export interface Item {
 export interface ContextParts {
   system: number;
   mcp: Item[]; // one per MCP tool definition
+  tools?: Item[]; // one per built-in tool definition (the Trev's project_*, image_create, an agent's ws_* …)
   skills: Item[]; // one per skill line, plus the shared skill tools + instructions
   chat: number;
   summary?: number; // /compact summary standing in for the earlier messages
@@ -21,6 +22,7 @@ export interface ContextParts {
 export interface ContextSplit {
   system: number;
   mcp: number;
+  tools: number;
   skills: number;
   chat: number;
   summary: number;
@@ -29,6 +31,7 @@ export interface ContextSplit {
   images: number; // tokens
   imageCount: number;
   mcpItems: Item[];
+  toolItems: Item[];
   skillItems: Item[];
   estimated: boolean; // true when the provider gave no prompt_tokens to calibrate against
 }
@@ -80,15 +83,17 @@ export function estTokens(s: string): number {
 
 export const sum = (items: Item[]) => items.reduce((n, i) => n + i.tokens, 0);
 
-// Tool definitions are re-sent with every request. MCP tools count one by one; skills count as their line in the
-// tool prompt, plus one shared item for skill_read/skill_run and the instructions around the list.
-export function toolParts(t: Toolset | null): Pick<ContextParts, 'mcp' | 'skills'> {
-  if (!t) return { mcp: [], skills: [] };
+// Tool definitions are re-sent with every request. MCP tools and the built-in ones count one by one; skills count as
+// their line in the tool prompt, plus one shared item for skill_read/skill_run and the instructions around the list.
+export function toolParts(t: Toolset | null): Pick<ContextParts, 'mcp' | 'tools' | 'skills'> {
+  if (!t) return { mcp: [], tools: [], skills: [] };
   const defs = t.defs.map((d) => ({ name: 'function' in d ? d.function.name : '', tokens: estTokens(JSON.stringify(d)) }));
   const mcp = defs.filter((d) => d.name.startsWith('mcp__'));
+  const skillTool = (n: string) => n === 'skill_read' || n === 'skill_run';
+  const tools = defs.filter((d) => !d.name.startsWith('mcp__') && !skillTool(d.name));
   const lines = t.skillLines.map((l) => ({ name: l.name, tokens: estTokens(l.line) }));
-  const shared = sum(defs.filter((d) => !d.name.startsWith('mcp__'))) + estTokens(t.prompt) - sum(lines);
-  return { mcp, skills: shared > 0 ? [{ name: 'skill_read + skill_run + instructions', tokens: shared }, ...lines] : lines };
+  const shared = sum(defs.filter((d) => skillTool(d.name))) + estTokens(t.prompt) - sum(lines);
+  return { mcp, tools, skills: shared > 0 ? [{ name: 'skill_read + skill_run + instructions', tokens: shared }, ...lines] : lines };
 }
 
 export const AUTO_COMPACT_RATIO = 0.9; // auto-compact earlier messages once context reaches 90% of the model's window
@@ -115,19 +120,21 @@ export function shouldAutoCompact(p: {
 
 // Scales the text estimates so the parts add up to the real prompt_tokens; whatever text can't explain goes to images.
 export function splitContext(p: ContextParts, promptTokens?: number): ContextSplit {
-  const text = p.system + sum(p.mcp) + sum(p.skills) + p.chat + (p.summary ?? 0) + (p.project ?? 0) + p.files;
+  const text = p.system + sum(p.mcp) + sum(p.tools ?? []) + sum(p.skills) + p.chat + (p.summary ?? 0) + (p.project ?? 0) + p.files;
   const images = promptTokens && p.images ? Math.max(0, promptTokens - text) : 0;
   const k = !promptTokens ? 1 : text ? (promptTokens - images) / text : 0;
   const scale = (items: Item[]) => items.map((i) => ({ name: i.name, tokens: Math.round(i.tokens * k) })).sort((a, b) => b.tokens - a.tokens);
   const mcpItems = scale(p.mcp);
+  const toolItems = scale(p.tools ?? []);
   const skillItems = scale(p.skills);
   const system = Math.round(p.system * k);
   const files = Math.round(p.files * k);
   const summary = Math.round((p.summary ?? 0) * k);
   const project = Math.round((p.project ?? 0) * k);
   const mcp = sum(mcpItems);
+  const tools = sum(toolItems);
   const skills = sum(skillItems);
   // chat takes the rounding remainder (and template overhead) so the total is exact
-  const chat = promptTokens ? promptTokens - images - system - mcp - skills - files - summary - project : Math.round(p.chat);
-  return { system, mcp, skills, chat, summary, project, files, images, imageCount: p.images, mcpItems, skillItems, estimated: !promptTokens };
+  const chat = promptTokens ? promptTokens - images - system - mcp - tools - skills - files - summary - project : Math.round(p.chat);
+  return { system, mcp, tools, skills, chat, summary, project, files, images, imageCount: p.images, mcpItems, toolItems, skillItems, estimated: !promptTokens };
 }

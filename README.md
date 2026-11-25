@@ -90,6 +90,12 @@ It is a web app served from your own computer (a Node.js server and a React page
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark; your own palette, font and background picture, which you can switch off without deleting it |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides in Vietnamese and English |
 
+## What's new in 1.2.1
+
+- **Trevs:** a redesigned Trev page (Local only, sources and Instructions as pills at the top, chats and one file tree side by side, **Run as agent**) and a side panel in Trev chats laid out like the agent's, with Files that open right in the panel, Info and Instructions edited in place; the bar above Trev chats is gone.
+- **Leaner context:** chats list each skill by the start of its description under a short prompt (agent runs still get them whole), and the context meter shows the tools' share in a **Tools** row.
+- **Progress:** while the model writes a long tool call, the chat shows which file it is writing and how far it has got, instead of looking stuck.
+
 ## What's new in 1.2.0
 
 - **Studio:** narrated videos (MP4), 5 more slide looks and 4 more poster styles, the style changed after making, Presenter or Detailed slides, full-screen Present, Revise one slide with Undo, Brief videos, slides fading into each other, infographic detail levels, and Quizzes with multi-select, fill-in-the-blank (cloze), matching and retry of wrong/skipped questions.

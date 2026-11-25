@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { noAnsi } from '@/lib/tool-view.ts';
-import { Bot, Check, ChevronRight, Circle, CircleCheck, CircleDollarSign, FileDiff, Globe, Info, ListChecks, MoreHorizontal, PanelLeftClose, PanelRightClose, SquareTerminal } from 'lucide-react';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Bot, ChevronRight, Circle, CircleCheck, CircleDollarSign, FileDiff, Globe, Info, ListChecks, SquareTerminal } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
@@ -9,7 +8,7 @@ import { folderKey, undoneText, type Undone } from '@/state/chat.ts';
 import FilesTab from '@/components/agent/FilesTab.tsx';
 import BrowserView, { ServerList, useBackground, useBrowserSteps } from '@/components/agent/BrowserView.tsx';
 import { useSearchParams } from 'react-router';
-import { closeDrawer, guard, setPanelSide, useStore } from '@/state/store.ts';
+import { closeDrawer, guard, useStore } from '@/state/store.ts';
 import { usePrices } from '@/state/models.ts';
 import { fmtUsd, replyCost } from '@/lib/cost.ts';
 import { cn, fmtDuration } from '@/lib/utils';
@@ -19,7 +18,7 @@ import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import { Elapsed } from '@/components/chat/Thinking.tsx';
 import { HelperIcon, helperBusy, helperName } from '@/components/agent/HelperChat.tsx';
 import type { ConvView, Message, ToolCall } from '@/types.ts';
-import { Button } from '@/components/ui/button';
+import PanelHeader from '@/components/layout/PanelHeader.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 
 // Undoes what reply `messageId` and every later one did to the folder (`paths`: only those files), after asking.
@@ -94,7 +93,6 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
     if (!drop.length && (t === 'browser') === !!browserAt) return;
     setParams((p) => (t === 'browser' ? p.get('browser') || p.set('browser', 'live') : p.delete('browser'), drop.forEach((k) => p.delete(k)), p), { replace: true });
   };
-  const side = useStore((s) => s.panelSide);
   const narrow = useStore((s) => s.narrow);
   // ?file=<path>: a file named in the chat (ToolCallCard), opened in the Files tab once and then dropped from the address
   // a path the model wrote in full is made relative to its folder, as the tab lists them
@@ -191,46 +189,20 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
 
   return (
     <div className="flex h-full flex-col bg-sidebar/50">
-      {/* a row of icon buttons, each a tab named by its tooltip; the panel's menu and close at the end */}
-      <div className={cn('flex shrink-0 items-center gap-0.5 border-b px-2 py-1.5', inset && 'pl-12')}>
-        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto" role="tablist" aria-label="Run">
-          {TABS.map(([id, label, Icon]) => (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={tab === id}
-              aria-label={label}
-              title={label}
-              onClick={() => setTab(id)}
-              className={cn('relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground', tab === id && 'bg-sidebar-accent text-foreground')}
-            >
-              <Icon className="size-4" />
-              {id === 'commands' && live > 0 && <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-green-500" title={`${live} running in the background`} />}
-              {id === 'browser' && browsing && tab !== 'browser' && <span className="absolute top-1.5 right-1.5 size-1.5 animate-pulse rounded-full bg-red-500" title="The agent is using the browser" />}
-            </button>
-          ))}
-        </div>
-        {!narrow && (
-          <DropdownMenu>
-            <DropdownMenuTrigger className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground" aria-label="Panel options" title="Panel options">
-              <MoreHorizontal className="size-4" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              <div className="px-2 py-1.5 text-xs text-muted-foreground">Panel position</div>
-              {(['left', 'right'] as const).map((s) => (
-                <DropdownMenuItem key={s} onSelect={() => setPanelSide(s)}>
-                  <Check className={cn(side !== s && 'invisible')} /> {s === 'left' ? 'Left of the chat' : 'Right of the chat'}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-        {onClose && (
-          <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground hover:bg-sidebar-accent" onClick={onClose} aria-label="Hide run panel" title="Hide run panel">
-            {side === 'left' && !narrow ? <PanelLeftClose /> : <PanelRightClose />}
-          </Button>
-        )}
-      </div>
+      <PanelHeader
+        label="Run"
+        tabs={TABS}
+        tab={tab}
+        onTab={(id) => setTab(id)}
+        onClose={onClose}
+        closeLabel="Hide run panel"
+        inset={inset}
+        badge={(id) =>
+          id === 'commands' && live > 0 ? <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-green-500" title={`${live} running in the background`} />
+          : id === 'browser' && browsing && tab !== 'browser' ? <span className="absolute top-1.5 right-1.5 size-1.5 animate-pulse rounded-full bg-red-500" title="The agent is using the browser" />
+          : null
+        }
+      />
       {tab === 'browser' && (
         <div className="flex min-h-0 flex-1">
         <BrowserView

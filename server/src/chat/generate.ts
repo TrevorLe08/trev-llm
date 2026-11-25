@@ -191,11 +191,11 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       ? (JSON.parse(lastReply.stats_json) as {
           promptTokens?: number;
           completionTokens?: number;
-          context?: { system: number; mcp?: number; skills?: number; chat: number; summary?: number; project?: number; files: number; images: number };
+          context?: { system: number; mcp?: number; tools?: number; skills?: number; chat: number; summary?: number; project?: number; files: number; images: number };
         })
       : undefined;
     const ctxParts = lastStats?.context;
-    const promptSum = ctxParts ? ctxParts.system + (ctxParts.mcp ?? 0) + (ctxParts.skills ?? 0) + ctxParts.chat + (ctxParts.summary ?? 0) + (ctxParts.project ?? 0) + ctxParts.files + ctxParts.images : 0;
+    const promptSum = ctxParts ? ctxParts.system + (ctxParts.mcp ?? 0) + (ctxParts.tools ?? 0) + (ctxParts.skills ?? 0) + ctxParts.chat + (ctxParts.summary ?? 0) + (ctxParts.project ?? 0) + ctxParts.files + ctxParts.images : 0;
     const lastUsed = lastStats ? (lastStats.promptTokens ?? promptSum) + (lastStats.completionTokens ?? 0) : undefined;
     const lastChat = ctxParts ? ctxParts.chat + (lastStats?.completionTokens ?? 0) : undefined;
     const old = toApiMessages(rest, '', false, !!conv.notebook_id); // earlier answers, without their steps
@@ -463,6 +463,16 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
       reasoning += r;
       send('delta', { content: c, reasoning: r });
     };
+    // A tool call being written (a whole file's content can take minutes): what it writes and how far it got, twice a
+    // second at most. Writing the call ends the thinking, so "Thought for" does not count the writing.
+    let callShown = 0;
+    const writing = (name: string, args: string) => {
+      endThinking();
+      if (Date.now() - callShown < 500) return;
+      callShown = Date.now();
+      const what = /"(?:path|file_path|filename|name)"\s*:\s*"([^"\\]{1,160})"/.exec(args)?.[1] ?? name;
+      send('phase', { label: `Writing ${what}… ${args.length.toLocaleString('en')} characters`, key: `call:${name}` });
+    };
     const apiMessages = [...messages];
     const contentOf = () =>
       rounds
@@ -494,7 +504,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
         if (model === AUTO) {
           send('phase', { label: 'Auto is picking a model…' });
           const lastUser = history.findLast((m) => m.role === 'user')?.content ?? '';
-          const promptTokens = parts.system + sum(parts.mcp) + sum(parts.skills) + parts.chat + (parts.project ?? 0) + parts.files + parts.images * 1000;
+          const promptTokens = parts.system + sum(parts.mcp) + sum(parts.tools ?? []) + sum(parts.skills) + parts.chat + (parts.project ?? 0) + parts.files + parts.images * 1000;
           const need = needOf(lastUser, { images: parts.images > 0, promptTokens, maxTokens: cfg.params.max_tokens, reasoningEffort: cfg.params.reasoning_effort });
           const sticky = history.findLast((m) => m.role === 'assistant' && m.auto && m.content)?.model;
           infos = await listModelsWithState(provider);
@@ -669,6 +679,7 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
                   add(split.content, r + split.reasoning);
                 },
                 { kind: compact ? 'compact' : 'chat', conversationId: conv.id, notebookId: conv.notebook_id },
+                writing,
               );
               break;
             } catch (err) {

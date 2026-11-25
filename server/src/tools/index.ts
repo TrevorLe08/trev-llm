@@ -67,6 +67,17 @@ function fnName(raw: string, taken: Map<string, Entry>) {
 type ApprovalSrc = 'ask' | 'edits' | 'all' | (() => 'ask' | 'edits' | 'all');
 const approvalOf = (a: ApprovalSrc) => (typeof a === 'function' ? a() : a);
 
+// Model-facing: a skill's description in a chat's list, cut after its last whole sentence within CHAT_LINE characters
+// (the start says what it does; the rest is mostly when not to use it). Cut mid-sentence when no sentence ends early enough.
+const CHAT_LINE = 220;
+export function chatLine(description: string) {
+  const d = description.replace(/\s+/g, ' ').trim();
+  if (d.length <= CHAT_LINE) return d;
+  const head = d.slice(0, CHAT_LINE);
+  const end = Math.max(head.lastIndexOf('. '), head.lastIndexOf('; '), head.lastIndexOf('? '));
+  return end >= 60 ? head.slice(0, end + 1) : `${head.replace(/\s+\S*$/, '')}…`;
+}
+
 export async function buildToolset(agent: false | { approval: ApprovalSrc; mustPlan: boolean } = false, only?: Set<string>, mcp = true): Promise<Toolset> {
   const asks = (key: string) => (agent && (approvalOf(agent.approval) === 'all' || agent.mustPlan) ? null : key); // held: no card for a refusal
   const held = () => {
@@ -100,7 +111,9 @@ export async function buildToolset(agent: false | { approval: ApprovalSrc; mustP
   );
 
   const skills = scanSkills().filter((s) => s.enabled && (!only || only.has(s.name)));
-  const skillLines = skills.map((s) => ({ name: s.name, line: `- ${s.name}: ${s.description}` }));
+  // a chat gets each description cut to its first sentences (it is sent with every message); an agent run, which picks
+  // skills for long jobs and pays for a wrong pick in many steps, gets them whole
+  const skillLines = skills.map((s) => ({ name: s.name, line: `- ${s.name}: ${agent ? s.description : chatLine(s.description)}` }));
   let prompt = '';
   if (skills.length || agent) {
     const names = skills.map((s) => s.name);
@@ -143,8 +156,17 @@ export async function buildToolset(agent: false | { approval: ApprovalSrc; mustP
       approvalKey: (a) => asks(`skill_run:${String(a.skill)}/${String(a.script)}`),
       run: async (a, signal) => (held(), runSkillScript(pick(a), String(a.script), Array.isArray(a.args) ? a.args.map(String) : [], signal)),
     });
-    // Model-facing. Small local models skip steps and guess arguments unless told plainly, so the rules are explicit.
-    if (skills.length) {
+    // Model-facing. Small local models skip steps and guess arguments unless told plainly, so the rules are explicit; a
+    // chat, which cannot run scripts, gets them in one paragraph (half the tokens) since it reads and follows only.
+    if (skills.length && !agent) {
+      prompt = [
+        '# Skills',
+        "A skill is a folder of expert instructions (SKILL.md) for one kind of task; following one gives far better results than working from memory. If a skill below fits the request (even partly), call skill_read(skill) and read the whole SKILL.md before anything else, then do its steps in order: its rules override your habits. Open a file it points to with skill_read(skill, path) when it applies to this request. This chat cannot run a skill's scripts: do the rest, and tell the user to run the task in the Agent or give the exact command. If none fits, answer normally without mentioning skills. Say briefly which skill you used.",
+        '',
+        'Available skills (name: what it does and when to use it):',
+        ...skillLines.map((s) => s.line),
+      ].join('\n');
+    } else if (skills.length) {
       prompt = [
         '# Skills',
         'A skill is a folder of expert instructions (SKILL.md) for one kind of task, with optional scripts/, references/ and assets/. Following a skill gives far better results than working from memory.',
@@ -154,9 +176,7 @@ export async function buildToolset(agent: false | { approval: ApprovalSrc; mustP
         '2. Read first: call skill_read(skill) and read the whole SKILL.md before doing anything else. Do not start the task from the description alone.',
         '3. Follow it: do the steps in the order SKILL.md gives them. Its rules ("always", "never", "must", formats, file names) override your own habits.',
         '4. Open what it points to: when SKILL.md says to read a file for your case (references/…, a template, a schema), read it with skill_read(skill, path). Skip files that are not relevant to this request.',
-        agent
-          ? '5. Scripts: run them with skill_run exactly as SKILL.md shows. If the arguments are unclear, read the script with skill_read or run it with --help first; never invent options.'
-          : "5. Scripts: this chat cannot run a skill's scripts (only the Agent can). Do the parts you can without them, and tell the user to run the task in the Agent, or give the exact command to run themselves.",
+        '5. Scripts: run them with skill_run exactly as SKILL.md shows. If the arguments are unclear, read the script with skill_read or run it with --help first; never invent options.',
         '6. Check results: read the script output. If it failed, read the error, fix the cause (arguments, input file, missing step) and retry; do not report success you have not seen.',
         '7. When unsure what the skill wants, re-read the relevant part of SKILL.md instead of guessing.',
         '8. In the answer, say briefly which skill you used and what you did; do not paste the whole SKILL.md.',

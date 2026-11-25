@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useMatch, useSearchParams } from 'react-router';
+import { useStore } from '@/state/store.ts';
 import { conversationQuery, projectQuery } from '@/api/queries.ts';
 import type { Attachment, Round } from '@/types.ts';
 import { Download } from 'lucide-react';
@@ -10,11 +12,15 @@ import FileViewer, { askRunnable } from '@/components/projects/FileViewer.tsx';
 // Replies saved before calls recorded their file only say it in the result text.
 const pathFromResult = (r = '') => /^Created (.+)$/.exec(r)?.[1] ?? / was saved as (.+)$/.exec(r)?.[1];
 
-// The files a reply created in the project, under the answer; one opens in the viewer on click.
+// The files a reply created in the project, under the answer; one opens in the chat's panel on click (?file=,
+// TrevPanel.tsx), or in the viewer where there is no such panel (a narrow screen keeps the dialog too).
 export default function CreatedFiles({ conversationId, rounds }: { conversationId: string; rounds: Round[] }) {
   const projectId = useQuery(conversationQuery(conversationId)).data?.conversation.project_id ?? '';
   const { data: project } = useQuery({ ...projectQuery(projectId), enabled: !!projectId });
   const [opened, setOpened] = useState<string | null>(null);
+  const [, setParams] = useSearchParams();
+  const inPanel = !!useMatch('/trevs/:projectId/chat/:conversationId') && !useStore((s) => s.narrow);
+  const open = (id: string) => (inPanel ? setParams((p) => (p.set('file', id), p), { replace: true }) : setOpened(id));
   const made = rounds
     .flatMap((r) => r.calls)
     .filter((c) => (c.name === 'project_create_file' || c.name === 'image_create') && c.status === 'done')
@@ -34,7 +40,7 @@ export default function CreatedFiles({ conversationId, rounds }: { conversationI
             key={`${f.path}-${i}`}
             type="button"
             disabled={!file}
-            onClick={() => file && setOpened(file.id)}
+            onClick={() => file && open(file.id)}
             className="rounded-lg text-left transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-50 [&>div]:bg-transparent"
             title={file ? `Open ${f.path}` : project ? `${f.path} was removed from the Trev` : f.path}
           >

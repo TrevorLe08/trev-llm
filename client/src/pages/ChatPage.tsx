@@ -9,11 +9,12 @@ import { Button } from '@/components/ui/button';
 import { closeDrawer, setParamsWidth, toggleParams, useStore } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { applyConversationSettings, resume, send } from '@/state/chat.ts';
-import { agentProjectsQuery, conversationQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
+import { agentProjectsQuery, conversationQuery, notebooksQuery } from '@/api/queries.ts';
 import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
 import ChatView from '@/components/chat/ChatView.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import RunPanel, { undoRun } from '@/components/agent/RunPanel.tsx';
+import TrevPanel from '@/components/projects/TrevPanel.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { api } from '@/api/client.ts';
 import { desktop, nativeBrowser } from '@/lib/native-browser.ts';
@@ -39,7 +40,6 @@ export function ChatPage() {
   const sidebarOpen = useStore((s) => (s.narrow ? s.drawer === 'sidebar' : s.showSidebar)); // always called: see Layout
   const sidebarGone = inAgent && !sidebarOpen;
   const { data } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
-  const project = useQuery(projectsQuery).data?.find((p) => p.id === data?.conversation.project_id);
   const agentProject = useQuery({ ...agentProjectsQuery, enabled: !!data?.conversation.agent_project_id }).data?.find((p) => p.id === data?.conversation.agent_project_id);
   const [editingAgentProject, setEditingAgentProject] = useState(false);
   const notebook = useQuery({ ...notebooksQuery, enabled: !!data?.conversation.notebook_id }).data?.find((n) => n.id === data?.conversation.notebook_id);
@@ -99,7 +99,11 @@ export function ChatPage() {
   // an agent run's right panel: its plan, files, commands and cost, with the chat's Info as one tab
   // hiding it puts the browser away too, or the panel would open again for it
   const hidePanel = () => (browserAt && showBrowser(null), toggleParams());
-  const panel = conversationId && data && data.conversation.agent_dir !== null ? <RunPanel conversationId={conversationId} data={data} onClose={hidePanel} inset={left && sidebarGone && !narrow} /> : <InfoPanel conversationId={conversationId} onClose={toggleParams} />;
+  // a Trev chat's: its files (opened in the panel), Info and the Trev's instructions as tabs (TrevPanel.tsx)
+  const panel =
+    conversationId && data && data.conversation.agent_dir !== null ? <RunPanel conversationId={conversationId} data={data} onClose={hidePanel} inset={left && sidebarGone && !narrow} />
+    : conversationId && data?.conversation.project_id ? <TrevPanel key={conversationId} conversationId={conversationId} projectId={data.conversation.project_id} onClose={toggleParams} />
+    : <InfoPanel conversationId={conversationId} onClose={toggleParams} />;
   const ShowIcon = left ? PanelLeftOpen : PanelRightOpen;
 
   // an agent run's folder(s), helper tabs and run buttons sit in the strip over the chat box, after the provider
@@ -184,11 +188,6 @@ export function ChatPage() {
 
   return (
     <>
-      {conversationId && project && (
-        <Link to={`/trevs/${project.id}`} className={cn('flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground', sidebarGone && 'pl-12')} title="Open this chat's Trev">
-          <FolderOpen className="size-3.5" /> {project.name}
-        </Link>
-      )}
       {conversationId && notebook && !inNotebook && (
         <Link to={`/notebooks/${notebook.id}`} className="flex items-center gap-1.5 border-b px-4 py-1.5 text-xs text-muted-foreground hover:text-foreground" title="Open this chat's notebook and its sources">
           <BookOpen className="size-3.5" /> {notebook.name}

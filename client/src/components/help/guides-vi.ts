@@ -161,7 +161,7 @@ Nút góc trên phải bật tắt panel: **Context** (token đã dùng), **Skil
 ## Đọc mục Context
 
 - Dòng đầu: phần trăm đã dùng và **đã dùng / giới hạn** (ví dụ \`2k / 1M\`).
-- Thanh màu và danh sách chia ra: **Messages**, **Summary (/compact)**, **System prompt**, **Trev files**, **MCP tools**, **Skills**, **Attachments**, **Images**, **Last reply**, **Free**.
+- Thanh màu và danh sách chia ra: **Messages**, **Summary (/compact)**, **System prompt**, **Trev files**, **MCP tools**, **Tools**, **Skills**, **Attachments**, **Images**, **Last reply**, **Free**.
 - *Total from the provider; the breakdown is estimated*: tổng do provider báo, cách chia là ước lượng.
 
 | Provider | Giới hạn context lấy từ |

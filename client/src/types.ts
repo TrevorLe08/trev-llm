@@ -85,6 +85,7 @@ export interface Stats {
   context?: {
     system: number;
     mcp?: number; // MCP tool definitions; missing on older replies
+    tools?: number; // the built-in tools' definitions; on older replies counted in skills
     skills?: number;
     chat: number;
     summary?: number; // /compact summary sent in place of earlier messages
@@ -93,6 +94,7 @@ export interface Stats {
     images: number;
     imageCount: number;
     mcpItems?: { name: string; tokens: number }[];
+    toolItems?: { name: string; tokens: number }[];
     skillItems?: { name: string; tokens: number }[];
     estimated: boolean;
   };

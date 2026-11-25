@@ -161,7 +161,7 @@ Pictures appear under the answer (ordinary chats), in **Created by AI** (Trevs),
 ## Reading Context
 
 - Top line: the percentage used and **used / limit** (e.g. \`2k / 1M\`).
-- The bar and list split it into **Messages**, **Summary (/compact)**, **System prompt**, **Trev files**, **MCP tools**, **Skills**, **Attachments**, **Images**, **Last reply**, **Free**.
+- The bar and list split it into **Messages**, **Summary (/compact)**, **System prompt**, **Trev files**, **MCP tools**, **Tools**, **Skills**, **Attachments**, **Images**, **Last reply**, **Free**.
 - *Total from the provider; the breakdown is estimated*: the total is the provider's, the split is an estimate.
 
 | Provider | The context limit comes from |

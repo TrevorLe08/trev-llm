@@ -62,7 +62,8 @@ const Warning =({ children }: { children: string }) => (
 
 // The Agent tab: the task box in the middle with where it works under it (a folder typed, browsed or picked from the
 // recent ones, and the notebooks switch), how runs behave in a grid below. The runs themselves are in the sidebar, by
-// folder; one opens at /agent/:id (the chat view, with its steps and the run panel). ?dir=<path>: start in that folder.
+// folder; one opens at /agent/:id (the chat view, with its steps and the run panel). ?dir=<path>: start in that folder;
+// ?trev=<id>: also read that Trev.
 export default function AgentPage() {
   const [setup, setSetup] = useState(load);
   const [greeting] = useState(() => GREETINGS[Math.floor(Math.random() * GREETINGS.length)]);
@@ -93,6 +94,11 @@ export default function AgentPage() {
       if (match) pick({ agentProjectId: match.id });
     }
   }, [askedProject, askedDir, agentProjects]);
+  // ?trev=<id>: a Trev page's "Run as agent", so the run reads that Trev
+  const askedTrev = params.get('trev');
+  useEffect(() => {
+    if (askedTrev) pick({ read: `trev:${askedTrev}` });
+  }, [askedTrev]);
   // a Trev deleted since it was picked (or a notebook picked before the switch): back to the project only
   const read = trevs.some((p) => `trev:${p.id}` === setup.read) ? setup.read : '';
   const selected = agentProjects.find((p) => p.id === setup.agentProjectId) ?? null;

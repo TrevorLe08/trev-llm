@@ -96,6 +96,7 @@ export default function ContextUsage({
           { label: 'System prompt', tokens: split.system, color: 'bg-violet-500' },
           { label: filesLabel, tokens: split.project ?? 0, color: 'bg-indigo-400' },
           { label: 'MCP tools', tokens: split.mcp ?? 0, color: 'bg-emerald-500' },
+          { label: 'Tools', tokens: split.tools ?? 0, color: 'bg-lime-500' },
           { label: 'Skills', tokens: split.skills ?? 0, color: 'bg-orange-500' },
           { label: 'Attachments', tokens: split.files, color: 'bg-yellow-500' },
           { label: `Images (${split.imageCount})`, tokens: split.images, color: 'bg-pink-500' },
@@ -154,9 +155,10 @@ export default function ContextUsage({
           </li>
         )}
       </ul>
-      {!!(split?.mcpItems?.length || split?.skillItems?.length) && (
+      {!!(split?.mcpItems?.length || split?.toolItems?.length || split?.skillItems?.length) && (
         <div className="border-t pt-2">
           {!!split.mcpItems?.length && <List title="MCP tools" items={split.mcpItems} color="bg-emerald-500" total={total} />}
+          {!!split.toolItems?.length && <List title="Tools" items={split.toolItems} color="bg-lime-500" total={total} />}
           {!!split.skillItems?.length && <List title="Skills" items={split.skillItems} color="bg-orange-500" total={total} />}
         </div>
       )}

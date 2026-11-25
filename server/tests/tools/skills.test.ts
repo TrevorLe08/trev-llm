@@ -133,3 +133,19 @@ test('a toolset limited to some skills offers only those, and none when the set 
   assert.ok(!none.entries.has('skill_read'));
   assert.equal(none.prompt, '');
 });
+
+test('a chat lists each skill by the start of its description, in a short prompt; an agent run gets them whole', async () => {
+  const { buildToolset, chatLine } = await import('../../src/tools/index.ts');
+  assert.equal(chatLine('Short one.'), 'Short one.');
+  const long = `Sourced web search on any topic, with links. Use when the user asks for sources or a fact-check. ${'Not for code. '.repeat(20)}`;
+  assert.equal(chatLine(long), 'Sourced web search on any topic, with links. Use when the user asks for sources or a fact-check. Not for code. Not for code. Not for code. Not for code. Not for code. Not for code. Not for code. Not for code.');
+  assert.ok(chatLine('x'.repeat(300)).endsWith('…')); // no sentence end: cut, marked
+  installZip(zip({ 'long-skill/SKILL.md': `---\nname: long-skill\ndescription: ${long}\n---\n` }), 'long.zip');
+  const chat = await buildToolset(false, new Set(['long-skill']));
+  const agent = await buildToolset({ approval: 'ask', mustPlan: false }, new Set(['long-skill']));
+  assert.ok(chat.skillLines[0].line.length < agent.skillLines[0].line.length);
+  assert.ok(agent.skillLines[0].line.includes(long.trim()));
+  assert.ok(chat.prompt.length < agent.prompt.length / 1.5, 'the chat prompt is the short one');
+  assert.match(chat.prompt, /cannot run a skill's scripts/);
+  assert.match(agent.prompt, /skill_run exactly as SKILL\.md shows/);
+});

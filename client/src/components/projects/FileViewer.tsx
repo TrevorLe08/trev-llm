@@ -43,8 +43,29 @@ const asCode = (path: string, text: string) => {
 // Word, Excel and PDF files the AI wrote are previewed as the Markdown they were built from (its PowerPoint files: as slides).
 const WRITTEN = /\.(docx|xlsx|pdf)$/i;
 
-// Shows a project file: Markdown rendered, anything else as highlighted code (PDF and Office files: their text).
+export const fileNote = (file: ProjectFile) =>
+  !file.ai ? 'A source of this Trev.' : /\.(docx|xlsx|pptx|pdf)$/i.test(file.path) ? 'Created by the AI. Below is a preview of what it wrote; download the real file.' : 'Created by the AI in a chat of this Trev.';
+
+// Shows a project file in a dialog: Markdown rendered, anything else as highlighted code (PDF and Office files: their text).
 export default function FileViewer({ projectId, file, onClose }: { projectId: string; file: ProjectFile; onClose: () => void }) {
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="flex max-h-[90vh] flex-col gap-3 sm:max-w-4xl">
+        <DialogHeader className="pr-8">
+          <DialogTitle className="truncate text-base" title={file.path}>
+            {file.path}
+          </DialogTitle>
+          <DialogDescription>{fileNote(file)}</DialogDescription>
+        </DialogHeader>
+        <FileBody projectId={projectId} file={file} onGone={onClose} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// A project file's buttons and content, in the dialog above or in a Trev chat's panel (TrevPanel.tsx).
+// onGone: the file stopped being one the AI created (made a source).
+export function FileBody({ projectId, file, onGone }: { projectId: string; file: ProjectFile; onGone: () => void }) {
   const image = file.mime.startsWith('image/'); // shown as the picture (as in the chat), not as its text
   const { data, error } = useQuery({
     queryKey: ['project-file', projectId, file.id],
@@ -53,16 +74,7 @@ export default function FileViewer({ projectId, file, onClose }: { projectId: st
   });
   const md = /\.(md|markdown)$/i.test(file.path) || (file.ai && WRITTEN.test(file.path));
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex max-h-[90vh] flex-col gap-3 sm:max-w-4xl">
-        <DialogHeader className="pr-8">
-          <DialogTitle className="truncate text-base" title={file.path}>
-            {file.path}
-          </DialogTitle>
-          <DialogDescription>
-            {!file.ai ? 'A source of this Trev.' : /\.(docx|xlsx|pptx|pdf)$/i.test(file.path) ? 'Created by the AI. Below is a preview of what it wrote; download the real file.' : 'Created by the AI in a chat of this Trev.'}
-          </DialogDescription>
-        </DialogHeader>
+    <>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" asChild>
             <a
@@ -78,7 +90,7 @@ export default function FileViewer({ projectId, file, onClose }: { projectId: st
               variant="outline"
               size="sm"
               title="The AI then gets its whole text in every chat, like your other sources"
-              onClick={async () => (await fileToSource(projectId, file.id)) && onClose()}
+              onClick={async () => (await fileToSource(projectId, file.id)) && onGone()}
             >
               <FileInput /> Use as a source
             </Button>
@@ -99,7 +111,6 @@ export default function FileViewer({ projectId, file, onClose }: { projectId: st
             <Markdown text={asCode(file.path, data.text ?? '')} />
           )}
         </div>
-      </DialogContent>
-    </Dialog>
+    </>
   );
 }

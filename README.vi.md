@@ -89,6 +89,12 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối; tự chọn bảng màu, font và ảnh nền, ảnh nền tắt được mà không phải xoá |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
 
+## Có gì mới ở 1.2.1
+
+- **Trev:** trang Trev thiết kế lại (Local only, nguồn và Instructions thành nút ở trên cùng, chat và một cây file nằm cạnh nhau, nút **Run as agent**) và panel bên cạnh trong chat Trev bố trí giống agent: Files mở ngay trong panel, Info, và Instructions sửa tại chỗ; bỏ thanh header phía trên chat Trev.
+- **Context gọn hơn:** chat liệt kê mỗi skill bằng phần đầu mô tả kèm prompt ngắn (agent vẫn nhận đầy đủ), và thanh context có thêm dòng **Tools** cho biết phần tool chiếm bao nhiêu.
+- **Tiến độ:** khi model đang viết một lệnh gọi tool dài, chat hiện file đang được viết và đã viết được bao nhiêu ký tự, thay vì trông như bị treo.
+
 ## Có gì mới ở 1.2.0
 
 - **Studio:** video có thuyết minh (MP4), thêm 5 kiểu slide và 4 style poster, đổi style sau khi tạo, slide Presenter hoặc Detailed, trình chiếu toàn màn hình, sửa riêng một slide kèm Undo, video Brief, chuyển cảnh mờ dần giữa các slide, mức chi tiết cho infographic, và Quiz thêm dạng chọn nhiều, điền khuyết, ghép cặp cùng làm lại câu sai/bỏ qua.

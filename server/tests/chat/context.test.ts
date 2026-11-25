@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aboutUser, estTokens, shouldAutoCompact, splitContext, styleGuide, userPrompt } from '../../src/chat/context.ts';
+import { aboutUser, estTokens, shouldAutoCompact, splitContext, styleGuide, toolParts, userPrompt } from '../../src/chat/context.ts';
+import type { Toolset } from '../../src/tools/index.ts';
 
 test('context split adds up to the real prompt_tokens', () => {
   assert.equal(estTokens('abcd'), 1);
@@ -45,4 +46,21 @@ test('shouldAutoCompact triggers at >= 90% of known context for both chats and a
   // unknown context falls back to agent budget only
   assert.equal(shouldAutoCompact({ estHistory: 70_000, isAgent: false, agentFallback: 64_000 }), false);
   assert.equal(shouldAutoCompact({ estHistory: 70_000, isAgent: true, agentFallback: 64_000 }), true);
+});
+
+test('toolParts counts built-in tools apart from skills: skills keep only their lines, skill_read and the instructions', () => {
+  const def = (name: string, description: string) => ({ type: 'function' as const, function: { name, description, parameters: { type: 'object', properties: {} } } });
+  const line = '- pdf: Read PDF files';
+  const t = {
+    defs: [def('mcp__a__x', 'x'), def('project_create_file', 'Create a file '.repeat(20)), def('skill_read', 'Read a skill')],
+    prompt: `# Skills\nHow to use them.\n${line}`,
+    skillLines: [{ name: 'pdf', line }],
+  } as unknown as Toolset;
+  const p = toolParts(t);
+  assert.deepEqual(p.mcp.map((i) => i.name), ['mcp__a__x']);
+  assert.deepEqual(p.tools!.map((i) => i.name), ['project_create_file']);
+  assert.deepEqual(p.skills.map((i) => i.name), ['skill_read + skill_run + instructions', 'pdf']);
+  const split = splitContext({ system: 0, ...p, chat: 0, files: 0, images: 0 });
+  assert.equal(split.tools, Math.round(p.tools![0].tokens)); // no usage reported: the estimate, rounded
+  assert.deepEqual(toolParts(null), { mcp: [], tools: [], skills: [] });
 });

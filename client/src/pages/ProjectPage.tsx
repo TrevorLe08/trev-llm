@@ -1,8 +1,8 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate, useParams } from 'react-router';
-import { AlertTriangle, Files, FolderOpen, FolderPlus, FolderUp, MessagesSquare, MoreHorizontal, NotebookPen, Pencil, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { AlertTriangle, Bot, Cloud, Files, FolderOpen, FolderPlus, FolderUp, MessagesSquare, MoreHorizontal, NotebookPen, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { conversationsQuery, projectQuery } from '@/api/queries.ts';
 import { addProjectFiles, createProjectFolder, deleteProject, updateProject } from '@/state/projects.ts';
 import { chatPath } from '@/lib/paths.ts';
@@ -58,8 +58,6 @@ export const Panel = ({ icon, title, action, children }: { icon: ReactNode; titl
 
 function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
   const { project, tokens } = v;
-  const files = v.files.filter((f) => !f.ai);
-  const created = v.files.filter((f) => f.ai);
   const [opened, setOpened] = useState<string | null>(null); // id of the file shown in the viewer
   const openedFile = v.files.find((f) => f.id === opened);
   const navigate = useNavigate();
@@ -67,6 +65,7 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
   const [progress, setProgress] = useState(''); // "12/80" while uploading
   const input = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
+  const filesRef = useRef<HTMLElement>(null);
 
   const add = async (list: File[]) => {
     const ok = projectFilesOnly(list);
@@ -77,56 +76,93 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
   };
   const { dragging, dropProps } = useFileDrop((list) => void add(list), true);
 
+  const heavy = tokens > WARN_TOKENS;
+  const sources = v.files.filter((f) => !f.ai).length;
+  const pill = 'inline-flex h-7 items-center gap-1.5 rounded-full border bg-card px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&_svg]:size-3.5';
+
   return (
-    <div className="mx-auto grid max-w-6xl gap-10 xl:grid-cols-[minmax(0,1fr)_20rem]">
-      <div className="min-w-0 space-y-6">
-        <div className="flex items-start gap-2">
-          <EmojiButton emoji={project.icon} onPick={(e) => void updateProject(project.id, { icon: e })} label="Change the icon" className="flex size-12 shrink-0 items-center justify-center rounded-xl text-3xl hover:bg-accent">
-            <FolderOpen className="size-7 text-muted-foreground" />
-          </EmojiButton>
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[1.75rem] leading-tight font-semibold tracking-[-0.02em]">{project.name}</h1>
-            {project.description && <p className="mt-1 max-w-prose text-sm text-muted-foreground">{project.description}</p>}
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="flex items-start gap-2">
+        <EmojiButton emoji={project.icon} onPick={(e) => void updateProject(project.id, { icon: e })} label="Change the icon" className="flex size-12 shrink-0 items-center justify-center rounded-xl text-3xl hover:bg-accent">
+          <FolderOpen className="size-7 text-muted-foreground" />
+        </EmojiButton>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-[1.75rem] leading-tight font-semibold tracking-[-0.02em]">{project.name}</h1>
+          {project.description && <p className="mt-1 max-w-prose text-sm text-muted-foreground">{project.description}</p>}
+          {/* what every chat here gets, one pill each: where it may run, its files, its instructions */}
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <label
+              className={cn(pill, 'cursor-pointer', project.local_only && 'border-emerald-500/40 text-emerald-700 dark:text-emerald-400')}
+              title={project.local_only ? 'Chats here only use models on this computer: the instructions, files and messages never leave it.' : 'Chats here may use cloud providers, which then receive the instructions and files. Turn on to keep them on this computer.'}
+            >
+              {project.local_only ? <ShieldCheck /> : <Cloud />}
+              {project.local_only ? 'Local only' : 'Cloud allowed'}
+              <Switch checked={!!project.local_only} onCheckedChange={(v) => void updateProject(project.id, { localOnly: v })} aria-label="Local only" className="ml-0.5 scale-75" />
+            </label>
+            <button
+              type="button"
+              className={cn(pill, heavy && 'border-amber-500/40 text-amber-700 dark:text-amber-400')}
+              onClick={() => filesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              title={
+                heavy
+                  ? 'Too much to send whole to most local models: the AI searches and opens the files it needs, which takes a model with tool calling.'
+                  : 'Sent whole with each message when the model has room for it.'
+              }
+            >
+              {heavy ? <AlertTriangle /> : <Files />}
+              {/* `tokens` is the sources' text, what each chat is sent; the AI's files are not */}
+              {sources ? `${sources} source${sources > 1 ? 's' : ''} · ~${fmtTokens(tokens)} tokens` : 'No sources'}
+            </button>
+            <button type="button" className={pill} onClick={() => setEditing('instructions')} title={project.instructions ? project.instructions.slice(0, 300) : 'How the AI should work in every chat of this Trev'}>
+              <NotebookPen /> {project.instructions ? 'Instructions' : 'Add instructions'}
+            </button>
           </div>
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Trev options">
-                <MoreHorizontal />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-              <DropdownMenuItem onSelect={() => setEditing('details')}>
-                <Pencil /> Edit details
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                variant="destructive"
-                onSelect={async () => {
-                  const n = chats.length;
-                  const ok = await ask({
-                    title: 'Delete Trev?',
-                    description: `"${project.name}"${n ? ` and its ${n} chat${n > 1 ? 's' : ''}` : ''} will be deleted permanently.`,
-                    confirm: 'Delete',
-                    destructive: true,
-                  });
-                  if (ok === null) return;
-                  navigate('/'); // leave first: the page would otherwise refetch the deleted project
-                  void deleteProject(project.id);
-                }}
-              >
-                <Trash2 /> Delete Trev
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
+        <Button variant="outline" size="sm" asChild>
+          <Link to={`/agent?trev=${encodeURIComponent(project.id)}`} title="Start an agent run that reads this Trev: it can also run code, test it and work in your folders">
+            <Bot /> Run as agent
+          </Link>
+        </Button>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" aria-label="Trev options">
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
+            <DropdownMenuItem onSelect={() => setEditing('details')}>
+              <Pencil /> Edit details
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={async () => {
+                const n = chats.length;
+                const ok = await ask({
+                  title: 'Delete Trev?',
+                  description: `"${project.name}"${n ? ` and its ${n} chat${n > 1 ? 's' : ''}` : ''} will be deleted permanently.`,
+                  confirm: 'Delete',
+                  destructive: true,
+                });
+                if (ok === null) return;
+                navigate('/'); // leave first: the page would otherwise refetch the deleted project
+                void deleteProject(project.id);
+              }}
+            >
+              <Trash2 /> Delete Trev
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
 
-        {/* the composer brings its own side padding for the chat page; here it lines up with the header */}
-        <div className="-mx-4">
-          <Composer projectId={project.id} placeholder={`New chat in ${project.name}`} />
-        </div>
+      {/* the composer brings its own side padding for the chat page; here it lines up with the header */}
+      <div className="-mx-4">
+        <Composer projectId={project.id} placeholder={`New chat in ${project.name}`} />
+      </div>
 
-        <section className="space-y-2">
-          <h2 className="text-sm font-medium">
-            Chats {chats.length > 0 && <span className="font-normal text-muted-foreground tabular-nums">{chats.length}</span>}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+        <section className="min-w-0 space-y-2">
+          <h2 className="flex h-8 items-center text-sm font-medium">
+            Chats {chats.length > 0 && <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">{chats.length}</span>}
           </h2>
           {chats.length ? (
             <div className="overflow-hidden rounded-xl border bg-card">
@@ -139,38 +175,14 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
             </div>
           )}
         </section>
-      </div>
 
-      {/* drop files anywhere on this column to add them to the project's sources */}
-      <aside className={cn('relative rounded-xl border bg-card p-5 transition-[box-shadow,border-color] xl:self-start', dragging && DROP_RING)} {...dropProps}>
-        {dragging && <DropOverlay label="Drop files or folders to add to sources" className="rounded-xl" />}
-        <Panel
-          icon={<ShieldCheck />}
-          title="Local only"
-          action={<Switch checked={!!project.local_only} onCheckedChange={(v) => void updateProject(project.id, { localOnly: v })} aria-label="Local only" />}
-        >
-          <p className="text-xs text-muted-foreground">
-            {project.local_only
-              ? 'Chats here only use models on this computer: the instructions, files and messages never leave it.'
-              : 'Off: chats here may use cloud providers, which then receive the instructions and files.'}
-          </p>
-        </Panel>
-        <Panel
-          icon={<NotebookPen />}
-          title="Instructions"
-          action={
-            <Button variant="ghost" size="sm" onClick={() => setEditing('instructions')}>
-              {project.instructions ? 'Edit' : 'Add'}
-            </Button>
-          }
-        >
-          {project.instructions && <p className="line-clamp-4 text-sm whitespace-pre-wrap text-muted-foreground">{project.instructions}</p>}
-        </Panel>
-        <Panel
-          icon={<Files />}
-          title="Sources"
-          action={
-            progress ? (
+        {/* your sources and the files the AI made, in one tree (the AI's in bold); drop files anywhere on it to add them */}
+        <section ref={filesRef} className="min-w-0 scroll-mt-6 space-y-2" aria-label="Files">
+          <div className="flex h-8 items-center gap-2">
+            <h2 className="flex-1 text-sm font-medium">
+              Files {v.files.length > 0 && <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">{v.files.length}</span>}
+            </h2>
+            {progress ? (
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
                 <Spinner kind="busy" className="size-3.5" /> {progress}
               </span>
@@ -178,7 +190,7 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="sm">
-                    Add
+                    <Plus /> Add
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
@@ -198,51 +210,44 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-            )
-          }
-        >
-          {files.length === 0 && <p className="text-xs text-muted-foreground">{PROJECT_FILE_HINT}</p>}
-          {(files.length > 0 || v.folders.length > 0) && (
-            <div className="-mx-2 max-h-[50vh] overflow-y-auto">
-              <FileTree projectId={project.id} files={files} folders={v.folders} onOpen={(f) => setOpened(f.id)} />
-            </div>
-          )}
-          {files.length > 0 && (
-            <p className={tokens > WARN_TOKENS ? 'mt-2 flex gap-1.5 text-xs text-amber-600 dark:text-amber-400' : 'mt-2 text-xs text-muted-foreground'}>
-              {tokens > WARN_TOKENS && <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />}
-              <span>
-                {files.length} file{files.length > 1 ? 's' : ''} · ~{fmtTokens(tokens)} tokens of text.{' '}
-                {tokens > WARN_TOKENS
-                  ? 'Too much to send whole to most local models: the AI searches and opens the files it needs, which takes a model with tool calling.'
-                  : 'Sent whole with each message when the model has room for it.'}
-              </span>
-            </p>
-          )}
-        </Panel>
-        <Panel icon={<Sparkles />} title="Created by AI" action={created.length > 0 && <span className="text-xs text-muted-foreground tabular-nums">{created.length}</span>}>
-          {created.length ? (
-            <div className="-mx-2 max-h-[40vh] overflow-y-auto">
-              <FileTree projectId={project.id} files={created} onOpen={(f) => setOpened(f.id)} />
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">Files the AI writes in this Trev's chats (code, reports, data) show up here. It never changes your files.</p>
-          )}
-        </Panel>
-        <input
-          ref={input}
-          type="file"
-          multiple
-          hidden
-          accept={ACCEPT}
-          onChange={(e) => {
-            const list = [...(e.target.files ?? [])];
-            e.target.value = '';
-            void add(list);
-          }}
-        />
-        <FolderInput inputRef={folderInput} onFiles={(list) => void add(list)} />
-      </aside>
+            )}
+          </div>
+          <div className={cn('relative rounded-xl border bg-card p-3 transition-[box-shadow,border-color]', dragging && DROP_RING)} {...dropProps}>
+            {dragging && <DropOverlay label="Drop files or folders to add them" className="rounded-xl" />}
+            {v.files.length || v.folders.length ? (
+              <>
+                <div className="-mx-1 max-h-[60vh] overflow-y-auto">
+                  <FileTree projectId={project.id} files={v.files} folders={v.folders} onOpen={(f) => setOpened(f.id)} />
+                </div>
+                <p className="mt-2 px-1 text-xs text-muted-foreground">
+                  {v.files.some((f) => f.ai) && 'Bold: created by the AI in this Trev’s chats; it never changes your files. '}
+                  {heavy && <span className="text-amber-600 dark:text-amber-400">The AI searches and opens what it needs: use a model with tool calling.</span>}
+                </p>
+              </>
+            ) : (
+              <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-xs text-muted-foreground">
+                <Files className="size-6" />
+                <span>{PROJECT_FILE_HINT}</span>
+                <span>Drop files or folders here. Files the AI writes here show up too.</span>
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
 
+      <input
+        ref={input}
+        type="file"
+        multiple
+        hidden
+        accept={ACCEPT}
+        onChange={(e) => {
+          const list = [...(e.target.files ?? [])];
+          e.target.value = '';
+          void add(list);
+        }}
+      />
+      <FolderInput inputRef={folderInput} onFiles={(list) => void add(list)} />
       {openedFile && <FileViewer projectId={project.id} file={openedFile} onClose={() => setOpened(null)} />}
       {editing === 'instructions' && <InstructionsDialog v={v} onClose={() => setEditing(null)} />}
       {editing === 'details' && <DetailsDialog v={v} onClose={() => setEditing(null)} />}

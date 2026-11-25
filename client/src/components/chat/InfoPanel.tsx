@@ -96,8 +96,8 @@ function usage(messages: Message[], skillNames: Set<string>) {
 // (a project chat takes no attachments: its Sources are listed instead).
 // Model settings (system prompt, sampling) live on the Models page.
 // notebook: inside a notebook's left panel (components/notebooks/SourcesPanel.tsx), which lists the sources itself:
-// only the context, the skills and the tools.
-export default function InfoPanel({ conversationId, notebook: inPanel, onClose }: { conversationId?: string; notebook?: boolean; onClose?: () => void }) {
+// only the context, the skills and the tools. sources={false}: a Trev chat's panel (TrevPanel.tsx) has its files in a tab.
+export default function InfoPanel({ conversationId, notebook: inPanel, sources: showSources = true, onClose }: { conversationId?: string; notebook?: boolean; sources?: boolean; onClose?: () => void }) {
   const width = useStore((s) => s.paramsWidth);
   const { data: current } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
   const { data: skillList = [] } = useQuery(skillsQuery);
@@ -153,7 +153,7 @@ export default function InfoPanel({ conversationId, notebook: inPanel, onClose }
         )}
       </Section>
 
-      {projectId && (
+      {projectId && showSources && (
         <Section id="sources" title="Sources" extra={sourceCount ? <span className="font-normal tabular-nums">{sourceCount}</span> : null}>
           <Sources projectId={projectId} />
         </Section>

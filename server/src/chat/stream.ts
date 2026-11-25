@@ -29,6 +29,8 @@ export const cutOff = (r: StreamedRound) => (r.finish === 'length' || r.finish =
 // Reads one model turn. `onChunk` fires on every chunk (the first one means the model is answering);
 // `onDelta` gets the raw text / reasoning pieces as they arrive. Claude and Gemini go through their own APIs
 // (models/anthropic.ts, models/gemini.ts).
+// `onCall` gets a tool call's name and its arguments so far while the model is still writing them (a whole file can take
+// minutes on a slow GPU, with nothing else to show). Gemini sends each call whole, so it is never called for Gemini.
 // `use`: what the call is for, logged with its tokens for the Usage page (core/usage.ts).
 // A provider that refuses the effort level before answering is asked again one level lower, down to none (lowerEffort),
 // so a level never fails a request; the level it took is kept for that model (until the app restarts), so the next
@@ -41,6 +43,7 @@ export async function streamRound(
   onChunk: () => void,
   onDelta: (content: string, reasoning: string) => void,
   use: Use,
+  onCall?: (name: string, args: string) => void,
 ): Promise<StreamedRound> {
   const at = `${provider.id}:${body.model}`;
   const level = (b: { reasoning_effort?: unknown }) => (b.reasoning_effort as Effort | undefined) ?? null;
@@ -53,7 +56,7 @@ export async function streamRound(
   }
   for (let answered = false, lowered = false; ; ) {
     try {
-      const round = await streamOnce(provider, b, signal, () => ((answered = true), onChunk()), onDelta, use);
+      const round = await streamOnce(provider, b, signal, () => ((answered = true), onChunk()), onDelta, use, onCall);
       if (lowered) tookEffort.set(at, level(b));
       return round;
     } catch (err) {
@@ -72,8 +75,10 @@ async function streamOnce(
   onChunk: () => void,
   onDelta: (content: string, reasoning: string) => void,
   use: Use,
+  onCall?: (name: string, args: string) => void,
 ): Promise<StreamedRound> {
   const pending: PendingCall[] = [];
+  let claudeCall = { name: '', args: '' }; // the tool call Claude is writing now
   let usage: StreamedRound['usage'];
   let finish: string | null = null;
   // Watchdog: some upstreams keep the connection open after the answer ends, or go silent mid-answer.
@@ -121,9 +126,11 @@ async function streamOnce(
           for await (const e of claude) {
             tick(e.type === 'message_delta' && !!e.delta.stop_reason);
             turn = claude.currentMessage?.content ?? turn;
+            if (e.type === 'content_block_start' && e.content_block.type === 'tool_use') claudeCall = { name: e.content_block.name, args: '' };
             if (e.type === 'content_block_delta')
               if (e.delta.type === 'text_delta') onDelta(e.delta.text, '');
               else if (e.delta.type === 'thinking_delta') onDelta('', e.delta.thinking);
+              else if (e.delta.type === 'input_json_delta') onCall?.(claudeCall.name, (claudeCall.args += e.delta.partial_json));
             if (e.type === 'message_delta') {
               finish = finishOf(e.delta.stop_reason) ?? finish;
               const u = claude.currentMessage!.usage; // input counts come with message_start, the output count here
@@ -169,6 +176,7 @@ async function streamOnce(
           if (tc.function?.name) p.name += tc.function.name;
           if (tc.function?.arguments) p.args += tc.function.arguments;
           if (tc.extra_content) p.extra = tc.extra_content;
+          if (tc.function?.arguments) onCall?.(p.name, p.args);
         }
         onDelta(d.content ?? '', d.reasoning_content ?? d.reasoning ?? '');
       }
