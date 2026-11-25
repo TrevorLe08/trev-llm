@@ -101,8 +101,9 @@ async function get(url: URL, signal: AbortSignal) {
   return { res, data: Buffer.concat(chunks) };
 }
 
-const pages = new Map<string, string>(); // pages read lately, so reading on from an offset asks the site once
+const pages = new Map<string, { text: string; at: number }>(); // pages read lately, so reading on from an offset asks the site once
 const MAX_PAGES = 8;
+const CACHE_TTL_MS = 60_000;
 
 export function webTools(approval: ApprovalSrc): [string, Entry][] {
   // a page of this computer (a dev server) leaves nothing; another site is asked for by its name
@@ -121,15 +122,17 @@ export function webTools(approval: ApprovalSrc): [string, Entry][] {
       {
         def: fn(
           'web_fetch',
-          `Read a page of the web (or of a server on this computer) as text: HTML with its headings and links kept, plain text, JSON, or a PDF. Returns ${MAX_OUT.toLocaleString('en')} characters from "from"; a link to another site is read with a call of its own.`,
+          `Read a static page of the web (or of a server on this computer) as text: HTML with its headings and links kept, plain text, JSON, or a PDF (not JS-rendered SPAs). Returns ${MAX_OUT.toLocaleString('en')} characters from "from"; a link to another site is read with a call of its own.`,
           { url: { type: 'string', description: 'The whole address, e.g. https://nodejs.org/api/fs.html' }, from: { type: 'number', description: 'First character (default 0), to read on in a long page' } },
           ['url'],
         ),
         approvalKey: key,
         run: async (a, signal) => {
           const asked = address(a.url);
+          const from = Math.max(0, Math.floor(Number(a.from) || 0));
           let url = asked;
-          let text = pages.get(asked.href);
+          const cached = from > 0 ? pages.get(asked.href) : undefined;
+          let text = cached && Date.now() - cached.at < CACHE_TTL_MS ? cached.text : undefined;
           for (let hop = 0; text === undefined; hop++) {
             if (hop > MAX_HOPS) return { ok: false, text: `${String(a.url)} sends the reader on too many times.` };
             if (ownApp(url.href)) return { ok: false, text: "This is the app's own server: the agent does not read the app it runs in (its chats, settings)." };
@@ -149,11 +152,10 @@ export function webTools(approval: ApprovalSrc): [string, Entry][] {
             else if (!type || type.startsWith('text/') || /(json|xml|javascript)$/.test(type)) text = data.toString('utf8');
             else return { ok: false, text: `${url.href} is not text (${type}): it cannot be read here.` };
             if (data.length >= MAX_BODY) text += '\n…[the page is longer: only its first 5 MB were read]';
-            if (pages.size >= MAX_PAGES) pages.delete(pages.keys().next().value!);
-            pages.set(asked.href, text);
+            if (pages.size >= MAX_PAGES && !pages.has(asked.href)) pages.delete(pages.keys().next().value!);
+            pages.set(asked.href, { text, at: Date.now() });
           }
           if (!text.trim()) return { ok: false, text: `${url.href} has no text to read (a page built by its scripts, or a scan).` };
-          const from = Math.max(0, Math.floor(Number(a.from) || 0));
           const end = Math.min(text.length, from + MAX_OUT);
           return { ok: true, text: `${text.slice(from, end)}\n[characters ${from}-${end} of ${text.length}${end < text.length ? `: call web_fetch with from ${end} for more` : ''}]` };
         },

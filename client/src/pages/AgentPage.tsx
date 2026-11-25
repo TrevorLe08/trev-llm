@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router';
-import { AlertTriangle, BookOpen, CalendarCheck, CalendarDays, FolderOpen, Gauge, GraduationCap, ListChecks, MessageSquareText, ShieldCheck, type LucideIcon } from 'lucide-react';
-import { conversationsQuery, projectsQuery } from '@/api/queries.ts';
+import { Link, useSearchParams } from 'react-router';
+import { AlertTriangle, BookOpen, CalendarCheck, CalendarDays, FolderOpen, Gauge, GraduationCap, ListChecks, MessageSquareText, Pencil, Plus, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { agentProjectsQuery, projectsQuery } from '@/api/queries.ts';
+import { agentModelsQuery } from '@/components/models/AgentModelsPanel.tsx';
+import AgentProjectDialog from '@/components/agent/AgentProjectDialog.tsx';
 import Composer from '@/components/chat/Composer.tsx';
 import { compose } from '@/components/ui-intelligent/compose.ts';
 import { Button } from '@/components/ui/button';
@@ -12,22 +14,20 @@ import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Panel } from '@/pages/ProjectPage.tsx';
-import BrowseButton from '@/components/layout/BrowseButton.tsx';
 import RisingText from '@/components/layout/RisingText.tsx';
-import { pickable, useModels } from '@/state/models.ts';
 import { APPROVAL_MODES, approvalMeta } from '@/lib/approval.ts';
-import type { AgentOptions } from '@/types.ts';
+import type { AgentOptions, AgentProject } from '@/types.ts';
 
-// What the next task starts with: the last folder and choices, so a run is set up once.
+// What the next task starts with: the last project and choices, so a run is set up once.
 interface Setup extends AgentOptions {
-  dir: string;
-  read: string; // '' | 'trev:<id>': a Trev it may read besides the folder (the notebooks have their own switch)
+  agentProjectId: string;
+  read: string; // '' | 'trev:<id>': a Trev it may read besides the project (the notebooks have their own switch)
 }
 const KEY = 'agent-setup';
-const DEFAULTS: Setup = { dir: '', read: '', approval: 'ask', maxSteps: 0, maxTokens: 0, planFirst: false, notebooks: false, notes: true };
+const DEFAULTS: Setup = { agentProjectId: '', read: '', approval: 'ask', maxSteps: 0, maxTokens: 0, planFirst: false, notebooks: false, notes: true };
 const load = (): Setup => {
   try {
-    return { ...DEFAULTS, dir: localStorage.getItem('agent-dir') ?? '', ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
   } catch {
     return DEFAULTS;
   }
@@ -67,12 +67,11 @@ export default function AgentPage() {
   const [setup, setSetup] = useState(load);
   const [greeting] = useState(() => GREETINGS[Math.floor(Math.random() * GREETINGS.length)]);
   const [params] = useSearchParams();
-  // the folders of earlier runs, newest first: offered while typing the path
-  const recent = [...new Set((useQuery(conversationsQuery('')).data ?? []).map((c) => c.agent_dir).filter((d): d is string => !!d))];
+  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<AgentProject | null>(null);
+  const agentProjects = useQuery(agentProjectsQuery).data ?? [];
   const trevs = useQuery(projectsQuery).data ?? [];
-  const { models } = useModels(); // the planning model is one of the provider chosen in the top bar
-  const planModel = models.some((m) => m.id === setup.planModel) ? setup.planModel : undefined;
-  const subModel = models.some((m) => m.id === setup.subModel) ? setup.subModel : undefined;
+  const { data: agentModels } = useQuery(agentModelsQuery);
   const pick = (v: Partial<Setup>) => {
     setSetup((s) => {
       const next = { ...s, ...v };
@@ -84,14 +83,20 @@ export default function AgentPage() {
       return next;
     });
   };
-  // the sidebar's + on a folder: a new run there
-  const asked = params.get('dir');
+  // the sidebar's + on a project or legacy folder: a new run there
+  const askedProject = params.get('project');
+  const askedDir = params.get('dir');
   useEffect(() => {
-    if (asked !== null) pick({ dir: asked });
-  }, [asked]);
-  // a Trev deleted since it was picked (or a notebook picked before the switch): back to the folder only
+    if (askedProject !== null) pick({ agentProjectId: askedProject });
+    else if (askedDir) {
+      const match = agentProjects.find((p) => p.dirs.includes(askedDir));
+      if (match) pick({ agentProjectId: match.id });
+    }
+  }, [askedProject, askedDir, agentProjects]);
+  // a Trev deleted since it was picked (or a notebook picked before the switch): back to the project only
   const read = trevs.some((p) => `trev:${p.id}` === setup.read) ? setup.read : '';
-  const dir = setup.dir.trim();
+  const selected = agentProjects.find((p) => p.id === setup.agentProjectId) ?? null;
+  const folderCount = selected?.dirs.length ?? 0;
   // 0 or empty: no limit
   const num = (v: string, min: number, max: number) => (Math.round(Number(v)) > 0 ? Math.min(max, Math.max(min, Math.round(Number(v)))) : 0);
   // a limit as it was kept (clamped, or none): the box shows that, not what was typed
@@ -114,44 +119,54 @@ export default function AgentPage() {
             {/* the composer brings its own side padding for the chat page; here it lines up with the row under it */}
             <div className="-mx-4">
               <Composer
-                agentDir={dir}
-                agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, planModel, subModel, notebooks: !!setup.notebooks, notes: setup.notes !== false }}
+                agentDir={selected ? (selected.dirs[0] ?? '') : ''}
+                agentProjectId={selected?.id}
+                agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, notebooks: !!setup.notebooks, notes: setup.notes !== false }}
                 onApprovalChange={(approval) => pick({ approval })}
                 projectId={read ? read.slice('trev:'.length) : undefined}
                 placeholder={
-                  dir
+                  folderCount > 1
                     ? setup.notebooks
-                      ? 'What should the agent do in this folder and your notebooks?'
-                      : 'What should the agent do in this folder?'
-                    : setup.notebooks
-                      ? 'What should the agent do in your notebooks?'
-                      : 'What should the agent do in the app? E.g. give my C++ Trev a 🧠 icon'
+                      ? 'What should the agent do across these folders and your notebooks?'
+                      : 'What should the agent do across these project folders?'
+                    : folderCount === 1
+                      ? setup.notebooks
+                        ? 'What should the agent do in this project and your notebooks?'
+                        : 'What should the agent do in this project?'
+                      : setup.notebooks
+                        ? 'What should the agent do in your notebooks?'
+                        : 'What should the agent do in the app? E.g. give my C++ Trev a 🧠 icon'
                 }
               />
             </div>
 
-            {/* where it works, under the box: the folder (typed, browsed or a recent one) and the notebooks switch */}
+            {/* where it works, under the box: pick/create/edit a local project and the notebooks switch */}
             <section aria-label="Where it works" className="flex flex-wrap items-center gap-2">
-              <div className="flex h-9 min-w-64 flex-1 items-center gap-2 rounded-lg border bg-card pl-2.5 focus-within:border-ring/60">
-                <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
-                <Input
-                  id="agent-dir"
-                  aria-label="Workspace folder"
-                  list="agent-dirs"
-                  value={setup.dir}
-                  onChange={(e) => pick({ dir: e.target.value })}
-                  placeholder="Workspace folder (optional): its full path, or none to work in the app"
-                  spellCheck={false}
-                  autoComplete="off"
-                  className="h-full border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
-                />
-                <datalist id="agent-dirs">
-                  {recent.map((d) => (
-                    <option key={d} value={d} />
+              <Select value={selected?.id ?? 'none'} onValueChange={(v) => pick({ agentProjectId: v === 'none' ? '' : v })}>
+                <SelectTrigger aria-label="Agent project" className="min-w-56 flex-1 bg-card">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
+                    <SelectValue />
+                  </span>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No project (in app)</SelectItem>
+                  {agentProjects.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                      {p.dirs.length > 1 ? ` (${p.dirs.length} folders)` : ''}
+                    </SelectItem>
                   ))}
-                </datalist>
-              </div>
-              <BrowseButton kind="folder" start={setup.dir} title="The folder the agent works in" onPick={(d) => pick({ dir: d })} />
+                </SelectContent>
+              </Select>
+              {selected && (
+                <Button type="button" variant="outline" onClick={() => setEditing(selected)} title="Edit project folders and name">
+                  <Pencil /> Edit
+                </Button>
+              )}
+              <Button type="button" variant="outline" onClick={() => setCreating(true)} title="Create a new project with local folders">
+                <Plus /> New Project
+              </Button>
               <Label
                 htmlFor="agent-notebooks"
                 className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 font-normal"
@@ -227,43 +242,18 @@ export default function AgentPage() {
             <div className={card}>
               <Panel icon={<ListChecks />} title="Plan first" action={<Switch checked={setup.planFirst} onCheckedChange={(v) => pick({ planFirst: v })} aria-label="Show me the plan before it changes anything" />}>
                 <p className="text-xs text-muted-foreground">{setup.planFirst ? 'It shows you its plan and waits for your go before it changes anything.' : 'Off: it starts changing files as soon as it knows how.'}</p>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <Label htmlFor="agent-plan-model" className="mb-1.5 text-xs text-muted-foreground">
-                      Plan with
-                    </Label>
-                    <Select value={planModel ?? 'same'} onValueChange={(v) => pick({ planModel: v === 'same' ? undefined : v })}>
-                      <SelectTrigger id="agent-plan-model" className="w-full" title="The model for the first step and the step after a failed tool">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="same">The model in the top bar</SelectItem>
-                        {pickable(models).map((m) => (
-                          <SelectItem key={m.id} value={m.id}>
-                            {m.id}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background/60 px-3 py-2 text-xs text-muted-foreground">
+                  <div className="space-y-0.5">
+                    <div>
+                      Plan: <span className="font-medium text-foreground">{agentModels?.plan?.model ?? 'Same as chat model'}</span>
+                    </div>
+                    <div>
+                      Subagents: <span className="font-medium text-foreground">{agentModels?.sub?.model ?? 'Same as chat model'}</span>
+                    </div>
                   </div>
-                  <div>
-                    <Label htmlFor="agent-sub-model" className="mb-1.5 text-xs text-muted-foreground">
-                      Subagents read with
-                    </Label>
-                    <Select value={subModel ?? 'same'} onValueChange={(v) => pick({ subModel: v === 'same' ? undefined : v })}>
-                      <SelectTrigger id="agent-sub-model" className="w-full" title="The model of the subagents, used only when you ask for subagents in the task (they only read the folder)">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="same">The model in the top bar</SelectItem>
-                        {pickable(models).map((m) => (
-                          <SelectItem key={m.id} value={m.id}>
-                            {m.id}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  <Button variant="outline" size="sm" className="h-7 text-xs" asChild>
+                    <Link to="/models?tab=agent">Configure in Models</Link>
+                  </Button>
                 </div>
               </Panel>
             </div>
@@ -309,6 +299,18 @@ export default function AgentPage() {
           </section>
         </div>
       </div>
+      <AgentProjectDialog
+        open={creating || !!editing}
+        onOpenChange={(v) => {
+          if (!v) {
+            setCreating(false);
+            setEditing(null);
+          }
+        }}
+        project={editing}
+        onSaved={(p) => pick({ agentProjectId: p.id })}
+        onSkip={() => pick({ agentProjectId: '' })}
+      />
     </>
   );
 }

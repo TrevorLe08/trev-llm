@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { queryOptions, useQuery } from '@tanstack/react-query';
-import { Cloud, Link2, List, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Cloud, Link2, List, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { privacyQuery, providersQuery, queryClient } from '@/api/queries.ts';
+import { modelsQuery, privacyQuery, providersQuery, queryClient } from '@/api/queries.ts';
 import { guard } from '@/state/store.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
+import ModelDropdown from '@/components/models/ModelDropdown.tsx';
 import { ProviderIcon } from '@/components/models/ModelIcon.tsx';
+import { buildModelOptions } from '@/lib/model-options.ts';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -27,7 +29,6 @@ export interface ModelChoice {
   custom?: Custom;
 }
 export const CUSTOM = 'custom';
-const OTHER = '\u0000other'; // the "type a name" entry of the model list
 const API_NAMES = { openai: 'OpenAI-compatible', gemini: 'Google SDK', heygen: 'HeyGen (voices)' } as const;
 const BASE_URLS: Partial<Record<Custom['api'], string>> = { gemini: 'https://generativelanguage.googleapis.com', heygen: 'https://api.heygen.com' };
 
@@ -70,8 +71,10 @@ const ADD = '\u0000add'; // the "Add a sub provider" entry of the provider list
 // a sub provider as a choice: its fields go along, so the notes can say where it sends (the key stays on the server)
 const subChoice = (e: SubProvider): ModelChoice => ({ providerId: EP + e.id, model: '', custom: { api: e.api, baseUrl: e.baseUrl, apiKey: '', hasKey: e.hasKey } });
 
+export type PickerTab = 'embedding' | 'image' | 'voice' | 'title' | 'agent';
+
 // Every provider; the cloud ones cannot be picked in local-only mode. With `tab`: the sub providers too, and a way to add one.
-export function ProviderSelect({ value, label, onChange, tab }: { value: string; label: string; onChange: (id: string) => void; tab?: 'embedding' | 'image' | 'voice' | 'title' }) {
+export function ProviderSelect({ value, label, onChange, tab }: { value: string; label: string; onChange: (id: string) => void; tab?: PickerTab }) {
   const { data: providers = [] } = useQuery(providersQuery);
   const { data: privacy } = useQuery(privacyQuery);
   const { data: subs = [] } = useQuery({ ...subProvidersQuery, enabled: !!tab });
@@ -110,7 +113,7 @@ export function ProviderSelect({ value, label, onChange, tab }: { value: string;
 }
 
 // Adds or edits a sub provider: its name, the API it speaks, its address and key (left blank: the saved key stays).
-function SubProviderDialog({ tab, editing, onClose, onSaved }: { tab: 'embedding' | 'image' | 'voice' | 'title'; editing: SubProvider | null; onClose: () => void; onSaved: (e: SubProvider) => void }) {
+function SubProviderDialog({ tab, editing, onClose, onSaved }: { tab: PickerTab; editing: SubProvider | null; onClose: () => void; onSaved: (e: SubProvider) => void }) {
   const [f, setF] = useState<Omit<SubProvider, 'id'>>(editing ?? { name: '', api: 'openai', baseUrl: '', apiKey: '' });
   const set = (c: Partial<SubProvider>) => setF((v) => ({ ...v, ...c }));
   const [busy, setBusy] = useState(false);
@@ -132,7 +135,7 @@ function SubProviderDialog({ tab, editing, onClose, onSaved }: { tab: 'embedding
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{editing ? `Edit ${editing.name}` : 'Add a sub provider'}</DialogTitle>
-          <DialogDescription>An address and key saved once, to pick on the Embedding, Image, Voice and Title tabs without typing the key again.</DialogDescription>
+          <DialogDescription>An address and key saved once, to pick on the Embedding, Image, Voice, Title and Agent tabs without typing the key again.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <Input value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Name (e.g. Google AI Studio)" aria-label="Name" maxLength={60} />
@@ -186,11 +189,25 @@ const hostOf = (u: string) => {
 };
 
 // The provider or sub provider, then the model from its list or typed. A sub provider can be edited or removed here.
-export default function ModelPicker({ tab, value, onChange, label }: { tab: 'embedding' | 'image' | 'voice' | 'title'; value: ModelChoice; onChange: (c: ModelChoice) => void; label: string }) {
+export default function ModelPicker({
+  tab,
+  value,
+  onChange,
+  label,
+  sameModel,
+}: {
+  tab: PickerTab;
+  value: ModelChoice;
+  onChange: (c: ModelChoice) => void;
+  label: string;
+  sameModel?: { selected: boolean; onPick: () => void };
+}) {
+  const { data: providers = [] } = useQuery(providersQuery);
   const { data: subs = [] } = useQuery(subProvidersQuery);
   const [typing, setTyping] = useState(false);
   const [dialog, setDialog] = useState<{ editing: SubProvider | null } | null>(null);
   const sub = value.providerId.startsWith(EP) ? subs.find((e) => EP + e.id === value.providerId) : undefined;
+  const provider = !value.providerId.startsWith(EP) && value.providerId !== CUSTOM ? providers.find((p) => p.id === value.providerId) : undefined;
   const { data: models = [], error, isFetching } = useQuery({
     queryKey: [`${tab}-models`, value.providerId],
     queryFn: () => api<string[]>(`/settings/${tab}/models`, 'POST', { providerId: value.providerId }),
@@ -198,7 +215,15 @@ export default function ModelPicker({ tab, value, onChange, label }: { tab: 'emb
     staleTime: 60_000,
     retry: false,
   });
-  const free = typing || (!isFetching && !models.length) || (!!value.model && !isFetching && !models.includes(value.model));
+  // llama.cpp models are never fetched here automatically because /providers/:id/models can start llama-server.
+  const { data: meta } = useQuery({
+    ...modelsQuery(value.providerId),
+    enabled: !!provider && provider.kind !== 'llamacpp',
+    retry: false,
+  });
+  const infoList = meta ?? (provider ? queryClient.getQueryData(modelsQuery(value.providerId).queryKey) : undefined) ?? [];
+  const options = buildModelOptions(models, infoList, { filterHidden: tab === 'agent' || tab === 'title', keep: value.model });
+  const free = typing || (!!value.providerId && !isFetching && !models.length);
   const remove = (e: SubProvider) =>
     guard(async () => {
       if ((await ask({ title: `Remove ${e.name}?`, description: 'Its address and key are forgotten. A tab that uses it must pick another model first.', confirm: 'Remove' })) === null) return;
@@ -230,30 +255,34 @@ export default function ModelPicker({ tab, value, onChange, label }: { tab: 'emb
             )}
           </>
         ) : (
-          <Select
+          <ModelDropdown
+            variant="field"
+            options={options}
             value={value.model}
+            onChange={(m) => onChange({ ...value, model: m })}
             disabled={!value.providerId || isFetching}
-            onValueChange={(v) => {
-              if (v === OTHER) {
-                setTyping(true);
-                onChange({ ...value, model: '' });
-              } else onChange({ ...value, model: v });
+            loading={isFetching}
+            error={error ? (error as Error).message : null}
+            placeholder="Model"
+            ariaLabel={`${label} model`}
+            special={
+              sameModel
+                ? {
+                    value: '',
+                    label: 'Same model',
+                    description: 'uses the chat model',
+                    icon: <Sparkles className="size-4 shrink-0 text-primary" />,
+                    selected: sameModel.selected,
+                    onPick: sameModel.onPick,
+                  }
+                : undefined
+            }
+            allowCustom
+            onTypeCustom={() => {
+              setTyping(true);
+              onChange({ ...value, model: '' });
             }}
-          >
-            <SelectTrigger className="w-80" aria-label={`${label} model`}>
-              {isFetching ? <span className="text-muted-foreground">Loading models…</span> : <SelectValue placeholder="Model" />}
-            </SelectTrigger>
-            <SelectContent>
-              {models.map((m) => (
-                <SelectItem key={m} value={m}>
-                  {m === 'edge-tts' ? 'edge-tts (free)' : m}
-                </SelectItem>
-              ))}
-              <SelectItem value={OTHER} className="text-muted-foreground">
-                Another model (type its name)…
-              </SelectItem>
-            </SelectContent>
-          </Select>
+          />
         )}
       </div>
       {sub && (

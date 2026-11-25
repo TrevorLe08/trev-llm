@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { all, get, run, type ConversationRow, type MessageRow } from '../core/db.ts';
+import { all, get, run, type AgentProjectRow, type ConversationRow, type MessageRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { allMessages, attachmentIdsOf, dropUnusedAttachments, flushDeleted, getConversation, getMessage, setLeaf, shotIdsOf, view } from '../chat/store.ts';
@@ -11,7 +11,8 @@ import { getProject } from '../chat/projects.ts';
 import { children, descend } from '../chat/tree.ts';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { AgentOptions, agentFolder, agentOptions, inDir, readText, walk } from '../agent/tools.ts';
+import { AgentOptions, agentFolder, agentFolders, agentOptions, inWorkspace, readText, walk, workspaceRoots } from '../agent/tools.ts';
+import { conversationDirs, getAgentProject, parseAgentProject } from './agent-projects.ts';
 import { awaitsDecision } from '../tools/index.ts';
 import { dropSnapshots, hasGit, review, undo } from '../agent/snapshot.ts';
 import { jobsIn, stopBackground } from '../agent/background.ts';
@@ -30,7 +31,27 @@ conversations.get('/', (req, res) => {
         `%${q}%`,
       )
     : all<ConversationRow>('SELECT * FROM conversations ORDER BY updated_at DESC');
-  res.json(rows.map(({ id, title, model, project_id, notebook_id, agent_dir, leaf_id, updated_at }) => ({ id, title, model, project_id, notebook_id, agent_dir, updated_at, active: !!activeJob(id), waiting: agent_dir !== null ? waiting(id, leaf_id) : undefined })));
+  const apMap = new Map(all<AgentProjectRow>('SELECT * FROM agent_projects').map((r) => [r.id, parseAgentProject(r)]));
+  res.json(
+    rows.map(({ id, title, model, project_id, notebook_id, agent_dir, agent_project_id, leaf_id, updated_at }) => {
+      const ap = agent_project_id ? apMap.get(agent_project_id) : undefined;
+      const agent_dirs = ap?.dirs.length ? ap.dirs : agent_dir ? [agent_dir] : [];
+      return {
+        id,
+        title,
+        model,
+        project_id,
+        notebook_id,
+        agent_dir,
+        agent_project_id,
+        agent_dirs,
+        agent_project_name: ap?.name ?? null,
+        updated_at,
+        active: !!activeJob(id),
+        waiting: agent_dir !== null ? waiting(id, leaf_id) : undefined,
+      };
+    }),
+  );
 });
 
 // An agent run that needs the user: a call waiting for Allow / Deny, or a question it asked with ask_user.
@@ -43,20 +64,44 @@ function waiting(id: string, leafId: string | null): 'approval' | 'reply' | unde
 
 conversations.post('/', (req, res) => {
   const b = z
-    .object({ projectId: z.string().min(1).optional(), notebookId: z.string().min(1).optional(), agentDir: z.string().trim().min(1).max(1000).optional(), agent: AgentOptions.optional() })
+    .object({
+      projectId: z.string().min(1).optional(),
+      notebookId: z.string().min(1).optional(),
+      agentDir: z.string().trim().min(1).max(1000).optional(),
+      agentProjectId: z.string().min(1).optional(),
+      agent: AgentOptions.optional(),
+    })
     .parse(req.body ?? {});
   const { projectId, notebookId } = b;
   // an agent run may read one notebook or one Trev besides its folder
   if (projectId && notebookId) throw new HttpError(400, 'A chat is in a Trev or a notebook, not both');
   if (projectId) getProject(projectId);
   if (notebookId) getNotebook(notebookId);
-  // an agent run has a folder, or '' when it has none (it works in the app: its notebooks, Trevs, Help); null is an ordinary chat
-  const agentDir = b.agentDir ? agentFolder(b.agentDir) : b.agent ? '' : null;
-  const id = randomUUID();
+  // an agent run has a project/folder, or '' when it has none (it works in the app: its notebooks, Trevs, Help); null is an ordinary chat
   const now = Date.now();
+  let agentDir: string | null = null;
+  let agentProjectId: string | null = null;
+  if (b.agentProjectId) {
+    const p = getAgentProject(b.agentProjectId);
+    const dirs = agentFolders(p.dirs);
+    agentDir = dirs[0];
+    agentProjectId = p.id;
+    run('UPDATE agent_projects SET updated_at = ? WHERE id = ?', now, p.id);
+  } else {
+    agentDir = b.agentDir ? agentFolder(b.agentDir) : b.agent ? '' : null;
+  }
+  const id = randomUUID();
   run(
-    'INSERT INTO conversations (id, title, project_id, notebook_id, agent_dir, agent_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    id, agentDir !== null ? 'New task' : 'New chat', projectId ?? null, notebookId ?? null, agentDir, agentDir !== null && b.agent ? JSON.stringify(b.agent) : null, now, now,
+    'INSERT INTO conversations (id, title, project_id, notebook_id, agent_dir, agent_project_id, agent_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    id,
+    agentDir !== null ? 'New task' : 'New chat',
+    projectId ?? null,
+    notebookId ?? null,
+    agentDir,
+    agentProjectId,
+    agentDir !== null && b.agent ? JSON.stringify(b.agent) : null,
+    now,
+    now,
   );
   res.json(view(id));
 });
@@ -127,10 +172,11 @@ conversations.delete('/:id', (req, res) => {
 conversations.post('/:id/undo', async (req, res) => {
   const { messageId, paths } = z.object({ messageId: z.string(), paths: z.array(z.string().min(1)).min(1).max(1000).optional() }).parse(req.body);
   const c = getConversation(req.params.id);
-  if (!c.agent_dir) throw new HttpError(400, 'Only an agent run with a folder can be undone');
+  const dirs = conversationDirs(c);
+  if (!dirs.length) throw new HttpError(400, 'Only an agent run with a folder can be undone');
   if (activeJob(c.id)) throw new HttpError(409, 'Stop the run first');
   if (!allMessages(c.id).some((m) => m.id === messageId && m.role === 'assistant')) throw new HttpError(404, 'Reply not found');
-  res.json(await undo(c.id, c.agent_dir, messageId, paths));
+  res.json(await undo(c.id, dirs, messageId, paths));
 });
 
 // The page the run's agent works on, live (agent/browser.ts): pictures one after another, which an <img> shows as they
@@ -168,18 +214,20 @@ conversations.post('/:id/browser/input', async (req, res) => {
   // one pair of hands at a time: while a run goes on the page is the agent's (the view's size still follows the view)
   if (!['size', 'hold', 'release', 'thinking'].includes(input.kind) && activeJob(c.id)) throw new HttpError(409, 'The agent is using the page: wait for it, or press Stop');
   try {
-    await userInput(c.id, c.agent_dir || null, input);
+    const dirs = conversationDirs(c);
+    await userInput(c.id, dirs.length ? dirs : null, input);
     res.json({});
   } catch (err) {
     throw new HttpError(400, (err as Error).message);
   }
 });
 
-// An agent run's folder, or a 400: the routes below are only for a run that has one.
-function folderOf(id: string) {
+// An agent run's folder(s), or a 400: the routes below are only for a run that has at least one.
+function foldersOf(id: string) {
   const c = getConversation(id);
-  if (!c.agent_dir) throw new HttpError(400, 'Only an agent run with a folder has files');
-  return { c, dir: c.agent_dir };
+  const dirs = conversationDirs(c);
+  if (!dirs.length) throw new HttpError(400, 'Only an agent run with a folder has files');
+  return { c, dirs };
 }
 const MAX_TREE = 5000; // entries of the folder's tree sent to the page
 const PICTURE: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.ico': 'image/x-icon' };
@@ -187,28 +235,43 @@ const PICTURE: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jp
 // Review: what differs in the folder now from before reply `from` (default: the first one with a snapshot), which is
 // what Undo of that reply takes back; with `path`, that file's diff too.
 conversations.get('/:id/changes', async (req, res) => {
-  const { c, dir } = folderOf(req.params.id);
+  const { c, dirs } = foldersOf(req.params.id);
   const q = z.object({ from: z.string().min(1).optional(), path: z.string().min(1).max(1000).optional() }).parse(req.query);
   const replies = view(c.id).messages.filter((m) => m.role === 'assistant').map((m) => m.id);
-  res.json(await review(c.id, dir, replies, q.from, q.path));
+  res.json(await review(c.id, dirs, replies, q.from, q.path));
 });
 
 // The folder's files and folders (folders end with /), without what is inside dependency and build folders.
 conversations.get('/:id/files', (req, res) => {
-  const { dir } = folderOf(req.params.id);
-  if (!existsSync(dir)) throw new HttpError(404, `The folder ${dir} is no longer there`);
-  const files = walk(dir, dir, MAX_TREE);
-  res.json({ files, more: files.length >= MAX_TREE });
+  const { dirs } = foldersOf(req.params.id);
+  const roots = workspaceRoots(dirs);
+  for (const r of roots) if (!existsSync(r.dir)) throw new HttpError(404, `The folder ${r.dir} is no longer there`);
+  if (roots.length === 1) {
+    const files = walk(roots[0].dir, roots[0].dir, MAX_TREE);
+    return void res.json({ files, more: files.length >= MAX_TREE });
+  }
+  const files: string[] = [];
+  let more = false;
+  for (let i = 0; i < roots.length && files.length < MAX_TREE; i++) {
+    const r = roots[i];
+    const left = MAX_TREE - files.length;
+    const capRoot = Math.max(1, Math.ceil(left / (roots.length - i)));
+    const entries = walk(r.dir, r.dir, capRoot);
+    if (entries.length >= capRoot) more = true;
+    files.push(`${r.name}/`);
+    for (const f of entries) files.push(`${r.name}/${f}`);
+  }
+  res.json({ files: files.slice(0, MAX_TREE), more: more || files.length >= MAX_TREE });
 });
 
 // The commands the agent left running in the folder (run_command with background), and Stop for one.
 conversations.get('/:id/background', (req, res) => {
-  res.json(jobsIn(folderOf(req.params.id).dir));
+  res.json(jobsIn(foldersOf(req.params.id).dirs));
 });
 conversations.post('/:id/background/:job/stop', async (req, res) => {
-  const { dir } = folderOf(req.params.id);
+  const { dirs } = foldersOf(req.params.id);
   try {
-    await stopBackground(dir, req.params.job);
+    await stopBackground(dirs, req.params.job);
   } catch (err) {
     throw new HttpError(404, (err as Error).message);
   }
@@ -218,10 +281,10 @@ conversations.post('/:id/background/:job/stop', async (req, res) => {
 // One file of the folder: its text, or with `raw` the picture itself (only pictures: a page or an SVG served from here
 // would run its scripts as the app).
 conversations.get('/:id/file', (req, res) => {
-  const { dir } = folderOf(req.params.id);
+  const { dirs } = foldersOf(req.params.id);
   const q = z.object({ path: z.string().min(1).max(1000), raw: z.string().optional() }).parse(req.query);
   try {
-    const file = inDir(dir, q.path);
+    const file = inWorkspace(workspaceRoots(dirs), q.path).full;
     if (q.raw === undefined) return void res.json({ text: readText(file) });
     const type = PICTURE[path.extname(file).toLowerCase()];
     if (!type || !existsSync(file)) throw new Error('Not a picture of the folder');
@@ -257,14 +320,15 @@ messages.delete('/:id', async (req, res) => {
   const below = `WITH RECURSIVE sub(id) AS (SELECT ? UNION ALL SELECT messages.id FROM messages JOIN sub ON messages.parent_id = sub.id)`;
   const c = getConversation(m.conversation_id);
   let undone: { restored: string[]; removed: string[]; kept: string[] } | { skipped: string } | undefined;
-  if (c.agent_dir && req.query.files !== 'keep') {
+  const convDirs = conversationDirs(c);
+  if (convDirs.length && req.query.files !== 'keep') {
     if (activeJob(c.id)) throw new HttpError(409, 'Stop the run first');
     const gone = all<Pick<MessageRow, 'id' | 'role' | 'created_at'>>(`${below} SELECT id, role, created_at FROM messages WHERE id IN (SELECT id FROM sub)`, m.id);
     const first = gone.filter((x) => x.role === 'assistant').sort((a, b) => a.created_at - b.created_at)[0]; // its snapshot is the folder before all of them
     // a reply kept in another branch that ran later: going back would take its work away too
     const later = first && allMessages(c.id).some((x) => x.role === 'assistant' && x.created_at > first.created_at && !gone.some((g) => g.id === x.id));
     if (later) undone = { skipped: 'a later run in another branch of this chat is kept, so the folder was left as it is (the Files tab can still undo)' };
-    else if (first) undone = await undo(c.id, c.agent_dir, first.id).catch((err: Error) => ({ skipped: err.message }));
+    else if (first) undone = await undo(c.id, convDirs, first.id).catch((err: Error) => ({ skipped: err.message }));
   }
   const rows = all<MessageRow>(`${below} SELECT attachments_json, steps_json FROM messages WHERE id IN (SELECT id FROM sub)`, m.id);
   const files = [...attachmentIdsOf(rows), ...shotIdsOf(rows)];

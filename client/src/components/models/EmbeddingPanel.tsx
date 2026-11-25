@@ -3,15 +3,16 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
-import { Database, Folder, Play, Power, Trash2 } from 'lucide-react';
+import { Database, Folder, List, Play, Power, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { embeddingQuery, llamaQuery, providersQuery, queryClient } from '@/api/queries.ts';
+import { embeddingQuery, llamaQuery, modelsQuery, providersQuery, queryClient } from '@/api/queries.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
+import ModelDropdown from '@/components/models/ModelDropdown.tsx';
 import ModelPicker, { changedFrom, choiceTarget, ProviderSelect, type ModelChoice } from '@/components/models/ModelPicker.tsx';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { buildModelOptions } from '@/lib/model-options.ts';
 import type { EmbedStatus } from '@/types.ts';
 
 const size = (n: number) => `${(n / 1024 ** 2).toFixed(n < 10 * 1024 ** 2 ? 1 : 0)} MB`;
@@ -190,14 +191,18 @@ function RerankSection() {
   const { data: providers = [] } = useQuery(providersQuery);
   const { data: st } = useQuery({ queryKey: ['rerank'], queryFn: () => api<{ choice: { providerId: string; model: string } | null; error: string }>('/settings/rerank') });
   const [draft, setDraft] = useState<{ providerId: string; model: string } | null>(null);
+  const [typing, setTyping] = useState(false);
   const [saving, setSaving] = useState(false);
   const pick = draft ?? st?.choice ?? { providerId: '', model: '' };
   const provider = providers.find((p) => p.id === pick.providerId);
-  const { data: models = [] } = useQuery({
+  const { data: models = [], error: modelsError, isFetching } = useQuery({
     queryKey: ['rerank-models', pick.providerId],
     queryFn: () => api<string[]>(`/settings/rerank/models?providerId=${encodeURIComponent(pick.providerId)}`),
     enabled: !!pick.providerId,
   });
+  const infoList = (provider ? queryClient.getQueryData(modelsQuery(pick.providerId).queryKey) : undefined) ?? [];
+  const options = buildModelOptions(models, infoList);
+  const free = typing || (!!pick.providerId && !isFetching && !models.length);
   const changed = !!pick.model.trim() && (pick.providerId !== st?.choice?.providerId || pick.model.trim() !== st?.choice?.model);
 
   const save = async (choice: { providerId: string; model: string } | null) => {
@@ -233,13 +238,41 @@ function RerankSection() {
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <ProviderSelect value={pick.providerId} label="Reranker provider" onChange={(v) => setDraft({ providerId: v, model: '' })} />
-        <Input className="w-80" list="rerank-models" placeholder="Model name" value={pick.model} onChange={(e) => setDraft({ ...pick, model: e.target.value })} aria-label="Reranker model" />
-        <datalist id="rerank-models">
-          {models.map((m) => (
-            <option key={m} value={m} />
-          ))}
-        </datalist>
+        <ProviderSelect
+          value={pick.providerId}
+          label="Reranker provider"
+          onChange={(v) => {
+            setTyping(false);
+            setDraft({ providerId: v, model: '' });
+          }}
+        />
+        {free ? (
+          <>
+            <Input className="w-80" placeholder="Model name" value={pick.model} onChange={(e) => setDraft({ ...pick, model: e.target.value })} aria-label="Reranker model" autoFocus={typing} />
+            {models.length > 0 && (
+              <Button variant="ghost" size="icon" title="Pick from the list" aria-label="Pick from the list" onClick={() => (setTyping(false), setDraft({ ...pick, model: '' }))}>
+                <List />
+              </Button>
+            )}
+          </>
+        ) : (
+          <ModelDropdown
+            variant="field"
+            options={options}
+            value={pick.model}
+            onChange={(m) => setDraft({ ...pick, model: m })}
+            disabled={!pick.providerId || isFetching}
+            loading={isFetching}
+            error={modelsError ? (modelsError as Error).message : null}
+            placeholder="Model"
+            ariaLabel="Reranker model"
+            allowCustom
+            onTypeCustom={() => {
+              setTyping(true);
+              setDraft({ ...pick, model: '' });
+            }}
+          />
+        )}
         <Button disabled={!changed || saving} onClick={() => void save({ providerId: pick.providerId, model: pick.model.trim() })}>
           {saving && <Spinner kind="busy" />} Use this model
         </Button>

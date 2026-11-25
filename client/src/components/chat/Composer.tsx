@@ -38,7 +38,7 @@ const CHIP = 'inline-flex items-center gap-1.5 rounded-full border border-primar
 // `projectId` / `notebookId`: a new chat started here is created in that project or notebook; `agentDir`: as an agent
 // run working in that folder (with `agent`: its approval mode and limits; a project or notebook then is what it may read).
 // `strip`: what the page adds to the strip over the box (an agent run's folder and buttons), after the provider.
-export default function Composer({ conversationId, projectId, notebookId, agentDir, agent, onApprovalChange, placeholder, strip }: { conversationId?: string; projectId?: string; notebookId?: string; agentDir?: string; agent?: AgentOptions; onApprovalChange?: (approval: AgentOptions['approval']) => void; placeholder?: string; strip?: React.ReactNode }) {
+export default function Composer({ conversationId, projectId, notebookId, agentDir, agentProjectId, agent, onApprovalChange, placeholder, strip }: { conversationId?: string; projectId?: string; notebookId?: string; agentDir?: string; agentProjectId?: string; agent?: AgentOptions; onApprovalChange?: (approval: AgentOptions['approval']) => void; placeholder?: string; strip?: React.ReactNode }) {
   const toolsEnabled = useStore((s) => s.toolsEnabled);
   const overview = useStore((s) => s.overview);
   const searchFirst = useStore((s) => s.searchFirst);
@@ -221,7 +221,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
     // a project's files go along once its first chat starts; attached files every time they are new
     if (!(await confirmCloudSend(provider, files.length, conversationId ? undefined : projectId, conversationId ? undefined : notebookId))) return;
     const said = command ? body : skillsAhead + (quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text}` : text);
-    void send(conversationId, said, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId, notebookId, agentDir)), projectId, notebookId, agentDir, agent);
+    void send(conversationId, said, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId, notebookId, agentDir)), projectId, notebookId, agentDir, agent, agentProjectId);
     setText('');
     setQuote('');
     setFiles([]);
@@ -236,7 +236,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   };
 
   // The + menu's switches: what the AI may use and know (the notebook's two only in a notebook chat)
-  const notebookChat = inNotebook && chat?.agent_dir == null && agentDir === undefined;
+  const notebookChat = inNotebook && chat?.agent_dir == null && agentDir === undefined && agentProjectId === undefined;
   const switches: { label: string; hint: string; title: string; icon: LucideIcon; on: boolean; flip: () => void }[] = [
     {
       label: 'Tools',
@@ -282,7 +282,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       : []),
   ];
 
-  const isAgent = agentDir !== undefined || chat?.agent_dir != null;
+  const isAgent = agentDir !== undefined || agentProjectId !== undefined || chat?.agent_dir != null;
   const approval = agent?.approval ?? parseApproval(chat?.agent_json);
   const changeApproval = (v: AgentOptions['approval']) => {
     if (onApprovalChange) onApprovalChange(v);
@@ -292,8 +292,13 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const canSend = !uploading && !!(text.trim() || files.length || chosen.length || cmd);
 
   return (
-    <div className="px-4 pb-4">
-      {conversationId && <AskCard conversationId={conversationId} agent={chat?.agent_dir != null} onAnswer={answer} />}
+    <div className="relative px-4 pb-4">
+      {/* over the chat's last lines, not in the column: coming and going, it pushed the chat up and back down */}
+      {conversationId && (
+        <div className="absolute inset-x-4 bottom-full z-20">
+          <AskCard conversationId={conversationId} agent={chat?.agent_dir != null} onAnswer={answer} />
+        </div>
+      )}
       {/* the strip and the box in one frame, as Antigravity's: three layers apart, the page, the frame and the box,
           tinted softly by the theme's accent while keeping background-picture blur intact */}
       <div className="composer-frame mx-auto max-w-4xl rounded-[1.75rem] border p-1">

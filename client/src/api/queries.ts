@@ -1,6 +1,7 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query';
 import { api } from '@/api/client.ts';
 import type {
+  AgentProject,
   ConvSummary,
   ConvView,
   EmbedStatus,
@@ -43,6 +44,8 @@ export const conversationQuery = (id: string) => queryOptions({ queryKey: ['conv
 
 export const projectsQuery = queryOptions({ queryKey: ['projects'], queryFn: () => api<Project[]>('/projects') });
 export const projectQuery = (id: string) => queryOptions({ queryKey: ['project', id], queryFn: () => api<ProjectView>(`/projects/${id}`) });
+export const agentProjectsQuery = queryOptions({ queryKey: ['agent-projects'], queryFn: () => api<AgentProject[]>('/agent-projects') });
+export const refreshAgentProjects = () => queryClient.invalidateQueries({ queryKey: ['agent-projects'] });
 export const notebooksQuery = queryOptions({ queryKey: ['notebooks'], queryFn: () => api<Notebook[]>('/notebooks') });
 // polled while a scan is being read or summarised
 export const notebookQuery = (id: string) =>

@@ -51,3 +51,27 @@ export function argsProblem(def: ChatCompletionTool | undefined, args: Record<st
     .join(', ');
   return `${[missing.length ? `Missing ${missing.join(', ')}` : '', ...wrong].filter(Boolean).join('; ')}. ${def.function.name} takes: ${needs}. Call it again with the right arguments.`;
 }
+
+const sortKeys = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v.map(sortKeys);
+  if (v && typeof v === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(v as Record<string, unknown>).sort()) out[k] = sortKeys((v as Record<string, unknown>)[k]);
+    return out;
+  }
+  return v;
+};
+
+// Normalizes a tool call signature for loop detection: drops UI-only `description` and sorts JSON keys.
+export function canonicalCall(name: string, rawArgs: string): string {
+  const parsed = asObject(parse(rawArgs || '{}'));
+  if (!parsed) return `${name}:${rawArgs.trim()}`;
+  const { description: _, ...rest } = parsed;
+  return `${name}:${JSON.stringify(sortKeys(rest))}`;
+}
+
+// Normalizes a tool result for loop detection: strips volatile elapsed-seconds strings in command_output.
+export function normalizeToolResult(name: string, text: string): string {
+  const cleaned = name === 'command_output' ? text.replace(/\b(running for|ended after) \d+ s\b/g, '$1 <t>') : text;
+  return cleaned.replace(/\s+/g, ' ').trim().slice(0, 2000);
+}

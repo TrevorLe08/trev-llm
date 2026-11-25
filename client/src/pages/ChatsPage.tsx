@@ -33,7 +33,7 @@ export default function ChatsPage() {
   const list = (all ?? []).filter((c) => (mode === 'all' || modeOf(c) === mode) && (!needle || c.title.toLowerCase().includes(needle)));
   const where = (c: ConvSummary) => {
     const m = modeOf(c);
-    if (m === 'agent') return `Agent · ${c.agent_dir ? (c.agent_dir.split(/[\\/]/).filter(Boolean).at(-1) ?? c.agent_dir) : 'Conversations'}`;
+    if (m === 'agent') return `Agent · ${c.agent_project_name || (c.agent_dir ? (c.agent_dir.split(/[\\/]/).filter(Boolean).at(-1) ?? c.agent_dir) : 'Conversations')}`;
     if (m === 'trev') return `Trev · ${trevs.find((p) => p.id === c.project_id)?.name ?? '?'}`;
     if (m === 'notebook') return `Notebook · ${notebooks.find((n) => n.id === c.notebook_id)?.name ?? '?'}`;
     return 'Chat';

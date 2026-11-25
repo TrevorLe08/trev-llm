@@ -10,8 +10,10 @@ import { answersText, askQuestions, type AskAnswer } from '@/lib/ask.ts';
 import { toolAction } from '@/lib/tool-label.ts';
 import { toolParts, type ToolPart } from '@/lib/tool-view.ts';
 import { Code } from '@/components/chat/Markdown.tsx';
+import { helperName } from '@/components/agent/HelperChat.tsx';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import type { ToolCall } from '@/types.ts';
 
 interface Option {
   label: string;
@@ -42,20 +44,29 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
   const [decided, setDecided] = useState<string[]>([]); // calls answered here, until the stream says so
   const [, setParams] = useSearchParams();
 
-  const pending = run?.rounds.flatMap((r) => r.calls).filter((c) => c.status === 'pending' && !decided.includes(c.id)) ?? [];
+  const pending: { call: ToolCall; owner?: string }[] = [];
+  for (const r of run?.rounds ?? []) {
+    for (const c of r.calls) {
+      if (c.status === 'pending' && !decided.includes(c.id)) pending.push({ call: c });
+      for (const sub of c.sub?.steps ?? []) {
+        if (sub.status === 'pending' && !decided.includes(sub.id)) pending.push({ call: sub, owner: helperName(c) });
+      }
+    }
+  }
   const last = messages?.at(-1);
   const asked = !run && last?.role === 'assistant' && last.stats?.finishReason === 'ask' ? last.steps?.flatMap((r) => r.calls).findLast((c) => c.name === 'ask_user') : undefined;
   const qs = asked ? askQuestions(asked.args) : [];
 
   const card: Card | null = pending.length
     ? {
-        key: `approve:${pending.map((c) => c.id).join()}`,
+        key: `approve:${pending.map((p) => p.call.id).join()}`,
         kind: 'approve',
-        questions: pending.map((c) => {
+        questions: pending.map(({ call: c, owner }) => {
           const a = toolAction(c);
+          const lead = owner ? `[${owner}] ` : '';
           // a command: the question, then the command itself as a highlighted block (toolParts' first part)
-          if (a.kind === 'run') return { title: 'Allow to run this command?', options: APPROVE, multi: false, code: toolParts(c)[0] };
-          return { title: `Allow: ${a.verb}${a.target ? ` ${a.target}` : ''}?`, options: APPROVE, multi: false };
+          if (a.kind === 'run') return { title: `${lead}Allow to run this command?`, options: APPROVE, multi: false, code: toolParts(c)[0] };
+          return { title: `${lead}Allow: ${a.verb}${a.target ? ` ${a.target}` : ''}?`, options: APPROVE, multi: false };
         }),
         other: agent ? 'Deny, and tell it what to do instead' : '',
         skip: false,
@@ -80,7 +91,7 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
         if (card.kind === 'ask') return onAnswer(answersText(qs, answers));
         // one approval per question, in order
         answers.forEach((a, i) => {
-          const c = pending[i];
+          const c = pending[i]?.call;
           if (!a || !c) return;
           const other = a.other.trim();
           const decision = other ? 'deny' : (DECISIONS[APPROVE.findIndex((o) => o.label === a.picked[0])] ?? 'allow');
@@ -89,7 +100,7 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
           // the user let the agent open a page: the browser view shows it (ChatPage.tsx), and only then
           if (c.name === 'browser_open' && decision !== 'deny') setParams((p) => (p.set('browser', 'live'), p), { replace: true });
         });
-        setDecided((d) => [...d, ...pending.map((c) => c.id)]);
+        setDecided((d) => [...d, ...pending.map((p) => p.call.id)]);
       }}
     />
   );
@@ -128,7 +139,7 @@ function Questions({ card, cloud, onDone }: { card: Card; cloud: string; onDone:
       tabIndex={-1}
       role="group"
       aria-label={card.kind === 'approve' ? 'Approval needed' : 'The agent asks you'}
-      className="mx-auto mb-2 max-w-4xl rounded-2xl border bg-card shadow-sm outline-none dark:bg-input/20"
+      className="mx-auto mb-2 max-w-4xl rounded-2xl border bg-popover text-popover-foreground shadow-lg outline-none" // solid: it floats over the chat
       onKeyDown={(e) => {
         if (e.target instanceof HTMLInputElement) return;
         const k = Number(e.key);

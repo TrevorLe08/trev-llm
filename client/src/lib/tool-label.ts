@@ -172,6 +172,8 @@ export function toolAction(c: ToolCall): ToolAction {
       return browserStep(c, { kind: 'other', verb: 'Pressed', target: str(a.keys) });
     case 'browser_scroll':
       return browserStep(c, { kind: 'other', verb: 'Scrolled', target: /^Scrolled (.*)\./.exec(c.result ?? '')?.[1] ?? 'the page' });
+    case 'browser_batch':
+      return browserStep(c, { kind: 'other', verb: 'Ran browser actions', target: Array.isArray(a.actions) ? `${a.actions.length} steps` : 'batch' });
     case 'sub_agent': // a helper with its own context (server agent/sub.ts)
       return { kind: 'search', verb: 'Asked a subagent', target: str(a.task) };
     case 'skill_run':

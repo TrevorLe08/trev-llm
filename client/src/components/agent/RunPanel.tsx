@@ -100,15 +100,19 @@ export default function RunPanel({ conversationId, data, onClose }: { conversati
   const plan = calls.findLast((c) => c.name === 'todo_write');
   const items = ((plan && (argsOf(plan).todos ?? argsOf(plan).items)) ?? []) as { text?: string; done?: boolean }[]; // items: the name before
   const next = items.findIndex((i) => !i.done);
-  // the files its own steps wrote: all the Files tab has to show when the folder has no snapshot
-  const touched = [...new Set(calls.filter((c) => (c.name === 'ws_write' || c.name === 'ws_edit') && c.status === 'done').map((c) => String(argsOf(c).path ?? '').replace(/\\/g, '/')))];
-  const commands = calls.filter((c) => c.name === 'run_command');
+  const allCalls = calls.flatMap((c) => (c.sub?.steps.length ? [c, ...c.sub.steps] : [c]));
+  // the files its own steps (and worker subagents) wrote: all the Files tab has to show when the folder has no snapshot
+  const touched = [...new Set(allCalls.filter((c) => (c.name === 'ws_write' || c.name === 'ws_edit') && c.status === 'done').map((c) => String(argsOf(c).path ?? '').replace(/\\/g, '/')))];
+  const commands = calls.flatMap((c) => [
+    ...(c.name === 'run_command' ? [{ c, owner: '' }] : []),
+    ...(c.sub?.steps.filter((s) => s.name === 'run_command').map((s) => ({ c: s, owner: helperName(c) })) ?? []),
+  ]);
   const helpers = calls.filter((c) => c.name === 'sub_agent');
   // commands left running (a dev server, a watcher): checked every 2 s while one runs or the agent works
   const bg = useQuery({
     queryKey: [...folderKey(conversationId), 'background'],
     queryFn: () => api<BgJob[]>(`/conversations/${conversationId}/background`),
-    enabled: !!data.conversation.agent_dir,
+    enabled: !!data.conversation.agent_dir || (data.conversation.agent_dirs?.length ?? 0) > 0,
     refetchInterval: (q) => (busy || q.state.data?.some((j) => j.code === null) ? 2000 : false),
   });
   const jobs = bg.data ?? [];
@@ -119,26 +123,31 @@ export default function RunPanel({ conversationId, data, onClose }: { conversati
   const title = (c: ToolCall | undefined, command: string) => String((c && argsOf(c).description) || '').trim() || command;
   const cmds: CmdRow[] = [
     ...commands
-      .filter((c) => !jobs.some((j) => j.id === jobOf(c)))
-      .map((c) => {
+      .filter(({ c }) => !jobs.some((j) => j.id === jobOf(c)))
+      .map(({ c, owner }) => {
         const command = String(argsOf(c).command ?? '');
         const code = /^exit code: (\S+)/.exec(c.result ?? '')?.[1];
         const running = c.status === 'running' || c.status === 'pending';
         const out = noAnsi(c.result ?? '').replace(/^exit code: [^\n]*\n?/, '').replace(/^stdout:\n/, '').trim();
-        return { id: c.id, title: title(c, command), command, running, start: c.startedAt, ms: c.ms, code, out, failed: c.status === 'error' || c.status === 'denied' || (code !== undefined && code !== '0') };
+        const label = title(c, command);
+        return { id: c.id, title: owner ? `[${owner}] ${label}` : label, command, running, start: c.startedAt, ms: c.ms, code, out, failed: c.status === 'error' || c.status === 'denied' || (code !== undefined && code !== '0') };
       }),
-    ...jobs.map((j) => ({
-      id: j.id,
-      job: j.id,
-      title: title(commands.find((c) => jobOf(c) === j.id), j.command),
-      command: j.command,
-      running: j.code === null,
-      start: j.startedAt,
-      ms: j.code === null ? undefined : (j.endedAt ?? j.startedAt) - j.startedAt,
-      code: j.code === null ? undefined : String(j.code),
-      out: noAnsi(j.out).trim(),
-      failed: j.code !== null && j.code !== 0,
-    })),
+    ...jobs.map((j) => {
+      const hit = commands.find(({ c }) => jobOf(c) === j.id);
+      const label = title(hit?.c, j.command);
+      return {
+        id: j.id,
+        job: j.id,
+        title: hit?.owner ? `[${hit.owner}] ${label}` : label,
+        command: j.command,
+        running: j.code === null,
+        start: j.startedAt,
+        ms: j.code === null ? undefined : (j.endedAt ?? j.startedAt) - j.startedAt,
+        code: j.code === null ? undefined : String(j.code),
+        out: noAnsi(j.out).trim(),
+        failed: j.code !== null && j.code !== 0,
+      };
+    }),
   ].sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
   const costs = replies.map((r) => replyCost(r.stats, r.model, prices));
   const total = costs.some((c) => c !== undefined) ? costs.reduce<number>((s, c) => s + (c ?? 0), 0) : undefined;
@@ -284,7 +293,7 @@ export default function RunPanel({ conversationId, data, onClose }: { conversati
                       <span className="min-w-0 flex-1">
                         <span className={cn('block truncate font-medium', c.status === 'error' && 'text-destructive')}>{helperName(c)}</span>
                         <span className="block truncate text-xs text-muted-foreground">
-                          {[c.sub?.model, c.sub && `${steps} step${steps === 1 ? '' : 's'}`, c.status === 'error' && 'no report'].filter(Boolean).join(' · ')}
+                          {[c.sub?.mode === 'write' && 'Worker', c.sub?.model, c.sub && `${steps} step${steps === 1 ? '' : 's'}`, c.status === 'error' && 'no report'].filter(Boolean).join(' · ')}
                         </span>
                       </span>
                       <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
@@ -303,7 +312,7 @@ export default function RunPanel({ conversationId, data, onClose }: { conversati
               })}
             </ul>
           ) : (
-            <Empty icon={<Bot />}>No subagent yet. The agent uses subagents only when you ask for them in the task (e.g. "use subagents to search"): each shows here, click it to read its work.</Empty>
+            <Empty icon={<Bot />}>No subagent yet. Subagents read files in normal mode and can also edit and run commands as workers in Ultracode: each shows here, click it to read its work.</Empty>
           ))}
 
         {tab === 'cost' && (

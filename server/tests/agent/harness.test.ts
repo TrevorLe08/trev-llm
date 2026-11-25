@@ -67,6 +67,7 @@ test('the agent prompt names the computer, the branch, and where to keep what it
   assert.match(p, /background set: read it with command_output/);
   assert.match(p, /add it to AGENTS\.md/);
   assert.match(p, /do not draft full file contents/);
+  assert.match(p, /never with ls, .*Select-String/); // look with ws_list, ws_search, ws_read, not the shell
   assert.doesNotMatch(p, /git repository/);
   writeFileSync(path.join(work, 'CLAUDE.md'), 'Build with make.');
   assert.match(agentPrompt(work), /add it to CLAUDE\.md/); // the rules file the folder already has
@@ -139,4 +140,38 @@ test('htmlText keeps what a reader sees; searchResults reads the search page, wi
     { title: 'Direct', url: 'https://example.com/direct', snippet: '' },
   ]);
   assert.deepEqual(searchResults('<html>Unusual traffic</html>'), []);
+});
+
+test('web_fetch refreshes content on from: 0 while still paging from cache when from > 0', async () => {
+  let version = 1;
+  const site = http.createServer((req, res) => {
+    if (req.url === '/dyn') return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end(`v${version}:${'a'.repeat(15_000)}`);
+    res.writeHead(404).end();
+  });
+  site.listen(0);
+  after(() => site.close());
+  const base = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
+  const fetchPage = Object.fromEntries(webTools('all')).web_fetch;
+
+  const first = await fetchPage.run({ url: `${base}/dyn` }, signal());
+  assert.match(first.text, /^v1:/);
+  // paging with from > 0 uses cached v1 snapshot
+  const page2 = await fetchPage.run({ url: `${base}/dyn`, from: 12_000 }, signal());
+  assert.match(page2.text, /\[characters 12000-15003 of 15003\]$/);
+  // after server updates, calling with omitted/0 from must fetch fresh v2
+  version = 2;
+  const fresh = await fetchPage.run({ url: `${base}/dyn` }, signal());
+  assert.match(fresh.text, /^v2:/);
+});
+
+test('the prompt lists only the top level, and browser tools come only with a task that asks for a page', async () => {
+  const { mkdirSync } = await import('node:fs');
+  mkdirSync(path.join(work, 'deep', 'er'), { recursive: true });
+  writeFileSync(path.join(work, 'deep', 'er', 'hidden.txt'), 'x');
+  const p = agentPrompt(work);
+  assert.match(p, /^deep\/$/m);
+  assert.doesNotMatch(p, /hidden\.txt/);
+  const { BROWSER_ASKED } = await import('../../src/chat/generate.ts');
+  for (const yes of ['open localhost:5173 and click Save', 'kiểm tra giao diện trang chủ', 'fix the login form']) assert.match(yes, BROWSER_ASKED);
+  for (const no of ['rename this function', 'sửa lỗi build', 'build the uiux module']) assert.doesNotMatch(no, BROWSER_ASKED);
 });

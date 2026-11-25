@@ -1,5 +1,5 @@
 import { api, sse } from '@/api/client.ts';
-import { conversationQuery, queryClient, refreshConversations, setConversation } from '@/api/queries.ts';
+import { conversationQuery, queryClient, refreshAgentProjects, refreshConversations, setConversation } from '@/api/queries.ts';
 import { isLocal, isOnline } from '@/api/network.ts';
 import type { AgentOptions, ConvView, Round, ToolCall } from '@/types.ts';
 import { effortOf } from '@/types.ts';
@@ -170,7 +170,11 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         if (/^nb_(note|note_edit|add_source|tick|create|studio)$/.test(call.name) && call.status === 'done') for (const key of ['notebook', 'notebooks', 'studio']) void queryClient.invalidateQueries({ queryKey: [key] });
         if (call.name === 'app_set_icon' && call.status === 'done') for (const key of ['projects', 'project', 'notebooks', 'notebook']) void queryClient.invalidateQueries({ queryKey: [key] });
         const run = get().streaming?.conversationId;
-        if (call.status === 'pending' && run && queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation.agent_dir != null) notifyAgent('Agent: waiting for your approval', `${call.name} ${call.args}`);
+        const pendingSub = call.sub?.steps.find((s) => s.status === 'pending');
+        if ((call.status === 'pending' || pendingSub) && run && queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation.agent_dir != null) {
+          const target = pendingSub ?? call;
+          notifyAgent('Agent: waiting for your approval', `${target.name} ${target.args}`);
+        }
         lastRound((r) => ({
           ...r,
           thinkMs: r.thinkMs ?? (r.thinkStart !== undefined ? at - r.thinkStart : undefined), // a tool call also ends thinking
@@ -236,20 +240,46 @@ export async function decideTool(messageId: string, callId: string, decision: 'a
 }
 
 // Without a conversation, creates one first (inside `projectId` if given) and reports its id (the caller moves the URL there).
-export async function send(conversationId: string | undefined, content: string, attachmentIds: string[], onCreated?: (id: string) => void, projectId?: string, notebookId?: string, agentDir?: string, agent?: AgentOptions) {
+export async function send(
+  conversationId: string | undefined,
+  content: string,
+  attachmentIds: string[],
+  onCreated?: (id: string) => void,
+  projectId?: string,
+  notebookId?: string,
+  agentDir?: string,
+  agent?: AgentOptions,
+  agentProjectId?: string,
+) {
   let id = conversationId;
-  if (agentDir !== undefined) askToNotify(); // an agent run takes a while: say when it ends or waits, if the user lets us
+  if (agentDir !== undefined || agentProjectId !== undefined) askToNotify(); // an agent run takes a while: say when it ends or waits, if the user lets us
   if (!id) {
     // agentDir '': an agent run with no folder, in the app only
-    const v = await guard(() => api<ConvView>('/conversations', 'POST', { projectId, notebookId, agentDir: agentDir || undefined, agent }));
+    const v = await guard(() =>
+      api<ConvView>('/conversations', 'POST', {
+        projectId,
+        notebookId,
+        agentDir: agentProjectId ? undefined : agentDir || undefined,
+        agentProjectId: agentProjectId || undefined,
+        agent,
+      }),
+    );
     if (!v) return;
     setConversation(v);
     if (projectId) void queryClient.invalidateQueries({ queryKey: ['projects'] }); // chat counts
     if (notebookId) void queryClient.invalidateQueries({ queryKey: ['notebooks'] });
+    if (agentProjectId) void refreshAgentProjects();
     id = v.conversation.id;
     onCreated?.(id);
   }
   await stream(`/conversations/${id}/messages`, { content, attachmentIds });
+}
+
+export async function deleteAgentProject(id: string) {
+  await guard(async () => {
+    await api(`/agent-projects/${id}`, 'DELETE');
+    await Promise.all([refreshAgentProjects(), refreshConversations()]);
+  });
 }
 
 export const regenerate = (messageId: string) => stream(`/messages/${messageId}/regenerate`, {});
@@ -275,7 +305,8 @@ const KEEP_FILES = 'Delete, keep files';
 // Asks, then deletes the message and everything after it. In an agent run with a folder the folder goes back to how it
 // was before the message (the server undoes the deleted runs), unless the user keeps the files.
 export async function deleteMessage(m: { id: string; conversation_id: string }, what = 'message') {
-  const folder = queryClient.getQueryData(conversationQuery(m.conversation_id).queryKey)?.conversation.agent_dir;
+  const conv = queryClient.getQueryData(conversationQuery(m.conversation_id).queryKey)?.conversation;
+  const folder = !!conv?.agent_dirs?.length || !!conv?.agent_dir;
   const ok = await ask({
     title: `Delete ${what}?`,
     description: `This ${what} and everything after it will be deleted.${folder ? ' The folder goes back to how it was before it: files those runs changed or deleted come back, and files they created are deleted. Files you changed yourself since are kept; what commands did outside the folder stays.' : ''}`,

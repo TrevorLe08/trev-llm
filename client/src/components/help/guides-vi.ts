@@ -46,7 +46,7 @@ Trong khung chat: **provider** ở dải phía trên (có nút **reload** bên c
 
 - **Auto** tự chọn model cho từng tin nhắn: model gắn sao ⭐ trước; việc khó thì model mạnh trước, việc thường thì model rẻ trước.
 - Chấm xanh **Online**: máy đang có internet. Mất mạng thì provider cloud bị khóa.
-- Menu model có ô tìm kiếm: gõ một phần tên ("gemini 3.6").
+- Menu model có ô tìm kiếm: gõ một phần tên ("flash").
 - Thử model và cài đặt riêng của model (system prompt, tham số) nằm ở trang **Models**.
 - Nút ở góc phải của dải: bật tắt **panel bên phải**.
 
@@ -88,13 +88,14 @@ Gõ ở ô dưới cùng, **Enter** để gửi, **Shift + Enter** để xuống
 - Code hay cả thư mục thì đưa vào **Trev** ([Trevs](/help/projects)).
 - Gửi file bằng model **cloud** thì app hỏi lại trước.
 
-## Các nút dưới ô
+## Các nút quanh ô nhập
 
 | Nút | Làm gì |
 |---|---|
-| **Tools on/off** | Cho model dùng MCP và skill. Mỗi lệnh hay lần gọi MCP đều hỏi **Allow / Always allow / Deny**. Model phải hỗ trợ tool calling. Chat notebook không dùng MCP và chỉ nạp skill khi bạn gọi rõ bằng \`/tên-skill\` |
-| **Profile on/off** | Gửi hay không tên và bio của bạn. Với model cloud, chỉ gửi khi bật ở Settings → Privacy |
-| **⚡ Effort + mức** | Mức suy nghĩ: bấm vào rồi kéo thanh trượt. Chat, Trev và notebook: **Low / Medium / High**. Lượt chạy agent có thêm **Extra high**, **Max** và **Ultracode** (mức suy nghĩ cao nhất của model, gấp đôi giới hạn bước và token bạn đặt, tự giao việc đọc và tìm cho subagent cùng model, và được dặn kiểm tra kỹ mọi thứ). Chỉ hiện các mức model này nhận; mức đã chọn trước đó mà model không nhận sẽ dùng mức cao nhất của nó, và thanh trượt có ghi rõ (nếu provider từ chối một mức, app tự thử thấp hơn và nhớ mức model nhận cho các lượt sau). Chỉ hiện với model biết suy nghĩ |
+| **Menu `+`** *(góc dưới trái)* | Mở các mục **Attach files**, công tắc **Tools** (dùng MCP và skill; mỗi lệnh hay lần gọi MCP đều hỏi **Allow / Always allow / Deny**, yêu cầu model hỗ trợ tool calling; chat notebook không dùng MCP và chỉ nạp skill khi gọi rõ \`/tên-skill\`), **Profile** (gửi tên và bio; với model cloud, chỉ gửi khi bật ở Settings → Privacy), và **Overview** / **Search first** trong notebook |
+| **Chọn model** *(cạnh `+`)* | Mở bảng tìm kiếm model của provider, với **Auto** và các model gắn sao ở trên |
+| **Approval** *(lượt Agent)* | Đổi nhanh mức duyệt (**Ask / Auto edits / Never ask**) ngay trong khung chat |
+| **⚡ Effort + mức** | Mức suy nghĩ (cạnh nút Gửi): bấm vào rồi kéo thanh trượt. Chat, Trev và notebook: **Low / Medium / High**. Lượt chạy agent có thêm **Extra high**, **Max** và **Ultracode** (mức suy nghĩ cao nhất của model, gấp đôi giới hạn bước và token bạn đặt, dùng cả subagent chỉ đọc lẫn **worker subagent** cùng model sửa file/chạy lệnh song song theo từng phần không chồng chéo dưới cùng mức duyệt, và luôn được dặn kiểm tra kỹ mọi thứ). Chỉ hiện các mức model này nhận; mức đã chọn trước đó mà model không nhận sẽ dùng mức cao nhất của nó, và thanh trượt có ghi rõ (nếu provider từ chối một mức, app tự thử thấp hơn và nhớ mức model nhận cho các lượt sau). Chỉ hiện với model biết suy nghĩ |
 
 Câu đơn giản (dịch, sửa chính tả) để mức suy nghĩ thấp cho nhanh và rẻ; toán, code khó để Medium hoặc High. Phần suy nghĩ cũng tính token: các mức trên High dùng hết hạn mức của gói nhanh hơn.
 
@@ -142,7 +143,7 @@ Nút góc trên phải bật tắt panel: **Context** (token đã dùng), **Skil
 
 1. Chọn model vẽ ở **Models → Image** (9Router, Google Gemini, hoặc server ảnh kiểu OpenAI trên máy), bấm **Use this model**. **Try** vẽ thử một ảnh, không lưu.
 2. Nhờ trong chat: "vẽ con cáo trong tuyết". AI gọi \`image_create\`; lần đầu app hỏi vì mỗi ảnh có thể tốn tiền.
-3. Sửa ảnh: nói ảnh nào và sửa gì ("đổi nền ảnh fox.png thành màu xanh"). Chỉ model nhận ảnh đầu vào (như Gemini Nano Banana) sửa đúng ảnh cũ; model chỉ vẽ từ chữ sẽ vẽ ảnh mới.
+3. Sửa ảnh: nói ảnh nào và sửa gì ("đổi nền ảnh fox.png thành màu xanh"). Chỉ model nhận ảnh đầu vào mới sửa đúng ảnh cũ; model chỉ vẽ từ chữ sẽ vẽ ảnh mới.
 
 Ảnh nằm dưới câu trả lời (chat thường), trong **Created by AI** (Trev), hoặc trong folder (agent, Undo xoá được). **Notebook không vẽ ảnh.** Chi phí xem ở **Usage**, mục **Pictures**.
 
@@ -318,7 +319,7 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 |---|---|
 | **Study guide** | Bài học chia phần: cần nắm gì, ví dụ, dễ nhầm, câu **Test yourself**. **Got it** đánh dấu đã học, **Quiz me in the chat** nhờ AI hỏi thêm. Làm kèm được Summary, Key points, FAQ, Data table |
 | **Flashcards** | Thẻ lật, đánh dấu biết hay chưa, tính điểm; sửa, thêm, xoá, xáo |
-| **Quiz** | Từng câu, có gợi ý và giải thích; **Explain** hỏi tiếp trong chat. Thoát ra vẫn làm tiếp được. **Extend mode**: câu hỏi mới phát triển từ nguồn |
+| **Quiz** | Từng câu (trắc nghiệm, chọn nhiều, điền khuyết, ghép cặp), có gợi ý, giải thích và phím tắt; **Explain** hỏi tiếp trong chat; làm lại câu sai hoặc bỏ qua. Thoát ra vẫn làm tiếp được. **Extend mode**: câu hỏi mới phát triển từ nguồn |
 | **Mind map** | Mở gập từng nhánh, kéo, **Ctrl + cuộn** để zoom; tải SVG/PNG; dấu **?** để hỏi về một ý |
 | **Slides** | Xem từng trang (\`←\`/\`→\`) kèm ghi chú người nói và LaTeX; chọn **Visual style** (10 kiểu: Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass — hoặc Auto), **Format** (Standard; **Presenter**: ít chữ, phần giải thích nằm trong ghi chú, để thuyết trình; **Detailed**: câu đầy đủ, để tự đọc) và **Pictures** (Default tối đa 6 / More tối đa 12, cần model **Image**); **Revise slide** viết lại riêng slide đang xem theo yêu cầu ("ngắn hơn", "thành bảng so sánh A và B") bằng model đã tạo deck, **Undo** để trả lại như cũ; đổi style sau khi tạo ngay trên thanh công cụ (ảnh giữ kiểu cũ); **Present** (hoặc **F**) trình chiếu toàn màn hình, Space hoặc bấm chuột sang slide tiếp, Esc để thoát; tải PDF, PNG hoặc .zip |
 | **Infographic** | Một poster dài kết hợp bố cục riêng và thẻ AntV bằng chính font của app (nhúng sẵn trong file SVG/PNG tải về), theo 11 style hoặc Auto (Dashboard, Report, Key insights, Midnight, Pastel, Editorial, Pop, Forest, Ocean, Blueprint, Minimal), đổi được sau khi tạo trên thanh công cụ; **Detail level** Concise / Standard / Detailed (gọn / vừa / chi tiết). Rê chuột vào dấu **!** màu vàng để xem đoạn trích chưa đối chiếu được |
@@ -358,7 +359,7 @@ Nguồn chỉ gửi một lần nên làm kèm rẻ hơn nhiều so với làm r
 
 Mỗi kết quả gửi tối đa khoảng **12.000 token** nguồn cộng phần model viết; trả sai định dạng thì thử lại tối đa 3 lần. **Study guide** và **Video** gửi tới **30.000 token** với nguồn lớn chưa tóm tắt; có bản tóm tắt thì về 12.000.
 
-- Chọn **model rẻ** (flash-lite, haiku…): Studio sắp xếp nội dung có sẵn, model nhỏ làm tốt.
+- Chọn **model nhỏ, nhanh**: Studio sắp xếp nội dung có sẵn, model nhỏ làm tốt.
 - **Chỉ tick nguồn cần** và điền **Focus**; chọn **Fewer** khi không cần nhiều.
 - Bấm thẳng nút Studio rẻ hơn nhờ qua chat (chat tốn thêm một lượt).
 - Làm liên tiếp nhiều loại từ cùng nguồn được giá **cache** ở OpenAI, Gemini, DeepSeek.
@@ -382,13 +383,15 @@ Ví dụ:
 
 ## Giao việc
 
-Chuyển sang **Code** (Agent) ở đầu thanh bên (hoặc nhấn **Alt + 2**). Lúc này thanh bên chỉ hiện các lượt chạy theo từng folder thay cho Trev, notebook và chat; **+** cạnh một folder mở lượt mới trong folder đó, **New task** mở trang trống.
+![Trang Agent](help:agent)
 
-1. **Workspace folder** (tuỳ chọn, dưới ô nhập): **Browse…**, gõ đường dẫn, hoặc chọn folder đã dùng trước đó trong danh sách hiện ra khi gõ, ví dụ \`D:\\Study\\cpp-lab\`. Agent chỉ đọc và sửa **trong** folder này (không đụng \`.git\`, không đụng folder dữ liệu của app).
+Chuyển sang **Code** (Agent) ở đầu thanh bên (hoặc nhấn **Alt + 2**). Lúc này thanh bên chỉ hiện các lượt chạy gom theo từng project (hoặc *No project*) thay cho Trev, notebook và chat; **+** cạnh một nhóm mở lượt mới trong project đó, **New task** mở trang trống.
+
+1. **Agent project** (tuỳ chọn, dưới ô nhập): chọn một project đã lưu trong danh sách (hoặc **No project (in app)**). Bấm **New Project** để đặt tên và chọn **một hoặc nhiều thư mục trên máy**, hoặc bấm **Edit** để sửa tên và danh sách thư mục. Agent chỉ đọc và sửa **trong** các thư mục thuộc project đó (không đụng \`.git\`, không đụng folder dữ liệu của app).
 2. **My notebooks** (công tắc ngay bên cạnh): agent luôn **đọc** được mọi notebook. Bật công tắc thì nó **sửa** được nữa (ghi chú, tick nguồn, Studio, notebook mới).
-3. Gõ việc vào ô rồi **Enter**. Mỗi việc thành một lượt ở thanh bên, nằm dưới folder của nó. Mở một lượt để theo dõi, trả lời hoặc Undo.
+3. Gõ việc vào ô rồi **Enter**. Mỗi việc thành một lượt ở thanh bên, nằm dưới project của nó. Dải trên khung chat hiện tên project kèm nút **Edit**; mở một lượt để theo dõi, trả lời hoặc Undo.
 
-Trang nhớ folder và lựa chọn của lần trước. Ba nút **Study** điền sẵn việc học (xem dưới).
+Trang nhớ project và lựa chọn của lần trước. Ba nút **Study** điền sẵn việc học (xem dưới).
 
 ## Cài đặt (bên dưới ô nhập)
 
@@ -396,7 +399,7 @@ Trang nhớ folder và lựa chọn của lần trước. Ba nút **Study** đi�
 |---|---|
 | **Approval** | Đổi trực tiếp ngay trên khung chat (cả trước khi chạy lẫn trong lượt chạy). **Ask before each change**: hỏi trước mỗi lần sửa và mỗi lệnh. **Ask only for commands**: tự sửa file, ghi chú; chỉ hỏi lệnh và mục Studio. **Never ask**: không hỏi gì (hiện màu đỏ) |
 | **Also reads a Trev** | Cho agent đọc file và Instructions của một Trev |
-| **Plan first** | Agent trình kế hoạch và chờ bạn đồng ý; app chặn mọi thay đổi tới lúc đó. **Plan with**: model riêng cho bước lập kế hoạch. **Subagents read with**: model cho các subagent chỉ đọc (Ultracode dùng chính model của lượt chạy) |
+| **Plan first** | Agent trình kế hoạch và chờ bạn đồng ý; app chặn mọi thay đổi tới lúc đó. Trong thẻ có tóm tắt và link **Configure in Models** mở **Manage → Models → Agent**, nơi đặt **Plan model** (bước đầu và khi sửa lỗi tool) và **Subagent model** (subagent chỉ đọc; mặc định cùng model với chat) |
 | **Limits** | **Steps** (tối đa 100), **Tokens** (từ 10.000, không tính cache), **Money** ($). Để trống hoặc 0 là **không giới hạn**. Chạm giới hạn thì agent dừng và tóm tắt |
 
 ## Trong lúc chạy
@@ -417,7 +420,7 @@ Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, n
 | **Plan** | Danh sách việc của agent, tick dần |
 | **Files** | File đã đổi, diff, Undo, cây folder |
 | **Commands** | Lệnh đang chạy ngầm (dev server, watcher) với output trực tiếp và nút **Stop**, rồi các lệnh đã chạy, mã thoát, output |
-| **Subagents** | Các subagent chỉ đọc mà nó giao việc tìm, khi bạn bảo dùng subagent trong việc giao (vd "dùng subagent để tìm…") hoặc lượt chạy ở mức Ultracode; mỗi cái mở thành một tab ở dải trên khung chat |
+| **Subagents** | Subagent chỉ đọc (dùng **Subagent model**) khi bạn yêu cầu tìm kiếm song song; ở **Ultracode**, ngoài subagent chỉ đọc còn có **Worker** subagent (luôn dùng model chính của lượt chạy) có thể sửa file và chạy lệnh theo từng vùng/thư mục tách biệt, có khoá ghi theo file và đi qua cùng thẻ duyệt (gắn nhãn \`[tên helper]\`). Mỗi subagent mở thành một tab ở dải trên khung chat |
 | **Cost** | Token và tiền của từng lượt, cùng giới hạn |
 | **Info** | Như panel của chat thường |
 
@@ -472,8 +475,8 @@ Lượt nào cũng làm được: xem Trev, notebook, MCP server, skill (bật, 
 
 ## Chọn model
 
-- Model phải hỗ trợ **tool calling**. Đã thử tốt: Gemma 4 E4B trên máy, GPT 6 Luna qua cloud.
-- Model nhỏ làm tốt việc ngắn trong một folder; việc dài, nhiều file nên dùng model lớn hơn.
+- Model phải hỗ trợ **tool calling**. Model chạy trên máy hay model cloud hỗ trợ tốt tool calling đều dùng ổn cho lượt agent.
+- Model nhỏ làm tốt việc ngắn trong một folder; việc dài, nhiều file hay chạy **Ultracode** nên dùng model lớn hơn.
 - Một lượt tốn 5–15 request, nên model free hết lượt rất nhanh.
 
 ## An toàn
@@ -514,7 +517,7 @@ Thanh tiến độ: **x of y passages embedded (z%)**; **n sources not read yet*
 
 Dấu cạnh mỗi nguồn: **tick xanh** đã xong; **vàng kèm %** mới một phần; **vòng nét đứt** chưa embed.
 
-Khoảng 24 cuốn sách (15 triệu token): cloud vài phút đến vài chục phút (gemini-embedding-001 trả phí khoảng 0,15 USD/1 triệu token; bản miễn phí bị giới hạn mỗi phút, app tự chờ); local GPU 15–30 phút; local CPU vài giờ.
+Khoảng 24 cuốn sách (15 triệu token): cloud mất vài phút đến vài chục phút (model embedding trả phí nhanh và chi phí thấp; gói miễn phí bị giới hạn mỗi phút nên app tự chờ); local GPU mất 15–30 phút; local CPU vài giờ.
 
 ## Dùng trong notebook
 
@@ -522,13 +525,10 @@ Không có công tắc: cứ hỏi. Đoạn gửi kèm câu hỏi và công cụ
 
 ## Chọn model
 
-| Model | Ở đâu | Ghi chú |
+| Loại | Ở đâu | Ghi chú |
 |---|---|---|
-| \`gemini-embedding-001\`, \`gemini-embedding-2\` | **Google Gemini** | Cloud, đa ngôn ngữ, nhanh |
-| \`gemini/gemini-embedding-001\`… | **9Router** | Như trên, qua 9Router |
-| \`bge-m3\` | File .gguf (llama.cpp) | Local, tìm khác ngôn ngữ rất tốt |
-| \`Qwen3-Embedding-0.6B\` | File .gguf | Local, đa ngôn ngữ tốt |
-| \`embeddinggemma-2\` | File .gguf | Local, nhẹ (~300 MB), giỏi code |
+| **Model embedding đa ngôn ngữ trên cloud** | Provider cloud hoặc gateway | Nhanh, chất lượng tốt cho tài liệu hỗn hợp Việt – Anh |
+| **File \`.gguf\` embedding đa ngôn ngữ** | Folder model của **llama.cpp** | Chạy hoàn toàn trên máy, giữ tài liệu riêng tư; tìm khác ngôn ngữ tốt |
 
 Model **chỉ biết tiếng Anh** gần như vô dụng khi bạn hỏi tiếng Việt.
 
@@ -548,7 +548,7 @@ Model **chỉ biết tiếng Anh** gần như vô dụng khi bạn hỏi tiếng
 
 ## Reranker và câu hỏi nối tiếp
 
-- **Reranker** (tuỳ chọn, cuối tab): xếp lại ~20 đoạn tốt nhất cho chính xác hơn, chậm hơn chút. Ví dụ bge-reranker-v2-m3 (GGUF) hoặc provider có \`/rerank\` (Jina, Cohere, vLLM…).
+- **Reranker** (tuỳ chọn, cuối tab): xếp lại ~20 đoạn tốt nhất cho chính xác hơn, chậm hơn chút. Dùng model reranker dạng GGUF chạy trên máy hoặc provider có \`/rerank\`.
 - **Câu hỏi nối tiếp** ("nó dùng để làm gì?"): model viết lại thành vài truy vấn rõ nghĩa trước khi tìm (tối đa 8 giây). Truy vấn hiện ở dòng **Last reply got … passages** trong Context.
 
 ## Khi có lỗi
@@ -655,8 +655,11 @@ Mỗi tin nhắn kèm khoảng 1.000 token hướng dẫn vẽ. Không cần th�
 | **Image** | Vẽ ảnh khi bạn nhờ trong chat, Trev, Agent |
 | **Voice** | Đọc podcast và video của notebook |
 | **Title** | Đặt tên chat sau câu trả lời đầu tiên, bằng ngôn ngữ của chat. Không chọn (hoặc **Turn off**) thì chat lấy dòng đầu tin nhắn làm tên. Chat bạn đã đổi tên thì giữ nguyên |
+| **Agent** | Đặt **Plan model** (bước đầu và khi sửa lỗi gọi tool) và **Subagent model** (subagent chỉ đọc ở lượt thường); mặc định chọn **Same model** (dùng cùng model với chat) và hỗ trợ chọn khác provider |
 
-Ở tab Embedding, Image, Voice, Title, ô provider có thêm **sub provider**: một địa chỉ và key riêng lưu sẵn (**OpenAI-compatible** hoặc **Google SDK**).
+Ở các tab Embedding, Image, Voice, Title và Agent, ô provider có thêm **sub provider**: một địa chỉ và key riêng lưu sẵn (**OpenAI-compatible** hoặc **Google SDK**). Ô chọn model dùng chung giao diện tìm kiếm như khung chat (có icon, model gắn sao lên đầu, và hỗ trợ gõ tên model tuỳ ý).
+
+![Tab Agent trong Models](help:models-agent)
 
 ## Các nút trên mỗi dòng (tab Text)
 
@@ -669,7 +672,7 @@ Mỗi tin nhắn kèm khoảng 1.000 token hướng dẫn vẽ. Không cần th�
 
 ## Tìm, lọc và gỡ
 
-- **Ô lọc:** nhiều từ theo thứ tự bất kỳ (\`gemini flash\`), thêm \`-từ\` để loại (\`openrouter -free\`).
+- **Ô lọc:** nhiều từ theo thứ tự bất kỳ (\`chat mini\`), thêm \`-từ\` để loại (\`cloud -free\`).
 - **Nút lọc nhanh:** **Starred**, **Not hidden**, **Hidden**, **Vision**, **Free**, **Customized**, **Failed**, mỗi nút kèm số model.
 - **Hide**, **Show hidden**, **Remove shown**, **Test all** áp cho **mọi model đang lọc**, cả các trang khác. Bảng hiện 20 model mỗi trang.
 - **Ẩn** khác **gỡ**: model gỡ biến khỏi mọi nơi, **Reload** không đem lại. **Removed models** cuối trang để đem lại, hoặc **Bring all back**.

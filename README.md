@@ -80,7 +80,7 @@ It is a web app served from your own computer (a Node.js server and a React page
 | 🧠 **Studio** | Study guide (with summary, key points, FAQ and tables), flashcards, quiz (with an Extend mode that writes new problems), mind map, infographic (11 styles, Concise to Detailed), slides (10 looks, Presenter or Detailed, full-screen Present, revise one slide) and podcast |
 | 🎬 **Videos** | Narrated explainer videos as MP4: slides in 10 looks with drawn pictures, one narrator, from Brief (~1 min) to Long (~9 min), each slide fading into the next; encoded on your computer by ffmpeg in seconds |
 | 🎧 **Podcasts** | Six formats (deep dive, brief, critique, debate, talk show, lesson) by 1 to 4 voices, short to long, read aloud with free Edge voices or Gemini and OpenAI voices, with a waveform player and the script beside it |
-| 🤖 **Agent** | Multi-step work in a folder (read and edit files, run commands and dev servers in the background, read the web, review every change as a diff, undo a run or one file), on your notebooks (notes, study plans, Studio items) or inside the app, with approval levels, a live browser view and **Ultracode** for the hardest runs |
+| 🤖 **Agent** | Multi-step work in local multi-folder projects (read and edit files, run commands and dev servers in the background, read the web, review every change as a diff, undo a run or one file), on your notebooks (notes, study plans, Studio items) or inside the app, with approval levels, a live browser view, global Plan/Subagent models (`Models → Agent`) and **Ultracode** with parallel worker subagents |
 | 🗂️ **Trevs** | Projects with their own instructions and source files, where the AI can create Word, Excel, PowerPoint and PDF files |
 | 🧩 **Interactive answers** | Charts, calculators, checklists, timelines, comparisons, forms and level-based flashcard and quiz sets drawn right in the chat |
 | 🖼️ **Pictures** | The AI draws and edits pictures in chats, Trevs and agent runs |
@@ -88,13 +88,14 @@ It is a web app served from your own computer (a Node.js server and a React page
 | 🔒 **Privacy** | Every provider is labelled Local or Cloud, Local only mode refuses the cloud, an optional app lock, and a line under the chat box that says where each message goes |
 | 💸 **Usage** | Tokens and money per message, per chat and per model, with prices you can set |
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark; your own palette, font and background picture, which you can switch off without deleting it |
-| 🌐 **Two languages** | A built-in Help of 16 illustrated guides in Vietnamese and English |
+| 🌐 **Two languages** | A built-in Help of 17 illustrated guides in Vietnamese and English |
 
-## What's new in 1.1.0
+## What's new in 1.2.0
 
-- **Studio:** narrated videos (MP4), 5 more slide looks and 4 more poster styles, the style changed after making, Presenter or Detailed slides, full-screen Present, Revise one slide with Undo, Brief videos, slides fading into each other, infographic detail levels.
+- **Studio:** narrated videos (MP4), 5 more slide looks and 4 more poster styles, the style changed after making, Presenter or Detailed slides, full-screen Present, Revise one slide with Undo, Brief videos, slides fading into each other, infographic detail levels, and Quizzes with multi-select, fill-in-the-blank (cloze), matching and retry of wrong/skipped questions.
 - **Notebooks:** **/tutor**, a Socratic tutor on your sources; notebook chats never use MCP or skills you did not call.
-- **Agent:** a redesigned run panel, a live browser view you can use, effort up to Max and **Ultracode**, skill chips and `skill_create`.
+- **Agent:** multi-folder local Agent Projects (create and edit via dialog), a redesigned run panel, a live browser view you can use, effort up to Max and **Ultracode** with scoped parallel **worker subagents** (file edits & commands under approval gating), global Plan/Subagent model config under **Models → Agent**, skill chips and `skill_create`.
+- **Models UI:** unified searchable model dropdown (with icons, starred models first, and custom entry) across both Chat and all Models tabs.
 
 ## Built with
 
@@ -138,7 +139,7 @@ For a Desktop icon: right-click `Trev LLM.bat` → Send to → Desktop (create s
 ### First steps
 
 1. **Settings → Providers → Add provider**, pick a service, paste the API key, **Add**, then **Test connection**.
-2. Pick the provider and a model in the top bar, or leave **Auto** on.
+2. Pick the provider in the strip above the chat box and the model at the bottom of the chat box, or leave **Auto** on.
 3. Open **Notebooks**, create one, and drop in your course material.
 
 The in-app **Help** (sidebar, `/help`) walks through everything with screenshots, in Vietnamese and English.
@@ -161,7 +162,7 @@ The **Type** is the API the provider speaks:
 | Type | For | Notes |
 |---|---|---|
 | **OpenAI-compatible** | OpenAI, OpenRouter, 9router, Ollama, most servers | `max_tokens` is sent as `max_completion_tokens` to OpenAI |
-| **Anthropic-compatible** | Claude, and services speaking the Messages API | Prompt caching, visible thinking and effort levels; no `temperature`/`top_p` (Claude 4.7 and later refuse them) |
+| **Anthropic-compatible** | Claude, and services speaking the Messages API | Prompt caching, visible thinking and effort levels; no `temperature`/`top_p` (newer Claude models refuse them) |
 | **Google SDK (Gemini)** | Gemini with a Google AI Studio key | Google's own API through `@google/genai`: chat with tools (thought signatures kept), embeddings, pictures (Gemini and Imagen) and voices |
 
 - Model lists leave out what cannot chat (embeddings, speech, pictures, video).
@@ -169,7 +170,7 @@ The **Type** is the API the provider speaks:
 - **Prices:** Models → a model's Settings → *Price (USD per 1M tokens)*. With a price, every answer shows what it cost, and the Usage page adds it up.
 - Keys are stored on this computer (`server/data/app.db`, not encrypted) and never sent back to the browser.
 
-The **Models** page has five tabs: **Text** (chat models), **Embedding** (search by meaning in notebooks), **Image** (drawing), **Voice** (podcasts and videos) and **Title** (naming chats). Embedding, Image, Voice and Title can also use a **sub provider** (**Add a sub provider…**): an address, a key and an API type (OpenAI-compatible or Google SDK) of their own. Anthropic has no embedding, picture or voice API.
+The **Models** page has six tabs: **Text** (chat models), **Embedding** (search by meaning in notebooks), **Image** (drawing), **Voice** (podcasts and videos), **Title** (naming chats) and **Agent** (global **Plan model** and **Subagent model**, defaulting to **Same model**). Embedding, Image, Voice, Title and Agent all share the same searchable model dropdown as chat and can use a **sub provider** (**Add a sub provider…**): an address, a key and an API type (OpenAI-compatible or Google SDK) of their own. Anthropic has no embedding, picture or voice API.
 
 ### Local models with llama.cpp
 
@@ -177,7 +178,7 @@ The **Models** page has five tabs: **Text** (chat models), **Embedding** (search
 2. **Models** → provider **llama.cpp** → **Add folder…** to pick the folder of your `.gguf` files in Explorer, choose the GPU, save.
 3. The app starts `llama-server` in router mode when needed (listening on 127.0.0.1 only, with a random API key) and stops it with the app. A model loads when you chat or press **Load**, with a progress percentage.
 4. Each model's **Load settings** (context, GPU offload, batch, Flash Attention, KV cache, mmap/mlock, thinking budget) are saved in `server/data/llama/models.ini`.
-5. **NVIDIA GPU:** the CUDA build reads prompts much faster (RTX 5050, Nemotron 4B: about 2,750 against 1,850 tokens/s). Download `llama-<version>-bin-win-cuda-13.4-x64.zip` and `cudart-llama-bin-win-cuda-13.4-x64.zip` from the [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases), unzip both into one folder, then pick its `llama-server.exe` with **Browse…** and choose GPU `CUDA0`. Only a recent NVIDIA driver is needed, not the CUDA Toolkit.
+5. **NVIDIA GPU:** the CUDA build reads prompts noticeably faster than Vulkan or CPU. Download `llama-<version>-bin-win-cuda-13.4-x64.zip` and `cudart-llama-bin-win-cuda-13.4-x64.zip` from the [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases), unzip both into one folder, then pick its `llama-server.exe` with **Browse…** and choose GPU `CUDA0`. Only a recent NVIDIA driver is needed, not the CUDA Toolkit.
 
 ### Notebooks
 
@@ -196,13 +197,18 @@ A notebook holds **sources** (up to 300, notes included) and the chats about the
 
 ### Agent
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/agent-dark.png">
+  <img alt="The Agent page in Trev LLM" src="client/public/help-img/agent-light.png" width="640">
+</picture>
+
 The **Agent** in the sidebar takes a multi-step task:
 
-- in a **folder** you pick with **Browse…**: read and edit files, run commands, and undo the whole run;
+- in a **local project** you create or edit with **New Project** / **Edit** (holding one or more local folders on your computer): read and edit files, run commands, and undo the whole run;
 - on your **notebooks**: read sources, write notes and study plans, tick sources, make Studio items including podcasts with all their options;
-- or **inside the app** when there is no folder.
+- or **inside the app** (**No project (in app)**).
 
-**Approval** asks before every change, only before commands and Studio items, or never. **Limits** on steps, tokens and money are off unless you set them. **Effort** goes from Low to **Max** for agent runs; **Ultracode** gives the model its highest thinking, twice your step and token limits, subagents of the same model for reading and searching, and tells it to verify everything.
+**Approval** asks before every change, only before commands and Studio items, or never. **Limits** on steps, tokens and money are off unless you set them. Global **Plan model** and **Subagent model** (for read-only subagents) are configured under **Models → Agent** (supporting cross-provider handoffs). **Effort** goes from Low to **Max** for agent runs; **Ultracode** gives the model its highest thinking, twice your step and token limits, always uses the run's main model for subagents, spawns scoped parallel **worker subagents** (`mode: "write"`) with per-file locks under the same approval gating, and tells it to verify everything.
 
 - **Background commands:** a dev server or a watcher starts with `background: true`; the agent reads its new output (`command_output`), screenshots the page, and stops it (`command_stop`). Up to 5 per folder; they stop with **Stop** or when the app closes.
 - **Clicking through a page:** `browser_open` opens a local page (a dev server, or an .html file of the folder) in a headless browser and returns its text with a number on every button, link and field; `browser_click`, `browser_type`, `browser_press` (keys, held or combined), `browser_drag` (the mouse) and `browser_scroll` act on it, so models without vision can use it; `browser_snapshot` with `look` shows the page as a picture to one that can see. A browser view beside the chat shows the page live, with the agent's pointer moving, scrolling and typing on it. Clicks and typing ask first, except under **Never ask**; links that leave this computer are not followed.
@@ -283,7 +289,7 @@ Tests live in `server/tests/` and `client/tests/`, mirroring `src/`.
 | `pnpm build` | Type-checks the server, builds the client |
 | `pnpm --filter server rag-eval data/rag-eval/<set>.json [--show]` | Scores a notebook's passage search on a set of questions with known answers |
 
-Kept off git: `server/data/` (the app's data, API keys included: never commit it), and local notes in `beta/` and `.claude/`.
+Kept off git: `server/data/` (the app's data, API keys included: never commit it), and local notes in `.agent/` and `.claude/`.
 
 ## Roadmap
 

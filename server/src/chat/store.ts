@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
-import { UPLOAD_DIR, all, db, get, run, type AttachmentRow, type ConversationRow, type MessageRow } from '../core/db.ts';
+import { UPLOAD_DIR, all, db, get, run, type AgentProjectRow, type AttachmentRow, type ConversationRow, type MessageRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { children, pathTo } from './tree.ts';
@@ -21,7 +21,20 @@ export const getMessage = (id: string) => {
 export const allMessages = (conversationId: string) =>
   all<MessageRow>('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at, rowid', conversationId);
 
-const toConversation = (c: ConversationRow) => ({ ...c, params: JSON.parse(c.params_json), params_json: undefined });
+const toConversation = (c: ConversationRow) => {
+  const proj = c.agent_project_id ? get<Pick<AgentProjectRow, 'name' | 'dirs_json'>>('SELECT name, dirs_json FROM agent_projects WHERE id = ?', c.agent_project_id) : undefined;
+  let dirs: string[] = [];
+  if (proj) {
+    try {
+      const parsed = JSON.parse(proj.dirs_json);
+      if (Array.isArray(parsed)) dirs = parsed.filter((d): d is string => typeof d === 'string' && !!d.trim());
+    } catch {
+      dirs = [];
+    }
+  }
+  if (!dirs.length && c.agent_dir) dirs = [c.agent_dir];
+  return { ...c, params: JSON.parse(c.params_json), params_json: undefined, agent_dirs: dirs, agent_project_name: proj?.name ?? null };
+};
 
 // The visible branch, each message carrying its sibling ids for the "< 2/3 >" switcher.
 export function view(id: string) {

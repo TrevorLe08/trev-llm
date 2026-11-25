@@ -122,7 +122,7 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
         kind: 'chat',
         label: c.title,
         // an agent run: named by its folder, or as one
-        hint: (c.agent_dir && c.agent_dir.split(/[\/]/).filter(Boolean).at(-1)) || (c.agent_dir === '' && 'Agent') || (c.project_id && projectName.get(c.project_id)) || (c.notebook_id && notebookName.get(c.notebook_id)) || undefined,
+        hint: c.agent_project_name || (c.agent_dir && c.agent_dir.split(/[\\/]/).filter(Boolean).at(-1)) || (c.agent_dir === '' && 'Agent') || (c.project_id && projectName.get(c.project_id)) || (c.notebook_id && notebookName.get(c.notebook_id)) || undefined,
         icon: c.agent_dir != null ? <Bot /> : <MessageSquare />,
         run: go(chatPath(c.id, c.project_id, c.notebook_id, c.agent_dir)),
       })),

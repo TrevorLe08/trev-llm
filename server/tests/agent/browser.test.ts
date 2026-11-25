@@ -170,3 +170,43 @@ test("browser: the app's own server is refused in a frame too, and web_fetch doe
   assert.match((await fetch.run({ url: `${own}/api/conversations` } as never, new AbortController().signal)).text, /the app's own server/);
   assert.match((await fetch.run({ url: `http://127.0.0.1:${process.env.API_PORT ?? 7332}/` } as never, new AbortController().signal)).text, /the app's own server/);
 });
+
+test('browser_batch runs multiple actions in one call, stops on error or navigation, and look diffs duplicate lines', { skip: !browser && 'no Edge or Chrome here' }, async () => {
+  writeFileSync(
+    path.join(work, 'batch.html'),
+    `<title>Batch</title>
+    <label>First <input id="f"></label>
+    <label>Second <input id="s"></label>
+    <button onclick="list.innerHTML += '<div>Item</div>'">Add</button>
+    <a href="page.html">Go</a>
+    <div id="list"><div>Item</div></div>`,
+  );
+  const opened = await run('browser_open', { url: 'batch.html' });
+  const batched = await run('browser_batch', {
+    actions: [
+      { kind: 'type', ref: ref(opened.text, 'input text "First"'), text: 'one' },
+      { kind: 'type', ref: ref(opened.text, 'input text "Second"'), text: 'two' },
+      { kind: 'click', ref: ref(opened.text, 'button "Add"') },
+    ],
+  });
+  assert.equal(batched.ok, true, batched.text);
+  assert.match(batched.text, /^Ran 3\/3 actions:/);
+  // duplicate line "Item" added once: order/count-aware diff detects "+ Item"
+  assert.match(batched.text, /What changed in the text of the page[\s\S]*\+ Item/);
+
+  // stops early on navigation so remaining steps do not use stale refs
+  const nav = await run('browser_batch', {
+    actions: [
+      { kind: 'click', ref: ref(opened.text, 'link "Go"') },
+      { kind: 'click', ref: 999 },
+    ],
+  });
+  assert.equal(nav.ok, true, nav.text);
+  assert.match(nav.text, /Ran 1\/2 actions:[\s\S]*Stopped after step 1\/2 because the page navigated/i);
+  assert.match(nav.text, /^[\s\S]*Greeter · file:/);
+
+  // stops on error with ok: false
+  const bad = await run('browser_batch', { actions: [{ kind: 'click', ref: 999 }] });
+  assert.equal(bad.ok, false);
+  assert.match(bad.text, /Step 1 \(click\) failed/);
+});

@@ -22,7 +22,9 @@ export function prettyModel(name: string) {
   }
   return out
     .join(' ')
-    .replace(/(^|\s)(\p{Ll})/gu, (_, space: string, c: string) => space + c.toUpperCase());
+    .replace(/(^|\s)(\p{Ll})/gu, (_, space: string, c: string) => space + c.toUpperCase())
+    .replace(/gpt/gi, 'GPT')
+    .replace(/GPT (?=\d)/g, 'GPT-');
 }
 
 // The id after its route: "openrouter/anthropic/claude-haiku-5.5" → "claude-haiku-5.5".

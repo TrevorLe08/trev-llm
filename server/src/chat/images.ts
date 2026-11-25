@@ -5,7 +5,7 @@ import { toFile } from 'openai';
 import { get, run, UPLOAD_DIR, type ConversationRow, type ProviderRow } from '../core/db.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage } from '../core/usage.ts';
-import { inDir } from '../agent/tools.ts';
+import { inDir, inWorkspace, workspaceRoots } from '../agent/tools.ts';
 import type { GenerateContentResponse } from '@google/genai';
 import { apiOf, asSaved, choiceProvider, resolveChoice, geminiModels, ModelChoice } from '../models/endpoint.ts';
 import { googleClient } from '../models/gemini.ts';
@@ -203,18 +203,29 @@ export function trevPictures(projectId: string): PictureStore {
   };
 }
 
-// An agent's folder: the picture is written there (Undo takes it back with the run), and a copy is kept with the reply
+// An agent's folder(s): the picture is written there (Undo takes it back with the run), and a copy is kept with the reply
 // so the chat can show it.
-export function folderPictures(dir: string): PictureStore {
+export function folderPictures(dirs: string | string[]): PictureStore {
+  const roots = workspaceRoots(dirs);
+  const multi = roots.length > 1;
   return {
     save(name, p) {
-      const file = inDir(dir, name, true);
-      mkdirSync(path.dirname(file), { recursive: true });
-      writeFileSync(file, p.bytes);
-      return { id: saveUpload(path.basename(file), p), path: path.relative(dir, file).split(path.sep).join('/') };
+      let resolved: { root: (typeof roots)[number]; full: string; display: string };
+      try {
+        resolved = inWorkspace(roots, name, true, false);
+      } catch {
+        // Multi-folder fallback for bare output names without folder prefix: save into the primary folder.
+        if (!multi) throw new Error(`${name} is outside the working folder; use a path inside it`);
+        const full = inDir(roots[0].dir, name, true);
+        const relPath = path.relative(roots[0].dir, full).split(path.sep).join('/');
+        resolved = { root: roots[0], full, display: `${roots[0].name}/${relPath}` };
+      }
+      mkdirSync(path.dirname(resolved.full), { recursive: true });
+      writeFileSync(resolved.full, p.bytes);
+      return { id: saveUpload(path.basename(resolved.full), p), path: resolved.display };
     },
     find(name) {
-      const asked = inDir(dir, name);
+      const asked = inWorkspace(roots, name).full;
       const file = [asked, ...['.png', '.jpg', '.jpeg', '.webp'].map((e) => asked.replace(PIC_EXT, '') + e)].find((f) => existsSync(f) && statSync(f).isFile());
       if (!file || statSync(file).size > MAX_BYTES) return null;
       const bytes = readFileSync(file);

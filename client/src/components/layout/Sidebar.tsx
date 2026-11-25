@@ -5,16 +5,17 @@ import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router'
 import { Activity, BookOpen, ImageIcon, BookOpenText, BookPlus, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Code2, Lock, Folder, FolderInput, FolderOpen, FolderPlus, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
 import { closeDrawer, setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
-import { deleteConversation, deleteConversations, renameConversation } from '@/state/chat.ts';
+import { deleteAgentProject, deleteConversation, deleteConversations, renameConversation } from '@/state/chat.ts';
 import { moveConversation } from '@/state/projects.ts';
 import { askNewNotebook } from '@/state/notebooks.ts';
 import { EmojiImg } from '@/components/layout/EmojiPicker.tsx';
 import { chatPath } from '@/lib/paths.ts';
-import type { ConvSummary, Project } from '@/types.ts';
+import type { AgentProject, ConvSummary, Project } from '@/types.ts';
 import type { LucideIcon } from 'lucide-react';
+import AgentProjectDialog from '@/components/agent/AgentProjectDialog.tsx';
 import NewProjectDialog from '@/components/projects/NewProjectDialog.tsx';
 import SearchDialog from '@/components/layout/SearchDialog.tsx';
-import { authQuery, conversationsQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
+import { agentProjectsQuery, authQuery, conversationsQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
 import { lockApp } from '@/state/privacy.ts';
 import { setImageOn, useAppearance } from '@/state/appearance.ts';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -280,6 +281,67 @@ function GroupRow({ fold, name, emoji, to, current, chats, projects, icons: [Clo
   );
 }
 
+// The Agent tab's sidebar: an Agent project (one or more folders) with its runs, newest first.
+function AgentProjectGroup({
+  project,
+  runs,
+  projects,
+  onEdit,
+}: {
+  project: AgentProject;
+  runs: ConvSummary[];
+  projects: Project[];
+  onEdit: (p: AgentProject) => void;
+}) {
+  const fold = `ap:${project.id}`;
+  const open = !useStore((s) => s.folded.includes(fold));
+  const currentId = useOpenChatId();
+  const navigate = useNavigate();
+  const busy = runs.some(useWorking());
+  const remove = async () => {
+    const ok = await ask({
+      title: `Remove the ${project.name} project?`,
+      description: `Its ${runs.length} task${runs.length === 1 ? '' : 's'} will be deleted permanently, with their undo history. The folder(s) on your computer stay as they are.`,
+      confirm: 'Remove',
+      destructive: true,
+    });
+    if (ok === null) return;
+    if (runs.some((c) => c.id === currentId)) navigate('/agent');
+    await deleteAgentProject(project.id);
+  };
+  return (
+    <li>
+      <div className="group/ws flex items-center gap-1 rounded-lg py-1 pr-1 pl-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent">
+        <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left hover:text-foreground" onClick={() => toggleFold(fold)} aria-expanded={open} title={project.dirs.join('\n')}>
+          <FolderOpen className="size-3.5 shrink-0" />
+          <span className="truncate">{project.name}</span>
+          {project.dirs.length > 1 && <span className="shrink-0 rounded bg-sidebar-accent px-1 text-[0.625rem] tabular-nums">{project.dirs.length}</span>}
+          <ChevronDown className={cn('size-3.5 shrink-0 transition-transform', !open && '-rotate-90')} />
+          {busy && !open && <Working label={`A task in ${project.name} is running`} />}
+        </button>
+        <Button variant="ghost" size="icon-xs" asChild className="opacity-0 group-hover/ws:opacity-100 focus-visible:opacity-100">
+          <Link to={`/agent?project=${encodeURIComponent(project.id)}`} aria-label={`New task in ${project.name}`} title={`New task in ${project.name}`}>
+            <Plus />
+          </Link>
+        </Button>
+        <Button variant="ghost" size="icon-xs" className="opacity-0 group-hover/ws:opacity-100 focus-visible:opacity-100" onClick={() => onEdit(project)} aria-label={`Edit ${project.name}`} title="Edit project folders and name">
+          <Pencil />
+        </Button>
+        <Button variant="ghost" size="icon-xs" className="opacity-0 group-hover/ws:opacity-100 hover:text-destructive focus-visible:opacity-100" onClick={() => void remove()} aria-label={`Remove ${project.name}`} title="Remove this project and its tasks (the folders stay)">
+          <Trash2 />
+        </Button>
+      </div>
+      {open && runs.length > 0 && (
+        <ul className="mt-0.5 space-y-0.5">
+          {runs.map((c) => (
+            <ChatRow key={c.id} c={c} projects={projects} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 // The Agent tab's sidebar: one workspace folder (or "Conversations": runs with no folder) with its runs, newest first; + starts a run there.
 function WorkspaceGroup({ dir, runs, projects }: { dir: string; runs: ConvSummary[]; projects: Project[] }) {
   const fold = `ws:${dir}`;
@@ -365,14 +427,24 @@ export default function Sidebar() {
   }, [navigate]);
   const { data: all = [] } = useQuery(conversationsQuery(''));
   const { data: projects = [] } = useQuery(projectsQuery);
+  const { data: agentProjects = [] } = useQuery(agentProjectsQuery);
   const { data: notebooks = [] } = useQuery(notebooksQuery);
   // Chats in a project or notebook are listed on its page; the search finds them too.
   const list = all.filter((c) => !c.project_id && !c.notebook_id && c.agent_dir == null); // agent runs are on the Agent tab
-  // on the Agent tab the sidebar lists runs by workspace folder instead of Trevs, notebooks and chats
+  // on the Agent tab the sidebar lists Agent projects and runs instead of Trevs, notebooks and chats
   const agentMode = !!useMatch('/agent/*');
   agentNow.current = agentMode; // for Ctrl+Shift+O, whose listener is set up once
-  const workspaces = new Map<string, ConvSummary[]>(); // newest first, as the list comes
-  for (const c of all) if (c.agent_dir != null) workspaces.set(c.agent_dir, [...(workspaces.get(c.agent_dir) ?? []), c]);
+  const agentProjectMap = new Map(agentProjects.map((p) => [p.id, p]));
+  const projectRuns = new Map<string, ConvSummary[]>();
+  const workspaces = new Map<string, ConvSummary[]>(); // unlinked legacy folder runs and '' ("Conversations")
+  for (const c of all) {
+    if (c.agent_dir == null) continue;
+    if (c.agent_project_id && agentProjectMap.has(c.agent_project_id)) {
+      projectRuns.set(c.agent_project_id, [...(projectRuns.get(c.agent_project_id) ?? []), c]);
+    } else {
+      workspaces.set(c.agent_dir, [...(workspaces.get(c.agent_dir) ?? []), c]);
+    }
+  }
   // an agent run waiting for the user (a call to allow, a question): a dot on the Agent link
   const agentWaits = all.some((c) => c.waiting);
   // where the AI works now, for the places that show it when the chat itself is out of sight
@@ -383,6 +455,8 @@ export default function Sidebar() {
   const agentBusy = all.some((c) => c.agent_dir != null && working(c));
   const waitDot = agentWaits && <span className="absolute top-1 right-1 size-2 rounded-full bg-amber-500" aria-hidden />;
   const [creating, setCreating] = useState(false);
+  const [creatingAgentProject, setCreatingAgentProject] = useState(false);
+  const [editingAgentProject, setEditingAgentProject] = useState<AgentProject | null>(null);
   const searchDialog = <SearchDialog open={searching} onOpenChange={setSearching} onNewProject={() => setCreating(true)} />;
   const folded = useStore((s) => s.folded);
   const projectsOpen = !folded.includes('projects');
@@ -398,6 +472,19 @@ export default function Sidebar() {
     <>
       {searchDialog}
       <NewProjectDialog open={creating} onOpenChange={setCreating} />
+      <AgentProjectDialog
+        open={creatingAgentProject || !!editingAgentProject}
+        onOpenChange={(v) => {
+          if (!v) {
+            setCreatingAgentProject(false);
+            setEditingAgentProject(null);
+          }
+        }}
+        project={editingAgentProject}
+        onSaved={(p) => {
+          if (!editingAgentProject) navigate(`/agent?project=${encodeURIComponent(p.id)}`);
+        }}
+      />
     </>
   );
   // Collapsed: a thin icon rail so navigation and "new chat" stay one click away.
@@ -489,13 +576,24 @@ export default function Sidebar() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {agentMode ? (
-          <ul className="space-y-3 px-2 pt-2 pb-2">
-            {/* runs with no folder ("Conversations") come last, under the folders */}
-            {[...workspaces].sort(([a], [b]) => +!a - +!b).map(([dir, runs]) => (
-              <WorkspaceGroup key={dir} dir={dir} runs={runs} projects={projects} />
-            ))}
-            {!workspaces.size && <li className="px-2 py-4 text-center text-sm text-muted-foreground">No runs yet</li>}
-          </ul>
+          <div className="space-y-2 px-2 pt-2 pb-2">
+            <div className="flex items-center justify-between px-1 text-xs font-medium text-muted-foreground">
+              <span>Projects</span>
+              <Button variant="ghost" size="icon-xs" onClick={() => setCreatingAgentProject(true)} aria-label="Create Project" title="Create Project">
+                <FolderPlus />
+              </Button>
+            </div>
+            <ul className="space-y-2">
+              {agentProjects.map((p) => (
+                <AgentProjectGroup key={p.id} project={p} runs={projectRuns.get(p.id) ?? []} projects={projects} onEdit={setEditingAgentProject} />
+              ))}
+              {/* runs with no folder ("Conversations") come last, under the projects */}
+              {[...workspaces].sort(([a], [b]) => +!a - +!b).map(([dir, runs]) => (
+                <WorkspaceGroup key={dir} dir={dir} runs={runs} projects={projects} />
+              ))}
+              {!agentProjects.length && !workspaces.size && <li className="px-2 py-4 text-center text-sm text-muted-foreground">No projects or runs yet</li>}
+            </ul>
+          </div>
         ) : (
         <>
         <>

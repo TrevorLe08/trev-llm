@@ -20,7 +20,7 @@ import { startImages } from '../rag/images.ts';
 import { pageStarts, uploadFile } from '../routes/uploads.ts';
 import { freshSummaries, pagesLabel } from '../chat/summaries.ts';
 import { pageAt } from '../core/documents.ts';
-import { editText, inDir, lineChange, type AgentOptions } from './tools.ts';
+import { editText, inWorkspace, lineChange, workspaceRoots, type AgentOptions } from './tools.ts';
 
 // An agent run's way into the user's notebooks (the Agent page's "Notebooks" switch): an overview of all of them, so it
 // sees what the user studies and how far they are, reading their sources, notes and chats, and changing them as asked
@@ -132,7 +132,8 @@ function describe(nb: NotebookRow & { active_at: number }, full: boolean) {
 // The agent's notebook tools. Reading runs freely; writing asks in the "ask" approval mode, and a Studio item (which
 // costs a model's tokens) asks unless nothing asks; `mustPlan` holds every change until the plan is shown, as for files.
 // `dir`: the run's folder, from which nb_add_source takes files (none: that tool is left out).
-export function notebookAgentTools(o: { dir: string | null; approval: ApprovalSrc; mustPlan: boolean; conversationId: string; who: () => { provider: ProviderRow; model: string }; ui: boolean; check?: SelfCheck; write?: boolean }): [string, Entry][] {
+export function notebookAgentTools(o: { dir: string | string[] | null; approval: ApprovalSrc; mustPlan: boolean; conversationId: string; who: () => { provider: ProviderRow; model: string }; ui: boolean; check?: SelfCheck; write?: boolean; onUsage?: (usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void }): [string, Entry][] {
+  const roots = workspaceRoots(o.dir);
   const writeKey = () => (approvalOf(o.approval) === 'ask' && !o.mustPlan ? 'agent:notebooks:write' : null);
   const costKey = () => (approvalOf(o.approval) === 'all' || o.mustPlan ? null : 'agent:notebooks:studio');
   const held = () => {
@@ -331,7 +332,8 @@ export function notebookAgentTools(o: { dir: string | null; approval: ApprovalSr
           } as ChatCompletionCreateParamsStreaming;
           const splitter = new ThinkSplitter();
           let text = '';
-          await streamRound(provider, body, signal ?? new AbortController().signal, () => {}, (c) => (text += splitter.push(c).content), { kind: 'chat', conversationId: o.conversationId, notebookId: nb.id });
+          const r = await streamRound(provider, body, signal ?? new AbortController().signal, () => {}, (c) => (text += splitter.push(c).content), { kind: 'chat', conversationId: o.conversationId, notebookId: nb.id });
+          o.onUsage?.(r.usage, provider.id, model);
           text = (text + splitter.flush().content).trim();
           if (!text) return { ok: false, text: `${model} sent no answer: try again, or use nb_search.` };
           const { cites: used, bad } = checkCites(text, cites);
@@ -452,7 +454,7 @@ export function notebookAgentTools(o: { dir: string | null; approval: ApprovalSr
           held();
           const nb = notebookOf(a.notebook);
           if (notebookSources(nb.id).length >= MAX_SOURCES) return { ok: false, text: `${nb.name} already holds ${MAX_SOURCES} sources, the most a notebook can.` };
-          const up = await uploadFile(inDir(o.dir!, a.path));
+          const up = await uploadFile(inWorkspace(roots, a.path).full);
           run('INSERT OR IGNORE INTO notebook_sources (notebook_id, attachment_id, added_at) VALUES (?, ?, ?)', nb.id, up.id, Date.now());
           startImages();
           touch(nb.id);
@@ -520,5 +522,5 @@ export function notebookAgentTools(o: { dir: string | null; approval: ApprovalSr
     ],
   ];
   // without the My notebooks switch, only reading; nb_add_source needs a folder to add from
-  return tools.filter(([name]) => (o.write !== false || READS.has(name)) && (o.dir || name !== 'nb_add_source'));
+  return tools.filter(([name]) => (o.write !== false || READS.has(name)) && (roots.length > 0 || name !== 'nb_add_source'));
 }

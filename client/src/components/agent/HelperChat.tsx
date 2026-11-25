@@ -62,6 +62,7 @@ export default function HelperChat({ call, onBack }: { call: ToolCall; onBack: (
               <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                 <span className="min-w-0 truncate">
                   {helperName(call)}
+                  {call.sub?.mode === 'write' && ' · Worker'}
                   {call.sub?.model && ` · ${call.sub.model}`}
                 </span>
                 {busy && call.startedAt && <Elapsed start={call.startedAt} />}

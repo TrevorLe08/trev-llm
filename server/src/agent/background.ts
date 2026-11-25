@@ -41,7 +41,15 @@ process.on('exit', () => jobs.forEach((j) => kill(j.child)));
 
 const secs = (j: Bg) => Math.round(((j.endedAt ?? Date.now()) - j.startedAt) / 1000);
 const state = (j: Bg) => (j.code === null ? `running for ${secs(j)} s` : `ended after ${secs(j)} s, exit code: ${j.code}`);
-const mine = (dir: string) => [...jobs.values()].filter((j) => j.dir === dir);
+const keyOf = (d: string) => (process.platform === 'win32' ? d.toLowerCase() : d);
+const mine = (dirs: string | string[]) => {
+  const set = new Set((Array.isArray(dirs) ? dirs : [dirs]).map(keyOf));
+  return [...jobs.values()].filter((j) => set.has(keyOf(j.dir)));
+};
+const inDirs = (dirs: string | string[], dir: string) => {
+  const k = keyOf(dir);
+  return (Array.isArray(dirs) ? dirs : [dirs]).some((d) => keyOf(d) === k);
+};
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((done) => {
     // the listener goes when the wait ends: a run's signal would otherwise collect one per wait (Node warns past 10)
@@ -50,9 +58,9 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener('abort', end, { once: true });
   });
 
-function find(dir: string, id: unknown) {
+function find(dirs: string | string[], id: unknown) {
   const j = jobs.get(String(id ?? '').trim());
-  if (!j || j.dir !== dir) throw new Error(`No background command ${String(id)} in this folder. ${listBackground(dir)}`);
+  if (!j || !inDirs(dirs, j.dir)) throw new Error(`No background command ${String(id)} in this folder. ${listBackground(dirs)}`);
   return j;
 }
 
@@ -90,8 +98,8 @@ export function startBackground(dir: string, command: string, cmd: string, args:
 }
 
 // What a command printed since the last read and how it stands, waiting up to `waitMs` for something new or its end.
-export async function readBackground(dir: string, id: unknown, waitMs = 0, signal?: AbortSignal) {
-  const j = find(dir, id);
+export async function readBackground(dirs: string | string[], id: unknown, waitMs = 0, signal?: AbortSignal) {
+  const j = find(dirs, id);
   if (waitMs > 0 && j.code === null && j.seen >= j.out.length) {
     await new Promise<void>((done) => {
       const end = () => {
@@ -112,24 +120,24 @@ export async function readBackground(dir: string, id: unknown, waitMs = 0, signa
   return `[${j.id}] ${state(j)} · ${j.command}\n${shown.trim() || (j.code === null ? '(nothing new: read again later, with wait_s to wait for it)' : '(no more output)')}`;
 }
 
-export function listBackground(dir: string) {
-  const list = mine(dir);
+export function listBackground(dirs: string | string[]) {
+  const list = mine(dirs);
   return list.length ? `Background commands of this folder:\n${list.map((j) => `- ${j.id}: ${state(j)} · ${j.command}`).join('\n')}` : 'No background command was started in this folder.';
 }
 
 // Ends a command with all it started, and gives what it printed last.
-export async function stopBackground(dir: string, id: unknown) {
-  const j = find(dir, id);
+export async function stopBackground(dirs: string | string[], id: unknown) {
+  const j = find(dirs, id);
   const was = j.code === null;
   kill(j.child);
   for (let i = 0; i < 30 && j.code === null; i++) await sleep(100); // its close event
-  const text = await readBackground(dir, id);
+  const text = await readBackground(dirs, id);
   return was ? `Stopped. ${text}` : `It had already ended. ${text}`;
 }
 
 // The folder's commands for the run panel: how each stands and the end of what it printed (not marked as read by the model).
-export const jobsIn = (dir: string) =>
-  mine(dir).map((j) => ({ id: j.id, command: j.command, code: j.code, startedAt: j.startedAt, endedAt: j.endedAt ?? null, out: j.out.slice(-SHOWN) }));
+export const jobsIn = (dirs: string | string[]) =>
+  mine(dirs).map((j) => ({ id: j.id, command: j.command, code: j.code, startedAt: j.startedAt, endedAt: j.endedAt ?? null, out: j.out.slice(-SHOWN) }));
 
 // Whether a folder has commands still running, for finish to remind of them.
-export const runningIn = (dir: string) => mine(dir).filter((j) => j.code === null).map((j) => `${j.id} (${j.command})`);
+export const runningIn = (dirs: string | string[]) => mine(dirs).filter((j) => j.code === null).map((j) => `${j.id} (${j.command})`);

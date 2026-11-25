@@ -46,7 +46,7 @@ In the chat box: the **provider** is in the strip above it (with **reload** besi
 
 - **Auto** picks a model for each message: starred ⭐ models first; strong models first for hard work, cheaper ones for everyday work.
 - The green **Online** dot: the computer is connected. Offline, cloud providers are locked.
-- The model's menu has a search box: type part of a name ("gemini 3.6").
+- The model's menu has a search box: type part of a name ("flash").
 - A model's test and its own settings (system prompt, parameters) are on the **Models** page.
 - The button at the right of the strip shows or hides the **right panel**.
 
@@ -88,13 +88,14 @@ Type in the box at the bottom, **Enter** to send, **Shift + Enter** for a new li
 - Code or whole folders go in a **Trev** ([Trevs](/help/projects)).
 - Sending files to a **cloud** model asks first.
 
-## The buttons under the box
+## Buttons around the box
 
 | Button | What it does |
 |---|---|
-| **Tools on/off** | Lets the model use MCP and skills. Each command or MCP call asks **Allow / Always allow / Deny**. The model must support tool calling. Notebook chats never use MCP, and only load skills you explicitly call with \`/skill-name\` |
-| **Profile on/off** | Sends your name and bio, or not. Cloud models only get them when allowed in Settings → Privacy |
-| **⚡ Effort + level** | How much the model thinks: click it and drag the slider. Chats, Trevs and notebooks: **Low / Medium / High**. Agent runs also go to **Extra high**, **Max** and **Ultracode** (the model's highest thinking, twice the step and token limits you set, it may hand reading and searching to subagents of the same model on its own, and it is told to verify everything). Only the levels this model takes are shown; a level picked earlier that it doesn't take is used as its highest one, and the slider says so (a level refused by a provider is retried lower and remembered for that model). Only shown for models that think |
+| **`+` menu** *(bottom-left)* | Holds **Attach files**, the **Tools** switch (lets the model use MCP and skills; each command or MCP call asks **Allow / Always allow / Deny**; the model must support tool calling; notebook chats never use MCP and only load skills explicitly called with \`/skill-name\`), the **Profile** switch (sends your name and bio; cloud models only get them when allowed in Settings → Privacy), and **Overview** / **Search first** in notebooks |
+| **Model picker** *(beside `+`)* | Opens the searchable list of models from this provider, with **Auto** and starred models at the top |
+| **Approval** *(Agent runs)* | Changes the approval mode (**Ask / Auto edits / Never ask**) right inside the chat box |
+| **⚡ Effort + level** | How much the model thinks (beside Send): click it and drag the slider. Chats, Trevs and notebooks: **Low / Medium / High**. Agent runs also go to **Extra high**, **Max** and **Ultracode** (the model's highest thinking, twice the step and token limits you set, spawns both read-only subagents and scoped parallel **worker subagents** using the run's main model to edit files and run commands under the same approval mode, and is told to verify everything). Only the levels this model takes are shown; a level picked earlier that it doesn't take is used as its highest one, and the slider says so (a level refused by a provider is retried lower and remembered for that model). Only shown for models that think |
 
 Keep thinking low for simple jobs (translation, spelling) to be quick and cheap; use Medium or High for maths and hard code. Thinking counts as tokens too: the levels above High use up a plan's limits faster.
 
@@ -142,7 +143,7 @@ The top-right button shows or hides it: **Context** (tokens used), **Skills used
 
 1. Pick a drawing model under **Models → Image** (9Router, Google Gemini, or an OpenAI-style picture server on your computer) and click **Use this model**. **Try** draws a test picture that is not kept.
 2. Ask in the chat: "draw a fox in the snow". The AI calls \`image_create\`; the first time the app asks, as each picture may cost money.
-3. To edit, say which picture and what to change ("make the background of fox.png blue"). Only models that take a picture as input (like Gemini Nano Banana) edit the same picture; text-only models draw a new one.
+3. To edit, say which picture and what to change ("make the background of fox.png blue"). Only models that take a picture as input edit the same picture; text-only models draw a new one.
 
 Pictures appear under the answer (ordinary chats), in **Created by AI** (Trevs), or in the folder (agent runs; Undo removes them). **Notebooks don't draw.** See the cost on **Usage**, under **Pictures**.
 
@@ -318,7 +319,7 @@ Studio makes study material from the ticked sources, with the model picked in th
 |---|---|
 | **Study guide** | A lesson in parts: what to know, examples, common mix-ups, **Test yourself** questions. **Got it** marks a part learned, **Quiz me in the chat** asks for more questions. Can add a Summary, Key points, FAQ and Data table |
 | **Flashcards** | Cards to flip, mark known or not, scored; edit, add, delete, shuffle |
-| **Quiz** | One question at a time with hints and explanations; **Explain** asks more in the chat. Leave and come back to carry on. **Extend mode**: new questions grown from the sources |
+| **Quiz** | One question at a time (single-choice, multi-select, fill-in-the-blank cloze, matching) with hints, explanations and keyboard shortcuts; **Explain** asks more in the chat, and you can retry wrong or skipped questions. Leave and come back to carry on. **Extend mode**: new questions grown from the sources |
 | **Mind map** | Fold and unfold branches, drag, **Ctrl + scroll** to zoom; SVG/PNG; the **?** beside an idea asks about it |
 | **Slides** | Page by page (\`←\`/\`→\`) with speaker notes and LaTeX; pick a **Visual style** (10 styles: Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass — or Auto), **Format** (Standard; **Presenter**: few words, the explanation in the notes, for a talk; **Detailed**: full sentences, to read on its own) and **Pictures** (Default up to 6 / More up to 12, needs an **Image** model); **Revise slide** rewrites only the slide on screen as you ask ("shorter", "a table comparing A and B"), with the deck's model, and **Undo** puts it back; change the style afterwards from the toolbar (pictures keep theirs); **Present** (or **F**) shows it full screen, Space or a click for the next slide, Esc to leave; download PDF, PNG or .zip |
 | **Infographic** | One long poster mixing custom layouts and AntV cards in the app's font (embedded in downloaded SVG/PNG), in 11 styles or Auto (Dashboard, Report, Key insights, Midnight, Pastel, Editorial, Pop, Forest, Ocean, Blueprint, Minimal), changed afterwards from the toolbar; **Detail level** Concise / Standard / Detailed. Hover an amber **!** mark to see an unverified quote |
@@ -358,7 +359,7 @@ The sources are sent once, so extras cost far less than separate items. Try the 
 
 Each result sends up to about **12,000 tokens** of sources plus what the model writes; a malformed answer is retried up to 3 times. A **Study guide** or **Video** sends up to **30,000 tokens** for large unsummarised sources; with summaries it is back to 12,000.
 
-- Pick a **cheap model** (flash-lite, haiku…): Studio rearranges what is there, small models do it well.
+- Pick a **small, fast model**: Studio rearranges what is there, small models do it well.
 - **Tick only the sources needed** and fill in **Focus**; choose **Fewer** when you don't need many.
 - The Studio button is cheaper than asking in the chat (which costs a chat turn too).
 - Several kinds in a row from the same sources get **cache** prices at OpenAI, Gemini, DeepSeek.
@@ -382,13 +383,15 @@ Examples:
 
 ## Giving a job
 
-Switch to **Code** (Agent) at the top of the sidebar (or press **Alt + 2**). The sidebar then lists your runs by workspace folder instead of Trevs, notebooks and chats; **+** next to a folder starts a new run there, and **New task** opens the empty page.
+![The Agent page](help:agent)
 
-1. **Workspace folder** (optional, under the box): **Browse…**, type a path, or pick a folder you used before from the list that opens as you type, e.g. \`D:\\Study\\cpp-lab\`. The agent only reads and changes files **inside** it (never \`.git\`, never the app's data folder).
+Switch to **Code** (Agent) at the top of the sidebar (or press **Alt + 2**). The sidebar then lists your runs grouped by project (or *No project*) instead of Trevs, notebooks and chats; **+** next to a group starts a new run in that project, and **New task** opens the empty page.
+
+1. **Agent project** (optional, under the box): pick a saved project from the dropdown (or **No project (in app)**). Click **New Project** to name a project and add **one or more local folders** on this computer, or **Edit** to change its name and folders. The agent only reads and changes files **inside** those folders (never \`.git\`, never the app's data folder).
 2. **My notebooks** (the switch next to it): the agent can always **read** every notebook. Turn this on and it can **change** them too (notes, ticks, Studio, new notebooks).
-3. Type the job in the box and press **Enter**. Each job becomes a run in the sidebar, under its folder. Open a run to follow, answer or undo it.
+3. Type the job in the box and press **Enter**. Each job becomes a run in the sidebar, under its project. The strip over the chat box shows the project name with an **Edit** button; open a run to follow, answer or undo it.
 
-The page remembers the last folder and choices. The three **Study** buttons fill in study jobs (see below).
+The page remembers the last project and choices. The three **Study** buttons fill in study jobs (see below).
 
 ## Settings (below the box)
 
@@ -396,7 +399,7 @@ The page remembers the last folder and choices. The three **Study** buttons fill
 |---|---|
 | **Approval** | Also in the chat box (both before starting and inside a run). **Ask before each change**: asks before every change and every command. **Ask only for commands**: changes files and notes itself; asks for commands and Studio items. **Never ask**: asks nothing (shown in red) |
 | **Also reads a Trev** | Lets the agent read a Trev's files and Instructions |
-| **Plan first** | The agent shows its plan and waits for your go; the app blocks every change until then. **Plan with**: a model for planning. **Subagents read with**: the model of its read-only subagents (Ultracode uses the run's own model) |
+| **Plan first** | The agent shows its plan and waits for your go; the app blocks every change until then. The card shows a summary and a **Configure in Models** link to **Manage → Models → Agent**, where you set **Plan model** (step 1 and recovery after a failed tool call) and **Subagent model** (read-only subagents; both default to the chat model) |
 | **Limits** | **Steps** (up to 100), **Tokens** (10,000 or more, cache not counted), **Money** ($). Empty or 0 means **no limit**. At a limit the agent stops and sums up |
 
 ## While it runs
@@ -417,7 +420,7 @@ The strip over the run's chat box shows its folder, **Browser**, **Undo last run
 | **Plan** | The agent's to-do list, ticked as it goes |
 | **Files** | Changed files, diffs, Undo, the folder tree |
 | **Commands** | Commands still running in the background (dev servers, watchers) with their live output and **Stop**, then the commands run, exit codes, output |
-| **Subagents** | Read-only subagents it gave searches to, when you asked for subagents in the job (e.g. "use subagents to find…") or the run is on Ultracode; each opens as a tab in the strip over the chat box |
+| **Subagents** | Read-only subagents (using **Subagent model**) when you ask for parallel searches; in **Ultracode**, also scoped **Worker** subagents (always using the run's main model) that edit files and run commands in non-overlapping modules or folders with per-file locks and the same approval card (\`[helperName]\` prefix). Each opens as a tab in the strip over the chat box |
 | **Cost** | Tokens and money per run, and the limits |
 | **Info** | Like an ordinary chat's panel |
 
@@ -472,8 +475,8 @@ It is also the agent's **memory**: say "remember we build with \`make test\`" an
 
 ## Picking a model
 
-- The model must support **tool calling**. Tested well: Gemma 4 E4B locally, GPT 6 Luna in the cloud.
-- Small models do short jobs in one folder well; long jobs over many files want a bigger model.
+- The model must support **tool calling**. Either local or cloud models with strong tool calling work well for agent runs.
+- Small models do short jobs in one folder well; long jobs over many files or **Ultracode** runs want a bigger model.
 - A run takes 5–15 requests, so free models run out fast.
 
 ## Safety
@@ -514,7 +517,7 @@ The bar: **x of y passages embedded (z%)**; **n sources not read yet** are sourc
 
 The mark beside each source: **green tick** done; **yellow with %** partly; **dashed circle** not yet.
 
-About 24 books (15 million tokens): cloud takes minutes to tens of minutes (paid gemini-embedding-001 is about USD 0.15 per million tokens; the free tier is rate-limited and the app waits); local GPU 15–30 minutes; local CPU hours.
+About 24 books (15 million tokens): cloud takes minutes to tens of minutes (paid cloud embedding is fast and inexpensive; free tiers are rate-limited and the app waits); local GPU 15–30 minutes; local CPU hours.
 
 ## In a notebook
 
@@ -522,13 +525,10 @@ There is no switch: just ask. The passages sent with a question and the \`source
 
 ## Which model
 
-| Model | Where | Notes |
+| Kind | Where | Notes |
 |---|---|---|
-| \`gemini-embedding-001\`, \`gemini-embedding-2\` | **Google Gemini** | Cloud, multilingual, fast |
-| \`gemini/gemini-embedding-001\`… | **9Router** | The same, through 9Router |
-| \`bge-m3\` | .gguf file (llama.cpp) | Local, very good across languages |
-| \`Qwen3-Embedding-0.6B\` | .gguf file | Local, strong multilingual |
-| \`embeddinggemma-2\` | .gguf file | Local, light (~300 MB), good at code |
+| **Cloud multilingual embedding** | API providers or gateways | Fast, accurate for mixed Vietnamese and English material |
+| **Local multilingual \`.gguf\` embedding** | **llama.cpp** model folders | Runs privately on this computer and handles cross-language search well |
 
 **English-only** models are nearly useless for Vietnamese questions.
 
@@ -548,7 +548,7 @@ There is no switch: just ask. The passages sent with a question and the \`source
 
 ## Reranker and follow-up questions
 
-- **Reranker** (optional, end of the tab): reorders the ~20 best passages for better accuracy, a little slower. E.g. bge-reranker-v2-m3 (GGUF) or a provider with \`/rerank\` (Jina, Cohere, vLLM…).
+- **Reranker** (optional, end of the tab): reorders the ~20 best passages for better accuracy, a little slower. Use a local GGUF reranker model or a provider with \`/rerank\`.
 - **Follow-up questions** ("what is it used for?"): the model rewrites them into a few clear queries before searching (8 seconds at most). They show on the **Last reply got … passages** line in Context.
 
 ## When something fails
@@ -655,8 +655,11 @@ Each message carries about 1,000 tokens of drawing instructions. Not needed? Tur
 | **Image** | Drawing when you ask in a chat, Trev or agent run |
 | **Voice** | Reading notebook podcasts and videos |
 | **Title** | Naming a chat after its first answer, in the chat's language. None picked (or **Turn off**): a chat is named after its first line. Chats you renamed keep their name |
+| **Agent** | Global **Plan model** (step 1 and recovery after a failed tool call) and **Subagent model** (read-only subagents in normal runs); both default to **Same model** (the run's chat model) and support cross-provider selection |
 
-On the Embedding, Image, Voice and Title tabs the provider box also has **sub providers**: a saved address and key of their own (**OpenAI-compatible** or **Google SDK**).
+On the Embedding, Image, Voice, Title and Agent tabs the provider box also has **sub providers**: a saved address and key of their own (**OpenAI-compatible** or **Google SDK**). The model picker uses the same searchable dropdown as chat (icons, starred models first, and custom model entry).
+
+![The Agent tab on Models](help:models-agent)
 
 ## Each row's buttons (Text tab)
 
@@ -669,7 +672,7 @@ On the Embedding, Image, Voice and Title tabs the provider box also has **sub pr
 
 ## Search, filter and remove
 
-- **The filter box:** several words in any order (\`gemini flash\`), \`-word\` to exclude (\`openrouter -free\`).
+- **The filter box:** several words in any order (\`chat mini\`), \`-word\` to exclude (\`cloud -free\`).
 - **Quick filters:** **Starred**, **Not hidden**, **Hidden**, **Vision**, **Free**, **Customized**, **Failed**, each with a count.
 - **Hide**, **Show hidden**, **Remove shown**, **Test all** act on **every filtered model**, other pages included. The table shows 20 per page.
 - **Hiding** differs from **removing**: a removed model disappears everywhere and **Reload** doesn't bring it back. **Removed models** at the bottom brings it back, or **Bring all back**.

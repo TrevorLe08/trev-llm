@@ -29,6 +29,7 @@ import EmbeddingPanel from '@/components/models/EmbeddingPanel.tsx';
 import ImagePanel from '@/components/models/ImagePanel.tsx';
 import VoicePanel from '@/components/models/VoicePanel.tsx';
 import TitlePanel from '@/components/models/TitlePanel.tsx';
+import AgentModelsPanel from '@/components/models/AgentModelsPanel.tsx';
 import PriceList from '@/components/models/PriceList.tsx';
 
 const PAGE = 20; // models per page of the table
@@ -49,8 +50,8 @@ export default function ModelsPage() {
   const s = useStore(useShallow((st) => ({ providerId: st.providerId, tests: st.tests })));
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  // text models chat; an embedding model only helps notebook search; an image model draws for image_create; a title model names chats
-  const tab = (['embedding', 'image', 'voice', 'title'] as const).find((t) => t === params.get('tab')) ?? '';
+  // text models chat; an embedding model only helps notebook search; an image model draws for image_create; a title model names chats; agent picks plan/subagent models
+  const tab = (['embedding', 'image', 'voice', 'title', 'agent'] as const).find((t) => t === params.get('tab')) ?? '';
   const [q, setQ] = useState('');
   const [only, setOnly] = useState<keyof typeof FILTERS>('all');
   const [testingAll, setTestingAll] = useState(false);
@@ -119,7 +120,9 @@ export default function ModelsPage() {
                   ? "The model that reads a notebook's podcasts aloud."
                   : tab === 'title'
                     ? 'The model that names a chat after its first exchange.'
-                    : 'Configure each model (system prompt, parameters), test whether models work, and load / unload local models.'}
+                    : tab === 'agent'
+                      ? 'Models used for Agent planning rounds and read-only subagents (across any provider).'
+                      : 'Configure each model (system prompt, parameters), test whether models work, and load / unload local models.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -131,6 +134,7 @@ export default function ModelsPage() {
                 ['image', 'Image', 'The model the AI draws pictures with'],
                 ['voice', 'Voice', "The model that reads a notebook's podcasts aloud"],
                 ['title', 'Title', 'The model that names a chat after its first exchange'],
+                ['agent', 'Agent', 'Models used for Agent planning and subagents'],
               ] as const
             ).map(([id, label, title]) => (
               <button
@@ -170,7 +174,9 @@ export default function ModelsPage() {
           )}
         </div>
 
-        {tab === 'title' ? (
+        {tab === 'agent' ? (
+          <AgentModelsPanel />
+        ) : tab === 'title' ? (
           <TitlePanel />
         ) : tab === 'voice' ? (
           <VoicePanel />

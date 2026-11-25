@@ -1,4 +1,5 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { defaultLocation } from './location.ts';
@@ -133,6 +134,13 @@ CREATE TABLE IF NOT EXISTS model_stars (provider_id TEXT NOT NULL, model TEXT NO
 CREATE TABLE IF NOT EXISTS model_icons (provider_id TEXT NOT NULL, model TEXT NOT NULL, icon TEXT NOT NULL, PRIMARY KEY (provider_id, model));
 CREATE TABLE IF NOT EXISTS model_hidden (provider_id TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY (provider_id, model));
 CREATE TABLE IF NOT EXISTS model_removed (provider_id TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY (provider_id, model));
+CREATE TABLE IF NOT EXISTS agent_projects (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  dirs_json TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 `);
 // Tool-using replies store their rounds (text + tool calls) here; added after the first release.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('messages', 'steps_json')) db.exec('ALTER TABLE messages ADD COLUMN steps_json TEXT');
@@ -144,6 +152,8 @@ if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conver
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'notebook_id')) db.exec('ALTER TABLE conversations ADD COLUMN notebook_id TEXT');
 // An agent run (agent/tools.ts): the folder on this computer it works in; NULL = an ordinary chat.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'agent_dir')) db.exec('ALTER TABLE conversations ADD COLUMN agent_dir TEXT');
+// Agent project (one or more folders on this computer) that this agent run belongs to; NULL = legacy or no-folder run.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'agent_project_id')) db.exec('ALTER TABLE conversations ADD COLUMN agent_project_id TEXT');
 // Its options (agent/tools.ts AgentOptions as JSON): approval mode and limits; NULL = the defaults.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'agent_json')) db.exec('ALTER TABLE conversations ADD COLUMN agent_json TEXT');
 // A note the user writes in a notebook is a text source with note = 1 (routes/notebooks.ts).
@@ -211,6 +221,18 @@ if (!get("SELECT 1 FROM app_settings WHERE key = 'native-apis'")) {
   run("UPDATE providers SET kind = 'gemini', base_url = 'https://generativelanguage.googleapis.com' WHERE kind = 'openai' AND base_url LIKE 'https://generativelanguage.googleapis.com%'");
   run("INSERT INTO app_settings (key, value) VALUES ('native-apis', '1')");
 }
+// Existing agent runs with a folder become single-folder Agent projects once (idempotent backfill).
+for (const { agent_dir: dir } of all<{ agent_dir: string }>("SELECT DISTINCT agent_dir FROM conversations WHERE agent_dir IS NOT NULL AND agent_dir != '' AND agent_project_id IS NULL")) {
+  const dirsJson = JSON.stringify([dir]);
+  let row = get<{ id: string }>('SELECT id FROM agent_projects WHERE dirs_json = ?', dirsJson);
+  if (!row) {
+    const id = randomUUID();
+    const now = Date.now();
+    run('INSERT INTO agent_projects (id, name, dirs_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', id, path.basename(dir) || dir, dirsJson, now, now);
+    row = { id };
+  }
+  run('UPDATE conversations SET agent_project_id = ? WHERE agent_dir = ? AND agent_project_id IS NULL', row.id, dir);
+}
 
 export interface ProviderRow {
   id: string;
@@ -232,6 +254,7 @@ export interface ConversationRow {
   project_id: string | null;
   notebook_id: string | null;
   agent_dir: string | null;
+  agent_project_id: string | null;
   agent_json: string | null;
   created_at: number;
   updated_at: number;
@@ -285,6 +308,13 @@ export interface MessageRow {
   model: string | null;
   auto: number;
   created_at: number;
+}
+export interface AgentProjectRow {
+  id: string;
+  name: string;
+  dirs_json: string;
+  created_at: number;
+  updated_at: number;
 }
 export interface AttachmentRow {
   id: string;

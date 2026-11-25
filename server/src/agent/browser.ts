@@ -1,12 +1,13 @@
 import { existsSync, statSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer, { type Browser, type CDPSession, type KeyInput, type MouseOptions, type Page } from 'puppeteer-core';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { z } from 'zod';
 import type { Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
 import { headless, PAGE } from '../chat/video-render.ts';
 import { LOCAL, ownApp } from './screenshot.ts';
-import { approvalOf, inDir, type ApprovalSrc } from './tools.ts';
+import { approvalOf, inWorkspace, workspaceRoots, type ApprovalSrc } from './tools.ts';
 
 // The agent's hands on a page it made: a headless browser that stays open between calls, read as text with a number
 // on each thing to click or type in (Claude Code's read_page and click by ref), so a model that cannot see images uses
@@ -109,7 +110,7 @@ const acting = new Set<string>(); // chats whose agent is doing a browser step n
 const viewSize = new Map<string, { width: number; height: number; deviceScaleFactor: number }>(); // each chat's browser view, for the window to fill it
 
 // Why an address may not be opened, or null when it may.
-function refusal(raw: string, dir: string | null): string | null {
+function refusal(raw: string, dirs: string | string[] | null): string | null {
   let u: URL;
   try {
     u = new URL(raw);
@@ -119,8 +120,9 @@ function refusal(raw: string, dir: string | null): string | null {
   if (u.protocol === 'about:') return null;
   if (u.protocol === 'chrome-error:') return 'The page could not be loaded: is its server running?';
   if (u.protocol === 'file:') {
+    const roots = workspaceRoots(dirs);
     try {
-      if (dir && inDir(dir, fileURLToPath(u))) return null;
+      if (roots.length && inWorkspace(roots, fileURLToPath(u))) return null;
     } catch {
       // outside the folder
     }
@@ -134,23 +136,24 @@ function refusal(raw: string, dir: string | null): string | null {
 // Why a request a page makes is stopped, or null (`main`: the top page is being sent there, by a link or a redirect).
 // What a page loads from the web (fonts, scripts) goes through; a file outside the folder (an <iframe> or <img> of
 // file:///C:/…) and the app's own server never do, in any frame.
-export function stopped(url: string, main: boolean, dir: string | null) {
-  const why = refusal(url, dir);
+export function stopped(url: string, main: boolean, dirs: string | string[] | null) {
+  const why = refusal(url, dirs);
   return why && (main || url.startsWith('file:') || ownApp(url)) ? why : null;
 }
 
 // What the agent or the user typed as an address: a local URL ("localhost:5173" too) or a file of the folder.
-function addressOf(target: string, dir: string | null): { url: string } | { why: string } {
+function addressOf(target: string, dirs: string | string[] | null): { url: string } | { why: string } {
   if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(target)) target = `http://${target}`;
   if (/^[a-z][a-z0-9+.-]+:/i.test(target)) { // "C:\…" is a path, not an address
-    const why = refusal(target, dir);
+    const why = refusal(target, dirs);
     return why ? { why } : { url: target };
   }
-  if (!dir) return { why: 'This run has no working folder: give a local URL (http://localhost:…).' };
-  const file = inDir(dir, target);
+  const roots = workspaceRoots(dirs);
+  if (!roots.length) return { why: 'This run has no working folder: give a local URL (http://localhost:…).' };
+  const file = inWorkspace(roots, target).full;
   if (!existsSync(file) || statSync(file).isDirectory()) return { why: `No file ${target}` };
   const url = pathToFileURL(file).href;
-  const why = refusal(url, dir);
+  const why = refusal(url, dirs);
   return why ? { why } : { url };
 }
 
@@ -312,6 +315,16 @@ async function hands(s: Session | undefined, off: boolean) {
 }
 
 // What the view shows: the latest picture of the tab in use.
+// The page at the window's size in CSS pixels. Taken at the screen's scale and made smaller here: a screenshot clipped
+// with scale 1/dpr redraws the page at that scale, which the desktop webview showed, so it shrank on every click.
+async function cssShot(page: Page, width: number, height: number, dpr: number) {
+  const full = await page.screenshot({ type: 'jpeg', quality: 60 });
+  if (dpr <= 1) return full;
+  const canvas = createCanvas(width, height);
+  canvas.getContext('2d').drawImage(await loadImage(Buffer.from(full)), 0, 0, width, height);
+  return canvas.encode('jpeg', 60);
+}
+
 function show(s: Session, page: Page, frame: Buffer) {
   const t = s.tabs.find((t) => t.page === page);
   if (t) t.frame = frame;
@@ -322,7 +335,7 @@ function show(s: Session, page: Page, frame: Buffer) {
 
 // A tab as the agent and the user use it: streamed live to the view, its problems kept for the agent, and every
 // address that leaves this computer stopped.
-async function setUp(s: Session, page: Page, key: string, dir: string | null, label?: string) {
+async function setUp(s: Session, page: Page, key: string, dir: string | string[] | null, label?: string) {
   // The server runs under tsx, whose build wraps a function inside a function with __name(…): one sent to the page
   // (the pointer's, "Thinking"'s) failed there, "__name is not defined", and drew nothing
   await page.evaluateOnNewDocument(NAMES).catch(() => undefined);
@@ -397,7 +410,7 @@ async function useTab(s: Session, page: Page, key: string) {
   if (frame) show(s, page, frame);
 }
 
-async function session(key: string, dir: string | null, open: boolean) {
+async function session(key: string, dir: string | string[] | null, open: boolean) {
   let s = sessions.get(key);
   if (s && !s.browser.connected) s = undefined;
   if (!s) {
@@ -435,7 +448,7 @@ async function session(key: string, dir: string | null, open: boolean) {
 // `did`: what the call just did, as the first line (the chat shows it on the step: client lib/tool-label.ts).
 // `whole`: the whole page (open, snapshot); after an action on the same page only what changed, as every result stays
 // in the run's context: a page of 4,000 characters read again after each of 20 clicks is 80,000 more.
-async function look(s: Session, dir: string | null, did = '', whole = false) {
+async function look(s: Session, dir: string | string[] | null, did = '', whole = false) {
   const lead = did && `${did}\n\n`;
   // interception does not see every address (file:), so where the page is now is checked too
   const why = s.blocked ? refusal(s.blocked, dir) : refusal(s.page.url(), dir);
@@ -494,16 +507,38 @@ async function look(s: Session, dir: string | null, did = '', whole = false) {
   let textPart = `Text of the page:\n${text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n…[cut]` : text || '(none)'}`;
   let itemsPart = `What you can click or type in (the numbers change when the page does: use the latest):\n${items || '(nothing)'}${p.more ? `\n…[only the first ${MAX_ITEMS}]` : ''}`;
   if (!whole && before?.url === url) {
-    const was = new Set(before.lines);
-    const now = new Set(lines);
-    const changed = [...before.lines.filter((l) => !now.has(l)).map((l) => `- ${l}`), ...lines.filter((l) => !was.has(l)).map((l) => `+ ${l}`)].map((l) => l.slice(0, 200));
+    const oldLines = before.lines;
+    const newLines = lines;
+    let head = 0;
+    while (head < oldLines.length && head < newLines.length && oldLines[head] === newLines[head]) head++;
+    let tail = 0;
+    while (tail < oldLines.length - head && tail < newLines.length - head && oldLines[oldLines.length - 1 - tail] === newLines[newLines.length - 1 - tail]) tail++;
+    const oldMid = oldLines.slice(head, oldLines.length - tail);
+    const newMid = newLines.slice(head, newLines.length - tail);
+    const oldCounts = new Map<string, number>();
+    const newCounts = new Map<string, number>();
+    for (const l of oldMid) oldCounts.set(l, (oldCounts.get(l) ?? 0) + 1);
+    for (const l of newMid) newCounts.set(l, (newCounts.get(l) ?? 0) + 1);
+    const removed: string[] = [];
+    const added: string[] = [];
+    for (const l of oldMid) {
+      const n = newCounts.get(l) ?? 0;
+      if (n > 0) newCounts.set(l, n - 1);
+      else removed.push(`- ${l}`);
+    }
+    for (const l of newMid) {
+      const n = oldCounts.get(l) ?? 0;
+      if (n > 0) oldCounts.set(l, n - 1);
+      else added.push(`+ ${l}`);
+    }
+    const changed = (removed.length || added.length ? [...removed, ...added] : [...oldMid.map((l) => `- ${l}`), ...newMid.map((l) => `+ ${l}`)]).map((l) => l.slice(0, 200));
     if (changed.length <= MAX_CHANGED) textPart = changed.length ? `What changed in the text of the page (- gone, + new):\n${changed.join('\n')}` : 'The text of the page did not change.';
     if (items === before.items) itemsPart = 'What you can click or type in: as before, with the same numbers (browser_snapshot gives the whole page again).';
   }
   return {
     ok: true,
     // for the user to watch, and the model to see: at the window's size in CSS pixels, however sharp the view draws it
-    picture: await s.page.screenshot({ type: 'jpeg', quality: 60, ...((vp.deviceScaleFactor ?? 1) > 1 && { clip: { x: 0, y: 0, width: vp.width, height: vp.height, scale: 1 / vp.deviceScaleFactor! } }) }).catch(() => undefined),
+    picture: await cssShot(s.page, vp.width, vp.height, vp.deviceScaleFactor ?? 1).catch(() => undefined),
     text: lead + [
       `${p.title || '(no title)'} · ${url}${whole ? `\nWindow ${vp.width}×${vp.height} px (x and y of browser_click and browser_drag are pixels in it).` : ''}`,
       textPart,
@@ -518,8 +553,9 @@ async function look(s: Session, dir: string | null, did = '', whole = false) {
 
 // `vision`: the model can see images, so browser_snapshot may send the page as a picture (a canvas, a 3D scene, a layout).
 // `key`: the chat whose browser it is (its live view: watchPage).
-export function browserTools(dir: string | null, approval: ApprovalSrc = 'ask', mustPlan = false, vision: () => boolean = () => false, key = dir ?? ''): [string, Entry][] {
-  const actKey = () => (approvalOf(approval) === 'all' || mustPlan ? null : `agent:${dir ?? ''}:browser`); // held: no card for a refusal
+export function browserTools(dir: string | string[] | null, approval: ApprovalSrc = 'ask', mustPlan = false, vision: () => boolean = () => false, key = (Array.isArray(dir) ? dir.join('|') : dir) ?? ''): [string, Entry][] {
+  const scopeKey = Array.isArray(dir) ? dir.join('|') : (dir ?? '');
+  const actKey = () => (approvalOf(approval) === 'all' || mustPlan ? null : `agent:${scopeKey}:browser`); // held: no card for a refusal
   // Stop ends a call that waits on the page, not the page: the user takes it over as it is (a step under way, a page
   // loading, may still finish meanwhile)
   const during = async <T>(signal: AbortSignal, work: () => Promise<T>) => {
@@ -581,6 +617,77 @@ export function browserTools(dir: string | null, approval: ApprovalSrc = 'ask', 
     return session(key, dir, false);
   };
   const settle = (s: Session) => s.page.waitForNetworkIdle({ idleTime: 300, timeout: SETTLE_MS }).catch(() => undefined);
+  const doClick = async (s0: Session, a: Record<string, unknown>) => {
+    const p = await point(s0, a);
+    if (p) {
+      await glide(s0, p.x, p.y);
+      await press(s0);
+      await s0.page.mouse.click(p.x, p.y);
+      return { did: `Clicked at ${p.x}, ${p.y}.`, pointer: p.pointer };
+    }
+    const { s, el, name, pointer } = await at(a);
+    const vp = await size(s);
+    if (pointer) await glide(s, pointer[0] * vp.width, pointer[1] * vp.height);
+    await press(s);
+    await el.click();
+    return { did: `Clicked "${name}".`, pointer };
+  };
+  const doType = async (a: Record<string, unknown>): Promise<{ ok: true; s: Session; did: string; pointer?: [number, number]; entered: boolean } | { ok: false; text: string }> => {
+    const { s, el, name, pointer } = await at(a);
+    const text = String(a.text ?? '');
+    let entered = false;
+    if (await el.evaluate((e) => e.tagName === 'SELECT')) {
+      const value = await el.evaluate((e, t) => [...(e as HTMLSelectElement).options].find((o) => o.value === t || o.text.trim() === t)?.value, text);
+      if (value === undefined) return { ok: false, text: `The select has no option "${text}": its options are in the list.` };
+      await el.select(value);
+    } else {
+      const vp = await size(s);
+      if (pointer) await glide(s, pointer[0] * vp.width, pointer[1] * vp.height);
+      await press(s);
+      await el.focus();
+      // a field's old text is selected and removed; an editable block (no select()) is typed on to
+      if (await el.evaluate((e) => 'select' in e && ((e as HTMLInputElement).select(), true))) await s.page.keyboard.press('Backspace');
+      await el.type(text, { delay: Math.min(50, 1500 / Math.max(1, text.length)) }); // as typed, for the user watching
+      if (a.enter === true || a.enter === 'true') {
+        await el.press('Enter');
+        entered = true;
+      }
+    }
+    return { ok: true, s, did: `Typed in "${name}".`, pointer, entered };
+  };
+  const doPress = async (s: Session, a: Record<string, unknown>): Promise<{ ok: true; did: string } | { ok: false; text: string }> => {
+    const parts = String(a.keys ?? '').split('+').map((k) => keyName(k.trim())).filter(Boolean);
+    if (!parts.length) return { ok: false, text: 'keys is empty: give a key, e.g. "Enter" or "Control+z".' };
+    const hold = Math.min(MAX_HOLD_MS, Math.max(0, Number(a.hold_ms) || 0));
+    const times = Math.min(20, Math.max(1, Math.floor(Number(a.times) || 1)));
+    const kb = s.page.keyboard;
+    try {
+      for (let i = 0; i < times; i++) {
+        for (const k of parts) await kb.down(k as KeyInput);
+        if (hold) await new Promise((ok) => setTimeout(ok, hold));
+        for (const k of [...parts].reverse()) await kb.up(k as KeyInput);
+      }
+    } catch (err) {
+      return { ok: false, text: `${(err as Error).message}. Keys are named as in a browser: Enter, Escape, Tab, Backspace, ArrowUp, Space, a, 1, F5, Control, Shift, Alt.` };
+    }
+    return { ok: true, did: `Pressed ${parts.map((k) => (k === ' ' ? 'Space' : k)).join('+')}${hold ? ` for ${hold} ms` : ''}${times > 1 ? ` ${times} times` : ''}.` };
+  };
+  const doScroll = async (s: Session, a: Record<string, unknown>) => {
+    if (a.ref !== undefined && a.ref !== null && a.ref !== '') {
+      const { name, pointer } = await at(a);
+      return { did: `Scrolled to "${name}".`, pointer };
+    }
+    const down = Number(a.down) || 600;
+    await showCursor(s);
+    // in small turns of the wheel, so it scrolls as a hand does
+    const turns = Math.max(1, Math.round(Math.abs(down) / 80));
+    for (let i = 0; i < turns; i++) {
+      await s.page.mouse.wheel({ deltaY: down / turns });
+      await sleep(20);
+    }
+    await sleep(300); // smooth scrolling
+    return { did: `Scrolled ${down > 0 ? 'down' : 'up'} ${Math.abs(down)} px.`, pointer: undefined as [number, number] | undefined };
+  };
   const ref = { type: 'number', description: 'Its [number] in the latest result' };
   // shown to the user over the page as the step runs, as run_command's description
   const description = { type: 'string', description: 'For the user: this step in 3 to 10 words' };
@@ -591,7 +698,7 @@ export function browserTools(dir: string | null, approval: ApprovalSrc = 'ask', 
       {
         def: fn(
           'browser_open',
-          'Open a page on this computer to try what you built: a dev server at http://localhost:… (start it first) or an .html file of the folder. Returns its text and a numbered list of what can be clicked or typed in, for the other browser_ tools; each of them returns what it changed. The page stays open.',
+          'LOCALHOST AND WORKSPACE FILES ONLY (never pass external https:// web URLs — use web_fetch or web_search for external websites). Open a page on this computer to try what you built: a dev server at http://localhost:… (start it first) or an .html file of the folder. Returns its text and a numbered list of what can be clicked or typed in, for the other browser_ tools (prefer browser_batch for multi-step form filling or short click sequences). The page stays open.',
           {
             url: { type: 'string', description: 'A local URL (e.g. http://localhost:5173/login) or a file path in the working folder' },
             width: { type: 'number', description: 'Window width in pixels (default 1280; 390 to try it as on a phone)' },
@@ -602,7 +709,7 @@ export function browserTools(dir: string | null, approval: ApprovalSrc = 'ask', 
         ),
         // the user is asked before a browser opens in front of them (unless the run may do anything); going to another
         // page in an open one only looks, and only at this computer
-        approvalKey: () => (approvalOf(approval) === 'all' || sessions.get(key)?.browser.connected ? null : `agent:${dir ?? ''}:browser-open`),
+        approvalKey: () => (approvalOf(approval) === 'all' || sessions.get(key)?.browser.connected ? null : `agent:${scopeKey}:browser-open`),
         run: (a, signal) =>
           during(signal, async () => {
             const to = addressOf(String(a.url ?? '').trim(), dir);
@@ -654,21 +761,9 @@ export function browserTools(dir: string | null, approval: ApprovalSrc = 'ask', 
         run: (a, signal) =>
           during(signal, async () => {
             const s0 = await now();
-            const p = await point(s0, a);
-            if (p) {
-              await glide(s0, p.x, p.y);
-              await press(s0);
-              await s0.page.mouse.click(p.x, p.y);
-              await settle(s0);
-              return { ...(await look(s0, dir, `Clicked at ${p.x}, ${p.y}.`)), pointer: p.pointer };
-            }
-            const { s, el, name, pointer } = await at(a);
-            const vp = await size(s);
-            if (pointer) await glide(s, pointer[0] * vp.width, pointer[1] * vp.height);
-            await press(s);
-            await el.click();
-            await settle(s);
-            return { ...(await look(s, dir, `Clicked "${name}".`)), pointer };
+            const r = await doClick(s0, a);
+            await settle(s0);
+            return { ...(await look(s0, dir, r.did)), pointer: r.pointer };
           }),
       },
     ],
@@ -684,24 +779,10 @@ export function browserTools(dir: string | null, approval: ApprovalSrc = 'ask', 
         approvalKey: actKey,
         run: (a, signal) =>
           during(signal, async () => {
-            const { s, el, name, pointer } = await at(a);
-            const text = String(a.text ?? '');
-            if (await el.evaluate((e) => e.tagName === 'SELECT')) {
-              const value = await el.evaluate((e, t) => [...(e as HTMLSelectElement).options].find((o) => o.value === t || o.text.trim() === t)?.value, text);
-              if (value === undefined) return { ok: false, text: `The select has no option "${text}": its options are in the list.` };
-              await el.select(value);
-            } else {
-              const vp = await size(s);
-              if (pointer) await glide(s, pointer[0] * vp.width, pointer[1] * vp.height);
-              await press(s);
-              await el.focus();
-              // a field's old text is selected and removed; an editable block (no select()) is typed on to
-              if (await el.evaluate((e) => 'select' in e && ((e as HTMLInputElement).select(), true))) await s.page.keyboard.press('Backspace');
-              await el.type(text, { delay: Math.min(50, 1500 / Math.max(1, text.length)) }); // as typed, for the user watching
-              if (a.enter === true || a.enter === 'true') await el.press('Enter');
-            }
-            await settle(s);
-            return { ...(await look(s, dir, `Typed in "${name}".`)), pointer };
+            const r = await doType(a);
+            if (!r.ok) return r;
+            await settle(r.s);
+            return { ...(await look(r.s, dir, r.did)), pointer: r.pointer };
           }),
       },
     ],
@@ -723,23 +804,11 @@ export function browserTools(dir: string | null, approval: ApprovalSrc = 'ask', 
         run: (a, signal) =>
           during(signal, async () => {
             const s = await now();
-            const parts = String(a.keys ?? '').split('+').map((k) => keyName(k.trim())).filter(Boolean);
-            if (!parts.length) return { ok: false, text: 'keys is empty: give a key, e.g. "Enter" or "Control+z".' };
-            const hold = Math.min(MAX_HOLD_MS, Math.max(0, Number(a.hold_ms) || 0));
-            const times = Math.min(20, Math.max(1, Math.floor(Number(a.times) || 1)));
-            const kb = s.page.keyboard;
-            try {
-              for (let i = 0; i < times; i++) {
-                for (const k of parts) await kb.down(k as KeyInput);
-                if (hold) await new Promise((ok) => setTimeout(ok, hold));
-                for (const k of [...parts].reverse()) await kb.up(k as KeyInput);
-              }
-            } catch (err) {
-              return { ok: false, text: `${(err as Error).message}. Keys are named as in a browser: Enter, Escape, Tab, Backspace, ArrowUp, Space, a, 1, F5, Control, Shift, Alt.` };
-            }
+            const r = await doPress(s, a);
+            if (!r.ok) return r;
             await settle(s);
             await new Promise((ok) => setTimeout(ok, 150)); // a frame or two, for what the keys moved
-            return look(s, dir, `Pressed ${parts.map((k) => (k === ' ' ? 'Space' : k)).join('+')}${hold ? ` for ${hold} ms` : ''}${times > 1 ? ` ${times} times` : ''}.`);
+            return look(s, dir, r.did);
           }),
       },
     ],
@@ -806,21 +875,112 @@ export function browserTools(dir: string | null, approval: ApprovalSrc = 'ask', 
         approvalKey: () => null, // it only moves the view
         run: (a, signal) =>
           during(signal, async () => {
-            if (a.ref !== undefined && a.ref !== null && a.ref !== '') {
-              const { s, name, pointer } = await at(a);
-              return { ...(await look(s, dir, `Scrolled to "${name}".`)), pointer };
-            }
             const s = await now();
-            const down = Number(a.down) || 600;
-            await showCursor(s);
-            // in small turns of the wheel, so it scrolls as a hand does
-            const turns = Math.max(1, Math.round(Math.abs(down) / 80));
-            for (let i = 0; i < turns; i++) {
-              await s.page.mouse.wheel({ deltaY: down / turns });
-              await sleep(20);
+            const r = await doScroll(s, a);
+            return { ...(await look(s, dir, r.did)), ...(r.pointer ? { pointer: r.pointer } : {}) };
+          }),
+      },
+    ],
+    [
+      'browser_batch',
+      {
+        def: fn(
+          'browser_batch',
+          'Run several browser actions in one call (up to 15) on the current page—e.g. fill multiple form fields and click Submit—returning the page state once at the end. Stops early if an action fails or the page navigates.',
+          {
+            actions: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 15,
+              items: {
+                type: 'object',
+                properties: {
+                  kind: { type: 'string', enum: ['click', 'type', 'press', 'scroll', 'wait'] },
+                  ref,
+                  ...xy,
+                  text: { type: 'string', description: 'For type: text to type or option to pick' },
+                  enter: { type: 'boolean', description: 'For type: press Enter afterwards' },
+                  keys: { type: 'string', description: 'For press: key or combination' },
+                  hold_ms: { type: 'number', description: `For press: hold duration up to ${MAX_HOLD_MS}` },
+                  times: { type: 'number', description: 'For press: repeat count up to 20' },
+                  down: { type: 'number', description: 'For scroll: pixels down (negative: up)' },
+                  wait_ms: { type: 'number', description: 'For wait: milliseconds to pause (0 to 5000)' },
+                },
+                required: ['kind'],
+              },
+            },
+            description,
+          },
+          ['actions'],
+        ),
+        approvalKey: actKey,
+        run: (a, signal) =>
+          during(signal, async () => {
+            const s = await now();
+            const list = Array.isArray(a.actions) ? (a.actions as Record<string, unknown>[]) : [];
+            if (!list.length) return { ok: false, text: 'actions is empty: provide 1 to 15 browser actions.' };
+            const batch = list.slice(0, 15);
+            const startUrl = s.page.url();
+            const done: string[] = [];
+            let pointer: [number, number] | undefined;
+            let fail = '';
+            let stoppedNote = '';
+            for (let i = 0; i < batch.length; i++) {
+              if (signal.aborted) {
+                fail = 'Stopped by the user.';
+                break;
+              }
+              const step = batch[i];
+              const kind = String(step?.kind ?? '');
+              try {
+                if (kind === 'click') {
+                  const r = await doClick(s, step);
+                  done.push(r.did);
+                  if (r.pointer) pointer = r.pointer;
+                  await settle(s);
+                } else if (kind === 'type') {
+                  const r = await doType(step);
+                  if (!r.ok) {
+                    fail = `Step ${i + 1} (type) failed: ${r.text}`;
+                    break;
+                  }
+                  done.push(r.did);
+                  if (r.pointer) pointer = r.pointer;
+                  if (r.entered) await settle(s);
+                } else if (kind === 'press') {
+                  const r = await doPress(s, step);
+                  if (!r.ok) {
+                    fail = `Step ${i + 1} (press) failed: ${r.text}`;
+                    break;
+                  }
+                  done.push(r.did);
+                  await settle(s);
+                } else if (kind === 'scroll') {
+                  const r = await doScroll(s, step);
+                  done.push(r.did);
+                  if (r.pointer) pointer = r.pointer;
+                } else if (kind === 'wait') {
+                  const ms = Math.min(5000, Math.max(0, Number(step.wait_ms) || 300));
+                  await sleep(ms);
+                  done.push(`Waited ${ms} ms.`);
+                } else {
+                  fail = `Step ${i + 1} has unknown kind "${kind}".`;
+                  break;
+                }
+              } catch (err) {
+                fail = `Step ${i + 1} (${kind}) failed: ${(err as Error).message}`;
+                break;
+              }
+              if (s.blocked) break;
+              if (i < batch.length - 1 && s.page.url() !== startUrl) {
+                stoppedNote = `Stopped after step ${i + 1}/${batch.length} because the page navigated to ${s.page.url()} (refs changed).`;
+                break;
+              }
             }
-            await sleep(300); // smooth scrolling
-            return look(s, dir, `Scrolled ${down > 0 ? 'down' : 'up'} ${Math.abs(down)} px.`);
+            if (!fail && !s.blocked) await settle(s);
+            const lead = [`Ran ${done.length}/${batch.length} actions: ${done.join(' ') || 'none.'}`, stoppedNote, fail].filter(Boolean).join('\n');
+            const looked = await look(s, dir, lead);
+            return { ...looked, ok: fail ? false : looked.ok, ...(pointer ? { pointer } : {}) };
           }),
       },
     ],
@@ -872,7 +1032,7 @@ export async function pageState(key: string) {
 
 // Answered as soon as the page has the input, so the next one is not held up: a link it led to that leaves this
 // computer is stopped meanwhile, and pageState says so.
-export async function userInput(key: string, dir: string | null, i: z.infer<typeof UserInput>) {
+export async function userInput(key: string, dir: string | string[] | null, i: z.infer<typeof UserInput>) {
   if (i.kind === 'size') {
     // the view's size, kept for a browser not started yet; the open one's window follows it unless the agent set one
     const size = { width: i.width, height: i.height, deviceScaleFactor: Math.min(2, i.scale) }; // sharper costs more per frame

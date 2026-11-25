@@ -121,7 +121,7 @@ export interface ToolCall {
   file?: { id: string; path: string }; // a project file the call created (project_create_file)
   shot?: string; // the upload id of the picture it showed the model (screenshot): a thumbnail on its step
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height
-  sub?: { model: string; steps: ToolCall[] }; // a sub_agent call: its helper's model and steps so far (the run panel's Helpers tab)
+  sub?: { model: string; mode?: 'read' | 'write'; steps: ToolCall[] }; // a sub_agent call: its helper's model, mode and steps so far (the run panel's Helpers tab)
 }
 
 // One model turn of a tool-using reply: its text, then the tools it called.
@@ -181,6 +181,9 @@ export interface Conversation {
   project_id: string | null;
   notebook_id: string | null;
   agent_dir: string | null; // an agent run: the folder it works in, '' when it has no folder (it works in the app); null: a chat
+  agent_project_id?: string | null;
+  agent_dirs?: string[];
+  agent_project_name?: string | null;
   agent_json?: string | null; // its AgentOptions as JSON; null = the defaults
 }
 
@@ -197,9 +200,20 @@ export interface ConvSummary {
   project_id: string | null;
   notebook_id: string | null;
   agent_dir: string | null;
+  agent_project_id?: string | null;
+  agent_dirs?: string[];
+  agent_project_name?: string | null;
   updated_at: number;
   active?: boolean; // the server is still writing a reply in it
   waiting?: 'approval' | 'reply'; // an agent run that needs the user: a call to allow, or a question it asked
+}
+
+export interface AgentProject {
+  id: string;
+  name: string;
+  dirs: string[];
+  created_at: number;
+  updated_at: number;
 }
 
 // What the user picks for an agent run (server/src/agent/tools.ts AgentOptions).

@@ -79,7 +79,7 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 🧠 **Studio** | Study guide (kèm tóm tắt, ý chính, FAQ và bảng), flashcard, quiz (có chế độ Extend viết bài tập mới), sơ đồ tư duy, infographic (11 style, từ gọn tới chi tiết), slide (10 kiểu, Presenter hoặc Detailed, trình chiếu toàn màn hình, sửa riêng từng slide) và podcast |
 | 🎬 **Video** | Video giảng giải có thuyết minh, xuất MP4: slide theo 10 kiểu kèm ảnh minh hoạ, một người đọc, từ Brief (~1 phút) tới Long (~9 phút), các slide chuyển cảnh mờ dần sang nhau; ffmpeg ghép ngay trên máy trong vài giây |
 | 🎧 **Podcast** | Sáu dạng (deep dive, tóm tắt nhanh, phê bình, tranh luận, talk show, bài giảng) với 1–4 giọng, từ ngắn tới dài, đọc bằng giọng Edge miễn phí hoặc giọng Gemini, OpenAI; trình phát có sóng âm và kịch bản bên cạnh |
-| 🤖 **Agent** | Làm việc nhiều bước trong một folder (đọc, sửa file, chạy lệnh và dev server ở nền, đọc web, xem lại mọi thay đổi dạng diff, Undo cả lượt hay từng file), trên các notebook (ghi chú, kế hoạch học, mục Studio) hoặc ngay trong app, có mức duyệt, trình duyệt xem trực tiếp và **Ultracode** cho việc khó nhất |
+| 🤖 **Agent** | Làm việc nhiều bước trong các project cục bộ nhiều thư mục (đọc, sửa file, chạy lệnh và dev server ở nền, đọc web, xem lại mọi thay đổi dạng diff, Undo cả lượt hay từng file), trên các notebook (ghi chú, kế hoạch học, mục Studio) hoặc ngay trong app, có mức duyệt, trình duyệt xem trực tiếp, cấu hình Plan/Subagent model ở `Models → Agent` và **Ultracode** dùng worker subagent song song |
 | 🗂️ **Trevs** | Project có hướng dẫn và file nguồn riêng, nơi AI tạo được file Word, Excel, PowerPoint và PDF |
 | 🧩 **Giao diện thông minh** | Biểu đồ, máy tính, checklist, mốc thời gian, so sánh, form, bộ flashcard và quiz theo cấp độ, vẽ ngay trong chat |
 | 🖼️ **Tạo ảnh** | AI vẽ và sửa ảnh trong chat, Trev và Agent |
@@ -87,13 +87,14 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 🔒 **Riêng tư** | Mỗi provider gắn nhãn Local hay Cloud, chế độ Local only chặn cloud, khóa app tùy chọn, và dòng dưới ô chat cho biết tin nhắn đi đâu |
 | 💸 **Chi phí** | Token và tiền theo từng tin nhắn, từng chat và từng model, giá tự đặt được |
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối; tự chọn bảng màu, font và ảnh nền, ảnh nền tắt được mà không phải xoá |
-| 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 16 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
+| 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
 
-## Có gì mới ở 1.1.0
+## Có gì mới ở 1.2.0
 
-- **Studio:** video có thuyết minh (MP4), thêm 5 kiểu slide và 4 style poster, đổi style sau khi tạo, slide Presenter hoặc Detailed, trình chiếu toàn màn hình, sửa riêng một slide kèm Undo, video Brief, chuyển cảnh mờ dần giữa các slide, mức chi tiết cho infographic.
+- **Studio:** video có thuyết minh (MP4), thêm 5 kiểu slide và 4 style poster, đổi style sau khi tạo, slide Presenter hoặc Detailed, trình chiếu toàn màn hình, sửa riêng một slide kèm Undo, video Brief, chuyển cảnh mờ dần giữa các slide, mức chi tiết cho infographic, và Quiz thêm dạng chọn nhiều, điền khuyết, ghép cặp cùng làm lại câu sai/bỏ qua.
 - **Notebooks:** **/tutor**, gia sư kiểu Socrates dựa trên nguồn của bạn; chat notebook không dùng MCP hay skill mà bạn không gọi.
-- **Agent:** bảng lượt chạy mới, trình duyệt xem trực tiếp và dùng được, effort tới Max và **Ultracode**, chip skill và `skill_create`.
+- **Agent:** project cục bộ chứa nhiều thư mục (tạo/sửa bằng hộp thoại), bảng lượt chạy mới, trình duyệt xem trực tiếp và dùng được, effort tới Max và **Ultracode** kèm **worker subagent** song song (sửa file & chạy lệnh theo phạm vi dưới cơ chế duyệt), cấu hình Plan/Subagent model dùng chung ở **Models → Agent**, chip skill và `skill_create`.
+- **Giao diện Models:** dropdown tìm kiếm model thống nhất (kèm icon, model gắn sao ở đầu và gõ tên model tuỳ ý) dùng chung giữa Chat và tất cả các tab ở trang Models.
 
 ## Công nghệ
 
@@ -137,7 +138,7 @@ Muốn có icon ngoài Desktop: chuột phải `Trev LLM.bat` → Send to → De
 ### Những bước đầu tiên
 
 1. **Settings → Providers → Add provider**, chọn một hãng, dán API key, **Add**, rồi **Test connection**.
-2. Chọn provider và model ở thanh trên, hoặc để **Auto**.
+2. Chọn provider ở dải phía trên ô chat và chọn model ở dưới ô chat, hoặc để **Auto**.
 3. Mở **Notebooks**, tạo một notebook và thả tài liệu môn học vào.
 
 Trang **Help** trong app (thanh bên, `/help`) hướng dẫn mọi thứ kèm hình, bằng tiếng Việt và tiếng Anh.
@@ -160,7 +161,7 @@ Trang **Help** trong app (thanh bên, `/help`) hướng dẫn mọi thứ kèm h
 | Loại | Dùng cho | Ghi chú |
 |---|---|---|
 | **OpenAI-compatible** | OpenAI, OpenRouter, 9router, Ollama, hầu hết server | Với OpenAI, `max_tokens` được gửi thành `max_completion_tokens` |
-| **Anthropic-compatible** | Claude, và dịch vụ nói cùng Messages API | Có prompt caching, phần suy nghĩ và mức effort; không gửi `temperature`/`top_p` (Claude 4.7 trở lên từ chối) |
+| **Anthropic-compatible** | Claude, và dịch vụ nói cùng Messages API | Có prompt caching, phần suy nghĩ và mức effort; không gửi `temperature`/`top_p` (các bản Claude mới từ chối) |
 | **Google SDK (Gemini)** | Gemini với key của Google AI Studio | API riêng của Google qua `@google/genai`: chat có gọi tool (giữ chữ ký thought), embedding, ảnh (Gemini và Imagen) và giọng đọc |
 
 - Danh sách model bỏ những model không chat được (embedding, giọng nói, tạo ảnh, video).
@@ -168,7 +169,7 @@ Trang **Help** trong app (thanh bên, `/help`) hướng dẫn mọi thứ kèm h
 - **Giá:** Models → Settings của một model → *Price (USD per 1M tokens)*. Có giá thì mỗi câu trả lời hiện số tiền, trang Usage cộng tổng.
 - Key lưu trên máy này (`server/data/app.db`, không mã hóa) và không bao giờ gửi về trình duyệt.
 
-Trang **Models** có năm tab: **Text** (model chat), **Embedding** (tìm theo nghĩa trong notebook), **Image** (vẽ ảnh), **Voice** (podcast và video) và **Title** (đặt tên chat). Tab Embedding, Image, Voice và Title dùng được **sub provider** (**Add a sub provider…**): địa chỉ, key và loại API riêng (OpenAI-compatible hoặc Google SDK). Anthropic không có API cho embedding, ảnh hay giọng đọc.
+Trang **Models** có sáu tab: **Text** (model chat), **Embedding** (tìm theo nghĩa trong notebook), **Image** (vẽ ảnh), **Voice** (podcast và video), **Title** (đặt tên chat) và **Agent** (đặt **Plan model** và **Subagent model** dùng chung, mặc định là **Same model**). Các tab Embedding, Image, Voice, Title và Agent đều dùng chung dropdown tìm kiếm model như khung chat và dùng được **sub provider** (**Add a sub provider…**): địa chỉ, key và loại API riêng (OpenAI-compatible hoặc Google SDK). Anthropic không có API cho embedding, ảnh hay giọng đọc.
 
 ### Model chạy trên máy bằng llama.cpp
 
@@ -176,7 +177,7 @@ Trang **Models** có năm tab: **Text** (model chat), **Embedding** (tìm theo n
 2. **Models** → provider **llama.cpp** → **Add folder…** để chọn thư mục chứa file `.gguf` trong Explorer, chọn GPU, lưu.
 3. App tự bật `llama-server` ở chế độ router khi cần (chỉ nghe 127.0.0.1, có API key ngẫu nhiên) và tắt cùng app. Model được nạp khi chat hoặc bấm **Load**, có hiện % tiến độ.
 4. **Load settings** của từng model (context, GPU offload, batch, Flash Attention, KV cache, mmap/mlock, giới hạn suy nghĩ) được ghi vào `server/data/llama/models.ini`.
-5. **Card NVIDIA:** bản CUDA đọc prompt nhanh hơn rõ (RTX 5050, Nemotron 4B: khoảng 2.750 so với 1.850 token/s). Tải `llama-<bản>-bin-win-cuda-13.4-x64.zip` và `cudart-llama-bin-win-cuda-13.4-x64.zip` từ [release llama.cpp](https://github.com/ggml-org/llama.cpp/releases), giải nén chung một thư mục, chọn `llama-server.exe` trong đó bằng nút **Browse…**, rồi chọn GPU `CUDA0`. Chỉ cần driver NVIDIA mới, không cần CUDA Toolkit.
+5. **Card NVIDIA:** bản CUDA đọc prompt nhanh hơn rõ rệt so với Vulkan hay CPU. Tải `llama-<bản>-bin-win-cuda-13.4-x64.zip` và `cudart-llama-bin-win-cuda-13.4-x64.zip` từ [release llama.cpp](https://github.com/ggml-org/llama.cpp/releases), giải nén chung một thư mục, chọn `llama-server.exe` trong đó bằng nút **Browse…**, rồi chọn GPU `CUDA0`. Chỉ cần driver NVIDIA mới, không cần CUDA Toolkit.
 
 ### Notebooks
 
@@ -195,13 +196,18 @@ Một notebook gồm các **nguồn** (tối đa 300, tính cả ghi chú) và c
 
 ### Agent
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/agent-dark.png">
+  <img alt="Trang Agent trong Trev LLM" src="client/public/help-img/agent-light.png" width="640">
+</picture>
+
 Mục **Agent** ở thanh bên nhận một việc nhiều bước:
 
-- trong một **folder** bạn chọn bằng **Browse…**: đọc, sửa file, chạy lệnh, và Undo cả lượt;
+- trong một **project cục bộ** tạo hoặc sửa bằng **New Project** / **Edit** (chứa một hoặc nhiều thư mục trên máy): đọc, sửa file, chạy lệnh, và Undo cả lượt;
 - trên các **notebook**: đọc nguồn, viết ghi chú và kế hoạch học, tick nguồn, tạo mục Studio, kể cả podcast với đủ thông số;
-- hoặc **ngay trong app** khi không có folder.
+- hoặc **ngay trong app** (**No project (in app)**).
 
-**Approval** hỏi trước mọi thay đổi, chỉ hỏi trước lệnh và mục Studio, hoặc không hỏi gì. **Limits** (bước, token, tiền) mặc định không giới hạn, trừ khi bạn đặt. **Effort** cho lượt agent đi từ Low tới **Max**; **Ultracode** cho model suy nghĩ ở mức cao nhất, gấp đôi giới hạn bước và token bạn đặt, được giao việc đọc và tìm kiếm cho subagent cùng model, và luôn được dặn kiểm chứng mọi thứ.
+**Approval** hỏi trước mọi thay đổi, chỉ hỏi trước lệnh và mục Studio, hoặc không hỏi gì. **Limits** (bước, token, tiền) mặc định không giới hạn, trừ khi bạn đặt. **Plan model** và **Subagent model** (cho subagent chỉ đọc) cấu hình dùng chung tại **Models → Agent** (hỗ trợ chuyển đổi khác provider). **Effort** cho lượt agent đi từ Low tới **Max**; **Ultracode** cho model suy nghĩ ở mức cao nhất, gấp đôi giới hạn bước và token bạn đặt, luôn dùng model chính của lượt chạy cho subagent, giao việc song song cho **worker subagent** (`mode: "write"`) sửa file và chạy lệnh theo phạm vi tách biệt kèm khoá ghi theo file dưới cùng mức duyệt, và luôn được dặn kiểm chứng mọi thứ.
 
 - **Lệnh chạy nền:** dev server hay trình theo dõi file chạy với `background: true`; agent đọc output mới (`command_output`), chụp trang để kiểm, rồi tắt (`command_stop`). Tối đa 5 lệnh mỗi folder; tắt khi bấm **Stop** hoặc đóng app.
 - **Bấm thử trên trang:** `browser_open` mở một trang trên máy (dev server, hoặc file .html trong folder) bằng trình duyệt ẩn và trả về chữ của trang, với một con số trên mỗi nút, link và ô nhập; `browser_click`, `browser_type`, `browser_press` (phím, giữ hoặc tổ hợp), `browser_drag` (kéo chuột) và `browser_scroll` thao tác trên đó, nên model không xem được ảnh cũng dùng được; `browser_snapshot` với `look` gửi ảnh trang cho model xem được ảnh. Khung trình duyệt cạnh chat hiện trang trực tiếp, với con trỏ của agent di chuyển, cuộn và gõ trên đó. Bấm và gõ đều hỏi trước, trừ **Never ask**; link dẫn ra ngoài máy này không được mở.
@@ -266,6 +272,7 @@ Một **Trev** (project) có **Instructions** và **Sources**: từng file hoặ
 │       ├── tools/          MCP và skill
 │       ├── routes/         router Express
 │       └── core/           database, lỗi HTTP, job chạy nền, mạng
+├── desktop/                app desktop Tauri: trang thiết lập lần đầu, shell Rust, đóng gói bộ cài
 ├── scripts/                lệnh chạy pnpm dev và pnpm app
 └── Trev LLM.bat            chạy app hằng ngày
 ```
@@ -280,7 +287,7 @@ Test nằm ở `server/tests/` và `client/tests/`, cùng cấu trúc với `src
 | `pnpm build` | Kiểm kiểu server, build client |
 | `pnpm --filter server rag-eval data/rag-eval/<bộ>.json [--show]` | Chấm việc tìm đoạn của một notebook trên bộ câu hỏi có đáp án |
 
-Không đưa lên git: `server/data/` (dữ liệu của app, có cả API key: đừng bao giờ commit), và ghi chú riêng trong `beta/` và `.claude/`.
+Không đưa lên git: `server/data/` (dữ liệu của app, có cả API key: đừng bao giờ commit), và ghi chú riêng trong `.agent/` và `.claude/`.
 
 ## Lộ trình
 

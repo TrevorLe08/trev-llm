@@ -16,7 +16,7 @@ export interface ToolCall {
   file?: { id: string; path: string }; // a project file the call created, for the chat to link to
   shot?: string; // the upload id of the picture the call showed the model (screenshot): a thumbnail on its step
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height (agent/browser.ts)
-  sub?: { model: string; steps: ToolCall[] }; // a sub_agent call: its helper's model and steps so far, for the run panel's Helpers tab (agent/sub.ts)
+  sub?: { model: string; mode?: 'read' | 'write'; steps: ToolCall[] }; // a sub_agent call: its helper's model, mode and steps so far, for the run panel's Helpers tab (agent/sub.ts)
 }
 
 // One model turn: the text it wrote, then the tools it called (empty for the final answer).
@@ -144,25 +144,27 @@ export async function buildToolset(agent: false | { approval: ApprovalSrc; mustP
       run: async (a, signal) => (held(), runSkillScript(pick(a), String(a.script), Array.isArray(a.args) ? a.args.map(String) : [], signal)),
     });
     // Model-facing. Small local models skip steps and guess arguments unless told plainly, so the rules are explicit.
-    prompt = [
-      '# Skills',
-      'A skill is a folder of expert instructions (SKILL.md) for one kind of task, with optional scripts/, references/ and assets/. Following a skill gives far better results than working from memory.',
-      '',
-      'How to use skills:',
-      '1. Pick: before answering, compare the request with the descriptions below. If one fits (even partly), use it. If none fits, answer normally without mentioning skills.',
-      '2. Read first: call skill_read(skill) and read the whole SKILL.md before doing anything else. Do not start the task from the description alone.',
-      '3. Follow it: do the steps in the order SKILL.md gives them. Its rules ("always", "never", "must", formats, file names) override your own habits.',
-      '4. Open what it points to: when SKILL.md says to read a file for your case (references/…, a template, a schema), read it with skill_read(skill, path). Skip files that are not relevant to this request.',
-      agent
-        ? '5. Scripts: run them with skill_run exactly as SKILL.md shows. If the arguments are unclear, read the script with skill_read or run it with --help first; never invent options.'
-        : "5. Scripts: this chat cannot run a skill's scripts (only the Agent can). Do the parts you can without them, and tell the user to run the task in the Agent, or give the exact command to run themselves.",
-      '6. Check results: read the script output. If it failed, read the error, fix the cause (arguments, input file, missing step) and retry; do not report success you have not seen.',
-      '7. When unsure what the skill wants, re-read the relevant part of SKILL.md instead of guessing.',
-      '8. In the answer, say briefly which skill you used and what you did; do not paste the whole SKILL.md.',
-      '',
-      'Available skills (name: what it does and when to use it):',
-      ...(skillLines.length ? skillLines.map((s) => s.line) : ['(none yet)']),
-    ].join('\n');
+    if (skills.length) {
+      prompt = [
+        '# Skills',
+        'A skill is a folder of expert instructions (SKILL.md) for one kind of task, with optional scripts/, references/ and assets/. Following a skill gives far better results than working from memory.',
+        '',
+        'How to use skills:',
+        '1. Pick: before answering, compare the request with the descriptions below. If one fits (even partly), use it. If none fits, answer normally without mentioning skills.',
+        '2. Read first: call skill_read(skill) and read the whole SKILL.md before doing anything else. Do not start the task from the description alone.',
+        '3. Follow it: do the steps in the order SKILL.md gives them. Its rules ("always", "never", "must", formats, file names) override your own habits.',
+        '4. Open what it points to: when SKILL.md says to read a file for your case (references/…, a template, a schema), read it with skill_read(skill, path). Skip files that are not relevant to this request.',
+        agent
+          ? '5. Scripts: run them with skill_run exactly as SKILL.md shows. If the arguments are unclear, read the script with skill_read or run it with --help first; never invent options.'
+          : "5. Scripts: this chat cannot run a skill's scripts (only the Agent can). Do the parts you can without them, and tell the user to run the task in the Agent, or give the exact command to run themselves.",
+        '6. Check results: read the script output. If it failed, read the error, fix the cause (arguments, input file, missing step) and retry; do not report success you have not seen.',
+        '7. When unsure what the skill wants, re-read the relevant part of SKILL.md instead of guessing.',
+        '8. In the answer, say briefly which skill you used and what you did; do not paste the whole SKILL.md.',
+        '',
+        'Available skills (name: what it does and when to use it):',
+        ...skillLines.map((s) => s.line),
+      ].join('\n');
+    }
   }
 
   return { defs: [...entries.values()].map((e) => e.def), prompt, entries, errors, skillLines };

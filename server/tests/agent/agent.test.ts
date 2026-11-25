@@ -17,7 +17,10 @@ const { endJob, startJob } = await import('../../src/core/jobs.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { conversations, messages } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { agentOptions, agentTools, ultraOptions, dropOldResults, editText, inDir, psAnd } = await import('../../src/agent/tools.ts');
+const { agentOptions, agentTools, ultraOptions, dropOldResults, editText, inDir, pruneOldImages, psAnd } = await import('../../src/agent/tools.ts');
+const { browserTools } = await import('../../src/agent/browser.ts');
+const { webTools } = await import('../../src/agent/web.ts');
+const { canonicalCall, normalizeToolResult } = await import('../../src/agent/repair.ts');
 const { appAgentTools } = await import('../../src/agent/app.ts');
 const { notebookAgentTools } = await import('../../src/agent/notebooks.ts');
 
@@ -255,7 +258,8 @@ test('an agent run must call tools, has no ui format, and ends with finish', asy
   assert.ok(seen[0].tools!.some((t) => t.function.name === 'ws_edit'));
   const system = String(seen[0].messages[0].content);
   assert.match(system, /You work as an agent in the folder/);
-  assert.match(system, /src\/main\.cpp/); // the folder's files are listed
+  assert.match(system, /^src\/$/m); // the folder's top level is listed
+  assert.doesNotMatch(system, /src\/main\.cpp/); // not what is inside it: ws_list shows that
   assert.doesNotMatch(system, /```ui/);
   assert.match(String(seen[1].messages.at(-1)!.content), /2:   return 1;/); // ws_read numbered the lines
 
@@ -291,7 +295,7 @@ test('todo_write echoes the plan as a checklist and says what comes next', async
 const STRIPPED = new Set(['items', 'properties', 'required', 'title', 'format', 'default', 'examples', 'const', 'optional', 'deprecated', 'not', 'if', 'then', 'else', 'gap', 'padding', 'fontSize', 'minLength', 'maxLength']);
 test('no agent tool has an argument 9Router strips', () => {
   const bad = (s: unknown): string[] => (!s || typeof s !== 'object' ? [] : [...Object.keys((s as { properties?: object }).properties ?? {}).filter((k) => STRIPPED.has(k)), ...Object.values(s).flatMap(bad)]);
-  const tools = [...agentTools(work), ...appAgentTools({ approval: 'ask', mustPlan: false }), ...notebookAgentTools({ dir: work, approval: 'ask', mustPlan: false, conversationId: 'x', who: () => ({}) as never, ui: false })];
+  const tools = [...agentTools(work), ...appAgentTools({ approval: 'ask', mustPlan: false }), ...notebookAgentTools({ dir: work, approval: 'ask', mustPlan: false, conversationId: 'x', who: () => ({}) as never, ui: false }), ...browserTools(work), ...webTools('ask')];
   assert.deepEqual(tools.flatMap(([n, e]) => bad(e.def.type === 'function' && e.def.function.parameters).map((k) => `${n}.${k}`)), []);
 });
 
@@ -342,12 +346,17 @@ test('run_command runs in the working folder, asks per program, and gives the ex
   const failed = await and('node -e "process.exit(3)" && node -e "console.log(\'ran\')"');
   assert.match(failed, /^exit code: 3/);
   assert.ok(!failed.includes('ran'), failed);
+  // || runs fallback on failure and returns 0 when fallback succeeds; curl alias is removed so curl.exe is used
+  assert.match(await and('node -e "process.exit(3)" || node -e "console.log(\'fallback\')"'), /^exit code: 0\nstdout:\nfallback/);
+  assert.match(await and('Get-Alias curl -ErrorAction SilentlyContinue; echo done'), /^exit code: 0\nstdout:\ndone/);
 });
 
 test('psAnd turns && outside quotes into a stop on failure, and leaves the rest alone', () => {
   const exit = 'if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }';
   assert.equal(psAnd('g++ a.cpp && ./a.exe && echo ok'), `g++ a.cpp\n${exit}\n./a.exe\n${exit}\necho ok`);
-  for (const same of ['echo "a && b"', "echo 'a && b'", 'echo "say `"hi`" && go"', 'a && b || c', 'g++ a.cpp; ./a.exe', '# a && b', '<# x && y #> go']) assert.equal(psAnd(same), same);
+  for (const same of ['echo "a && b"', "echo 'a && b'", 'echo "say `"hi`" && go"', 'g++ a.cpp; ./a.exe', '# a && b', '<# x && y #> go']) assert.equal(psAnd(same), same);
+  assert.match(psAnd('a || b'), /if \(-not \$__ok\) \{\n\$global:LASTEXITCODE = 0\nb\n/);
+  assert.match(psAnd('a && b || c'), /if \(\$__ok\) \{\n\$global:LASTEXITCODE = 0\nb[\s\S]*if \(-not \$__ok\) \{\n\$global:LASTEXITCODE = 0\nc/);
   // a quote in a comment opens no string: the && after it is still turned
   assert.equal(psAnd("# don't cache\nnpm ci && npm test"), `# don't cache\nnpm ci\n${exit}\nnpm test`);
   assert.equal(psAnd("<# it's #> a && b"), `<# it's #> a\n${exit}\nb`);
@@ -913,4 +922,82 @@ test('progress notes: a cloud model is asked for a line before its calls and not
   assert.doesNotMatch(String(local.messages[0].content), NOTE);
   assert.equal(local.tool_choice, 'required');
   run("DELETE FROM providers WHERE id = 'cloud'");
+});
+
+test('pruneOldImages removes old tool screenshots while keeping recent ones and user uploads', () => {
+  const userImg = { role: 'user' as const, content: [{ type: 'text' as const, text: 'Picture photo.png:' }, { type: 'image_url' as const, image_url: { url: 'data:image/png;base64,user' } }] };
+  const shot = (label: string, b64: string) => ({
+    role: 'user' as const,
+    content: [{ type: 'text' as const, text: `${label} result:` }, { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${b64}` } }],
+  });
+  const msgs = [userImg, shot('screenshot', '1'), shot('browser_snapshot', '2'), shot('screenshot', '3')];
+  assert.equal(pruneOldImages(msgs, 2), 1);
+  // user upload untouched
+  assert.equal((msgs[0].content as { type: string; image_url?: { url: string } }[])[1].image_url?.url, 'data:image/png;base64,user');
+  // oldest tool screenshot pruned, latest 2 kept
+  assert.equal((msgs[1].content as { type: string; text?: string }[])[1].type, 'text');
+  assert.match(String((msgs[1].content as { text?: string }[])[1].text), /Earlier screenshot omitted/);
+  assert.equal((msgs[2].content as { image_url?: { url: string } }[])[1].image_url?.url, 'data:image/jpeg;base64,2');
+  assert.equal((msgs[3].content as { image_url?: { url: string } }[])[1].image_url?.url, 'data:image/jpeg;base64,3');
+});
+
+test('canonicalCall and loop detection catch description-tweaked repeats and A-B-A-B cycles', async () => {
+  assert.equal(canonicalCall('browser_click', '{"ref":3,"description":"step 1"}'), canonicalCall('browser_click', '{"description":"step 2","ref":3}'));
+  assert.equal(normalizeToolResult('command_output', '[bg1] running for 3 s · npm\n(nothing new)'), normalizeToolResult('command_output', '[bg1] running for 17 s · npm\n(nothing new)'));
+
+  const conv = await newRun({ agent: { approval: 'all' } });
+  const results = (b: Body) => b.messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
+  // 1) Repeat with varying description
+  seen.length = 0;
+  reply = (b) => {
+    const n = results(b).length;
+    if (n < 3) return { call: { name: 'ws_list', args: { path: 'src', description: `attempt ${n}` } } };
+    return { call: { name: 'finish', args: { summary: 'Stopped repeating.' } } };
+  };
+  await ask(conv.id);
+  assert.match(results(seen.at(-1)!)[2], /You made this exact call 3 times/);
+
+  // 2) Alternating A -> B -> A -> B cycle
+  const conv2 = await newRun({ agent: { approval: 'all' } });
+  seen.length = 0;
+  reply = (b) => {
+    const n = results(b).length;
+    if (n === 0 || n === 2) return { call: { name: 'ws_list', args: { path: 'src' } } };
+    if (n === 1 || n === 3) return { call: { name: 'ws_read', args: { path: 'src/main.cpp' } } };
+    return { call: { name: 'finish', args: { summary: 'Broke cycle.' } } };
+  };
+  await ask(conv2.id);
+  assert.match(results(seen.at(-1)!)[3], /alternating between the same two calls/);
+});
+
+test('unchecked code stays flagged when run_command fails and clears only on exit 0', async () => {
+  const t = new Map(agentTools(work, 'all'));
+  const call = (name: string, a: Record<string, unknown>) => t.get(name)!.run(a, none);
+  await call('ws_write', { path: 'src/check.cpp', content: 'int x = 1;' });
+  const badCmd = await call('run_command', { command: 'node -e "process.exit(1)"' });
+  assert.equal(badCmd.ok, false);
+  const blocked = await call('finish', { summary: 'Done.' });
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.text, /you changed src\/check\.cpp/);
+  const okCmd = await call('run_command', { command: 'node -e "process.exit(0)"' });
+  assert.equal(okCmd.ok, true);
+  assert.equal((await call('finish', { summary: 'Done.' })).ok, true);
+  rmSync(path.join(work, 'src', 'check.cpp'));
+});
+
+test('coding agent run omits nb_* tools when notebooks switch is off and prompt does not mention notebooks', async () => {
+  run("INSERT OR IGNORE INTO notebooks (id, name, created_at, updated_at) VALUES ('nb-omit', 'Algorithms', 1, 1)");
+  const conv = await newRun({ agent: { notebooks: false } });
+  seen.length = 0;
+  reply = () => ({ call: { name: 'finish', args: { summary: 'ok' } } });
+  await ask(conv.id, 'Fix the bug in src/main.cpp');
+  const names = seen[0].tools!.map((t) => t.function.name);
+  assert.ok(!names.some((n) => n.startsWith('nb_')), names.join(','));
+  assert.ok(names.includes('old_result'));
+  // When the user explicitly mentions notebooks, read-only nb_* tools are included
+  seen.length = 0;
+  await ask(conv.id, 'Check my notebook for the formula');
+  const withNb = seen[0].tools!.map((t) => t.function.name);
+  assert.ok(withNb.includes('nb_overview'));
+  run("DELETE FROM notebooks WHERE id = 'nb-omit'");
 });

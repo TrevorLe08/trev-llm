@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useMatch, useParams, useSearchParams } from 'react-router';
-import { BookOpen, Bot, FolderOpen, Globe, PanelRightOpen, Play, Undo2, X } from 'lucide-react';
+import { BookOpen, Bot, FolderOpen, Globe, PanelRightOpen, Pencil, Play, Undo2, X } from 'lucide-react';
+import AgentProjectDialog from '@/components/agent/AgentProjectDialog.tsx';
 import BrowserView, { useBrowserSteps } from '@/components/agent/BrowserView.tsx';
 import { cn } from '@/lib/utils';
 import HelperChat, { HelperIcon, helperBusy, helperName, useHelpers } from '@/components/agent/HelperChat.tsx';
@@ -9,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { closeDrawer, setParamsWidth, toggleParams, useStore } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { applyConversationSettings, resume, send } from '@/state/chat.ts';
-import { conversationQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
+import { agentProjectsQuery, conversationQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
 import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
 import ChatView from '@/components/chat/ChatView.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
@@ -33,6 +34,8 @@ export function ChatPage() {
   const sidebarGone = inAgent && !sidebarOpen;
   const { data } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
   const project = useQuery(projectsQuery).data?.find((p) => p.id === data?.conversation.project_id);
+  const agentProject = useQuery({ ...agentProjectsQuery, enabled: !!data?.conversation.agent_project_id }).data?.find((p) => p.id === data?.conversation.agent_project_id);
+  const [editingAgentProject, setEditingAgentProject] = useState(false);
   const notebook = useQuery({ ...notebooksQuery, enabled: !!data?.conversation.notebook_id }).data?.find((n) => n.id === data?.conversation.notebook_id);
   const applied = useRef<string | null>(null);
   // Restore that conversation's model/settings once when it is opened, not on every update while chatting.
@@ -84,23 +87,43 @@ export function ChatPage() {
   // an agent run's right panel: its plan, files, commands and cost, with the chat's Info as one tab
   const panel = conversationId && data && data.conversation.agent_dir !== null ? <RunPanel conversationId={conversationId} data={data} onClose={toggleParams} /> : <InfoPanel conversationId={conversationId} onClose={toggleParams} />;
 
-  // an agent run's folder, helper tabs and run buttons sit in the strip over the chat box, after the provider
+  // an agent run's folder(s), helper tabs and run buttons sit in the strip over the chat box, after the provider
+  const agentDirs = data?.conversation.agent_dirs?.length ? data.conversation.agent_dirs : data?.conversation.agent_dir ? [data.conversation.agent_dir] : [];
   const agentBar = conversationId && data && data.conversation.agent_dir !== null && (
-    <div className="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
-      <Link to="/agent" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden hover:text-foreground" title={data.conversation.agent_dir ? 'Agent run: the folder it works in' : 'Agent run with no folder'}>
-        {data.conversation.agent_dir ? (
-          <>
-            <FolderOpen className="size-3.5 shrink-0" />
-            <span className="shrink-0 font-medium text-foreground">{data.conversation.agent_dir.split(/[\\/]/).filter(Boolean).at(-1)}</span>
-            <span className="truncate">{data.conversation.agent_dir}</span>
-          </>
-        ) : (
-          <>
-            <Bot className="size-3.5 shrink-0" />
-            <span className="font-medium text-foreground">{JSON.parse(data.conversation.agent_json ?? '{}').notebooks ? 'Notebooks' : 'In the app'}</span>
-          </>
+    <div className="ml-2.5 flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+        <Link
+          to={data.conversation.agent_project_id ? `/agent?project=${encodeURIComponent(data.conversation.agent_project_id)}` : '/agent'}
+          className="flex min-w-0 items-center gap-1.5 overflow-hidden hover:text-foreground"
+          title={agentDirs.length ? agentDirs.join('\n') : 'Agent run with no folder'}
+        >
+          {agentDirs.length ? (
+            <>
+              <FolderOpen className="size-4 shrink-0" />
+              <span className="truncate text-sm font-medium text-foreground">
+                {data.conversation.agent_project_name || agentDirs[0].split(/[\\/]/).filter(Boolean).at(-1)}
+              </span>
+            </>
+          ) : (
+            <>
+              <Bot className="size-4 shrink-0" />
+              <span className="text-sm font-medium text-foreground">{JSON.parse(data.conversation.agent_json ?? '{}').notebooks ? 'Notebooks' : 'In the app'}</span>
+            </>
+          )}
+        </Link>
+        {agentProject && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
+            onClick={() => setEditingAgentProject(true)}
+            aria-label="Edit project folders"
+            title="Edit project folders and name"
+          >
+            <Pencil className="size-3.5" />
+          </Button>
         )}
-      </Link>
+      </div>
       {/* a helper's page was opened (the Helpers tab of the run panel): the agent's chat and each opened helper are tabs */}
       {tabs.length > 0 && (
         <div role="tablist" aria-label="The agent and its subagents" className="flex min-w-0 items-center gap-1 overflow-x-auto">
@@ -136,7 +159,7 @@ export function ChatPage() {
           <Play /> Continue
         </Button>
       )}
-      {lastReply && data.conversation.agent_dir && (
+      {lastReply && agentDirs.length > 0 && (
         <Button variant="ghost" size="sm" className="h-7 text-xs" disabled={busy} onClick={() => void undoRun(conversationId, lastReply)} title="Put back what the last run changed (the Files tab undoes older runs and single files)">
           <Undo2 /> Undo last run
         </Button>
@@ -211,6 +234,7 @@ export function ChatPage() {
           </div>
         )}
       </div>
+      {agentProject && <AgentProjectDialog open={editingAgentProject} onOpenChange={setEditingAgentProject} project={agentProject} />}
     </>
   );
 }

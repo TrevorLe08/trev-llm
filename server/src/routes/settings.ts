@@ -4,6 +4,7 @@ import { ASPECTS, ImageChoice, imageChoice, imageModels, makeImage, setImageChoi
 import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.ts';
 import { heygenVoicesOf, loadHeygenVoices, setVoiceChoice, speak, VoiceChoice, voiceChoice, voiceModels, voicesFor } from '../chat/speech.ts';
 import { TitleChoice, setTitleChoice, titleChoice, titleModels, writeTitle } from '../chat/titles.ts';
+import { AgentModelChoice, planChoice, setPlanChoice, setSubChoice, subChoice } from '../agent/models.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { pickPath } from '../core/pick.ts';
 import { choiceProvider, Custom, CUSTOM, Endpoint, endpoints, EP, publicChoice, publicEndpoints, saveEndpoints, withSavedKey } from '../models/endpoint.ts';
@@ -129,6 +130,7 @@ const TABS = {
   image: { list: imageModels, saved: imageChoice },
   voice: { list: voiceModels, saved: voiceChoice },
   title: { list: titleModels, saved: titleChoice },
+  agent: { list: titleModels, saved: () => planChoice() ?? subChoice() },
 };
 settings.post('/:tab/models', async (req, res) => {
   const tab = TABS[req.params.tab as keyof typeof TABS];
@@ -220,7 +222,9 @@ settings.put('/endpoints/:id', (req, res) => {
 
 // One in use on a tab is not removed: that tab would stop working.
 settings.delete('/endpoints/:id', (req, res) => {
-  const used = Object.entries(TABS).find(([, t]) => t.saved()?.providerId === req.params.id)?.[0];
+  const used =
+    Object.entries(TABS).find(([, t]) => t.saved()?.providerId === req.params.id)?.[0] ??
+    (planChoice()?.providerId === req.params.id || subChoice()?.providerId === req.params.id ? 'agent' : undefined);
   if (used) throw new HttpError(409, `The ${used} tab uses it: pick another model there first`);
   saveEndpoints(endpoints().filter((e) => EP + e.id !== req.params.id));
   res.json({ list: publicEndpoints() });
@@ -284,6 +288,24 @@ settings.put('/title', async (req, res) => {
     }
   setTitleChoice(choice);
   res.json({ choice: publicChoice(titleChoice()), sample });
+});
+
+// Models for Agent planning rounds and read-only subagents (Models → Agent tab).
+settings.get('/agent-models', (_req, res) => void res.json({ plan: publicChoice(planChoice()), sub: publicChoice(subChoice()) }));
+
+settings.put('/agent-models', (req, res) => {
+  const b = z.object({ plan: AgentModelChoice.nullable().optional(), sub: AgentModelChoice.nullable().optional() }).parse(req.body ?? {});
+  if (b.plan !== undefined) {
+    const c = withSavedKey(b.plan, planChoice());
+    if (c) assertMayUse(choiceProvider(c));
+    setPlanChoice(c);
+  }
+  if (b.sub !== undefined) {
+    const c = withSavedKey(b.sub, subChoice());
+    if (c) assertMayUse(choiceProvider(c));
+    setSubChoice(c);
+  }
+  res.json({ plan: publicChoice(planChoice()), sub: publicChoice(subChoice()) });
 });
 
 // The model image_create draws with (chat/images.ts). Checked only when tried: each picture may cost money.
