@@ -10,10 +10,13 @@ import { modelLabel } from '@/lib/model-name.ts';
 // for this kind of chat, as the model takes it (the server's rule: Ultracode as it is, else capped to the model).
 // None for a model without reasoning control. `agent`: an agent run, whose level goes up to Ultracode.
 export function useReplyEffort(m: Message, agent: boolean): Effort | undefined {
-  const picked = useStore((s) => (s.streaming?.id === m.id ? effortOf(agent ? s.agentEffort : s.effort, agent) : null));
+  // Auto effort (a chat with Auto, none picked): the level the server sends with the model it picked ('model' event)
+  const sent = useStore((s) => (s.streaming?.id === m.id ? s.streaming.effort : undefined));
+  const picked = useStore((s) => (s.streaming?.id === m.id && (agent || s.model !== AUTO || s.effort) ? effortOf(agent ? s.agentEffort : s.effort, agent) : null));
   const model = useStore((s) => (s.streaming?.id === m.id ? s.streaming.model : null)) ?? m.model;
   const ok = useModels().models.find((x) => x.id === model)?.reasoning;
   if (m.stats) return m.stats.effort;
+  if (sent) return sent;
   if (!picked || !ok?.length) return undefined;
   return picked === 'ultra' ? picked : capEffort(ok, picked);
 }

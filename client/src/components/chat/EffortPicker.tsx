@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { Popover, Slider } from 'radix-ui';
-import { ChevronDown, Zap } from 'lucide-react';
+import { ChevronDown, Sparkles, Zap } from 'lucide-react';
 import { setEffort, useStore } from '@/state/store.ts';
 import { AUTO, useSelectedModel } from '@/state/models.ts';
 import { AGENT_LEVELS, CHAT_LEVELS, capEffort, effortOf, type Effort } from '@/types.ts';
@@ -26,7 +26,9 @@ const SPARKS = [[30, 2.6, 0, 3], [62, 3.4, 1.2, 2], [45, 2.2, 0.5, 4], [72, 3, 2
 export function useEffort(agent: boolean) {
   const isAuto = useStore((s) => s.model === AUTO);
   const info = useSelectedModel();
-  const picked = effortOf(useStore((s) => (agent ? s.agentEffort : s.effort)), agent);
+  const raw = useStore((s) => (agent ? s.agentEffort : s.effort));
+  const picked = effortOf(raw, agent);
+  const auto = !agent && isAuto && !raw; // a chat with Auto and no level picked: the decision model picks it per message
   const all = agent ? AGENT_LEVELS : CHAT_LEVELS;
   // Auto: every level (the server caps it to the model Auto picks). Ultra is the model's top level plus longer limits
   // and a check-everything prompt (server: ultraOptions), so any model that thinks has it.
@@ -36,7 +38,7 @@ export function useEffort(agent: boolean) {
   const level = capEffort(levels, picked) ?? levels[0];
   const i = levels.indexOf(level);
   const top = agent && i === levels.length - 1 && i > levels.indexOf('high'); // an agent's highest level above High
-  return { isAuto, name: isAuto ? 'Auto' : (info?.name ?? info?.id ?? ''), picked, own, levels, level, i, top, tone: top ? 'text-violet-600 dark:text-violet-400' : 'text-primary' };
+  return { isAuto, auto, name: isAuto ? 'Auto' : (info?.name ?? info?.id ?? ''), picked, own, levels, level, i, top, tone: top ? 'text-violet-600 dark:text-violet-400' : 'text-primary' };
 }
 
 // The effort slider, with what the level is for under it.
@@ -50,12 +52,23 @@ export function EffortSlider({ agent }: { agent: boolean }) {
     return () => clearTimeout(t);
   }, [burst]);
   if (!e) return null;
-  const { levels, level, picked, i, top, tone, name, isAuto, own } = e;
+  const { levels, level, picked, i, top, tone, name, isAuto, auto, own } = e;
   return (
     <div data-burst={burst ? '' : undefined} className="relative p-3.5">
       <p className={cn('mb-2.5 text-center text-sm font-semibold', top && tone)}>
-        {top ? 'Consumes tokens faster' : <><span className={tone}>{EFFORT_LABEL[level]}</span> effort</>}
+        {top ? 'Consumes tokens faster' : <><span className={tone}>{auto ? 'Auto' : EFFORT_LABEL[level]}</span> effort</>}
       </p>
+      {/* a chat with Auto: the decision model may pick the level per message; moving the slider picks one instead */}
+      {isAuto && !agent && (
+        <button
+          type="button"
+          aria-pressed={auto}
+          onClick={() => setEffort(auto ? level : '', false)}
+          className={cn('mb-2.5 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors', auto ? 'border-primary/60 bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted')}
+        >
+          <Sparkles className="size-3.5" /> Let the decision model pick
+        </button>
+      )}
       <Slider.Root
         min={0}
         max={Math.max(levels.length - 1, 1)}
@@ -67,7 +80,7 @@ export function EffortSlider({ agent }: { agent: boolean }) {
           if (agent && v === levels.length - 1 && v > levels.indexOf('high')) setBurst(Date.now());
         }}
         // the knob (Radix's wrapper span) and the fill glide to each level instead of jumping
-        className="relative flex h-8 w-full touch-none items-center select-none data-[disabled]:opacity-60 [&>span]:transition-[left] [&>span]:duration-300 [&>span]:ease-out motion-reduce:[&>span]:transition-none"
+        className={cn('relative flex h-8 w-full touch-none items-center select-none data-[disabled]:opacity-60 [&>span]:transition-[left] [&>span]:duration-300 [&>span]:ease-out motion-reduce:[&>span]:transition-none', auto && 'opacity-50')}
       >
         <Slider.Track className={cn('relative h-full grow overflow-hidden rounded-full bg-muted transition-shadow duration-500', top && 'shadow-[0_0_18px_rgb(139_92_246/0.55)]')}>
           {/* not Slider.Range: its end is the value's % of the whole track, while Radix keeps the knob inside it, so the
@@ -95,7 +108,8 @@ export function EffortSlider({ agent }: { agent: boolean }) {
       </Slider.Root>
       {/* always two lines high, so the picker does not jump as the hint changes */}
       <p className="mt-2 min-h-[2lh] text-center text-[11px] leading-snug text-muted-foreground">
-        {level !== picked ? `${name} doesn't take ${EFFORT_LABEL[picked]}: it uses ${EFFORT_LABEL[level]}.`
+        {auto ? 'The decision model (Models → Decision) picks it for each message; without one, Medium.'
+        : level !== picked ? `${name} doesn't take ${EFFORT_LABEL[picked]}: it uses ${EFFORT_LABEL[level]}.`
         : isAuto ? 'Applied to the model Auto picks, capped to what it takes.'
         : level === 'ultra' ? `${isAuto ? 'Its' : EFFORT_LABEL[own.at(-1)!]} thinking, twice the limits, helpers for wide jobs, checks everything.`
         : EFFORT_HINT[level]}
@@ -134,7 +148,7 @@ export default function EffortPicker({ agent }: { agent: boolean }) {
           className={cn('size-3.5 shrink-0 fill-current', !ultra && 'text-muted-foreground')}
           style={ultra ? { fill: `url(#${gradId})`, stroke: `url(#${gradId})` } : undefined}
         />
-        <span className={cn('font-medium', ultra ? 'ultracode-text' : e.tone)}>{EFFORT_LABEL[e.level]}</span>
+        <span className={cn('font-medium', ultra ? 'ultracode-text' : e.tone)}>{e.auto ? 'Auto' : EFFORT_LABEL[e.level]}</span>
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180" />
       </Popover.Trigger>
       <Popover.Portal>

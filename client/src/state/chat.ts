@@ -60,7 +60,8 @@ async function stream(path: string, body: object) {
   // the server fits it to the model that answers (Auto's pick too)
   // (the slider's levels: chats up to high, agent runs up to ultra; the server uses the one for this conversation)
   const thinks = model === AUTO || !!selectedModel()?.reasoning?.length;
-  const levels = thinks ? { effort: effortOf(effort, false), agentEffort: effortOf(agentEffort, true) } : {};
+  // a chat with Auto and no level picked sends none: the decision model picks it per message (server: Medium without one)
+  const levels = thinks ? { ...(model === AUTO && !effort ? {} : { effort: effortOf(effort, false) }), agentEffort: effortOf(agentEffort, true) } : {};
   await follow(path, { providerId, model, tools: toolsEnabled, overview, searchFirst, ui: intelligentUi, user, ...levels, style, ...body }); // prompt + params: the server uses the model's saved settings
 }
 
@@ -200,7 +201,7 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         );
       } else if (event === 'round') set((s) => (s.streaming ? { streaming: { ...s.streaming, rounds: [...s.streaming.rounds, { content: '', calls: [] }] } } : {}));
       else if (event === 'context') set((s) => (s.streaming ? { streaming: { ...s.streaming, ctx: data as Stats, live: 0 } } : {}));
-      else if (event === 'model') set((s) => (s.streaming ? { streaming: { ...s.streaming, model: data.model } } : {}));
+      else if (event === 'model') set((s) => (s.streaming ? { streaming: { ...s.streaming, model: data.model, effort: data.effort } } : {}));
       else if (event === 'said') lastRound((r) => ({ ...r, said: [...(r.said ?? []), data.text] }));
       else if (event === 'error') showError(data.message);
       else if (event === 'done' && data) {

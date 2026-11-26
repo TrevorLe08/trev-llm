@@ -310,7 +310,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // Auto: the decision model (models/decision.ts), if one is picked, says what the message needs and how hard it is
     if (s.model === AUTO && !compact) send('phase', { label: 'Auto is picking a model…' });
     const decided = s.model === AUTO && !compact ? await decideAuto(history.findLast((m) => m.role === 'user')?.content ?? '', conv, ac.signal) : null;
-    const level = s.effort ?? (conv.agent_dir === null ? (decided?.effort ?? undefined) : undefined); // no level picked in a chat: the decision model's
+    // a chat with Auto and no level picked (the chat box's Auto effort): the decision model's, Medium without one
+    const level = s.effort ?? (conv.agent_dir === null && s.model === AUTO ? (decided?.effort ?? 'medium') : undefined);
     const effort = conv.agent_dir !== null ? s.agentEffort : level && EFFORTS.indexOf(level) > EFFORTS.indexOf('high') ? 'high' : level;
     const opts = conv.agent_dir !== null && !compact ? agentOptions(conv.agent_json) : null;
     const agent = opts && effort === 'ultra' ? ultraOptions(opts) : opts;
@@ -554,7 +555,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       parts.system = estTokens(userPrompt(cfg.systemPrompt)) + estTokens(about) + estTokens(agentText) + (useTools ? estTokens(TOOL_RULE) : 0);
       saveCfg(cfg);
       run('UPDATE messages SET model = ? WHERE id = ?', m, assistantId);
-      send('model', { id: assistantId, model: m });
+      // with the level it answers at, as that model takes it: the reply shows it while it streams (Auto effort included)
+      send('model', { id: assistantId, model: m, effort: effort === 'ultra' ? effort : capEffort(infos?.find((i) => i.id === m)?.reasoning, effort) });
     };
 
     let stopPhase = () => {};

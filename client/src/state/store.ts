@@ -10,6 +10,7 @@ interface Streaming {
   reasoning: string;
   rounds: Round[]; // text + tool calls per model turn; a reply without tools has one round
   model?: string; // the model Auto picked for this reply
+  effort?: Effort; // the level it answers at, as that model takes it (Auto: maybe the decision model's pick)
   startedAt: number;
   phase?: { label: string; key?: string; at: number }; // what it waits on before tokens flow (loading model, upstream…)
   ctx?: Stats; // the window as the server last reported it during this reply ('context' event)
@@ -194,7 +195,8 @@ export const setTextSize = (textSize: number) => {
   applyTextSize(textSize);
   set({ textSize });
 };
-export const setEffort = (effort: Effort, agent: boolean) => set(agent ? { agentEffort: effort } : { effort });
+// '': none picked; for a chat with Auto that is the decision model's pick (server models/decision.ts), else Medium
+export const setEffort = (effort: Effort | '', agent: boolean) => set(agent ? { agentEffort: effort } : { effort });
 export const toggleShareProfile = () => set((s) => ({ shareProfile: !s.shareProfile }));
 export const setShareWithCloud = (shareWithCloud: boolean) => set({ shareWithCloud });
 export const toggleTools = () => set((s) => ({ toolsEnabled: !s.toolsEnabled }));
