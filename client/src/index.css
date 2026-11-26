@@ -682,6 +682,12 @@ code,
 .has-app-image main :is(.bg-primary, .bg-card, [class*='bg-card/'], .not-prose, pre, .border-input, .composer-frame) {
   text-shadow: none;
 }
+/* text painted with a clipped gradient (Ultracode, the shimmer): a text-shadow is drawn over the gradient and hid it, so
+   its halo is a filter, drawn behind */
+.has-app-image main :is(.ultracode-text, .thinking-shimmer) {
+  text-shadow: none;
+  filter: drop-shadow(0 0 3px var(--background)) drop-shadow(0 0 8px var(--background));
+}
 .has-app-image :is(.border-input.bg-transparent, [data-slot='button'][class*='dark:bg-input/30']) {
   background-color: var(--card);
   backdrop-filter: blur(12px);
