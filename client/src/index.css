@@ -678,7 +678,8 @@ code,
 .has-app-image main .text-muted-foreground {
   color: color-mix(in oklab, var(--foreground) 82%, var(--background));
 }
-.has-app-image main :is(.bg-primary, .bg-card, [class*='bg-card/'], .border-input, .composer-frame) {
+/* nor on what has a surface of its own: cards, code blocks and intelligent UI (not-prose), fields, the chat box */
+.has-app-image main :is(.bg-primary, .bg-card, [class*='bg-card/'], .not-prose, pre, .border-input, .composer-frame) {
   text-shadow: none;
 }
 .has-app-image :is(.border-input.bg-transparent, [data-slot='button'][class*='dark:bg-input/30']) {
