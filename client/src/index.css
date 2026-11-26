@@ -669,6 +669,22 @@ code,
 .dark.has-app-image .composer-frame {
   background: color-mix(in oklab, var(--primary) 14%, var(--card));
 }
+/* Over a picture or video, text that sits straight on it (not on a card) vanished where the picture is bright: it gets a
+   halo of the background colour, and grey text comes closer to the text colour. See-through fields get a card's frosted
+   surface. Outside @layer, so it wins over the utilities' bg-transparent. */
+.has-app-image main {
+  text-shadow: 0 0 2px var(--background), 0 0 6px var(--background), 0 0 14px var(--background);
+}
+.has-app-image main .text-muted-foreground {
+  color: color-mix(in oklab, var(--foreground) 82%, var(--background));
+}
+.has-app-image main :is(.bg-primary, .bg-card, [class*='bg-card/'], .border-input, .composer-frame) {
+  text-shadow: none;
+}
+.has-app-image :is(.border-input.bg-transparent, [data-slot='button'][class*='dark:bg-input/30']) {
+  background-color: var(--card);
+  backdrop-filter: blur(12px);
+}
 .composer-frame:has(.composer-box:focus-within) {
   border-color: color-mix(in oklab, var(--primary) 42%, var(--border));
 }
