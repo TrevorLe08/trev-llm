@@ -132,8 +132,8 @@ interface Appearance {
   webFonts: WebFont[];
   preset: Record<Mode, string>;
   colors: Record<Mode, Palette>;
-  hasImage: boolean; // the picture itself is in localStorage under IMAGE_KEY: too big to rewrite with every change here
-  video: boolean; // the background is a video, played on a loop: kept in IndexedDB (videoFile), too big for localStorage
+  hasImage: boolean; // the picture or video itself is in IndexedDB (videoFile): too big for this store
+  video: boolean; // the background is a video, played on a loop; else a picture
   imageOn: boolean; // off: the theme's own background, the picture kept to switch back to
   blur: number; // px
   veil: number; // % of the background color laid over the picture, so text stays readable
@@ -183,25 +183,26 @@ export const setColor = (mode: Mode, key: keyof Palette, value: string) =>
     return { preset: { ...s.preset, [mode]: name }, colors: { ...s.colors, [mode]: colors } };
   });
 
-// The background: a picture, made at most 2560px wide as a JPEG so it fits in localStorage (about 5 MB for the whole
-// app), or a video, kept as it is in IndexedDB.
+// The background, in IndexedDB: a picture made at most 2560px wide as a JPEG, or a video kept as it is. (Pictures were
+// in localStorage, about 5 MB for the whole app: a big one did not fit, and one saved there is still read: imageCss.)
 export async function setImage(file: File) {
-  if (file.type.startsWith('video/')) {
-    if (file.size > MAX_VIDEO) throw new Error('too big');
-    await videoFile((s) => s.put(file, VIDEO_KEY), true);
-    clearImage();
-    return set({ hasImage: true, imageOn: true, video: true });
-  }
+  const video = file.type.startsWith('video/');
+  if (video && file.size > MAX_VIDEO) throw new Error('too big');
+  const blob = video ? file : await shrink(file);
+  await videoFile((s) => s.put(blob, VIDEO_KEY), true);
+  clearImage();
+  void showVideo(false); // the one shown is the old file: apply() makes it again from the new one
+  set({ hasImage: true, imageOn: true, video });
+}
+async function shrink(file: File) {
   const bmp = await createImageBitmap(file);
   const scale = Math.min(1, 2560 / bmp.width);
   const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * scale), height: Math.round(bmp.height * scale) });
   canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
   bmp.close();
-  localStorage.setItem(IMAGE_KEY, canvas.toDataURL('image/jpeg', 0.85)); // throws when it does not fit: the caller says so
-  if (imageUrl) URL.revokeObjectURL(imageUrl);
-  imageUrl = null;
-  await videoFile((s) => s.delete(VIDEO_KEY), true).catch(() => {});
-  set({ hasImage: true, imageOn: true, video: false });
+  const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/jpeg', 0.85));
+  if (!blob) throw new Error('not a picture');
+  return blob;
 }
 function clearImage() {
   try {
@@ -276,8 +277,10 @@ async function imageCss() {
   } catch {
     // storage blocked
   }
-  if (!data) return null;
-  imageUrl = URL.createObjectURL(await (await fetch(data)).blob());
+  // a picture saved before they moved to IndexedDB is still in localStorage
+  const blob = data ? await (await fetch(data)).blob() : await videoFile<Blob | undefined>((s) => s.get(VIDEO_KEY)).catch(() => undefined);
+  if (!blob) return null;
+  imageUrl = URL.createObjectURL(blob);
   return imageUrl;
 }
 
