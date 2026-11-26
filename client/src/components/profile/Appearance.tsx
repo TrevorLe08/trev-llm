@@ -141,27 +141,28 @@ function PaletteCard({ mode }: { mode: Mode }) {
 }
 
 function BackgroundCard() {
-  const { hasImage, imageOn, blur, veil } = useAppearance();
+  const { hasImage, imageOn, blur, veil, video } = useAppearance();
+  const what = video ? 'video' : 'picture';
   const shown = hasImage && imageOn;
   const file = useRef<HTMLInputElement>(null);
   return (
     <div className="space-y-2">
-      <h3 className="text-sm font-medium">Background picture</h3>
+      <h3 className="text-sm font-medium">Background picture or video</h3>
       <div className="divide-y rounded-lg border bg-card px-4 shadow-xs">
-        <Row label="Picture" help="Shown behind the whole app, in this browser. Large pictures are made smaller to fit.">
+        <Row label={hasImage ? (video ? 'Video' : 'Picture') : 'Picture or video'} help="Shown behind the whole app, in this browser. Large pictures are made smaller to fit; a video plays on a loop, without sound (up to 200 MB).">
           <div className="flex shrink-0 gap-2">
             <Button variant="outline" size="sm" onClick={() => file.current?.click()}>
               <ImagePlus /> {hasImage ? 'Change' : 'Choose…'}
             </Button>
             {hasImage && (
-              <Button variant="ghost" size="icon-sm" onClick={removeImage} aria-label="Remove the picture" title="Remove the picture">
+              <Button variant="ghost" size="icon-sm" onClick={() => void removeImage()} aria-label={`Remove the ${what}`} title={`Remove the ${what}`}>
                 <Trash2 />
               </Button>
             )}
             <input
               ref={file}
               type="file"
-              accept="image/*"
+              accept="image/*,video/*"
               hidden
               onChange={async (e) => {
                 const f = e.target.files?.[0];
@@ -170,19 +171,19 @@ function BackgroundCard() {
                 try {
                   await setImage(f);
                 } catch {
-                  toast.error('That picture could not be used: it is not an image, or it does not fit in the browser’s storage.');
+                  toast.error('That file could not be used: it is not a picture or a video, it is over 200 MB, or it does not fit in the browser’s storage.');
                 }
               }}
             />
           </div>
         </Row>
-        <Row label="Show the picture" help={hasImage ? (imageOn ? 'On: the picture is behind the app.' : 'Off: the theme’s own background. The picture is kept, so switching back needs no new upload.') : 'Choose a picture first.'}>
-          <Switch className="shrink-0" checked={shown} onCheckedChange={setImageOn} disabled={!hasImage} aria-label="Show the background picture" />
+        <Row label={`Show the ${what}`} help={hasImage ? (imageOn ? `On: the ${what} is behind the app.` : `Off: the theme’s own background. The ${what} is kept, so switching back needs no new upload.`) : 'Choose a picture or a video first.'}>
+          <Switch className="shrink-0" checked={shown} onCheckedChange={setImageOn} disabled={!hasImage} aria-label={`Show the background ${what}`} />
         </Row>
-        <Row label="Blur" help={`${blur}px: a softer picture keeps text easier to read`}>
+        <Row label="Blur" help={`${blur}px: a softer ${what} keeps text easier to read`}>
           <Slider className="w-44 shrink-0" min={0} max={30} step={1} value={[blur]} onValueChange={([v]) => setBlur(v)} disabled={!shown} aria-label="Blur" />
         </Row>
-        <Row label="Dimming" help={`${veil}%: the theme's background color over the picture; raise it if text gets hard to read`}>
+        <Row label="Dimming" help={`${veil}%: the theme's background color over the ${what}; raise it if text gets hard to read`}>
           <Slider className="w-44 shrink-0" min={0} max={95} step={1} value={[veil]} onValueChange={([v]) => setVeil(v)} disabled={!shown} aria-label="Dimming" />
         </Row>
       </div>

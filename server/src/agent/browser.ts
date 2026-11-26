@@ -2,6 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer, { type Browser, type CDPSession, type KeyInput, type MouseOptions, type Page } from 'puppeteer-core';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { ZOOM_PARAM, zoomOf, zoomPicture, zoomText } from './zoom.ts';
 import { z } from 'zod';
 import { PLAN_KEY, type Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
@@ -771,16 +772,21 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
       {
         def: fn(
           'browser_snapshot',
-          'Read the whole open page again (its text and numbered things), e.g. after waiting for it to load.',
-          { look: { type: 'boolean', description: 'Also see it as a picture: for a canvas, a 3D scene, a game or a layout' }, description },
+          'Read the whole open page again (its text and numbered things), e.g. after waiting for it to load. With look, see it as a picture too; with zoom, a part of that picture up close (small text, an icon, a detail).',
+          { look: { type: 'boolean', description: 'Also see it as a picture: for a canvas, a 3D scene, a game or a layout' }, zoom: ZOOM_PARAM, description },
           [],
         ),
         approvalKey: () => null,
         run: (a, signal) =>
           during(signal, async () => {
+            const zoom = zoomOf(a.zoom); // a bad one fails before the page is read
             const r = await look(await session(key, dir, false), dir, '', true);
-            if (a.look !== true && a.look !== 'true') return r;
+            if (a.look !== true && a.look !== 'true' && !zoom) return r;
             if (!vision()) return { ...r, text: `${r.text}\n\n(This model cannot see images: no picture was sent.)` };
+            if (zoom && r.picture) {
+              const z = await zoomPicture(r.picture, zoom);
+              return { ...r, text: `${r.text}\n\n${zoomText(z)}`, image: { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${Buffer.from(z.jpeg).toString('base64')}` } } };
+            }
             return r.picture ? { ...r, text: `${r.text}\n\nThe page as a picture is in the next message.`, image: { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${Buffer.from(r.picture).toString('base64')}` } } } : r;
           }),
       },

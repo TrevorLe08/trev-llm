@@ -4,10 +4,11 @@ import { ASPECTS, ImageChoice, imageChoice, imageModels, makeImage, setImageChoi
 import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.ts';
 import { heygenVoicesOf, loadHeygenVoices, setVoiceChoice, speak, VoiceChoice, voiceChoice, voiceModels, voicesFor } from '../chat/speech.ts';
 import { TitleChoice, setTitleChoice, titleChoice, titleModels, writeTitle } from '../chat/titles.ts';
+import { DecisionChoice, NEED_ASK, NEEDS, choose, decisionChoice, decisionModels, secretIn, setDecisionChoice } from '../models/decision.ts';
 import { AgentModelChoice, planChoice, setPlanChoice, setSubChoice, subChoice } from '../agent/models.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { pickPath } from '../core/pick.ts';
-import { choiceProvider, Custom, CUSTOM, Endpoint, endpoints, EP, publicChoice, publicEndpoints, saveEndpoints, withSavedKey } from '../models/endpoint.ts';
+import { apiFitsTab, choiceProvider, Custom, CUSTOM, DECIDE_APIS, Endpoint, endpoints, EP, publicChoice, publicEndpoints, saveEndpoints, withSavedKey } from '../models/endpoint.ts';
 import { DATA_DIR, LLAMA_DIR, db, run } from '../core/db.ts';
 import { cleanUp, findJunk } from '../core/cleanup.ts';
 import { CONFIG_FILE, DEFAULT_DATA_DIR, readConfig, writeConfig } from '../core/config.ts';
@@ -130,14 +131,17 @@ const TABS = {
   image: { list: imageModels, saved: imageChoice },
   voice: { list: voiceModels, saved: voiceChoice },
   title: { list: titleModels, saved: titleChoice },
+  decision: { list: decisionModels, saved: decisionChoice },
   agent: { list: titleModels, saved: () => planChoice() ?? subChoice() },
 };
 settings.post('/:tab/models', async (req, res) => {
   const tab = TABS[req.params.tab as keyof typeof TABS];
   if (!tab) throw new HttpError(404, 'Not found');
   const b = z.object({ providerId: z.string().min(1), custom: Custom.optional() }).parse(req.body);
-  if (b.custom?.api === 'heygen' && req.params.tab !== 'voice') throw new HttpError(400, 'HeyGen only reads aloud: pick it on the Voice tab');
   const c = withSavedKey({ ...b, model: '-' }, tab.saved())!;
+  const api = c.custom?.api; // a saved sub provider's too (withSavedKey fills it in)
+  if (api && !apiFitsTab(api, req.params.tab))
+    throw new HttpError(400, api === 'heygen' ? 'HeyGen only reads aloud: pick it on the Voice tab' : DECIDE_APIS.includes(api) ? 'A decision API only answers on the Decision tab' : 'The Decision tab needs a decision API or an OpenAI-compatible router with /systemone');
   const p = choiceProvider(c);
   try {
     res.json(await tab.list(p, c));
@@ -288,6 +292,29 @@ settings.put('/title', async (req, res) => {
     }
   setTitleChoice(choice);
   res.json({ choice: publicChoice(titleChoice()), sample });
+});
+
+// The decision model auto asks what a message needs (models/decision.ts). Checked when saved, on a sample message: one
+// that cannot answer /systemone is refused now rather than leaving auto on its regexes, unnoticed.
+settings.get('/decision', (_req, res) => void res.json({ choice: publicChoice(decisionChoice()) }));
+
+settings.put('/decision', async (req, res) => {
+  const choice = withSavedKey(z.object({ choice: DecisionChoice.nullable() }).parse(req.body).choice, decisionChoice());
+  let sample = '';
+  if (choice)
+    try {
+      sample = await choose(choice, 'User message:\nGiúp mình sửa lỗi TypeError trong hàm Python này', NEED_ASK, NEEDS, { kind: 'decision' }, AbortSignal.timeout(30_000));
+    } catch (err) {
+      throw new HttpError(400, friendlyError(err, choice.model));
+    }
+  setDecisionChoice(choice);
+  res.json({ choice: publicChoice(decisionChoice()), sample });
+});
+
+// Whether a message about to go to a cloud model holds a secret (models/decision.ts secretIn): the chat box asks first.
+settings.post('/decision/secret', async (req, res) => {
+  const { text } = z.object({ text: z.string().max(200_000) }).parse(req.body);
+  res.json({ found: await secretIn(text, AbortSignal.timeout(5_000)) });
 });
 
 // Models for Agent planning rounds and read-only subagents (Models → Agent tab).

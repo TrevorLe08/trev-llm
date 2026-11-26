@@ -120,6 +120,18 @@
     background: var(--app-image) center / cover no-repeat;
     filter: blur(var(--app-image-blur));
   }
+  /* or a video, on a loop, in the same place (a <video> made by state/appearance.ts: a pseudo-element cannot play one) */
+  #app-video {
+    position: fixed;
+    top: calc(var(--app-image-blur) * -2);
+    left: calc(var(--app-image-blur) * -2);
+    width: calc(100% + var(--app-image-blur) * 4);
+    height: calc(100% + var(--app-image-blur) * 4);
+    z-index: -1;
+    object-fit: cover;
+    filter: blur(var(--app-image-blur));
+    pointer-events: none;
+  }
   .has-app-image body::after {
     content: '';
     position: fixed;

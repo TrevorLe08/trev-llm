@@ -17,6 +17,7 @@ import { awaitsDecision } from '../tools/index.ts';
 import { dropSnapshots, hasGit, review, undo } from '../agent/snapshot.ts';
 import { jobsIn, stopBackground } from '../agent/background.ts';
 import { readPlan } from '../agent/plans.ts';
+import { cancelWait } from '../agent/waits.ts';
 import { nativeEvents, pageState, setNative, still, UserInput, userInput, watchPage } from '../agent/browser.ts';
 
 export const conversations = Router();
@@ -178,6 +179,12 @@ conversations.post('/:id/undo', async (req, res) => {
   if (activeJob(c.id)) throw new HttpError(409, 'Stop the run first');
   if (!allMessages(c.id).some((m) => m.id === messageId && m.role === 'assistant')) throw new HttpError(404, 'Reply not found');
   res.json(await undo(c.id, dirs, messageId, paths));
+});
+
+// Cancel wait: a run parked on a background command (command_wait) no longer goes on by itself; the command runs on.
+conversations.delete('/:id/wait', (req, res) => {
+  cancelWait(getConversation(req.params.id).id);
+  res.json(view(req.params.id));
 });
 
 // A plan an agent showed for an OK (agent/plans.ts); 404 once Clean up deleted its file.

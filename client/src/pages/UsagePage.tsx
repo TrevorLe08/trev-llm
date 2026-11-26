@@ -32,6 +32,7 @@ const KINDS: Record<UsageKind, string> = {
   image: 'Pictures',
   speech: 'Voices (podcasts)',
   title: 'Chat titles',
+  decision: 'Decisions (Auto)',
 };
 
 // A tag of the filters: included (only calls with it, or another included tag of its group) or excluded.

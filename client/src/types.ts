@@ -124,6 +124,7 @@ export interface ToolCall {
   shot?: string; // the upload id of the picture it showed the model (screenshot): a thumbnail on its step
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height
   once?: boolean; // asked by plan first before a plan was OK'd: its card has no Always allow (server PLAN_KEY)
+  risky?: boolean; // a command asked only because the decision model rated it risky (server models/decision.ts)
   sub?: { model: string; mode?: 'read' | 'write'; steps: ToolCall[] }; // a sub_agent call: its helper's model, mode and steps so far (the run panel's Helpers tab)
 }
 
@@ -194,6 +195,8 @@ export interface ConvView {
   conversation: Conversation;
   messages: Message[];
   active?: string | null; // assistant message the server is still generating
+  // a run parked on a background command (command_wait, server agent/waits.ts): it goes on by itself
+  waiting?: { reply: string; job: string; command: string; until: string; since: number; deadline: number } | null;
 }
 
 export interface ConvSummary {
@@ -422,7 +425,7 @@ export interface ProjectView {
 
 // System prompt + params saved for one model ('*', '*' = the defaults for every model).
 // The Usage page (server core/usage.ts): every model call's tokens, added up since the start of a range.
-export type UsageKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image' | 'speech' | 'title';
+export type UsageKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image' | 'speech' | 'title' | 'decision';
 export interface UsageSums {
   requests: number;
   input: number | null; // null: no call in the range

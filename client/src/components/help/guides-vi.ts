@@ -811,7 +811,7 @@ Tên, ảnh đại diện, email và **bio** (nghề, sở thích, cách muốn 
 - **Màu:** preset cho giao diện sáng và tối (**Default** là xám lạnh với một màu nhấn xanh dịu), hoặc tự chọn màu nền, chữ, nhấn.
 - **Font:** **Default** là Geist (có đủ dấu tiếng Việt); chọn font có trên máy hoặc dán link Google Fonts.
 - **Text size:** chỉnh cỡ chữ và khoảng cách toàn app, lưu riêng trong trình duyệt này.
-- **Ảnh nền** cho cả app, kèm **Blur** và **Dimming** để chữ dễ đọc. Công tắc **Show the picture** đổi qua lại giữa ảnh và nền mặc định mà không xoá ảnh; menu **Manage** cũng có mục **Background picture** để đổi nhanh.
+- **Ảnh hoặc video nền** cho cả app, kèm **Blur** và **Dimming** để chữ dễ đọc. Video phát lặp lại, không tiếng; tự dừng khi tab bị ẩn, và đứng yên nếu máy đang bật chế độ giảm chuyển động. Công tắc **Show** đổi qua lại giữa nền đó và nền mặc định mà không xoá; menu **Manage** cũng có mục **Background picture** (hoặc **video**) để đổi nhanh.
 - Chỉ lưu trong trình duyệt này, không ảnh hưởng AI.
 
 **Sáng / tối:** **Manage → Theme** (Light, Dark, System), hoặc nút **Dark mode / Light mode** ở góc trên trang Settings.

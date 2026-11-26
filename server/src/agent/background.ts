@@ -9,6 +9,9 @@ const KEEP = 200_000; // characters of output kept per command: the latest
 const SHOWN = 10_000; // characters one read returns: the latest
 const MAX_RUNNING = 5; // per folder
 const SETTLE_MS = 200; // after the first new output, so one read gets the lines that come together
+const STALL_MS = 5 * 60_000; // silent this long while running: the read says it may be stuck
+const LIMIT_MS = 24 * 3600_000; // the most a background command runs: one forgotten for days is ended
+const TAIL = 1500; // characters of its last output a read shows again when it went silent
 
 interface Bg {
   id: string;
@@ -20,6 +23,7 @@ interface Bg {
   code: number | string | null; // null: still running
   startedAt: number;
   endedAt?: number;
+  lastOutAt: number; // when it last printed something
   wake: Set<() => void>; // reads waiting for output or the end
 }
 const jobs = new Map<string, Bg>();
@@ -39,8 +43,12 @@ function kill(child: ChildProcess) {
 }
 process.on('exit', () => jobs.forEach((j) => kill(j.child)));
 
-const secs = (j: Bg) => Math.round(((j.endedAt ?? Date.now()) - j.startedAt) / 1000);
-const state = (j: Bg) => (j.code === null ? `running for ${secs(j)} s` : `ended after ${secs(j)} s, exit code: ${j.code}`);
+const span = (ms: number) => (ms < 120_000 ? `${Math.round(ms / 1000)} s` : ms < 2 * 3600_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3600_000).toFixed(1)} h`);
+const quiet = (j: Bg) => Date.now() - j.lastOutAt;
+const state = (j: Bg) =>
+  j.code === null
+    ? `running for ${span(Date.now() - j.startedAt)}${quiet(j) >= 60_000 ? `, nothing printed for ${span(quiet(j))}` : ''}`
+    : `ended after ${span(j.endedAt! - j.startedAt)}, exit code: ${j.code}`;
 const keyOf = (d: string) => (process.platform === 'win32' ? d.toLowerCase() : d);
 const mine = (dirs: string | string[]) => {
   const set = new Set((Array.isArray(dirs) ? dirs : [dirs]).map(keyOf));
@@ -70,10 +78,11 @@ export function startBackground(dir: string, command: string, cmd: string, args:
   if (running.length >= MAX_RUNNING) throw new Error(`${MAX_RUNNING} background commands already run in this folder (${running.map((j) => j.id).join(', ')}): stop one with command_stop first.`);
   for (const j of mine(dir)) if (j.code !== null && j.seen >= j.out.length) jobs.delete(j.id); // ended and read to its end
   const child = spawn(cmd, args, { cwd: dir, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
-  const job: Bg = { id: `bg${++last}`, dir, command, child, out: '', seen: 0, code: null, startedAt: Date.now(), wake: new Set() };
+  const job: Bg = { id: `bg${++last}`, dir, command, child, out: '', seen: 0, code: null, startedAt: Date.now(), lastOutAt: Date.now(), wake: new Set() };
   const woke = () => job.wake.forEach((w) => w());
   const add = (text: string) => {
     job.out += noAnsi(text); // shortcut: a colour code split across two chunks stays; the page strips it again
+    job.lastOutAt = Date.now();
     const over = job.out.length - KEEP;
     if (over > 0) {
       job.out = job.out.slice(over);
@@ -82,10 +91,13 @@ export function startBackground(dir: string, command: string, cmd: string, args:
     woke();
   };
   const stop = () => kill(child);
+  const limit = setTimeout(() => (add(`\n[Stopped by the app: it ran ${span(LIMIT_MS)}, the most a background command may]\n`), stop()), LIMIT_MS);
+  limit.unref(); // never what keeps the app (or a test) from exiting
   const ended = (code: number | string) => {
     if (job.code !== null) return;
     job.code = code;
     job.endedAt = Date.now();
+    clearTimeout(limit);
     signal?.removeEventListener('abort', stop);
     woke();
   };
@@ -97,28 +109,67 @@ export function startBackground(dir: string, command: string, cmd: string, args:
   return job.id;
 }
 
-// What a command printed since the last read and how it stands, waiting up to `waitMs` for something new or its end.
-export async function readBackground(dirs: string | string[], id: unknown, waitMs = 0, signal?: AbortSignal) {
+// Resolves when `ready` holds after some output, or the command ends, or `ms` pass, or `signal` aborts.
+function waitOn(j: Bg, ms: number, ready: () => boolean, signal?: AbortSignal) {
+  return new Promise<void>((done) => {
+    const end = () => {
+      clearTimeout(timer);
+      j.wake.delete(check);
+      signal?.removeEventListener('abort', end);
+      done();
+    };
+    const check = () => void ((j.code !== null || ready()) && end());
+    const timer = setTimeout(end, ms);
+    j.wake.add(check);
+    signal?.addEventListener('abort', end, { once: true });
+  });
+}
+// `until` (a regular expression): wait for unread output that matches it, not for any new line (a build printing its
+// progress every second would end every wait at once).
+export const untilOf = (until: unknown) => (String(until ?? '').trim() ? new RegExp(String(until), 'i') : null); // a bad one throws: the model sees why
+
+// What a command printed since the last read and how it stands, waiting up to `waitMs` for something new (or for
+// `until`) or its end. Silent for long while running: it says so, with its last lines again.
+export async function readBackground(dirs: string | string[], id: unknown, waitMs = 0, signal?: AbortSignal, until?: RegExp | null) {
   const j = find(dirs, id);
-  if (waitMs > 0 && j.code === null && j.seen >= j.out.length) {
-    await new Promise<void>((done) => {
-      const end = () => {
-        clearTimeout(timer);
-        j.wake.delete(end);
-        signal?.removeEventListener('abort', end);
-        done();
-      };
-      const timer = setTimeout(end, waitMs);
-      j.wake.add(end);
-      signal?.addEventListener('abort', end, { once: true });
-    });
+  const ready = () => (until ? until.test(j.out.slice(j.seen)) : j.out.length > j.seen);
+  if (waitMs > 0 && j.code === null && !ready()) {
+    await waitOn(j, waitMs, ready, signal);
     if (j.code === null) await sleep(SETTLE_MS, signal);
   }
   const fresh = j.out.slice(j.seen);
   j.seen = j.out.length;
   const shown = fresh.length > SHOWN ? `…[earlier output cut]\n${fresh.slice(-SHOWN)}` : fresh;
-  return `[${j.id}] ${state(j)} · ${j.command}\n${shown.trim() || (j.code === null ? '(nothing new: read again later, with wait_s to wait for it)' : '(no more output)')}`;
+  const stalled = j.code === null && quiet(j) >= STALL_MS;
+  const nothing = j.code === null ? '(nothing new: read again later, with wait_s to wait for it, or command_wait for a long wait)' : '(no more output)';
+  return [
+    `[${j.id}] ${state(j)} · ${j.command}`,
+    shown.trim() || nothing,
+    until && j.code === null && !until.test(fresh) && `(nothing matching "${until.source}" yet)`,
+    stalled && !shown.trim() && j.out.trim() && `Its last lines:\n${j.out.slice(-TAIL).trim()}`,
+    stalled &&
+      `It printed nothing for ${span(quiet(j))}: it may be stuck. Look at its last lines. If it asks something (y/n, a key, a password), it waits for input it never gets: stop it with command_stop and run it again so it asks nothing (--yes, -y, CI=1). If it is a long silent step, wait longer with command_wait. If you cannot tell, stop it and run it again once with more output (--verbose); stuck again, call ask_user.`,
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
+
+// Calls `wake` once when the command ends, prints unread output matching `until`, or `ms` pass ('ended' | 'matched' |
+// 'timeout'), and returns what cancels it: command_wait's watch (agent/waits.ts). Throws for one not running.
+export function watchBackground(dirs: string | string[], id: unknown, until: RegExp | null, ms: number, wake: (why: 'ended' | 'matched' | 'timeout') => void) {
+  const j = find(dirs, id);
+  if (j.code !== null) throw new Error(`${j.id} has already ended: read it with command_output.`);
+  const ac = new AbortController();
+  const matched = () => !!until && until.test(j.out.slice(j.seen));
+  void waitOn(j, ms, matched, ac.signal).then(() => {
+    if (ac.signal.aborted) return;
+    ac.abort();
+    wake(j.code !== null ? 'ended' : matched() ? 'matched' : 'timeout');
+  });
+  return () => ac.abort();
+}
+
+export const commandOf = (dirs: string | string[], id: unknown) => find(dirs, id).command;
 
 export function listBackground(dirs: string | string[]) {
   const list = mine(dirs);

@@ -58,7 +58,7 @@ export function planOf(c: { id: string; name: string; args: string } | undefined
   const plain = (s: string) => s.replace(/[*_`>]|\[([^\]]*)\]\([^)]*\)/g, '$1').trim();
   const title = /^#\s+(.+)$/m.exec(text)?.[1]; // its own title only: a "## Goal" is a section, not a name
   const about = text.split(/\n\s*\n/).find((b) => b.trim() && !/^\s*(#|[-*+] |\d+\. |\||```|<)/.test(b));
-  return { id: c.id, text, title: title ? plain(title) : 'Implementation Plan', about: about ? plain(about.replace(/\s+/g, ' ')) : '' };
+  return { id: c.id, text, title: title ? plain(title) : 'Plan', about: about ? plain(about.replace(/\s+/g, ' ')) : '' };
 }
 // the plan of a reply that ended asking the user
 export const askedPlan = (m: Parameters<typeof askedIn>[0]) =>

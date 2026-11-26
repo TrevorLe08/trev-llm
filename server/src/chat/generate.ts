@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import type { ChatCompletionContentPart, ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { all, get, run, type ConversationRow } from '../core/db.ts';
 import { HttpError, friendlyError, transient } from '../core/http.ts';
-import { emit, endJob, startJob, watch } from '../core/jobs.ts';
+import { activeJob, emit, endJob, startJob, watch } from '../core/jobs.ts';
 import { AUTO, MAX_AUTO_TRIES, coolDown, needOf, rankModels } from '../models/auto.ts';
+import { decideAuto, passagesAnswer, riskyCommand } from '../models/decision.ts';
 import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { EFFORTS, capEffort, effortParams, getProvider, oneLower, listModels, listModelsWithState, type ModelInfo } from '../models/providers.ts';
@@ -20,7 +21,9 @@ import { checkCites, getNotebook, notebookContext, notebookTools, withFound, typ
 import { fileBudget, getProject, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
-import { allMessages, attachmentsOf, keepOnlySummary, loadAttachments, setLeaf, view } from './store.ts';
+import { allMessages, attachmentsOf, getConversation, insertUser, keepOnlySummary, loadAttachments, setLeaf, view } from './store.ts';
+import { WAIT_LEAD, cancelWait, parkRun } from '../agent/waits.ts';
+import { readBackground } from '../agent/background.ts';
 import { cutOff, streamRound, type StreamedRound } from './stream.ts';
 import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
@@ -42,6 +45,14 @@ import { planChoice, resolveAgentModel, subChoice } from '../agent/models.ts';
 import { conversationDirs } from '../routes/agent-projects.ts';
 import { localOnlyMode } from './privacy.ts';
 
+// run_command's command, '' when its arguments are not JSON (runTool then refuses it)
+const commandOf = (c: ToolCall) => {
+  try {
+    return String(JSON.parse(c.args || '{}').command ?? '');
+  } catch {
+    return '';
+  }
+};
 const AUTO_COMPACT = 0.5; // an agent task compacts the runs before it once they fill this share of its context budget
 const earlierText = (summary: string) => summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;
 
@@ -134,7 +145,9 @@ const created = (rounds: Round[]) =>
 // Streams one assistant reply under `parentId` as SSE:
 // start(view) -> (delta* -> [tool* -> round])* -> [error] -> done(view). Tool calls wait for the user's approval.
 // With `compact`, the reply is a /compact summary instead (no tools), stored with role 'summary'.
-export async function generate(res: Response, conv: ConversationRow, parentId: string, s: Settings, compact?: { instructions: string }) {
+// `res` null: a run going on by itself after a command_wait (agent/waits.ts), with no page asking; one follows it as any.
+export async function generate(res: Response | null, conv: ConversationRow, parentId: string, s: Settings, compact?: { instructions: string }) {
+  cancelWait(conv.id); // anything the chat does next replaces a run parked there
   const provider = getProvider(s.providerId);
   let history = pathTo(allMessages(conv.id), parentId); // an agent task may first compact the runs before it (compactBefore)
   const first = !compact && history.length === 1 ? history[0] : null; // the chat's first exchange: named after it (titles.ts)
@@ -162,11 +175,12 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
 
   // The reply runs as a job: this request is just its first viewer, leaving the page does not stop it.
   const job = startJob(assistantId, conv.id);
-  watch(job, res);
+  if (res) watch(job, res);
   const send = (event: string, data: unknown) => emit(job, event, data);
   send('start', view(conv.id));
   const { ac } = job;
   let snapped = false; // an agent run whose folder was saved before it: saved again after, for Undo
+  let parked: Record<string, unknown> | null = null; // command_wait's arguments: the run waits on a background command
   let cachedInfos: ModelInfo[] | undefined;
   try {
     await reply();
@@ -183,7 +197,28 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     await markEnd(conv.id, conversationDirs(conv)).catch((err: Error) => send('error', { message: `The end of this run could not be saved for Undo (${err.message}): Undo will keep the files changed since it started.` }));
   // said too late for any step (no await from here to endJob, after which /say answers 409)
   for (const text of job.inbox.splice(0)) send('error', { message: `The run ended before it read your message "${text.slice(0, 80)}": send it again as a new message.` });
+  if (parked && !ac.signal.aborted) park(parked); // before `done`, so the view it sends says the run waits
   endJob(job, () => (get('SELECT 1 FROM conversations WHERE id = ?', conv.id) ? view(conv.id) : null)); // null: chat was deleted meanwhile
+
+  // command_wait: the run goes on by itself, the news as the next message, unless the chat moved on meanwhile
+  function park(a: Record<string, unknown>) {
+    const dirs = conversationDirs(conv);
+    const resume = (text: string) => {
+      try {
+        const now = getConversation(conv.id);
+        if (activeJob(conv.id) || now.leaf_id !== assistantId) return;
+        void generate(null, now, insertUser(now, assistantId, text, []), s);
+      } catch {
+        // the chat was deleted
+      }
+    };
+    try {
+      parkRun(conv.id, assistantId, dirs, a, resume);
+    } catch {
+      // it ended between the call and now: nothing to wait for
+      void readBackground(dirs, a.id).then((out) => resume(`${WAIT_LEAD} ${String(a.id)} has ended.\n${out}`), () => undefined);
+    }
+  }
 
   // A long conversation: before the next turn (when context hits 90%, AUTO_COMPACT_RATIO), earlier messages are summarized non-destructively.
   // Nothing is deleted: the summary goes between them and the new message (pathTo still reaches them; afterSummary sends from it).
@@ -272,7 +307,11 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     const cites: Cite[] = []; // a notebook chat: the passages this reply may cite as [n]
     // an agent run's approval mode and limits; agent_dir '' is a run with no folder, in the app only
     // the chat box keeps one level for chats (up to high) and one for agent runs (up to ultra: ultraOptions)
-    const effort = conv.agent_dir !== null ? s.agentEffort : s.effort && EFFORTS.indexOf(s.effort) > EFFORTS.indexOf('high') ? 'high' : s.effort;
+    // Auto: the decision model (models/decision.ts), if one is picked, says what the message needs and how hard it is
+    if (s.model === AUTO && !compact) send('phase', { label: 'Auto is picking a model…' });
+    const decided = s.model === AUTO && !compact ? await decideAuto(history.findLast((m) => m.role === 'user')?.content ?? '', conv, ac.signal) : null;
+    const level = s.effort ?? (conv.agent_dir === null ? (decided?.effort ?? undefined) : undefined); // no level picked in a chat: the decision model's
+    const effort = conv.agent_dir !== null ? s.agentEffort : level && EFFORTS.indexOf(level) > EFFORTS.indexOf('high') ? 'high' : level;
     const opts = conv.agent_dir !== null && !compact ? agentOptions(conv.agent_json) : null;
     const agent = opts && effort === 'ultra' ? ultraOptions(opts) : opts;
     // reads the latest approval mode so switching it in the chat box applies to the next tool call in the active run
@@ -408,12 +447,15 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     // Search first: nothing is searched for the question (no rewrites either); the first round must call a source tool.
     const searchFirst = !!conv.notebook_id && !agent && !compact && s.searchFirst;
     // An agent run reads its notebook or Trev with tools, when its task needs it, instead of getting it all up front.
+    // the decision model's check that the passages answer the message, asked once (the context is built again once the model is known)
+    let coverCheck: Promise<boolean | null> | undefined;
+    const covers = compact ? undefined : (q: string, passages: string) => (coverCheck ??= passagesAnswer(q, passages, conv, ac.signal));
     const contextFor = async (budget: number, vision: boolean, model?: string): Promise<NotebookPlan> =>
       agent ? projectContext(null, budget, vision)
       : conv.notebook_id
         ? searchFirst
           ? notebookContext(conv.notebook_id, budget, [], cites, s.overview)
-          : notebookContext(conv.notebook_id, budget, questions, cites, s.overview, model && !compact ? await (rewrites ??= searchQueries(provider, model, info, history, ac.signal, { kind: 'search', conversationId: conv.id, notebookId: conv.notebook_id })) : [])
+          : notebookContext(conv.notebook_id, budget, questions, cites, s.overview, model && !compact ? await (rewrites ??= searchQueries(provider, model, info, history, ac.signal, { kind: 'search', conversationId: conv.id, notebookId: conv.notebook_id })) : [], covers)
         : projectContext(conv.project_id, budget, vision);
     let project = await contextFor(fileBudget(), true); // until the model is known
     const asked = messages.findLastIndex((m) => m.role === 'user'); // the message being answered: what a notebook found for it goes with it
@@ -522,10 +564,10 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
     for (let attempt = 1; ; attempt++) {
       try {
         if (model === AUTO) {
-          send('phase', { label: 'Auto is picking a model…' });
           const lastUser = history.findLast((m) => m.role === 'user')?.content ?? '';
           const promptTokens = parts.system + sum(parts.mcp) + sum(parts.tools ?? []) + sum(parts.skills) + parts.chat + (parts.project ?? 0) + parts.files + parts.images * 1000;
-          const need = needOf(lastUser, { images: parts.images > 0, promptTokens, maxTokens: cfg.params.max_tokens, reasoningEffort: cfg.params.reasoning_effort });
+          const label = decided?.need ?? null; // null: no decision model, or it failed (the regexes guess)
+          const need = needOf(lastUser, { images: parts.images > 0, promptTokens, maxTokens: cfg.params.max_tokens, reasoningEffort: cfg.params.reasoning_effort, label });
           const sticky = history.findLast((m) => m.role === 'assistant' && m.auto && m.content)?.model;
           infos = await listModelsWithState(provider);
           // prices typed on the Models page win over the ones the provider lists
@@ -809,7 +851,13 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           const isRead = (x: ToolCall) => !!toolset!.entries.get(x.name)?.parallel;
           const early = new Map<string, ReturnType<typeof runTool>>(); // calls already started, by id
           for (const [i, c] of round.calls.entries()) {
-            const key = approvalKey(toolset!, c);
+            let key = approvalKey(toolset!, c);
+            // a command the approval mode or an "Always" lets through is still asked, this once, when the decision model
+            // rates it risky (models/decision.ts); never the other way round
+            if (agent && c.name === 'run_command' && commandOf(c).trim() && (!key || isAlwaysAllowed(key)) && (await riskyCommand(commandOf(c), conv, ac.signal))) {
+              key = `${PLAN_KEY}risky:${c.args}`;
+              c.risky = true;
+            }
             if (key && !isAlwaysAllowed(key)) {
               if (key.startsWith(PLAN_KEY)) c.once = true;
               send('tool', c); // pending: the client shows Allow / Deny
@@ -892,7 +940,8 @@ export async function generate(res: Response, conv: ConversationRow, parentId: s
           if (done) {
             if (done.name === 'ask_user') savePlan(conv.id, done);
             add(done.result ?? '', '');
-            finish = done.name === 'ask_user' ? 'ask' : 'stop';
+            finish = done.name === 'ask_user' ? 'ask' : done.name === 'command_wait' ? 'wait' : 'stop';
+            if (finish === 'wait') parked = JSON.parse(done.args || '{}');
             break;
           }
           // a run's steps are kept as it goes, so a server restart loses none of them (markInterruptedRuns)

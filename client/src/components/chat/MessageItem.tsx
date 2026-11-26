@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Sparkles, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, CornerDownRight, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { askQuestions, planOf, proceedText, splitAnswers, type AskPlan, type AskQuestion } from '@/lib/ask.ts';
 import { PlanCard, PlanChip } from '@/components/chat/PlanCard.tsx';
+import { WAIT_LEAD, WaitLine, WaitNote } from '@/components/chat/WaitLine.tsx';
 import { useStore } from '@/state/store.ts';
 import { deleteMessage, editAndSend, editInPlace, regenerate, send, switchBranch, roundsText } from '@/state/chat.ts';
 import { AUTO, useModels, usePrices } from '@/state/models.ts';
@@ -68,7 +69,7 @@ function AskAnswers({ questions, text }: { questions: AskQuestion[]; text: strin
 
 // memo: while a reply streams, only that message re-renders (it subscribes to the stream itself), not the whole history.
 // asked: the questions of the reply before, when it ended asking the user (lib/ask.ts askedIn); this message answers them.
-// askedPlan: the plan those questions came with; an answer that took it as it was shows as "Proceeded with" it.
+// askedPlan: the plan those questions came with; an answer that took it as it was shows as "Approved" with it.
 // agent: an agent run's message, whose effort goes up to Ultracode.
 export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = false }: { m: Message; isLast: boolean; asked?: AskQuestion[]; askedPlan?: AskPlan | null; agent?: boolean }) {
   const live = useStore((s) => (s.streaming?.id === m.id ? s.streaming : null));
@@ -116,7 +117,8 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
   // Tool replies: the final turn's text is the answer, shown in full; everything before it folds into the steps group.
   const lastRound = rounds?.at(-1);
   // an agent's ask_user: its questions are on the card above the chat box, then with the answer, not in the reply's text
-  const askedHere = !!rounds?.at(-2)?.calls.some((c) => c.name === 'ask_user' && c.status === 'done');
+  // a command_wait's news is on the line under the reply (WaitLine), so neither is said again as its answer
+  const askedHere = !!rounds?.at(-2)?.calls.some((c) => (c.name === 'ask_user' || c.name === 'command_wait') && c.status === 'done');
   const answer = usedTools && lastRound && !lastRound.calls.length && !askedHere ? lastRound.content : '';
   // the answer is shown below the steps; an ask_user's question is on its card and with the reply to it, so neither repeats in the steps
   const steps = usedTools && rounds ? (answer || askedHere ? [...rounds.slice(0, -1), { ...lastRound!, content: '' }] : rounds) : [];
@@ -209,6 +211,8 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
               </Button>
             </div>
           </div>
+        ) : isUser && content.startsWith(WAIT_LEAD) ? (
+          <WaitNote text={content} />
         ) : isUser && asked?.length && askedPlan && content === proceedText(asked) ? (
           <PlanChip conversationId={m.conversation_id} plan={askedPlan} />
         ) : isUser && asked?.length ? (
@@ -273,6 +277,8 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
             </div>
           </UiOld.Provider>
         )}
+
+        {!live && !isUser && m.stats?.finishReason === 'wait' && <WaitLine conversationId={m.conversation_id} replyId={m.id} />}
 
         {!live && !editing && !isUser && CUT[m.stats?.finishReason ?? ''] && (
           <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">

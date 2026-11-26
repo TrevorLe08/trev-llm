@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { noAnsi } from '@/lib/tool-view.ts';
-import { Bot, ChevronRight, Circle, CircleCheck, CircleDollarSign, FileDiff, FileText, Globe, Info, ListChecks, SquareTerminal } from 'lucide-react';
+import { Bot, ChevronRight, Circle, CircleCheck, CirclePause, CircleDollarSign, FileDiff, FileText, Globe, Info, ListChecks, SquareTerminal } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
@@ -140,7 +140,7 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
   const browsing = !!streaming && streaming.rounds.some((r) => r.calls.some((c) => c.name.startsWith('browser_'))); // the agent uses it now
 
   // the checklist as its latest todo_write left it (tool-label.ts todoOf: old calls' {text, done} too)
-  const items = (latestTodo(calls) ?? []).map((i) => ({ text: i.text, done: i.status === 'completed', now: i.status === 'in_progress' }));
+  const items = (latestTodo(calls) ?? []).map((i) => ({ text: i.text, done: i.status === 'completed', now: i.status === 'in_progress', waiting: i.status === 'waiting', note: i.note }));
   const next = items.some((i) => i.now) ? items.findIndex((i) => i.now) : items.findIndex((i) => !i.done); // older lists mark none
   const plans = calls.map(planOf).filter((p): p is AskPlan => !!p); // the plans it showed for an OK, oldest first
   const shownPlan = planId ? plans.find((p) => p.id === planId) : undefined;
@@ -241,8 +241,11 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
                   const now = busy && n === next; // the item it is working on
                   return (
                     <li key={n} className={cn('flex gap-2', i.done && 'text-muted-foreground', now && 'font-medium')}>
-                      {i.done ? <CircleCheck className="mt-0.5 size-4 shrink-0" /> : now ? <Spinner kind="tool" className="mt-0.5 size-4 shrink-0" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
-                      {String(i.text ?? '')}
+                      {i.done ? <CircleCheck className="mt-0.5 size-4 shrink-0" /> : i.waiting ? <CirclePause className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-label="Paused, waiting" /> : now ? <Spinner kind="tool" className="mt-0.5 size-4 shrink-0" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+                      <span className="min-w-0">
+                        {i.text}
+                        {i.waiting && <span className="block text-xs text-muted-foreground">{i.note || 'Waiting'}</span>}
+                      </span>
                     </li>
                   );
                 })}

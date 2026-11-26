@@ -11,6 +11,7 @@ import Drawer from '@/components/layout/Drawer.tsx';
 import { applyConversationSettings, resume, send } from '@/state/chat.ts';
 import { agentProjectsQuery, conversationQuery, notebooksQuery } from '@/api/queries.ts';
 import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
+import { PANEL_MIN } from '@/components/layout/PanelHeader.tsx';
 import ChatView from '@/components/chat/ChatView.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import RunPanel, { undoRun } from '@/components/agent/RunPanel.tsx';
@@ -31,7 +32,7 @@ export function ChatPage() {
   const inNotebook = !!notebookId; // its panels are the notebook's (components/notebooks/Workspace.tsx)
   const narrow = useStore((s) => s.narrow);
   const showParams = useStore((s) => (s.narrow ? s.drawer === 'info' : s.showParams));
-  const paramsWidth = useStore((s) => s.paramsWidth);
+  const paramsWidth = useStore((s) => Math.max(s.paramsWidth, PANEL_MIN)); // a width saved before the least was raised
   const panelWide = useStore((s) => s.panelWide); // a file open wide in the run panel
   const left = useStore((s) => s.panelSide === 'left'); // the panel on the chat's left
   const sidebarWidth = useStore((s) => s.sidebarWidth);
@@ -39,7 +40,9 @@ export function ChatPage() {
   const inAgent = !!useMatch('/agent/*');
   const sidebarOpen = useStore((s) => (s.narrow ? s.drawer === 'sidebar' : s.showSidebar)); // always called: see Layout
   const sidebarGone = inAgent && !sidebarOpen;
-  const { data } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
+  // while a run waits on a background command it goes on by itself: asked again every few seconds, the reply it starts
+  // shows up as `active` and is followed like any
+  const { data } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId, refetchInterval: (q) => (q.state.data?.waiting ? 5000 : false) });
   const agentProject = useQuery({ ...agentProjectsQuery, enabled: !!data?.conversation.agent_project_id }).data?.find((p) => p.id === data?.conversation.agent_project_id);
   const [editingAgentProject, setEditingAgentProject] = useState(false);
   const notebook = useQuery({ ...notebooksQuery, enabled: !!data?.conversation.notebook_id }).data?.find((n) => n.id === data?.conversation.notebook_id);
@@ -212,7 +215,7 @@ export function ChatPage() {
           <ChatView conversationId={conversationId} strip={agentBar || undefined} />
         </div>
         {helper && !(browserFull && !narrow) && <HelperChat key={helper.id} call={helper} onBack={() => openHelper(null)} />}
-        {!inNotebook && !narrow && showParams && !browserFull && <ResizeHandle label="Info panel width" edge={left ? 'right' : 'left'} value={paramsWidth} onChange={setParamsWidth} min={260} max={Math.max(560, winWidth - (sidebarOpen ? sidebarWidth : 0) - CHAT_ROOM)} reset={320} />}
+        {!inNotebook && !narrow && showParams && !browserFull && <ResizeHandle label="Info panel width" edge={left ? 'right' : 'left'} value={paramsWidth} onChange={setParamsWidth} min={PANEL_MIN} max={Math.max(560, winWidth - (sidebarOpen ? sidebarWidth : 0) - CHAT_ROOM)} reset={PANEL_MIN} />}
         {/* Stays mounted so closing can animate; inert while closed so it is out of the tab order. */}
         {!inNotebook && narrow && (
           <Drawer side={left ? 'left' : 'right'} open={showParams} onClose={closeDrawer} width={paramsWidth} label={agentRun ? 'Run panel' : 'Info panel'}>
@@ -222,7 +225,7 @@ export function ChatPage() {
         {/* wide while it reads a file or shows the browser; all the place with the browser expanded */}
         {!inNotebook && !narrow && (
           <div
-            style={{ width: !showParams ? 0 : browserFull ? undefined : panelWide || browserShown ? `min(max(${paramsWidth}px, 60vw), calc(100% - ${CHAT_ROOM}px))` : `min(${paramsWidth}px, max(260px, calc(100% - ${CHAT_ROOM}px)))` }}
+            style={{ width: !showParams ? 0 : browserFull ? undefined : panelWide || browserShown ? `min(max(${paramsWidth}px, 60vw), calc(100% - ${CHAT_ROOM}px))` : `min(${paramsWidth}px, max(${PANEL_MIN}px, calc(100% - ${CHAT_ROOM}px)))` }}
             className={cn('panel-anim overflow-hidden', showParams && browserFull ? 'min-w-0 flex-1' : 'shrink-0')}
             inert={!showParams}
           >

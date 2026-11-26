@@ -68,7 +68,7 @@ function ManageMenu({ rail }: { rail?: boolean }) {
   const theme = useStore((s) => s.theme);
   const dark = useStore((s) => s.dark);
   const lockOn = useQuery(authQuery).data?.enabled;
-  const { hasImage, imageOn } = useAppearance();
+  const { hasImage, imageOn, video } = useAppearance();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className={cn(navClass({ isActive: active }, rail ? '' : 'w-full justify-start'), 'data-[state=open]:bg-sidebar-accent')} aria-label="Manage" title="Models, Usage, MCP, Skills, Settings">
@@ -109,7 +109,7 @@ function ManageMenu({ rail }: { rail?: boolean }) {
         {hasImage && (
           // the picture stays saved: this only switches between it and the theme's own background
           <DropdownMenuItem onSelect={(e) => (e.preventDefault(), setImageOn(!imageOn))}>
-            <ImageIcon /> Background picture
+            <ImageIcon /> {video ? 'Background video' : 'Background picture'}
             <Check className={cn('ml-auto', !imageOn && 'invisible')} />
           </DropdownMenuItem>
         )}

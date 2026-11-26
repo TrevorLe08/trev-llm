@@ -5,7 +5,8 @@ import { toolCallParams } from '../chat/history.ts';
 import { fn } from '../chat/projects.ts';
 import type { PendingCall } from '../chat/stream.ts';
 import { PLAN_KEY, approvalKey, isAlwaysAllowed, runTool, type Decision, type Entry, type ToolCall, type ToolResult, type Toolset } from '../tools/index.ts';
-import { AFTER_DROP, dropOldResults, inWorkspace, workspaceRoots, type WorkspaceRoot } from './tools.ts';
+import { estTokens } from '../chat/context.ts';
+import { AFTER_DROP, dropOldResults, helperBudget, inWorkspace, workspaceRoots, type WorkspaceRoot } from './tools.ts';
 
 // A helper the agent gives a job to (Claude Code's Task tool, DeepSeek Harness's subagent): it works in a context of
 // its own and only its report comes back. In normal runs it is read-only; in Ultracode it can also run as a scoped
@@ -127,6 +128,12 @@ const prompt = (dir: string | string[], writeMode = false, scope = '') => {
 
 // A helper's steps are kept with its call for the run panel's Helpers tab: each result's start only, as the whole of
 // every file it read would be saved with the reply and sent to the page again on each step.
+// What a helper that gave no report had looked at, so the agent need not start over: " It read: a.js, b.js."
+function readSoFar(steps: ToolCall[]) {
+  const paths = [...new Set(steps.filter((s) => s.name === 'ws_read' && s.status === 'done').map((s) => String(JSON.parse(s.args || '{}').path ?? '')).filter(Boolean))];
+  return paths.length ? ` It read: ${paths.join(', ')}.` : '';
+}
+
 const SHOWN = 4000; // characters
 const clip = (s: string) => (s.length > SHOWN ? `${s.slice(0, s.lastIndexOf('\n', SHOWN) > 0 ? s.lastIndexOf('\n', SHOWN) : SHOWN)}\n…[only the start is kept here]` : s);
 
@@ -184,10 +191,16 @@ export function subAgentTool(o: {
           { role: 'system', content: prompt(o.dir, writeMode, scope) },
           { role: 'user', content: task },
         ];
-        for (let step = 1; step <= maxSteps + 1 && !signal.aborted; step++) {
-          if (step > maxSteps) messages.push({ role: 'user', content: 'Step limit reached: call report now with what you found or did, and say what you did not get to.' });
-          else if (dropOldResults(messages, o.context())) messages.push({ role: 'user', content: AFTER_DROP });
-          const r = await o.round(messages, defs);
+        // A reading helper never drops what it read: with its results gone it forgot them and read the same files again
+        // until the step limit, then reported nothing (an "API mapper" of 12 files, 31 reads). It may fill most of the
+        // model's context instead, and reports when that is full. A worker's changes are on disk, so it drops and goes on.
+        let last = ''; // why this round must be the report: it then has only the report tool
+        for (let step = 1; !signal.aborted; step++) {
+          if (step > maxSteps) last = 'Step limit reached';
+          else if (!writeMode && estTokens(JSON.stringify(messages)) > helperBudget(o.context())) last = 'Your context is nearly full';
+          else if (writeMode && dropOldResults(messages, o.context())) messages.push({ role: 'user', content: AFTER_DROP });
+          if (last) messages.push({ role: 'user', content: `${last}: call report now with everything you found or did (file paths, line numbers, the lines that matter), and say what you did not get to.` });
+          const r = await o.round(messages, last ? [REPORT] : defs);
           const done = r.calls.find((c) => c.name === 'report');
           if (done || !r.calls.length) {
             // a helper that answered in words instead of calling report: its words are the report
@@ -197,8 +210,9 @@ export function subAgentTool(o: {
             } catch {
               // report's arguments cut off: nothing to read
             }
-            return found.trim() ? { ok: true, text: found.trim() } : { ok: false, text: 'The helper ended without a report. Do the job yourself, or give it a smaller job.' };
+            return found.trim() ? { ok: true, text: found.trim() } : { ok: false, text: `The helper ended without a report.${readSoFar(steps)} Do the job yourself, or give it a smaller job.` };
           }
+          if (last) break; // it was told to report and called something else
           // an id the gateway sent before (as generate.ts does for the run's own calls): its approval would be another's
           const calls: ToolCall[] = r.calls.map((c) => ({ ...c, id: c.id && !steps.some((s) => s.id === c.id) ? c.id : randomUUID(), args: c.args || '{}', status: 'done' }));
           const shown = calls.map((c): ToolCall => ({ id: c.id, name: c.name, args: c.args, status: writeMode ? 'pending' : 'running', startedAt: writeMode ? undefined : Date.now() }));
@@ -270,7 +284,8 @@ export function subAgentTool(o: {
             if (signal.aborted) break;
           }
         }
-        return { ok: false, text: signal.aborted ? 'Stopped by the user' : 'The helper did not report within its step limit. Do the job yourself, or give it a smaller job.' };
+        if (signal.aborted) return { ok: false, text: 'Stopped by the user' };
+        return { ok: false, text: `The helper did not report (${last.toLowerCase()}).${readSoFar(steps)} Read what you still need yourself, or give it a smaller job (fewer files each).` };
       },
     },
   ];

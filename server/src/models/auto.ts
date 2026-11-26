@@ -1,4 +1,5 @@
 import type { ProviderRow } from '../core/db.ts';
+import type { NeedLabel } from './decision.ts';
 import type { ModelInfo } from './providers.ts';
 
 // "auto" as the model: the server picks a real model of the conversation's provider for each reply.
@@ -17,16 +18,18 @@ export interface Need {
 const CODE = /```|\b(code|coding|function|regex|sql|python|javascript|typescript|java|c\+\+|bug|debug|compile|lập trình|viết hàm|sửa code)\b/i;
 const HARD = /chứng minh|giải (bài|phương trình|hệ)|tính toán|suy luận|step by step|\bprove\b|phân tích sâu/i;
 
-export function needOf(lastUser: string, opts: { images: boolean; promptTokens: number; maxTokens?: number; reasoningEffort?: string }): Need {
-  const code = CODE.test(lastUser);
-  const reasoning = opts.reasoningEffort === 'high' || HARD.test(lastUser);
+// `label`: what the decision model (models/decision.ts) said the message needs; without one, the regexes above guess.
+export function needOf(lastUser: string, opts: { images: boolean; promptTokens: number; maxTokens?: number; reasoningEffort?: string; label?: NeedLabel | null }): Need {
+  const l = opts.label;
+  const code = l ? l === 'code' : CODE.test(lastUser);
+  const reasoning = opts.reasoningEffort === 'high' || (l ? l === 'reasoning' : HARD.test(lastUser));
   return {
     images: opts.images,
     promptTokens: opts.promptTokens,
     maxTokens: opts.maxTokens ?? 2048,
     code,
     reasoning,
-    quick: !code && !reasoning && lastUser.length < 160,
+    quick: !code && !reasoning && (l ? l === 'quick' : lastUser.length < 160),
   };
 }
 

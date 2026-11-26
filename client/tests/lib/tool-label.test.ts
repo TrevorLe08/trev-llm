@@ -137,4 +137,5 @@ test('todoOf: the checklist a todo_write call is kept with, new and old shapes; 
   assert.equal(todoOf(call('todo_write', { todos: [{ text: 'x' }] }, 'error')), null);
   assert.equal(latestTodo([list, call('todo_write', { advance: true }, 'running')])?.length, 3);
   assert.deepEqual(toolAction(list), { kind: 'plan', verb: 'Updated the plan', target: '1/3 steps' });
+  assert.deepEqual(todoOf(call('todo_write', { todos: [{ text: 'Build', status: 'waiting', note: 'bg1' }] })), [{ text: 'Build', status: 'waiting', note: 'bg1' }]);
 });

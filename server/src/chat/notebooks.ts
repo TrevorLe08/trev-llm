@@ -145,8 +145,9 @@ function overviewPart(sums: { s: Source; rows: SummaryRow[] }[], room: number) {
 // quarter more for the one before, for a follow-up like "and the second one?"), within passageBudget. The sources
 // themselves are only listed; the source tools open them. `cites` (this reply's) starts over with these passages.
 // overview: the sources that have summaries (chat/summaries.ts) send those instead of passages. rewrites: the latest
-// question as search queries (rag/queries.ts), searched beside it and ranked together with it.
-export async function notebookContext(id: string, budget: number, questions: string[] = [], cites: Cite[] = [], overview = false, rewrites: string[] = []): Promise<NotebookPlan> {
+// question as search queries (rag/queries.ts), searched beside it and ranked together with it. covers: the decision
+// model's check (models/decision.ts) that the passages found answer the latest question; false adds a line saying not.
+export async function notebookContext(id: string, budget: number, questions: string[] = [], cites: Cite[] = [], overview = false, rewrites: string[] = [], covers?: (question: string, passages: string) => Promise<boolean | null>): Promise<NotebookPlan> {
   const n = get<NotebookRow>('SELECT * FROM notebooks WHERE id = ?', id);
   if (!n) return { text: '', images: [] };
   // Searching always returns something, even for a question the sources know nothing about (a pharmacy question in a
@@ -185,6 +186,7 @@ export async function notebookContext(id: string, budget: number, questions: str
       used += t;
     }
   }
+  const missed = !!covers && !!questions.length && !!picked.length && (await covers(questions[0], picked.map((p) => p.text).join('\n\n'))) === false;
   const name = new Map(docs.map((s) => [s.id, s.name]));
   cites.length = 0;
   cites.push(...overviewed.cites, ...picked.map((p) => citeOf(p, name.get(p.attachment_id)!)));
@@ -203,7 +205,8 @@ export async function notebookContext(id: string, budget: number, questions: str
       : !questions.length // search first (chat/generate.ts)
       ? 'In this chat no passages come with the message: you search the sources yourself. Call source_search (the exact name of an exercise, term or section works best) or source_read, then answer from what they return. Judge whether the sources cover the question only from those results.'
       : picked.length
-      ? `Below are the ${picked.length} passages of the notebook's sources that best match the user's message (source, page, section). They are excerpts, not the whole sources: when they do not answer the question, call source_search with other words or source_read to open a source before saying the sources do not cover it.`
+      ? `Below are the ${picked.length} passages of the notebook's sources that best match the user's message (source, page, section). They are excerpts, not the whole sources: when they do not answer the question, call source_search with other words or source_read to open a source before saying the sources do not cover it.` +
+        (missed ? ' A check found that these passages most likely do not answer this message: search with source_search in other words first, and if the sources still do not cover it, begin with the ⚠️ line.' : '')
       : 'No passage of the sources matched the user\'s message. If it is about the sources, call source_search with other words or source_read before answering.',
   ].filter(Boolean).join(' ');
   const passages = picked.map((p, i) => `[${overviewed.cites.length + i + 1}] ${name.get(p.attachment_id)}${p.page ? `, page ${p.page}` : ''}${p.heading ? ` · ${p.heading}` : ''}\n${p.text}${pictureNote(p.attachment_id, p.start, p.text.length)}`);

@@ -58,13 +58,13 @@ export function PlanCard({ conversationId, plan, proceed }: { conversationId: st
   );
 }
 
-// The user's OK, in place of their answer
+// The user's OK (Proceed), in place of their answer: "Approved · Plan"
 export function PlanChip({ conversationId, plan }: { conversationId: string; plan: AskPlan }) {
   const open = useOpenPlan(conversationId);
   return (
     <div className="flex max-w-full items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm whitespace-nowrap text-muted-foreground">
       <CircleCheck className="size-4 shrink-0" />
-      Proceeded with
+      Approved
       <button type="button" className="flex min-w-0 cursor-pointer items-center gap-1.5 text-primary hover:underline" onClick={() => void open(plan.id)} title={plan.title}>
         <FileText className="size-4 shrink-0" />
         <span className="truncate">{plan.title}</span>

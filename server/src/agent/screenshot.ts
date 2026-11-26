@@ -6,6 +6,7 @@ import { fn } from '../chat/projects.ts';
 import { PAGE, pagePicture } from '../chat/video-render.ts';
 import { inWorkspace, workspaceRoots } from './tools.ts';
 import { stopped } from './browser.ts';
+import { ZOOM_PARAM, zoomOf, zoomPicture, zoomText } from './zoom.ts';
 
 const PICTURES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 const PAGES = new Set(['.html', '.htm', '.svg']);
@@ -32,12 +33,13 @@ export function screenshotTool(dirs: string | string[] | null, vision: () => boo
     {
       def: fn(
         'screenshot',
-        'See what you made: a picture of a page on this computer (a dev server at http://localhost:…, or an .html or .svg file of the working folder) as a browser shows it, with its script errors and failed loads; or a picture file of the folder (.png, .jpg, .gif, .webp). The image comes in the next message. Use it after changing a page, a layout or a chart, to check how it looks; start the dev server first if the page needs one.',
+        'See what you made: a picture of a page on this computer (a dev server at http://localhost:…, or an .html or .svg file of the working folder) as a browser shows it, with its script errors and failed loads; or a picture file of the folder (.png, .jpg, .gif, .webp). The image comes in the next message. Use it after changing a page, a layout or a chart, to check how it looks; start the dev server first if the page needs one. To read small text or check a detail, take it again with zoom on that part.',
         {
           target: { type: 'string', description: 'A local URL (e.g. http://localhost:5173/about) or a file path in the working folder' },
           width: { type: 'number', description: 'Window width in pixels (default 1280; 390 to see it as on a phone)' },
           height: { type: 'number', description: 'Window height in pixels (default 800)' },
           whole_page: { type: 'boolean', description: 'The whole page down to 4000 px, not only the window (default false)' },
+          zoom: ZOOM_PARAM,
         },
         ['target'],
       ),
@@ -46,6 +48,11 @@ export function screenshotTool(dirs: string | string[] | null, vision: () => boo
         if (!vision()) return { ok: false, text: 'This model cannot see images: check the page with run_command (a test, curl) or by reading its files.' };
         const target = String(a.target ?? '').trim();
         if (!target) return { ok: false, text: 'target is empty' };
+        const zoom = zoomOf(a.zoom);
+        const closer = async (picture: Uint8Array, text: string) => {
+          const z = await zoomPicture(picture, zoom!);
+          return { ok: true, text: `${target}: ${zoomText(z)}${text}`, image: { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${Buffer.from(z.jpeg).toString('base64')}` } } };
+        };
         let url: string;
         if (/^https?:\/\//i.test(target)) {
           if (!LOCAL.test(new URL(target).hostname)) return { ok: false, text: 'Only pages on this computer (localhost, 127.0.0.1) can be photographed, not the web.' };
@@ -58,6 +65,7 @@ export function screenshotTool(dirs: string | string[] | null, vision: () => boo
           const ext = path.extname(file).toLowerCase();
           if (PICTURES[ext]) {
             if (statSync(file).size > MAX_PICTURE) return { ok: false, text: `${target} is over 5 MB: too big to show.` };
+            if (zoom) return closer(readFileSync(file), '');
             return { ok: true, text: `${target} is shown in the next message.`, image: { type: 'image_url', image_url: { url: `data:${PICTURES[ext]};base64,${readFileSync(file).toString('base64')}` } } };
           }
           if (!PAGES.has(ext)) return { ok: false, text: `${target} is not a page (.html, .svg) or a picture: read it with ws_read.` };
@@ -68,6 +76,7 @@ export function screenshotTool(dirs: string | string[] | null, vision: () => boo
         // a redirect or link to the web or to the app itself, and files outside the folder, are not loaded (as browser_open)
         const shot = await pagePicture(url, { width, height, whole: a.whole_page === true || a.whole_page === 'true' }, signal, (u, main) => stopped(u, main, dirs));
         const problems = shot.problems.length ? `\nWhat went wrong on the page:\n${shot.problems.map((p) => `- ${p}`).join('\n')}` : '\nNo script errors or failed loads.';
+        if (zoom) return closer(shot.jpeg, problems);
         return {
           ok: true,
           text: `${target} at ${width}×${shot.height} is shown in the next message.${problems}`,

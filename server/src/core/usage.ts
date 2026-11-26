@@ -2,7 +2,7 @@ import { all, get, run } from './db.ts';
 
 // Every model call the app makes, with the tokens the provider counted: the Usage page. Kept apart from the messages,
 // so deleting a chat or /compact does not take its usage with it.
-export type UseKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image' | 'speech' | 'title';
+export type UseKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image' | 'speech' | 'title' | 'decision';
 export interface Use {
   kind: UseKind;
   conversationId?: string | null;

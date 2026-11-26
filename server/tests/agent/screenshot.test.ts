@@ -52,3 +52,33 @@ test('screenshot: a redirect off this computer and a file outside the folder are
     rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test('zoom: part of a picture enlarged, cut to its edges; a bad zoom is refused', async () => {
+  const { createCanvas, loadImage } = await import('@napi-rs/canvas');
+  const { zoomOf, zoomPicture } = await import('../../src/agent/zoom.ts');
+  // 400×300, a red 20×10 square at (300, 200) on white
+  const c = createCanvas(400, 300);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, 400, 300);
+  g.fillStyle = '#f00';
+  g.fillRect(300, 200, 20, 10);
+  writeFileSync(path.join(work, 'board.png'), await c.encode('png'));
+  assert.deepEqual(zoomOf('300, 200, 20, 10'), [300, 200, 20, 10]);
+  assert.equal(zoomOf(undefined), null);
+  assert.throws(() => zoomOf([1, 2, 0, 4]), /zoom is \[x, y, width, height\]/);
+  // the square, 4× (its 20 px side would be 64× at 1280: the most is 4×), red all over
+  const r = await run({ target: 'board.png', zoom: [300, 200, 20, 10] });
+  assert.equal(r.ok, true, r.text);
+  assert.match(r.text, /^board\.png: The part \[300, 200, 20, 10\] of the 400×300 picture, enlarged 4×/);
+  const img = await loadImage(Buffer.from(String(r.image!.image_url.url).split(',')[1], 'base64'));
+  assert.deepEqual([img.width, img.height], [80, 40]);
+  const px = createCanvas(80, 40);
+  px.getContext('2d').drawImage(img, 0, 0);
+  const [red, green] = px.getContext('2d').getImageData(40, 20, 1, 1).data;
+  assert.ok(red > 200 && green < 60, `${red} ${green}`);
+  // past the edge: cut to it
+  const edge = await zoomPicture(await c.encode('png'), [380, 290, 100, 100]);
+  assert.deepEqual([...edge.region], [380, 290, 20, 10]);
+  assert.match((await run({ target: 'board.png', zoom: 'nope' }).catch((e: Error) => ({ text: e.message }))).text, /zoom is \[x, y, width, height\]/);
+});

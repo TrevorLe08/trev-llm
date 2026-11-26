@@ -18,7 +18,7 @@ import type { Provider } from '@/types.ts';
 // own key and kind of API, for a key 9Router does not hold: server models/endpoint.ts). A choice of a sub provider carries
 // its fields (custom) as the server sends them back, without the key.
 export interface Custom {
-  api: 'openai' | 'gemini' | 'heygen'; // heygen: voices only
+  api: 'openai' | 'gemini' | 'heygen' | DecideApi; // heygen: voices only; the decision ones: the Decision tab only
   baseUrl: string;
   apiKey: string; // '' when saving: keep the saved one
   hasKey?: boolean; // the saved one has a key (the server never sends it back)
@@ -29,8 +29,38 @@ export interface ModelChoice {
   custom?: Custom;
 }
 export const CUSTOM = 'custom';
-const API_NAMES = { openai: 'OpenAI-compatible', gemini: 'Google SDK', heygen: 'HeyGen (voices)' } as const;
-const BASE_URLS: Partial<Record<Custom['api'], string>> = { gemini: 'https://generativelanguage.googleapis.com', heygen: 'https://api.heygen.com' };
+type DecideApi = 'systemone' | 'ollama-decide' | 'openai-decisions' | 'google-decisions';
+const API_NAMES: Record<Custom['api'], string> = {
+  openai: 'OpenAI-compatible',
+  gemini: 'Google SDK',
+  heygen: 'HeyGen (voices)',
+  systemone: 'System One (TypeSafe, OpenRouter, 9Router…)',
+  'ollama-decide': 'Ollama (System One)',
+  'openai-decisions': 'Decisions, OpenAI style (Vercel, OpenAI)',
+  'google-decisions': 'Google Decisions (Gemini API)',
+};
+const BASE_URLS: Partial<Record<Custom['api'], string>> = {
+  gemini: 'https://generativelanguage.googleapis.com',
+  heygen: 'https://api.heygen.com',
+  systemone: 'https://api.typesafe.ai/v1',
+  'ollama-decide': 'http://localhost:11434/v1',
+  'openai-decisions': 'https://ai-gateway.vercel.sh/v1',
+  'google-decisions': 'https://generativelanguage.googleapis.com/v1beta',
+};
+const DECIDE: Custom['api'][] = ['systemone', 'ollama-decide', 'openai-decisions', 'google-decisions'];
+// The APIs a tab may use a sub provider of (server models/endpoint.ts apiFitsTab): the decision ones and HeyGen each have their one tab.
+const fitsTab = (a: Custom['api'], tab: PickerTab) => (a === 'heygen' ? tab === 'voice' : DECIDE.includes(a) ? tab === 'decision' : tab !== 'decision' || a === 'openai');
+// what the dialog offers on a tab: the Decision tab only its own APIs (an OpenAI-compatible router there: add it as System One)
+const apisFor = (tab: PickerTab) => (Object.keys(API_NAMES) as Custom['api'][]).filter((a) => fitsTab(a, tab) && (tab !== 'decision' || a !== 'openai'));
+const API_NOTES: Partial<Record<Custom['api'], string>> = {
+  heygen: 'HeyGen reads aloud with its own voices (Voice tab only), with a key from platform.heygen.com/api-keys. heygen-voice-1-turbo-free costs nothing (HeyGen says until 30 Nov 2026).',
+  gemini: "Google's own API (models, embeddings, pictures and voices), with a key from Google AI Studio.",
+  systemone:
+    'POST {address}/systemone with state and questions: TypeSafe (api.typesafe.ai/v1), OpenRouter (openrouter.ai/api/v1), 9Router (localhost:20128/v1), Vercel (ai-gateway.vercel.sh/typesafe/v1), DigitalOcean (inference.do-ai.run/v1). An address ending in /systemone or /decisions is used as it is.',
+  'ollama-decide': 'Decision models pulled into Ollama on this computer (no key), or ollama.com/v1 with a key. Nothing leaves this computer with a local address.',
+  'openai-decisions': 'POST {address}/decisions with input and a list of questions: Vercel AI Gateway (ai-gateway.vercel.sh/v1) or OpenAI.',
+  'google-decisions': "Google's own decision model (gemini-decision-1), with a key from Google AI Studio.",
+};
 
 const isLocal = (u: string) => {
   try {
@@ -71,14 +101,14 @@ const ADD = '\u0000add'; // the "Add a sub provider" entry of the provider list
 // a sub provider as a choice: its fields go along, so the notes can say where it sends (the key stays on the server)
 const subChoice = (e: SubProvider): ModelChoice => ({ providerId: EP + e.id, model: '', custom: { api: e.api, baseUrl: e.baseUrl, apiKey: '', hasKey: e.hasKey } });
 
-export type PickerTab = 'embedding' | 'image' | 'voice' | 'title' | 'agent';
+export type PickerTab = 'embedding' | 'image' | 'voice' | 'title' | 'decision' | 'agent';
 
 // Every provider; the cloud ones cannot be picked in local-only mode. With `tab`: the sub providers too, and a way to add one.
 export function ProviderSelect({ value, label, onChange, tab }: { value: string; label: string; onChange: (id: string) => void; tab?: PickerTab }) {
   const { data: providers = [] } = useQuery(providersQuery);
   const { data: privacy } = useQuery(privacyQuery);
   const { data: subs = [] } = useQuery({ ...subProvidersQuery, enabled: !!tab });
-  const shown = subs.filter((e) => e.api !== 'heygen' || tab === 'voice');
+  const shown = subs.filter((e) => !tab || fitsTab(e.api, tab));
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger className="w-52" aria-label={label}>
@@ -114,7 +144,7 @@ export function ProviderSelect({ value, label, onChange, tab }: { value: string;
 
 // Adds or edits a sub provider: its name, the API it speaks, its address and key (left blank: the saved key stays).
 function SubProviderDialog({ tab, editing, onClose, onSaved }: { tab: PickerTab; editing: SubProvider | null; onClose: () => void; onSaved: (e: SubProvider) => void }) {
-  const [f, setF] = useState<Omit<SubProvider, 'id'>>(editing ?? { name: '', api: 'openai', baseUrl: '', apiKey: '' });
+  const [f, setF] = useState<Omit<SubProvider, 'id'>>(editing ?? { name: '', api: apisFor(tab)[0], baseUrl: BASE_URLS[apisFor(tab)[0]] ?? '', apiKey: '' });
   const set = (c: Partial<SubProvider>) => setF((v) => ({ ...v, ...c }));
   const [busy, setBusy] = useState(false);
   const save = () =>
@@ -135,7 +165,7 @@ function SubProviderDialog({ tab, editing, onClose, onSaved }: { tab: PickerTab;
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{editing ? `Edit ${editing.name}` : 'Add a sub provider'}</DialogTitle>
-          <DialogDescription>An address and key saved once, to pick on the Embedding, Image, Voice, Title and Agent tabs without typing the key again.</DialogDescription>
+          <DialogDescription>An address and key saved once, to pick on the Embedding, Image, Voice, Title, Decision and Agent tabs without typing the key again.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <Input value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Name (e.g. Google AI Studio)" aria-label="Name" maxLength={60} />
@@ -150,7 +180,7 @@ function SubProviderDialog({ tab, editing, onClose, onSaved }: { tab: PickerTab;
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {(Object.keys(API_NAMES) as Custom['api'][]).map((k) => (
+              {apisFor(tab).map((k) => (
                 <SelectItem key={k} value={k}>
                   {API_NAMES[k]}
                 </SelectItem>
@@ -160,11 +190,7 @@ function SubProviderDialog({ tab, editing, onClose, onSaved }: { tab: PickerTab;
           <Input value={f.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} placeholder={BASE_URLS[f.api] ?? 'http://localhost:20128/v1'} aria-label="Base URL" spellCheck={false} />
           <Input type="password" autoComplete="off" value={f.apiKey} onChange={(e) => set({ apiKey: e.target.value })} placeholder={editing?.hasKey ? 'Saved (type to replace it)' : 'API key'} aria-label="API key" />
           <p className="text-xs text-muted-foreground">
-            {f.api === 'heygen'
-              ? 'HeyGen reads aloud with its own voices (Voice tab only), with a key from platform.heygen.com/api-keys. heygen-voice-1-turbo-free costs nothing (HeyGen says until 30 Nov 2026).'
-              : f.api === 'gemini'
-                ? "Google's own API (models, embeddings, pictures and voices), with a key from Google AI Studio."
-                : 'Any server with the OpenAI API: 9Router with a key of its own, OpenAI, or one on this computer.'}{' '}
+            {API_NOTES[f.api] ?? 'Any server with the OpenAI API: 9Router with a key of its own, OpenAI, or one on this computer.'}{' '}
             The key stays on this computer and is never shown again.
           </p>
         </div>

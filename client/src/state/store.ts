@@ -113,7 +113,7 @@ export const useStore = create<State>()(
       effort: '',
       agentEffort: '',
       sidebarWidth: 256,
-      paramsWidth: 320,
+      paramsWidth: 340, // PanelHeader's PANEL_MIN
       panelWide: false,
       panelSide: 'right',
       fileView: FILE_VIEW,

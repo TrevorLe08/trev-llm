@@ -8,7 +8,8 @@ import { fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
 import { runProcess } from '../tools/skills.ts';
 import { officeText, pdfText } from '../core/documents.ts';
-import { listBackground, readBackground, runningIn, startBackground, stopBackground } from './background.ts';
+import { listBackground, readBackground, runningIn, startBackground, stopBackground, untilOf } from './background.ts';
+import { waitMinutes } from './waits.ts';
 import { z } from 'zod';
 import YAML from 'yaml';
 
@@ -116,7 +117,7 @@ export const runKey = (command: string) => {
 const shell = (command: string): [string, string[]] =>
   process.platform === 'win32' ? ['powershell', ['-NoProfile', '-NonInteractive', '-Command', `${PS_UTF8} ${psAnd(command)}\n${PS_EXIT}`]] : ['sh', ['-c', command]];
 const RUN_ENV = () => ({ ...process.env, PYTHONIOENCODING: 'utf-8', NO_COLOR: '1' }); // most tools then print no colour codes
-const MAX_WAIT_S = 60; // the longest command_output waits for new output
+const MAX_WAIT_S = 600; // the longest command_output waits for new output; longer is command_wait's (the run parks)
 const START_MS = 3000; // what a background command prints at once (or its failing at once) comes with its start
 
 // The folder a new agent run may work in: an existing folder, outside the app's own data.
@@ -419,7 +420,7 @@ export function agentPrompt(folders: string | string[] | null, attached = '', pl
     hasFolder && '- To look at several things that do not depend on each other, call those tools together in one reply: reads run at the same time.',
     '- When a tool fails, read the error and fix its cause. Never make the same call again hoping for another result: after two tries that fail the same way, take another approach or call ask_user.',
     hasFolder && '- Never delete many files, reset or force-push git, commit or push, unless the user asked for exactly that.',
-    hasFolder && '- A program that keeps running (a dev server, a watcher) is started with run_command and background set: read it with command_output, and end it with command_stop once you have what you need, unless the user wants it left running.',
+    hasFolder && '- A program that keeps running (a dev server, a watcher) is started with run_command and background set: read it with command_output, and end it with command_stop once you have what you need, unless the user wants it left running. To wait for one: command_output with wait_s (and until) for up to 10 minutes; longer (a big build, a long test run), command_wait, which ends your reply and goes on by itself when it is done. A command that prints nothing for long may be stuck waiting for input it never gets: read what command_output says about it.',
     hasFolder && `- When the user tells you to remember something for later runs in this folder (how to build, a rule to keep), add it to ${rules}: that file is read at the start of every run.`,
     '- Say that something works only when a tool result showed it; otherwise say what you could not check.',
     // a model told only this weighed finish against ask_user at length over a plain "never mind"
@@ -449,16 +450,21 @@ export function agentPrompt(folders: string | string[] | null, attached = '', pl
 export type SelfCheck = { note: string; fails?: number; todoLeft?: number; todo?: Todo[]; known?: Set<string> };
 
 // todo_write's checklist, as Claude Code desktop's update_plan keeps one: the whole list once, then small moves.
-export type Todo = { text: string; status: 'pending' | 'in_progress' | 'completed' };
-const STATUSES = ['pending', 'in_progress', 'completed'] as const;
+// waiting: paused on something that takes long (a background build, a subagent), with `note` saying what; the run goes
+// on with other steps meanwhile, and it is done or started again when the wait is over.
+export type Todo = { text: string; status: 'pending' | 'in_progress' | 'waiting' | 'completed'; note?: string };
+const STATUSES = ['pending', 'in_progress', 'waiting', 'completed'] as const;
 // The list after call `a` on `prev`: `todos` (or the old name `items`, or old saved calls' {text, done}) replaces it;
-// `advance` completes the step in progress and starts the next; `done` / `start` (1-based) move steps out of order.
-// Exactly one step is in progress while any is left. null: only moves, and no list to move in.
+// `advance` completes the step in progress and starts the next; `done` / `start` / `wait` (1-based) move steps out of
+// order. Exactly one step is in progress while any is pending. null: only moves, and no list to move in.
 export function todoList(a: Record<string, unknown>, prev: Todo[] = []): Todo[] | null {
   const given = a.todos ?? a.items;
   let list: Todo[] = Array.isArray(given)
     ? (given as Record<string, unknown>[])
-        .map((i) => ({ text: String(i?.text ?? '').trim(), status: STATUSES.includes(i?.status as Todo['status']) ? (i.status as Todo['status']) : i?.done === true ? 'completed' : 'pending' }))
+        .map((i): Todo => {
+          const note = String(i?.note ?? '').trim();
+          return { text: String(i?.text ?? '').trim(), status: STATUSES.includes(i?.status as Todo['status']) ? (i.status as Todo['status']) : i?.done === true ? 'completed' : 'pending', ...(note ? { note } : {}) };
+        })
         .filter((i) => i.text)
     : prev.map((i) => ({ ...i }));
   if (!list.length) return Array.isArray(given) ? [] : null;
@@ -467,10 +473,14 @@ export function todoList(a: Record<string, unknown>, prev: Todo[] = []): Todo[] 
     const now = list.find((i) => i.status === 'in_progress');
     if (now) now.status = 'completed';
   }
-  for (const n of Array.isArray(a.done) ? a.done : []) if (at(n)) at(n).status = 'completed';
+  for (const n of Array.isArray(a.done) ? a.done : []) if (at(n)) Object.assign(at(n), { status: 'completed', note: undefined });
+  if (at(a.wait)) {
+    const note = String(a.note ?? '').trim();
+    Object.assign(at(a.wait), { status: 'waiting' }, note ? { note } : {});
+  }
   if (at(a.start)) {
     for (const i of list) if (i.status === 'in_progress') i.status = 'pending';
-    at(a.start).status = 'in_progress';
+    Object.assign(at(a.start), { status: 'in_progress', note: undefined });
   }
   // one in progress: the first of several kept, or the first left started
   let seen = false;
@@ -742,11 +752,38 @@ export function agentTools(folders: string | string[] | null, approval: Approval
         def: fn(
           'command_output',
           'What a background command (run_command with background) printed since you last read it, and whether it still runs. Without id: the background commands of this folder.',
-          { id: { type: 'string', description: 'As run_command gave it, e.g. bg1' }, wait_s: { type: 'number', description: `Wait up to this many seconds for new output or its end, e.g. while a server starts (default 0, at most ${MAX_WAIT_S})` } },
+          {
+            id: { type: 'string', description: 'As run_command gave it, e.g. bg1' },
+            wait_s: { type: 'number', description: `Wait up to this many seconds for new output (or "until") or its end, e.g. while a server starts or tests run (default 0, at most ${MAX_WAIT_S}). Longer: command_wait` },
+            until: { type: 'string', description: 'With wait_s: wait for output matching this regular expression, not just any line, e.g. "Compiled|ERROR|failed"' },
+          },
           [],
         ),
         approvalKey: () => null, // it only reads what a command the user let run has printed
-        run: async (a, signal) => ok(a.id ? await readBackground(dirs, a.id, Math.min(MAX_WAIT_S, Math.max(0, Number(a.wait_s) || 0)) * 1000, signal) : listBackground(dirs)),
+        run: async (a, signal) => ok(a.id ? await readBackground(dirs, a.id, Math.min(MAX_WAIT_S, Math.max(0, Number(a.wait_s) || 0)) * 1000, signal, untilOf(a.until)) : listBackground(dirs)),
+      },
+    ],
+    [
+      'command_wait',
+      {
+        // ends the run like ask_user: generate.ts parks it (agent/waits.ts) and goes on with a message when the wait is over
+        def: fn(
+          'command_wait',
+          'Wait for a background command that takes long (a full build, a test suite, a download: more than a few minutes, up to a day) without using steps: your reply ends here, and you go on by yourself with a message when it ends, prints "until", or "minutes" pass. Mark the step that waits with todo_write (wait) first. The user may write meanwhile, which cancels the wait. For under 10 minutes use command_output with wait_s.',
+          {
+            id: { type: 'string', description: 'As run_command gave it, e.g. bg1' },
+            until: { type: 'string', description: 'Also go on when it prints output matching this regular expression, e.g. "Build succeeded|error"' },
+            minutes: { type: 'number', description: 'Go on after this many minutes at most even if it still runs, to check it is not stuck (default 60, at most 1440)' },
+          },
+          ['id'],
+        ),
+        approvalKey: () => null,
+        run: async (a) => {
+          untilOf(a.until); // a bad pattern fails here, before the run parks
+          const out = await readBackground(dirs, a.id); // throws for no such command; ended: there is nothing to wait for
+          if (!/^\[\w+\] running/.test(out)) return { ok: false, text: `It is not running any more, so there is nothing to wait for:\n${out}` };
+          return ok(`Waiting for ${String(a.id)}${a.until ? ` to print "${String(a.until)}" or end` : ' to end'}, at most ${waitMinutes(a)} min. You go on by yourself with what it printed.\n${out}`);
+        },
       },
     ],
     [
@@ -762,13 +799,15 @@ export function agentTools(folders: string | string[] | null, approval: Approval
       {
         def: fn(
           'todo_write',
-          'Your checklist for the task. First call: the whole list in "todos" (the first step in_progress, the rest pending). After that send only {"advance": true} when the step in progress is done (it starts the next one), or {"done": [2], "start": 4} to move out of order; send "todos" again only when the plan changes. Send it in the same reply as your next tool call, never alone.',
+          'Your checklist for the task. First call: the whole list in "todos" (the first step in_progress, the rest pending). After that send only {"advance": true} when the step in progress is done (it starts the next one), or {"done": [2], "start": 4} to move out of order; send "todos" again only when the plan changes. A step that waits on something slow (a background command, a subagent): {"wait": 2, "note": "bg1 build"} pauses it and starts the next; mark it done, or start it again, when the wait is over. Send it in the same reply as your next tool call, never alone.',
           // not `items`: 9Router's Gemini translation drops a property of that name, then Gemini rejects the tool
           {
             todos: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, status: { type: 'string', enum: [...STATUSES] } }, required: ['text'] } },
             advance: { type: 'boolean', description: 'The step in progress is done: start the next one' },
             done: { type: 'array', items: { type: 'number' }, description: 'Steps done, by number (1 = first)' },
             start: { type: 'number', description: 'The step to work on now, by number' },
+            wait: { type: 'number', description: 'The step to pause while it waits on something slow, by number' },
+            note: { type: 'string', description: 'With wait: what it waits for, e.g. "bg1: full build, about 2 hours"' },
           },
           [],
         ),
@@ -781,9 +820,12 @@ export function agentTools(folders: string | string[] | null, approval: Approval
           check.todo = list;
           todoLeft = list.filter((i) => i.status !== 'completed').length;
           const next = list.find((i) => i.status === 'in_progress');
-          const lines = list.map((i) => `${i.status === 'completed' ? '[x]' : i.status === 'in_progress' ? '[>]' : '[ ]'} ${i.text}`).join('\n');
+          const mark = { completed: '[x]', in_progress: '[>]', waiting: '[~]', pending: '[ ]' } as const;
+          const lines = list.map((i) => `${mark[i.status]} ${i.text}${i.status === 'waiting' && i.note ? ` (waiting: ${i.note})` : ''}`).join('\n');
+          const waiting = list.filter((i) => i.status === 'waiting').length;
+          const then = next ? `Next: ${next.text}` : waiting ? `Only waiting steps are left (${waiting}): check on them (command_output with wait_s), then mark them done.` : 'All steps done: check the result, then call finish.';
           // the call is kept with the whole list, so the chat and the run panel never work it out again
-          return { ok: true, text: `${lines}\n${next ? `Next: ${next.text}` : 'All steps done: check the result, then call finish.'}`, args: JSON.stringify({ todos: list }) };
+          return { ok: true, text: `${lines}\n${then}`, args: JSON.stringify({ todos: list }) };
         },
       },
     ],
@@ -873,7 +915,7 @@ export function askedOf(a: Record<string, unknown>) {
 }
 
 // The tools that end a run; their argument is the answer.
-export const ENDS_RUN = ['finish', 'ask_user'];
+export const ENDS_RUN = ['finish', 'ask_user', 'command_wait'];
 
 // Old tool results are dropped only when the request nears the model's context (60% of it), at most this many tokens
 // (a cloud model's 1M context would cost too much per request; maxTokens caps a run too). Dropping is a last resort:
@@ -910,6 +952,8 @@ export function pruneOldImages(messages: ChatCompletionMessageParam[], keep = 2)
 // as "all of them". (Gemma still does not always read again; a bigger model should.)
 export const AFTER_DROP = 'Older tool results were just removed to keep this conversation short (they now say "removed"). Before you use anything from one, get it back the way its note says.';
 export const agentBudget = (context: number | undefined) => Math.min(AGENT_CONTEXT, context ? context * CONTEXT_SHARE : AGENT_CONTEXT);
+// A reading helper's room (agent/sub.ts): its run is short, and what it read is its job, so not the run's 32k cap
+export const helperBudget = (context: number | undefined) => (context ? context * CONTEXT_SHARE : AGENT_CONTEXT);
 
 // Model-facing: when a run is still too long with old results dropped (big files written, long history), it is replaced
 // by a summary the model writes, as /compact does for a chat.

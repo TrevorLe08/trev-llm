@@ -87,7 +87,7 @@ It is a web app served from your own computer (a Node.js server and a React page
 | 🔌 **Any model** | OpenAI-compatible, Anthropic-compatible (Messages API with prompt caching) and Google SDK (Gemini) providers; llama.cpp run by the app; Auto picks a model per message |
 | 🔒 **Privacy** | Every provider is labelled Local or Cloud, Local only mode refuses the cloud, an optional app lock, and a line under the chat box that says where each message goes |
 | 💸 **Usage** | Tokens and money per message, per chat and per model, with prices you can set |
-| 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark; your own palette, font and background picture, which you can switch off without deleting it |
+| 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark; your own palette, font and background picture or looping video, which you can switch off without deleting it |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides in Vietnamese and English |
 
 ## What's new in 1.2.1

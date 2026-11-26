@@ -184,3 +184,29 @@ test('the prompt lists only the top level, and browser tools come only with a ta
   for (const yes of ['open localhost:5173 and click Save', 'kiểm tra giao diện trang chủ', 'fix the login form']) assert.match(yes, BROWSER_ASKED);
   for (const no of ['rename this function', 'sửa lỗi build', 'build the uiux module']) assert.doesNotMatch(no, BROWSER_ASKED);
 });
+
+test('command_output waits for output matching until; command_wait checks the command; a watch wakes on until, its end or the time', async () => {
+  const { watchBackground } = await import('../../src/agent/background.ts');
+  // prints a tick every 400 ms and READY after the third: a wait for any line would end at the first tick
+  const started = await go('run_command', { command: 'node -e "let n = 0; const t = setInterval(() => { console.log(\'tick \' + ++n); if (n === 3) { console.log(\'READY\'); clearInterval(t); } }, 400)"', background: true });
+  const id = /as (bg\d+)\./.exec(started)![1];
+  const got = await go('command_output', { id, wait_s: 20, until: 'READY' });
+  assert.match(got, /READY/);
+  await go('command_output', { id, wait_s: 20 }); // its end
+  // nothing to wait for once it ended; a bad pattern is refused before the run would park
+  assert.match((await tools.command_wait.run({ id }, signal())).text, /^It is not running any more/);
+  await assert.rejects(tools.command_wait.run({ id, until: '(' }, signal()), /Invalid regular expression/);
+  // a watch: on what it prints (DONE after the 3 s a start waits for output, so still unread when it begins), on the time
+  const later = await go('run_command', { command: 'node -e "setTimeout(() => console.log(\'DONE\'), 4500); setInterval(() => {}, 1000)"', background: true });
+  const lid = /as (bg\d+)\./.exec(later)![1];
+  try {
+    assert.match((await tools.command_wait.run({ id: lid, until: 'DONE', minutes: 5 }, signal())).text, new RegExp(`^Waiting for ${lid} to print "DONE" or end, at most 5 min`));
+    assert.equal(await new Promise((woke) => watchBackground(work, lid, /DONE/, 20_000, woke)), 'matched');
+    assert.equal(await new Promise((woke) => watchBackground(work, lid, null, 50, woke)), 'timeout');
+    const cancel = watchBackground(work, lid, null, 50, () => assert.fail('a cancelled watch never wakes'));
+    cancel();
+    await new Promise((r) => setTimeout(r, 120));
+  } finally {
+    await go('command_stop', { id: lid });
+  }
+});

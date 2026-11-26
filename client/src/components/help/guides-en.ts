@@ -811,7 +811,7 @@ Applies to **every chat and model**, at once:
 - **Colours:** presets for light and dark (**Default** is a cool grey with one soft blue accent), or your own background, text and accent.
 - **Font:** **Default** is Geist (with full Vietnamese accents); pick one installed on the computer or paste a Google Fonts link.
 - **Text size:** scales text and spacing across the app, saved in this browser.
-- **A background picture** for the whole app, with **Blur** and **Dimming** to keep text readable. The **Show the picture** switch flips between the picture and the default background without deleting the picture; the **Manage** menu's **Background picture** item does the same in one click.
+- **A background picture or video** for the whole app, with **Blur** and **Dimming** to keep text readable. A video plays on a loop without sound; it pauses while the tab is hidden, and stays still if your system is set to reduce motion. The **Show** switch flips between it and the default background without deleting it; the **Manage** menu's **Background picture** (or **video**) item does the same in one click.
 - Stored in this browser only; it doesn't affect the AI.
 
 **Light / dark:** **Manage → Theme** (Light, Dark, System), or the **Dark mode / Light mode** button at the top of Settings.

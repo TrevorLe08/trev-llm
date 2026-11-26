@@ -133,6 +133,7 @@ interface Appearance {
   preset: Record<Mode, string>;
   colors: Record<Mode, Palette>;
   hasImage: boolean; // the picture itself is in localStorage under IMAGE_KEY: too big to rewrite with every change here
+  video: boolean; // the background is a video, played on a loop: kept in IndexedDB (videoFile), too big for localStorage
   imageOn: boolean; // off: the theme's own background, the picture kept to switch back to
   blur: number; // px
   veil: number; // % of the background color laid over the picture, so text stays readable
@@ -147,6 +148,7 @@ export const useAppearance = create<Appearance>()(
       preset: { ...DEFAULT_PRESET },
       colors: { light: PRESETS.light[DEFAULT_PRESET.light], dark: PRESETS.dark[DEFAULT_PRESET.dark] },
       hasImage: false,
+      video: false,
       imageOn: true,
       blur: 8,
       veil: 60,
@@ -181,8 +183,15 @@ export const setColor = (mode: Mode, key: keyof Palette, value: string) =>
     return { preset: { ...s.preset, [mode]: name }, colors: { ...s.colors, [mode]: colors } };
   });
 
-// The picture, made at most 2560px wide as a JPEG so it fits in localStorage (about 5 MB for the whole app).
+// The background: a picture, made at most 2560px wide as a JPEG so it fits in localStorage (about 5 MB for the whole
+// app), or a video, kept as it is in IndexedDB.
 export async function setImage(file: File) {
+  if (file.type.startsWith('video/')) {
+    if (file.size > MAX_VIDEO) throw new Error('too big');
+    await videoFile((s) => s.put(file, VIDEO_KEY), true);
+    clearImage();
+    return set({ hasImage: true, imageOn: true, video: true });
+  }
   const bmp = await createImageBitmap(file);
   const scale = Math.min(1, 2560 / bmp.width);
   const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * scale), height: Math.round(bmp.height * scale) });
@@ -191,9 +200,10 @@ export async function setImage(file: File) {
   localStorage.setItem(IMAGE_KEY, canvas.toDataURL('image/jpeg', 0.85)); // throws when it does not fit: the caller says so
   if (imageUrl) URL.revokeObjectURL(imageUrl);
   imageUrl = null;
-  set({ hasImage: true, imageOn: true });
+  await videoFile((s) => s.delete(VIDEO_KEY), true).catch(() => {});
+  set({ hasImage: true, imageOn: true, video: false });
 }
-export function removeImage() {
+function clearImage() {
   try {
     localStorage.removeItem(IMAGE_KEY);
   } catch {
@@ -201,8 +211,61 @@ export function removeImage() {
   }
   if (imageUrl) URL.revokeObjectURL(imageUrl);
   imageUrl = null;
-  set({ hasImage: false });
 }
+export async function removeImage() {
+  clearImage();
+  await videoFile((s) => s.delete(VIDEO_KEY), true).catch(() => {});
+  set({ hasImage: false, video: false });
+}
+
+const MAX_VIDEO = 200 * 1024 * 1024;
+const VIDEO_KEY = 'background';
+// One request on the 'files' store of this browser's 'appearance' database.
+async function videoFile<T>(run: (s: IDBObjectStore) => IDBRequest<T>, write = false) {
+  const db = await new Promise<IDBDatabase>((ok, fail) => {
+    const r = indexedDB.open('appearance', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('files');
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => fail(r.error);
+  });
+  try {
+    return await new Promise<T>((ok, fail) => {
+      const tx = db.transaction('files', write ? 'readwrite' : 'readonly');
+      const r = run(tx.objectStore('files'));
+      tx.oncomplete = () => ok(r.result); // written to disk, not only queued
+      tx.onerror = tx.onabort = () => fail(tx.error ?? r.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+// The <video> behind the app (index.css #app-video), made once and kept while the video is shown.
+let videoEl: HTMLVideoElement | null = null;
+async function showVideo(on: boolean) {
+  if (!on) {
+    if (videoEl?.src) URL.revokeObjectURL(videoEl.src);
+    videoEl?.remove();
+    videoEl = null;
+    return true;
+  }
+  if (videoEl) return true;
+  const blob = await videoFile<Blob | undefined>((s) => s.get(VIDEO_KEY)).catch(() => undefined);
+  if (!blob) return false;
+  if (videoEl) return true; // made by a call that finished first
+  videoEl = Object.assign(document.createElement('video'), { id: 'app-video', src: URL.createObjectURL(blob), muted: true, loop: true, playsInline: true });
+  videoEl.setAttribute('aria-hidden', 'true');
+  document.body.prepend(videoEl);
+  playVideo();
+  return true;
+}
+// Stopped while the tab is hidden, and for people who asked their system for less motion (then it is a still picture).
+const playVideo = () => {
+  if (!videoEl) return;
+  if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) videoEl.pause();
+  else void videoEl.play().catch(() => {});
+};
+document.addEventListener('visibilitychange', playVideo);
 
 let imageUrl: string | null = null; // a blob: URL, so the style attribute does not carry megabytes of base64
 async function imageCss() {
@@ -242,18 +305,22 @@ async function apply() {
   if (!web) link?.remove();
 
   const run = ++applied;
-  const url = a.hasImage && a.imageOn ? await imageCss() : null;
+  const shown = a.hasImage && a.imageOn;
+  const url = shown && !a.video ? await imageCss() : null;
   if (run !== applied) return; // a later change is being applied: this one would put back older settings
+  const moving = await showVideo(shown && a.video);
+  if (run !== applied) return;
   root.setProperty('--app-image', url ? `url("${url}")` : 'none');
   root.setProperty('--app-image-blur', `${a.blur}px`);
-  document.documentElement.classList.toggle('has-app-image', !!url);
+  const backdrop = !!url || (shown && a.video && moving);
+  document.documentElement.classList.toggle('has-app-image', backdrop);
 
-  if (a.preset[mode] === DEFAULT_PRESET[mode] && !url) return VARS.forEach((v) => root.removeProperty(`--${v}`));
+  if (a.preset[mode] === DEFAULT_PRESET[mode] && !backdrop) return VARS.forEach((v) => root.removeProperty(`--${v}`));
   const { bg, fg, accent } = a.colors[mode];
-  // Over a picture: one layer of the background color dims it (the pages paint no background of their own), and the
+  // Over a picture or video: one layer of the background color dims it (the pages paint no background of their own), and the
   // sidebar and cards are half see-through. Dialogs, menus and small pieces keep the solid background.
   root.setProperty('--app-image-veil', mix(bg, a.veil, 'transparent'));
-  const surface = (c: string) => (url ? mix(c, 50, 'transparent') : c);
+  const surface = (c: string) => (backdrop ? mix(c, 50, 'transparent') : c);
   const tint = (pct: number) => mix(fg, pct, bg);
   const tokens: Record<string, string> = {
     background: bg,

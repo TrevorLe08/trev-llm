@@ -39,6 +39,21 @@ export function useDestination(projectId?: string | null) {
   return { provider, cloud, blocked: cloud ? rule : null };
 }
 
+// Asked before a message that looks like it holds a password, API key or private key goes to a cloud model: a key's
+// shape, or a decision model on this computer that says so (server models/decision.ts). A failed check never blocks.
+export async function confirmSecretSend(provider: Provider | undefined, text: string) {
+  if (provider?.location !== 'cloud' || !text.trim()) return true;
+  const r = await api<{ found: 'pattern' | 'model' | null }>('/settings/decision/secret', 'POST', { text }).catch(() => ({ found: null }));
+  if (!r.found) return true;
+  const ok = await ask({
+    title: `Send what looks like a secret to ${provider.name}?`,
+    description: `${r.found === 'pattern' ? 'This message holds what looks like a password, API key or private key' : 'The decision model on this computer thinks this message holds a password, key or other secret'}. ${provider.name} is a cloud provider, so it would leave this computer. Remove it, or use a local model, unless you mean to share it.`,
+    confirm: 'Send anyway',
+    destructive: true,
+  });
+  return ok !== null;
+}
+
 // Asked before files first go to a cloud model: attached ones, or a project's files when a chat in it starts.
 // Resolves false when the user cancels.
 export async function confirmCloudSend(provider: Provider | undefined, files: number, projectId?: string, notebookId?: string) {

@@ -10,11 +10,16 @@ import { modelId, vendorOf } from './vendors.ts';
 // kind of API), for a key 9Router does not hold. Google's own API is not OpenAI's: it goes through Google's SDK (gemini*).
 // Anthropic has no embedding, image or speech API at all.
 export const Custom = z.object({
-  api: z.enum(['openai', 'gemini', 'heygen']), // heygen: voices only (chat/speech.ts)
+  // heygen: voices only (chat/speech.ts); the decision ones: the Decision tab only (models/decision.ts)
+  api: z.enum(['openai', 'gemini', 'heygen', 'systemone', 'ollama-decide', 'openai-decisions', 'google-decisions']),
   baseUrl: z.string().trim().url().max(500),
   apiKey: z.string().trim().max(500).default(''), // '' on a save: keep the key saved for this address
 });
 export type Custom = z.infer<typeof Custom>;
+export const DECIDE_APIS: readonly Custom['api'][] = ['systemone', 'ollama-decide', 'openai-decisions', 'google-decisions'];
+// The APIs a tab may use a sub provider of: the decision ones and HeyGen each have their one tab.
+export const apiFitsTab = (api: Custom['api'], tab: string) =>
+  api === 'heygen' ? tab === 'voice' : DECIDE_APIS.includes(api) ? tab === 'decision' : tab !== 'decision' || api === 'openai';
 export const CUSTOM = 'custom'; // the providerId of a typed endpoint
 export const ModelChoice = z.object({ providerId: z.string().min(1), model: z.string().trim().min(1).max(300), custom: Custom.optional() });
 export type ModelChoice = z.infer<typeof ModelChoice>;
@@ -73,7 +78,7 @@ export function choiceProvider(c: Pick<ModelChoice, 'providerId' | 'custom'>): P
   const e = endpointOf(c.providerId);
   if (c.providerId.startsWith(EP) && !e) throw new HttpError(400, 'That sub provider no longer exists: pick another');
   c = resolveChoice(c);
-  if (c.custom) return { id: e ? c.providerId : CUSTOM, name: e?.name ?? new URL(c.custom.baseUrl).host, kind: c.custom.api === 'heygen' ? 'openai' : c.custom.api, base_url: c.custom.baseUrl, api_key: c.custom.apiKey, location: isLocal(c.custom.baseUrl) ? 'local' : 'cloud', icon: '' };
+  if (c.custom) return { id: e ? c.providerId : CUSTOM, name: e?.name ?? new URL(c.custom.baseUrl).host, kind: c.custom.api === 'gemini' ? 'gemini' : 'openai', base_url: c.custom.baseUrl, api_key: c.custom.apiKey, location: isLocal(c.custom.baseUrl) ? 'local' : 'cloud', icon: '' };
   const p = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', c.providerId);
   if (!p) throw new HttpError(400, 'That provider no longer exists: pick another');
   return p;

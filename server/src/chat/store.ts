@@ -4,6 +4,7 @@ import path from 'node:path';
 import { UPLOAD_DIR, all, db, get, run, type AgentProjectRow, type AttachmentRow, type ConversationRow, type MessageRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
+import { waitOf } from '../agent/waits.ts';
 import { children, pathTo } from './tree.ts';
 
 export const getConversation = (id: string) => {
@@ -50,6 +51,7 @@ export function view(id: string) {
       siblings: children(msgs, m.parent_id).map((s) => s.id),
     })),
     active: activeJob(id)?.id ?? null, // assistant message still being generated; the client re-attaches to it
+    waiting: waitOf(id), // a run parked on a background command (command_wait): it goes on by itself
   };
 }
 

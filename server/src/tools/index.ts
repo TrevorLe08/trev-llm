@@ -17,6 +17,7 @@ export interface ToolCall {
   shot?: string; // the upload id of the picture the call showed the model (screenshot): a thumbnail on its step
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height (agent/browser.ts)
   once?: boolean; // its approval was asked by plan first (PLAN_KEY): no "Always" on its card
+  risky?: boolean; // a command asked only because the decision model rated it risky (models/decision.ts)
   sub?: { model: string; mode?: 'read' | 'write'; steps: ToolCall[] }; // a sub_agent call: its helper's model, mode and steps so far, for the run panel's Helpers tab (agent/sub.ts)
 }
 

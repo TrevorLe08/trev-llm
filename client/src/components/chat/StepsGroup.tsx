@@ -84,6 +84,7 @@ export default function StepsGroup({ rounds, live, perRound }: { rounds: Round[]
 
   if (live) {
     const lastRoundIdx = rounds.length - 1;
+    const subagents = rounds.flatMap((r) => r.calls).filter((c) => c.name === 'sub_agent' && c.status === 'running').length;
     const before: LiveSegment[] = [];
     const now: LiveSegment[] = [];
     for (const seg of splitLiveSteps(steps, perRound)) {
@@ -112,7 +113,7 @@ export default function StepsGroup({ rounds, live, perRound }: { rounds: Round[]
     return (
       <div className="flex w-full flex-col gap-2.5">
         {before.map(show)}
-        {todo && <TodoBlock items={todo} live />}
+        {todo && <TodoBlock items={todo} live busy={subagents ? `${subagents} subagent${subagents > 1 ? 's' : ''} working` : ''} />}
         {now.map(show)}
       </div>
     );

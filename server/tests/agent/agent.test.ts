@@ -315,6 +315,15 @@ test('todo_write keeps a checklist as update_plan does: the whole list once, the
   assert.equal((await todo.run({ todos: [] }, none)).ok, false);
   // two in progress: the first is kept
   assert.equal(step(await todo.run({ todos: [{ text: 'a', status: 'in_progress' }, { text: 'b', status: 'in_progress' }] }, none)), 'in_progress pending');
+  // a step paused on a slow wait: the next one starts, the note shows, and done or start ends the wait
+  await todo.run({ todos: [{ text: 'Build' }, { text: 'Docs' }] }, none);
+  const paused = await todo.run({ wait: 1, note: 'bg1: full build' }, none);
+  assert.equal(paused.text, '[~] Build (waiting: bg1: full build)\n[>] Docs\nNext: Docs');
+  assert.deepEqual(JSON.parse(paused.args!).todos[0], { text: 'Build', status: 'waiting', note: 'bg1: full build' });
+  assert.match((await todo.run({ advance: true }, none)).text, /\[x\] Docs\nOnly waiting steps are left \(1\): check on them/);
+  const over = await todo.run({ done: [1] }, none);
+  assert.deepEqual(JSON.parse(over.args!).todos[0], { text: 'Build', status: 'completed' });
+  assert.match(over.text, /All steps done/);
 });
 
 // 9Router, sending to Gemini, deletes the keys it takes for schema words wherever they are, a tool's properties too: the
@@ -1049,4 +1058,82 @@ test('a todo_write move is kept as the whole list, goes on from the last reply o
   assert.deepEqual(await todoArgs(), [{ todos: [{ text: 'Look', status: 'completed' }, { text: 'Fix', status: 'in_progress' }] }]);
   // finish found a step left and sent it back once
   assert.match(String(seen.at(-1)!.messages.at(-1)!.content), /1 of the steps in your plan is not done/);
+});
+
+
+test('a reading helper that runs out of room or steps gets only the report tool, and an unreported one says what it read', async () => {
+  const { subAgentTool } = await import('../../src/agent/sub.ts');
+  const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-helper-'));
+  writeFileSync(path.join(dir, 'a.js'), 'x'.repeat(4000));
+  const entries = new Map(agentTools(dir, 'all'));
+  const toolset = { defs: [...entries.values()].map((e) => e.def), prompt: '', entries, errors: [], skillLines: [] };
+  const offered: string[][] = [];
+  // reads a.js every round and never reports by itself
+  const helper = (context: number, reports: boolean) =>
+    subAgentTool({
+      dir,
+      toolset: () => toolset,
+      model: () => 'm',
+      context: () => context,
+      note: () => {},
+      round: async (_m, tools) => {
+        const names = tools.map((t) => (t as { function: { name: string } }).function.name);
+        offered.push(names);
+        if (names.length === 1 && reports) return { calls: [{ id: `r${offered.length}`, name: 'report', args: JSON.stringify({ findings: 'a.js holds x' }) }], text: '' };
+        return { calls: [{ id: `c${offered.length}`, name: 'ws_read', args: JSON.stringify({ path: 'a.js' }) }], text: '' };
+      },
+    })[1];
+  const none = new AbortController().signal;
+  // a small context: full after two reads of a.js (about 1k tokens each), so it must report, with report alone offered
+  const full = await helper(3000, true).run({ task: 'Read a.js' }, none);
+  assert.deepEqual([full.ok, full.text], [true, 'a.js holds x']);
+  assert.deepEqual(offered.at(-1), ['report']);
+  assert.ok(offered.length < 15);
+  // offered only report and it still reads: what it read comes back
+  offered.length = 0;
+  const lost = await helper(3000, false).run({ task: 'Read a.js' }, none);
+  assert.equal(lost.ok, false);
+  assert.match(lost.text, /^The helper did not report \(your context is nearly full\)\. It read: a\.js\. Read what you still need yourself/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('command_wait parks a run; it goes on by itself when the command prints what it waits for; Cancel wait stops that', async () => {
+  const conv = await newRun({ agent: { approval: 'all' } });
+  const lastUser = (b: Body) => String(b.messages.findLast((m) => m.role === 'user')?.content ?? '');
+  const lastTool = (b: Body) => String(b.messages.findLast((m) => m.role === 'tool')?.content ?? '');
+  const view = async () => (await fetch(`${base}/conversations/${conv.id}`)).json();
+  seen.length = 0;
+  // BUILT after the 3 s a start waits for output: the run must wait for it
+  reply = (b) => {
+    if (lastUser(b).startsWith('[Background update]')) return { call: { name: 'finish', args: { summary: 'Built.' } } };
+    const bg = /background as (bg\d+)/.exec(lastTool(b))?.[1];
+    if (bg) return { call: { name: 'command_wait', args: { id: bg, until: 'BUILT', minutes: 5 } } };
+    return { call: { name: 'run_command', args: { command: 'node -e "setTimeout(() => console.log(\'BUILT\'), 3500); setTimeout(() => {}, 4000)"', background: true } } };
+  };
+  await ask(conv.id, 'Build it');
+  const parked = await view();
+  assert.equal(parked.messages.at(-1).stats.finishReason, 'wait');
+  assert.equal(parked.waiting.reply, parked.messages.at(-1).id);
+  assert.match(parked.waiting.command, /^node -e/);
+  // it goes on by itself: the news as a message, then a reply that finishes
+  let after = parked;
+  for (let i = 0; i < 100 && (after.active || !after.messages.at(-1).content.startsWith('Built.')); i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    after = await view();
+  }
+  assert.match(after.messages.at(-2).content, /^\[Background update\] bg\d+ printed what you waited for \(BUILT\)\.\n\[bg\d+\] [\s\S]*BUILT/);
+  assert.match(after.messages.at(-1).content, /^Built\./); // it may still be running a moment after BUILT
+  assert.equal(after.waiting, null);
+  // Cancel wait: parked again on a long command, then cancelled; the command is stopped by hand
+  seen.length = 0;
+  reply = (b) => {
+    const bg = /background as (bg\d+)/.exec(lastTool(b))?.[1];
+    if (bg) return { call: { name: 'command_wait', args: { id: bg } } };
+    return { call: { name: 'run_command', args: { command: 'node -e "setInterval(() => {}, 1000)"', background: true } } };
+  };
+  await ask(conv.id, 'Run the long one');
+  const job = (await view()).waiting.job;
+  const cancelled = await (await fetch(`${base}/conversations/${conv.id}/wait`, { method: 'DELETE' })).json();
+  assert.equal(cancelled.waiting, null);
+  await post(`/conversations/${conv.id}/background/${job}/stop`, {});
 });

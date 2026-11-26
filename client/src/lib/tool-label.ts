@@ -60,15 +60,16 @@ export function stepText(content: string) {
 // todo_write's checklist as the call is kept: the server puts the whole list in a done call's args (agent/tools.ts
 // todoList), so a move like {"advance": true} is resolved already. Older calls: {text, done}, or the name `items`.
 // null: no list in it (a move still running, or one that failed).
-export type TodoStep = { text: string; status: 'pending' | 'in_progress' | 'completed' };
-const STEP: TodoStep['status'][] = ['pending', 'in_progress', 'completed'];
+// waiting: paused on something slow (a background command, a subagent), `note` saying what
+export type TodoStep = { text: string; status: 'pending' | 'in_progress' | 'waiting' | 'completed'; note?: string };
+const STEP: TodoStep['status'][] = ['pending', 'in_progress', 'waiting', 'completed'];
 export function todoOf(c: ToolCall): TodoStep[] | null {
   if (c.name !== 'todo_write' || c.status === 'error' || c.status === 'denied') return null;
   const a = argsOf(c);
   const list = a.todos ?? a.items;
   if (!Array.isArray(list)) return null;
   return (list as Record<string, unknown>[])
-    .map((i): TodoStep => ({ text: str(i?.text).trim(), status: STEP.includes(i?.status as TodoStep['status']) ? (i.status as TodoStep['status']) : i?.done === true ? 'completed' : 'pending' }))
+    .map((i): TodoStep => ({ text: str(i?.text).trim(), status: STEP.includes(i?.status as TodoStep['status']) ? (i.status as TodoStep['status']) : i?.done === true ? 'completed' : 'pending', ...(str(i?.note).trim() ? { note: str(i?.note).trim() } : {}) }))
     .filter((i) => i.text);
 }
 // The reply's checklist now: its latest todo_write that holds a list
@@ -124,6 +125,9 @@ export function splitLiveSteps(rounds: Round[], perRound: boolean): LiveSegment[
   return segments;
 }
 
+// a zoom's part as it was asked: "[600, 40, 300, 120]"
+const zoomAt = (z: unknown) => `[${(Array.isArray(z) ? z : [z]).map(str).join(', ')}]`;
+
 // A browser step with the description the agent gave it: "Using browser · Try W to walk forward".
 export const browserBusy = (c: ToolCall) => c.status === 'running' || c.status === 'pending';
 function browserStep(c: ToolCall, plain: ToolAction): ToolAction {
@@ -168,6 +172,8 @@ export function toolAction(c: ToolCall): ToolAction {
       return { kind: 'other', verb: 'Read the output of', target: str(a.id) || 'the background commands' };
     case 'command_stop':
       return { kind: 'other', verb: 'Stopped', target: str(a.id) };
+    case 'command_wait': // the run waits on it, then goes on by itself (server agent/waits.ts)
+      return { kind: 'other', verb: 'Waited for', target: [str(a.id), a.until && `until "${str(a.until)}"`].filter(Boolean).join(' ') };
     // an agent's way to the web (server agent/web.ts)
     case 'web_fetch':
       return { kind: 'read', verb: 'Read page', target: str(a.url), noun: 'page' };
@@ -179,7 +185,9 @@ export function toolAction(c: ToolCall): ToolAction {
       if (!a.url) return browserStep(c, { kind: 'other', verb: 'Resized the page to', target: a.device ? str(a.device) : `${str(a.width)}×${str(a.height)}` });
       return browserStep(c, { kind: 'read', verb: 'Opened page', target: str(a.url), noun: 'page' });
     case 'browser_snapshot':
-      return browserStep(c, { kind: 'read', verb: a.look === true ? 'Looked at' : 'Read', target: 'the open page', noun: 'page' });
+      return browserStep(c, { kind: 'read', verb: a.zoom ? 'Zoomed into' : a.look === true ? 'Looked at' : 'Read', target: a.zoom ? `the open page ${zoomAt(a.zoom)}` : 'the open page', noun: 'page' });
+    case 'screenshot': // zoom: a part up close (server agent/zoom.ts)
+      return { kind: 'read', verb: a.zoom ? 'Zoomed into' : 'Took a picture of', target: `${str(a.target)}${a.zoom ? ` ${zoomAt(a.zoom)}` : ''}` };
     case 'browser_click':
       return browserStep(c, { kind: 'other', verb: 'Clicked', target: /^Clicked "(.*)"\./.exec(c.result ?? '')?.[1] ?? (a.ref === undefined ? `at ${str(a.x)}, ${str(a.y)}` : `[${str(a.ref)}]`) });
     case 'browser_drag':

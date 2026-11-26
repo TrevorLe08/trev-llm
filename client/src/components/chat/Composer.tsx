@@ -9,7 +9,7 @@ import { showError, toggleOverview, toggleSearchFirst, toggleShareProfile, toggl
 import { compact, say, send, setConversationApproval, stop } from '@/state/chat.ts';
 import { selectedModel } from '@/state/models.ts';
 import { conversationQuery, notebookQuery, skillsQuery } from '@/api/queries.ts';
-import { confirmCloudSend, useDestination } from '@/state/privacy.ts';
+import { confirmCloudSend, confirmSecretSend, useDestination } from '@/state/privacy.ts';
 import { onCompose, onReply, takeReply } from '@/components/ui-intelligent/compose.ts';
 import { addProjectFiles } from '@/state/projects.ts';
 import { addSources } from '@/state/notebooks.ts';
@@ -200,6 +200,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const skillsAhead = chosen.map((n) => `/${n} `).join('');
   const submit = async () => {
     if (runBusy && text.trim() && !files.length) {
+      if (!(await confirmSecretSend(provider, text))) return;
       void say(skillsAhead + text.trim());
       setText('');
       setChosen([]);
@@ -221,7 +222,8 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
     setCmd(null);
     // a project's files go along once its first chat starts; attached files every time they are new
     if (!(await confirmCloudSend(provider, files.length, conversationId ? undefined : projectId, conversationId ? undefined : notebookId))) return;
-    const said = command ? body : skillsAhead + (quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text}` : text);
+    if (!(await confirmSecretSend(provider, text))) return;
+    const said =command ? body : skillsAhead + (quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text}` : text);
     void send(conversationId, said, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId, notebookId, agentDir)), projectId, notebookId, agentDir, agent, agentProjectId);
     setText('');
     setQuote('');
@@ -229,10 +231,11 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
     setChosen([]);
   };
   // An answer from the card above the box (AskCard), with the checks of a message typed here; the box's own text stays.
-  const answer = (t: string) => {
+  const answer = async (t: string) => {
     if (streaming) return;
     if (!useStore.getState().model) return showError('No model selected');
     if (blocked) return showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`);
+    if (!(await confirmSecretSend(provider, t))) return;
     void send(conversationId, t, []);
   };
 

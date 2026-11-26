@@ -11,6 +11,7 @@ import type { Attachment, Message, Stats } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import ContextUsage, { fmtTokens } from '@/components/chat/ContextUsage.tsx';
+import { PANEL_MIN } from '@/components/layout/PanelHeader.tsx';
 import type { StudioSpend } from '@/lib/studio-tokens.ts';
 import { FileChip } from '@/components/chat/FileChip.tsx';
 import FileTree from '@/components/projects/FileTree.tsx';
@@ -145,7 +146,7 @@ function LiveContext({
 // notebook: inside a notebook's left panel (components/notebooks/SourcesPanel.tsx), which lists the sources itself:
 // only the context, the skills and the tools. sources={false}: a Trev chat's panel (TrevPanel.tsx) has its files in a tab.
 export default function InfoPanel({ conversationId, notebook: inPanel, sources: showSources = true, onClose }: { conversationId?: string; notebook?: boolean; sources?: boolean; onClose?: () => void }) {
-  const width = useStore((s) => s.paramsWidth);
+  const width = useStore((s) => Math.max(s.paramsWidth, PANEL_MIN));
   const { data: current } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
   const { data: skillList = [] } = useQuery(skillsQuery);
   const busy = useStore((s) => !!s.streaming) || !!current?.active;

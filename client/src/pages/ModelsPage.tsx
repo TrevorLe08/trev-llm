@@ -29,6 +29,7 @@ import EmbeddingPanel from '@/components/models/EmbeddingPanel.tsx';
 import ImagePanel from '@/components/models/ImagePanel.tsx';
 import VoicePanel from '@/components/models/VoicePanel.tsx';
 import TitlePanel from '@/components/models/TitlePanel.tsx';
+import DecisionPanel from '@/components/models/DecisionPanel.tsx';
 import AgentModelsPanel from '@/components/models/AgentModelsPanel.tsx';
 import PriceList from '@/components/models/PriceList.tsx';
 
@@ -51,7 +52,7 @@ export default function ModelsPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   // text models chat; an embedding model only helps notebook search; an image model draws for image_create; a title model names chats; agent picks plan/subagent models
-  const tab = (['embedding', 'image', 'voice', 'title', 'agent'] as const).find((t) => t === params.get('tab')) ?? '';
+  const tab = (['embedding', 'image', 'voice', 'title', 'decision', 'agent'] as const).find((t) => t === params.get('tab')) ?? '';
   const [q, setQ] = useState('');
   const [only, setOnly] = useState<keyof typeof FILTERS>('all');
   const [testingAll, setTestingAll] = useState(false);
@@ -120,6 +121,8 @@ export default function ModelsPage() {
                   ? "The model that reads a notebook's podcasts aloud."
                   : tab === 'title'
                     ? 'The model that names a chat after its first exchange.'
+                    : tab === 'decision'
+                      ? 'The model Auto asks what each message needs before it picks a model.'
                     : tab === 'agent'
                       ? 'Models used for Agent planning rounds and read-only subagents (across any provider).'
                       : 'Configure each model (system prompt, parameters), test whether models work, and load / unload local models.'}
@@ -134,6 +137,7 @@ export default function ModelsPage() {
                 ['image', 'Image', 'The model the AI draws pictures with'],
                 ['voice', 'Voice', "The model that reads a notebook's podcasts aloud"],
                 ['title', 'Title', 'The model that names a chat after its first exchange'],
+                ['decision', 'Decision', 'The model Auto asks what each message needs'],
                 ['agent', 'Agent', 'Models used for Agent planning and subagents'],
               ] as const
             ).map(([id, label, title]) => (
@@ -178,6 +182,8 @@ export default function ModelsPage() {
           <AgentModelsPanel />
         ) : tab === 'title' ? (
           <TitlePanel />
+        ) : tab === 'decision' ? (
+          <DecisionPanel />
         ) : tab === 'voice' ? (
           <VoicePanel />
         ) : tab === 'image' ? (
