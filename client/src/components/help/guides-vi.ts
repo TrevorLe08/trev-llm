@@ -667,9 +667,10 @@ Mỗi tin nhắn kèm khoảng 1.000 token hướng dẫn vẽ. Không cần th�
 | **Image** | Vẽ ảnh khi bạn nhờ trong chat, Trev, Agent |
 | **Voice** | Đọc podcast và video của notebook |
 | **Title** | Đặt tên chat sau câu trả lời đầu tiên, bằng ngôn ngữ của chat. Không chọn (hoặc **Turn off**) thì chat lấy dòng đầu tin nhắn làm tên. Chat bạn đã đổi tên thì giữ nguyên |
+| **Decision** | Model quyết định (như Jev): trả lời bằng một lựa chọn thay vì viết chữ; Auto, notebook, lệnh của agent và bước kiểm tra secret hỏi nó, xem **Model quyết định** bên dưới. Không chọn thì mọi thứ chạy như trước |
 | **Agent** | Đặt **Plan model** (bước đầu và khi sửa lỗi gọi tool) và **Subagent model** (subagent chỉ đọc ở lượt thường); mặc định chọn **Same model** (dùng cùng model với chat) và hỗ trợ chọn khác provider |
 
-Ở các tab Embedding, Image, Voice, Title và Agent, ô provider có thêm **sub provider**: một địa chỉ và key riêng lưu sẵn (**OpenAI-compatible** hoặc **Google SDK**). Ô chọn model dùng chung giao diện tìm kiếm như khung chat (có icon, model gắn sao lên đầu, và hỗ trợ gõ tên model tuỳ ý).
+Ở các tab Embedding, Image, Voice, Title, Decision và Agent, ô provider có thêm **sub provider**: một địa chỉ và key riêng lưu sẵn (**OpenAI-compatible** hoặc **Google SDK**; tab Voice có thêm **HeyGen**; tab Decision chỉ có các API quyết định bên dưới). Ô chọn model dùng chung giao diện tìm kiếm như khung chat (có icon, model gắn sao lên đầu, và hỗ trợ gõ tên model tuỳ ý).
 
 ![Tab Agent trong Models](help:models-agent)
 
@@ -699,6 +700,30 @@ Dưới bảng là **Prices (USD per 1M tokens)**: ba ô **Input**, **Cached**, 
 2. Việc khó (code, chứng minh, suy luận, reasoning **high**): model mạnh trước (tên kiểu *pro*, *opus*, *sonnet*, *max*; *flash*, *mini*, *lite* bị trừ điểm).
 3. Việc thường: model **rẻ hơn** trước; câu ngắn thì model nhỏ nhanh.
 4. Model chưa có giá coi như giá ở giữa. Muốn Auto dùng model free trước thì gõ giá 0.
+5. Có **model quyết định** (tab Decision) thì Auto hỏi nó tin nhắn cần gì thay vì đoán theo từ khoá, và khó cỡ nào để chọn mức suy luận khi bạn chưa chọn.
+
+## Model quyết định
+
+**Model quyết định** (*Jev* của TypeSafe, *gemini-decision-1* của Google, hoặc model tải về Ollama) không viết chữ: nó trả lời một câu hỏi bằng một lựa chọn, một xác suất hoặc một mức, trong khoảng một giây và rất rẻ. Chọn ở **Models → Decision**. Khi lưu, app hỏi thử một câu mẫu, nên model nào không trả lời được sẽ bị từ chối ngay.
+
+| Chạy ở đâu | Chọn gì |
+|---|---|
+| **9Router** | Chọn luôn provider này: nó trả lời ở \`/v1/systemone\` (*Jev 1.13*) |
+| **TypeSafe, OpenRouter, Vercel, DigitalOcean** | **Add a sub provider…** → **System One**, nhập địa chỉ (\`https://api.typesafe.ai/v1\`, \`https://openrouter.ai/api/v1\`…) và key |
+| **Ollama trên máy này** | **Ollama (System One)**, \`http://localhost:11434/v1\`, không cần key: không gì rời khỏi máy |
+| **Vercel AI Gateway, OpenAI** (\`/decisions\`) | **Decisions, OpenAI style** |
+| **Google** | Provider Google Gemini của bạn, hoặc **Google Decisions**, model \`gemini-decision-1\` |
+
+Địa chỉ đã kết thúc bằng \`/systemone\` hoặc \`/decisions\` thì app dùng đúng như gõ. Các API quyết định chỉ hiện ở tab Decision (HeyGen chỉ ở tab Voice).
+
+Nó làm gì:
+
+- **Auto:** tin nhắn cần gì (code, suy luận, trả lời nhanh, việc khác) quyết định model; tin nhắn khó cỡ nào quyết định mức suy luận khi bạn chưa chọn (*chào bạn* → tắt, chứng minh toán → high). Cả hai trong một lần hỏi.
+- **Notebook:** khi nó thấy các đoạn tìm được không trả lời câu hỏi, AI tìm lại bằng từ khác trước khi nói nguồn không đề cập.
+- **Agent:** lệnh nó cho là rủi ro (xoá, ghi đè, đụng ra ngoài thư mục, gửi dữ liệu ra ngoài) hỏi bạn **một lần**, kể cả khi đã **Always allow** hay **Never ask**. Nó không bao giờ cho qua lệnh lẽ ra phải hỏi.
+- **Secret:** trước khi gửi tin lên model cloud, tin có API key, private key hay mật khẩu gõ ra sẽ hỏi **Send what looks like a secret?** trước. Key được nhận ra theo dạng; có model quyết định trên máy (Ollama) thì nó kiểm tra thêm phần còn lại. Model quyết định trên cloud không bao giờ được gửi tin để kiểm tra việc này.
+
+Nếu nó lỗi hoặc quá 3 giây, mỗi việc trên làm như khi không có nó. Token của nó hiện ở trang **Usage** là **Decisions (Auto)**. Khi đã chọn, tin nhắn Auto và notebook chậm thêm khoảng một giây.
 
 ## Icon
 

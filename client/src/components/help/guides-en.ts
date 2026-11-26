@@ -667,9 +667,10 @@ Each message carries about 1,000 tokens of drawing instructions. Not needed? Tur
 | **Image** | Drawing when you ask in a chat, Trev or agent run |
 | **Voice** | Reading notebook podcasts and videos |
 | **Title** | Naming a chat after its first answer, in the chat's language. None picked (or **Turn off**): a chat is named after its first line. Chats you renamed keep their name |
+| **Decision** | A decision model (such as Jev) that answers with a choice instead of text: Auto, notebooks, agent commands and the secret check ask it, see **The decision model** below. None picked: all of them work as before |
 | **Agent** | Global **Plan model** (step 1 and recovery after a failed tool call) and **Subagent model** (read-only subagents in normal runs); both default to **Same model** (the run's chat model) and support cross-provider selection |
 
-On the Embedding, Image, Voice, Title and Agent tabs the provider box also has **sub providers**: a saved address and key of their own (**OpenAI-compatible** or **Google SDK**). The model picker uses the same searchable dropdown as chat (icons, starred models first, and custom model entry).
+On the Embedding, Image, Voice, Title, Decision and Agent tabs the provider box also has **sub providers**: a saved address and key of their own (**OpenAI-compatible** or **Google SDK**; on Voice also **HeyGen**; on Decision only the decision APIs below). The model picker uses the same searchable dropdown as chat (icons, starred models first, and custom model entry).
 
 ![The Agent tab on Models](help:models-agent)
 
@@ -699,6 +700,30 @@ Under the table is **Prices (USD per 1M tokens)**: **Input**, **Cached**, **Outp
 2. Hard work (code, proofs, reasoning, reasoning **high**): stronger models first (names like *pro*, *opus*, *sonnet*, *max*; *flash*, *mini*, *lite* lose points).
 3. Everyday work: **cheaper** models first; short questions favour small fast ones.
 4. Models without a price count as mid-priced. For Auto to use a free model first, give it price 0.
+5. With a **decision model** (Decision tab), Auto asks it what the message needs instead of guessing from keywords, and how hard it is, for the reasoning effort when you left it unset.
+
+## The decision model
+
+A **decision model** (TypeSafe's *Jev*, Google's *gemini-decision-1*, or one pulled into Ollama) writes no text: it answers a question with a choice, a probability or a level, in about a second and for a tiny price. Pick one on **Models → Decision**. Saving asks it a sample question first, so a model that cannot answer is refused then.
+
+| Where it runs | What to pick |
+|---|---|
+| **9Router** | The provider itself: it answers at \`/v1/systemone\` (*Jev 1.13*) |
+| **TypeSafe, OpenRouter, Vercel, DigitalOcean** | **Add a sub provider…** → **System One**, with their address (\`https://api.typesafe.ai/v1\`, \`https://openrouter.ai/api/v1\`…) and key |
+| **Ollama on this computer** | **Ollama (System One)**, \`http://localhost:11434/v1\`, no key: nothing leaves the computer |
+| **Vercel AI Gateway, OpenAI** (\`/decisions\`) | **Decisions, OpenAI style** |
+| **Google** | Your Google Gemini provider, or **Google Decisions**, model \`gemini-decision-1\` |
+
+An address that already ends in \`/systemone\` or \`/decisions\` is used as typed. The decision APIs show only on the Decision tab (HeyGen only on Voice).
+
+What it does:
+
+- **Auto:** what the message needs (code, reasoning, a quick answer, anything else) picks the model; how hard it is sets the reasoning effort when you left it unset (*hi* → off, a proof → high). Both in one request.
+- **Notebooks:** when it judges that the passages found do not answer the question, the AI searches again in other words before saying the sources do not cover it.
+- **Agent:** a command it rates risky (deletes, overwrites, reaches outside the folder, sends data out) asks you **once**, even with **Always allow** or **Never ask**. It never lets through a command that would have asked.
+- **Secrets:** before a message goes to a cloud model, one holding an API key, private key or typed-out password asks **Send what looks like a secret?** first. Keys are found by their shape; a decision model on this computer (Ollama) checks the rest too. A cloud decision model is never sent the text for this.
+
+If it fails or takes over 3 seconds, each of these does what it did without one. Its tokens show on the **Usage** page as **Decisions (Auto)**. With one picked, Auto and notebook messages take about a second longer.
 
 ## Icons
 
