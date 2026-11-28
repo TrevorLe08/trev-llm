@@ -99,6 +99,7 @@ export interface Cite {
   heading: string;
   start: number; // where it begins in the source's text
   length: number;
+  notebook?: string; // an agent run's (agent/notebooks.ts): the notebook it is from, as its chat has none
 }
 const citeOf = (p: Passage, name: string): Cite => ({ attachment_id: p.attachment_id, name, page: p.page, heading: p.heading, start: p.start, length: p.text.length });
 
@@ -338,7 +339,7 @@ export function notebookTools(id: string, cites: Cite[] = [], vision: () => bool
 // The [n] the answer cites, checked against the passages this reply was given: the ones that match go with the
 // message so the user can open them; any other number is reported, not dropped. Code is skipped (a[0] is no citation).
 // A ```ui block's strings cite too, but not the rest of its JSON ("values":[3,5] is data).
-const CITE = /\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\](?!\()/g;
+export const CITE = /\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\](?!\()/g;
 export function checkCites(text: string, cites: Cite[]) {
   const used: Record<number, Cite> = {};
   const bad = new Set<number>();

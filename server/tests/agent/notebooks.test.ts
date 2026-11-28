@@ -171,7 +171,7 @@ test('a long source: its map from the summaries, reading by page, and searching 
 
   // by page: from where that page starts
   const p3 = (await call('nb_read', { notebook: 'Learning Cpp', source: 'book.md', page: 3 })).text;
-  assert.ok(p3.startsWith(`book.md, characters ${starts[2]}-${book.text!.length} of ${book.text!.length}, page 3:\nVirtual functions`), p3.slice(0, 80));
+  assert.ok(p3.startsWith(`book.md, characters ${starts[2]}-${book.text!.length} of ${book.text!.length}, page 3; cite each part with its [n]:\n[1] page 3\nVirtual functions`), p3.slice(0, 120));
   assert.match((await call('nb_read', { notebook: 'Learning Cpp', source: 'book.md', page: 9 })).text, /has 3 pages/);
   assert.match((await call('nb_read', { notebook: 'Learning Cpp', source: 'Roadmap', page: 2 })).text, /has no pages/);
 
@@ -180,6 +180,15 @@ test('a long source: its map from the summaries, reading by page, and searching 
   const hits = (await call('nb_search', { notebook: 'Learning Cpp', query: 'Pointers', source: 'book.md' })).text;
   assert.match(hits, /book\.md/);
   assert.doesNotMatch(hits, /chapter1\.md|Study plan/);
+
+  // one run's citations: a [n] per page read, numbers going on through a search, each with its notebook
+  const cites: import('../../src/chat/notebooks.ts').Cite[] = [];
+  const run1 = tools({ cites });
+  const use = async (name: string, args: object) => (await run1.get(name)!.run(args as never, new AbortController().signal)).text;
+  assert.match(await use('nb_read', { notebook: 'Learning Cpp', source: 'book.md' }), /\[1\] page 1\nPointers hold[\s\S]*\n\[2\] page 2\nClasses[\s\S]*\n\[3\] page 3\nVirtual/);
+  assert.deepEqual(cites.map((c) => [c.page, c.start, c.notebook]), starts.map((at, i) => [i + 1, at, 'nb1aaaaa-0000']));
+  assert.match(await use('nb_search', { notebook: 'Learning Cpp', query: 'Classes', source: 'book.md' }), /^\[4\] book\.md, page 2/);
+  assert.equal(cites[3].page, 2);
 });
 
 test('a note the agent wrote is checked against the sources before finish, once; not the study plan or an append', async () => {
@@ -233,4 +242,13 @@ test('nb_ask: the notebook answers from its ticked sources alone, its citations 
   // both only read, so a run without the My notebooks switch has them
   assert.ok(tools({ write: false }).has('nb_ask') && tools({ write: false }).has('nb_read'));
   assert.equal((await call('nb_read', { notebook: 'Learning Cpp' })).ok, false); // nothing named to read
+});
+
+test("an agent's answer keeps what it cited from the notebooks, so its [n] open the passage", async () => {
+  const conv = JSON.parse((await post('/conversations', { agent: { notebooks: false } })).text).conversation;
+  reply = (b) => (b.messages.some((m) => m.role === 'tool') ? { name: 'finish', args: { summary: 'Week 1 is pointers [1].' } } : { name: 'nb_read', args: { notebook: 'Learning Cpp', source: 'Study plan' } });
+  await post(`/conversations/${conv.id}/messages`, { providerId: 'lm', model: 'small', content: 'What is week 1?' });
+  const msgs = (await (await fetch(`${base}/conversations/${conv.id}`)).json()).messages;
+  const cites = msgs.at(-1).stats.sources.cites;
+  assert.deepEqual([cites[1].name, cites[1].notebook], ['Study plan', 'nb1aaaaa-0000']);
 });

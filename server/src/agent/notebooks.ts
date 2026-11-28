@@ -5,7 +5,7 @@ import { all, DATA_DIR, get, run, type NotebookRow, type ProviderRow, type Studi
 import { PLAN_KEY, type Entry } from '../tools/index.ts';
 import { fileBudget, fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
-import { MAX_SOURCES, addNote, checkCites, notebookContext, notebookSources, readable, saveNote, type Cite, type Source } from '../chat/notebooks.ts';
+import { CITE, MAX_SOURCES, addNote, checkCites, notebookContext, notebookSources, readable, saveNote, withSources, type Cite, type Source } from '../chat/notebooks.ts';
 import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions';
 import { streamRound } from '../chat/stream.ts';
 import { Params, apiParams } from '../chat/schema.ts';
@@ -43,6 +43,8 @@ const READ_PROMPT = [
   // the user asks here what their documents say: the notebook answers, not what the model knows
   'When the user asks about what they study (a definition, a rule, an exercise, what a course says), and a notebook holds it, ask that notebook with nb_ask rather than answering from what you know: it answers from the ticked sources only, with each claim cited to a source and page. Give the user its answer with those sources, and add no facts it does not give; when it says the sources do not cover something, say so too.',
   'To see what a Studio item holds (the questions of a quiz, the cards, a summary, the slides), read it with nb_read and item.',
+  // as a notebook chat's answers: the [n] become buttons that open the passage at its page
+  'What you take from a source, cite right after it with the [n] that nb_read, nb_search and nb_ask gave it, like [3] or [3, 5]: the user clicks it to see that passage and page. The numbers hold for the whole run; never make one up.',
 ];
 const READ_ONLY = 'You can only read the notebooks in this run: to write notes, tick sources or make Studio items, the user turns on "My notebooks" on the Agent page for a new run. Say so when a task needs it.';
 const READS = new Set(['nb_overview', 'nb_read', 'nb_search', 'nb_ask']);
@@ -135,7 +137,7 @@ function describe(nb: NotebookRow & { active_at: number }, full: boolean) {
 // The agent's notebook tools. Reading runs freely; writing asks in the "ask" approval mode, and a Studio item (which
 // costs a model's tokens) asks unless nothing asks; `mustPlan` asks for every change until a plan is OK'd, as for files.
 // `dir`: the run's folder, from which nb_add_source takes files (none: that tool is left out).
-export function notebookAgentTools(o: { dir: string | string[] | null; approval: ApprovalSrc; mustPlan: boolean; conversationId: string; who: () => { provider: ProviderRow; model: string }; ui: boolean; check?: SelfCheck; write?: boolean; onUsage?: (usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void }): [string, Entry][] {
+export function notebookAgentTools(o: { dir: string | string[] | null; approval: ApprovalSrc; mustPlan: boolean; conversationId: string; who: () => { provider: ProviderRow; model: string }; ui: boolean; check?: SelfCheck; write?: boolean; cites?: Cite[]; onUsage?: (usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void }): [string, Entry][] {
   const roots = workspaceRoots(o.dir);
   const writeKey = () => (o.mustPlan ? `${PLAN_KEY}agent:notebooks:write` : approvalOf(o.approval) === 'ask' ? 'agent:notebooks:write' : null);
   const costKey = () => (o.mustPlan ? `${PLAN_KEY}agent:notebooks:studio` : approvalOf(o.approval) === 'all' ? null : 'agent:notebooks:studio');
@@ -154,6 +156,9 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
     if (title.toLowerCase() !== 'study plan') check.note = title;
   };
   const nbArg = { type: 'string', description: 'The notebook, by its name or id as nb_overview lists it' };
+  // the run's citations, numbered for the whole run: generate.ts saves those the answer uses, as a notebook chat does
+  const cites = o.cites ?? [];
+  const cite = (nb: NotebookRow, c: Omit<Cite, 'notebook'>) => cites.push({ ...c, notebook: nb.id });
 
   // nb_read's other kinds: a chat, a long source's map, a Studio item (one tool for all reading, as each def goes with
   // every round of a run)
@@ -258,7 +263,8 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
           if (a.item) return readStudio(a);
           if (!a.source) return { ok: false, text: 'Name what to read: source (and notebook), item (and notebook) or chat.' };
           if (a.outline === true || a.outline === 'true') return readOutline(a);
-          const s = sourceOf(notebookOf(a.notebook), a.source);
+          const nb = notebookOf(a.notebook);
+          const s = sourceOf(nb, a.source);
           if (s.text === null) return { ok: false, text: `${s.name} has no text yet (a picture or a scan still being read).` };
           if (!s.note) check.note = '';
           const starts = await pageStarts(s.id);
@@ -267,8 +273,17 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
           if (page && starts && (page < 1 || page > starts.length)) return { ok: false, text: `${s.name} has ${starts.length} pages.` };
           const from = page && starts ? starts[page - 1] : Math.max(0, Math.floor(Number(a.offset) || 0));
           const end = from + READ_CHUNK;
-          const pages = starts ? `, ${pagesLabel(pageAt(starts, from), pageAt(starts, Math.max(from, Math.min(end, s.text.length) - 1)))}` : '';
-          return ok(`${s.name}${s.note ? ' (note)' : ''}, characters ${from}-${Math.min(end, s.text.length)} of ${s.text.length}${pages}:\n${s.text.slice(from, end)}${end < s.text.length ? `\n…[more: nb_read with offset ${end}]` : ''}`);
+          const stop = Math.min(end, s.text.length);
+          const pages = starts ? `, ${pagesLabel(pageAt(starts, from), pageAt(starts, Math.max(from, stop - 1)))}` : '';
+          // one [n] per page read, so the answer cites the page a thing is on
+          const cuts = [from, ...(starts ?? []).filter((p) => p > from && p < stop), stop];
+          const parts = cuts.slice(0, -1).map((at, i) => {
+            const pg = starts ? pageAt(starts, at) : null;
+            const n = cite(nb, { attachment_id: s.id, name: s.name, page: pg, heading: '', start: at, length: cuts[i + 1] - at });
+            return `[${n}]${pg ? ` page ${pg}` : ''}\n${s.text!.slice(at, cuts[i + 1])}`;
+          });
+          // not cut by `ok`: the markers make it longer than READ_CHUNK, and the "more" line must stay
+          return { ok: true, text: `${s.name}${s.note ? ' (note)' : ''}, characters ${from}-${stop} of ${s.text.length}${pages}; cite each part with its [n]:\n${parts.join('\n')}${end < s.text.length ? `\n…[more: nb_read with offset ${end}]` : ''}` };
         },
       },
     ],
@@ -294,7 +309,10 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
             docs.map((s) => s.id),
             RANKED,
           );
-          return ok(hits.length ? listPassages(hits, new Map(docs.map((s) => [s.id, s.name])), 'nb_read').join('\n\n') : 'No matches.');
+          const names = new Map(docs.map((s) => [s.id, s.name]));
+          const first = cites.length + 1;
+          for (const h of hits) cite(nb, { attachment_id: h.attachment_id, name: names.get(h.attachment_id)!, page: h.page, heading: h.heading, start: h.start, length: h.text.length });
+          return ok(hits.length ? listPassages(hits, names, 'nb_read', first).join('\n\n') : 'No matches.');
         },
       },
     ],
@@ -315,8 +333,8 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
           if (!readable(nb.id).length) return ok(`No source of "${nb.name}" is ticked, so it has nothing to answer from. Search its sources with nb_search instead, or tick some with nb_tick when the user asks.`);
           const { provider, model } = o.who();
           const info = (await listModels(provider).catch(() => [])).find((i) => i.id === model);
-          const cites: Cite[] = [];
-          const plan = await notebookContext(nb.id, fileBudget(info), [question], cites);
+          const found: Cite[] = [];
+          const plan = await notebookContext(nb.id, fileBudget(info), [question], found);
           const body = {
             model,
             messages: [
@@ -334,11 +352,17 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
           o.onUsage?.(r.usage, provider.id, model);
           text = (text + splitter.flush().content).trim();
           if (!text) return { ok: false, text: `${model} sent no answer: try again, or use nb_search.` };
-          const { cites: used, bad } = checkCites(text, cites);
-          const list = Object.entries(used).map(([n, c]) => `[${n}] ${c.name}${c.page ? `, page ${c.page}` : ''}${c.heading ? ` · ${c.heading}` : ''}`);
+          const { cites: used, bad } = checkCites(text, found);
+          // its own [n] become the run's numbers; one not among its passages is dropped (said below)
+          const runN = new Map(Object.entries(used).map(([n, c]) => [Number(n), cite(nb, c)]));
+          text = text.replace(CITE, (_, list: string) => {
+            const ns = list.split(',').flatMap((x) => runN.get(Number(x)) ?? []);
+            return ns.length ? `[${ns.join(', ')}]` : '';
+          });
+          const list = [...runN].map(([local, n]) => `[${n}] ${used[local].name}${used[local].page ? `, page ${used[local].page}` : ''}${used[local].heading ? ` · ${used[local].heading}` : ''}`);
           return ok(
             [
-              `"${nb.name}" answers, from its ticked sources:`,
+              `"${nb.name}" answers, from its ticked sources (keep its [n] where you use it):`,
               text,
               list.length ? `Sources:\n${list.join('\n')}` : 'It cited no passage: treat the answer as not from the sources.',
               bad.length ? `Cited but not among its passages, so unchecked: [${bad.join('], [')}]` : '',
@@ -369,7 +393,7 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
             String(a.name ?? a.title ?? '') // title: the name before
               .trim()
               .slice(0, 200) || 'Note';
-          const content = String(a.content ?? '');
+          const content = withSources(String(a.content ?? ''), cites); // its [n] listed at the end, as a notebook chat's notes
           const old = notebookSources(nb.id).find((s) => s.note && s.name === title);
           if (old && a.append === true) {
             saveNote(old.id, old.name, `${(old.text ?? '').trimEnd()}\n\n${content.trim()}\n`);

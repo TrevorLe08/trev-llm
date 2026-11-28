@@ -78,6 +78,7 @@ export interface Cite {
   heading: string;
   start: number;
   length: number;
+  notebook?: string; // an agent's answer: the notebook the passage is from (its chat has none)
 }
 
 export interface Stats {

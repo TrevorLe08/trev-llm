@@ -48,8 +48,9 @@ export function CiteRef({ n }: { n: number }) {
 }
 
 // The pictures of a source at a place in its text: on its page, slide or nearby.
-export function SourcePictures({ id, start, length, name }: { id: string; start: number; length: number; name: string }) {
-  const notebookId = useNotebookId();
+export function SourcePictures({ id, start, length, name, notebook }: { id: string; start: number; length: number; name: string; notebook?: string }) {
+  const here = useNotebookId();
+  const notebookId = notebook ?? here;
   const { data: pictures = [] } = useQuery({
     queryKey: ['notebook-source-pictures', notebookId, id, start, length],
     queryFn: () => api<{ id: string }[]>(`/notebooks/${notebookId}/sources/${id}/pictures?start=${start}&length=${length}`),
@@ -67,7 +68,8 @@ export function SourcePictures({ id, start, length, name }: { id: string; start:
 }
 
 function CiteDialog({ n, cite, onClose }: { n: number; cite: Cite; onClose: () => void }) {
-  const notebookId = useNotebookId();
+  const here = useNotebookId();
+  const notebookId = cite.notebook ?? here; // an agent's answer may cite several notebooks
   const { data, error } = useQuery({
     queryKey: ['notebook-source-text', notebookId, cite.attachment_id],
     queryFn: () => api<{ text: string | null }>(`/notebooks/${notebookId}/sources/${cite.attachment_id}/text`),
@@ -91,7 +93,7 @@ function CiteDialog({ n, cite, onClose }: { n: number; cite: Cite; onClose: () =
         )}
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto rounded-lg border bg-muted/40 p-3 text-sm">
           <div className={cn('whitespace-pre-wrap', !excerpt && 'text-muted-foreground')}>{error ? 'This source is no longer in the notebook.' : data ? (excerpt ?? 'No text.') + (cite.length > EXCERPT ? '…' : '') : <Spinner className="size-4" />}</div>
-          <SourcePictures id={cite.attachment_id} start={cite.start} length={cite.length} name={cite.name} />
+          <SourcePictures id={cite.attachment_id} start={cite.start} length={cite.length} name={cite.name} notebook={notebookId} />
         </div>
       </DialogContent>
     </Dialog>

@@ -83,6 +83,14 @@ const NUDGE = 'You called no tool. If what you just wrote is your answer, call f
 // Text written since the last tool call that is at least this long, and twice the summary or more, is the answer itself
 // (Gemini 4 wrote a lecture as text, then finished with "I explained chapter 2": the lecture folded into the steps).
 const ANSWER_TEXT = 400;
+// An agent run's answer citing what its nb_ tools read (agent/notebooks.ts): kept as a notebook chat's, so its [n] open
+// the passage. None when it cites nothing, so an answer that did not use the notebooks gets no "cites none" warning.
+function agentCites(content: string, cites: Cite[]) {
+  const found = checkCites(content, cites);
+  if (!Object.keys(found.cites).length) return undefined;
+  // shortcut: tokens from the characters (about 4 each), for the Info panel's line; count them per passage if it matters
+  return { tokens: Math.round(cites.reduce((n, c) => n + c.length, 0) / 4), passages: cites.length, ...found };
+}
 // An agent run that has done steps does not end on a provider's passing failure: the request is sent again, waiting
 // RETRY_MS, then twice that, then four times (the SDK clients themselves never retry: maxRetries 0).
 const API_RETRIES = 5; // waits 2, 4, 8, 16, 32 s: about a minute, what a "high demand" spike at Google usually takes
@@ -405,7 +413,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                 ]
               : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
-            ...(nbTools ? notebookAgentTools({ dir: folders, approval: liveApproval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks, onUsage: (u, pid, m) => trackNbUsage?.(u, pid, m) }) : []),
+            ...(nbTools ? notebookAgentTools({ dir: folders, approval: liveApproval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks, cites, onUsage: (u, pid, m) => trackNbUsage?.(u, pid, m) }) : []),
             ...appAgentTools({ approval: liveApproval, mustPlan: agent.planFirst && !planShown, ...appUse }),
             ...(web ? webTools(liveApproval) : []),
             ...attachedTools(),
@@ -1019,7 +1027,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         totalMs,
         // the level it answered at, as the model takes it (none: the model has no reasoning control), shown by its name
         effort: effort === 'ultra' ? effort : capEffort(info?.reasoning, effort),
-        sources: project.sources && { ...project.sources, ...checkCites(content, cites) },
+        sources: project.sources ? { ...project.sources, ...checkCites(content, cites) } : agentCites(content, cites),
         finishReason: ac.signal.aborted ? 'stopped' : (cut ?? finish ?? undefined), // 'length' | 'content_filter' | 'dropped' show a notice under the answer
         after, // a /compact summary: the context the chat now sends
       };
