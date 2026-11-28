@@ -7,6 +7,7 @@ models/*
 client/public/emoji
 # kept on this computer only: notes and plans for AI agents, and Claude Code settings
 .agent/
+scripts/help-shots/
 .claude/
 server/tests/
 client/tests/

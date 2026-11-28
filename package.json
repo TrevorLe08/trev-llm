@@ -9,7 +9,6 @@
     "dev": "node scripts/dev.mjs",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
-    "desktop": "pnpm --filter desktop installer",
-    "help-shots": "node scripts/help-shots/run.mjs"
+    "desktop": "pnpm --filter desktop installer"
   }
 }
