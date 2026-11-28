@@ -106,7 +106,7 @@ export interface Stats {
   ttftMs?: number;
   thinkMs?: number; // total thinking time
   totalMs?: number;
-  sources?: { tokens: number; passages: number; cites?: Record<number, Cite>; bad?: number[]; queries?: string[] }; // a notebook chat: what went from its sources, what the answer cited
+  sources?: { tokens: number; passages: number; cites?: Record<number, Cite>; bad?: number[]; suspect?: Record<number, { better?: number; label?: string }>; queries?: string[] }; // a notebook chat: what went from its sources, what the answer cited
   finishReason?: string;
   auto?: boolean; // a summary the agent made by itself between runs; the messages before it are kept
   effort?: Effort; // the level the reply was made at, as its model takes it; none: no reasoning control, or an older reply
@@ -433,17 +433,19 @@ export interface UsageSums {
   cached: number | null;
   output: number | null;
 }
+// the chat a reply was for: an agent run, a notebook's or a Trev's chat, or an ordinary one
+export type ChatMode = 'agent' | 'notebook' | 'trev' | 'chat';
 export interface UsageReport {
   from: number;
   hourly: boolean; // series by hour (today, 24h), else by day
   totals: UsageSums;
   byModel: (UsageSums & { providerId: string; model: string; last: number })[];
-  byKind: (UsageSums & { kind: UsageKind })[];
+  byKind: (UsageSums & { kind: UsageKind; mode: ChatMode | null })[]; // chat replies apart per mode; null: a deleted chat's, or another use
   series: (UsageSums & { t: string })[]; // t: local 'YYYY-MM-DD HH:00' or 'YYYY-MM-DD'
-  cells: (Omit<UsageSums, 'requests'> & { t: string; providerId: string; model: string; kind: UsageKind })[]; // per model and use in each bucket, to price
+  cells: (UsageSums & { t: string; providerId: string; model: string; kind: UsageKind; mode: ChatMode | null })[]; // per model and use in each bucket: to price, and to split the time chart
   page: number;
   pageSize: number; // latest calls on a page; the range holds totals.requests of them
-  recent: { id: number; at: number; providerId: string; model: string; kind: UsageKind; input: number; cached: number; output: number; conversationId: string | null; notebookId: string | null; projectId: string | null; chat: string | null }[];
+  recent: { id: number; at: number; providerId: string; model: string; kind: UsageKind; mode: ChatMode | null; input: number; cached: number; output: number; conversationId: string | null; notebookId: string | null; projectId: string | null; chat: string | null }[];
   tags: { providerId: string; model: string; kind: UsageKind; requests: number }[]; // every one of the range, unfiltered
 }
 // q: text in the model, provider name or chat title; per group the tags kept (any of them) or, as '!tag', left out
@@ -461,6 +463,7 @@ export interface ModelPrice {
   input: number;
   cached: number | null;
   output: number;
+  perCall?: number | null; // USD per call, for a model that counts no tokens (a picture)
 }
 
 export interface ModelSettings {

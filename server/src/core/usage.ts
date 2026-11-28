@@ -1,4 +1,4 @@
-import { all, get, run } from './db.ts';
+import { CHAT_MODE, all, get, run } from './db.ts';
 
 // Every model call the app makes, with the tokens the provider counted: the Usage page. Kept apart from the messages,
 // so deleting a chat or /compact does not take its usage with it.
@@ -10,9 +10,11 @@ export interface Use {
 }
 
 export function logUsage(use: Use, providerId: string, model: string, t: { input: number; cached?: number; output: number }) {
+  // the chat's mode now, so deleting the chat later keeps it; a notebook's call without a chat (Studio on its page) is the notebook's
+  const mode = (use.conversationId && get<{ mode: string }>(`SELECT ${CHAT_MODE} AS mode FROM conversations c WHERE c.id = ?`, use.conversationId)?.mode) || (use.notebookId ? 'notebook' : null);
   run(
-    'INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output, conversation_id, notebook_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    Date.now(), providerId, model, use.kind, Math.max(0, t.input), Math.max(0, t.cached ?? 0), Math.max(0, t.output), use.conversationId ?? null, use.notebookId ?? null,
+    'INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output, conversation_id, notebook_id, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    Date.now(), providerId, model, use.kind, Math.max(0, t.input), Math.max(0, t.cached ?? 0), Math.max(0, t.output), use.conversationId ?? null, use.notebookId ?? null, mode,
   );
 }
 
@@ -20,15 +22,15 @@ export function logUsage(use: Use, providerId: string, model: string, t: { input
 // partly unknown: a reply counted only its last round's input, Studio and summaries only a total (put down as input).
 export function backfillUsage() {
   if (get('SELECT 1 FROM usage_log LIMIT 1')) return;
-  run(`INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output, conversation_id, notebook_id)
+  run(`INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output, conversation_id, notebook_id, mode)
     SELECT m.created_at, COALESCE(json_extract(m.stats_json, '$.billed.provider'), c.provider_id, ''), COALESCE(m.model, c.model, ''),
       CASE m.role WHEN 'summary' THEN 'compact' ELSE 'chat' END,
       COALESCE(json_extract(m.stats_json, '$.billed.prompt'), json_extract(m.stats_json, '$.promptTokens'), 0),
-      COALESCE(json_extract(m.stats_json, '$.billed.cached'), 0), COALESCE(json_extract(m.stats_json, '$.completionTokens'), 0), c.id, c.notebook_id
+      COALESCE(json_extract(m.stats_json, '$.billed.cached'), 0), COALESCE(json_extract(m.stats_json, '$.completionTokens'), 0), c.id, c.notebook_id, ${CHAT_MODE}
     FROM messages m JOIN conversations c ON c.id = m.conversation_id
     WHERE m.role IN ('assistant', 'summary') AND m.stats_json IS NOT NULL`);
-  run(`INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output, conversation_id, notebook_id)
-    SELECT created_at, provider_id, model, 'studio', tokens, 0, 0, conversation_id, notebook_id FROM studio_outputs WHERE tokens > 0`);
+  run(`INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output, conversation_id, notebook_id, mode)
+    SELECT created_at, provider_id, model, 'studio', tokens, 0, 0, conversation_id, notebook_id, 'notebook' FROM studio_outputs WHERE tokens > 0`);
   run(`INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output, conversation_id, notebook_id)
     SELECT created_at, provider_id, model, 'summary', tokens, 0, 0, NULL, NULL FROM summary_jobs WHERE tokens > 0`);
 }
@@ -81,6 +83,7 @@ export function usageReport(range: Range, now = new Date(), page = 0, filter: Us
   const { where, args } = filterSql(from, filter);
   const sum = 'count(*) AS requests, sum(input) AS input, sum(cached) AS cached, sum(output) AS output';
   const hourly = range === 'today' || range === '24h';
+  const chatMode = "CASE WHEN u.kind = 'chat' THEN u.mode END";
   // local time buckets: an hour for a day, a day otherwise
   const bucket = hourly ? "strftime('%Y-%m-%d %H:00', at / 1000, 'unixepoch', 'localtime')" : "strftime('%Y-%m-%d', at / 1000, 'unixepoch', 'localtime')";
   return {
@@ -88,12 +91,13 @@ export function usageReport(range: Range, now = new Date(), page = 0, filter: Us
     hourly,
     totals: get<{ requests: number; input: number | null; cached: number | null; output: number | null }>(`SELECT ${sum} FROM usage_log u WHERE ${where}`, ...args)!,
     byModel: all(`SELECT provider_id AS providerId, model, ${sum}, max(at) AS last FROM usage_log u WHERE ${where} GROUP BY provider_id, model ORDER BY sum(input) + sum(output) DESC`, ...args),
-    byKind: all(`SELECT kind, ${sum} FROM usage_log u WHERE ${where} GROUP BY kind ORDER BY sum(input) + sum(output) DESC`, ...args),
+    // chat replies apart per mode (agent, notebook, trev, chat; none: a chat deleted before modes were kept)
+    byKind: all(`SELECT kind, ${chatMode} AS mode, ${sum} FROM usage_log u WHERE ${where} GROUP BY kind, 2 ORDER BY sum(input) + sum(output) DESC`, ...args),
     series: all(`SELECT ${bucket} AS t, ${sum} FROM usage_log u WHERE ${where} GROUP BY t ORDER BY t`, ...args),
-    // per model and use in each bucket: the page prices them, for the cost over time and by use
-    cells: all(`SELECT ${bucket} AS t, provider_id AS providerId, model, kind, sum(input) AS input, sum(cached) AS cached, sum(output) AS output FROM usage_log u WHERE ${where} GROUP BY t, provider_id, model, kind`, ...args),
+    // per model and use in each bucket: the page prices them (cost over time and by use) and splits the time chart by them
+    cells: all(`SELECT ${bucket} AS t, provider_id AS providerId, model, kind, ${chatMode} AS mode, ${sum} FROM usage_log u WHERE ${where} GROUP BY t, provider_id, model, kind, 5`, ...args),
     recent: all(
-      `SELECT u.id, u.at, u.provider_id AS providerId, u.model, u.kind, u.input, u.cached, u.output, u.conversation_id AS conversationId, u.notebook_id AS notebookId,
+      `SELECT u.id, u.at, u.provider_id AS providerId, u.model, u.kind, ${chatMode} AS mode, u.input, u.cached, u.output, u.conversation_id AS conversationId, u.notebook_id AS notebookId,
         c.project_id AS projectId, c.title AS chat
       FROM usage_log u LEFT JOIN conversations c ON c.id = u.conversation_id WHERE ${where} ORDER BY u.at DESC, u.id DESC LIMIT ? OFFSET ?`,
       ...args, PAGE, page * PAGE,

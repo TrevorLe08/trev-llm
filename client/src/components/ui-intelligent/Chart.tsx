@@ -4,9 +4,9 @@ import { ticks } from './ticks.ts';
 import { curve } from './curve.ts';
 
 type ChartBlock = Extract<Block, { type: 'chart' }>;
-// The page's own charts take more than a block from a reply: 'area' stacks its series (the top line is their sum), and
-// colours and a number format of their own.
-type Props = Omit<ChartBlock, 'kind'> & { kind: ChartBlock['kind'] | 'area'; colors?: string[]; format?: (n: number) => string };
+// The page's own charts take more than a block from a reply: 'area' stacks its series (the top line is their sum), bars
+// stack when told, and colours and a number format of their own.
+type Props = Omit<ChartBlock, 'kind'> & { kind: ChartBlock['kind'] | 'area'; stacked?: boolean; colors?: string[]; format?: (n: number) => string; icons?: React.ReactNode[] };
 
 // Readable on light and dark backgrounds alike.
 export const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6'];
@@ -41,19 +41,19 @@ function useWidth(fallback: number) {
 const H = 260;
 const PAD = { l: 56, r: 12, t: 12, b: 28 };
 
-function Axes({ labels, series, unit, kind, colors = COLORS, format }: Props) {
+function Axes({ labels, series, unit, kind, stacked, colors = COLORS, format }: Props) {
   const [at, setAt] = useState<number | null>(null);
   const [box, W] = useWidth(600);
   const color = (k: number) => colors[k % colors.length];
   // stacked: each series drawn on the ones before it
-  const tops = kind === 'area' ? series.map((_, k) => labels.map((_, i) => series.slice(0, k + 1).reduce((a, s) => a + (s.values[i] ?? 0), 0))) : null;
+  const tops = kind === 'area' || (kind === 'bar' && stacked) ? series.map((_, k) => labels.map((_, i) => series.slice(0, k + 1).reduce((a, s) => a + (s.values[i] ?? 0), 0))) : null;
   const all = tops ? (tops.at(-1) ?? []) : series.flatMap((s) => s.values);
   const ys = ticks(Math.min(0, ...all), Math.max(0, ...all));
   const [lo, hi] = [ys[0], ys.at(-1)!];
   const y = (v: number) => PAD.t + ((hi - v) / (hi - lo)) * (H - PAD.t - PAD.b);
   const slot = (W - PAD.l - PAD.r) / labels.length;
   const cx = (i: number) => PAD.l + slot * (i + 0.5);
-  const bar = Math.min(48, (slot * 0.7) / series.length);
+  const bar = Math.min(48, (slot * 0.7) / (tops ? 1 : series.length)); // stacked: one bar a slot
   const gap = bar > 4 ? 2 : 0; // thin bars touch: with a gap, many labels × several series left them no width at all
   const room = Math.max(52, ...labels.map((l) => labelWidth(cut(l)) + 8)); // of a label: the ones shown never touch
   const every = Math.ceil(labels.length / Math.max(1, Math.floor((W - PAD.l - PAD.r) / room)));
@@ -80,7 +80,8 @@ function Axes({ labels, series, unit, kind, colors = COLORS, format }: Props) {
             )}
           </g>
         ))}
-        {tops &&
+        {kind === 'area' &&
+          tops &&
           series.map((s, k) => {
             const top = tops[k].map((v, i): [number, number] => [cx(i), y(v)]);
             const base = (k ? tops[k - 1] : tops[k].map(() => 0)).map((v, i): [number, number] => [cx(i), y(v)]).reverse();
@@ -92,8 +93,24 @@ function Axes({ labels, series, unit, kind, colors = COLORS, format }: Props) {
             );
           })}
         {kind !== 'bar' && at !== null && <line x1={cx(at)} x2={cx(at)} y1={PAD.t} y2={H - PAD.b} stroke="currentColor" strokeOpacity={0.45} pointerEvents="none" />}
-        {tops && at !== null && tops.map((t, k) => <circle key={k} cx={cx(at)} cy={y(t[at])} r={4} fill={color(k)} className="stroke-background" strokeWidth={2} pointerEvents="none" />)}
-        {kind === 'area' ? null : kind === 'bar'
+        {kind === 'area' && tops && at !== null && tops.map((t, k) => <circle key={k} cx={cx(at)} cy={y(t[at])} r={4} fill={color(k)} className="stroke-background" strokeWidth={2} pointerEvents="none" />)}
+        {kind === 'area' ? null : kind === 'bar' && tops
+          ? series.map((s, k) =>
+              s.values.map((v, i) => (
+                <rect
+                  key={`${k}-${i}`}
+                  x={cx(i) - bar / 2 + gap / 2}
+                  y={y(tops[k][i])}
+                  width={bar - gap}
+                  height={Math.max(v ? 1 : 0, y(k ? tops[k - 1][i] : 0) - y(tops[k][i]))}
+                  rx={0} // rounded layers leave notches where they meet
+                  fill={color(k)}
+                  fillOpacity={at === null || at === i ? 0.9 : 0.55}
+                  pointerEvents="none"
+                />
+              )),
+            )
+          : kind === 'bar'
           ? series.map((s, k) =>
               s.values.map((v, i) => (
                 <rect
@@ -143,7 +160,7 @@ function Axes({ labels, series, unit, kind, colors = COLORS, format }: Props) {
   );
 }
 
-function Pie({ labels, series, unit }: ChartBlock) {
+function Pie({ labels, series, unit, colors = COLORS, format, icons }: Props) {
   const [at, setAt] = useState<number | null>(null);
   const values = series[0].values;
   const sum = values.reduce((a, b) => a + b, 0);
@@ -160,7 +177,7 @@ function Pie({ labels, series, unit }: ChartBlock) {
       : `M${p(s, 90)}A90,90 0 ${big} 1 ${p(e, 90)}L${p(e, 55)}A55,55 0 ${big} 0 ${p(s, 55)}Z`;
   });
   // the last slice sits beside the first: when the colours come round to the first one there, it takes another
-  const color = (i: number) => COLORS[i && i === values.length - 1 && i % COLORS.length === 0 ? 2 : i % COLORS.length];
+  const color = (i: number) => colors[i && i === values.length - 1 && i % colors.length === 0 ? 2 : i % colors.length];
   return (
     <div className="flex flex-wrap items-center gap-6">
       <svg viewBox="0 0 200 200" className="w-44 shrink-0" role="img" aria-label="pie chart" onMouseLeave={() => setAt(null)}>
@@ -168,16 +185,17 @@ function Pie({ labels, series, unit }: ChartBlock) {
           <path key={i} d={d} fill={color(i)} fillRule="evenodd" fillOpacity={at === null || at === i ? 0.9 : 0.4} onMouseEnter={() => setAt(i)} />
         ))}
         <text x="100" y="100" textAnchor="middle" dy="0.35em" fontSize="18" fontWeight="600" fill="currentColor">
-          {at === null ? short(sum) : `${fmt((values[at] / total) * 100, 1)}%`}
+          {at === null ? (format ? format(sum) : short(sum)) : `${fmt((values[at] / total) * 100, 1)}%`}
         </text>
       </svg>
       <ul className="min-w-40 flex-1 space-y-1.5 text-sm">
         {labels.map((l, i) => (
           <li key={i} className="flex items-center gap-2" onMouseEnter={() => setAt(i)} onMouseLeave={() => setAt(null)}>
             <span className="size-2.5 shrink-0 rounded-sm" style={{ background: color(i) }} />
+            {icons?.[i]}
             <span className="min-w-0 flex-1 truncate">{l}</span>
             <span className="tabular-nums">
-              {fmt(values[i])}
+              {format ? format(values[i]) : fmt(values[i])}
               {unit && ` ${unit}`}
             </span>
             <span className="w-12 text-right text-xs text-muted-foreground tabular-nums">{fmt((values[i] / total) * 100, 1)}%</span>
@@ -189,7 +207,7 @@ function Pie({ labels, series, unit }: ChartBlock) {
 }
 
 export default function Chart(b: Props) {
-  if (b.kind === 'pie') return <Pie {...(b as ChartBlock)} />;
+  if (b.kind === 'pie') return <Pie {...b} />;
   return (
     <div className="space-y-2">
       {b.unit && <p className="text-xs text-muted-foreground">Unit: {b.unit}</p>}
@@ -198,7 +216,12 @@ export default function Chart(b: Props) {
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
           {b.series.map((s, k) => (
             <span key={k} className="flex items-center gap-1.5">
-              <span className="size-2.5 rounded-sm" style={{ background: (b.colors ?? COLORS)[k % (b.colors ?? COLORS).length] }} />
+              <span
+                className="size-2.5 rounded-sm"
+                style={{
+                  background: (b.colors ?? COLORS)[k % (b.colors ?? COLORS).length],
+                }}
+              />
               {s.name || `Series ${k + 1}`}
             </span>
           ))}

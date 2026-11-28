@@ -13,6 +13,8 @@ mkdirSync(UPLOAD_DIR, { recursive: true });
 mkdirSync(SKILLS_DIR, { recursive: true });
 
 export const db = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
+// A chat's mode, from its row as `c`: an agent run, a notebook's chat, a Trev's chat or an ordinary one
+export const CHAT_MODE = "CASE WHEN c.agent_dir IS NOT NULL THEN 'agent' WHEN c.notebook_id IS NOT NULL THEN 'notebook' WHEN c.project_id IS NOT NULL THEN 'trev' ELSE 'chat' END";
 db.exec(`
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -173,6 +175,14 @@ if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'conversation_id')) db.exec('ALTER TABLE studio_outputs ADD COLUMN conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL');
 // how far a long job has got, shown while it runs (a podcast: "Recording 12/40"); '' = nothing to say
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'progress')) db.exec("ALTER TABLE studio_outputs ADD COLUMN progress TEXT NOT NULL DEFAULT ''");
+// The mode of the chat a model call was for (Usage page), kept when the chat is deleted; NULL = no chat, or one deleted
+// before this column. Filled once from the chats still there.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('usage_log', 'mode')) {
+  db.exec('ALTER TABLE usage_log ADD COLUMN mode TEXT');
+  db.exec(`UPDATE usage_log SET mode = COALESCE((SELECT ${CHAT_MODE} FROM conversations c WHERE c.id = usage_log.conversation_id), CASE WHEN notebook_id IS NOT NULL THEN 'notebook' END)`);
+}
+// USD per call, for models that count no tokens (a picture); added to what the tokens cost.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('model_prices', 'per_call')) db.exec('ALTER TABLE model_prices ADD COLUMN per_call REAL');
 // Where the file sits in the project ("src/app.ts" for a folder upload); '' = at the top, under its own name.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('project_files', 'path')) db.exec("ALTER TABLE project_files ADD COLUMN path TEXT NOT NULL DEFAULT ''");
 // 1 = written by the AI (project_create_file): listed apart and not sent whole, until the user makes it a source.

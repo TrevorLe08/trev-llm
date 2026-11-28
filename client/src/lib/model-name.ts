@@ -1,13 +1,18 @@
 // A model's id as people read it. Ids are lowercase words joined by dashes ("gemini-3.6-flash"), behind a router's
 // route ("openrouter/anthropic/claude-haiku-5.5"). The id itself stays what is sent and saved; only the label changes.
 
-const VERSION_NUM = /^(?:0|[1-9]\d{0,2})$/;
+// "free" closing an id, alone or joined on: the free tier of the model before it
+export const FREE = /[\s:_-]*\(?free\)?$/i;
+const VERSION_NUM =/^(?:0|[1-9]\d{0,2})$/;
 const VERSION_HEAD = /^(?:v)?(?:0|[1-9]\d{0,2})(?:\.\d+)*$/i;
 
 // "gemini-3.6-flash" → "Gemini 3.6 Flash": dashes and underscores become spaces, numeric version tokens join with "."
 // ("claude-opus-5-5" → "Claude Opus 5.5", "deepseek v 4 1" → "Deepseek V4.1", while "mistral 3 14b" stays "Mistral 3 14b"),
 // and each word starts upper case; the rest of a word is kept ("DeepSeek", "V4.1", "8b").
-export function prettyModel(name: string) {
+export function prettyModel(name: string): string {
+  // a free tier, however the route writes it ("x:free", "x-free", "x_free", "xfree", "x (free)"): "X (Free)"
+  const paid = name.replace(FREE, '');
+  if (paid && paid !== name) return `${prettyModel(paid)} (Free)`;
   const words = name.replace(/[-_]+/g, ' ').trim().split(/\s+/).filter(Boolean);
   const out: string[] = [];
   for (const w of words) {

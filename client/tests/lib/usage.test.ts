@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compact, groupModels, modelKey } from '../../src/lib/usage.ts';
+import { compact, groupModels, modelKey, pageItems } from '../../src/lib/usage.ts';
+
+test('page buttons: the first, the last, two either side, a gap only where pages are skipped', () => {
+  assert.deepEqual(pageItems(1, 313), [1, 2, 3, null, 313]);
+  assert.deepEqual(pageItems(12, 313), [1, null, 10, 11, 12, 13, 14, null, 313]);
+  assert.deepEqual(pageItems(5, 313), [1, 2, 3, 4, 5, 6, 7, null, 313]); // one page between: shown, not "…"
+  assert.deepEqual(pageItems(313, 313), [1, null, 311, 312, 313]);
+  assert.deepEqual(pageItems(2, 4), [1, 2, 3, 4]);
+  assert.deepEqual(pageItems(1, 1), [1]);
+});
 import { curve } from '../../src/components/ui-intelligent/curve.ts';
 
 test('compact keeps small counts whole and shortens big ones up to trillions', () => {
@@ -13,6 +22,7 @@ test('compact keeps small counts whole and shortens big ones up to trillions', (
 test('models group by the last part of their id, any provider, and add up', () => {
   assert.equal(modelKey('nous/openai/gpt-6-luna'), 'gpt-6-luna');
   assert.notEqual(modelKey('gpt-6-luna:free'), modelKey('gpt-6-luna'));
+  assert.equal(modelKey('oc/deepseek-v4.1-flash-free'), modelKey('x/DeepSeek-V4.1-Flash:free')); // one free tier, however written
   const row = (providerId: string, model: string, input: number, last: number) => ({ providerId, model, requests: 1, input, cached: 10, output: 5, last });
   const groups = groupModels(
     [row('9r', 'nous/openai/gpt-6-luna', 100, 5), row('9r', 'coarena/GPT-6-luna', 300, 9), row('g', 'gemini-4-hydrogen', 50, 1)],

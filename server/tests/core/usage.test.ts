@@ -65,3 +65,15 @@ test('filters keep any of the tags of a group, leave out the "!" ones, and searc
   assert.equal(count({ q: 'cha' }), 3); // chat title "Chat": the backfilled reply and the two calls of conversation c
   assert.equal(usageReport('all', now, 0, { kind: ['embed'] }).tags.length, 3); // the tags to pick from are never filtered
 });
+
+test("chat replies are kept apart by their chat's mode, still after the chat is deleted", () => {
+  const t = Date.now();
+  run("INSERT INTO conversations (id, title, created_at, updated_at, agent_dir) VALUES ('ag', 'Run', ?, ?, '')", t, t);
+  run("INSERT INTO conversations (id, title, created_at, updated_at, project_id) VALUES ('tr', 'Trev chat', ?, ?, 'p1')", t, t);
+  logUsage({ kind: 'chat', conversationId: 'ag' }, 'p', 'm', { input: 7, output: 0 });
+  logUsage({ kind: 'chat', conversationId: 'tr' }, 'p', 'm', { input: 5, output: 0 });
+  logUsage({ kind: 'title', conversationId: 'ag' }, 'p', 'm', { input: 1, output: 0 }); // other uses: not split
+  run("DELETE FROM conversations WHERE id IN ('ag', 'tr')");
+  const rows = (usageReport('today').byKind as { kind: string; mode: string | null; input: number }[]).map((k) => `${k.kind}:${k.mode}:${k.input}`);
+  assert.ok(rows.includes('chat:agent:7') && rows.includes('chat:trev:5') && rows.includes('title:null:1'), rows.join(' '));
+});
