@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
-import { AlertTriangle, BookOpen, CalendarCheck, CalendarDays, FolderOpen, Gauge, GraduationCap, ListChecks, MessageSquareText, Pencil, Plus, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { AppWindow, BookOpen, CalendarCheck, CalendarDays, Check, FolderOpen, Gauge, GraduationCap, Layers, ListChecks, MessageSquareText, Pencil, Plus, Settings2, type LucideIcon } from 'lucide-react';
 import { agentProjectsQuery, projectsQuery } from '@/api/queries.ts';
 import { agentModelsQuery } from '@/components/models/AgentModelsPanel.tsx';
 import AgentProjectDialog from '@/components/agent/AgentProjectDialog.tsx';
@@ -13,9 +13,10 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Panel } from '@/pages/ProjectPage.tsx';
 import RisingText from '@/components/layout/RisingText.tsx';
-import { APPROVAL_MODES, approvalMeta } from '@/lib/approval.ts';
+import { EmojiImg } from '@/components/layout/EmojiPicker.tsx';
 import type { AgentOptions, AgentProject } from '@/types.ts';
 
 // What the next task starts with: the last project and choices, so a run is set up once.
@@ -54,14 +55,8 @@ const GREETINGS = [
   'Start a task and let it run.',
 ];
 
-const Warning =({ children }: { children: string }) => (
-  <p className="mt-2 flex gap-1.5 text-xs text-destructive">
-    <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> {children}
-  </p>
-);
-
-// The Agent tab: the task box in the middle with where it works under it (a folder typed, browsed or picked from the
-// recent ones, and the notebooks switch), how runs behave in a grid below. The runs themselves are in the sidebar, by
+// The Agent tab: a heading, where it works (a project, a Trev it may read, the notebooks switch) and Run settings (plan
+// first, limits, progress notes: set once, in a dialog), the task box at the bottom; its approval mode is on the box. The runs themselves are in the sidebar, by
 // folder; one opens at /agent/:id (the chat view, with its steps and the run panel). ?dir=<path>: start in that folder;
 // ?trev=<id>: also read that Trev.
 export default function AgentPage() {
@@ -70,6 +65,7 @@ export default function AgentPage() {
   const [params] = useSearchParams();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<AgentProject | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const agentProjects = useQuery(agentProjectsQuery).data ?? [];
   const trevs = useQuery(projectsQuery).data ?? [];
   const { data: agentModels } = useQuery(agentModelsQuery);
@@ -103,208 +99,228 @@ export default function AgentPage() {
   const read = trevs.some((p) => `trev:${p.id}` === setup.read) ? setup.read : '';
   const selected = agentProjects.find((p) => p.id === setup.agentProjectId) ?? null;
   const folderCount = selected?.dirs.length ?? 0;
+  // the list shows the 2 latest projects (the one picked always among them); all are in the picker on the chat box
+  const shown = (selected ? [selected, ...agentProjects.filter((p) => p.id !== selected.id)] : agentProjects).slice(0, 2).sort((a, b) => agentProjects.indexOf(a) - agentProjects.indexOf(b));
   // 0 or empty: no limit
   const num = (v: string, min: number, max: number) => (Math.round(Number(v)) > 0 ? Math.min(max, Math.max(min, Math.round(Number(v)))) : 0);
   // a limit as it was kept (clamped, or none): the box shows that, not what was typed
   const kept = <T extends number | undefined>(e: React.FocusEvent<HTMLInputElement>, v: T) => ((e.currentTarget.value = v ? String(v) : ''), v);
   const limit = 'h-8 px-2 text-sm tabular-nums';
-  const card = 'rounded-xl border bg-card p-4';
+  // what Run settings changed from the defaults, on its button, so a limit set once is not forgotten
+  const changed = [
+    setup.planFirst && 'plan first',
+    setup.maxSteps && `${setup.maxSteps} steps`,
+    setup.maxTokens && `${setup.maxTokens.toLocaleString('en')} tokens`,
+    setup.maxUsd && `$${setup.maxUsd}`,
+    setup.notes === false && 'no notes',
+  ].filter(Boolean);
 
   return (
     <>
       <div className="flex-1 overflow-y-auto px-6 sm:px-10">
         <div className="mx-auto flex min-h-full max-w-4xl flex-col">
-          {/* the task box sits in the middle of the first screen, under a heading that rises in word by word; the settings are below it */}
-          <div className="flex min-h-[calc(100dvh-8rem)] flex-col justify-center gap-4 py-10">
+          {/* a heading that rises in word by word, where it works and the study tasks; the task box stays at the bottom as in a chat */}
+          <div className="flex flex-1 flex-col justify-center gap-4 py-10">
             <header className="text-center">
               <h1 className="text-3xl font-semibold tracking-[-0.025em] text-balance sm:text-[2.5rem]">
                 <RisingText text={greeting} />
               </h1>
             </header>
 
-            {/* the composer brings its own side padding for the chat page; here it lines up with the row under it */}
-            <div className="-mx-4">
-              <Composer
-                agentDir={selected ? (selected.dirs[0] ?? '') : ''}
-                agentProjectId={selected?.id}
-                agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, notebooks: !!setup.notebooks, notes: setup.notes !== false }}
-                onApprovalChange={(approval) => pick({ approval })}
-                projectId={read ? read.slice('trev:'.length) : undefined}
-                placeholder={
-                  folderCount > 1
-                    ? setup.notebooks
-                      ? 'What should the agent do across these folders and your notebooks?'
-                      : 'What should the agent do across these project folders?'
-                    : folderCount === 1
-                      ? setup.notebooks
-                        ? 'What should the agent do in this project and your notebooks?'
-                        : 'What should the agent do in this project?'
-                      : setup.notebooks
-                        ? 'What should the agent do in your notebooks?'
-                        : 'What should the agent do in the app? E.g. give my C++ Trev a 🧠 icon'
-                }
-              />
-            </div>
-
-            {/* where it works, under the box: pick/create/edit a local project and the notebooks switch */}
-            <section aria-label="Where it works" className="flex flex-wrap items-center gap-2">
-              <Select value={selected?.id ?? 'none'} onValueChange={(v) => pick({ agentProjectId: v === 'none' ? '' : v })}>
-                <SelectTrigger aria-label="Agent project" className="min-w-56 flex-1 bg-card">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
-                    <SelectValue />
-                  </span>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No project (in app)</SelectItem>
-                  {agentProjects.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.name}
-                      {p.dirs.length > 1 ? ` (${p.dirs.length} folders)` : ''}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {selected && (
-                <Button type="button" variant="outline" onClick={() => setEditing(selected)} title="Edit project folders and name">
-                  <Pencil /> Edit
+            {/* where it works, as a list to pick from (2 projects, then no project), its options on the card's last row */}
+            <section aria-label="Where it works" className="mx-auto w-full max-w-xl overflow-hidden rounded-xl border bg-card text-sm">
+              <div className="py-1">
+                {[...shown, null].map((p) => {
+                  const on = p ? selected?.id === p.id : !selected;
+                  return (
+                    <div key={p?.id ?? 'none'} className={cn('group flex items-center gap-1 pr-2', on && 'bg-accent/60')}>
+                      <button
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => pick({ agentProjectId: p?.id ?? '' })}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-4 py-2.5 text-left hover:text-foreground"
+                      >
+                        {p ? <FolderOpen className="size-4 shrink-0 text-muted-foreground" /> : <AppWindow className="size-4 shrink-0 text-muted-foreground" />}
+                        <span className="min-w-0 truncate">{p ? p.name : 'Conversation (No project)'}</span>
+                        {p && p.dirs.length > 1 && <span className="shrink-0 text-xs text-muted-foreground">{p.dirs.length} folders</span>}
+                        {on && <Check className="ml-auto size-4 shrink-0 text-primary" />}
+                      </button>
+                      {p && (
+                        <Button type="button" variant="ghost" size="icon" className="size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => setEditing(p)} title="Edit project folders and name" aria-label={`Edit ${p.name}`}>
+                          <Pencil />
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex flex-wrap items-center gap-1 border-t px-2 py-1.5">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setCreating(true)} title="Create a new project with local folders">
+                  <Plus /> New project
                 </Button>
-              )}
-              <Button type="button" variant="outline" onClick={() => setCreating(true)} title="Create a new project with local folders">
-                <Plus /> New Project
-              </Button>
-              <Label
-                htmlFor="agent-notebooks"
-                className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 font-normal"
-                title={
-                  setup.notebooks
-                    ? 'It reads all your notebooks (sources, notes, Studio, past chats) and can also write notes, add and tick sources, make Studio items and new notebooks. Undo does not cover notebooks.'
-                    : 'Off: it still reads your notebooks (sources, notes, past chats) to answer you, but changes nothing in them.'
-                }
-              >
-                <BookOpen className="size-4 text-muted-foreground" /> My notebooks
-                <Switch id="agent-notebooks" checked={!!setup.notebooks} onCheckedChange={(v) => pick({ notebooks: v })} />
-              </Label>
-            </section>
-
-            {/* study tasks the notebook tools are made for (agent/notebooks.ts): they turn the notebooks on and fill the box */}
-            <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
-              <span className="text-muted-foreground">Study:</span>
-              {STUDY.map(([Icon, label, task]) => (
-                <Button
-                  key={label}
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full"
-                  onClick={() => {
-                    pick({ notebooks: true });
-                    compose(task);
-                  }}
+                <span className="flex-1" />
+                <Label
+                  htmlFor="agent-notebooks"
+                  className="flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 font-normal hover:bg-accent"
+                  title={
+                    setup.notebooks
+                      ? 'It reads all your notebooks (sources, notes, Studio, past chats) and can also write notes, add and tick sources, make Studio items and new notebooks. Undo does not cover notebooks.'
+                      : 'Off: it still reads your notebooks (sources, notes, past chats) to answer you, but changes nothing in them.'
+                  }
                 >
-                  <Icon /> {label}
-                </Button>
-              ))}
-            </div>
-          </div>
-
-          <section aria-label="How runs behave" className="grid grid-cols-1 gap-4 pb-10 md:grid-cols-2">
-            <div className={card}>
-              <Panel icon={<ShieldCheck />} title="Approval" action={null}>
-                <Select value={setup.approval} onValueChange={(v) => pick({ approval: v as AgentOptions['approval'] })}>
-                  <SelectTrigger aria-label="Approval" className={setup.approval === 'all' ? 'w-full border-destructive text-destructive' : 'w-full'}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {APPROVAL_MODES.map((m) => (
-                      <SelectItem key={m.id} value={m.id}>
-                        {m.title}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {setup.approval !== 'all' && <p className="mt-2 text-xs text-muted-foreground">{approvalMeta(setup.approval).description}</p>}
-                {setup.approval === 'all' && <Warning>It changes files and runs commands without asking. Undo puts files back; what commands did outside the folder stays.</Warning>}
-              </Panel>
-            </div>
-
-            <div className={card}>
-              <Panel icon={<FolderOpen />} title="Also reads a Trev" action={null}>
+                  <BookOpen className="size-4 text-muted-foreground" /> Notebooks
+                  <Switch id="agent-notebooks" checked={!!setup.notebooks} onCheckedChange={(v) => pick({ notebooks: v })} />
+                </Label>
                 <Select value={read || 'none'} onValueChange={(v) => pick({ read: v === 'none' ? '' : v })}>
-                  <SelectTrigger aria-label="It may also read a Trev" className="w-full">
-                    <SelectValue />
+                  <SelectTrigger aria-label="It may also read a Trev" className="h-8 w-auto max-w-48 border-0 bg-transparent px-2 shadow-none hover:bg-accent dark:bg-transparent" title="A Trev it may also read, besides the project">
+                    <span className="flex min-w-0 items-center gap-2">
+                      {/* a Trev picked shows its own icon, from its item */}
+                      {!read && <Layers className="size-4 shrink-0 text-muted-foreground" />}
+                      <SelectValue />
+                    </span>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">No Trev</SelectItem>
                     {trevs.map((p) => (
                       <SelectItem key={p.id} value={`trev:${p.id}`}>
-                        Trev: {p.name}
+                        {p.icon ? <EmojiImg emoji={p.icon} className="size-4" /> : <FolderOpen className="size-4 text-muted-foreground" />}
+                        {p.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-              </Panel>
-            </div>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setSettingsOpen(true)} title={`Plan first, limits, progress notes${changed.length ? `: ${changed.join(', ')}` : ''}`}>
+                  <Settings2 /> Settings
+                  {changed.length > 0 && <span className="size-1.5 rounded-full bg-primary" aria-label={`changed: ${changed.join(', ')}`} />}
+                </Button>
+              </div>
+            </section>
 
-            <div className={card}>
-              <Panel icon={<ListChecks />} title="Plan first" action={<Switch checked={setup.planFirst} onCheckedChange={(v) => pick({ planFirst: v })} aria-label="Show me the plan before it changes anything" />}>
-                <p className="text-xs text-muted-foreground">{setup.planFirst ? 'It shows you its plan and waits for your go before it changes anything.' : 'Off: it starts changing files as soon as it knows how.'}</p>
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background/60 px-3 py-2 text-xs text-muted-foreground">
-                  <div className="space-y-0.5">
-                    <div>
-                      Plan: <span className="font-medium text-foreground">{agentModels?.plan?.model ?? 'Same as chat model'}</span>
-                    </div>
-                    <div>
-                      Subagents: <span className="font-medium text-foreground">{agentModels?.sub?.model ?? 'Same as chat model'}</span>
-                    </div>
-                  </div>
-                  <Button variant="outline" size="sm" className="h-7 text-xs" asChild>
-                    <Link to="/models?tab=agent">Configure in Models</Link>
-                  </Button>
-                </div>
-              </Panel>
-            </div>
+            {/* study tasks the notebook tools are made for (agent/notebooks.ts): they turn the notebooks on and fill the box */}
+            <section aria-label="Study" className="mx-auto w-full max-w-xl overflow-hidden rounded-xl border bg-card py-1 text-sm">
+              {STUDY.map(([Icon, label, task]) => (
+                <button
+                  key={label}
+                  type="button"
+                  className="flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left hover:bg-accent/60"
+                  onClick={() => {
+                    pick({ notebooks: true });
+                    compose(task);
+                  }}
+                >
+                  <span className="font-medium text-primary">Study</span>
+                  <Icon className="size-4 shrink-0 text-muted-foreground" />
+                  {label}
+                </button>
+              ))}
+            </section>
+          </div>
 
-            <div className={card}>
-              <Panel icon={<Gauge />} title="Limits" action={null}>
-                <div className="grid grid-cols-3 gap-2">
-                  <label className="grid gap-1 text-xs text-muted-foreground">
-                    Steps
-                    <Input className={limit} type="number" min={0} max={100} defaultValue={setup.maxSteps || ''} placeholder="none" onBlur={(e) => pick({ maxSteps: kept(e, num(e.target.value, 1, 100)) })} />
-                  </label>
-                  <label className="grid gap-1 text-xs text-muted-foreground">
-                    Tokens
-                    <Input className={limit} type="number" min={0} step={10_000} defaultValue={setup.maxTokens || ''} placeholder="none" onBlur={(e) => pick({ maxTokens: kept(e, num(e.target.value, 10_000, 10_000_000)) })} />
-                  </label>
-                  <label className="grid gap-1 text-xs text-muted-foreground">
-                    Money, $
-                    <Input
-                      className={limit}
-                      type="number"
-                      min={0.01}
-                      step={0.1}
-                      defaultValue={setup.maxUsd ?? ''}
-                      placeholder="none"
-                      onBlur={(e) => {
-                        const v = Number(e.target.value);
-                        pick({ maxUsd: kept(e, v > 0 ? Math.min(v, 1000) : undefined) });
-                      }}
-                    />
-                  </label>
-                </div>
-                <p className="mt-2 text-xs text-muted-foreground">Empty or 0: no limit. Steps up to 100; tokens not counting cache. At a limit it stops and sums up what it did.</p>
-              </Panel>
-            </div>
-            <div className={cn(card, 'md:col-span-2')}>
-              <Panel icon={<MessageSquareText />} title="Progress notes" action={<Switch checked={setup.notes !== false} onCheckedChange={(v) => pick({ notes: v })} aria-label="Say in one line what it does before each group of steps" />}>
-                <p className="text-xs text-muted-foreground">
-                  {setup.notes !== false ? 'Before each group of steps it says in one line what it is about to do, so you can follow the run.' : 'Off: it works without saying what it is doing; open the steps to follow it.'} Never with a model on this computer (Ollama,
-                  llama.cpp): a small model told it may write then forgets to call its tools.
-                </p>
-              </Panel>
-            </div>
-          </section>
         </div>
       </div>
+      {/* at the bottom, where the run's chat keeps it */}
+      <Composer
+        agentDir={selected ? (selected.dirs[0] ?? '') : ''}
+        agentProjectId={selected?.id}
+        agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, notebooks: !!setup.notebooks, notes: setup.notes !== false }}
+        onApprovalChange={(approval) => pick({ approval })}
+        projectId={read ? read.slice('trev:'.length) : undefined}
+        // the project it works in, on the strip as a run's chat shows it (ChatPage's agentBar), to pick from all of them
+        strip={
+          <Select value={selected?.id ?? 'none'} onValueChange={(v) => pick({ agentProjectId: v === 'none' ? '' : v })}>
+            <SelectTrigger aria-label="Agent project" className="ml-1.5 h-8 w-auto max-w-64 rounded-full border-0 bg-transparent px-2.5 text-sm font-medium shadow-none hover:bg-accent dark:bg-transparent" title={selected ? selected.dirs.join('\n') : 'No folder: it works in the app'}>
+              <span className="flex min-w-0 items-center gap-1.5">
+                {selected ? <FolderOpen className="size-4 shrink-0 text-muted-foreground" /> : <AppWindow className="size-4 shrink-0 text-muted-foreground" />}
+                <span className="truncate">
+                  <SelectValue />
+                </span>
+              </span>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Conversation (No project)</SelectItem>
+              {agentProjects.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name}
+                  {p.dirs.length > 1 ? ` (${p.dirs.length} folders)` : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        }
+        placeholder={
+          folderCount > 1
+            ? setup.notebooks
+              ? 'What should the agent do across these folders and your notebooks?'
+              : 'What should the agent do across these project folders?'
+            : folderCount === 1
+              ? setup.notebooks
+                ? 'What should the agent do in this project and your notebooks?'
+                : 'What should the agent do in this project?'
+              : setup.notebooks
+                ? 'What should the agent do in your notebooks?'
+                : 'What should the agent do in the app? E.g. give my C++ Trev a 🧠 icon'
+        }
+      />
+      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+        <DialogContent className="gap-4 sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Run settings</DialogTitle>
+            <DialogDescription>For the next runs from this page. Approval is on the chat box.</DialogDescription>
+          </DialogHeader>
+          <Panel icon={<ListChecks />} title="Plan first" action={<Switch checked={setup.planFirst} onCheckedChange={(v) => pick({ planFirst: v })} aria-label="Show me the plan before it changes anything" />}>
+            <p className="text-xs text-muted-foreground">{setup.planFirst ? 'It shows you its plan and waits for your go before it changes anything.' : 'Off: it starts changing files as soon as it knows how.'}</p>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background/60 px-3 py-2 text-xs text-muted-foreground">
+              <div className="space-y-0.5">
+                <div>
+                  Plan: <span className="font-medium text-foreground">{agentModels?.plan?.model ?? 'Same as chat model'}</span>
+                </div>
+                <div>
+                  Subagents: <span className="font-medium text-foreground">{agentModels?.sub?.model ?? 'Same as chat model'}</span>
+                </div>
+              </div>
+              <Button variant="outline" size="sm" className="h-7 text-xs" asChild>
+                <Link to="/models?tab=agent">Configure in Models</Link>
+              </Button>
+            </div>
+          </Panel>
+          <hr className="border-border" />
+          <Panel icon={<Gauge />} title="Limits" action={null}>
+            <div className="grid grid-cols-3 gap-2">
+              <label className="grid gap-1 text-xs text-muted-foreground">
+                Steps
+                <Input className={limit} type="number" min={0} max={100} defaultValue={setup.maxSteps || ''} placeholder="none" onBlur={(e) => pick({ maxSteps: kept(e, num(e.target.value, 1, 100)) })} />
+              </label>
+              <label className="grid gap-1 text-xs text-muted-foreground">
+                Tokens
+                <Input className={limit} type="number" min={0} step={10_000} defaultValue={setup.maxTokens || ''} placeholder="none" onBlur={(e) => pick({ maxTokens: kept(e, num(e.target.value, 10_000, 10_000_000)) })} />
+              </label>
+              <label className="grid gap-1 text-xs text-muted-foreground">
+                Money, $
+                <Input
+                  className={limit}
+                  type="number"
+                  min={0.01}
+                  step={0.1}
+                  defaultValue={setup.maxUsd ?? ''}
+                  placeholder="none"
+                  onBlur={(e) => {
+                    const v = Number(e.target.value);
+                    pick({ maxUsd: kept(e, v > 0 ? Math.min(v, 1000) : undefined) });
+                  }}
+                />
+              </label>
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">Empty or 0: no limit. Steps up to 100; tokens not counting cache. At a limit it stops and sums up what it did.</p>
+          </Panel>
+          <hr className="border-border" />
+          <Panel icon={<MessageSquareText />} title="Progress notes" action={<Switch checked={setup.notes !== false} onCheckedChange={(v) => pick({ notes: v })} aria-label="Say in one line what it does before each group of steps" />}>
+            <p className="text-xs text-muted-foreground">
+              {setup.notes !== false ? 'Before each group of steps it says in one line what it is about to do, so you can follow the run.' : 'Off: it works without saying what it is doing; open the steps to follow it.'} Never with a model on this computer (Ollama,
+              llama.cpp): a small model told it may write then forgets to call its tools.
+            </p>
+          </Panel>
+        </DialogContent>
+      </Dialog>
       <AgentProjectDialog
         open={creating || !!editing}
         onOpenChange={(v) => {

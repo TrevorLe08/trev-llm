@@ -40,6 +40,8 @@ export default function ProjectPage() {
       <div className="flex-1 overflow-y-auto p-6 sm:p-10">
         <Project key={data.project.id} v={data} chats={chats.filter((c) => c.project_id === data.project.id && c.agent_dir == null)} />
       </div>
+      {/* at the bottom, where a chat keeps it */}
+      <Composer projectId={data.project.id} placeholder={`New chat in ${data.project.name}`} />
     </>
   );
 }
@@ -152,11 +154,6 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      </div>
-
-      {/* the composer brings its own side padding for the chat page; here it lines up with the header */}
-      <div className="-mx-4">
-        <Composer projectId={project.id} placeholder={`New chat in ${project.name}`} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">

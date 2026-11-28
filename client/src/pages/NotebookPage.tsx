@@ -19,7 +19,6 @@ export default function NotebookPage() {
     <>
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto max-w-3xl space-y-6">
-          <Composer notebookId={notebookId} placeholder={picked.length ? `Ask about ${picked.length === 1 ? picked[0].name : `${picked.length} sources`}` : `New chat in ${data.notebook.name}`} />
           {chats.length ? (
             <ChatList chats={chats} href={(c) => chatPath(c.id, null, notebookId)} />
           ) : (
@@ -30,6 +29,8 @@ export default function NotebookPage() {
           )}
         </div>
       </div>
+      {/* at the bottom, where a chat keeps it */}
+      <Composer notebookId={notebookId} placeholder={picked.length ? `Ask about ${picked.length === 1 ? picked[0].name : `${picked.length} sources`}` : `New chat in ${data.notebook.name}`} />
     </>
   );
 }

@@ -120,11 +120,11 @@ export default function ChatView({ conversationId, strip }: { conversationId?: s
     setJump(id);
   };
 
-  // New chat: greeting with the composer centred under it; it moves to the bottom once the chat starts.
+  // New chat: the greeting in the middle, the composer at the bottom where it stays once the chat starts.
   if (!conversationId)
     return (
-      <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-7 pb-[14vh]">
-        <div className="flex flex-col items-center gap-1.5 px-4 text-center">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-4 text-center">
           {name && (
             <p className="text-lg text-muted-foreground">
               <RisingText text={`Hi ${name}`} />
@@ -134,9 +134,7 @@ export default function ChatView({ conversationId, strip }: { conversationId?: s
             <RisingText text={greeting} delay={name ? 140 : 0} />
           </h1>
         </div>
-        <div className="w-full max-w-3xl">
-          <Composer strip={strip} />
-        </div>
+        <Composer strip={strip} />
       </div>
     );
 
