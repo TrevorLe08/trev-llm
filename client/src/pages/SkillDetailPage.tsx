@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { skillsQuery } from '@/api/queries.ts';
-import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Code2, Eye, Folder, Info, MoreVertical, Puzzle, Trash2, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ChevronDown, Code2, Copy, Eye, Folder, Info, MoreVertical, Puzzle, Trash2, X, XCircle } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import type { Skill } from '@/types.ts';
 import { Badge } from '@/components/ui/badge';
@@ -61,11 +61,11 @@ function SkillPage({ skill }: { skill: Skill }) {
 
   return (
     <div className="space-y-5">
-      <Link to="/skills" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+      <Link to="/skills" className="inline-flex items-center gap-1.5 rounded-lg border bg-card px-2.5 py-1 text-sm text-muted-foreground shadow-xs transition-colors hover:text-foreground">
         <ArrowLeft className="size-4" /> Your skills
       </Link>
 
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-4 rounded-xl border bg-card p-4 shadow-xs">
         <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border bg-muted">
           <Puzzle className="size-6 text-primary" />
         </div>
@@ -92,7 +92,7 @@ function SkillPage({ skill }: { skill: Skill }) {
         </DropdownMenu>
       </div>
 
-      <div role="tablist" className="flex gap-1 border-b">
+      <div role="tablist" className="inline-flex gap-1 rounded-lg bg-muted p-1">
         {(
           [
             ['overview', 'Overview'],
@@ -105,8 +105,8 @@ function SkillPage({ skill }: { skill: Skill }) {
             aria-selected={tab === id}
             onClick={() => setParams(id === 'overview' ? {} : { tab: id }, { replace: true })}
             className={cn(
-              '-mb-px cursor-pointer border-b-2 px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground',
-              tab === id ? 'border-foreground font-medium text-foreground' : 'border-transparent',
+              'cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground',
+              tab === id && 'bg-background text-foreground shadow-sm',
             )}
           >
             {label}
@@ -115,7 +115,7 @@ function SkillPage({ skill }: { skill: Skill }) {
       </div>
 
       {tab === 'overview' ? (
-        <div className="space-y-4 text-sm">
+        <div data-selectable className="space-y-4 rounded-xl border bg-card p-5 text-sm shadow-xs">
           <section className="space-y-1">
             <h2 className="font-medium">Description</h2>
             <p className="whitespace-pre-wrap text-muted-foreground">{skill.description || 'No description.'}</p>
@@ -170,14 +170,27 @@ function SkillContents({ base, files, error }: { base: string; files: string[] |
   const [view, setView] = useState<FileView | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [raw, setRaw] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
   useEffect(() => {
+    setCopied(false);
     setView(null);
     setFileError(null);
     if (!path) return;
     api<FileView>(`${base}/file?path=${encodeURIComponent(path)}`).then(setView, (e: Error) => setFileError(e.message));
   }, [base, path]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
+
+  const copyFile = () => {
+    if (!view || view.binary) return;
+    void navigator.clipboard?.writeText(view.text).then(() => setCopied(true), () => {});
+  };
 
   const toggleDir = (d: string) =>
     setCollapsed((s) => {
@@ -187,7 +200,7 @@ function SkillContents({ base, files, error }: { base: string; files: string[] |
     });
 
   return (
-    <div className="flex h-[calc(100dvh-16rem)] min-h-96 overflow-hidden rounded-xl border bg-card">
+    <div className="flex h-[calc(100dvh-18rem)] min-h-96 overflow-hidden rounded-xl border bg-card shadow-xs">
       <nav aria-label="Skill files" className="w-60 shrink-0 overflow-y-auto border-r p-2 text-sm">
         {error && <p className="px-2 text-destructive">{error}</p>}
         {files === null && !error && <Spinner className="m-2 size-4 text-muted-foreground" />}
@@ -226,6 +239,11 @@ function SkillContents({ base, files, error }: { base: string; files: string[] |
             <code className="truncate">/{path}</code>
             {view && <span className="shrink-0 text-xs">{view.size < 1024 * 1024 ? `${(view.size / 1024).toFixed(1)} KB` : formatBytes(view.size)}</span>}
             <div className="ml-auto flex shrink-0 items-center gap-0.5">
+              {view && !view.binary && (
+                <Button variant="ghost" size="icon-xs" onClick={copyFile} aria-label={copied ? 'Copied' : 'Copy file contents'} title={copied ? 'Copied' : 'Copy file contents'}>
+                  {copied ? <Check className="text-emerald-600" /> : <Copy />}
+                </Button>
+              )}
               {isMarkdown(path) && (
                 <div className="flex rounded-md border p-0.5">
                   <Button variant={raw ? 'ghost' : 'secondary'} size="icon-xs" onClick={() => setRaw(false)} aria-pressed={!raw} aria-label="Rendered view" title="Rendered view">
@@ -241,7 +259,7 @@ function SkillContents({ base, files, error }: { base: string; files: string[] |
               </Button>
             </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-5">
+          <div data-selectable className="min-h-0 flex-1 overflow-y-auto p-5">
             {fileError ? (
               <p className="text-sm text-destructive">{fileError}</p>
             ) : !view ? (

@@ -64,6 +64,13 @@ app.get('/api/network', async (_req, res) => void res.json({ online: await inter
 
 // The built page (pnpm app: scripts/start.mjs), so one server runs the whole app; in dev Vite serves it instead.
 const DIST = fileURLToPath(new URL('../../client/dist/', import.meta.url));
+const PUBLIC_FAVICON = fileURLToPath(new URL('../../client/public/favicon.ico', import.meta.url));
+app.get('/favicon.ico', (_req, res, next) => {
+  const distFavicon = path.join(DIST, 'favicon.ico');
+  const icon = existsSync(distFavicon) ? distFavicon : existsSync(PUBLIC_FAVICON) ? PUBLIC_FAVICON : null;
+  if (!icon) return next();
+  res.sendFile(icon);
+});
 if (existsSync(DIST)) {
   app.use(express.static(DIST, { index: false, setHeaders: (res, file) => /[\\/]assets[\\/]/.test(file) && res.setHeader('Cache-Control', 'public, max-age=31536000, immutable') }));
   app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(DIST, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } })); // the app's own routes

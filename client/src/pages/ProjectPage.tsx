@@ -174,7 +174,7 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
         </section>
 
         {/* your sources and the files the AI made, in one tree (the AI's in bold); drop files anywhere on it to add them */}
-        <section ref={filesRef} className="min-w-0 scroll-mt-6 space-y-2" aria-label="Files">
+        <section ref={filesRef} className="min-w-0 scroll-mt-6 space-y-2" aria-label="Files" {...dropProps}>
           <div className="flex h-8 items-center gap-2">
             <h2 className="flex-1 text-sm font-medium">
               Files {v.files.length > 0 && <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">{v.files.length}</span>}
@@ -209,7 +209,7 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
               </DropdownMenu>
             )}
           </div>
-          <div className={cn('relative rounded-xl border bg-card p-3 transition-[box-shadow,border-color]', dragging && DROP_RING)} {...dropProps}>
+          <div className={cn('relative rounded-xl border bg-card p-3 transition-[box-shadow,border-color]', dragging && DROP_RING)}>
             {dragging && <DropOverlay label="Drop files or folders to add them" className="rounded-xl" />}
             {v.files.length || v.folders.length ? (
               <>

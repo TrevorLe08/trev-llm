@@ -74,20 +74,30 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 
 | | |
 |---|---|
-| 📚 **Notebooks** | Không gian học kiểu NotebookLM: tối đa 300 nguồn (PDF, Word, PowerPoint, Excel, text, ảnh), trả lời có trích dẫn số trang, tìm theo từ khóa và theo nghĩa, tóm tắt cả cuốn sách |
+| 📚 **Notebooks** | Không gian học kiểu NotebookLM: tối đa 300 nguồn (PDF, Word, PowerPoint, Excel, text, ảnh), trả lời có trích dẫn số trang được đối chiếu với đoạn nguồn, tìm theo từ khóa và theo nghĩa, tóm tắt cả cuốn sách |
 | 🔎 **Sách scan** | PDF scan được đọc bằng OCR ngay trên máy (Tesseract), nhiều trang cùng lúc, không tốn token |
 | 🧠 **Studio** | Study guide (kèm tóm tắt, ý chính, FAQ và bảng), flashcard, quiz (có chế độ Extend viết bài tập mới), sơ đồ tư duy, infographic (11 style, từ gọn tới chi tiết), slide (10 kiểu, Presenter hoặc Detailed, trình chiếu toàn màn hình, sửa riêng từng slide) và podcast |
 | 🎬 **Video** | Video giảng giải có thuyết minh, xuất MP4: slide theo 10 kiểu kèm ảnh minh hoạ, một người đọc, từ Brief (~1 phút) tới Long (~9 phút), các slide chuyển cảnh mờ dần sang nhau; ffmpeg ghép ngay trên máy trong vài giây |
 | 🎧 **Podcast** | Sáu dạng (deep dive, tóm tắt nhanh, phê bình, tranh luận, talk show, bài giảng) với 1–4 giọng, từ ngắn tới dài, đọc bằng giọng Edge miễn phí hoặc giọng Gemini, OpenAI; trình phát có sóng âm và kịch bản bên cạnh |
-| 🤖 **Agent** | Làm việc nhiều bước trong các project cục bộ nhiều thư mục (đọc, sửa file, chạy lệnh và dev server ở nền, đọc web, xem lại mọi thay đổi dạng diff, Undo cả lượt hay từng file), trên các notebook (ghi chú, kế hoạch học, mục Studio) hoặc ngay trong app, có mức duyệt, trình duyệt xem trực tiếp, cấu hình Plan/Subagent model ở `Models → Agent` và **Ultracode** dùng worker subagent song song |
+| 🤖 **Agent** | Làm việc nhiều bước trong các project cục bộ nhiều thư mục (đọc, sửa file, chạy lệnh và dev server ở nền, đọc web, xem lại mọi thay đổi dạng diff, Undo cả lượt hay từng file), trên các notebook (ghi chú, kế hoạch học, mục Studio) hoặc ngay trong app, có mức duyệt, trình duyệt xem trực tiếp, trích dẫn notebook bấm được, subagent chạy bằng model của lượt hoặc model bạn chỉ định, và **Ultracode** dùng worker subagent song song |
 | 🗂️ **Trevs** | Project có hướng dẫn và file nguồn riêng, nơi AI tạo được file Word, Excel, PowerPoint và PDF |
 | 🧩 **Giao diện thông minh** | Biểu đồ, máy tính, checklist, mốc thời gian, so sánh, form, bộ flashcard và quiz theo cấp độ, vẽ ngay trong chat |
 | 🖼️ **Tạo ảnh** | AI vẽ và sửa ảnh trong chat, Trev và Agent |
 | 🔌 **Mọi loại model** | Provider OpenAI-compatible, Anthropic-compatible (Messages API, có prompt caching) và Google SDK (Gemini); llama.cpp do app tự bật; Auto chọn model cho từng tin nhắn |
 | 🔒 **Riêng tư** | Mỗi provider gắn nhãn Local hay Cloud, chế độ Local only chặn cloud, khóa app tùy chọn, và dòng dưới ô chat cho biết tin nhắn đi đâu |
-| 💸 **Chi phí** | Token và tiền theo từng tin nhắn, từng chat và từng model, giá tự đặt được |
+| 💸 **Chi phí** | Mọi lần gọi model kèm token và tiền, biểu đồ theo thời gian, tách theo model, provider, việc hay chế độ chat; giá gõ thẳng trong bảng Models, theo token hoặc theo ảnh |
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp, tắt được mà không phải xoá |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
+
+## Có gì mới từ sau 1.2.2
+
+- **Trang Agent:** bày như một chat mới, ô nhập ở dưới cùng. Thẻ **Where it works** liệt kê các project gần nhất và **Conversation (No project)**, chân thẻ có **New project**, **Notebooks**, Trev được đọc và **Settings**; thẻ **Study** chứa các việc học. **Run settings** gom Plan first, Limits và **Progress notes** mới; Approval chọn ngay trong ô nhập, project chọn ở dải phía trên.
+- **Subagent:** chạy bằng chính model của lượt (subagent đọc thấp hơn một mức effort, worker giữ nguyên), trừ khi bạn ghi tên model khác trong việc giao, ở bất kỳ provider nào bạn được dùng.
+- **Trích dẫn:** câu trả lời của agent về notebook trích đoạn bằng **[n]** mở được nguồn. Phần AI tự đọc được trích theo từng trang PDF, hoặc từng đoạn với nguồn khác. Trích dẫn gần như không khớp đoạn nó chỉ tới hiện **[n]?** màu hổ phách, kèm gợi ý đoạn khớp hơn.
+- **Models:** hai chế độ xem, **Chat models** và **Roles** (mỗi việc một thẻ: Embedding, Reranker, Image, Voice, Title, Decision, Agent Plan và Subagent). Mọi vai trò dùng chung kiểu bảng với Chat models và menu **⋯**, giá gõ trong ô bật ra từ cột **Price** (model vẽ có giá theo ảnh), cột context hiện đủ giới hạn của model.
+- **Usage:** ô tổng gọn kèm biểu đồ nhỏ, biểu đồ vùng xếp chồng tách theo loại token, model, provider hoặc việc, chọn token / số lần gọi / tiền cho mọi biểu đồ, câu trả lời chat gom theo chế độ (Agent, Notebook, Trev, chat thường), model gom chung giữa các provider.
+- **Skill:** thả file `.zip` hay thư mục skill vào trang Skills để cài; notebook cũng nhận thư mục thả vào.
+- **Desktop:** server đi kèm hiện tên `trev-llm-server.exe` trong Task Manager, hộp chọn file có icon của app.
 
 ## Có gì mới ở 1.2.2
 
@@ -179,10 +189,10 @@ Trang **Help** trong app (thanh bên, `/help`) hướng dẫn mọi thứ kèm h
 
 - Danh sách model bỏ những model không chat được (embedding, giọng nói, tạo ảnh, video).
 - Ô **Context** trong chat hiện số token đã dùng so với giới hạn của model (OpenAI không công bố giới hạn, nên với OpenAI chỉ hiện số token đã dùng).
-- **Giá:** Models → Settings của một model → *Price (USD per 1M tokens)*. Có giá thì mỗi câu trả lời hiện số tiền, trang Usage cộng tổng.
+- **Giá:** bấm ô **Price** của một model ở trang Models rồi gõ USD cho 1M token (input, cached, output), hoặc giá mỗi ảnh với model vẽ. Có giá thì mỗi câu trả lời hiện số tiền, trang Usage cộng tổng.
 - Key lưu trên máy này (`server/data/app.db`, không mã hóa) và không bao giờ gửi về trình duyệt.
 
-Trang **Models** có sáu tab: **Text** (model chat), **Embedding** (tìm theo nghĩa trong notebook), **Image** (vẽ ảnh), **Voice** (podcast và video), **Title** (đặt tên chat) và **Agent** (đặt **Plan model** và **Subagent model** dùng chung, mặc định là **Same model**). Các tab Embedding, Image, Voice, Title và Agent đều dùng chung dropdown tìm kiếm model như khung chat và dùng được **sub provider** (**Add a sub provider…**): địa chỉ, key và loại API riêng (OpenAI-compatible hoặc Google SDK). Anthropic không có API cho embedding, ảnh hay giọng đọc.
+Trang **Models** có hai chế độ xem. **Chat models** liệt kê model chat của một provider (sao, context, giá, test, và menu **⋯** để chat, thử, chỉnh, ẩn hay gỡ). **Roles** có một thẻ cho mỗi việc khác cùng model đang đặt cho nó: **Embedding** và **Reranker** (tìm theo nghĩa trong notebook), **Image** (vẽ ảnh), **Voice** (podcast và video), **Title** (đặt tên chat), **Decision** (model System One cho Auto, tìm lại trong notebook, lệnh rủi ro và kiểm tra secret) và **Agent** (**Plan** mặc định dùng model của lượt chạy; **Subagent** linh hoạt). Mỗi vai trò mở ra cùng kiểu bảng như Chat models và dùng được **sub provider** (**Add a sub provider…**): địa chỉ, key và loại API riêng (OpenAI-compatible hoặc Google SDK). Anthropic không có API cho embedding, ảnh hay giọng đọc.
 
 ### Model chạy trên máy bằng llama.cpp
 
@@ -197,6 +207,7 @@ Trang **Models** có sáu tab: **Text** (model chat), **Embedding** (tìm theo n
 Một notebook gồm các **nguồn** (tối đa 300, tính cả ghi chú) và các chat hỏi đáp về chúng, tách riêng khỏi Trev.
 
 - **Tìm đoạn:** mỗi câu hỏi chỉ gửi các đoạn nguồn khớp với nó (BM25 bỏ dấu, cộng embedding nếu bật, có số trang), ít token hơn nhiều so với gửi nguyên tài liệu. AI tìm thêm bằng `source_search` và đọc bằng `source_read`. Bật **Search first** thì không gửi kèm đoạn nào, AI tự tìm.
+- **Trích dẫn:** mỗi ý lấy từ nguồn có **[n]**, bấm để mở đoạn đó (PDF mở đúng trang). Số không khớp đoạn nào bị gạch; **[n]? màu hổ phách** là trích dẫn gần như không khớp đoạn nó chỉ tới, kèm gợi ý đoạn khớp hơn.
 - **PDF scan** được đọc bằng OCR trên máy, tối đa 8 trang cùng lúc: khoảng 0,4–0,5 giây một trang trên CPU 16 luồng.
 - **Prepare summaries** tóm tắt mỗi nguồn lớn một lần, dùng cho chế độ **Overview** và cho Studio.
 - **/tutor** ở đầu một chat notebook dạy một chủ đề từ nguồn theo kiểu hỏi từng câu: kiểm tra đầu vào ngắn, bản đồ kỹ năng cập nhật liên tục và bài kiểm tra cuối.
@@ -204,7 +215,7 @@ Một notebook gồm các **nguồn** (tối đa 300, tính cả ghi chú) và c
 - **Slide:** 10 kiểu (Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass), **Format** (Presenter: ít chữ, giải thích nằm trong ghi chú; Detailed: câu đầy đủ để tự đọc), ảnh minh hoạ do model **Image** vẽ. Đổi kiểu sau khi tạo không tốn token, **Present** trình chiếu toàn màn hình (F), hoặc **Revise slide** để viết lại riêng slide đang xem, có **Undo**. Tải PDF, ảnh PNG hoặc file .zip chứa các ảnh.
 - **Infographic:** một poster dài gồm số liệu, biểu đồ và ý chính do app tự vẽ (chữ luôn đúng chính tả, công thức toán thành chữ thường), 11 style và ba mức chi tiết; đoạn trích chưa đối chiếu được có dấu **!** màu vàng. Tải SVG hoặc PNG đã nhúng font.
 - **Video:** các slide với một người đọc ghi chú của từng slide, từ Brief (~1 phút, 4–5 slide) tới Long (8–9 phút); các slide mờ dần sang nhau và kết thúc bằng cảnh logo. File MP4 do ffmpeg ghép ngay trên máy.
-- **Podcast:** sáu dạng (deep dive, tóm tắt nhanh, phê bình, tranh luận, talk show, bài giảng) với 1–4 giọng, ngắn, vừa hay dài. AI viết kịch bản trước, rồi đọc từng câu bằng model ở tab **Voice**. Trình phát có sóng âm, tốc độ, âm lượng, và kịch bản tô sáng câu đang đọc. Âm thanh nằm ở `server/data/studio-audio/`.
+- **Podcast:** sáu dạng (deep dive, tóm tắt nhanh, phê bình, tranh luận, talk show, bài giảng) với 1–4 giọng, ngắn, vừa hay dài. AI viết kịch bản trước, rồi đọc từng câu bằng model **Voice**. Trình phát có sóng âm, tốc độ, âm lượng, và kịch bản tô sáng câu đang đọc. Âm thanh nằm ở `server/data/studio-audio/`.
 - Xóa nguồn hay xóa notebook không xóa tệp mà Trev, chat hoặc notebook khác còn dùng.
 
 ### Agent
@@ -216,11 +227,13 @@ Một notebook gồm các **nguồn** (tối đa 300, tính cả ghi chú) và c
 
 Mục **Agent** ở thanh bên nhận một việc nhiều bước:
 
-- trong một **project cục bộ** tạo hoặc sửa bằng **New Project** / **Edit** (chứa một hoặc nhiều thư mục trên máy): đọc, sửa file, chạy lệnh, và Undo cả lượt;
-- trên các **notebook**: đọc nguồn, viết ghi chú và kế hoạch học, tick nguồn, tạo mục Studio, kể cả podcast với đủ thông số;
-- hoặc **ngay trong app** (**No project (in app)**).
+- trong một **project cục bộ** (một hoặc nhiều thư mục trên máy, tạo bằng **New project** trên thẻ **Where it works**): đọc, sửa file, chạy lệnh, và Undo cả lượt;
+- trên các **notebook** (công tắc **Notebooks** cho phép sửa): đọc nguồn, viết ghi chú và kế hoạch học, tick nguồn, tạo mục Studio, kể cả podcast với đủ thông số, trích đoạn nguồn bằng **[n]**;
+- hoặc **ngay trong app** (**Conversation (No project)**).
 
-**Approval** hỏi trước mọi thay đổi, chỉ hỏi trước lệnh và mục Studio, hoặc không hỏi gì. **Limits** (bước, token, tiền) mặc định không giới hạn, trừ khi bạn đặt. **Plan model** và **Subagent model** (cho subagent chỉ đọc) cấu hình dùng chung tại **Models → Agent** (hỗ trợ chuyển đổi khác provider). **Effort** cho lượt agent đi từ Low tới **Max**; **Ultracode** cho model suy nghĩ ở mức cao nhất, gấp đôi giới hạn bước và token bạn đặt, luôn dùng model chính của lượt chạy cho subagent, giao việc song song cho **worker subagent** (`mode: "write"`) sửa file và chạy lệnh theo phạm vi tách biệt kèm khoá ghi theo file dưới cùng mức duyệt, và luôn được dặn kiểm chứng mọi thứ.
+Trang trông như một chat mới: ô nhập ở dưới cùng (có **Approval** bên trong, project ở dải phía trên), thẻ **Where it works** và thẻ **Study** với ba việc học. **Settings** trên thẻ mở **Run settings**: Plan first, Limits và Progress notes.
+
+**Approval** hỏi trước mọi thay đổi, chỉ hỏi trước lệnh và mục Studio, hoặc không hỏi gì. **Limits** (bước, token, tiền) mặc định không giới hạn, trừ khi bạn đặt. Model **Plan** (bước đầu và khi sửa lỗi gọi tool) đặt ở **Models → Roles → Agent**; subagent chạy bằng model của lượt chạy, subagent đọc thấp hơn một mức effort, hoặc bằng model bạn ghi trong việc giao, ở bất kỳ provider nào bạn được dùng. **Effort** cho lượt agent đi từ Low tới **Max**; **Ultracode** cho model suy nghĩ ở mức cao nhất, gấp đôi giới hạn bước và token bạn đặt, giao việc song song cho **worker subagent** (`mode: "write"`) sửa file và chạy lệnh theo phạm vi tách biệt kèm khoá ghi theo file dưới cùng mức duyệt, và luôn được dặn kiểm chứng mọi thứ.
 
 - **Lệnh chạy nền:** dev server hay trình theo dõi file chạy với `background: true`; agent đọc output mới (`command_output`), chụp trang để kiểm, rồi tắt (`command_stop`). Tối đa 5 lệnh mỗi folder; tắt khi bấm **Stop** hoặc đóng app.
 - **Bấm thử trên trang:** `browser_open` mở một trang trên máy (dev server, hoặc file .html trong folder) bằng trình duyệt ẩn và trả về chữ của trang, với một con số trên mỗi nút, link và ô nhập; `browser_click`, `browser_type`, `browser_press` (phím, giữ hoặc tổ hợp), `browser_drag` (kéo chuột) và `browser_batch` (nhiều bước, kể cả cuộn, trong một lần gọi) thao tác trên đó, còn `browser_open` với device hoặc kích thước mà không có địa chỉ thì thử trang đang mở ở cỡ cửa sổ khác, nên model không xem được ảnh cũng dùng được; `browser_snapshot` với `look` gửi ảnh trang cho model xem được ảnh. Khung trình duyệt cạnh chat hiện trang trực tiếp, với con trỏ của agent di chuyển, cuộn và gõ trên đó. Bấm và gõ đều hỏi trước, trừ **Never ask**; link dẫn ra ngoài máy này không được mở.
@@ -244,13 +257,13 @@ Một **Trev** (project) có **Instructions** và **Sources**: từng file hoặ
 
 ### Ảnh và giọng đọc
 
-- **Ảnh:** trong chat thường, Trev và Agent, AI vẽ hoặc sửa ảnh bằng `image_create`, dùng model ở tab **Image** (9router `/v1/images/generations`, Gemini, Imagen, OpenAI). Notebook không có công cụ tạo ảnh.
+- **Ảnh:** trong chat thường, Trev và Agent, AI vẽ hoặc sửa ảnh bằng `image_create`, dùng model **Image** (Models → Roles; 9router `/v1/images/generations`, Gemini, Imagen, OpenAI). Notebook không có công cụ tạo ảnh.
 - **Giọng đọc:** chỉ notebook mới có, dùng cho podcast. **edge-tts** của 9router miễn phí, có giọng tiếng Việt (Hoài My, Nam Minh); model TTS của Gemini có 30 giọng.
 
 ### MCP, skill và /compact
 
 - **MCP:** server stdio (lệnh như `npx -y @modelcontextprotocol/server-filesystem <thư mục>`) hoặc HTTP (URL và header). Dán được JSON `mcpServers` giống Claude Desktop.
-- **Skill:** thư mục có `SKILL.md` (front matter `name`, `description`) kèm tùy ý `scripts/`, `references/`, `assets/`, thêm bằng file `.zip` hoặc thư mục. Gõ `/tên-skill` ở bất kỳ đâu trong tin nhắn để dùng. Chỉ Agent chạy được script của skill. Agent cũng tạo skill giúp bạn được (`skill_create`): viết `SKILL.md` và script, rồi chạy thử bằng `skill_run`.
+- **Skill:** thư mục có `SKILL.md` (front matter `name`, `description`) kèm tùy ý `scripts/`, `references/`, `assets/`, thêm bằng file `.zip` hoặc thư mục (chọn, hoặc thả vào trang Skills). Gõ `/tên-skill` ở bất kỳ đâu trong tin nhắn để dùng. Chỉ Agent chạy được script của skill. Agent cũng tạo skill giúp bạn được (`skill_create`): viết `SKILL.md` và script, rồi chạy thử bằng `skill_run`.
 - Mỗi lần AI gọi tool MCP hoặc chạy script đều hỏi trước (Allow / Always allow / Deny).
 - **/compact** tóm tắt chat dài để các tin sau tốn ít token hơn nhiều.
 

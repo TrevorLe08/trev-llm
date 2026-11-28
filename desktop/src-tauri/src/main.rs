@@ -335,6 +335,8 @@ fn main() {
                 .inner_size(1360.0, 880.0)
                 .min_inner_size(820.0, 560.0)
                 .center()
+                // Let WebView2 handle HTML5 dragover/drop (including folder drops via webkitGetAsEntry) directly instead of Tauri's native handler intercepting it.
+                .disable_drag_drop_handler()
                 .on_navigation(move |url| {
                     if own(url) {
                         return true;

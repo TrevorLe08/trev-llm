@@ -75,20 +75,30 @@ It is a web app served from your own computer (a Node.js server and a React page
 
 | | |
 |---|---|
-| 📚 **Notebooks** | NotebookLM-style study spaces: up to 300 sources (PDF, Word, PowerPoint, Excel, text, pictures), answers with page citations, search by keyword and by meaning, summaries of whole books |
+| 📚 **Notebooks** | NotebookLM-style study spaces: up to 300 sources (PDF, Word, PowerPoint, Excel, text, pictures), answers with page citations that are checked against the passages, search by keyword and by meaning, summaries of whole books |
 | 🔎 **Scanned books** | Scanned PDFs are read with OCR on your computer (Tesseract), several pages at a time, at no token cost |
 | 🧠 **Studio** | Study guide (with summary, key points, FAQ and tables), flashcards, quiz (with an Extend mode that writes new problems), mind map, infographic (11 styles, Concise to Detailed), slides (10 looks, Presenter or Detailed, full-screen Present, revise one slide) and podcast |
 | 🎬 **Videos** | Narrated explainer videos as MP4: slides in 10 looks with drawn pictures, one narrator, from Brief (~1 min) to Long (~9 min), each slide fading into the next; encoded on your computer by ffmpeg in seconds |
 | 🎧 **Podcasts** | Six formats (deep dive, brief, critique, debate, talk show, lesson) by 1 to 4 voices, short to long, read aloud with free Edge voices or Gemini and OpenAI voices, with a waveform player and the script beside it |
-| 🤖 **Agent** | Multi-step work in local multi-folder projects (read and edit files, run commands and dev servers in the background, read the web, review every change as a diff, undo a run or one file), on your notebooks (notes, study plans, Studio items) or inside the app, with approval levels, a live browser view, global Plan/Subagent models (`Models → Agent`) and **Ultracode** with parallel worker subagents |
+| 🤖 **Agent** | Multi-step work in local multi-folder projects (read and edit files, run commands and dev servers in the background, read the web, review every change as a diff, undo a run or one file), on your notebooks (notes, study plans, Studio items) or inside the app, with approval levels, a live browser view, notebook citations you can click, subagents on the run's model or one you name, and **Ultracode** with parallel worker subagents |
 | 🗂️ **Trevs** | Projects with their own instructions and source files, where the AI can create Word, Excel, PowerPoint and PDF files |
 | 🧩 **Interactive answers** | Charts, calculators, checklists, timelines, comparisons, forms and level-based flashcard and quiz sets drawn right in the chat |
 | 🖼️ **Pictures** | The AI draws and edits pictures in chats, Trevs and agent runs |
 | 🔌 **Any model** | OpenAI-compatible, Anthropic-compatible (Messages API with prompt caching) and Google SDK (Gemini) providers; llama.cpp run by the app; Auto picks a model per message |
 | 🔒 **Privacy** | Every provider is labelled Local or Cloud, Local only mode refuses the cloud, an optional app lock, and a line under the chat box that says where each message goes |
-| 💸 **Usage** | Tokens and money per message, per chat and per model, with prices you can set |
+| 💸 **Usage** | Every model call with its tokens and cost, charted over time and split by model, provider, use or chat mode; prices you type right in the Models table, per token or per picture |
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark; your own palette, font and background picture or looping video, which you can switch off without deleting it |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides in Vietnamese and English |
+
+## What's new since 1.2.2
+
+- **Agent page:** laid out like a new chat, with the message box at the bottom. A **Where it works** card lists your latest projects and **Conversation (No project)**, with **New project**, **Notebooks**, a Trev to read and **Settings** at its foot; a **Study** card holds the study jobs. **Run settings** gathers Plan first, Limits and the new **Progress notes**; Approval is picked in the message box and the project on the strip above it.
+- **Subagents:** they run on the run's own model (one effort level lower for readers, the same for workers) unless you name another in your task, from any provider you may use.
+- **Citations:** agent answers about notebooks cite passages with **[n]** that open the source. What the AI reads itself is cited per PDF page, or per part of other sources. A citation that barely matches the passage it points to shows as an amber **[n]?**, with a closer passage suggested.
+- **Models:** two views, **Chat models** and **Roles** (a card per job: Embedding, Reranker, Image, Voice, Title, Decision, Agent Plan and Subagent). Every role uses the same table as chat models with a **⋯** menu, prices are typed in a popover from the **Price** column (per picture for image models), and the context column shows the model's whole limit.
+- **Usage:** compact totals with sparklines, a stacked area chart split by token type, model, provider or use, tokens / requests / cost for every chart, chat replies grouped by mode (Agent, Notebook, Trev, Ordinary), and models grouped across providers.
+- **Skills:** drop a `.zip` or a skill folder onto the Skills page to install it; notebooks take dropped folders too.
+- **Desktop:** the bundled server shows as `trev-llm-server.exe` in Task Manager, and the app's icon is on its file pickers.
 
 ## What's new in 1.2.2
 
@@ -180,10 +190,10 @@ The **Type** is the API the provider speaks:
 
 - Model lists leave out what cannot chat (embeddings, speech, pictures, video).
 - The **Context** box in a chat shows tokens used against the model's limit (OpenAI does not publish its limits, so there it shows tokens used only).
-- **Prices:** Models → a model's Settings → *Price (USD per 1M tokens)*. With a price, every answer shows what it cost, and the Usage page adds it up.
+- **Prices:** click the **Price** cell of a model on the Models page and type USD per 1M tokens (input, cached, output), or a price per picture for image models. With a price, every answer shows what it cost, and the Usage page adds it up.
 - Keys are stored on this computer (`server/data/app.db`, not encrypted) and never sent back to the browser.
 
-The **Models** page has six tabs: **Text** (chat models), **Embedding** (search by meaning in notebooks), **Image** (drawing), **Voice** (podcasts and videos), **Title** (naming chats) and **Agent** (global **Plan model** and **Subagent model**, defaulting to **Same model**). Embedding, Image, Voice, Title and Agent all share the same searchable model dropdown as chat and can use a **sub provider** (**Add a sub provider…**): an address, a key and an API type (OpenAI-compatible or Google SDK) of their own. Anthropic has no embedding, picture or voice API.
+The **Models** page has two views. **Chat models** lists one provider's chat models (star, context, price, test, and a **⋯** menu to chat, test, tune, hide or remove). **Roles** shows a card for each other job and the model set for it: **Embedding** and **Reranker** (search by meaning in notebooks), **Image** (drawing), **Voice** (podcasts and videos), **Title** (naming chats), **Decision** (a System One model for Auto, notebook retries, risky commands and secret checks) and **Agent** (**Plan** defaults to the run's model; **Subagent** is flexible). Each role opens on the same table as chat models and can use a **sub provider** (**Add a sub provider…**): an address, a key and an API type (OpenAI-compatible or Google SDK) of their own. Anthropic has no embedding, picture or voice API.
 
 ### Local models with llama.cpp
 
@@ -198,6 +208,7 @@ The **Models** page has six tabs: **Text** (chat models), **Embedding** (search 
 A notebook holds **sources** (up to 300, notes included) and the chats about them, apart from Trevs.
 
 - **Retrieval:** each question sends only the passages that match it (BM25 without accents, plus embeddings when on, with page numbers), far fewer tokens than whole documents. The AI searches further with `source_search` and reads with `source_read`. With **Search first** on, no passages are sent and the AI searches by itself.
+- **Citations:** every point from a source carries **[n]**, which opens the passage (and the PDF at its page). Numbers that match no passage are struck through; an amber **[n]?** marks a citation that barely matches its passage, with a closer one suggested.
 - **Scanned PDFs** are read with OCR on your computer, up to 8 pages at once: about 0.4 to 0.5 s a page on a 16-thread CPU.
 - **Prepare summaries** summarises each large source once, for the **Overview** mode and for Studio.
 - **/tutor** at the start of a notebook chat teaches a topic from the sources one question at a time: a short diagnostic, a live skill map and a final test.
@@ -205,7 +216,7 @@ A notebook holds **sources** (up to 300, notes included) and the chats about the
 - **Slides:** 10 looks (Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass), a **Format** (Presenter: few words, the explanation in the notes; Detailed: full sentences to read alone), pictures drawn by the **Image** model. Change the look afterwards at no token cost, **Present** full screen (F), or **Revise slide** to rewrite only the slide on screen, with **Undo**. Download PDF, PNG pictures or a .zip of them.
 - **Infographic:** one long poster of numbers, charts and ideas, drawn by the app (its text is always spelled right, maths as plain text), in 11 styles and three detail levels; quotes that could not be checked carry an amber **!**. Download SVG or PNG with the font inside.
 - **Video:** the slides with one narrator reading each slide's notes, from Brief (~1 min, 4 to 5 slides) to Long (8 to 9 min); each slide fades into the next and it ends on the logo scene. The MP4 is made by ffmpeg on your computer.
-- **Podcast:** six formats (deep dive, brief, critique, debate, talk show, lesson) by 1 to 4 voices, short, medium or long. The script is written first, then each line is read with the model on the **Voice** tab. The player has a waveform, speed, volume, and the script with the current line lit up. The audio is kept in `server/data/studio-audio/`.
+- **Podcast:** six formats (deep dive, brief, critique, debate, talk show, lesson) by 1 to 4 voices, short, medium or long. The script is written first, then each line is read with the **Voice** model. The player has a waveform, speed, volume, and the script with the current line lit up. The audio is kept in `server/data/studio-audio/`.
 - Deleting a source or a notebook never deletes a file that a Trev, a chat or another notebook still uses.
 
 ### Agent
@@ -217,11 +228,13 @@ A notebook holds **sources** (up to 300, notes included) and the chats about the
 
 The **Agent** in the sidebar takes a multi-step task:
 
-- in a **local project** you create or edit with **New Project** / **Edit** (holding one or more local folders on your computer): read and edit files, run commands, and undo the whole run;
-- on your **notebooks**: read sources, write notes and study plans, tick sources, make Studio items including podcasts with all their options;
-- or **inside the app** (**No project (in app)**).
+- in a **local project** (one or more local folders on your computer, made with **New project** on the **Where it works** card): read and edit files, run commands, and undo the whole run;
+- on your **notebooks** (the **Notebooks** switch lets it change them): read sources, write notes and study plans, tick sources, make Studio items including podcasts with all their options, citing passages with **[n]**;
+- or **inside the app** (**Conversation (No project)**).
 
-**Approval** asks before every change, only before commands and Studio items, or never. **Limits** on steps, tokens and money are off unless you set them. Global **Plan model** and **Subagent model** (for read-only subagents) are configured under **Models → Agent** (supporting cross-provider handoffs). **Effort** goes from Low to **Max** for agent runs; **Ultracode** gives the model its highest thinking, twice your step and token limits, always uses the run's main model for subagents, spawns scoped parallel **worker subagents** (`mode: "write"`) with per-file locks under the same approval gating, and tells it to verify everything.
+The page looks like a new chat: the message box at the bottom (with **Approval** in it and the project on the strip above), the **Where it works** card and a **Study** card with three study jobs. **Settings** on the card opens **Run settings**: Plan first, Limits and Progress notes.
+
+**Approval** asks before every change, only before commands and Studio items, or never. **Limits** on steps, tokens and money are off unless you set them. The **Plan** model (step 1 and recovery after a failed call) is set under **Models → Roles → Agent**; subagents run on the run's model, one effort level lower for readers, or on a model you name in the task, from any provider you may use. **Effort** goes from Low to **Max** for agent runs; **Ultracode** gives the model its highest thinking, twice your step and token limits, spawns scoped parallel **worker subagents** (`mode: "write"`) with per-file locks under the same approval gating, and tells it to verify everything.
 
 - **Background commands:** a dev server or a watcher starts with `background: true`; the agent reads its new output (`command_output`), screenshots the page, and stops it (`command_stop`). Up to 5 per folder; they stop with **Stop** or when the app closes.
 - **Clicking through a page:** `browser_open` opens a local page (a dev server, or an .html file of the folder) in a headless browser and returns its text with a number on every button, link and field; `browser_click`, `browser_type`, `browser_press` (keys, held or combined), `browser_drag` (the mouse) and `browser_batch` (several steps, scrolling included, in one call) act on it, and `browser_open` with a device or size and no address tries the open page at another window size, so models without vision can use it; `browser_snapshot` with `look` shows the page as a picture to one that can see. A browser view beside the chat shows the page live, with the agent's pointer moving, scrolling and typing on it. Clicks and typing ask first, except under **Never ask**; links that leave this computer are not followed.
@@ -245,13 +258,13 @@ A **Trev** (a project) has **instructions** and **sources**: single files or who
 
 ### Pictures and voices
 
-- **Pictures:** in ordinary chats, Trevs and agent runs, the AI draws or edits pictures with `image_create`, using the model on the **Image** tab (9router `/v1/images/generations`, Gemini, Imagen, OpenAI). Notebooks have no picture tool.
+- **Pictures:** in ordinary chats, Trevs and agent runs, the AI draws or edits pictures with `image_create`, using the **Image** model (Models → Roles; 9router `/v1/images/generations`, Gemini, Imagen, OpenAI). Notebooks have no picture tool.
 - **Voices:** only notebooks speak, for podcasts. 9router's **edge-tts** is free and has Vietnamese voices (Hoài My, Nam Minh); Gemini's TTS models have 30 voices.
 
 ### MCP, skills and /compact
 
 - **MCP:** stdio servers (a command such as `npx -y @modelcontextprotocol/server-filesystem <folder>`) or HTTP servers (URL and headers). A Claude Desktop `mcpServers` JSON can be pasted in.
-- **Skills:** folders with a `SKILL.md` (front matter `name`, `description`) and optional `scripts/`, `references/`, `assets/`, added as a `.zip` or a folder. Type `/skill-name` anywhere in a message to use one. Only the Agent runs skill scripts. The Agent can also make a skill for you (`skill_create`): it writes `SKILL.md` and any scripts, then tests them with `skill_run`.
+- **Skills:** folders with a `SKILL.md` (front matter `name`, `description`) and optional `scripts/`, `references/`, `assets/`, added as a `.zip` or a folder (picked, or dropped onto the Skills page). Type `/skill-name` anywhere in a message to use one. Only the Agent runs skill scripts. The Agent can also make a skill for you (`skill_create`): it writes `SKILL.md` and any scripts, then tests them with `skill_run`.
 - Every MCP tool call and script run asks first (Allow / Always allow / Deny).
 - **/compact** summarises a long chat so the next messages send far fewer tokens.
 

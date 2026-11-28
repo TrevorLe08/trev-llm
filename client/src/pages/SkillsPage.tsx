@@ -11,6 +11,7 @@ import type { Skill } from '@/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { DROP_RING, DropOverlay, relPath, useFileDrop } from '@/components/chat/FileDrop.tsx';
 import { cn } from '@/lib/utils';
 import { removeSkill, toggleSkill } from '@/components/skills/ToolPermissions.tsx';
 
@@ -49,24 +50,41 @@ export default function SkillSettings() {
     }
   };
 
-  const uploadZip = (file: File) => {
+  const uploadZip = async (file: File) => {
     const form = new FormData();
     form.append('file', file);
-    void install('zip', form);
+    await install('zip', form);
   };
 
-  const uploadFolder = (list: FileList) => {
-    const files = [...list].filter((f) => !SKIP.test(f.webkitRelativePath));
+  const uploadFolder = async (list: FileList | File[]) => {
+    const withPaths = [...list].map((f) => ({ file: f, path: relPath(f) || f.webkitRelativePath || f.name }));
+    const files = withPaths.filter(({ path }) => !SKIP.test(path));
     if (!files.length) return showError('The folder is empty');
     if (files.length > MAX_FILES) return showError(`The folder has ${files.length} files, max ${MAX_FILES}`);
-    if (files.reduce((n, f) => n + f.size, 0) > MAX_BYTES) return showError('The folder is larger than 100 MB');
+    if (files.reduce((n, { file }) => n + file.size, 0) > MAX_BYTES) return showError('The folder is larger than 100 MB');
     const form = new FormData();
-    files.forEach((f) => form.append('files', f, f.webkitRelativePath)); // the path tells the server the folder layout
-    void install('folder', form);
+    files.forEach(({ file, path }) => form.append('files', file, path)); // the path tells the server the folder layout
+    await install('folder', form);
   };
 
+  const onDropFiles = (list: File[]) => {
+    if (!list.length || busy) return;
+    const folderFiles = list.filter((f) => relPath(f).includes('/'));
+    if (folderFiles.length) return void uploadFolder(folderFiles);
+    if (list.every((f) => /\.zip$/i.test(f.name))) {
+      void (async () => {
+        for (const f of list) await uploadZip(f);
+      })();
+      return;
+    }
+    showError('Drop a .zip file or a skill folder');
+  };
+
+  const { dragging, dropProps } = useFileDrop(onDropFiles, true);
+
   return (
-    <section className="space-y-4">
+    <section className={cn('relative -m-1 space-y-4 rounded-xl border border-transparent p-1 transition-[box-shadow,border-color]', dragging && DROP_RING)} {...dropProps}>
+      {dragging && <DropOverlay label="Drop a .zip file or skill folder to install" className="rounded-xl" />}
       <div>
         <h1 className="text-xl font-semibold">Skills</h1>
         <p className="text-sm text-muted-foreground">
@@ -84,7 +102,7 @@ export default function SkillSettings() {
           {busy === 'zip' ? <Spinner kind="busy" className="size-6 shrink-0 text-primary" /> : <FileArchive className="size-6 shrink-0 text-primary" />}
           <span>
             <span className="block text-sm font-medium">Upload file .zip</span>
-            <span className="block text-xs text-muted-foreground">One or more skills in a zip file, up to 50 MB</span>
+            <span className="block text-xs text-muted-foreground">Drop or pick a .zip with one or more skills, up to 50 MB</span>
           </span>
         </button>
         <button
@@ -95,7 +113,7 @@ export default function SkillSettings() {
           {busy === 'folder' ? <Spinner kind="busy" className="size-6 shrink-0 text-primary" /> : <FolderUp className="size-6 shrink-0 text-primary" />}
           <span>
             <span className="block text-sm font-medium">Upload folder</span>
-            <span className="block text-xs text-muted-foreground">Pick a skill folder (or a folder of skills), up to 100 MB</span>
+            <span className="block text-xs text-muted-foreground">Drop or pick a skill folder (or a folder of skills), up to 100 MB</span>
           </span>
         </button>
         <input
@@ -105,7 +123,7 @@ export default function SkillSettings() {
           hidden
           onChange={(e) => {
             const f = e.target.files?.[0];
-            if (f) uploadZip(f);
+            if (f) void uploadZip(f);
             e.target.value = '';
           }}
         />
@@ -116,7 +134,7 @@ export default function SkillSettings() {
           multiple
           {...({ webkitdirectory: '' } as object)} // folder picker; React has no typed prop for it
           onChange={(e) => {
-            if (e.target.files) uploadFolder(e.target.files);
+            if (e.target.files) void uploadFolder(e.target.files);
             e.target.value = '';
           }}
         />
@@ -148,7 +166,7 @@ export default function SkillSettings() {
           ))}
         </ul>
       ) : (
-        <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">No skills yet.</p>
+        <p className="rounded-xl border border-dashed bg-card p-6 text-center text-sm text-muted-foreground">No skills yet.</p>
       )}
     </section>
   );

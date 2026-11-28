@@ -50,11 +50,11 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
     await addSources(notebook.id, ok, (done, sent) => setProgress(sent < 1 ? `${Math.floor(sent * 100)}%` : `Reading ${done}/${ok.length}`));
     setProgress('');
   };
-  const { dragging, dropProps } = useFileDrop((list) => void add(list));
+  const { dragging, dropProps } = useFileDrop((list) => void add(list), true);
 
   return (
     <div className={cn('relative flex min-h-full flex-col gap-4 rounded-xl border border-transparent p-4 transition-[box-shadow,border-color]', dragging && DROP_RING)} {...dropProps}>
-      {dragging && <DropOverlay label="Drop documents to add them as sources" className="rounded-xl" />}
+      {dragging && <DropOverlay label="Drop files or folders to add as sources" className="rounded-xl" />}
       <div className="flex items-center gap-2">
         <h2 className="flex-1 font-medium">Sources</h2>
         <span className="text-xs text-muted-foreground">

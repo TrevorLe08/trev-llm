@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { HttpError } from './http.ts';
 
 // The Windows Explorer dialog for a folder or a file, opened on this computer (the server runs on the user's own
@@ -12,7 +13,12 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
 $owner = New-Object Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false; Opacity = 0; StartPosition = 'CenterScreen'; Width = 1; Height = 1 }
+$icon = $null
+if ($env:PICK_ICON -and (Test-Path -LiteralPath $env:PICK_ICON)) {
+  try { $icon = New-Object System.Drawing.Icon($env:PICK_ICON); $owner.Icon = $icon } catch {}
+}
 $owner.Show(); $owner.Activate()
 $start = $env:PICK_START
 if ($env:PICK_KIND -eq 'file') {
@@ -75,8 +81,18 @@ public static class FolderPick {
   if ($p) { [Console]::Out.Write($p) }
 }
 $owner.Close()
+if ($icon) { $icon.Dispose() }
 `;
 const ENCODED = Buffer.from(SCRIPT, 'utf16le').toString('base64');
+
+export function appIconPath(): string {
+  const candidates = [
+    fileURLToPath(new URL('../../../client/dist/favicon.ico', import.meta.url)),
+    fileURLToPath(new URL('../../../client/public/favicon.ico', import.meta.url)),
+    fileURLToPath(new URL('../../../desktop/src-tauri/icons/icon.ico', import.meta.url)),
+  ];
+  return candidates.find((p) => existsSync(p)) ?? '';
+}
 
 export interface PickOptions {
   kind: 'folder' | 'file';
@@ -103,7 +119,7 @@ export async function pickPath(o: PickOptions): Promise<string | null> {
       execFile(
         'powershell',
         ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', ENCODED],
-        { env: { ...process.env, PICK_KIND: o.kind, PICK_TITLE: o.title ?? '', PICK_START: start, PICK_FILTER: o.filter ?? 'All files|*.*' }, timeout: 30 * 60_000, windowsHide: true, encoding: 'utf8' },
+        { env: { ...process.env, PICK_KIND: o.kind, PICK_TITLE: o.title ?? '', PICK_START: start, PICK_FILTER: o.filter ?? 'All files|*.*', PICK_ICON: appIconPath() }, timeout: 30 * 60_000, windowsHide: true, encoding: 'utf8' },
         (err, stdout, stderr) => (err ? reject(new Error(stderr.trim().split('\n')[0] || err.message)) : resolve(stdout)),
       ),
     );

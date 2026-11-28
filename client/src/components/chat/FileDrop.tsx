@@ -68,11 +68,11 @@ export function useFileDrop(onFiles: (files: File[]) => void, folders = false) {
       depth.current = 0;
       setDragging(false);
       // entries must be taken now: the DataTransfer is emptied once this handler returns
-      const entries = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry());
+      const entries = [...e.dataTransfer.items].map((i) => (i.kind === 'file' ? (i.webkitGetAsEntry?.() ?? null) : null));
       const files = [...e.dataTransfer.files];
       if (!entries.some((en) => en?.isDirectory)) return onFiles(files);
       if (!folders) {
-        showError('Folders can only be added to a Trev');
+        showError('Folders cannot be dropped here');
         return onFiles(files.filter((_, i) => !entries[i]?.isDirectory));
       }
       void (async () => {

@@ -141,7 +141,7 @@ The top-right button shows or hides it: **Context** (tokens used), **Skills used
 
 ## Making pictures
 
-1. Pick a drawing model under **Models → Image** (9Router, Google Gemini, or an OpenAI-style picture server on your computer) and click **Use this model**. **Try** draws a test picture that is not kept.
+1. Pick a drawing model under **Models → Image** (9Router, Google Gemini, or an OpenAI-style picture server on your computer) and pick **⋯ → Use this model**. **⋯ → Test** draws a test picture that is not kept.
 2. Ask in the chat: "draw a fox in the snow". The AI calls \`image_create\`; the first time the app asks, as each picture may cost money.
 3. To edit, say which picture and what to change ("make the background of fox.png blue"). Only models that take a picture as input edit the same picture; text-only models draw a new one.
 
@@ -186,9 +186,12 @@ Type **/compact** (optionally with a request). The model summarises the chat; fr
 
 ![The Usage page over 7 days](help:usage)
 
-- Totals, a chart by hour or day, by provider, by use, by model, and **Latest calls** (10 per page).
-- Costs show only for models with a price (the **Prices** list on the Models page, or listed by the provider like OpenRouter). They are estimates, not the bill.
-- Token counts are written in full (1,412,345) to match the provider's page. Deleting a chat keeps its usage.
+- **Totals** on top: requests, input, cached input (with its share of input as a bar), output and estimated cost, each with a small sparkline of the range. Big numbers are shortened (321K, 63.2M); hover for the whole number.
+- **The chart over time:** **Split by** token type, model, provider or use; **Drawn as** stacked area, bars or lines; **Charts show** tokens, requests or cost, for every chart on the page. Hover for a crosshair and the total.
+- **By provider**, **By use** and **Top models** as bar lists. Chat replies are split by where the chat was: **Agent mode**, **Notebook chats**, **Trev chats**, **Ordinary chats** (kept even after the chat is deleted).
+- **By model** groups one model's ids across providers; expand a row, sort by any column. **Latest calls** has pages.
+- Costs show only for models with a price (the **Price** column on the Models page, or listed by the provider like OpenRouter); a model priced per picture counts its calls. They are estimates, not the bill.
+- Deleting a chat keeps its usage.
 - **The search box** narrows to a model, provider or chat title. **Show filters** opens *What for*, *Provider* and *Model* tags: click once to include only it (blue), again to exclude it (red), once more to clear. Within a group it means "any of these"; across groups, "all of them".
 
 ![Filters: only Chat replies and Question rewrites](help:usage-filters)
@@ -289,7 +292,8 @@ Drag a column's edge to resize it (double-click to reset); the top bar's buttons
 
 - Each question sends only **the matching passages** of ticked sources, far cheaper than whole documents. When needed, the AI searches (\`source_search\`) and reads (\`source_read\`) more itself.
 - Passages are matched by **keywords**; turn on [Embedding](/help/embedding) to match by **meaning** too (a Vietnamese question finds an English book).
-- The AI writes **[n]** after each point from a source. Click **[n]** for the passage, source name and page; PDFs open at that page. A number that matches no passage is marked unverified. An answer citing no source gets a yellow note.
+- The AI writes **[n]** after each point from a source. Click **[n]** for the passage, source name and page; PDFs open at that page. What the AI reads itself is cited finely too: one [n] per PDF page, or per part (about 2,000 characters, with its heading) of other sources.
+- **Checking citations:** a number that matches no passage is struck through in red. An **amber [n]?** means the sentence barely matches the passage it cites; the passage box says so and names a closer passage when there is one. An answer citing no source gets a yellow note.
 - **Search first on:** no passages are sent; the AI must search first. Fewer tokens, one more step; exact names ("exercise 3.16", "Bayes' theorem") search best.
 - Notebook chats answer strictly from their sources: they never use MCP servers, and only load a skill when you explicitly call it with \`/skill-name\` (**Tools on** lets that skill read its extra files).
 
@@ -336,8 +340,8 @@ Click a kind for its options: amount (**Fewer / Standard / More**) or **Length**
 
 ### Podcasts, videos and voices
 
-- Pick a voice model under **Models → Voice**. 9Router's **edge-tts** is free, with Vietnamese voices Hoài My (female) and Nam Minh (male). Gemini TTS has 30 voices. **Try** plays a sample.
-- Need your own key? On the Embedding, Image and Voice tabs pick **Add a sub provider…**: a name, **OpenAI-compatible** or **Google SDK**, the address and key.
+- Pick a voice model under **Models → Voice**. 9Router's **edge-tts** is free, with Vietnamese voices Hoài My (female) and Nam Minh (male). Gemini TTS has 30 voices. **⋯ → Test** plays a sample.
+- Need your own key? On the Embedding, Image and Voice roles pick **Add a sub provider…**: a name, **OpenAI-compatible** or **Google SDK**, the address and key.
 - The AI writes the script first, then reads it line by line (*Recording 12/40*). If it fails midway or no voice is picked, the script is kept: **⋮** → **Record again**.
 - Videos: once read, the app makes the MP4 (*Making the video…*, about 10–20 seconds) with Edge or Chrome running unseen. Without Edge or Chrome the video has no closing logo scene.
 - Only notebooks have voices. A cloud voice model receives each line of the script; Local only blocks it.
@@ -387,20 +391,26 @@ Examples:
 
 Switch to **Code** (Agent) at the top of the sidebar (or press **Alt + 2**). The sidebar then lists your runs grouped by project (or *No project*) instead of Trevs, notebooks and chats; **+** next to a group starts a new run in that project, and **New task** opens the empty page.
 
-1. **Agent project** (optional, under the box): pick a saved project from the dropdown (or **No project (in app)**). Click **New Project** to name a project and add **one or more local folders** on this computer, or **Edit** to change its name and folders. The agent only reads and changes files **inside** those folders (never \`.git\`, never the app's data folder).
-2. **My notebooks** (the switch next to it): the agent can always **read** every notebook. Turn this on and it can **change** them too (notes, ticks, Studio, new notebooks).
-3. Type the job in the box and press **Enter**. Each job becomes a run in the sidebar, under its project. The strip over the chat box shows the project name with an **Edit** button; open a run to follow, answer or undo it.
+The page is laid out like a new chat: a greeting in the middle, the message box at the bottom, and two cards between them.
 
-The page remembers the last project and choices. The three **Study** buttons fill in study jobs (see below).
+1. **Where it works** (the first card): your 2 latest projects (the chosen one is always there) and **Conversation (No project)**, which works in the app. Click one to choose it; the pencil beside a project edits its name and folders. All your projects are also in the picker on the strip above the message box. **New project** names a project and adds **one or more local folders** on this computer. The agent only reads and changes files **inside** those folders (never \`.git\`, never the app's data folder).
+2. **The card's last row:** **Notebooks** (switch): the agent can always **read** every notebook; turn this on and it can **change** them too (notes, ticks, Studio, new notebooks). The **Trev** picker lets it also read a Trev's files and Instructions. **Settings** opens **Run settings** (below); a dot on it means something differs from the defaults.
+3. **Study** (the second card): three study jobs, see below.
+4. Type the job in the box and press **Enter**. Each job becomes a run in the sidebar, under its project; open a run to follow, answer or undo it.
 
-## Settings (below the box)
+The page remembers the last project and choices.
+
+## Approval and Run settings
+
+**Approval** is picked in the message box (before starting and inside a run): **Ask before each change** asks before every change and every command; **Ask only for commands** changes files and notes itself, and asks for commands and Studio items; **Never ask** asks nothing (shown in red).
+
+**Run settings** (the **Settings** button on the card) holds the rest, for the next runs from this page:
 
 | Setting | Meaning |
 |---|---|
-| **Approval** | Also in the chat box (both before starting and inside a run). **Ask before each change**: asks before every change and every command. **Ask only for commands**: changes files and notes itself; asks for commands and Studio items. **Never ask**: asks nothing (shown in red) |
-| **Also reads a Trev** | Lets the agent read a Trev's files and Instructions |
-| **Plan first** | For a task of several steps the agent shows its plan and waits for your go. Until you OK a plan, every change, command and page action asks you first, whatever the approval mode (no **Always allow**), so a question or a small fix goes ahead without a plan, one OK at a time. The card shows a summary and a **Configure in Models** link to **Manage → Models → Agent**, where you set **Plan model** (step 1 and recovery after a failed tool call) and **Subagent model** (read-only subagents; both default to the chat model) |
+| **Plan first** | For a task of several steps the agent shows its plan and waits for your go. Until you OK a plan, every change, command and page action asks you first, whatever the approval mode (no **Always allow**), so a question or a small fix goes ahead without a plan, one OK at a time. Below it are the **Plan** and **Subagents** models, with **Configure in Models** (**Manage → Models → Agent**) |
 | **Limits** | **Steps** (up to 100), **Tokens** (10,000 or more, cache not counted), **Money** ($). Empty or 0 means **no limit**. At a limit the agent stops and sums up |
+| **Progress notes** | Before each group of steps the agent says in one line what it is about to do. Never used with a model on this computer (Ollama, llama.cpp): a small model told it may write then forgets to call its tools |
 
 ## While it runs
 
@@ -420,7 +430,7 @@ The strip over the run's chat box shows its folder, **Browser**, **Undo last run
 | **Plan** | The agent's to-do list, ticked as it goes |
 | **Files** | Changed files, diffs, Undo, the folder tree |
 | **Commands** | Commands still running in the background (dev servers, watchers) with their live output and **Stop**, then the commands run, exit codes, output |
-| **Subagents** | Read-only subagents (using **Subagent model**) when you ask for parallel searches; in **Ultracode**, also scoped **Worker** subagents (always using the run's main model) that edit files and run commands in non-overlapping modules or folders with per-file locks and the same approval card (\`[helperName]\` prefix). Each opens as a tab in the strip over the chat box |
+| **Subagents** | Read-only subagents when you ask for parallel searches; in **Ultracode**, also scoped **Worker** subagents that edit files and run commands in non-overlapping modules or folders with per-file locks and the same approval card (\`[helperName]\` prefix). They use the run's model (or the **Subagent model** set on Models → Agent), a readers one effort level lower, workers the same; name a model in your message ("use gemini flash for the subagents") and the agent runs them on it, from any provider you may use. Each opens as a tab in the strip over the chat box |
 | **Cost** | Tokens and money per run, and the limits |
 | **Info** | Like an ordinary chat's panel |
 
@@ -453,11 +463,11 @@ The strip over the run's chat box shows its folder, **Browser**, **Undo last run
 
 ## Notebooks, study plans and quizzes
 
-Always (no switch needed): an overview of every notebook (sources, notes, Studio, your recent questions), reading old chats, sources and notes, and searching sources. For long books the agent looks at the file's **map** (from **Prepare summaries**), searches by meaning within that file, then reads only the pages needed, citing page numbers.
+Always (no switch needed): an overview of every notebook (sources, notes, Studio, your recent questions), reading old chats, sources and notes, and searching sources. For long books the agent looks at the file's **map** (from **Prepare summaries**), searches by meaning within that file, then reads only the pages needed. Its answer cites them with **[n]** as a notebook chat does: click one to open the passage in its source.
 
-With **My notebooks** on, also: writing or editing notes, adding folder files as sources, ticking sources, making Studio items, making notebooks. Notes the agent writes start **unticked**. Studio items cost tokens, so "Ask only for commands" still asks. Undo does **not** cover notebooks; old versions of notes are kept in \`data/note-history\`.
+With **Notebooks** on, also: writing or editing notes, adding folder files as sources, ticking sources, making Studio items, making notebooks. Notes the agent writes start **unticked**. Studio items cost tokens, so "Ask only for commands" still asks. Undo does **not** cover notebooks; old versions of notes are kept in \`data/note-history\`.
 
-The three **Study** buttons under the box (each turns **My notebooks** on and fills in the job):
+The three rows of the **Study** card (each turns **Notebooks** on and fills in the job):
 
 - **Plan my study:** the agent asks for your goal, deadline and daily time, then writes a **Study plan** note as a checklist by day.
 - **Follow up my plan:** ticks days done, moves missed work later, adds reviews of weak spots (the **Mistakes** note), then tells you where you stand.
@@ -509,7 +519,7 @@ Type **/review** in an agent chat: the agent reads the uncommitted changes (git 
 
 ## Turning it on
 
-1. **Manage → Models**, the **Embedding** tab.
+1. **Manage → Models → Roles**, the **Embedding** card.
 2. Pick a **provider**, then a **model** (suggestions below). Not listed? Pick **Another model** and type its name.
 3. **Use this model**. The app tries it at once; a failing model is reported and not saved. **Cloud** providers ask first, as **the text of every source** is sent once, and every question too.
 
@@ -548,7 +558,7 @@ There is no switch: just ask. The passages sent with a question and the \`source
 
 ![Embedding .gguf files in the model list](help:embedding-local)
 
-- Put embedding .gguf files in **the same folder** as chat models. The app recognises them, so the Embedding tab lists only them; on the Text tab they carry an \`embedding\` label.
+- Put embedding .gguf files in **the same folder** as chat models. The app recognises them, so the Embedding tab lists only them; on Chat models they carry an \`embedding\` label.
 - The embedding model runs in **its own llama-server**, without pushing the chat model out of memory.
 - To keep the GPU for chat: the embedding model's **Load settings** → **GPU offload** → **Layer count…** = **0** → **Save**. Or keep the GPU, run **Embed all sources now** when idle, then set 0.
 
@@ -660,39 +670,44 @@ Each message carries about 1,000 tokens of drawing instructions. Not needed? Tur
 
 ![The Models page](help:models)
 
-| Tab | For |
+The page has two views, switched at the top right:
+
+- **Chat models:** the models of one provider you chat with (pick it above the table).
+- **Roles** (with a count such as **5/8** of roles set): one card per job a model can do besides chatting, showing the model chosen for it, its provider and price, or **Off**. Click a card to open that role; the pills at the top switch roles, **All roles** goes back.
+
+| Role | For |
 |---|---|
-| **Text** | Chat and writing models |
-| **Embedding** | Notebook search by meaning, see [Embedding](/help/embedding) |
+| **Embedding** and **Reranker** | Notebook search by meaning, and reordering the best passages, see [Embedding](/help/embedding) |
 | **Image** | Drawing when you ask in a chat, Trev or agent run |
 | **Voice** | Reading notebook podcasts and videos |
 | **Title** | Naming a chat after its first answer, in the chat's language. None picked (or **Turn off**): a chat is named after its first line. Chats you renamed keep their name |
 | **Decision** | A decision model (such as Jev) that answers with a choice instead of text: Auto, notebooks, agent commands and the secret check ask it, see **The decision model** below. None picked: all of them work as before |
-| **Agent** | Global **Plan model** (step 1 and recovery after a failed tool call) and **Subagent model** (read-only subagents in normal runs); both default to **Same model** (the run's chat model) and support cross-provider selection |
+| **Agent · Plan** | Step 1 of a run and recovery after a failed tool call. Default **Same model** (the run's chat model) |
+| **Agent · Subagent** | Parallel helpers and Ultracode workers. Default **Flexible**: the run's model, one effort level lower for readers, or a model you name in the task |
 
-On the Embedding, Image, Voice, Title, Decision and Agent tabs the provider box also has **sub providers**: a saved address and key of their own (**OpenAI-compatible** or **Google SDK**; on Voice also **HeyGen**; on Decision only the decision APIs below). The model picker uses the same searchable dropdown as chat (icons, starred models first, and custom model entry).
+A role page has the same table as Chat models (icon, name, context, price, test, a **⋯** menu with **Use this model**, **Test**, **Settings** and, on the model in use, **Turn off**). Its provider box also has **sub providers**: a saved address and key of their own (**OpenAI-compatible** or **Google SDK**; on Voice also **HeyGen**; on Decision only the decision APIs below). A model the provider does not list can be typed under the table.
 
-![The Agent tab on Models](help:models-agent)
+![The Agent role on Models](help:models-agent)
 
-## Each row's buttons (Text tab)
+## Each row (Chat models)
 
 - **⭐** marks a model you trust: it goes to the top and **Auto** picks it first.
-- **Max context:** the context limit ([Tokens and context](/help/context)).
-- **The eye** hides it from the model picker and Auto (not deleted). Hidden models sit at the bottom, labelled **hidden**.
-- **Test** sends a short message; the result shows in the Test column. **Test all** tests the list (llama.cpp: loaded models only).
-- **Settings:** its own system prompt and parameters (temperature, top_p, max length…). **Defaults for all models** applies to the rest.
-- **Chat** opens a new chat with it. **Reload** refreshes the list. **The bin** removes it.
+- **Context:** the model's whole context limit ([Tokens and context](/help/context)).
+- **Price in / out:** click it to type a price, see below.
+- **Test** column: the last test's result.
+- **The ⋯ menu:** **Chat with it** (a new chat), **Test** (a short message), **Settings** (its own system prompt and parameters: temperature, top_p, max length…), **Load settings** (llama.cpp), **Hide from the model list** (kept, but not offered in chats nor by Auto; hidden models sit at the bottom, labelled **hidden**) and **Remove from this app**.
+- Above the table: **Reload** refreshes the list, **Defaults for all models** sets the settings every model starts from, **Test all** tests the list (llama.cpp: **Test loaded**).
 
 ## Search, filter and remove
 
 - **The filter box:** several words in any order (\`chat mini\`), \`-word\` to exclude (\`cloud -free\`).
 - **Quick filters:** **Starred**, **Not hidden**, **Hidden**, **Vision**, **Free**, **Customized**, **Failed**, each with a count.
-- **Hide**, **Show hidden**, **Remove shown**, **Test all** act on **every filtered model**, other pages included. The table shows 20 per page.
+- The **⋯** button beside **Test all** hides, shows or removes **every filtered model**, other pages included. The table shows 20 per page.
 - **Hiding** differs from **removing**: a removed model disappears everywhere and **Reload** doesn't bring it back. **Removed models** at the bottom brings it back, or **Bring all back**.
 
 ## Prices and Auto
 
-Under the table is **Prices (USD per 1M tokens)**: **Input**, **Cached**, **Output** per model. Edit as many as you like, then **Save** once; **Discard** drops unsaved edits. Empty Input and Output removes a price. Faded numbers are the provider's own prices.
+Click a model's price (or **Add a price**) in the **Price** column, on the Chat models table or a role's table: **Input**, **Cached** and **Output** in USD per 1M tokens, and for picture models also a price **Each** picture. **Save** keeps it; empty boxes remove it. Faded numbers are the provider's own prices, which yours replace. The Usage page counts cost with these prices.
 
 **Auto** picks a model per message in this order:
 
@@ -885,6 +900,7 @@ Go to **Manage → Skills**:
 
 - **Upload file .zip:** one or several skills (up to 50 MB).
 - **Upload folder:** one skill folder, or a folder of several (up to 100 MB).
+- **Drag and drop:** drop a \`.zip\` or a skill folder anywhere on the Skills page to install it.
 - **Ask the Agent:** "make a skill that turns my meeting notes into a report". It writes \`SKILL.md\` (and scripts if needed) into Manage → Skills, turns it on, and tests the scripts with \`skill_run\` until they work. It asks first when approval is **Ask**, and won't overwrite a skill of the same name unless you tell it to.
 - A skill with the same folder name **replaces** the old one. \`node_modules\`, \`.git\`, \`__pycache__\`, \`.venv\` are skipped.
 
