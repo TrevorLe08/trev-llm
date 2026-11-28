@@ -917,11 +917,12 @@ export function askedOf(a: Record<string, unknown>) {
 // The tools that end a run; their argument is the answer.
 export const ENDS_RUN = ['finish', 'ask_user', 'command_wait'];
 
-// Old tool results are dropped only when the request nears the model's context (60% of it), at most this many tokens
-// (a cloud model's 1M context would cost too much per request; maxTokens caps a run too). Dropping is a last resort:
+// Old tool results are dropped only when the request nears the model's context (60% of it), or this many tokens when the
+// context size is unknown. A fixed 32k cap on a 1M model summarized a run at 5% used, against what the context panel
+// shows; a run's cost is capped by maxUsd and maxTokens instead. Dropping is a last resort:
 // a small model forgets what was dropped and makes it up (.agent/ai-tests.md T9: Gemma 4 E4B, told to read again, wrote
 // "KEY_FROM_PART01" instead of the values).
-const AGENT_CONTEXT = 32_000; // every round resends the run so far: a lower cap drops old results sooner
+const AGENT_CONTEXT = 32_000; // every round resends the run so far: unknown context gets a safe size
 const CONTEXT_SHARE = 0.6;
 const DROPPED = '(An older tool result, removed to keep the conversation short. Call the tool again if you need it.)';
 const TOOL_IMG_LEAD = /^(?:screenshot|browser_\w+) result:$/;
@@ -951,9 +952,8 @@ export function pruneOldImages(messages: ChatCompletionMessageParam[], keep = 2)
 // Model-facing, after results were dropped: Gemma 4 E4B read 12 files, lost 8 to the drop and wrote the 4 it still saw
 // as "all of them". (Gemma still does not always read again; a bigger model should.)
 export const AFTER_DROP = 'Older tool results were just removed to keep this conversation short (they now say "removed"). Before you use anything from one, get it back the way its note says.';
-export const agentBudget = (context: number | undefined) => Math.min(AGENT_CONTEXT, context ? context * CONTEXT_SHARE : AGENT_CONTEXT);
-// A reading helper's room (agent/sub.ts): its run is short, and what it read is its job, so not the run's 32k cap
-export const helperBudget = (context: number | undefined) => (context ? context * CONTEXT_SHARE : AGENT_CONTEXT);
+export const agentBudget = (context: number | undefined) => (context ? context * CONTEXT_SHARE : AGENT_CONTEXT);
+export const helperBudget = agentBudget; // a reading helper's room (agent/sub.ts)
 
 // Model-facing: when a run is still too long with old results dropped (big files written, long history), it is replaced
 // by a summary the model writes, as /compact does for a chat.
@@ -961,7 +961,7 @@ export const AGENT_SUMMARY =
   'This conversation is too long to go on. Summarize the work so far so it can replace it: the task, anything the user said while you worked, what is done (files changed, commands run and what they gave), every value or fact found that is still needed, and what is left. Output only the summary.';
 export const SUMMARY_LEAD = 'The work so far, summarized because the conversation got too long (the earlier steps are gone; read files again when you need them):';
 
-// A long run: once the request passes 60% of the model's context (at most AGENT_CONTEXT), every tool result but the last
+// A long run: once the request passes 60% of the model's context (AGENT_CONTEXT if unknown), every tool result but the last
 // `keep` is replaced by a short note, all at once, so a provider's prompt cache breaks once and not on every step.
 // `measured`: the prompt tokens the provider reported for the last request, truer than the estimate (which let a run
 // reach 53k before dropping). The calls themselves stay, todo_write's plan with them. Returns whether anything was dropped.

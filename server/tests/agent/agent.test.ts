@@ -17,7 +17,7 @@ const { endJob, startJob } = await import('../../src/core/jobs.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { conversations, messages } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { agentOptions, agentTools, ultraOptions, dropOldResults, editText, inDir, pruneOldImages, psAnd } = await import('../../src/agent/tools.ts');
+const { agentOptions, agentTools, ultraOptions, dropOldResults, agentBudget, editText, inDir, pruneOldImages, psAnd } = await import('../../src/agent/tools.ts');
 const { browserTools } = await import('../../src/agent/browser.ts');
 const { webTools } = await import('../../src/agent/web.ts');
 const { canonicalCall, normalizeToolResult } = await import('../../src/agent/repair.ts');
@@ -352,6 +352,8 @@ test('a long run drops all but the last 3 tool results at once; calls and short 
   const counted = Array.from({ length: 5 }, (_, i) => [call(i), { role: 'tool' as const, tool_call_id: `c${i}`, content: 'x'.repeat(500) }]).flat();
   assert.equal(dropOldResults(counted, 131_072, 3, 90_000), true); // past 60% of 131k
   assert.equal(dropOldResults(counted, 131_072, 3, 10_000), false);
+  assert.equal(dropOldResults(counted, 1_000_000, 3, 47_000), false); // a 1M model is not cut at 32k (was: summarized at 5% used)
+  assert.equal(agentBudget(undefined), 32_000); // unknown context keeps the safe size
 });
 
 test('run_command runs in the working folder, asks per program, and gives the exit code and output', async () => {

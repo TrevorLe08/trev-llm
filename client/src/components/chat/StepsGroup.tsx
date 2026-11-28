@@ -45,7 +45,8 @@ function LiveWorkBlock({ seg, lastRoundIdx, active }: { seg: Extract<LiveSegment
   }
 
   const waiting = seg.calls.some((c) => c.status === 'pending');
-  const open = waiting || (userOpen ?? true);
+  // folded while it runs: the line above says what it is doing; open only for an approval or a click
+  const open = waiting || (userOpen ?? false);
   const summary = stepsSummary(seg.calls);
   const ms = seg.items.reduce((n, it) => n + (it.kind === 'think' ? (it.ms ?? 0) : it.kind === 'call' ? (it.call.ms ?? 0) : 0), 0);
   const shot = seg.calls.findLast((c) => c.shot)?.shot;

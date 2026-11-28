@@ -4,27 +4,29 @@ import type { TodoStep } from '@/lib/tool-label.ts';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { cn } from '@/lib/utils';
 
-// The agent's checklist (todo_write) in its reply, as Claude Code shows its own: open while the reply runs, between
-// the steps already done and the one going on; one line "✓ 4/6 steps" once it ended, opened with a click. A step
+// The agent's checklist (todo_write) in its reply: one line "4/6 steps · the step going on" while the reply runs, between
+// the steps already done and the one going on; "✓ 4/6 steps" once it ended, opened with a click. A step
 // paused on something slow (waiting) shows its note; `busy` ("1 subagent working") goes under the step going on, or
 // the first paused one.
 export default function TodoBlock({ items, live, busy = '' }: { items: TodoStep[]; live: boolean; busy?: string }) {
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
-  const open = userOpen ?? live;
+  const open = userOpen ?? false; // folded: a long list would push the work off screen; the step going on shows on the line
   const done = items.filter((i) => i.status === 'completed').length;
+  const current = live && !open ? items.find((i) => i.status === 'in_progress')?.text : undefined;
   const under = !(live && busy) ? -1 : items.findIndex((i) => i.status === (items.some((x) => x.status === 'in_progress') ? 'in_progress' : 'waiting'));
   return (
     <section aria-label="The agent's checklist" className="w-full text-sm">
       <button
         type="button"
-        className="flex cursor-pointer items-center gap-1.5 py-1 text-left text-muted-foreground transition-colors hover:text-foreground"
+        className="flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 py-1 text-left text-muted-foreground transition-colors hover:text-foreground"
         onClick={() => setUserOpen(!open)}
         aria-expanded={open}
       >
         {done === items.length ? <CircleCheck className="size-4 shrink-0" /> : <ListChecks className="size-4 shrink-0" />}
-        <span className="tabular-nums">
+        <span className="shrink-0 tabular-nums">
           {done}/{items.length} steps
         </span>
+        {current && <span className="min-w-0 truncate">· {current}</span>}
         <ChevronRight className={cn('size-4 shrink-0 transition-transform', open && 'rotate-90')} />
       </button>
       {open && (
