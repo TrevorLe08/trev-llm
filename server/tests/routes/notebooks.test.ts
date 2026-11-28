@@ -16,7 +16,7 @@ const { notebooks } = await import('../../src/routes/notebooks.ts');
 const { projects } = await import('../../src/routes/projects.ts');
 const { conversations } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { checkCites, notebookContext, notebookTools, passageBudget } = await import('../../src/chat/notebooks.ts');
+const { checkCites, flagSuspectCites, notebookContext, notebookTools, passageBudget, splitReadParts } = await import('../../src/chat/notebooks.ts');
 const { stopStudio, studioTool } = await import('../../src/chat/studio.ts');
 type ProviderRow = import('../../src/core/db.ts').ProviderRow;
 type StudioOutputRow = import('../../src/core/db.ts').StudioOutputRow;
@@ -300,9 +300,12 @@ test('citations: [n] checked against the passages the reply was given, tools num
   const tools = new Map(notebookTools(id, reg));
   const found = await tools.get('source_search')!.run({ query: 'ổ cứng' }, new AbortController().signal);
   assert.ok(found.text.startsWith(`[${plan.sources!.passages + 1}] cite.md`), found.text.slice(0, 40)); // numbered on
+  const beforeRead = reg.length;
   const read = await tools.get('source_read')!.run({ name: 'cite.md', offset: 7 }, new AbortController().signal);
-  assert.match(read.text, new RegExp(`^\\[${reg.length}\\] cite\\.md \\(cite it as \\[${reg.length}\\]\\)\\nBộ nhớ`));
-  assert.deepEqual([reg.at(-1)!.start, reg.at(-1)!.name], [7, 'cite.md']);
+  assert.ok(reg.length > beforeRead + 1, `expected split source_read parts, got ${reg.length - beforeRead}`);
+  assert.match(read.text, new RegExp(`^cite\\.md, characters 7-.*cite each part with its \\[n\\]:\\n\\[${beforeRead + 1}\\]`));
+  assert.deepEqual([reg[beforeRead].start, reg[beforeRead].name], [7, 'cite.md']);
+  assert.ok(reg.slice(beforeRead).some((c) => c.heading.includes('Ổ cứng')));
 
   // through a real reply: what the answer cited goes with the message, a made-up number is reported
   const conv = (await call('POST', '/conversations', { notebookId: id })).data.conversation.id;
@@ -316,6 +319,67 @@ test('citations: [n] checked against the passages the reply was given, tools num
 
   // the PDF route serves only PDF sources of this notebook
   assert.equal((await fetch(`${base}/notebooks/${id}/sources/cite/file`)).status, 404);
+});
+
+test('splitReadParts splits PDFs by page and non-PDF docs by ~2k sections, and flagSuspectCites catches mismatched numbers', () => {
+  const pdf = 'Page 1 ENIAC vacuum tubes.\nPage 2 Transistor IBM 7094.\nPage 3 Cache memory bus.';
+  const starts = [0, pdf.indexOf('Page 2'), pdf.indexOf('Page 3')];
+  const pdfParts = splitReadParts(pdf, 0, pdf.length, starts);
+  assert.deepEqual(
+    pdfParts.map((p) => p.page),
+    [1, 2, 3],
+  );
+
+  const longDoc = `Phần I. Thuốc kháng sinh\n${'Amoxicillin nhóm beta-lactam điều trị nhiễm khuẩn hô hấp. '.repeat(35)}\n\nPhần II. Thuốc giảm đau\n${'Paracetamol hạ sốt giảm đau thận trọng liều cao gây hại gan. '.repeat(35)}`;
+  const docParts = splitReadParts(longDoc, 0, longDoc.length, null);
+  assert.ok(docParts.length >= 2);
+  assert.equal(docParts[0].page, null);
+  assert.equal(docParts[0].heading, 'Phần I. Thuốc kháng sinh');
+  assert.ok(docParts.some((p) => p.heading.includes('Thuốc giảm đau')));
+
+  const texts: Record<string, string> = {
+    ch1: 'Máy tính ENIAC dùng 18.000 đèn điện tử chân không, thiết kế bởi Mauchly và Eckert. Máy von Neumann là cơ sở kiến trúc hiện đại.',
+    ch3: 'Bộ nhớ chính gồm các ngăn nhớ đánh địa chỉ theo byte. Cache memory nằm giữa CPU và RAM.',
+    en: 'Pointers store memory addresses of variables. Dereferencing a null pointer causes undefined behavior.',
+  };
+  const allCites = [
+    { attachment_id: 'ch1', name: 'KTMT_Chapter1.pdf', page: 4, heading: 'Thế hệ 1', start: 0, length: texts.ch1.length },
+    { attachment_id: 'ch3', name: 'KTMT_Chuong_3.pdf', page: 7, heading: 'Bộ nhớ', start: 0, length: texts.ch3.length },
+    { attachment_id: 'en', name: 'cpp_notes.pdf', page: 12, heading: 'Pointers', start: 0, length: texts.en.length },
+  ];
+  const readText = (id: string) => texts[id] ?? null;
+
+  // Mismatched citation: cites [2] (ch3 memory) for ch1 ENIAC/von Neumann content -> flagged, suggests [1]
+  const mismatch = flagSuspectCites(
+    'Máy tính ENIAC dùng 18.000 đèn điện tử chân không của Mauchly và Eckert, kiến trúc von Neumann hiện đại [2].',
+    { 2: allCites[1] },
+    allCites,
+    readText,
+  );
+  assert.equal(mismatch?.[2]?.better, 1);
+  assert.match(mismatch?.[2]?.label ?? '', /KTMT_Chapter1\.pdf, p\.4/);
+
+  // Matching citation: not flagged
+  assert.equal(
+    flagSuspectCites(
+      'Máy tính ENIAC dùng 18.000 đèn điện tử chân không, kiến trúc von Neumann hiện đại [1].',
+      { 1: allCites[0] },
+      allCites,
+      readText,
+    ),
+    undefined,
+  );
+
+  // Cross-language Vietnamese claim citing English passage: no strong match elsewhere, must NOT false-positive
+  assert.equal(
+    flagSuspectCites(
+      'Con trỏ giữ địa chỉ biến trong bộ nhớ máy tính, giải tham chiếu con trỏ rỗng sẽ gây lỗi nghiêm trọng [3].',
+      { 3: allCites[2] },
+      allCites,
+      readText,
+    ),
+    undefined,
+  );
 });
 
 test('notes: written in the app, ticked, read by the chats, re-indexed when edited, named uniquely, deleted like sources', async () => {

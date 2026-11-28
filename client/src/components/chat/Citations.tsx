@@ -24,7 +24,9 @@ const EXCERPT = 2000; // characters of the passage shown
 
 // [n] in an answer: a passage the AI was given opens on click; any other number shows as an error.
 export function CiteRef({ n }: { n: number }) {
-  const cite = useContext(CiteContext)?.cites?.[n];
+  const ctx = useContext(CiteContext);
+  const cite = ctx?.cites?.[n];
+  const suspect = ctx?.suspect?.[n];
   const [open, setOpen] = useState(false);
   if (!cite)
     return (
@@ -37,12 +39,22 @@ export function CiteRef({ n }: { n: number }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="mx-px rounded bg-primary/10 px-1 align-baseline text-[0.75em] font-medium text-primary hover:bg-primary/20"
-        title={`${cite.name}${cite.page ? `, page ${cite.page}` : ''}`}
+        className={cn(
+          'mx-px cursor-pointer rounded px-1 align-baseline text-[0.75em] font-medium',
+          suspect
+            ? 'bg-amber-500/15 text-amber-600 hover:bg-amber-500/25 dark:text-amber-400'
+            : 'bg-primary/10 text-primary hover:bg-primary/20',
+        )}
+        title={
+          suspect
+            ? `${cite.name}${cite.page ? `, page ${cite.page}` : ''} — citation may not match; click to check`
+            : `${cite.name}${cite.page ? `, page ${cite.page}` : ''}`
+        }
       >
         {n}
+        {suspect ? '?' : ''}
       </button>
-      {open && <CiteDialog n={n} cite={cite} onClose={() => setOpen(false)} />}
+      {open && <CiteDialog n={n} cite={cite} suspect={suspect} onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -67,7 +79,7 @@ export function SourcePictures({ id, start, length, name, notebook }: { id: stri
   );
 }
 
-function CiteDialog({ n, cite, onClose }: { n: number; cite: Cite; onClose: () => void }) {
+function CiteDialog({ n, cite, suspect, onClose }: { n: number; cite: Cite; suspect?: { better?: number; label?: string }; onClose: () => void }) {
   const here = useNotebookId();
   const notebookId = cite.notebook ?? here; // an agent's answer may cite several notebooks
   const { data, error } = useQuery({
@@ -90,6 +102,12 @@ function CiteDialog({ n, cite, onClose }: { n: number; cite: Cite; onClose: () =
               <ExternalLink /> Open the PDF at page {cite.page}
             </a>
           </Button>
+        )}
+        {suspect && (
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
+            This citation may not match the cited claim.
+            {suspect.better && ` Passage [${suspect.better}]${suspect.label ? ` (${suspect.label})` : ''} looks closer.`}
+          </div>
         )}
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto rounded-lg border bg-muted/40 p-3 text-sm">
           <div className={cn('whitespace-pre-wrap', !excerpt && 'text-muted-foreground')}>{error ? 'This source is no longer in the notebook.' : data ? (excerpt ?? 'No text.') + (cite.length > EXCERPT ? '…' : '') : <Spinner className="size-4" />}</div>

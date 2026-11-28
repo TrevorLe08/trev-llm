@@ -22,6 +22,8 @@ import { freshSummaries, pagesLabel, type SummaryRow } from './summaries.ts';
 export const MAX_SOURCES = 300;
 const MAX_LISTED = 20; // sources named in the prompt (each name costs tokens on every message; the tools find the rest)
 const READ_CHUNK = 16_000; // characters per source_read call (4k to 8k tokens): sent again on every later tool round of the reply
+const READ_PART = 2_000; // target characters per citation segment for non-PDF text in source_read / nb_read
+const READ_SNAP = 400; // window around READ_PART to snap to a paragraph or line break
 const RANKED = 8; // passages source_search returns
 
 export const getNotebook = (id: string) => {
@@ -103,12 +105,18 @@ export interface Cite {
 }
 const citeOf = (p: Passage, name: string): Cite => ({ attachment_id: p.attachment_id, name, page: p.page, heading: p.heading, start: p.start, length: p.text.length });
 
+export interface SuspectCite {
+  better?: number;
+  label?: string;
+}
+
 // What a reply was sent from the sources, shown under the chat's context; with what the answer cited (checkCites).
 export interface SourcesSent {
   tokens: number;
   passages: number;
   cites?: Record<number, Cite>;
   bad?: number[];
+  suspect?: Record<number, SuspectCite>;
   queries?: string[]; // what the latest question was also searched as (rag/queries.ts)
 }
 // text: all the reply is sent of the notebook; of it, `lead` goes in the system prompt and `found` with the message (withFound).
@@ -194,7 +202,7 @@ export async function notebookContext(id: string, budget: number, questions: str
   // lead: the same from one message to the next while the sources are. found: what this message brought up.
   const rules = [
     questions.length ? "What was found in the sources for the user's latest message comes with that message, before it." : '',
-    'Cite what you take from a passage with its number in square brackets right after it, like [2] or [1][3]. Use only the numbers given with that message and by source_search and source_read: a number that is not one of them is an error the user will see.',
+    'Cite what you take from a passage with its number in square brackets right after it, like [2] or [1][3]. Before writing [n], verify that passage [n] itself contains that fact — never reuse a number from another section or chapter. Use only the numbers given with that message and by source_search and source_read: a number that is not one of them is an error the user will see.',
     docs.some((s) => hasPictures(s.id)) ? 'A passage may end with "Pictures here:" and links to the pictures on that part of the source. When one shows what the user asks about (a figure, a diagram, a table) put it in your answer as ![short description](link) on a line of its own, the link copied exactly; call source_view_page first if the passage does not tell you what it shows.' : '',
   ].filter(Boolean).join(' ');
   const note = [
@@ -304,14 +312,24 @@ export function notebookTools(id: string, cites: Cite[] = [], vision: () => bool
           const s = docs.find((x) => x.name === String(a.name));
           if (!s) return { ok: false, text: `No selected source "${String(a.name)}". Sources: ${docs.map((x) => x.name).join(', ') || 'none'}` };
           const from = Math.max(0, Math.floor(Number(a.offset) || 0));
-          const end = from + READ_CHUNK;
-          const more = s.text!.length - end;
+          const stop = Math.min(from + READ_CHUNK, s.text!.length);
+          const more = s.text!.length - stop;
           const starts = await pageStarts(s.id);
-          // shortcut: the whole read is one citation at the page it starts on; cut it into passages if that proves too coarse
-          const page = starts ? pageAt(starts, from) : null;
-          cites.push({ attachment_id: s.id, name: s.name, page, heading: '', start: from, length: Math.max(0, Math.min(READ_CHUNK, s.text!.length - from)) });
-          const label = `[${cites.length}] ${s.name}${page ? `, from page ${page}` : ''} (cite it as [${cites.length}])`;
-          return { ok: true, text: `${label}\n${s.text!.slice(from, end)}${more > 0 ? `\n…[${more} more characters: call source_read with offset ${end}]` : ''}` };
+          const parts = splitReadParts(s.text!, from, stop, starts);
+          const moreLine = more > 0 ? `\n…[${more} more characters: call source_read with offset ${stop}]` : '';
+          if (parts.length === 1) {
+            const p = parts[0];
+            cites.push({ attachment_id: s.id, name: s.name, page: p.page, heading: p.heading, start: p.start, length: p.length });
+            const label = `[${cites.length}] ${s.name}${p.page ? `, from page ${p.page}` : ''} (cite it as [${cites.length}])`;
+            return { ok: true, text: `${label}\n${s.text!.slice(p.start, p.start + p.length)}${moreLine}` };
+          }
+          const pages = starts ? `, ${pagesLabel(pageAt(starts, from), pageAt(starts, Math.max(from, stop - 1)))}` : '';
+          const lines = parts.map((p) => {
+            cites.push({ attachment_id: s.id, name: s.name, page: p.page, heading: p.heading, start: p.start, length: p.length });
+            const head = `[${cites.length}]${p.page ? ` page ${p.page}` : ''}${p.heading ? ` · ${p.heading}` : ''}`;
+            return `${head}\n${s.text!.slice(p.start, p.start + p.length)}`;
+          });
+          return { ok: true, text: `${s.name}, characters ${from}-${stop} of ${s.text!.length}${pages}; cite each part with its [n]:\n${lines.join('\n')}${moreLine}` };
         },
       },
     ],
@@ -350,4 +368,165 @@ export function checkCites(text: string, cites: Cite[]) {
       else bad.add(n);
     }
   return { cites: used, bad: [...bad] };
+}
+
+export interface ReadPart {
+  start: number;
+  length: number;
+  page: number | null;
+  heading: string;
+}
+
+function partHeading(slice: string): string {
+  const trimmed = slice.trimStart();
+  const nl = trimmed.indexOf('\n');
+  const raw = (nl < 0 ? trimmed : trimmed.slice(0, nl)).replace(/^[#•*\-–—\s]+/, '').trim();
+  if (raw.length < 2 || raw.length > 80) return '';
+  if (/^(?:#|phần|chương|chapter|bài|mục|section|\d+[.)])/i.test(trimmed) || (nl > 0 && !raw.endsWith('.'))) return raw;
+  return '';
+}
+
+// Cuts a source_read / nb_read slice into fine-grained citation parts: per page for PDFs, or ~2k-char paragraph/section
+// blocks for non-PDF documents (Word, Markdown, text, notes).
+export function splitReadParts(text: string, from: number, stop: number, starts: number[] | null): ReadPart[] {
+  if (stop <= from) return [{ start: from, length: 0, page: starts ? pageAt(starts, from) : null, heading: '' }];
+  if (starts) {
+    const cuts = [from, ...starts.filter((p) => p > from && p < stop), stop];
+    const parts: ReadPart[] = [];
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const at = cuts[i];
+      const len = cuts[i + 1] - at;
+      if (text.slice(at, at + len).trim()) parts.push({ start: at, length: len, page: pageAt(starts, at), heading: '' });
+    }
+    return parts.length ? parts : [{ start: from, length: stop - from, page: pageAt(starts, from), heading: '' }];
+  }
+  if (stop - from <= READ_PART + READ_SNAP) {
+    return [{ start: from, length: stop - from, page: null, heading: partHeading(text.slice(from, stop)) }];
+  }
+  const parts: ReadPart[] = [];
+  for (let pos = from; pos < stop; ) {
+    if (stop - pos <= READ_PART + READ_SNAP) {
+      const slice = text.slice(pos, stop);
+      if (slice.trim()) parts.push({ start: pos, length: stop - pos, page: null, heading: partHeading(slice) });
+      break;
+    }
+    const target = pos + READ_PART;
+    const lo = Math.max(pos + 200, target - READ_SNAP);
+    const hi = Math.min(stop - 1, target + READ_SNAP);
+    const window = text.slice(lo, hi);
+    let cut = -1;
+    for (const sep of ['\n\n', '\n']) {
+      let bestDist = Infinity;
+      for (let idx = window.indexOf(sep); idx >= 0; idx = window.indexOf(sep, idx + sep.length)) {
+        const at = lo + idx + sep.length;
+        const dist = Math.abs(at - target);
+        if (dist < bestDist) {
+          bestDist = dist;
+          cut = at;
+        }
+      }
+      if (cut > pos) break;
+    }
+    if (cut <= pos) cut = target;
+    const slice = text.slice(pos, cut);
+    if (slice.trim()) parts.push({ start: pos, length: cut - pos, page: null, heading: partHeading(slice) });
+    pos = cut;
+  }
+  return parts.length ? parts : [{ start: from, length: stop - from, page: null, heading: partHeading(text.slice(from, stop)) }];
+}
+
+const STOPWORDS = new Set([
+  'va', 'la', 'cua', 'cac', 'cho', 'voi', 'trong', 'nhung', 'duoc', 'nhu', 'nay', 'khi', 'tu', 'den', 'theo', 'mot',
+  'co', 'khong', 'thi', 'ma', 'de', 'da', 'se', 'bi', 've', 'tren', 'duoi', 'sau', 'truoc', 'nhieu', 'it', 'hon',
+  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'are', 'was', 'were', 'into', 'have', 'has', 'not', 'but', 'you',
+  'can', 'may', 'its', 'one', 'two', 'only', 'also', 'when', 'where', 'what', 'which',
+]);
+
+function normTokens(s: string): Set<string> {
+  const plain = s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
+  const out = new Set<string>();
+  for (const m of plain.matchAll(/[a-z0-9]{2,}/g)) {
+    if (!STOPWORDS.has(m[0])) out.add(m[0]);
+  }
+  return out;
+}
+
+function overlapScore(claim: Set<string>, passage: Set<string>): number {
+  if (!claim.size || !passage.size) return 0;
+  let hit = 0;
+  for (const t of claim) if (passage.has(t)) hit++;
+  return hit / claim.size;
+}
+
+// Flags citations where the citing claim barely overlaps the cited passage while strongly matching another passage in
+// the same reply (positive cross-passage evidence avoids false positives on cross-language Vietnamese/English citations).
+export function flagSuspectCites(
+  text: string,
+  used: Record<number, Cite>,
+  allCites: Cite[],
+  readText?: (attachmentId: string) => string | null,
+): Record<number, SuspectCite> | undefined {
+  if (allCites.length < 2 || !Object.keys(used).length) return undefined;
+  const cache = new Map<string, string | null>();
+  const textOf = (id: string) => {
+    if (cache.has(id)) return cache.get(id)!;
+    const val = readText ? readText(id) : (get<{ text: string | null }>('SELECT text FROM attachments WHERE id = ?', id)?.text ?? null);
+    cache.set(id, val);
+    return val;
+  };
+  const passageCache = new Map<number, Set<string>>();
+  const tokensOf = (idx: number) => {
+    if (passageCache.has(idx)) return passageCache.get(idx)!;
+    const c = allCites[idx];
+    const raw = textOf(c.attachment_id);
+    const slice = raw ? raw.slice(c.start, c.start + Math.max(c.length, 200)) : '';
+    const tokens = normTokens(`${c.name} ${c.heading} ${slice}`);
+    passageCache.set(idx, tokens);
+    return tokens;
+  };
+
+  const prose = text
+    .replace(/```ui[^\n]*\n([\s\S]*?)(?:```|$)/g, (_, json: string) => `\n${(json.match(/"(?:[^"\\]|\\.)*"/g) ?? []).join('\n')}\n`)
+    .replace(/```[\s\S]*?```|`[^`\n]*`/g, '');
+  const claims = new Map<number, string[]>();
+  for (const seg of prose.split(/\n+|(?<=[.!?])\s+/)) {
+    const nums = new Set<number>();
+    for (const m of seg.matchAll(CITE)) {
+      for (const n of m[1].split(',').map(Number)) if (used[n]) nums.add(n);
+    }
+    if (!nums.size) continue;
+    const clean = seg.replace(CITE, ' ');
+    for (const n of nums) {
+      const list = claims.get(n) ?? [];
+      list.push(clean);
+      claims.set(n, list);
+    }
+  }
+
+  const suspect: Record<number, SuspectCite> = {};
+  for (const [key, cited] of Object.entries(used)) {
+    const n = Number(key);
+    const claimTokens = normTokens((claims.get(n) ?? []).join(' '));
+    if (claimTokens.size < 5) continue;
+    const citedScore = overlapScore(claimTokens, tokensOf(n - 1));
+    if (citedScore >= 0.12) continue;
+
+    let bestM = 0;
+    let bestScore = 0;
+    for (let i = 0; i < allCites.length; i++) {
+      if (i === n - 1) continue;
+      const cand = allCites[i];
+      if (cand.attachment_id === cited.attachment_id && Math.abs(cand.start - cited.start) < 500) continue;
+      const score = overlapScore(claimTokens, tokensOf(i));
+      if (score > bestScore) {
+        bestScore = score;
+        bestM = i + 1;
+      }
+    }
+    if (bestM && bestScore >= 0.28 && bestScore >= citedScore * 2.5) {
+      const b = allCites[bestM - 1];
+      suspect[n] = { better: bestM, label: `${b.name}${b.page ? `, p.${b.page}` : b.heading ? ` · ${b.heading}` : ''}` };
+    }
+  }
+  return Object.keys(suspect).length ? suspect : undefined;
 }

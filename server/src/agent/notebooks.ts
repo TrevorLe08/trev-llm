@@ -5,7 +5,7 @@ import { all, DATA_DIR, get, run, type NotebookRow, type ProviderRow, type Studi
 import { PLAN_KEY, type Entry } from '../tools/index.ts';
 import { fileBudget, fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
-import { CITE, MAX_SOURCES, addNote, checkCites, notebookContext, notebookSources, readable, saveNote, withSources, type Cite, type Source } from '../chat/notebooks.ts';
+import { CITE, MAX_SOURCES, addNote, checkCites, notebookContext, notebookSources, readable, saveNote, splitReadParts, withSources, type Cite, type Source } from '../chat/notebooks.ts';
 import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions';
 import { streamRound } from '../chat/stream.ts';
 import { Params, apiParams } from '../chat/schema.ts';
@@ -275,15 +275,14 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
           const end = from + READ_CHUNK;
           const stop = Math.min(end, s.text.length);
           const pages = starts ? `, ${pagesLabel(pageAt(starts, from), pageAt(starts, Math.max(from, stop - 1)))}` : '';
-          // one [n] per page read, so the answer cites the page a thing is on
-          const cuts = [from, ...(starts ?? []).filter((p) => p > from && p < stop), stop];
-          const parts = cuts.slice(0, -1).map((at, i) => {
-            const pg = starts ? pageAt(starts, at) : null;
-            const n = cite(nb, { attachment_id: s.id, name: s.name, page: pg, heading: '', start: at, length: cuts[i + 1] - at });
-            return `[${n}]${pg ? ` page ${pg}` : ''}\n${s.text!.slice(at, cuts[i + 1])}`;
+          // one [n] per page read for PDFs, or ~2k-char segments for non-PDF sources
+          const parts = splitReadParts(s.text, from, stop, starts);
+          const lines = parts.map((p) => {
+            const n = cite(nb, { attachment_id: s.id, name: s.name, page: p.page, heading: p.heading, start: p.start, length: p.length });
+            return `[${n}]${p.page ? ` page ${p.page}` : p.heading ? ` · ${p.heading}` : ''}\n${s.text!.slice(p.start, p.start + p.length)}`;
           });
           // not cut by `ok`: the markers make it longer than READ_CHUNK, and the "more" line must stay
-          return { ok: true, text: `${s.name}${s.note ? ' (note)' : ''}, characters ${from}-${stop} of ${s.text.length}${pages}; cite each part with its [n]:\n${parts.join('\n')}${end < s.text.length ? `\n…[more: nb_read with offset ${end}]` : ''}` };
+          return { ok: true, text: `${s.name}${s.note ? ' (note)' : ''}, characters ${from}-${stop} of ${s.text.length}${pages}; cite each part with its [n]:\n${lines.join('\n')}${end < s.text.length ? `\n…[more: nb_read with offset ${end}]` : ''}` };
         },
       },
     ],
