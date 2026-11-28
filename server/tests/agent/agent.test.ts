@@ -17,7 +17,7 @@ const { endJob, startJob } = await import('../../src/core/jobs.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { conversations, messages } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { agentOptions, agentTools, ultraOptions, dropOldResults, agentBudget, editText, inDir, pruneOldImages, psAnd } = await import('../../src/agent/tools.ts');
+const { agentOptions, agentTools, ultraOptions, dropOldResults, agentBudget, todoNudge, TODO_NUDGE, editText, inDir, pruneOldImages, psAnd } = await import('../../src/agent/tools.ts');
 const { browserTools } = await import('../../src/agent/browser.ts');
 const { webTools } = await import('../../src/agent/web.ts');
 const { canonicalCall, normalizeToolResult } = await import('../../src/agent/repair.ts');
@@ -356,6 +356,17 @@ test('a long run drops all but the last 3 tool results at once; calls and short 
   assert.equal(agentBudget(undefined), 32_000); // unknown context keeps the safe size
 });
 
+test('a run whose checklist stood still for TODO_NUDGE steps is reminded of it', () => {
+  const r = (...names: string[]) => ({ calls: names.map((name) => ({ name })) });
+  const quiet = (n: number, name = 'ws_read') => Array.from({ length: n }, () => r(name));
+  const list = [{ text: 'T1', status: 'in_progress' as const }, { text: 'T2', status: 'pending' as const }];
+  assert.equal(todoNudge([r('todo_write'), ...quiet(TODO_NUDGE - 1), r()], list), undefined); // not yet
+  assert.match(todoNudge([r('todo_write'), ...quiet(TODO_NUDGE), r()], list) ?? '', /"T1"/);
+  assert.equal(todoNudge([r('todo_write'), ...quiet(TODO_NUDGE), r()], list.map((i) => ({ ...i, status: 'completed' as const }))), undefined); // all done
+  assert.equal(todoNudge([...quiet(TODO_NUDGE), r()], undefined), undefined); // only reading: no list needed
+  assert.match(todoNudge([...quiet(TODO_NUDGE, 'ws_edit'), r()], undefined) ?? '', /no checklist/);
+});
+
 test('run_command runs in the working folder, asks per program, and gives the exit code and output', async () => {
   const runCmd = agentTools(work).find(([n]) => n === 'run_command')![1];
   assert.equal(runCmd.approvalKey({ command: 'G++ main.cpp -o m.exe' }), `agent:${work}:run:g++`);
@@ -591,6 +602,15 @@ test('a call written as text runs, a round without a call gets a reminder, and t
   await ask(conv.id);
   assert.equal(seen.length, 2); // answered, reminded, then it called finish
   assert.equal((await lastReply(conv.id)).stats.finishReason, 'stop');
+  assert.equal((await lastReply(conv.id)).steps.at(-1).content, 'Done.'); // a short "I will" is not the answer
+
+  // an answer written as text, then finish with one line: the text is the answer, not folded into the steps
+  const lecture = 'Chapter 2 explained. '.repeat(40);
+  reply = (b) => (String(b.messages.at(-1)?.content).startsWith('You called no tool') ? { call: { name: 'finish', args: { summary: 'Explained chapter 2.' } } } : { content: lecture });
+  await ask(conv.id);
+  const taught = await lastReply(conv.id);
+  assert.equal(taught.content, `${lecture.trim()}\n\nExplained chapter 2.`);
+  assert.equal(taught.steps.at(-1).content, taught.content); // the last round is what the chat shows as the answer
 
   seen.length = 0;
   reply = () => ({ content: 'Still only talking.' });

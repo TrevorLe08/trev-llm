@@ -832,7 +832,8 @@ export function agentTools(folders: string | string[] | null, approval: Approval
     [
       'finish',
       {
-        def: fn('finish', 'End the task: what you did and what the user should know; for a question, the whole answer.', { summary: { type: 'string' } }, ['summary']),
+        // Gemini 4 finished a lesson with "I explained chapter 1": the lesson itself was only in nb_ask's result
+        def: fn('finish', 'End the task. The user reads this, not your tool results: what you did and what they should know; for a question or something to explain, the whole answer in full.', { summary: { type: 'string' } }, ['summary']),
         approvalKey: () => null,
         run: async (a) => {
           // Each of these sends the model back once, all that apply in one answer; a second finish goes through.
@@ -954,6 +955,23 @@ export function pruneOldImages(messages: ChatCompletionMessageParam[], keep = 2)
 export const AFTER_DROP = 'Older tool results were just removed to keep this conversation short (they now say "removed"). Before you use anything from one, get it back the way its note says.';
 export const agentBudget = (context: number | undefined) => (context ? context * CONTEXT_SHARE : AGENT_CONTEXT);
 export const helperBudget = agentBudget; // a reading helper's room (agent/sub.ts)
+
+// Model-facing, after TODO_NUDGE steps with no todo_write. DeepSeek V4.1 Flash ran 80 steps of edits with no list, and in
+// another run ticked 4 steps at once, only when finish refused; the list on the page stood still meanwhile.
+export const TODO_NUDGE = 15;
+const CHANGES = new Set(['ws_write', 'ws_edit', 'run_command']);
+export function todoNudge(rounds: { calls: { name: string }[] }[], todo: Todo[] | undefined) {
+  // finished rounds since the last todo_write; the last round is the step about to run
+  const since = rounds.length - 2 - rounds.findLastIndex((r) => r.calls.some((c) => c.name === 'todo_write'));
+  if (since < TODO_NUDGE) return;
+  if (!todo?.length) {
+    if (!rounds.some((r) => r.calls.some((c) => CHANGES.has(c.name)))) return;
+    return 'Reminder: this task changes files or runs commands but has no checklist. With your next tool call, send todo_write with the steps in "todos": the ones done as completed, the one going on in_progress, the rest pending.';
+  }
+  if (todo.every((i) => i.status === 'completed')) return;
+  const now = todo.find((i) => i.status === 'in_progress');
+  return `Reminder: your checklist has not changed in ${since} steps.${now ? ` The step in progress is "${now.text}".` : ''} If it is done, send todo_write {"advance": true} with your next tool call (or {"done": [n]} for steps finished out of order); if not, keep going.`;
+}
 
 // Model-facing: when a run is still too long with old results dropped (big files written, long history), it is replaced
 // by a summary the model writes, as /compact does for a chat.

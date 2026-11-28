@@ -32,7 +32,7 @@ import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 import { screenshotTool } from '../agent/screenshot.ts';
 import { browserTools } from '../agent/browser.ts';
-import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, pruneOldImages, today, todoList, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
+import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, pruneOldImages, today, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { appAgentTools, appPrompt } from '../agent/app.ts';
 import { callFromText, canonicalCall, normalizeToolResult } from '../agent/repair.ts';
@@ -78,7 +78,11 @@ const MAX_TOOL_ROUNDS = 50; // back-to-back tool rounds before the model must an
 const NOTEBOOK_TOOL_ROUNDS = 8;
 const MAX_NUDGES = 2; // agent rounds in a row with no tool call that get a reminder, before the run stops
 // Model-facing: an agent round that called no tool (layer 3).
-const NUDGE = 'You called no tool. Call the tool you need next, or finish if the task is done, or ask_user if you need the user.';
+// DeepSeek V4.1 Flash wrote a 3.6k answer as text and, reminded, wrote it all again in finish: twice the time and tokens.
+const NUDGE = 'You called no tool. If what you just wrote is your answer, call finish with a one-line summary: your text stays the answer, so do not write it again. Otherwise call the tool you need next, or ask_user if you need the user.';
+// Text written since the last tool call that is at least this long, and twice the summary or more, is the answer itself
+// (Gemini 4 wrote a lecture as text, then finished with "I explained chapter 2": the lecture folded into the steps).
+const ANSWER_TEXT = 400;
 // An agent run that has done steps does not end on a provider's passing failure: the request is sent again, waiting
 // RETRY_MS, then twice that, then four times (the SDK clients themselves never retry: maxRetries 0).
 const API_RETRIES = 5; // waits 2, 4, 8, 16, 32 s: about a minute, what a "high demand" spike at Google usually takes
@@ -598,6 +602,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         let limit = ''; // which limit, for the label and the model
         let nudges = 0; // agent rounds in a row without a tool call
         let summarizedAt = -Infinity; // the step at which a long agent run was last replaced by its summary
+        let todoNudgedAt = 0; // rounds when the agent was last reminded of its checklist
         const repeats = new Map<string, { text: string; n: number }>(); // each canonical call: its normalized result, and how often in a row it came
         const failStreaks = new Map<string, number>(); // consecutive failures per tool name
         const recentWindow: { sig: string; norm: string }[] = []; // sliding window to catch A -> B -> A -> B cycles
@@ -659,6 +664,13 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             apiMessages.push(...midRun(said));
             rounds.at(-1)!.said = said;
             for (const text of said) send('said', { text });
+          }
+          if (agent && rounds.length - todoNudgedAt > TODO_NUDGE && toolset?.defs.some((d) => 'function' in d && d.function.name === 'todo_write')) {
+            const nudge = todoNudge(rounds, check.todo);
+            if (nudge) {
+              apiMessages.push({ role: 'user', content: nudge });
+              todoNudgedAt = rounds.length;
+            }
           }
           if (agentText) {
             // a long run: old tool results go first; when that is not enough (nothing left to drop), the run so far is summarized, once
@@ -941,7 +953,13 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           const done = agent ? round.calls.find((c) => ENDS_RUN.includes(c.name) && c.status === 'done') : undefined;
           if (done) {
             if (done.name === 'ask_user') savePlan(conv.id, done);
-            add(done.result ?? '', '');
+            const summary = done.result ?? '';
+            const from = rounds.findLastIndex((r) => r !== round && r.calls.some((c) => !ENDS_RUN.includes(c.name))) + 1;
+            const wrote = rounds.slice(from, -1).map((r) => r.content.trim()).filter(Boolean).join('\n\n');
+            if (done.name === 'finish' && wrote.length >= ANSWER_TEXT && summary.length * 2 <= wrote.length) {
+              for (const r of rounds.slice(from, -1)) r.content = ''; // said once, as the answer
+              add(`${wrote}\n\n${summary}`, '');
+            } else add(summary, '');
             finish = done.name === 'ask_user' ? 'ask' : done.name === 'command_wait' ? 'wait' : 'stop';
             if (finish === 'wait') parked = JSON.parse(done.args || '{}');
             break;
