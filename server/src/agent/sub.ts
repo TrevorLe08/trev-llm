@@ -98,7 +98,15 @@ function checkScope(name: string, rawArgs: string, scope: string, allowed: strin
 }
 
 // One model request of a helper, made by the run (generate.ts) so its tokens count towards the run's cost and limits.
-export type SubRound = (messages: ChatCompletionMessageParam[], tools: ChatCompletionTool[]) => Promise<{ calls: PendingCall[]; text: string; thought?: object }>; // thought: sent back with the calls (history.ts thoughtOf)
+export type SubEffortChoice = 'same' | 'lower';
+export interface SubTarget {
+  provider?: unknown;
+  model: string;
+  info?: unknown;
+  context?: number;
+  effort?: string;
+}
+export type SubRound = (messages: ChatCompletionMessageParam[], tools: ChatCompletionTool[], target?: SubTarget) => Promise<{ calls: PendingCall[]; text: string; thought?: object }>; // thought: sent back with the calls (history.ts thoughtOf)
 
 const REPORT = fn('report', 'End the job: everything you found or did, with file paths and line numbers.', { findings: { type: 'string' } }, ['findings']);
 // Model-facing: all a helper knows besides its job.
@@ -146,10 +154,20 @@ export function subAgentTool(o: {
   note: (label: string) => void;
   allowWrite?: boolean;
   approve?: (call: ToolCall, key: string) => Promise<Decision>;
+  resolveTarget?: (req: { model?: string; effort: SubEffortChoice; writeMode: boolean }) => Promise<SubTarget | { error: string }>;
 }): [string, Entry] {
   const props: Record<string, unknown> = {
     role: { type: 'string', description: 'A short name for this subagent by what it does, 2 to 4 words, e.g. "Price finder"' },
     task: { type: 'string', description: 'The whole job, in full sentences' },
+    model: {
+      type: 'string',
+      description: 'Optional. ONLY set this if the user explicitly asked to run the subagent on a specific different model (pass the requested model name/id). Omit otherwise to use the main run model.',
+    },
+    effort: {
+      type: 'string',
+      enum: ['same', 'lower'],
+      description: 'Reasoning effort relative to the main run: "same" (same effort) or "lower" (one level lower). Defaults to "lower" for read-only tasks and "same" for write workers.',
+    },
   };
   if (o.allowWrite) {
     props.mode = {
@@ -163,8 +181,8 @@ export function subAgentTool(o: {
     };
   }
   const description = o.allowWrite
-    ? 'Give a job to a subagent with a fresh context of its own. Use mode "read" (default) for parallel reading/searching, or mode "write" with a non-overlapping `scope` for a worker that edits files and runs commands in that scope. Returns its report.'
-    : 'Give a search or reading job to a subagent with a fresh context of its own and the reading tools only, e.g. "find every place the price is computed and say how they differ". It cannot change anything and knows nothing of this conversation: say what to look for, where, and what to report back. Returns its report: work from it, and do not read the same files again unless something in it looks wrong. Use it to look through many files, so they do not fill your context (several jobs in one reply run at the same time); read one or two files yourself.';
+    ? 'Give a job to a subagent with a fresh context of its own. By default omit `model` to use the main run model (with `effort` "same" or "lower"); only pass `model` if the user explicitly asked for another model. Use mode "read" (default) for parallel reading/searching, or mode "write" with a non-overlapping `scope` for a worker that edits files and runs commands in that scope. Returns its report.'
+    : 'Give a search or reading job to a subagent with a fresh context of its own and the reading tools only, e.g. "find every place the price is computed and say how they differ". It cannot change anything and knows nothing of this conversation: say what to look for, where, and what to report back. By default omit `model` to use the main run model (with `effort` "lower" or "same"); only pass `model` if the user explicitly asked for another model. Returns its report: work from it, and do not read the same files again unless something in it looks wrong. Use it to look through many files, so they do not fill your context (several jobs in one reply run at the same time); read one or two files yourself.';
 
   return [
     NAME,
@@ -174,12 +192,22 @@ export function subAgentTool(o: {
       parallel: true,
       run: async (a, signal, update) => {
         const writeMode = !!o.allowWrite && a.mode === 'write';
+        const requestedModel = typeof a.model === 'string' ? a.model.trim() : '';
+        const requestedEffort: SubEffortChoice = a.effort === 'same' || a.effort === 'lower' ? a.effort : writeMode ? 'same' : 'lower';
+        let target: SubTarget | undefined;
+        if (o.resolveTarget) {
+          const resolved = await o.resolveTarget({ model: requestedModel || undefined, effort: requestedEffort, writeMode });
+          if ('error' in resolved) return { ok: false, text: resolved.error };
+          target = resolved;
+        }
+        const activeModel = target?.model ?? o.model();
+        const activeContext = target ? target.context : o.context();
         const scope = String(a.scope ?? '').trim();
         const roots = workspaceRoots(o.dir);
         const allowedScopes = writeMode && scope ? resolveScopes(scope, roots) : [];
         const maxSteps = writeMode ? WORKER_STEPS : SUB_STEPS;
         const steps: ToolCall[] = []; // what the Helpers tab shows, without the providers' extras
-        const show = () => update?.({ sub: { model: o.model(), ...(writeMode ? { mode: 'write' as const } : {}), steps } });
+        const show = () => update?.({ sub: { model: activeModel, ...(writeMode ? { mode: 'write' as const } : {}), steps } });
         const task = String(a.task ?? '').trim();
         if (!task) return { ok: false, text: 'task is empty: say what to look for, where, and what to report back' };
         const ts = o.toolset();
@@ -197,10 +225,10 @@ export function subAgentTool(o: {
         let last = ''; // why this round must be the report: it then has only the report tool
         for (let step = 1; !signal.aborted; step++) {
           if (step > maxSteps) last = 'Step limit reached';
-          else if (!writeMode && estTokens(JSON.stringify(messages)) > helperBudget(o.context())) last = 'Your context is nearly full';
-          else if (writeMode && dropOldResults(messages, o.context())) messages.push({ role: 'user', content: AFTER_DROP });
+          else if (!writeMode && estTokens(JSON.stringify(messages)) > helperBudget(activeContext)) last = 'Your context is nearly full';
+          else if (writeMode && dropOldResults(messages, activeContext)) messages.push({ role: 'user', content: AFTER_DROP });
           if (last) messages.push({ role: 'user', content: `${last}: call report now with everything you found or did (file paths, line numbers, the lines that matter), and say what you did not get to.` });
-          const r = await o.round(messages, last ? [REPORT] : defs);
+          const r = await o.round(messages, last ? [REPORT] : defs, target);
           const done = r.calls.find((c) => c.name === 'report');
           if (done || !r.calls.length) {
             // a helper that answered in words instead of calling report: its words are the report

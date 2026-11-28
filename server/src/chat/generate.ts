@@ -1,14 +1,14 @@
 import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import type { ChatCompletionContentPart, ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
-import { all, get, run, type ConversationRow } from '../core/db.ts';
+import { all, get, run, type ConversationRow, type ProviderRow } from '../core/db.ts';
 import { HttpError, friendlyError, transient } from '../core/http.ts';
 import { activeJob, emit, endJob, startJob, watch } from '../core/jobs.ts';
 import { AUTO, MAX_AUTO_TRIES, coolDown, needOf, rankModels } from '../models/auto.ts';
 import { decideAuto, passagesAnswer, riskyCommand } from '../models/decision.ts';
 import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
-import { EFFORTS, capEffort, effortParams, getProvider, oneLower, listModels, listModelsWithState, type ModelInfo } from '../models/providers.ts';
+import { EFFORTS, capEffort, effortParams, getProvider, oneLower, listModels, listModelsWithState, type Effort, type ModelInfo } from '../models/providers.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { PLAN_KEY, allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
 import { SKILL_TOKEN } from '../tools/skills.ts';
@@ -17,7 +17,7 @@ import { createFileTool } from './files.ts';
 import { chatPictures, folderPictures, imageTool, saveUpload, trevPictures } from './images.ts';
 import { NOT_RUN, midRun, thoughtOf, toApiMessages, toolCallParams } from './history.ts';
 import { vendorOf } from '../models/vendors.ts';
-import { checkCites, getNotebook, notebookContext, notebookTools, withFound, type Cite, type NotebookPlan } from './notebooks.ts';
+import { checkCites, flagSuspectCites, getNotebook, notebookContext, notebookTools, withFound, type Cite, type NotebookPlan } from './notebooks.ts';
 import { fileBudget, getProject, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
@@ -41,7 +41,7 @@ import { existsSync } from 'node:fs';
 import { savePlan } from '../agent/plans.ts';
 import { subAgentTool, type SubRound } from '../agent/sub.ts';
 import { WEB_PROMPT, webTools } from '../agent/web.ts';
-import { planChoice, resolveAgentModel, subChoice } from '../agent/models.ts';
+import { planChoice, resolveAgentModel, resolveRequestedSubModel, subChoice } from '../agent/models.ts';
 import { conversationDirs } from '../routes/agent-projects.ts';
 import { localOnlyMode } from './privacy.ts';
 
@@ -88,8 +88,9 @@ const ANSWER_TEXT = 400;
 function agentCites(content: string, cites: Cite[]) {
   const found = checkCites(content, cites);
   if (!Object.keys(found.cites).length) return undefined;
+  const suspect = flagSuspectCites(content, found.cites, cites);
   // shortcut: tokens from the characters (about 4 each), for the Info panel's line; count them per passage if it matters
-  return { tokens: Math.round(cites.reduce((n, c) => n + c.length, 0) / 4), passages: cites.length, ...found };
+  return { tokens: Math.round(cites.reduce((n, c) => n + c.length, 0) / 4), passages: cites.length, ...found, ...(suspect && { suspect }) };
 }
 // An agent run that has done steps does not end on a provider's passing failure: the request is sent again, waiting
 // RETRY_MS, then twice that, then four times (the SDK clients themselves never retry: maxRetries 0).
@@ -399,11 +400,36 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                   subAgentTool({
                     dir: dirs,
                     toolset: () => toolset!,
-                    round: (m, t) => subRound(m, t),
+                    round: (m, t, target) => subRound(m, t, target),
                     model: () => subTarget?.model ?? model,
                     context: () => subInfo?.loaded[0]?.contextLength ?? subInfo?.maxContext ?? info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
                     note: (label) => send('phase', { label }),
                     allowWrite: effort === 'ultra',
+                    resolveTarget: async (req) => {
+                      if (req.model) {
+                        const r = await resolveRequestedSubModel(req.model, provider, infos, conv);
+                        if ('error' in r) return r;
+                        const subEffort = req.effort === 'lower' ? oneLower(r.info?.reasoning, effort) : effort;
+                        return {
+                          provider: r.provider,
+                          model: r.model,
+                          info: r.info,
+                          context: r.info?.loaded[0]?.contextLength ?? r.info?.maxContext ?? undefined,
+                          effort: subEffort,
+                        };
+                      }
+                      const baseProvider = subTarget?.provider ?? provider;
+                      const baseModel = subTarget?.model ?? model;
+                      const baseInfo = subTarget ? subInfo : info;
+                      const subEffort = req.effort === 'lower' ? oneLower(baseInfo?.reasoning, effort) : effort;
+                      return {
+                        provider: baseProvider,
+                        model: baseModel,
+                        info: baseInfo,
+                        context: baseInfo?.loaded[0]?.contextLength ?? baseInfo?.maxContext ?? info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
+                        effort: subEffort,
+                      };
+                    },
                     approve: async (subCall, key) => {
                       const d = await waitDecision(`${assistantId}/${subCall.id}`, ac.signal);
                       if (d === 'always') allowAlways(key);
@@ -616,11 +642,12 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         const recentWindow: { sig: string; norm: string }[] = []; // sliding window to catch A -> B -> A -> B cycles
         const maxRounds = agent ? agent.maxSteps || Infinity : conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
         // an agent run's money limit, at each model's price typed on the Models page, else the one the provider lists
-        const priceOf = (pid: string, m: string) =>
+        const priceOf = (pid: string, m: string, fallbackInfo?: ModelInfo) =>
           get<NonNullable<ModelInfo['price']>>('SELECT input, cached, output FROM model_prices WHERE provider_id = ? AND model = ?', pid, m) ??
-          (pid === provider.id ? infos : pid === planTarget?.provider.id ? planInfos : pid === subTarget?.provider.id ? subInfos : undefined)?.find((i) => i.id === m)?.price;
-        const costOf = (u: typeof usage, pid: string, m: string) => {
-          const p = priceOf(pid, m);
+          (pid === provider.id ? infos : pid === planTarget?.provider.id ? planInfos : pid === subTarget?.provider.id ? subInfos : undefined)?.find((i) => i.id === m)?.price ??
+          fallbackInfo?.price;
+        const costOf = (u: typeof usage, pid: string, m: string, fallbackInfo?: ModelInfo) => {
+          const p = priceOf(pid, m, fallbackInfo);
           return p && u ? ((u.prompt_tokens - (u.cached ?? 0)) * p.input + (u.cached ?? 0) * (p.cached ?? p.input) + u.completion_tokens * p.output) / 1e6 : 0;
         };
         let usd = 0;
@@ -631,22 +658,24 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           completionTokens += u?.completion_tokens ?? 0;
         };
         // a helper's request: no thinking shown and nothing streamed to the page, but paid for like the run's own
-        subRound = async (messages, tools) => {
+        subRound = async (messages, tools, target) => {
           const said = answerOnly();
-          const subProvider = subTarget?.provider ?? provider;
-          const subModel = subTarget?.model ?? model; // a cheaper or faster one may do the reading
+          const subProvider = (target?.provider as ProviderRow | undefined) ?? subTarget?.provider ?? provider;
+          const subModel = target?.model ?? subTarget?.model ?? model; // a cheaper or faster one may do the reading
+          const subTargetInfo = (target?.info as ModelInfo | undefined) ?? (subTarget ? subInfo : info);
+          const subEffort = (target?.effort as Effort | undefined) ?? effort;
           const subThoughts = !vendorOf(subProvider);
           const subParams = subProvider.id === provider.id && subModel === model ? cfg.params : settingsFor(subProvider.id, subModel).params;
           const r = await streamRound(
             subProvider,
-            { model: subModel, messages, stream: true, stream_options: { include_usage: true }, ...apiParams(subParams, subProvider), tools, tool_choice: 'required' } as ChatCompletionCreateParamsStreaming,
+            { model: subModel, messages, stream: true, stream_options: { include_usage: true }, ...apiParams(subParams, subProvider), ...effortParams(subTargetInfo, subEffort, subProvider.kind), tools, tool_choice: 'required' } as ChatCompletionCreateParamsStreaming,
             ac.signal,
             () => {},
             said.add,
             { kind: 'chat', conversationId: conv.id, notebookId: conv.notebook_id },
           );
           const { text, thought } = said.done();
-          usd += costOf(r.usage, subProvider.id, subModel);
+          usd += costOf(r.usage, subProvider.id, subModel, subTargetInfo);
           billed.prompt += r.usage?.prompt_tokens ?? 0;
           billed.cached += r.usage?.cached ?? 0;
           completionTokens += r.usage?.completion_tokens ?? 0;
@@ -1027,7 +1056,12 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         totalMs,
         // the level it answered at, as the model takes it (none: the model has no reasoning control), shown by its name
         effort: effort === 'ultra' ? effort : capEffort(info?.reasoning, effort),
-        sources: project.sources ? { ...project.sources, ...checkCites(content, cites) } : agentCites(content, cites),
+        sources: (() => {
+          if (!project.sources) return agentCites(content, cites);
+          const checked = checkCites(content, cites);
+          const suspect = Object.keys(checked.cites).length ? flagSuspectCites(content, checked.cites, cites) : undefined;
+          return { ...project.sources, ...checked, ...(suspect && { suspect }) };
+        })(),
         finishReason: ac.signal.aborted ? 'stopped' : (cut ?? finish ?? undefined), // 'length' | 'content_filter' | 'dropped' show a notice under the answer
         after, // a /compact summary: the context the chat now sends
       };

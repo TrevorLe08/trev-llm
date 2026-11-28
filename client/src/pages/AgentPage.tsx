@@ -275,7 +275,7 @@ export default function AgentPage() {
                   Plan: <span className="font-medium text-foreground">{agentModels?.plan?.model ?? 'Same as chat model'}</span>
                 </div>
                 <div>
-                  Subagents: <span className="font-medium text-foreground">{agentModels?.sub?.model ?? 'Same as chat model'}</span>
+                  Subagents: <span className="font-medium text-foreground">{agentModels?.sub?.model ?? 'Flexible (same model by default)'}</span>
                 </div>
               </div>
               <Button variant="outline" size="sm" className="h-7 text-xs" asChild>
