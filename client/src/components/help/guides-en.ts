@@ -107,6 +107,7 @@ Type \`/\` at the start of the box for commands and skills (or after a space for
 
 - **/compact** summarises the chat to free context, optionally with a request: \`/compact keep the code decisions\`. See [Tokens and context](/help/context).
 - **/tutor** *(notebook chats only)* teaches a topic from the notebook's sources one question at a time, with a diagnostic, a live skill map and a final test: \`/tutor chapter 2 cache\`. See [Notebooks](/help/notebooks).
+- **/init**, **/review**, **/plan**, **/browser**, **/learn** *(agent runs only)*: write AGENTS.md, review changes, plan before changing anything, do a task in the browser, keep what the chat taught. See [Agent](/help/agent).
 - **/skill-name** calls a skill, see [Skills](/help/skills).
 
 ## Edit, branch, regenerate, delete
@@ -141,11 +142,11 @@ The top-right button shows or hides it: **Context** (tokens used), **Skills used
 
 ## Making pictures
 
-1. Pick a drawing model under **Models → Image** (9Router, Google Gemini, or an OpenAI-style picture server on your computer) and pick **⋯ → Use this model**. **⋯ → Test** draws a test picture that is not kept.
+1. Pick a drawing model under **Models → Image** (9Router, Google Gemini, or an OpenAI-style picture server on your computer) and click **Use** on its row. **⋯ → Test** draws a test picture that is not kept.
 2. Ask in the chat: "draw a fox in the snow". The AI calls \`image_create\`; the first time the app asks, as each picture may cost money.
 3. To edit, say which picture and what to change ("make the background of fox.png blue"). Only models that take a picture as input edit the same picture; text-only models draw a new one.
 
-Pictures appear under the answer (ordinary chats), in **Created by AI** (Trevs), or in the folder (agent runs; Undo removes them). **Notebooks don't draw.** See the cost on **Usage**, under **Pictures**.
+Pictures appear under the answer (ordinary chats), in the Trev's **Files** (Trevs), or in the folder (agent runs; Undo removes them). **Notebooks don't draw.** See the cost on **Usage**, under **Pictures**.
 
 ## Tips
 
@@ -216,25 +217,35 @@ Make one with the button beside **Trevs** in the sidebar, or **New Trev** on the
 
 ## A Trev's page
 
-- **Left:** the Trev's name (the **…** menu edits its name and description or deletes it), a message box that opens a new chat in the Trev, and the **Chats** list. Hover a chat to rename or delete it, or tick several to delete them together.
-- **Right:** **Local only**, **Instructions**, **Sources**, **Created by AI**.
+- **At the top:** the Trev's name and description (the **…** menu edits them or deletes the Trev; click the icon to pick an emoji), **Run as agent** (an agent run that reads this Trev, see [Agent](/help/agent)), and three pills: **Cloud allowed / Local only** (a switch, see below), the number of **sources** with their tokens (click to go to the files; amber when they are too much to send whole) and **Instructions**.
+- **Chats** (left): the Trev's chats. Hover one to rename or delete it, or tick several to delete them together.
+- **Files** (right): one tree of your sources and the files the AI made (in bold). **Add** puts in **Files**, a **Folder** or a **New folder**.
+- **The message box** at the bottom opens a new chat in the Trev.
 
-![The right column of a Trev's page](help:project-side)
+Inside a Trev chat, the right panel has three tabs:
+
+![A Trev chat's side panel](help:project-side)
+
+| Tab | Content |
+|---|---|
+| **Files** | The Trev's files; click one to read it right in the panel (the panel widens to read, and narrows again). **Add or manage on the Trev page** leads back |
+| **Info** | Context, skills and tools used, as in an ordinary chat |
+| **Instructions** | The Trev's instructions, edited in place (**Edit**, **Save**) |
 
 ## Instructions
 
-Click **Add** (or **Edit**) on **Instructions** to tell the AI how to work in **every chat of the Trev**: role, tone, language, what to avoid, how to cite.
+Click the **Instructions** pill (or **Add instructions**) on the Trev's page, or the **Instructions** tab in a Trev chat, to tell the AI how to work in **every chat of the Trev**: role, tone, language, what to avoid, how to cite.
 
 > Example: "You are my thesis advisor. Answer in academic English, name the source file you use, and say so when the sources don't have the answer."
 
 ## Sources
 
-Click **Add** for files or whole **folders**, or drop them on the right column.
+Click **Add** above **Files** for files or whole **folders**, or drop them on the Files list.
 
 - PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), text, Markdown, CSV, code, LaTeX and pictures. Scans are not read (they are in [Notebooks](/help/notebooks)); old .doc/.xls/.ppt are not supported.
 - Up to 1000 files, 200 MB per Trev. Folders keep their structure. \`node_modules\`, \`.git\`, \`dist\`, \`build\`, \`.venv\`… are skipped.
-- Hover a file or folder to rename it (type a path with a folder to move it). **New folder** makes a folder.
-- The last line gives the number of files and tokens.
+- Hover a file or folder to rename it (type a path with a folder to move it). **Add → New folder** makes a folder.
+- The sources pill at the top gives the number of files and tokens.
 
 **How the model reads them:** sources that fit in **half the model's context** (about 100k tokens at most) are sent in full with each message. Beyond that the model only sees the file list and searches and opens files itself with \`project_search\`, \`project_read\`, \`project_list\` (needs tool calling; always on in Trev chats). Pictures: up to 10 with a vision model are sent along; more, and the model opens them when needed.
 
@@ -243,12 +254,12 @@ Click **Add** for files or whole **folders**, or drop them on the right column.
 In a Trev chat the AI can **save new files**: scripts, Markdown, CSV, Word, Excel, PowerPoint, PDF ([AI-made files](/help/files)).
 
 - It **only creates**, never changes or deletes your files. A clash of names gives \`a (2).py\`. Asked for changes, it makes an edited copy beside the original.
-- Click a file to **view** it (Word, Excel and PDF show their content; PowerPoint each slide), **download** it, or **Use as a source**.
+- They show **in bold** in the Files tree. Click a file to **view** it (Word, Excel and PDF show their content; PowerPoint each slide), **download** it, or **Use as a source**.
 - Downloading an AI-written script (.bat, .ps1, .sh, .py, .js, .html…) asks first. **Read the code before running it.**
 
 ## Chats in a Trev
 
-- A Trev chat has its own address \`/trevs/…/chat/…\` and a strip with the Trev's name at the top that leads back to its page.
+- A Trev chat has its own address \`/trevs/…/chat/…\` and sits under its Trev in the sidebar; **Add or manage on the Trev page** in its Files tab leads back.
 - Trev chats take **no attachments**: dropping a file on the box adds it to Sources.
 - An ordinary chat can move into a Trev (**…** → **Move to Trev**), but **not out again** or to another Trev.
 - **Deleting a Trev deletes its chats.**
@@ -520,12 +531,12 @@ Type **/review** in an agent chat: the agent reads the uncommitted changes (git 
 ## Turning it on
 
 1. **Manage → Models → Roles**, the **Embedding** card.
-2. Pick a **provider**, then a **model** (suggestions below). Not listed? Pick **Another model** and type its name.
-3. **Use this model**. The app tries it at once; a failing model is reported and not saved. **Cloud** providers ask first, as **the text of every source** is sent once, and every question too.
+2. Pick a **provider** above the table of models (suggestions below). Not listed? Type its name under the table, beside **Not listed?**
+3. Click **Use** on its row (or **⋯ → Use this model**). The app tries it at once; a failing model is reported and not saved. **Cloud** providers ask first, as **the text of every source** is sent once, and every question too.
 
 ![Confirming before sending sources to the cloud](help:embedding-confirm)
 
-Once on, the box below shows **In use: <model>**, **Embed all sources now** and a progress bar:
+Once on, the card at the top shows the model in use with **Test** and **Turn off**, and the **Passages embedded** card under the table has **Embed all sources now** and a progress bar:
 
 ![The Embedding tab while making vectors](help:embedding-tab)
 
@@ -587,7 +598,7 @@ The AI runs no code to make files. It writes the content in Markdown and the app
 ## Where files go
 
 - **Ordinary chats:** under the answer, click to download. Deleting the chat deletes them.
-- **Trev chats:** in the Trev's **Created by AI**: preview, download, or **Use as a source** ([Trevs](/help/projects)).
+- **Trev chats:** in the Trev's **Files** (in bold): preview, download, or **Use as a source** ([Trevs](/help/projects)).
 - **Agent runs with a folder:** written straight into the folder; Undo removes them.
 
 ## What each kind looks like
@@ -685,9 +696,9 @@ The page has two views, switched at the top right:
 | **Agent · Plan** | Step 1 of a run and recovery after a failed tool call. Default **Same model** (the run's chat model) |
 | **Agent · Subagent** | Parallel helpers and Ultracode workers. Default **Flexible**: the run's model, one effort level lower for readers, or a model you name in the task |
 
-A role page has the same table as Chat models (icon, name, context, price, test, a **⋯** menu with **Use this model**, **Test**, **Settings** and, on the model in use, **Turn off**). Its provider box also has **sub providers**: a saved address and key of their own (**OpenAI-compatible** or **Google SDK**; on Voice also **HeyGen**; on Decision only the decision APIs below). A model the provider does not list can be typed under the table.
+A role page has the same table as Chat models (icon, name, context, price, test, a **Use** button, and a **⋯** menu with **Use this model**, **Test**, **Settings** and, on the model in use, **Turn off**). Its provider box also has **sub providers**: a saved address and key of their own (**OpenAI-compatible** or **Google SDK**; on Voice also **HeyGen**; on Decision only the decision APIs below). A model the provider does not list can be typed under the table.
 
-![The Agent role on Models](help:models-agent)
+![The Roles view on Models](help:models-agent)
 
 ## Each row (Chat models)
 
@@ -696,7 +707,7 @@ A role page has the same table as Chat models (icon, name, context, price, test,
 - **Price in / out:** click it to type a price, see below.
 - **Test** column: the last test's result.
 - **The ⋯ menu:** **Chat with it** (a new chat), **Test** (a short message), **Settings** (its own system prompt and parameters: temperature, top_p, max length…), **Load settings** (llama.cpp), **Hide from the model list** (kept, but not offered in chats nor by Auto; hidden models sit at the bottom, labelled **hidden**) and **Remove from this app**.
-- Above the table: **Reload** refreshes the list, **Defaults for all models** sets the settings every model starts from, **Test all** tests the list (llama.cpp: **Test loaded**).
+- Above the table: **Reload** refreshes the list, **Defaults** sets the system prompt and parameters every model starts from, **Test all** tests the list (llama.cpp: **Test loaded**).
 
 ## Search, filter and remove
 

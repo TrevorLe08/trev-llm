@@ -43,6 +43,14 @@ export const SHORTCUTS: ShortcutGroup[] = [
     ],
   },
   {
+    title: { vi: 'Panel của lượt agent', en: "An agent run's panel" },
+    items: [
+      { keys: [['Ctrl', 'P']], label: { vi: 'Mở nhanh một file (tab Files)', en: 'Go to a file (Files tab)' } },
+      { keys: [['Ctrl', 'Shift', 'Y']], label: { vi: 'Hiện / ẩn cây folder cạnh file đang xem', en: 'Show or hide the folder tree beside a file' } },
+      { keys: [['Ctrl', 'Shift', '\\']], label: { vi: 'Mở rộng khung trình duyệt', en: 'Expand the browser view' } },
+    ],
+  },
+  {
     title: { vi: 'Ô tìm kiếm', en: 'Search' },
     items: [
       { keys: [['↑'], ['↓']], label: { vi: 'Đi qua các kết quả', en: 'Move through the results' } },

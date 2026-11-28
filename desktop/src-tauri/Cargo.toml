@@ -1,6 +1,6 @@
 [package]
 name = "trev-llm"
-version = "1.2.2"
+version = "1.2.3"
 description = "Trev LLM desktop app"
 license = "MIT"
 edition = "2021"

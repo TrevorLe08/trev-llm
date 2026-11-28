@@ -107,6 +107,7 @@ Gõ \`/\` ở đầu ô cho lệnh và skill (hoặc sau dấu cách cho skill);
 
 - **/compact** tóm tắt chat để giải phóng context, có thể thêm yêu cầu: \`/compact giữ lại các quyết định về code\`. Xem [Token và context](/help/context).
 - **/tutor** *(chỉ trong chat notebook)* dạy một chủ đề từ nguồn của notebook theo kiểu vấn đáp từng câu, có đánh giá đầu vào, bản đồ kỹ năng và bài kiểm tra cuối: \`/tutor chương 2 bộ nhớ đệm\`. Xem [Notebooks](/help/notebooks).
+- **/init**, **/review**, **/plan**, **/browser**, **/learn** *(chỉ trong lượt agent)*: viết AGENTS.md, review thay đổi, lên kế hoạch trước khi sửa, làm việc trên trình duyệt, ghi lại điều chat đã dạy. Xem [Agent](/help/agent).
 - **/tên-skill** gọi một skill, xem [Skills](/help/skills).
 
 ## Sửa, nhánh, trả lời lại, xoá
@@ -141,11 +142,11 @@ Nút góc trên phải bật tắt panel: **Context** (token đã dùng), **Skil
 
 ## Tạo ảnh
 
-1. Chọn model vẽ ở **Models → Image** (9Router, Google Gemini, hoặc server ảnh kiểu OpenAI trên máy), chọn **⋯ → Use this model**. **⋯ → Test** vẽ thử một ảnh, không lưu.
+1. Chọn model vẽ ở **Models → Image** (9Router, Google Gemini, hoặc server ảnh kiểu OpenAI trên máy), bấm **Use** ở dòng của nó. **⋯ → Test** vẽ thử một ảnh, không lưu.
 2. Nhờ trong chat: "vẽ con cáo trong tuyết". AI gọi \`image_create\`; lần đầu app hỏi vì mỗi ảnh có thể tốn tiền.
 3. Sửa ảnh: nói ảnh nào và sửa gì ("đổi nền ảnh fox.png thành màu xanh"). Chỉ model nhận ảnh đầu vào mới sửa đúng ảnh cũ; model chỉ vẽ từ chữ sẽ vẽ ảnh mới.
 
-Ảnh nằm dưới câu trả lời (chat thường), trong **Created by AI** (Trev), hoặc trong folder (agent, Undo xoá được). **Notebook không vẽ ảnh.** Chi phí xem ở **Usage**, mục **Pictures**.
+Ảnh nằm dưới câu trả lời (chat thường), trong **Files** của Trev (Trev), hoặc trong folder (agent, Undo xoá được). **Notebook không vẽ ảnh.** Chi phí xem ở **Usage**, mục **Pictures**.
 
 ## Mẹo
 
@@ -216,25 +217,35 @@ Tạo Trev bằng nút cạnh chữ **Trevs** trên thanh bên, hoặc **New Tre
 
 ## Trang của một Trev
 
-- **Bên trái:** tên Trev (menu **…** để sửa tên, mô tả hoặc xoá), ô chat để mở chat mới ngay trong Trev, và danh sách **Chats**. Rê chuột vào một chat để đổi tên, xoá, hoặc tick nhiều chat để xoá cùng lúc.
-- **Bên phải:** **Local only**, **Instructions**, **Sources**, **Created by AI**.
+- **Phía trên:** tên và mô tả Trev (menu **…** để sửa hoặc xoá Trev; bấm icon để chọn emoji), nút **Run as agent** (mở lượt agent đọc Trev này, xem [Agent](/help/agent)), và ba nút tròn: **Cloud allowed / Local only** (công tắc, xem dưới), số **nguồn** kèm số token (bấm để xuống phần file; màu hổ phách khi quá nhiều để gửi nguyên văn) và **Instructions**.
+- **Chats** (bên trái): các chat của Trev. Rê chuột vào một chat để đổi tên, xoá, hoặc tick nhiều chat để xoá cùng lúc.
+- **Files** (bên phải): một cây gồm file nguồn của bạn và file AI tạo (in đậm). **Add** để thêm **Files**, một **Folder** hoặc **New folder**.
+- **Ô chat** ở dưới cùng mở chat mới ngay trong Trev.
 
-![Cột bên phải của trang Trev](help:project-side)
+Trong chat của Trev, panel bên phải có ba tab:
+
+![Panel bên cạnh của chat trong Trev](help:project-side)
+
+| Tab | Nội dung |
+|---|---|
+| **Files** | File của Trev; bấm một file để đọc ngay trong panel (panel tự mở rộng để đọc, rồi thu lại). **Add or manage on the Trev page** để quay về trang Trev |
+| **Info** | Context, skill và tool đã dùng, như chat thường |
+| **Instructions** | Lời dặn của Trev, sửa ngay tại chỗ (**Edit**, **Save**) |
 
 ## Instructions
 
-Bấm **Add** (hoặc **Edit**) ở **Instructions** để dặn AI cách làm việc trong **mọi chat của Trev**: vai trò, giọng văn, ngôn ngữ, điều cần tránh, cách trích nguồn.
+Bấm nút **Instructions** (hoặc **Add instructions**) trên trang Trev, hoặc tab **Instructions** trong chat Trev, để dặn AI cách làm việc trong **mọi chat của Trev**: vai trò, giọng văn, ngôn ngữ, điều cần tránh, cách trích nguồn.
 
 > Ví dụ: "Bạn là cố vấn luận văn của tôi. Trả lời bằng tiếng Việt học thuật, nêu tên file nguồn khi dùng, nói rõ nếu nguồn không có thông tin."
 
 ## Sources
 
-Bấm **Add** để thêm file hoặc cả **folder**, hoặc kéo thả vào cột phải.
+Bấm **Add** phía trên **Files** để thêm file hoặc cả **folder**, hoặc kéo thả vào danh sách file.
 
 - Nhận PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), text, Markdown, CSV, code, LaTeX và ảnh. Không đọc chữ trong bản scan (scan đọc được trong [Notebooks](/help/notebooks)); không nhận .doc/.xls/.ppt đời cũ.
 - Tối đa 1000 file, 200 MB mỗi Trev. Folder giữ nguyên cấu trúc. Tự bỏ qua \`node_modules\`, \`.git\`, \`dist\`, \`build\`, \`.venv\`…
-- Rê chuột vào file hay folder để đổi tên (gõ đường dẫn có folder để chuyển file). **New folder** tạo folder.
-- Dòng cuối cho biết số file và số token.
+- Rê chuột vào file hay folder để đổi tên (gõ đường dẫn có folder để chuyển file). **Add → New folder** tạo folder.
+- Nút nguồn ở phía trên cho biết số file và số token.
 
 **Model đọc nguồn thế nào:** nguồn vừa trong **nửa context** của model (tối đa khoảng 100k token) thì được gửi nguyên văn kèm mỗi tin. Nhiều hơn thì model chỉ thấy danh sách file và tự tìm, tự mở bằng \`project_search\`, \`project_read\`, \`project_list\` (cần tool calling; luôn bật trong chat Trev). Ảnh: tối đa 10 ảnh với model có vision thì gửi kèm, nhiều hơn thì model tự mở khi cần.
 
@@ -243,12 +254,12 @@ Bấm **Add** để thêm file hoặc cả **folder**, hoặc kéo thả vào c�
 AI trong chat Trev có thể **lưu file mới**: script, Markdown, CSV, Word, Excel, PowerPoint, PDF ([AI tạo file](/help/files)).
 
 - AI **chỉ tạo mới**, không sửa hay xoá file của bạn. Trùng tên thì thành \`a (2).py\`. Nhờ sửa thì AI tạo bản sao đã sửa cạnh bản gốc.
-- Bấm file để **xem** (Word, Excel, PDF hiện nội dung; PowerPoint hiện từng slide), **tải về**, hoặc **Use as a source**.
+- File AI tạo hiện **in đậm** trong cây Files. Bấm file để **xem** (Word, Excel, PDF hiện nội dung; PowerPoint hiện từng slide), **tải về**, hoặc **Use as a source**.
 - Tải script do AI viết (.bat, .ps1, .sh, .py, .js, .html…) thì app hỏi lại. **Đọc code trước khi chạy.**
 
 ## Chat trong Trev
 
-- Chat Trev có địa chỉ riêng \`/trevs/…/chat/…\`, và dải tên Trev ở đầu chat để quay về trang Trev.
+- Chat Trev có địa chỉ riêng \`/trevs/…/chat/…\` và nằm dưới Trev của nó trên thanh bên; **Add or manage on the Trev page** ở tab Files để quay về trang Trev.
 - Chat Trev **không đính kèm file**: kéo file vào ô chat là thêm vào Sources.
 - Chat thường chuyển vào Trev được (menu **…** → **Move to Trev**), nhưng **không chuyển ra** hay sang Trev khác.
 - **Xoá Trev là xoá luôn các chat bên trong.**
@@ -520,12 +531,12 @@ Gõ **/review** trong chat agent: agent đọc các thay đổi chưa commit (gi
 ## Bật lên
 
 1. **Manage → Models → Roles**, thẻ **Embedding**.
-2. Chọn **provider** rồi **model** (gợi ý bên dưới). Không có trong danh sách thì chọn **Another model** để gõ tên.
-3. **Use this model**. App thử model ngay; lỗi thì báo và không lưu. Provider **cloud** hỏi xác nhận trước, vì **toàn bộ chữ của mọi nguồn** sẽ được gửi lên một lần, và mỗi câu hỏi cũng vậy.
+2. Chọn **provider** phía trên bảng model (gợi ý bên dưới). Không có trong danh sách thì gõ tên ở ô **Not listed?** dưới bảng.
+3. Bấm **Use** ở dòng của model (hoặc **⋯ → Use this model**). App thử model ngay; lỗi thì báo và không lưu. Provider **cloud** hỏi xác nhận trước, vì **toàn bộ chữ của mọi nguồn** sẽ được gửi lên một lần, và mỗi câu hỏi cũng vậy.
 
 ![Hỏi xác nhận trước khi gửi nguồn lên cloud](help:embedding-confirm)
 
-Bật xong, khung bên dưới hiện **In use: <model>**, nút **Embed all sources now** và thanh tiến độ:
+Bật xong, thẻ trên cùng hiện model đang dùng kèm **Test** và **Turn off**, còn thẻ **Passages embedded** dưới bảng có nút **Embed all sources now** và thanh tiến độ:
 
 ![Tab Embedding khi đang tạo vector](help:embedding-tab)
 
@@ -587,7 +598,7 @@ AI không chạy code để tạo file. Nó viết nội dung bằng Markdown, a
 ## File nằm ở đâu
 
 - **Chat thường:** dưới câu trả lời, bấm để tải. Xoá chat thì file bị xoá.
-- **Chat Trev:** trong **Created by AI** của Trev: xem trước, tải, hoặc **Use as a source** ([Trevs](/help/projects)).
+- **Chat Trev:** trong **Files** của Trev (in đậm): xem trước, tải, hoặc **Use as a source** ([Trevs](/help/projects)).
 - **Agent có folder:** agent ghi thẳng vào folder; Undo xoá được.
 
 ## Mỗi loại trông thế nào
@@ -685,9 +696,9 @@ Trang có hai chế độ xem, đổi ở góc trên bên phải:
 | **Agent · Plan** | Bước đầu của lượt chạy và khi sửa lỗi gọi tool. Mặc định **Same model** (cùng model với chat) |
 | **Agent · Subagent** | Helper song song và worker của Ultracode. Mặc định **Flexible**: model của lượt chạy, subagent đọc thấp hơn một mức effort, hoặc model bạn ghi trong việc giao |
 
-Trang của một vai trò có bảng giống Chat models (icon, tên, context, giá, test, menu **⋯** với **Use this model**, **Test**, **Settings** và, ở model đang dùng, **Turn off**). Ô provider có thêm **sub provider**: một địa chỉ và key riêng lưu sẵn (**OpenAI-compatible** hoặc **Google SDK**; Voice có thêm **HeyGen**; Decision chỉ có các API quyết định bên dưới). Model provider không liệt kê thì gõ tên ở dưới bảng.
+Trang của một vai trò có bảng giống Chat models (icon, tên, context, giá, test, nút **Use**, và menu **⋯** với **Use this model**, **Test**, **Settings** và, ở model đang dùng, **Turn off**). Ô provider có thêm **sub provider**: một địa chỉ và key riêng lưu sẵn (**OpenAI-compatible** hoặc **Google SDK**; Voice có thêm **HeyGen**; Decision chỉ có các API quyết định bên dưới). Model provider không liệt kê thì gõ tên ở dưới bảng.
 
-![Vai trò Agent trong Models](help:models-agent)
+![Chế độ Roles trong Models](help:models-agent)
 
 ## Mỗi dòng (Chat models)
 
@@ -696,7 +707,7 @@ Trang của một vai trò có bảng giống Chat models (icon, tên, context, 
 - **Price in / out:** bấm để gõ giá, xem dưới.
 - Cột **Test:** kết quả lần thử gần nhất.
 - **Menu ⋯:** **Chat with it** (chat mới), **Test** (gửi thử một tin ngắn), **Settings** (system prompt và tham số riêng: temperature, top_p, độ dài tối đa…), **Load settings** (llama.cpp), **Hide from the model list** (giữ lại nhưng không hiện khi chat, Auto cũng bỏ qua; model ẩn nằm cuối bảng, nhãn **hidden**) và **Remove from this app**.
-- Phía trên bảng: **Reload** tải lại danh sách, **Defaults for all models** đặt cài đặt khởi đầu cho mọi model, **Test all** thử cả danh sách (llama.cpp: **Test loaded**).
+- Phía trên bảng: **Reload** tải lại danh sách, **Defaults** đặt system prompt và tham số khởi đầu cho mọi model, **Test all** thử cả danh sách (llama.cpp: **Test loaded**).
 
 ## Tìm, lọc và gỡ
 
@@ -783,7 +794,7 @@ Dưới ô chat luôn có một dòng cho biết tin nhắn đi đâu. Gửi fil
 ## Local only
 
 - **Cả app:** Settings → Privacy → **Local only mode**. Server từ chối mọi yêu cầu tới provider cloud, kể cả embedding, ảnh, giọng đọc, đặt tên chat và web của agent.
-- **Một Trev:** công tắc **Local only** ở cột phải trang Trev. Chat đã dùng model cloud thì không chuyển vào Trev local only được.
+- **Một Trev:** công tắc **Local only** ở đầu trang Trev. Chat đã dùng model cloud thì không chuyển vào Trev local only được.
 
 ## Hồ sơ
 

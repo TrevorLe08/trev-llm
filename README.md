@@ -90,7 +90,7 @@ It is a web app served from your own computer (a Node.js server and a React page
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark; your own palette, font and background picture or looping video, which you can switch off without deleting it |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides in Vietnamese and English |
 
-## What's new since 1.2.2
+## What's new in 1.2.3
 
 - **Agent page:** laid out like a new chat, with the message box at the bottom. A **Where it works** card lists your latest projects and **Conversation (No project)**, with **New project**, **Notebooks**, a Trev to read and **Settings** at its foot; a **Study** card holds the study jobs. **Run settings** gathers Plan first, Limits and the new **Progress notes**; Approval is picked in the message box and the project on the strip above it.
 - **Subagents:** they run on the run's own model (one effort level lower for readers, the same for workers) unless you name another in your task, from any provider you may use.
@@ -99,6 +99,7 @@ It is a web app served from your own computer (a Node.js server and a React page
 - **Usage:** compact totals with sparklines, a stacked area chart split by token type, model, provider or use, tokens / requests / cost for every chart, chat replies grouped by mode (Agent, Notebook, Trev, Ordinary), and models grouped across providers.
 - **Skills:** drop a `.zip` or a skill folder onto the Skills page to install it; notebooks take dropped folders too.
 - **Desktop:** the bundled server shows as `trev-llm-server.exe` in Task Manager, and the app's icon is on its file pickers.
+- **Help:** guides rewritten for the new Agent, Models, Usage and Trev pages, the agent commands and shortcuts listed, and every screenshot retaken, light and dark (`pnpm help-shots`).
 
 ## What's new in 1.2.2
 
@@ -311,6 +312,7 @@ Tests live in `server/tests/` and `client/tests/`, mirroring `src/`.
 | `pnpm dev` | Runs the server and the page with hot reload |
 | `pnpm app` | Builds if needed and opens the app in its own window |
 | `pnpm desktop` | Builds the Windows installer (needs Rust) |
+| `pnpm help-shots` | Retakes the Help screenshots, light and dark, from a sandbox app with sample models and data (your own data is not used) |
 | `pnpm test` | Runs the server and client tests |
 | `pnpm build` | Type-checks the server, builds the client |
 | `pnpm --filter server rag-eval data/rag-eval/<set>.json [--show]` | Scores a notebook's passage search on a set of questions with known answers |

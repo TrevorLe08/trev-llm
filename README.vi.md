@@ -89,7 +89,7 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp, tắt được mà không phải xoá |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
 
-## Có gì mới từ sau 1.2.2
+## Có gì mới ở 1.2.3
 
 - **Trang Agent:** bày như một chat mới, ô nhập ở dưới cùng. Thẻ **Where it works** liệt kê các project gần nhất và **Conversation (No project)**, chân thẻ có **New project**, **Notebooks**, Trev được đọc và **Settings**; thẻ **Study** chứa các việc học. **Run settings** gom Plan first, Limits và **Progress notes** mới; Approval chọn ngay trong ô nhập, project chọn ở dải phía trên.
 - **Subagent:** chạy bằng chính model của lượt (subagent đọc thấp hơn một mức effort, worker giữ nguyên), trừ khi bạn ghi tên model khác trong việc giao, ở bất kỳ provider nào bạn được dùng.
@@ -98,6 +98,7 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 - **Usage:** ô tổng gọn kèm biểu đồ nhỏ, biểu đồ vùng xếp chồng tách theo loại token, model, provider hoặc việc, chọn token / số lần gọi / tiền cho mọi biểu đồ, câu trả lời chat gom theo chế độ (Agent, Notebook, Trev, chat thường), model gom chung giữa các provider.
 - **Skill:** thả file `.zip` hay thư mục skill vào trang Skills để cài; notebook cũng nhận thư mục thả vào.
 - **Desktop:** server đi kèm hiện tên `trev-llm-server.exe` trong Task Manager, hộp chọn file có icon của app.
+- **Help:** viết lại hướng dẫn theo trang Agent, Models, Usage và Trev mới, thêm các lệnh và phím tắt của agent, chụp lại mọi ảnh, sáng và tối (`pnpm help-shots`).
 
 ## Có gì mới ở 1.2.2
 
@@ -310,6 +311,7 @@ Test nằm ở `server/tests/` và `client/tests/`, cùng cấu trúc với `src
 | `pnpm dev` | Chạy server và trang, tự tải lại khi sửa code |
 | `pnpm app` | Build nếu cần rồi mở app trong cửa sổ riêng |
 | `pnpm test` | Chạy test của server và client |
+| `pnpm help-shots` | Chụp lại ảnh trong Help, sáng và tối, từ một bản app riêng có model và dữ liệu mẫu (không dùng dữ liệu của bạn) |
 | `pnpm build` | Kiểm kiểu server, build client |
 | `pnpm --filter server rag-eval data/rag-eval/<bộ>.json [--show]` | Chấm việc tìm đoạn của một notebook trên bộ câu hỏi có đáp án |
 
