@@ -17,7 +17,7 @@ const GROUPS = [
 
 // The icon button beside a model or provider; it opens a picker of company logos and emoji. `guess` is what shows when
 // nothing is picked, `onPick(null)` goes back to it.
-export default function IconPicker({ name, icon, guess, onPick }: { name: string; icon?: string; guess: Icon | null; onPick: (icon: string | null) => void }) {
+export default function IconPicker({ name, icon, guess, onPick, size = 'size-4' }: { name: string; icon?: string; guess: Icon | null; onPick: (icon: string | null) => void; size?: string }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<'logos' | 'emoji'>(icon && !icon.startsWith(LOGO_PREFIX) ? 'emoji' : 'logos');
   const [group, setGroup] = useState<(typeof GROUPS)[number][0]>('popular');
@@ -39,7 +39,7 @@ export default function IconPicker({ name, icon, guess, onPick }: { name: string
         title="Change the icon"
         className="cursor-pointer rounded p-0.5 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
-        <IconView icon={pickedIcon(icon) ?? guess} className="size-4" />
+        <IconView icon={pickedIcon(icon) ?? guess} className={size} />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content

@@ -1,13 +1,12 @@
-import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Power } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { providersQuery, queryClient } from '@/api/queries.ts';
-import ModelPicker, { changedFrom, choiceTarget, type ModelChoice } from '@/components/models/ModelPicker.tsx';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { choiceTarget, type ModelChoice } from '@/components/models/ModelPicker.tsx';
+import ModelCard, { EmptyModelCard, RoleHeader } from '@/components/models/ModelCard.tsx';
+import RoleModels from '@/components/models/RoleModels.tsx';
+import ModelConfigDialog, { type ConfigTarget } from '@/components/models/ModelConfig.tsx';
 
 export const titleQuery = { queryKey: ['title-model'], queryFn: () => api<{ choice: ModelChoice | null }>('/settings/title') };
 
@@ -17,10 +16,10 @@ export default function TitlePanel() {
   const { data: st } = useQuery(titleQuery);
   const [draft, setDraft] = useState<ModelChoice | null>(null);
   const [saving, setSaving] = useState(false);
+  const [config, setConfig] = useState<ConfigTarget | null>(null);
   const pick = draft ?? st?.choice ?? { providerId: '', model: '' };
   const target = choiceTarget(pick, providers);
   const using = choiceTarget(st?.choice, providers);
-  const changed = changedFrom(pick, st?.choice);
 
   // the server tries the model on a sample chat first, and says the title it wrote
   const save = async (choice: ModelChoice | null) => {
@@ -37,37 +36,47 @@ export default function TitlePanel() {
     }
   };
 
+  const settingsOf = providers.find((p) => p.id === st?.choice?.providerId);
+  // a sample title written with it, not kept
+  const test = async () => `"${(await api<{ sample: string }>('/settings/title/test', 'POST', { choice: st!.choice })).sample}"`;
+
   return (
     <div className="space-y-4">
-      <p className="max-w-3xl text-sm text-muted-foreground">
-        The model that names a chat once its first reply is done: a few words that sum the chat up, in its language, in place of the first line of your message. A chat you renamed keeps
-        its name. A small, fast model is enough; its tokens show on the Usage page as Chat titles. For a key no provider holds, add a sub provider.
-      </p>
+      <RoleHeader
+        summary="Names each chat automatically after its first exchange."
+        details={
+          <p>
+            Writes a short summary title in the chat&apos;s language once its first reply finishes, replacing the first line of your message. Any chat you rename manually keeps its name. A small, fast model is enough; token usage appears on Usage under Chat titles. Add a sub provider for keys your main providers don&apos;t hold.
+          </p>
+        }
+        warning={target?.location === 'cloud' ? <>Cloud: the start of each chat&apos;s first message and reply is sent to {target.name}. Chats in a local-only Trev keep their first-line title.</> : undefined}
+      />
 
-      <div className="flex flex-wrap items-start gap-2">
-        <ModelPicker tab="title" label="Title" value={pick} onChange={setDraft} />
-        <Button disabled={!changed || saving} onClick={() => void save(pick)}>
-          {saving && <Spinner kind="busy" />} Use this model
-        </Button>
-        {st?.choice && (
-          <Button variant="outline" disabled={saving} onClick={() => void save(null)}>
-            <Power /> Turn off
-          </Button>
-        )}
-      </div>
-      {target?.location === 'cloud' && <p className="text-sm text-amber-600">Cloud: the start of each chat&apos;s first message and reply is sent to {target.name}. Chats in a local-only Trev keep their first-line title.</p>}
-
-      <div className="flex max-w-3xl flex-wrap items-center gap-2 rounded-lg border bg-card p-4 text-sm">
-        {st?.choice ? (
-          <>
-            <span className="text-muted-foreground">In use:</span>
-            <span className="font-medium">{st.choice.model}</span>
-            <Badge variant="secondary">{using?.name ?? 'provider removed'}</Badge>
-          </>
-        ) : (
-          <span className="text-muted-foreground">Off: a chat is named after the first line of its first message.</span>
-        )}
-      </div>
+      {st?.choice ? (
+        <ModelCard
+          choice={st.choice}
+          provider={using?.name}
+          busy={saving}
+          testTitle="Name a sample chat with it"
+          onTest={test}
+          // a provider's model has its own settings (system prompt, parameters) the title is written with; a sub provider's does not
+          onSettings={settingsOf ? () => setConfig({ providerId: st.choice!.providerId, model: st.choice!.model, title: `Settings: ${st.choice!.model}`, llama: settingsOf.kind === 'llamacpp' }) : undefined}
+          onOff={() => void save(null)}
+        />
+      ) : (
+        <EmptyModelCard text="Off — chats are named after the first line of your first message." />
+      )}
+      <RoleModels
+        tab="title"
+        browse={pick}
+        onBrowse={setDraft}
+        inUse={st?.choice}
+        busy={saving}
+        onUse={(c) => void save(c)}
+        onOff={() => void save(null)}
+        onSettings={(c) => setConfig({ providerId: c.providerId, model: c.model, title: `Settings: ${c.model}`, llama: providers.find((p) => p.id === c.providerId)?.kind === 'llamacpp' })}
+      />
+      <ModelConfigDialog target={config} onClose={() => setConfig(null)} />
     </div>
   );
 }

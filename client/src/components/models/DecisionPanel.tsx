@@ -1,15 +1,13 @@
-import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Power } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { providersQuery, queryClient } from '@/api/queries.ts';
-import ModelPicker, { changedFrom, choiceTarget, type ModelChoice } from '@/components/models/ModelPicker.tsx';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { choiceTarget, type ModelChoice } from '@/components/models/ModelPicker.tsx';
+import ModelCard, { EmptyModelCard, RoleHeader } from '@/components/models/ModelCard.tsx';
+import RoleModels from '@/components/models/RoleModels.tsx';
 
-const decisionQuery = { queryKey: ['decision-model'], queryFn: () => api<{ choice: ModelChoice | null }>('/settings/decision') };
+export const decisionQuery = { queryKey: ['decision-model'], queryFn: () => api<{ choice: ModelChoice | null }>('/settings/decision') };
 
 // The decision model Auto asks what a message needs (server models/decision.ts). Off: Auto guesses from keywords.
 export default function DecisionPanel() {
@@ -20,7 +18,6 @@ export default function DecisionPanel() {
   const pick = draft ?? st?.choice ?? { providerId: '', model: '' };
   const target = choiceTarget(pick, providers);
   const using = choiceTarget(st?.choice, providers);
-  const changed = changedFrom(pick, st?.choice);
 
   // the server asks the model about a sample message first, and says what it answered
   const save = async (choice: ModelChoice | null) => {
@@ -37,44 +34,31 @@ export default function DecisionPanel() {
     }
   };
 
+  // what it answers about a sample message, not kept
+  const test = async () => `"${(await api<{ sample: string }>('/settings/decision/test', 'POST', { choice: st!.choice })).sample}"`;
+
   return (
     <div className="space-y-4">
-      <p className="max-w-3xl text-sm text-muted-foreground">
-        A decision model, such as Jev, answers with a choice instead of writing text. When a chat&apos;s model is Auto, it reads your message first and says what it needs: code,
-        careful reasoning, a quick answer or anything else, and Auto picks the model for that. A provider is asked at its /systemone endpoint (9Router has one); for TypeSafe, OpenRouter, Ollama, Vercel or
-        Google&apos;s own decision API, add a sub provider. If it fails or takes over 3 seconds, Trev does what it did without one. Its tokens show on the Usage page as Decisions.
-      </p>
-      <ul className="max-w-3xl list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-        <li>Auto: what the message needs picks the model; how hard it is picks the reasoning effort, when you left it unset.</li>
-        <li>Notebooks: when the passages found do not answer the question, the AI is told to search again before saying the sources do not cover it.</li>
-        <li>Agent: a command it rates risky (deletes, overwrites, reaches outside the folder) asks you once, even with Always or &quot;Ask nothing&quot;.</li>
-        <li>Secrets: before a message goes to a cloud model, a key or password in it makes Trev ask first. Keys are found by their shape; a decision model on this computer (Ollama) checks the rest too.</li>
-      </ul>
-
-      <div className="flex flex-wrap items-start gap-2">
-        <ModelPicker tab="decision" label="Decision" value={pick} onChange={setDraft} />
-        <Button disabled={!changed || saving} onClick={() => void save(pick)}>
-          {saving && <Spinner kind="busy" />} Use this model
-        </Button>
-        {st?.choice && (
-          <Button variant="outline" disabled={saving} onClick={() => void save(null)}>
-            <Power /> Turn off
-          </Button>
-        )}
-      </div>
-      {target?.location === 'cloud' && <p className="text-sm text-amber-600">Cloud: the start of each message sent with Auto goes to {target.name}. In a local-only Trev, Auto keeps guessing from keywords.</p>}
-
-      <div className="flex max-w-3xl flex-wrap items-center gap-2 rounded-lg border bg-card p-4 text-sm">
-        {st?.choice ? (
+      <RoleHeader
+        summary="Classifies messages for Auto routing, notebook retries, risky commands and secret checks."
+        details={
           <>
-            <span className="text-muted-foreground">In use:</span>
-            <span className="font-medium">{st.choice.model}</span>
-            <Badge variant="secondary">{using?.name ?? 'provider removed'}</Badge>
+            <p>
+              A decision model (such as Jev) answers with a choice instead of writing prose. Providers are queried at their <code>/systemone</code> endpoint (or add a sub provider for TypeSafe, OpenRouter, Ollama, Vercel, or Google&apos;s decision API). If it fails or takes over 3 seconds, Trev falls back cleanly. Token usage appears on Usage as Decisions.
+            </p>
+            <ul className="list-disc space-y-1 pl-4">
+              <li>Auto: picks the model and reasoning effort from what the message needs.</li>
+              <li>Notebooks: prompts the AI to search again when initial passages don&apos;t answer the question.</li>
+              <li>Agent: forces a confirmation prompt for risky commands even when set to Always / Ask nothing.</li>
+              <li>Secrets: checks messages for keys or passwords before sending them to cloud models.</li>
+            </ul>
           </>
-        ) : (
-          <span className="text-muted-foreground">Off: Auto guesses what a message needs from its keywords.</span>
-        )}
-      </div>
+        }
+        warning={target?.location === 'cloud' ? <>Cloud: the start of each message sent with Auto goes to {target.name}. In a local-only Trev, Auto keeps guessing from keywords.</> : undefined}
+      />
+
+      {st?.choice ? <ModelCard choice={st.choice} provider={using?.name} busy={saving} testTitle="Ask it about a sample bug fix" onTest={test} onOff={() => void save(null)} /> : <EmptyModelCard text="Off — Auto guesses what each message needs from keywords." />}
+      <RoleModels tab="decision" browse={pick} onBrowse={setDraft} inUse={st?.choice} busy={saving} onUse={(c) => void save(c)} onOff={() => void save(null)} />
     </div>
   );
 }

@@ -221,12 +221,14 @@ export default function ModelPicker({
   onChange,
   label,
   sameModel,
+  browse,
 }: {
   tab: PickerTab;
   value: ModelChoice;
   onChange: (c: ModelChoice) => void;
   label: string;
   sameModel?: { selected: boolean; onPick: () => void };
+  browse?: boolean; // the provider only: a table lists its models (RoleModels)
 }) {
   const { data: providers = [] } = useQuery(providersQuery);
   const { data: subs = [] } = useQuery(subProvidersQuery);
@@ -271,7 +273,7 @@ export default function ModelPicker({
             onChange(e ? subChoice(e) : { providerId: v, model: '' });
           }}
         />
-        {free ? (
+        {browse ? null : free ? (
           <>
             <Input className="w-80" placeholder="Model name" value={value.model} onChange={(e) => onChange({ ...value, model: e.target.value })} aria-label={`${label} model`} autoFocus={typing} />
             {models.length > 0 && (
@@ -327,7 +329,7 @@ export default function ModelPicker({
           </Button>
         </div>
       )}
-      {error && <p className="text-sm text-destructive">{(error as Error).message}</p>}
+      {error && !browse && <p className="text-sm text-destructive">{(error as Error).message}</p>}
       {dialog && (
         <SubProviderDialog
           tab={tab}

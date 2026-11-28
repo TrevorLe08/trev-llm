@@ -33,6 +33,9 @@ export const setImageChoice = (c: ImageChoice | null) => setSetting('image', c &
 
 export const ASPECTS = ['1:1', '16:9', '9:16', '4:3', '3:4'] as const;
 export type Aspect = (typeof ASPECTS)[number];
+// The shape of a picture when the AI names none (Image tab).
+export const defaultAspect = (): Aspect => ((ASPECTS as readonly string[]).includes(getSetting('image-aspect') ?? '') ? (getSetting('image-aspect') as Aspect) : '1:1');
+export const setDefaultAspect = (a: Aspect) => setSetting('image-aspect', a);
 const SIZES: Record<Aspect, string> = { '1:1': '1024x1024', '16:9': '1536x1024', '9:16': '1024x1536', '4:3': '1024x768', '3:4': '768x1024' };
 const MAX_BYTES = 20 * 1024 * 1024;
 const NAMED = /image|imagen|dall-e|gpt-image|flux|sdxl|stable-diffusion|banana/i;
@@ -99,7 +102,7 @@ async function googlePicture(p: ProviderRow, model: string, prompt: string, aspe
 export async function makeImage(c: ImageChoice, o: { prompt: string; aspect?: Aspect; inputs?: Picture[]; conv?: Pick<ConversationRow, 'id' | 'project_id'> }, signal?: AbortSignal): Promise<Picture> {
   const p = choiceProvider(c);
   assertMayUse(p, o.conv);
-  const aspect = o.aspect ?? '1:1';
+  const aspect = o.aspect ?? defaultAspect();
   const inputs = o.inputs ?? [];
   const use = { kind: 'image' as const, conversationId: o.conv?.id };
   let bytes: Uint8Array;
@@ -251,7 +254,7 @@ export function imageTool(store: PictureStore, conv: Pick<ConversationRow, 'id' 
           {
             prompt: { type: 'string', description: "What to draw, in English and in detail; for a change, what to change. The user's own prompt: copied exactly" },
             name: { type: 'string', description: 'File name, e.g. red-fox.png' },
-            aspect: { type: 'string', enum: [...ASPECTS], description: 'Shape: 1:1 square (default), 16:9 wide, 9:16 tall, 4:3, 3:4' },
+            aspect: { type: 'string', enum: [...ASPECTS], description: `Shape: 1:1 square, 16:9 wide, 9:16 tall, 4:3, 3:4 (${defaultAspect()} when left out)` },
             from: { type: 'array', items: { type: 'string' }, description: 'Pictures to start from, by file name: one the user sent, one made earlier, or one in the files' },
           },
           ['prompt', 'name'],
@@ -261,7 +264,7 @@ export function imageTool(store: PictureStore, conv: Pick<ConversationRow, 'id' 
           o.held?.();
           const prompt = String(a.prompt ?? '').trim();
           if (!prompt) return { ok: false, text: 'Give a prompt: what to draw' };
-          const aspect = (ASPECTS as readonly string[]).includes(String(a.aspect)) ? (String(a.aspect) as Aspect) : '1:1';
+          const aspect = (ASPECTS as readonly string[]).includes(String(a.aspect)) ? (String(a.aspect) as Aspect) : defaultAspect();
           const from = (Array.isArray(a.from) ? a.from : a.from ? [a.from] : []).map(String).slice(0, 4);
           const inputs: Picture[] = [];
           for (const n of from) {

@@ -82,6 +82,8 @@ export const toolAllowQuery = queryOptions({ queryKey: ['tool-allow'], queryFn: 
 
 export const modelSettingsQuery = queryOptions({ queryKey: ['model-settings'], queryFn: () => api<ModelSettings[]>('/model-settings') });
 export const modelPricesQuery = queryOptions({ queryKey: ['model-prices'], queryFn: () => api<ModelPrice[]>('/model-prices') });
+// the icons picked for models of every provider and sub provider
+export const modelIconsQuery = queryOptions({ queryKey: ['model-icons'], queryFn: () => api<{ providerId: string; model: string; icon: string }[]>('/model-icons') });
 export const usageQuery = (range: string, page = 0, f?: UsageFilter) =>
   queryOptions({
     queryKey: ['usage', range, page, f],

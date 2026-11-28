@@ -679,7 +679,7 @@ code,
   color: color-mix(in oklab, var(--foreground) 82%, var(--background));
 }
 /* nor on what has a surface of its own: cards, code blocks and intelligent UI (not-prose), fields, the chat box */
-.has-app-image main :is(.bg-primary, .bg-card, [class*='bg-card/'], .not-prose, pre, .border-input, .composer-frame) {
+.has-app-image main :is(.bg-primary, .bg-card, [class*='bg-card/'], .filter-pill, .not-prose, pre, .border-input, .composer-frame) {
   text-shadow: none;
 }
 /* text painted with a clipped gradient (Ultracode, the shimmer): a text-shadow is drawn over the gradient and hid it, so
@@ -689,7 +689,37 @@ code,
   filter: drop-shadow(0 0 3px var(--background)) drop-shadow(0 0 8px var(--background));
 }
 .has-app-image :is(.border-input.bg-transparent, [data-slot='button'][class*='dark:bg-input/30']) {
-  background-color: var(--card);
+  background-color: color-mix(in oklab, var(--background) 74%, transparent);
+  border-color: color-mix(in oklab, var(--foreground) 22%, transparent);
+  backdrop-filter: blur(12px);
+}
+/* the blur makes a field a layer of its own, painted over an icon placed on it before it (a search field's magnifier) */
+.has-app-image .relative > svg.absolute {
+  z-index: 1;
+}
+.has-app-image .filter-pill {
+  background-color: color-mix(in oklab, var(--background) 78%, transparent);
+  border-color: color-mix(in oklab, var(--foreground) 22%, transparent);
+  color: color-mix(in oklab, var(--foreground) 92%, transparent);
+  backdrop-filter: blur(12px);
+}
+.has-app-image .bg-card .filter-pill {
+  background-color: color-mix(in oklab, var(--background) 55%, transparent);
+  backdrop-filter: none;
+}
+.has-app-image .filter-pill[aria-checked='true'],
+.has-app-image .bg-card .filter-pill[aria-checked='true'] {
+  background-color: color-mix(in oklab, var(--primary) 26%, color-mix(in oklab, var(--background) 82%, transparent));
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.dark.has-app-image .filter-pill[aria-checked='true'],
+.dark.has-app-image .bg-card .filter-pill[aria-checked='true'] {
+  color: color-mix(in oklab, var(--primary) 82%, #ffffff);
+}
+.has-app-image [role='tablist'].bg-muted {
+  background-color: color-mix(in oklab, var(--background) 68%, transparent);
+  border: 1px solid color-mix(in oklab, var(--foreground) 14%, transparent);
   backdrop-filter: blur(12px);
 }
 .composer-frame:has(.composer-box:focus-within) {

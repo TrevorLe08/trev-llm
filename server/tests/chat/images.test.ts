@@ -104,7 +104,7 @@ test('a picture is known by its bytes; names get its real extension; Gemini requ
 
 test('the Image tab: 9Router-style list, pick, try; a cloud provider is refused in local-only mode', async () => {
   assert.deepEqual((await call('POST', '/settings/image/models', { providerId: 'lm' })).data, ['cf/flux-1-schnell']);
-  assert.deepEqual((await call('GET', '/settings/image')).data, { choice: null });
+  assert.deepEqual((await call('GET', '/settings/image')).data, { choice: null, aspect: '1:1' });
   const tried = await call('POST', '/settings/image/test', { choice: { providerId: 'lm', model: 'cf/flux-1-schnell' }, prompt: 'a red fox', aspect: '9:16' });
   assert.equal(tried.data.url, `data:image/png;base64,${PNG.toString('base64')}`);
   assert.deepEqual(drawn.at(-1), { model: 'cf/flux-1-schnell', prompt: 'a red fox', n: 1, size: '1024x1536', response_format: 'b64_json', aspect_ratio: '9:16' });
@@ -116,7 +116,11 @@ test('the Image tab: 9Router-style list, pick, try; a cloud provider is refused 
   setLocalOnlyMode(true);
   assert.match((await call('PUT', '/settings/image', { choice: { providerId: 'far', model: 'x' } })).data.error, /Local only mode is on/);
   setLocalOnlyMode(false);
-  assert.deepEqual((await call('PUT', '/settings/image', { choice: { providerId: 'lm', model: 'cf/flux-1-schnell' } })).data, { choice: { providerId: 'lm', model: 'cf/flux-1-schnell' } });
+  assert.deepEqual((await call('PUT', '/settings/image', { choice: { providerId: 'lm', model: 'cf/flux-1-schnell' } })).data, { choice: { providerId: 'lm', model: 'cf/flux-1-schnell' }, aspect: '1:1' });
+  // the shape a picture takes when the AI names none
+  assert.equal((await call('PUT', '/settings/image/aspect', { aspect: '16:9' })).data.aspect, '16:9');
+  assert.equal((await call('PUT', '/settings/image/aspect', { aspect: '2:1' })).status, 400);
+  await call('PUT', '/settings/image/aspect', { aspect: '1:1' });
 });
 
 test('a chat: the picture is kept with the reply, and the next one starts from it by name', async () => {
@@ -185,4 +189,20 @@ test('a Trev keeps pictures as its files, an agent writes them in its folder, a 
   chats.length = 0;
   await send(conv, 'vẽ con mèo');
   assert.deepEqual(toolNames(chats[0]), ['create_file']);
+});
+
+test('the Title tab tests any model without keeping it', async () => {
+  reply = () => ({ content: 'Định luật 2 Newton' });
+  const before = (await call('GET', '/settings/title')).data;
+  assert.equal((await call('POST', '/settings/title/test', { choice: { providerId: 'lm', model: 'small' } })).data.sample, 'Định luật 2 Newton');
+  assert.deepEqual((await call('GET', '/settings/title')).data, before); // tried, not picked
+  reply = () => ({ content: 'ok' });
+});
+
+test('the Agent tab tests any model without keeping it', async () => {
+  reply = () => ({ content: 'OK' });
+  const before = (await call('GET', '/settings/agent-models')).data;
+  assert.equal((await call('POST', '/settings/agent/test', { choice: { providerId: 'lm', model: 'small' } })).data.sample, 'OK');
+  assert.deepEqual((await call('GET', '/settings/agent-models')).data, before); // tried, not picked
+  reply = () => ({ content: 'ok' });
 });

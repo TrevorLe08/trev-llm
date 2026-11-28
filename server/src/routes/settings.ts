@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { ASPECTS, ImageChoice, imageChoice, imageModels, makeImage, setImageChoice } from '../chat/images.ts';
+import { ASPECTS, ImageChoice, defaultAspect, setDefaultAspect, imageChoice, imageModels, makeImage, setImageChoice } from '../chat/images.ts';
 import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.ts';
+import { streamRound } from '../chat/stream.ts';
 import { heygenVoicesOf, loadHeygenVoices, setVoiceChoice, speak, VoiceChoice, voiceChoice, voiceModels, voicesFor } from '../chat/speech.ts';
 import { TitleChoice, setTitleChoice, titleChoice, titleModels, writeTitle } from '../chat/titles.ts';
 import { DecisionChoice, NEED_ASK, NEEDS, choose, decisionChoice, decisionModels, secretIn, setDecisionChoice } from '../models/decision.ts';
@@ -197,6 +198,18 @@ settings.put('/rerank', async (req, res) => {
   res.json({ choice: rerankChoice(), error: '' });
 });
 
+// Two sample passages scored by the reranker in use, to see that it still answers (Rerank card's Test).
+settings.post('/rerank/test', async (_req, res) => {
+  const c = rerankChoice();
+  if (!c) throw new HttpError(400, 'No reranker is in use');
+  try {
+    const scores = await rerank(c, 'test', ['a test passage', 'another'], AbortSignal.timeout(120_000));
+    res.json({ count: scores.length });
+  } catch (err) {
+    throw new HttpError(400, friendlyError(err, c.model));
+  }
+});
+
 // The Explorer dialog, to pick a folder or a file instead of typing its path (core/pick.ts).
 settings.post('/pick', async (req, res) => {
   const o = z
@@ -281,34 +294,44 @@ settings.post('/voice/test', async (req, res) => {
 // that cannot answer is refused now rather than leaving every chat with its first line as the title, unnoticed.
 settings.get('/title', (_req, res) => void res.json({ choice: publicChoice(titleChoice()) }));
 
+const titleSample = async (choice: TitleChoice) => {
+  try {
+    return await writeTitle(choice, 'Giải thích giúp mình định luật 2 Newton với một ví dụ.', 'Định luật 2 Newton: F = m·a. Ví dụ: đẩy xe 10 kg với lực 20 N thì xe tăng tốc 2 m/s².', { kind: 'title' }, AbortSignal.timeout(60_000));
+  } catch (err) {
+    throw new HttpError(400, friendlyError(err, choice.model));
+  }
+};
 settings.put('/title', async (req, res) => {
   const choice = withSavedKey(z.object({ choice: TitleChoice.nullable() }).parse(req.body).choice, titleChoice());
-  let sample = '';
-  if (choice)
-    try {
-      sample = await writeTitle(choice, 'Giải thích giúp mình định luật 2 Newton với một ví dụ.', 'Định luật 2 Newton: F = m·a. Ví dụ: đẩy xe 10 kg với lực 20 N thì xe tăng tốc 2 m/s².', { kind: 'title' }, AbortSignal.timeout(60_000));
-    } catch (err) {
-      throw new HttpError(400, friendlyError(err, choice.model));
-    }
+  const sample = choice ? await titleSample(choice) : '';
   setTitleChoice(choice);
   res.json({ choice: publicChoice(titleChoice()), sample });
+});
+// A title written with any model, not kept (the Title tab's Test).
+settings.post('/title/test', async (req, res) => {
+  res.json({ sample: await titleSample(withSavedKey(z.object({ choice: TitleChoice }).parse(req.body).choice, titleChoice())!) });
 });
 
 // The decision model auto asks what a message needs (models/decision.ts). Checked when saved, on a sample message: one
 // that cannot answer /systemone is refused now rather than leaving auto on its regexes, unnoticed.
 settings.get('/decision', (_req, res) => void res.json({ choice: publicChoice(decisionChoice()) }));
 
+const decisionSample = async (choice: DecisionChoice) => {
+  try {
+    return await choose(choice, 'User message:\nGiúp mình sửa lỗi TypeError trong hàm Python này', NEED_ASK, NEEDS, { kind: 'decision' }, AbortSignal.timeout(30_000));
+  } catch (err) {
+    throw new HttpError(400, friendlyError(err, choice.model));
+  }
+};
 settings.put('/decision', async (req, res) => {
   const choice = withSavedKey(z.object({ choice: DecisionChoice.nullable() }).parse(req.body).choice, decisionChoice());
-  let sample = '';
-  if (choice)
-    try {
-      sample = await choose(choice, 'User message:\nGiúp mình sửa lỗi TypeError trong hàm Python này', NEED_ASK, NEEDS, { kind: 'decision' }, AbortSignal.timeout(30_000));
-    } catch (err) {
-      throw new HttpError(400, friendlyError(err, choice.model));
-    }
+  const sample = choice ? await decisionSample(choice) : '';
   setDecisionChoice(choice);
   res.json({ choice: publicChoice(decisionChoice()), sample });
+});
+// What any decision model answers about a sample message, not kept (the Decision tab's Test).
+settings.post('/decision/test', async (req, res) => {
+  res.json({ sample: await decisionSample(withSavedKey(z.object({ choice: DecisionChoice }).parse(req.body).choice, decisionChoice())!) });
 });
 
 // Whether a message about to go to a cloud model holds a secret (models/decision.ts secretIn): the chat box asks first.
@@ -335,14 +358,35 @@ settings.put('/agent-models', (req, res) => {
   res.json({ plan: publicChoice(planChoice()), sub: publicChoice(subChoice()) });
 });
 
+// One tiny prompt through any Agent model, not kept (the Agent tab's Test).
+settings.post('/agent/test', async (req, res) => {
+  const c = withSavedKey(z.object({ choice: AgentModelChoice }).parse(req.body).choice, planChoice() ?? subChoice())!;
+  const p = choiceProvider(c);
+  assertMayUse(p);
+  try {
+    let reply = '';
+    const body = { model: c.model, messages: [{ role: 'user' as const, content: 'Reply with just: OK' }], stream: true as const, stream_options: { include_usage: true } };
+    await streamRound(p, body, AbortSignal.timeout(60_000), () => {}, (text) => (reply += text), { kind: 'chat' });
+    res.json({ sample: reply.trim().slice(0, 200) || 'OK' });
+  } catch (err) {
+    throw new HttpError(400, friendlyError(err, c.model));
+  }
+});
+
 // The model image_create draws with (chat/images.ts). Checked only when tried: each picture may cost money.
-settings.get('/image', (_req, res) => void res.json({ choice: publicChoice(imageChoice()) }));
+settings.get('/image', (_req, res) => void res.json({ choice: publicChoice(imageChoice()), aspect: defaultAspect() }));
+
+// The shape a picture takes when the AI names none.
+settings.put('/image/aspect', (req, res) => {
+  setDefaultAspect(z.object({ aspect: z.enum(ASPECTS) }).parse(req.body).aspect);
+  res.json({ choice: publicChoice(imageChoice()), aspect: defaultAspect() });
+});
 
 settings.put('/image', (req, res) => {
   const choice = withSavedKey(z.object({ choice: ImageChoice.nullable() }).parse(req.body).choice, imageChoice());
   if (choice) assertMayUse(choiceProvider(choice));
   setImageChoice(choice);
-  res.json({ choice: publicChoice(imageChoice()) });
+  res.json({ choice: publicChoice(imageChoice()), aspect: defaultAspect() });
 });
 
 // One picture to see what the model makes, not kept.
@@ -353,6 +397,22 @@ settings.post('/image/test', async (req, res) => {
     res.json({ url: `data:${p.mime};base64,${Buffer.from(p.bytes).toString('base64')}`, bytes: p.bytes.length });
   } catch (err) {
     throw new HttpError(400, friendlyError(err, b.choice.model));
+  }
+});
+
+// One sentence through the model in use, to see that it still answers (the Test button of its card).
+// Another model than the one in use is tried too, unless it is local: llama.cpp runs one embedding model at a time.
+settings.post('/embedding/test', async (req, res) => {
+  const asked = z.object({ choice: EmbedChoice.optional() }).parse(req.body ?? {}).choice;
+  const used = embedChoice();
+  const c = asked ? withSavedKey(asked, used) : used;
+  if (!c) throw new HttpError(400, 'No embedding model is in use');
+  if (asked && choiceProvider(c).kind === 'llamacpp' && (c.providerId !== used?.providerId || c.model !== used?.model)) throw new HttpError(400, 'Use it first: a local embedding model is tried once it runs');
+  try {
+    const [v] = await embed(c, ['Xin chào, đây là một câu thử.'], AbortSignal.timeout(120_000));
+    res.json({ dims: v.length });
+  } catch (err) {
+    throw new HttpError(400, friendlyError(err, c.model));
   }
 });
 

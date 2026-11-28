@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client.ts';
-import { modelPricesQuery, modelSettingsQuery, modelsQuery, presetsQuery, providersQuery, queryClient, refreshModels, removedModelsQuery } from '@/api/queries.ts';
+import { modelIconsQuery, modelPricesQuery, modelSettingsQuery, modelsQuery, presetsQuery, providersQuery, queryClient, refreshModels, removedModelsQuery } from '@/api/queries.ts';
 import type { ModelInfo, ModelPrice, ModelSettings, Params, Preset } from '@/types.ts';
 import { get, guard, set, useStore, type TestResult } from '@/state/store.ts';
 
@@ -118,6 +118,7 @@ export async function setModelIcon(model: string, icon: string | null) {
   const { providerId } = get();
   queryClient.setQueryData(modelsQuery(providerId).queryKey, (list) => list?.map((m) => (m.id === model ? { ...m, icon: icon ?? undefined } : m)));
   await guard(() => api(`/providers/${providerId}/icons`, 'PUT', { model, icon }));
+  void queryClient.invalidateQueries({ queryKey: modelIconsQuery.queryKey });
   void refreshModels(providerId);
 }
 

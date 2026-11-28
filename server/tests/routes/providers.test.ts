@@ -99,7 +99,11 @@ test('prices of several models save at once; null forgets one; a bad one saves n
   let r = await put([{ model: 'a', price: { input: 1, cached: null, output: 2 } }, { model: 'b', price: { input: 0.5, cached: 0.1, output: 1 } }]);
   assert.deepEqual(mine(r.data).map((x) => x.model).sort(), ['a', 'b']);
   r = await put([{ model: 'a', price: null }, { model: 'b', price: { input: 3, cached: null, output: 4 } }]);
-  assert.deepEqual(mine(r.data), [{ providerId: prov.id, model: 'b', input: 3, cached: null, output: 4 }]);
+  assert.deepEqual(mine(r.data), [{ providerId: prov.id, model: 'b', input: 3, cached: null, output: 4, perCall: null }]);
+  // a price per call (a picture) stays when a model's Settings saves only the token prices
+  await put([{ model: 'b', price: { input: 0, cached: null, output: 0, perCall: 0.003 } }]);
+  r = await put([{ model: 'b', price: { input: 1, cached: null, output: 2 } }]);
+  assert.deepEqual(mine(r.data), [{ providerId: prov.id, model: 'b', input: 1, cached: null, output: 2, perCall: 0.003 }]);
   r = await put([{ model: 'c', price: { input: 1, cached: null, output: 1 } }, { model: 'd', price: { input: -1, cached: null, output: 1 } }]);
   assert.equal(r.status, 400);
   assert.equal(mine((await call('GET', '/model-prices')).data).length, 1);

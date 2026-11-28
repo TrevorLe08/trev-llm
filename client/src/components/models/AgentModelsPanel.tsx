@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { queryOptions, useQuery } from '@tanstack/react-query';
-import { Power } from 'lucide-react';
+import { Check, RotateCcw, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { providersQuery, queryClient } from '@/api/queries.ts';
-import ModelPicker, { changedFrom, choiceTarget, type ModelChoice } from '@/components/models/ModelPicker.tsx';
-import { Spinner } from '@/components/loaders/Spinner.tsx';
+import ModelCard, { RoleHeader } from '@/components/models/ModelCard.tsx';
+import ModelConfigDialog, { type ConfigTarget } from '@/components/models/ModelConfig.tsx';
+import { choiceTarget, type ModelChoice } from '@/components/models/ModelPicker.tsx';
+import RoleModels from '@/components/models/RoleModels.tsx';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
@@ -19,35 +21,30 @@ export const agentModelsQuery = queryOptions({
   queryFn: () => api<AgentModelsConfig>('/settings/agent-models'),
 });
 
-function RoleSection({
-  role,
-  title,
-  description,
-  saved,
-  note,
-}: {
-  role: 'plan' | 'sub';
-  title: string;
-  description: string;
-  saved: ModelChoice | null;
-  note?: string;
-}) {
+// Global Agent model settings: Plan model (with explicit Same model option) and flexible AI-driven Subagents.
+export default function AgentModelsPanel() {
   const { data: providers = [] } = useQuery(providersQuery);
+  const { data } = useQuery(agentModelsQuery);
   const [draft, setDraft] = useState<ModelChoice | null>(null);
   const [saving, setSaving] = useState(false);
-  const pick = draft ?? saved ?? { providerId: '', model: '' };
-  const target = choiceTarget(pick, providers);
-  const using = choiceTarget(saved, providers);
-  const changed = changedFrom(pick, saved);
+  const [config, setConfig] = useState<ConfigTarget | null>(null);
 
-  const save = async (choice: ModelChoice | null) => {
+  const plan = data?.plan ?? null;
+  const pick = draft ?? plan ?? { providerId: '', model: '' };
+  const target = choiceTarget(pick, providers);
+  const using = choiceTarget(plan, providers);
+  const settingsOf = providers.find((p) => p.id === plan?.providerId);
+
+  const save = async (patch: Partial<AgentModelsConfig>, msg: string) => {
     setSaving(true);
     try {
-      const payload = choice ? { ...choice, model: choice.model.trim() } : null;
-      const res = await api<AgentModelsConfig>('/settings/agent-models', 'PUT', { [role]: payload });
+      const payload: Partial<AgentModelsConfig> = {};
+      if ('plan' in patch) payload.plan = patch.plan ? { ...patch.plan, model: patch.plan.model.trim() } : null;
+      if ('sub' in patch) payload.sub = patch.sub ? { ...patch.sub, model: patch.sub.model.trim() } : null;
+      const res = await api<AgentModelsConfig>('/settings/agent-models', 'PUT', payload);
       queryClient.setQueryData(agentModelsQuery.queryKey, res);
       setDraft(null);
-      toast.success(payload ? `${title} set to ${payload.model}` : `${title} now uses the run's chat model`);
+      toast.success(msg);
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -55,79 +52,88 @@ function RoleSection({
     }
   };
 
-  return (
-    <section className="max-w-3xl space-y-3 rounded-xl border bg-card p-5">
-      <div className="space-y-1">
-        <h2 className="text-base font-semibold">{title}</h2>
-        <p className="text-sm text-muted-foreground">{description}</p>
-      </div>
-
-      <div className="flex flex-wrap items-start gap-2">
-        <ModelPicker
-          tab="agent"
-          label={title}
-          value={pick}
-          onChange={setDraft}
-          sameModel={{
-            selected: !pick.model && !saved,
-            onPick: () => {
-              if (saving) return;
-              if (saved) void save(null);
-              else setDraft(null);
-            },
-          }}
-        />
-        <Button disabled={!changed || saving} onClick={() => void save(pick)}>
-          {saving && <Spinner kind="busy" />} Use this model
-        </Button>
-        {saved && (
-          <Button variant="outline" disabled={saving} onClick={() => void save(null)}>
-            <Power /> Use chat model
-          </Button>
-        )}
-      </div>
-
-      {target?.location === 'cloud' && (
-        <p className="text-xs text-amber-600">
-          Cloud: prompts for this role are sent to {target.name}. Runs in local-only mode ignore cloud models and fall back to the chat model.
-        </p>
-      )}
-      {note && <p className="text-xs text-muted-foreground">{note}</p>}
-
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-background/60 px-3 py-2 text-xs">
-        <span className="text-muted-foreground">Current:</span>
-        {saved ? (
-          <Badge variant="secondary">
-            {using?.name ?? saved.providerId} · {saved.model}
-          </Badge>
-        ) : (
-          <Badge variant="outline">Same as chat model</Badge>
-        )}
-      </div>
-    </section>
-  );
-}
-
-// Global Agent model settings: planning rounds and read-only subagents, across any provider or sub-provider.
-export default function AgentModelsPanel() {
-  const { data } = useQuery(agentModelsQuery);
+  const savePlan = (choice: ModelChoice | null) =>
+    save({ plan: choice }, choice ? `Plan model set to ${choice.model.trim()}` : "Plan model now uses the run's chat model");
 
   return (
     <div className="space-y-4">
-      <RoleSection
-        role="plan"
-        title="Plan model"
-        description="Used for the first step of an Agent run and after a failed tool call. Pick a stronger reasoning model here, while letting a faster or local model execute the remaining steps."
-        saved={data?.plan ?? null}
-        note="Cross-provider handoff drops provider-specific thinking signatures and prompt caching on the transition step."
+      <RoleHeader
+        summary="Model used for Agent planning rounds (step 1 and after a failed tool call)."
+        details={
+          <p>
+            Pick a stronger reasoning model here while letting a faster or local model execute the remaining steps, or keep Same as chat model. Cross-provider handoff drops provider-specific thinking signatures and prompt caching on the transition step.
+          </p>
+        }
+        warning={
+          target?.location === 'cloud'
+            ? <>Cloud: prompts for planning rounds are sent to {target.name}. Runs in local-only mode ignore cloud models and fall back to the chat model.</>
+            : undefined
+        }
       />
-      <RoleSection
-        role="sub"
-        title="Subagent model"
-        description="Used by read-only subagents (searching and inspecting files in parallel) in normal Agent runs."
-        saved={data?.sub ?? null}
-        note="In Ultracode, worker subagents can edit files and run commands, so Ultracode always uses the run's main model for subagents."
+
+      {plan ? (
+        <ModelCard
+          choice={plan}
+          provider={using?.name}
+          busy={saving}
+          offLabel="Use same model"
+          testTitle="Send a short prompt to see that it answers"
+          onTest={async () => `"${(await api<{ sample: string }>('/settings/agent/test', 'POST', { choice: plan })).sample}"`}
+          onSettings={settingsOf ? () => setConfig({ providerId: plan.providerId, model: plan.model, title: `Settings: ${plan.model}`, llama: settingsOf.kind === 'llamacpp' }) : undefined}
+          onOff={() => void savePlan(null)}
+        />
+      ) : (
+        <div className="flex w-full items-center gap-3 rounded-xl border bg-card p-5 shadow-xs">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+            <Sparkles className="size-5 text-primary" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 font-medium">
+              Same as chat model
+              <Badge variant="secondary" className="text-primary">
+                <Check /> In use
+              </Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">Planning rounds use whichever model the run is running on.</p>
+          </div>
+        </div>
+      )}
+
+      <RoleModels
+        tab="agent"
+        browse={pick}
+        onBrowse={setDraft}
+        inUse={plan}
+        busy={saving}
+        sameModel={{
+          label: 'Same as chat model',
+          description: 'Uses whichever model the run is running on',
+          selected: !plan,
+          onPick: () => void savePlan(null),
+        }}
+        onUse={(c) => void savePlan(c)}
+        onOff={() => void savePlan(null)}
+        onSettings={(c) => setConfig({ providerId: c.providerId, model: c.model, title: `Settings: ${c.model}`, llama: providers.find((p) => p.id === c.providerId)?.kind === 'llamacpp' })}
       />
+
+      <div className="w-full space-y-2 rounded-xl border bg-card p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-semibold">Subagents</h3>
+            <Badge variant="secondary">Flexible</Badge>
+          </div>
+          {data?.sub && (
+            <Button variant="outline" size="sm" disabled={saving} onClick={() => void save({ sub: null }, 'Subagents set back to flexible')}>
+              <RotateCcw /> Reset to flexible ({data.sub.model})
+            </Button>
+          )}
+        </div>
+        <p className="text-sm text-muted-foreground">
+          Chosen dynamically per task by the AI. By default, subagents run on the same model as the main run (at the same reasoning effort or one level lower). If you ask for a specific model in your prompt, the AI calls that model directly.
+        </p>
+      </div>
+
+      <ModelConfigDialog target={config} onClose={() => setConfig(null)} />
     </div>
   );
 }
