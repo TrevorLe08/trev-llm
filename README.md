@@ -90,6 +90,12 @@ It is a web app served from your own computer (a Node.js server and a React page
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark; your own palette, font and background picture or looping video, which you can switch off without deleting it |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides in Vietnamese and English |
 
+## What's new in 1.2.2
+
+- **Decision model:** a new **Models → Decision** tab for a System One model such as Jev, from 9Router, TypeSafe, OpenRouter, Ollama, Vercel or Google's own decision API. With one, **Auto** picks the model and, with **Auto** effort, the reasoning level for each message; notebooks search again when the passages found miss the question; the agent asks once more before a command it rates risky; and the chat box asks before a key or password goes to a cloud model.
+- **Agent:** **command_wait** lets a run wait for a long command (a build, a test run) and go on by itself when it ends; screenshots can zoom into a part; helpers keep what they read.
+- **Look:** a looping video as the background; text, fields and Ultracode stay readable over a bright picture; changing the picture or video takes effect at once, and big pictures fit. Side panel tabs that do not fit go into its menu.
+
 ## What's new in 1.2.1
 
 - **Trevs:** a redesigned Trev page (Local only, sources and Instructions as pills at the top, chats and one file tree side by side, **Run as agent**) and a side panel in Trev chats laid out like the agent's, with Files that open right in the panel, Info and Instructions edited in place; the bar above Trev chats is gone.

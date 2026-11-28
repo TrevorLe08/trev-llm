@@ -86,8 +86,14 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 🔌 **Mọi loại model** | Provider OpenAI-compatible, Anthropic-compatible (Messages API, có prompt caching) và Google SDK (Gemini); llama.cpp do app tự bật; Auto chọn model cho từng tin nhắn |
 | 🔒 **Riêng tư** | Mỗi provider gắn nhãn Local hay Cloud, chế độ Local only chặn cloud, khóa app tùy chọn, và dòng dưới ô chat cho biết tin nhắn đi đâu |
 | 💸 **Chi phí** | Token và tiền theo từng tin nhắn, từng chat và từng model, giá tự đặt được |
-| 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối; tự chọn bảng màu, font và ảnh nền, ảnh nền tắt được mà không phải xoá |
+| 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp, tắt được mà không phải xoá |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
+
+## Có gì mới ở 1.2.2
+
+- **Model quyết định:** tab mới **Models → Decision** cho model System One như Jev, từ 9Router, TypeSafe, OpenRouter, Ollama, Vercel hoặc API quyết định riêng của Google. Khi có nó, **Auto** chọn model và, với effort **Auto**, chọn mức suy luận cho từng tin nhắn; notebook tìm lại khi các đoạn tìm được không trả lời câu hỏi; agent hỏi lại một lần trước lệnh nó cho là rủi ro; và ô chat hỏi trước khi gửi key hay mật khẩu lên model cloud.
+- **Agent:** **command_wait** cho lượt chạy chờ một lệnh dài (build, chạy test) rồi tự chạy tiếp khi lệnh xong; ảnh chụp màn hình phóng to được một phần; helper giữ lại những gì đã đọc.
+- **Giao diện:** video nền chạy lặp; chữ, ô nhập và chữ Ultracode vẫn đọc rõ trên ảnh nền sáng; đổi ảnh hay video có tác dụng ngay, và ảnh lớn lưu được. Tab của panel bên cạnh không đủ chỗ thì vào menu.
 
 ## Có gì mới ở 1.2.1
 
