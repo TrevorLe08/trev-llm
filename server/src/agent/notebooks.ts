@@ -59,7 +59,7 @@ const WRITE_PROMPT = [
   // a study plan the agent keeps up to date, and quizzes whose mistakes feed it
   'A study plan is a note titled "Study plan" in the notebook: a Markdown checklist by date, one line a day, e.g. "- [ ] Thu 13/11 · Chapter 2.1–2.3, then the flashcards (Computer Architecture.pdf)", sized to the time the user has. Ask them first (ask_user) what you cannot see: the goal and its date, the time per day, the days off.',
   'To follow a plan up: read it with nb_read, see what the user did since (nb_overview: chats, Studio items and their dates; the "Mistakes" note), tick what is done with nb_note_edit ("- [ ]" to "- [x]"), move what was missed to the next days (when several lines change, write the whole plan again with nb_note: one step, and the old text is kept), add a review of the parts they got wrong, and tell them in short where they stand.',
-  'To check what the user understood (after a part of the plan, or when they ask): make a quiz with nb_studio (kind quiz, topic: that part, count fewer); it shows in this chat for them to take, so finish and tell them to send their results with the button at its end. ask_user is only for asking them, never for a quiz. When the results come back, add each question they got wrong to the note "Mistakes" with nb_note and append: true (the question, their answer, the right one), then give their score and what to go over again.',
+  'To check what the user understood (after a part of the plan, or when they ask): make a quiz with nb_studio (kind quiz, topic: that part, count fewer; questionTypes with cloze for fill-in-the-blank and match for matching questions, when the user asks for them); it shows in this chat for them to take, so finish and tell them to send their results with the button at its end. ask_user is only for asking them, never for a quiz. When the results come back, add each question they got wrong to the note "Mistakes" with nb_note and append: true (the question, their answer, the right one), then give their score and what to go over again.',
 ];
 
 const cap = (s: string) => (s.length > MAX_OUT ? `${s.slice(0, MAX_OUT)}\n…[cut]` : s);
@@ -76,7 +76,10 @@ const notebooks = () => all<NotebookRow & { active_at: number }>('SELECT n.*, ma
 // One of `list` by its name (case ignored) or the start of its id; `what` names the kind in the errors.
 export function byName<T extends { id: string; name: string }>(list: T[], ref: unknown, what: string) {
   const r = String(ref ?? '').trim();
-  const byName = list.filter((n) => n.name.toLowerCase() === r.toLowerCase());
+  // letters and digits only: Gemini wrote "Toán rời rạc 🥶" for the notebook "Toán rời rạc"
+  const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const exact = list.filter((n) => n.name.toLowerCase() === r.toLowerCase());
+  const byName = exact.length || !plain(r) ? exact : list.filter((n) => plain(n.name) === plain(r));
   const hits = byName.length ? byName : r.length >= 4 ? list.filter((n) => n.id.startsWith(r)) : [];
   if (hits.length === 1) return hits[0];
   if (hits.length) throw new Error(`Several ${what}s are called "${r}": give the id instead (${hits.map((n) => n.id.slice(0, 8)).join(', ')})`);

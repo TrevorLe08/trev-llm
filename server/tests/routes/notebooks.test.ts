@@ -180,8 +180,14 @@ test("a notebook chat reads only the selected sources: the passages matching the
   const extended = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ?', id)!;
   stopStudio(extended.id);
   const secret = (await call('GET', `/notebooks/${id}`)).data.sources.find((s: { name: string }) => s.name === 'secret.md').id;
-  assert.deepEqual(JSON.parse(extended.options), { count: 'fewer', thinking: 'medium', extend: true, sources: [secret] });
+  assert.deepEqual(JSON.parse(extended.options), { count: 'fewer', thinking: 'medium', extend: true, questionTypes: ['single', 'multi'], sources: [secret] }); // the dialog's default types
   run('DELETE FROM studio_outputs WHERE id = ?', extended.id);
+  // fill in the blanks, as asked: the kinds given are kept
+  assert.match((await studio.run({ kind: 'quiz', questionTypes: ['cloze', 'match'] }, signal)).text, /^Started Quiz/);
+  const cloze = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ?', id)!;
+  stopStudio(cloze.id);
+  assert.deepEqual(JSON.parse(cloze.options).questionTypes, ['cloze', 'match']);
+  run('DELETE FROM studio_outputs WHERE id = ?', cloze.id);
 
   // a finished deck or infographic takes another style in the app (drawn anew there); a video's frames are already filmed
   const put = (oid: string, kind: string) => run("INSERT INTO studio_outputs (id, notebook_id, kind, title, status, content, provider_id, model, created_at, updated_at) VALUES (?, ?, ?, 'T', 'done', ?, 'lm', 'main', 1, 1)", oid, id, kind, JSON.stringify({ title: 'T', style: 'classic', slides: [] }));

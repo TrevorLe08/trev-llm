@@ -113,6 +113,7 @@ test('notebook tools: read, write notes (the old text kept), tick, add a source,
   assert.match((await call('nb_read', { chat: 'chat1234' })).text, /\[1\] User: What is a pointer\?\n\n\[2\] AI: A variable/);
   assert.match((await call('nb_read', { notebook: 'learning cpp', source: 'Study plan' })).text, /Week 2: classes/);
   assert.throws(() => notebookOf('Physics'), /No notebook "Physics"\. Notebooks: Learning Cpp/);
+  assert.equal(notebookOf('Learning Cpp 🥶').name, 'Learning Cpp'); // an emoji the model added
 
   assert.match((await call('nb_note', { notebook: 'Learning Cpp', name: 'Roadmap', content: 'Next: templates' })).text, /Added the note "Roadmap" .* unticked/);
   assert.match((await call('nb_note', { notebook: 'Learning Cpp', name: 'Study plan', content: 'All new' })).text, /Replaced the text/);

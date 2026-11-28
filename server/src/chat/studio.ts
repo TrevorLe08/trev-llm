@@ -1195,7 +1195,7 @@ export const STUDIO_PARAMS = {
   count: { type: 'string', enum: ['brief', 'fewer', 'standard', 'more'], description: 'How many cards, questions, parts, points, branches or slides; for a podcast or a video its length: brief = a video of about 1 minute (video only), fewer = short (video 3 to 4 minutes), standard (video about 5), more = long (video 8 to 9); for an infographic how detailed: fewer = concise, more = detailed' },
   difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'For flashcards and quiz' },
   extend: { type: 'boolean', description: 'quiz only, Extend mode: new problems developed from the sources and linking them, instead of questions on what they say. True when the user asks for extend / extended / harder applied problems' },
-  questionTypes: { type: 'array', items: { type: 'string', enum: ['single', 'multi', 'cloze', 'match'] }, description: 'quiz only, the kinds of question mixed in it: single = one right option, multi = choose two or more, cloze = fill the blanks of a sentence with given pieces, match = join each item of one column to its partner in the other. Leave out for single only, unless the user asks for other kinds' },
+  questionTypes: { type: 'array', items: { type: 'string', enum: ['single', 'multi', 'cloze', 'match'] }, description: 'quiz only, the kinds of question mixed in it: single = one right option, multi = choose two or more, cloze = fill the blanks of a sentence with given pieces (điền vào chỗ trống), match = join each item of one column to its partner in the other (nối). Leave out for the Studio dialog\'s default, single and multi; add cloze or match when the user asks for them or for a varied quiz' },
   extras: { type: 'array', items: { type: 'string', enum: ['summary', 'keypoints', 'faq', 'table'] }, description: 'studyguide only: parts to add to it, made in the same call (a summary, key points, a FAQ, a data table). Only those the user asks for' },
   language: { type: 'string', description: "A language name, e.g. Vietnamese. Leave out for the sources' language" },
   sources: { type: 'array', items: { type: 'string' }, description: 'The sources to make it from, by name as listed, ticked or not. Leave out for the ticked ones' },
@@ -1240,7 +1240,8 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
           language: a.language || undefined,
           thinking: a.thinking || (a.extend === true ? 'medium' : undefined), // as the dialog: new problems take working out
           extend: a.extend === true || undefined,
-          questionTypes: Array.isArray(a.questionTypes) && a.questionTypes.length ? a.questionTypes : undefined,
+          // none given: the dialog's default (client StudioDialogs DEFAULT_TYPES), not the single-only of old items
+          questionTypes: Array.isArray(a.questionTypes) && a.questionTypes.length ? a.questionTypes : kind === 'quiz' ? ['single', 'multi'] : undefined,
           extras: Array.isArray(a.extras) && a.extras.length ? a.extras : undefined,
           style: a.style || undefined,
           speakers: a.speakers ? Number(a.speakers) : undefined,
