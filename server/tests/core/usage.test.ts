@@ -46,6 +46,10 @@ test('the report adds up by model, kind and time, from the start of the range', 
   assert.deepEqual([p0.recent.length, p1.recent.length, (p0.recent[0] as { input: number }).input, (p1.recent[0] as { input: number }).input], [10, 6, 11, 1]); // 16 calls: newest first, 10 a page
   assert.equal(usageReport('all').totals.requests, 17);
   assert.equal(usageReport('today').hourly, true);
+  // per model and bucket, for the cost over time: the buckets of a model add up to its row
+  const cells = usageReport('30d').cells as { t: string; providerId: string; model: string; input: number }[];
+  assert.equal(cells.filter((c) => c.model === 'm').reduce((a, c) => a + c.input, 0), 1300 + 66);
+  assert.ok(cells.every((c) => /^\d{4}-\d\d-\d\d$/.test(c.t)));
 });
 
 test('filters keep any of the tags of a group, leave out the "!" ones, and search model, provider and chat title', () => {

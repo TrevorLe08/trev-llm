@@ -1,8 +1,8 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { ChevronDown, ChevronLeft, ChevronRight, Info, Minus, Plus, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Info, Minus, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { providersQuery, usageQuery } from '@/api/queries.ts';
@@ -12,7 +12,20 @@ import { cn } from '@/lib/utils';
 import { fmtUsd, tokenCost } from '@/lib/cost.ts';
 import ModelIcon, { ProviderIcon } from '@/components/models/ModelIcon.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import Chart from '@/components/ui-intelligent/Chart.tsx';
+import Chart, { fmt } from '@/components/ui-intelligent/Chart.tsx';
+import { curve } from '@/components/ui-intelligent/curve.ts';
+import { compact, groupModels, type ModelGroup } from '@/lib/usage.ts';
+
+type Metric = 'tokens' | 'requests' | 'cost';
+const METRICS = [
+  ['tokens', 'Tokens'],
+  ['requests', 'Requests'],
+  ['cost', 'Cost'],
+] as const;
+// the cards' colours, kept by the charts: orange input, sky cache, emerald output, amber cost
+const [REQUESTS, INPUT, CACHED, OUTPUT, COST] = ['#6366f1', '#f97316', '#0ea5e9', '#10b981', '#f59e0b'];
+const BAR: Record<Metric, string> = { tokens: '#3b82f6', requests: REQUESTS, cost: COST };
+const usd = (v: number) => (v >= 1e4 ? `$${compact(v)}` : fmtUsd(v));
 
 const RANGES = [
   ['today', 'Today'],
@@ -44,7 +57,7 @@ const nextState = (s?: TagState): TagState | undefined => (s === undefined ? 'in
 const asParams = (g: Record<string, TagState>) => Object.entries(g).map(([v, s]) => (s === 'out' ? `!${v}` : v));
 
 const n = (v: number | null | undefined) => v ?? 0;
-const exact = (v: number) => v.toLocaleString(); // whole numbers: 1,412,345 rather than 1.4M
+const exact = (v: number) => Math.round(v).toLocaleString(); // whole numbers: 1,412,345 rather than 1.4M (some old rows hold estimates with decimals)
 const pad = (x: number) => String(x).padStart(2, '0');
 const day = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const ago = (ms: number) => {
@@ -72,7 +85,7 @@ function buckets(r: UsageReport, range: string): string[] {
 // call ends (core/usage.ts), so deleted chats still count.
 export default function UsagePage() {
   const [range, setRange] = useState<string>('today');
-  const [show, setShow] = useState<'tokens' | 'requests'>('tokens');
+  const [show, setShow] = useState<Metric>('tokens'); // what every chart shows
   const [page, setPage] = useState(0); // of the latest calls
   const [text, setText] = useState(''); // the search box; q follows it once typing pauses
   const [q, setQ] = useState('');
@@ -105,7 +118,7 @@ export default function UsagePage() {
   const ids = useMemo(() => [...new Set(r?.byModel.map((m) => m.providerId) ?? [])], [r]);
   const prices = usePriceBook(ids);
   const priceOf = (providerId: string, model: string): ModelPrice | undefined => prices.find((p) => p.providerId === providerId && p.model === model);
-  const costOf = (s: UsageSums & { providerId: string; model: string }) => {
+  const costOf = (s: Omit<UsageSums, 'requests'> & { providerId: string; model: string }) => {
     const p = priceOf(s.providerId, s.model);
     return p ? tokenCost({ input: n(s.input), cached: n(s.cached), output: n(s.output) }, p) : undefined;
   };
@@ -137,17 +150,41 @@ export default function UsagePage() {
   const picked = Object.values(tags).reduce((a, g) => a + Object.keys(g).length, 0);
   const at = new Map(r.series.map((s) => [s.t, s]));
   const label = (k: string) => (r.hourly ? k.slice(11, 13) + 'h' : `${Number(k.slice(8, 10))}/${Number(k.slice(5, 7))}`);
-  // per provider, from the per-model rows
+  // what the priced calls cost, per time bucket, provider and use (cells: per model, so each is priced at its own rate)
+  const costAt = new Map<string, number>();
+  const costBy = { provider: new Map<string, number>(), kind: new Map<string, number>() };
+  for (const c of r.cells) {
+    const v = costOf(c);
+    if (v === undefined) continue;
+    costAt.set(c.t, (costAt.get(c.t) ?? 0) + v);
+    costBy.provider.set(c.providerId, (costBy.provider.get(c.providerId) ?? 0) + v);
+    costBy.kind.set(c.kind, (costBy.kind.get(c.kind) ?? 0) + v);
+  }
+  const groups = groupModels(r.byModel, costOf);
+  // each bar list's value for the metric shown; cost: none where nothing is priced
+  const pick = (s: { requests: number; tokens: number; cost?: number }) => (show === 'requests' ? s.requests : show === 'cost' ? s.cost : s.tokens);
+  const fmtMetric = (v: number) => (show === 'cost' ? usd(v) : compact(v));
   const byProvider = [...new Set(r.byModel.map((m) => m.providerId))].map((id) => {
     const rows = r.byModel.filter((m) => m.providerId === id);
-    const c = rows.map(costOf);
-    return {
-      id,
-      requests: rows.reduce((a, m) => a + m.requests, 0),
-      tokens: rows.reduce((a, m) => a + n(m.input) + n(m.output), 0),
-      cost: c.some((x) => x !== undefined) ? c.reduce<number>((a, x) => a + (x ?? 0), 0) : undefined,
-    };
+    return { key: id, label: <ProviderName p={provider(id)} id={id} />, value: pick({ requests: rows.reduce((a, m) => a + m.requests, 0), tokens: rows.reduce((a, m) => a + n(m.input) + n(m.output), 0), cost: costBy.provider.get(id) }) };
   });
+  const byKind = r.byKind.map((k) => ({ key: k.kind, label: KINDS[k.kind] ?? k.kind, value: pick({ requests: k.requests, tokens: n(k.input) + n(k.output), cost: costBy.kind.get(k.kind) }) }));
+  const byGroup = groups.map((g) => ({
+    key: g.key,
+    label: (
+      <span className="flex min-w-0 items-center gap-1.5" title={g.rows.map((m) => m.model).join('\n')}>
+        <ModelIcon model={g.rows[0].model} className="size-3.5 shrink-0" />
+        <span className="truncate">{g.name}</span>
+      </span>
+    ),
+    value: pick({ requests: g.requests, tokens: g.input + g.output, cost: g.cost }),
+  }));
+  const spark = (f: (s: UsageSums) => number) =>
+    keys.map((k) => {
+      const s = at.get(k);
+      return s ? f(s) : 0;
+    });
+  const cachedShare = r.totals.input ? n(r.totals.cached) / n(r.totals.input) : 0;
 
   return (
     <div className="space-y-6">
@@ -215,15 +252,25 @@ export default function UsagePage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        <Card label="Requests" value={r.totals.requests.toLocaleString()} />
-        <Card label="Input tokens" value={exact(n(r.totals.input))} tone="text-orange-600 dark:text-orange-400" />
-        <Card label="Cached input" value={exact(n(r.totals.cached))} tone="text-sky-600 dark:text-sky-400" note={r.totals.input ? `${Math.round((100 * n(r.totals.cached)) / n(r.totals.input))}% of input` : undefined} />
-        <Card label="Output tokens" value={exact(n(r.totals.output))} tone="text-emerald-600 dark:text-emerald-400" />
-        <Card
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <Stat label="Requests" value={r.totals.requests} color={REQUESTS} spark={spark((s) => s.requests)} />
+        <Stat label="Input tokens" value={n(r.totals.input)} tone="text-orange-600 dark:text-orange-400" color={INPUT} spark={spark((s) => n(s.input))} />
+        <Stat label="Cached input" value={n(r.totals.cached)} tone="text-sky-600 dark:text-sky-400" color={CACHED} spark={spark((s) => n(s.cached))}>
+          <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted" role="meter" aria-label="Share of input from cache" aria-valuenow={Math.round(cachedShare * 100)} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-full rounded-full bg-sky-500" style={{ width: `${cachedShare * 100}%` }} />
+            </div>
+            <span className="whitespace-nowrap tabular-nums">{Math.round(cachedShare * 100)}% of input</span>
+          </div>
+        </Stat>
+        <Stat label="Output tokens" value={n(r.totals.output)} tone="text-emerald-600 dark:text-emerald-400" color={OUTPUT} spark={spark((s) => n(s.output))} />
+        <Stat
           label="Est. cost"
-          value={priced.length ? `~${fmtUsd(total)}` : '—'}
+          value={priced.length ? total : undefined}
+          money
           tone="text-amber-600 dark:text-amber-400"
+          color={COST}
+          spark={keys.map((k) => costAt.get(k) ?? 0)}
           note={unpriced ? `${unpriced} model${unpriced === 1 ? '' : 's'} without a price: Models → Settings` : 'Estimated, not the provider’s bill'}
         />
       </div>
@@ -231,90 +278,51 @@ export default function UsagePage() {
       <section className="space-y-3 rounded-xl border bg-card p-4">
         <div className="flex items-center gap-2">
           <h2 className="mr-auto text-sm font-medium">{r.hourly ? 'By hour' : 'By day'}</h2>
-          <div role="radiogroup" aria-label="Chart shows" className="inline-flex rounded-lg bg-muted p-0.5">
-            {(['tokens', 'requests'] as const).map((k) => (
-              <button key={k} type="button" role="radio" aria-checked={show === k} onClick={() => setShow(k)} className={cn('rounded-md px-3 py-0.5 text-xs capitalize text-muted-foreground', show === k && 'bg-background text-foreground shadow-xs')}>
-                {k}
+          <div role="radiogroup" aria-label="Charts show" className="inline-flex rounded-lg bg-muted p-0.5">
+            {METRICS.map(([k, l]) => (
+              <button key={k} type="button" role="radio" aria-checked={show === k} onClick={() => setShow(k)} className={cn('rounded-md px-3 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground', show === k && 'bg-background text-foreground shadow-xs')}>
+                {l}
               </button>
             ))}
           </div>
         </div>
-        {r.totals.requests ? (
-          <Chart
-            type="chart"
-            kind="bar"
-            labels={keys.map(label)}
-            series={
-              show === 'tokens'
-                ? [
-                    {
-                      name: 'Input',
-                      values: keys.map((k) => n(at.get(k)?.input)),
-                    },
-                    {
-                      name: 'Output',
-                      values: keys.map((k) => n(at.get(k)?.output)),
-                    },
-                  ]
-                : [
-                    {
-                      name: 'Requests',
-                      values: keys.map((k) => at.get(k)?.requests ?? 0),
-                    },
-                  ]
-            }
-          />
-        ) : (
+        {!r.totals.requests ? (
           <p className="py-8 text-center text-sm text-muted-foreground">{filtered ? 'No model call in this range matches the search and filters.' : 'No model call in this range.'}</p>
+        ) : show === 'cost' && !priced.length ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">No model used here has a price yet: set one in Models → a model’s Settings → Price.</p>
+        ) : (
+          <>
+            <Chart
+              type="chart"
+              kind="area"
+              labels={keys.map(label)}
+              {...(show === 'tokens'
+                ? {
+                    colors: [INPUT, CACHED, OUTPUT],
+                    series: [
+                      { name: 'Input (new)', values: spark((s) => Math.max(0, n(s.input) - n(s.cached))) },
+                      { name: 'Cached input', values: spark((s) => n(s.cached)) },
+                      { name: 'Output', values: spark((s) => n(s.output)) },
+                    ],
+                  }
+                : show === 'requests'
+                  ? { colors: [REQUESTS], series: [{ name: 'Requests', values: spark((s) => s.requests) }] }
+                  : { colors: [COST], format: (v: number) => `$${fmt(v)}`, series: [{ name: 'Cost', values: keys.map((k) => costAt.get(k) ?? 0) }] })}
+            />
+            {show === 'cost' && unpriced > 0 && <p className="text-xs text-muted-foreground">Leaves out {unpriced} model{unpriced === 1 ? '' : 's'} without a price.</p>}
+          </>
         )}
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Table title="By provider" head={['Provider', 'Requests', 'Tokens', 'Cost']}>
-          {byProvider.map((p) => (
-            <tr key={p.id} className="border-t">
-              <td className="py-1.5">
-                <ProviderName p={provider(p.id)} id={p.id} />
-              </td>
-              <Num>{p.requests.toLocaleString()}</Num>
-              <Num>{exact(p.tokens)}</Num>
-              <Num>{p.cost === undefined ? '—' : fmtUsd(p.cost)}</Num>
-            </tr>
-          ))}
-        </Table>
-        <Table title="By use" head={['What for', 'Requests', 'Tokens', '']}>
-          {r.byKind.map((k) => (
-            <tr key={k.kind} className="border-t">
-              <td className="py-1.5">{KINDS[k.kind] ?? k.kind}</td>
-              <Num>{k.requests.toLocaleString()}</Num>
-              <Num>{exact(n(k.input) + n(k.output))}</Num>
-              <td />
-            </tr>
-          ))}
-        </Table>
-      </div>
+      {r.totals.requests > 0 && (
+        <div className="grid gap-4 lg:grid-cols-3">
+          <BarList title="By provider" rows={byProvider} format={fmtMetric} color={BAR[show]} />
+          <BarList title="By use" rows={byKind} format={fmtMetric} color={BAR[show]} />
+          <BarList title="Top models" rows={byGroup} format={fmtMetric} color={BAR[show]} max={8} />
+        </div>
+      )}
 
-      <Table title="By model" head={['Model', 'Provider', 'Requests', 'Input', 'Cached', 'Output', 'Cost', 'Last used']}>
-        {r.byModel.map((m, i) => (
-          <tr key={`${m.providerId}:${m.model}`} className="border-t">
-            <td className="max-w-64 py-1.5 font-mono text-xs" title={m.model}>
-              <span className="flex items-center gap-1.5">
-                <ModelIcon model={m.model} className="size-3.5" />
-                <span className="truncate">{m.model}</span>
-              </span>
-            </td>
-            <td className="py-1.5 pl-4">
-              <ProviderName p={provider(m.providerId)} id={m.providerId} />
-            </td>
-            <Num>{m.requests.toLocaleString()}</Num>
-            <Num>{exact(n(m.input))}</Num>
-            <Num>{m.cached ? exact(m.cached) : '—'}</Num>
-            <Num>{exact(n(m.output))}</Num>
-            <Num>{costs[i] === undefined ? <span title="No price for this model: Models → its Settings → Price">—</span> : fmtUsd(costs[i]!)}</Num>
-            <Num>{ago(m.last)}</Num>
-          </tr>
-        ))}
-      </Table>
+      <ModelTable groups={groups} provider={provider} />
 
       <Table
         title="Latest calls"
@@ -466,13 +474,197 @@ function ModelTags({ options, state, onToggle }: { options: [string, number][]; 
   );
 }
 
-function Card({ label, value, tone, note }: { label: string; value: string; tone?: string; note?: string }) {
+// A total, a few characters however big it grows (in full under it and on hover), and its trend over the range.
+function Stat({ label, value, money, tone, color, note, spark, children }: { label: string; value?: number; money?: boolean; tone?: string; color: string; note?: string; spark: number[]; children?: React.ReactNode }) {
+  const short = value === undefined ? '—' : money ? `~${usd(value)}` : compact(value);
+  const full = value === undefined ? undefined : money ? `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : exact(value);
   return (
-    <div className="rounded-xl border bg-card px-4 py-3">
-      <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</p>
-      <p className={cn('mt-1 text-2xl font-semibold tabular-nums', tone)}>{value}</p>
+    <div className="flex min-w-0 flex-col rounded-xl border bg-card px-4 pt-3 pb-2">
+      <p className="truncate text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</p>
+      <p className={cn('mt-1 truncate text-2xl font-semibold tabular-nums', tone)} title={full}>
+        {short}
+      </p>
+      {value !== undefined && Math.abs(value) >= 1e4 && <p className="truncate text-xs text-muted-foreground tabular-nums">{full}</p>}
+      {children}
       {note && <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>}
+      <Spark values={spark} color={color} />
     </div>
+  );
+}
+
+// The trend under a total, as wide as its card; nothing drawn for a single point.
+function Spark({ values, color }: { values: number[]; color: string }) {
+  const top = Math.max(0, ...values);
+  if (values.length < 2) return <div className="mt-auto h-9" />;
+  const line = curve(values.map((v, i) => [(i / (values.length - 1)) * 100, 27 - (top ? (v / top) * 24 : 0)]));
+  return (
+    <div className="mt-auto pt-2">
+      <svg viewBox="0 0 100 28" preserveAspectRatio="none" className="block h-7 w-full" aria-hidden>
+        <path d={`${line}L100,28L0,28Z`} fill={color} fillOpacity={0.15} />
+        <path d={line} fill="none" stroke={color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+      </svg>
+    </div>
+  );
+}
+
+// A bar per row, biggest first, its name above it and the value at the end; past `max` rows the rest add up to one.
+function BarList({ title, rows, format, color, max }: { title: string; rows: { key: string; label: React.ReactNode; value?: number }[]; format: (v: number) => string; color: string; max?: number }) {
+  const sorted = [...rows].sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
+  const shown =
+    max && sorted.length > max
+      ? [
+          ...sorted.slice(0, max - 1),
+          {
+            key: '\0other',
+            label: <span className="text-muted-foreground">{sorted.length - max + 1} others</span>,
+            value: sorted.slice(max - 1).reduce<number | undefined>((a, r) => (r.value === undefined ? a : (a ?? 0) + r.value), undefined),
+          },
+        ]
+      : sorted;
+  const top = Math.max(0, ...shown.map((r) => r.value ?? 0)) || 1;
+  return (
+    <section className="space-y-3 rounded-xl border bg-card p-4">
+      <h2 className="text-sm font-medium">{title}</h2>
+      <ul className="space-y-2.5 text-sm">
+        {shown.map((r) => (
+          <li key={r.key} className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate">{r.label}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">{r.value === undefined ? '—' : format(r.value)}</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+              <div className="h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${((r.value ?? 0) / top) * 100}%`, background: color }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+type SortKey = 'name' | 'providers' | 'requests' | 'input' | 'cached' | 'output' | 'cost' | 'last';
+const COLS: [SortKey, string][] = [
+  ['name', 'Model'],
+  ['providers', 'Providers'],
+  ['requests', 'Requests'],
+  ['input', 'Input'],
+  ['cached', 'Cached'],
+  ['output', 'Output'],
+  ['cost', 'Cost'],
+  ['last', 'Last used'],
+];
+const CostCell = ({ cost }: { cost?: number }) => (cost === undefined ? <span title="No price for this model: Models → its Settings → Price">—</span> : <>{fmtUsd(cost)}</>);
+
+// A row per model whichever provider served it, its providers inside; sorted by a column, else most tokens first.
+function ModelTable({ groups, provider }: { groups: ModelGroup[]; provider: (id: string) => Provider | undefined }) {
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean } | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  if (!groups.length) return null;
+  const val = (g: ModelGroup, k?: SortKey) => (k === 'name' ? g.name.toLowerCase() : k === 'providers' ? g.rows.length : k === 'cost' ? (g.cost ?? -1) : k ? g[k] : g.input + g.output);
+  const sorted = [...groups].sort((a, b) => {
+    const [x, y] = [val(a, sort?.key), val(b, sort?.key)];
+    const c = x < y ? -1 : x > y ? 1 : 0;
+    return sort && !sort.desc ? c : -c;
+  });
+  const flip = (key: string) =>
+    setOpen((s) => {
+      const t = new Set(s);
+      if (!t.delete(key)) t.add(key);
+      return t;
+    });
+  return (
+    <section className="space-y-2 rounded-xl border bg-card p-4">
+      <h2 className="text-sm font-medium">By model</h2>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs text-muted-foreground">
+              {COLS.map(([k, l], i) => {
+                const on = sort?.key === k;
+                return (
+                  <th key={k} aria-sort={on ? (sort.desc ? 'descending' : 'ascending') : undefined} className={cn('pb-1.5 font-medium whitespace-nowrap', i > 0 && 'pl-4', i > 1 && 'text-right')}>
+                    <button type="button" onClick={() => setSort(on ? { key: k, desc: !sort.desc } : { key: k, desc: k !== 'name' })} className={cn('inline-flex items-center gap-1 transition-colors hover:text-foreground', on && 'text-foreground')}>
+                      {l}
+                      {on && (sort.desc ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />)}
+                    </button>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {sorted.map((g) => {
+              const many = g.rows.length > 1;
+              const shown = open.has(g.key);
+              return (
+                <Fragment key={g.key}>
+                  <tr className="border-t">
+                    <td className="max-w-72 py-1.5">
+                      <span className="flex items-center gap-1.5">
+                        {many ? (
+                          <button type="button" onClick={() => flip(g.key)} aria-expanded={shown} aria-label={`${shown ? 'Hide' : 'Show'} the providers of ${g.name}`} className="-m-0.5 shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+                            <ChevronRight className={cn('size-3.5 transition-transform duration-200 motion-reduce:transition-none', shown && 'rotate-90')} />
+                          </button>
+                        ) : (
+                          <span className="w-3.5 shrink-0" />
+                        )}
+                        <ModelIcon model={g.rows[0].model} className="size-3.5 shrink-0" />
+                        <span className="truncate font-mono text-xs" title={g.rows.map((m) => m.model).join('\n')}>
+                          {g.name}
+                        </span>
+                      </span>
+                    </td>
+                    <td className="py-1.5 pl-4">
+                      {many ? (
+                        <button type="button" tabIndex={-1} onClick={() => flip(g.key)} className="flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground hover:text-foreground">
+                          {[...new Set(g.rows.map((m) => m.providerId))].slice(0, 3).map((id) => {
+                            const p = provider(id);
+                            return p && <ProviderIcon key={id} provider={p} className="size-4" />;
+                          })}
+                          {g.rows.length} providers
+                        </button>
+                      ) : (
+                        <ProviderName p={provider(g.rows[0].providerId)} id={g.rows[0].providerId} />
+                      )}
+                    </td>
+                    <Num>{g.requests.toLocaleString()}</Num>
+                    <Num>{exact(g.input)}</Num>
+                    <Num>{g.cached ? exact(g.cached) : '—'}</Num>
+                    <Num>{exact(g.output)}</Num>
+                    <Num>
+                      <CostCell cost={g.cost} />
+                    </Num>
+                    <Num>{ago(g.last)}</Num>
+                  </tr>
+                  {many &&
+                    shown &&
+                    g.rows.map((m) => (
+                      <tr key={`${m.providerId}:${m.model}`} className="bg-muted/40 text-muted-foreground">
+                        <td className="max-w-72 py-1 pl-9 font-mono text-xs">
+                          <span className="block truncate" title={m.model}>
+                            {m.model}
+                          </span>
+                        </td>
+                        <td className="py-1 pl-4">
+                          <ProviderName p={provider(m.providerId)} id={m.providerId} />
+                        </td>
+                        <Num>{m.requests.toLocaleString()}</Num>
+                        <Num>{exact(n(m.input))}</Num>
+                        <Num>{m.cached ? exact(m.cached) : '—'}</Num>
+                        <Num>{exact(n(m.output))}</Num>
+                        <Num>
+                          <CostCell cost={m.cost} />
+                        </Num>
+                        <Num>{ago(m.last)}</Num>
+                      </tr>
+                    ))}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 

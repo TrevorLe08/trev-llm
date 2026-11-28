@@ -440,6 +440,7 @@ export interface UsageReport {
   byModel: (UsageSums & { providerId: string; model: string; last: number })[];
   byKind: (UsageSums & { kind: UsageKind })[];
   series: (UsageSums & { t: string })[]; // t: local 'YYYY-MM-DD HH:00' or 'YYYY-MM-DD'
+  cells: (Omit<UsageSums, 'requests'> & { t: string; providerId: string; model: string; kind: UsageKind })[]; // per model and use in each bucket, to price
   page: number;
   pageSize: number; // latest calls on a page; the range holds totals.requests of them
   recent: { id: number; at: number; providerId: string; model: string; kind: UsageKind; input: number; cached: number; output: number; conversationId: string | null; notebookId: string | null; projectId: string | null; chat: string | null }[];

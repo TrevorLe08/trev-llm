@@ -1,8 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Block } from './parse.ts';
 import { ticks } from './ticks.ts';
+import { curve } from './curve.ts';
 
 type ChartBlock = Extract<Block, { type: 'chart' }>;
+// The page's own charts take more than a block from a reply: 'area' stacks its series (the top line is their sum), and
+// colours and a number format of their own.
+type Props = Omit<ChartBlock, 'kind'> & { kind: ChartBlock['kind'] | 'area'; colors?: string[]; format?: (n: number) => string };
 
 // Readable on light and dark backgrounds alike.
 export const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6'];
@@ -37,10 +41,13 @@ function useWidth(fallback: number) {
 const H = 260;
 const PAD = { l: 56, r: 12, t: 12, b: 28 };
 
-function Axes({ labels, series, unit, kind }: ChartBlock) {
+function Axes({ labels, series, unit, kind, colors = COLORS, format }: Props) {
   const [at, setAt] = useState<number | null>(null);
   const [box, W] = useWidth(600);
-  const all = series.flatMap((s) => s.values);
+  const color = (k: number) => colors[k % colors.length];
+  // stacked: each series drawn on the ones before it
+  const tops = kind === 'area' ? series.map((_, k) => labels.map((_, i) => series.slice(0, k + 1).reduce((a, s) => a + (s.values[i] ?? 0), 0))) : null;
+  const all = tops ? (tops.at(-1) ?? []) : series.flatMap((s) => s.values);
   const ys = ticks(Math.min(0, ...all), Math.max(0, ...all));
   const [lo, hi] = [ys[0], ys.at(-1)!];
   const y = (v: number) => PAD.t + ((hi - v) / (hi - lo)) * (H - PAD.t - PAD.b);
@@ -59,7 +66,7 @@ function Axes({ labels, series, unit, kind }: ChartBlock) {
           <g key={t}>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="currentColor" strokeOpacity={t === 0 ? 0.5 : 0.15} strokeDasharray={t === 0 ? undefined : '3 4'} />
             <text x={PAD.l - 8} y={y(t)} dy="0.32em" textAnchor="end" fontSize="11" fill="currentColor">
-              {short(t)}
+              {format ? format(t) : short(t)}
             </text>
           </g>
         ))}
@@ -73,7 +80,20 @@ function Axes({ labels, series, unit, kind }: ChartBlock) {
             )}
           </g>
         ))}
-        {kind === 'bar'
+        {tops &&
+          series.map((s, k) => {
+            const top = tops[k].map((v, i): [number, number] => [cx(i), y(v)]);
+            const base = (k ? tops[k - 1] : tops[k].map(() => 0)).map((v, i): [number, number] => [cx(i), y(v)]).reverse();
+            return (
+              <g key={k} pointerEvents="none">
+                <path d={`${curve(top)}${curve(base).replace('M', 'L')}Z`} fill={color(k)} fillOpacity={0.28} />
+                <path d={curve(top)} fill="none" stroke={color(k)} strokeWidth={2} strokeLinejoin="round" />
+              </g>
+            );
+          })}
+        {kind !== 'bar' && at !== null && <line x1={cx(at)} x2={cx(at)} y1={PAD.t} y2={H - PAD.b} stroke="currentColor" strokeOpacity={0.45} pointerEvents="none" />}
+        {tops && at !== null && tops.map((t, k) => <circle key={k} cx={cx(at)} cy={y(t[at])} r={4} fill={color(k)} className="stroke-background" strokeWidth={2} pointerEvents="none" />)}
+        {kind === 'area' ? null : kind === 'bar'
           ? series.map((s, k) =>
               s.values.map((v, i) => (
                 <rect
@@ -83,7 +103,7 @@ function Axes({ labels, series, unit, kind }: ChartBlock) {
                   width={bar - gap}
                   height={Math.max(1, Math.abs(y(v) - y(0)))}
                   rx={4}
-                  fill={COLORS[k]}
+                  fill={color(k)}
                   fillOpacity={at === null || at === i ? 0.9 : 0.55}
                   pointerEvents="none"
                 />
@@ -91,9 +111,9 @@ function Axes({ labels, series, unit, kind }: ChartBlock) {
             )
           : series.map((s, k) => (
               <g key={k} pointerEvents="none">
-                <polyline points={s.values.map((v, i) => `${cx(i)},${y(v)}`).join(' ')} fill="none" stroke={COLORS[k]} strokeWidth={2.5} strokeLinejoin="round" />
+                <polyline points={s.values.map((v, i) => `${cx(i)},${y(v)}`).join(' ')} fill="none" stroke={color(k)} strokeWidth={2.5} strokeLinejoin="round" />
                 {s.values.map((v, i) => (
-                  <circle key={i} cx={cx(i)} cy={y(v)} r={at === i ? 5 : 3} fill={COLORS[k]} />
+                  <circle key={i} cx={cx(i)} cy={y(v)} r={at === i ? 5 : 3} fill={color(k)} />
                 ))}
               </g>
             ))}
@@ -104,14 +124,19 @@ function Axes({ labels, series, unit, kind }: ChartBlock) {
           <p className="mb-1 font-medium">{labels[at]}</p>
           {series.map((s, k) => (
             <p key={k} className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full" style={{ background: COLORS[k] }} />
+              <span className="size-2 rounded-full" style={{ background: color(k) }} />
               <span className="text-muted-foreground">{s.name || 'Value'}</span>
               <span className="ml-auto pl-2 font-medium tabular-nums">
-                {fmt(s.values[at])}
+                {format ? format(s.values[at]) : fmt(s.values[at])}
                 {unit && ` ${unit}`}
               </span>
             </p>
           ))}
+          {tops && series.length > 1 && (
+            <p className="mt-1 flex border-t pt-1 font-medium">
+              Total<span className="ml-auto pl-2 tabular-nums">{format ? format(tops.at(-1)![at]) : fmt(tops.at(-1)![at])}</span>
+            </p>
+          )}
         </div>
       )}
     </div>
@@ -163,8 +188,8 @@ function Pie({ labels, series, unit }: ChartBlock) {
   );
 }
 
-export default function Chart(b: ChartBlock) {
-  if (b.kind === 'pie') return <Pie {...b} />;
+export default function Chart(b: Props) {
+  if (b.kind === 'pie') return <Pie {...(b as ChartBlock)} />;
   return (
     <div className="space-y-2">
       {b.unit && <p className="text-xs text-muted-foreground">Unit: {b.unit}</p>}
@@ -173,7 +198,7 @@ export default function Chart(b: ChartBlock) {
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
           {b.series.map((s, k) => (
             <span key={k} className="flex items-center gap-1.5">
-              <span className="size-2.5 rounded-sm" style={{ background: COLORS[k] }} />
+              <span className="size-2.5 rounded-sm" style={{ background: (b.colors ?? COLORS)[k % (b.colors ?? COLORS).length] }} />
               {s.name || `Series ${k + 1}`}
             </span>
           ))}

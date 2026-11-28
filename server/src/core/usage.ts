@@ -90,6 +90,8 @@ export function usageReport(range: Range, now = new Date(), page = 0, filter: Us
     byModel: all(`SELECT provider_id AS providerId, model, ${sum}, max(at) AS last FROM usage_log u WHERE ${where} GROUP BY provider_id, model ORDER BY sum(input) + sum(output) DESC`, ...args),
     byKind: all(`SELECT kind, ${sum} FROM usage_log u WHERE ${where} GROUP BY kind ORDER BY sum(input) + sum(output) DESC`, ...args),
     series: all(`SELECT ${bucket} AS t, ${sum} FROM usage_log u WHERE ${where} GROUP BY t ORDER BY t`, ...args),
+    // per model and use in each bucket: the page prices them, for the cost over time and by use
+    cells: all(`SELECT ${bucket} AS t, provider_id AS providerId, model, kind, sum(input) AS input, sum(cached) AS cached, sum(output) AS output FROM usage_log u WHERE ${where} GROUP BY t, provider_id, model, kind`, ...args),
     recent: all(
       `SELECT u.id, u.at, u.provider_id AS providerId, u.model, u.kind, u.input, u.cached, u.output, u.conversation_id AS conversationId, u.notebook_id AS notebookId,
         c.project_id AS projectId, c.title AS chat
