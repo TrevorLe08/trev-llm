@@ -131,7 +131,7 @@ fn choose(app: AppHandle, data: String, llama: String) -> Result<(), String> {
 
 fn spawn(app_dir: &Path, default_data: &Path, flag: &Path, log: &Path, append: bool, port: u16) -> std::io::Result<Child> {
     let out = OpenOptions::new().create(true).write(true).append(append).truncate(!append).open(log)?;
-    let mut cmd = Command::new(app_dir.join("node.exe"));
+    let mut cmd = Command::new(app_dir.join("trev-llm-server.exe")); // the bundled Node, renamed (scripts/stage.mjs)
     cmd.args(["--experimental-transform-types", "--no-warnings", "src/index.ts"])
         .current_dir(app_dir.join("server"))
         .env("API_PORT", port.to_string())

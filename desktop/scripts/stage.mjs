@@ -20,5 +20,7 @@ sh('pnpm --filter client build');
 sh(`pnpm --filter server deploy --prod --legacy --config.node-linker=hoisted "${join(APP, 'server')}"`);
 cpSync(join(ROOT, 'client', 'dist'), join(APP, 'client', 'dist'), { recursive: true });
 cpSync(join(ROOT, 'client', 'src'), join(APP, 'client', 'src'), { recursive: true }); // parse.ts, guides.ts: shared with the server
-copyFileSync(process.execPath, join(APP, 'node.exe')); // the Node this was built with (22.18 or newer: node:sqlite, type stripping)
+// the Node this was built with (22.18 or newer: node:sqlite, type stripping), named for the app: Task Manager shows the
+// server as trev-llm-server, not "Node.js JavaScript Runtime" (src-tauri/src/main.rs starts it by this name)
+copyFileSync(process.execPath, join(APP, 'trev-llm-server.exe'));
 console.log(`Staged in ${APP}`);
