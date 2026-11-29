@@ -98,6 +98,7 @@ It is a web app served from your own computer (a Node.js server and a React page
 - **Models:** two views, **Chat models** and **Roles** (a card per job: Embedding, Reranker, Image, Voice, Title, Decision, Agent Plan and Subagent). Every role uses the same table as chat models with a **⋯** menu, prices are typed in a popover from the **Price** column (per picture for image models), and the context column shows the model's whole limit.
 - **Usage:** compact totals with sparklines, a stacked area chart split by token type, model, provider or use, tokens / requests / cost for every chart, chat replies grouped by mode (Agent, Notebook, Trev, Ordinary), and models grouped across providers.
 - **Skills:** drop a `.zip` or a skill folder onto the Skills page to install it; notebooks take dropped folders too.
+- **MCP:** HTTP servers that need a sign-in, such as Notion's `https://mcp.notion.com/mcp`, show **Sign in** on their card and the app keeps the sign-in. Each server's tools can be switched on or off one by one (or **All on** / **All off**); tools that are off are not sent to the AI, so a big server no longer fills the context.
 - **Desktop:** the bundled server shows as `trev-llm-server.exe` in Task Manager, and the app's icon is on its file pickers.
 
 ## What's new in 1.2.2

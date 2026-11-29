@@ -97,6 +97,7 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 - **Models:** hai chế độ xem, **Chat models** và **Roles** (mỗi việc một thẻ: Embedding, Reranker, Image, Voice, Title, Decision, Agent Plan và Subagent). Mọi vai trò dùng chung kiểu bảng với Chat models và menu **⋯**, giá gõ trong ô bật ra từ cột **Price** (model vẽ có giá theo ảnh), cột context hiện đủ giới hạn của model.
 - **Usage:** ô tổng gọn kèm biểu đồ nhỏ, biểu đồ vùng xếp chồng tách theo loại token, model, provider hoặc việc, chọn token / số lần gọi / tiền cho mọi biểu đồ, câu trả lời chat gom theo chế độ (Agent, Notebook, Trev, chat thường), model gom chung giữa các provider.
 - **Skill:** thả file `.zip` hay thư mục skill vào trang Skills để cài; notebook cũng nhận thư mục thả vào.
+- **MCP:** server HTTP cần đăng nhập, như `https://mcp.notion.com/mcp` của Notion, hiện nút **Sign in** trên thẻ và app giữ phiên đăng nhập. Tool của mỗi server bật/tắt được từng cái (hoặc **All on** / **All off**); tool đã tắt không gửi cho AI nữa, nên server lớn không còn chiếm hết context.
 - **Desktop:** server đi kèm hiện tên `trev-llm-server.exe` trong Task Manager, hộp chọn file có icon của app.
 
 ## Có gì mới ở 1.2.2
