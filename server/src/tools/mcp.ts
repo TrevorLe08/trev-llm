@@ -1,8 +1,11 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { auth, UnauthorizedError, type OAuthClientProvider, type OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
-import { all, get } from '../core/db.ts';
+import { randomUUID } from 'node:crypto';
+import { all, get, run } from '../core/db.ts';
 
 export interface McpRow {
   id: string;
@@ -14,6 +17,7 @@ export interface McpRow {
   url: string;
   headers_json: string;
   enabled: number;
+  oauth_json: string;
 }
 
 interface Conn {
@@ -29,8 +33,51 @@ const live = new Map<string, Client>(); // connected clients, closed synchronous
 export const listServers = () => all<McpRow>('SELECT * FROM mcp_servers ORDER BY rowid');
 export const getServer = (id: string) => get<McpRow>('SELECT * FROM mcp_servers WHERE id = ?', id);
 
+// ---------- OAuth sign-in (HTTP servers that answer 401, e.g. Notion's hosted MCP) ----------
+const API_PORT = Number(process.env.API_PORT ?? 7332); // same as index.ts: the server the browser comes back to
+const pending = new Map<string, { url: string; state: string }>(); // sign-in started, waiting for the browser to come back
+
+interface OAuthSaved { client?: OAuthClientInformationMixed; tokens?: OAuthTokens; verifier?: string; discovery?: OAuthDiscoveryState }
+const oauthOf = (id: string): OAuthSaved => JSON.parse(getServer(id)?.oauth_json ?? '{}');
+const saveOauth = (id: string, patch: OAuthSaved) => void run('UPDATE mcp_servers SET oauth_json = ? WHERE id = ?', JSON.stringify({ ...oauthOf(id), ...patch }), id);
+
+// The SDK runs discovery, client registration, PKCE and token refresh; this only keeps what it hands over, per server.
+export function oauthProvider(id: string): OAuthClientProvider {
+  const redirectUrl = `http://127.0.0.1:${API_PORT}/api/mcp/${id}/oauth/callback`;
+  return {
+    redirectUrl,
+    clientMetadata: { client_name: 'Trev LLM', redirect_uris: [redirectUrl], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' },
+    state: () => randomUUID(),
+    // registered for another port (the app moved): register again
+    clientInformation: () => {
+      const c = oauthOf(id).client;
+      return c && 'redirect_uris' in c && !c.redirect_uris.includes(redirectUrl) ? undefined : c;
+    },
+    saveClientInformation: (client) => saveOauth(id, { client }),
+    tokens: () => oauthOf(id).tokens,
+    saveTokens: (tokens) => saveOauth(id, { tokens }),
+    redirectToAuthorization: (url) => void pending.set(id, { url: url.href, state: url.searchParams.get('state') ?? '' }),
+    saveCodeVerifier: (verifier) => saveOauth(id, { verifier }),
+    codeVerifier: () => oauthOf(id).verifier ?? '',
+    saveDiscoveryState: (discovery) => saveOauth(id, { discovery }),
+    discoveryState: () => oauthOf(id).discovery,
+    invalidateCredentials: (scope) => (scope === 'all' ? void run("UPDATE mcp_servers SET oauth_json = '{}' WHERE id = ?", id) : saveOauth(id, { [scope]: undefined })),
+  };
+}
+
+// The browser came back from the sign-in page: trade the code for tokens, then the next use connects with them.
+export async function finishAuth(id: string, code: string, state: string) {
+  const r = getServer(id);
+  const p = pending.get(id);
+  if (!r || !p || !state || p.state !== state) throw new Error('This sign-in link is out of date. Click Sign in again in Trev LLM.');
+  pending.delete(id); // a code works once: a failed trade needs a new sign-in
+  if ((await auth(oauthProvider(id), { serverUrl: r.url, authorizationCode: code })) !== 'AUTHORIZED') throw new Error('Sign-in did not finish');
+  await disconnect(id);
+}
+
 function transportFor(r: McpRow) {
-  if (r.transport === 'http') return new StreamableHTTPClientTransport(new URL(r.url), { requestInit: { headers: JSON.parse(r.headers_json) } });
+  if (r.transport === 'http')
+    return new StreamableHTTPClientTransport(new URL(r.url), { requestInit: { headers: JSON.parse(r.headers_json) }, authProvider: oauthProvider(r.id) });
   const t = new StdioClientTransport({
     command: r.command,
     args: JSON.parse(r.args_json),
@@ -44,6 +91,8 @@ function transportFor(r: McpRow) {
 
 // One shared connection per server, opened on first use; a failed attempt is forgotten so the next use retries.
 export function connect(r: McpRow): Promise<Conn> {
+  // waiting on the user's sign-in: trying again would start a new one and break the link they have open
+  if (pending.has(r.id)) return Promise.reject(new UnauthorizedError('Sign-in needed'));
   let p = conns.get(r.id);
   if (!p) {
     p = (async () => {
@@ -69,6 +118,7 @@ export function connect(r: McpRow): Promise<Conn> {
         return { client, tools };
       } catch (err) {
         void client.close().catch(() => {});
+        if (err instanceof UnauthorizedError) throw err;
         const tail = stderrTail.get(r.id)?.trim();
         throw new Error(`${(err as Error).message}${tail ? `\n${tail}` : ''}`);
       } finally {
@@ -86,6 +136,7 @@ export async function disconnect(id: string) {
   conns.delete(id);
   live.delete(id);
   stderrTail.delete(id);
+  pending.delete(id);
   const c = await p?.catch(() => null);
   await c?.client.close().catch(() => {});
 }
@@ -96,6 +147,8 @@ export async function status(r: McpRow) {
     const { tools } = await connect(r);
     return { state: 'ok' as const, tools: tools.map((t) => ({ name: t.name, description: t.description ?? '' })) };
   } catch (err) {
+    const signIn = err instanceof UnauthorizedError && pending.get(r.id)?.url;
+    if (signIn) return { state: 'needs_auth' as const, authUrl: signIn, tools: [] };
     return { state: 'error' as const, error: (err as Error).message, tools: [] };
   }
 }

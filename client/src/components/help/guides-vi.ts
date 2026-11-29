@@ -883,7 +883,7 @@ Bấm **Add server**:
 ![Hộp thoại Add MCP server](help:mcp-add)
 
 - **Name:** tên bạn đặt.
-- **Transport:** **stdio (local command)** chạy một lệnh trên máy (**Command** như \`npx\`, **Arguments** mỗi dòng một tham số); **HTTP** nối tới một URL (Streamable HTTP), kèm header nếu cần.
+- **Transport:** **stdio (local command)** chạy một lệnh trên máy (**Command** như \`npx\`, **Arguments** mỗi dòng một tham số); **HTTP** nối tới một URL (Streamable HTTP), kèm header nếu cần. Server cần đăng nhập (như Notion, \`https://mcp.notion.com/mcp\`) hiện nút **Sign in** trên thẻ: đăng nhập ở trang mở ra rồi quay lại; app giữ phiên đăng nhập.
 - **Environment variables:** mỗi dòng \`KEY=value\`. Để trống khi sửa là giữ giá trị đã lưu.
 
 Có cấu hình kiểu Claude Desktop? **Import JSON** rồi dán khối \`mcpServers\`. **Recheck** kiểm tra lại kết nối.

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, Pencil, Plug, Trash2 } from 'lucide-react';
+import { ChevronDown, LogIn, Pencil, Plug, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { showError } from '@/state/store.ts';
 import type { McpServer } from '@/types.ts';
@@ -41,11 +41,23 @@ export default function ServerCard({ s, onChanged, onEdit }: { s: McpServer; onC
             {st.state === 'ok' && <Badge variant="success">{st.tools.length} tool</Badge>}
             {st.state === 'error' && <Badge variant="destructive">Connection error</Badge>}
             {st.state === 'off' && <Badge variant="outline">Off</Badge>}
+            {st.state === 'needs_auth' && <Badge variant="outline">Needs sign-in</Badge>}
           </div>
           <code className="block truncate text-xs text-muted-foreground" title={s.transport === 'stdio' ? [s.command, ...s.args].join(' ') : s.url}>
             {s.transport === 'stdio' ? [s.command, ...s.args].join(' ') : s.url}
           </code>
         </div>
+        {st.authUrl && (
+          <Button
+            size="sm"
+            onClick={() => {
+              window.open(st.authUrl, '_blank');
+              window.addEventListener('focus', onChanged, { once: true }); // back from the sign-in tab: show the new state
+            }}
+          >
+            <LogIn /> Sign in
+          </Button>
+        )}
         <Switch checked={s.enabled} onCheckedChange={(v) => void toggle(v)} aria-label={`Enable ${s.name}`} />
         <Button variant="ghost" size="icon-sm" onClick={onEdit} aria-label={`Edit ${s.name}`}>
           <Pencil />

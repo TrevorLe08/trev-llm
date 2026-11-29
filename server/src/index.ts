@@ -16,7 +16,7 @@ import { auth } from './routes/auth.ts';
 import { requireUnlocked } from './core/auth.ts';
 import { sweepUnsentUploads } from './chat/store.ts';
 import { providers } from './routes/providers.ts';
-import { tools } from './routes/tools.ts';
+import { mcpOAuth, tools } from './routes/tools.ts';
 import { modelSettings } from './routes/model-settings.ts';
 import { llama } from './routes/llama.ts';
 import { uploads } from './routes/uploads.ts';
@@ -44,6 +44,7 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: '2mb' }));
 app.use('/api/auth', auth);
+app.use('/api', mcpOAuth); // MCP sign-in callback, checked by its OAuth state
 app.use('/api', requireUnlocked); // with an app password set, everything below needs an unlocked session
 
 app.use('/api/providers', providers);

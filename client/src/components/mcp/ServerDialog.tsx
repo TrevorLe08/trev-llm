@@ -97,6 +97,7 @@ export default function ServerDialog({ server, onClose, onSaved }: { server: Mcp
               <div className="grid gap-1.5 sm:col-span-2">
                 <Label htmlFor="mcp-url">URL</Label>
                 <Input id="mcp-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/mcp" className="font-mono" />
+                <p className="text-xs text-muted-foreground">A server that needs a sign-in (e.g. Notion) shows a Sign in button after saving: no token needed.</p>
               </div>
               <div className="grid gap-1.5 sm:col-span-2">
                 <Label htmlFor="mcp-headers">Headers (Name: value, empty = keep saved value)</Label>

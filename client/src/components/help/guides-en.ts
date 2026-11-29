@@ -883,7 +883,7 @@ Click **Add server**:
 ![The Add MCP server dialog](help:mcp-add)
 
 - **Name:** your name for it.
-- **Transport:** **stdio (local command)** runs a command on the computer (**Command** like \`npx\`, **Arguments** one per line); **HTTP** connects to a URL (Streamable HTTP), with headers if needed.
+- **Transport:** **stdio (local command)** runs a command on the computer (**Command** like \`npx\`, **Arguments** one per line); **HTTP** connects to a URL (Streamable HTTP), with headers if needed. A server that needs a sign-in (such as Notion, \`https://mcp.notion.com/mcp\`) shows **Sign in** on its card: sign in on the page that opens, then come back; the app keeps the sign-in.
 - **Environment variables:** one \`KEY=value\` per line. Left empty when editing, the saved values stay.
 
 Have a Claude Desktop-style config? **Import JSON** and paste the \`mcpServers\` block. **Recheck** tests the connections again.

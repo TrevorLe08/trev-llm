@@ -263,7 +263,7 @@ A **Trev** (a project) has **instructions** and **sources**: single files or who
 
 ### MCP, skills and /compact
 
-- **MCP:** stdio servers (a command such as `npx -y @modelcontextprotocol/server-filesystem <folder>`) or HTTP servers (URL and headers). A Claude Desktop `mcpServers` JSON can be pasted in.
+- **MCP:** stdio servers (a command such as `npx -y @modelcontextprotocol/server-filesystem <folder>`) or HTTP servers (URL and headers, or OAuth **Sign in** for servers such as Notion). A Claude Desktop `mcpServers` JSON can be pasted in.
 - **Skills:** folders with a `SKILL.md` (front matter `name`, `description`) and optional `scripts/`, `references/`, `assets/`, added as a `.zip` or a folder (picked, or dropped onto the Skills page). Type `/skill-name` anywhere in a message to use one. Only the Agent runs skill scripts. The Agent can also make a skill for you (`skill_create`): it writes `SKILL.md` and any scripts, then tests them with `skill_run`.
 - Every MCP tool call and script run asks first (Allow / Always allow / Deny).
 - **/compact** summarises a long chat so the next messages send far fewer tokens.

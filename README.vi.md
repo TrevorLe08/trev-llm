@@ -262,7 +262,7 @@ Một **Trev** (project) có **Instructions** và **Sources**: từng file hoặ
 
 ### MCP, skill và /compact
 
-- **MCP:** server stdio (lệnh như `npx -y @modelcontextprotocol/server-filesystem <thư mục>`) hoặc HTTP (URL và header). Dán được JSON `mcpServers` giống Claude Desktop.
+- **MCP:** server stdio (lệnh như `npx -y @modelcontextprotocol/server-filesystem <thư mục>`) hoặc HTTP (URL và header, hoặc nút **Sign in** OAuth cho server như Notion). Dán được JSON `mcpServers` giống Claude Desktop.
 - **Skill:** thư mục có `SKILL.md` (front matter `name`, `description`) kèm tùy ý `scripts/`, `references/`, `assets/`, thêm bằng file `.zip` hoặc thư mục (chọn, hoặc thả vào trang Skills). Gõ `/tên-skill` ở bất kỳ đâu trong tin nhắn để dùng. Chỉ Agent chạy được script của skill. Agent cũng tạo skill giúp bạn được (`skill_create`): viết `SKILL.md` và script, rồi chạy thử bằng `skill_run`.
 - Mỗi lần AI gọi tool MCP hoặc chạy script đều hỏi trước (Allow / Always allow / Deny).
 - **/compact** tóm tắt chat dài để các tin sau tốn ít token hơn nhiều.

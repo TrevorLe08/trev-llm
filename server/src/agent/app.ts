@@ -38,7 +38,7 @@ const icon = (s: string) => s || '(default icon)';
 
 async function mcpLine(r: ReturnType<typeof listServers>[number]) {
   const s = await Promise.race([status(r), new Promise<null>((ok) => setTimeout(ok, MCP_WAIT, null).unref())]);
-  const state = !s ? 'did not answer in time' : s.state === 'off' ? 'off' : s.state === 'error' ? `error: ${s.error}` : `on, tools: ${s.tools.map((t) => t.name).join(', ') || 'none'}`;
+  const state = !s ? 'did not answer in time' : s.state === 'off' ? 'off' : s.state === 'needs_auth' ? 'needs sign-in (the user clicks Sign in on the MCP page)' : s.state === 'error' ? `error: ${s.error}` : `on, tools: ${s.tools.map((t) => t.name).join(', ') || 'none'}`;
   return `- ${r.name} (${r.transport}) · ${state}`;
 }
 

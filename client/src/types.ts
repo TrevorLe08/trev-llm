@@ -149,7 +149,7 @@ export interface McpServer {
   url: string;
   headerKeys: string[];
   enabled: boolean;
-  status: { state: 'ok' | 'error' | 'off'; error?: string; tools: { name: string; description: string }[] };
+  status: { state: 'ok' | 'error' | 'off' | 'needs_auth'; error?: string; authUrl?: string; tools: { name: string; description: string }[] };
 }
 
 export interface Skill {

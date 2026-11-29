@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { all, run } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { decide } from '../tools/index.ts';
-import { disconnect, getServer, listServers, status, type McpRow } from '../tools/mcp.ts';
+import { disconnect, finishAuth, getServer, listServers, status, type McpRow } from '../tools/mcp.ts';
 import { checkSkill, installFiles, installZip, listSkillFiles, readSkillText, removeSkill, scanSkills } from '../tools/skills.ts';
 
 export const tools = Router();
@@ -53,7 +53,8 @@ function save(id: string, b: McpBody, prev?: McpRow) {
   run(
     `INSERT INTO mcp_servers (id, name, transport, command, args_json, env_json, url, headers_json, enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET name = excluded.name, transport = excluded.transport, command = excluded.command, args_json = excluded.args_json,
-       env_json = excluded.env_json, url = excluded.url, headers_json = excluded.headers_json, enabled = excluded.enabled`,
+       env_json = excluded.env_json, url = excluded.url, headers_json = excluded.headers_json, enabled = excluded.enabled,
+       oauth_json = CASE WHEN url = excluded.url THEN oauth_json ELSE '{}' END`,
     id, b.name, b.transport,
     stdio ? b.command : '', JSON.stringify(stdio ? b.args : []), stdio ? merge(prev?.env_json, b.env) : '{}',
     stdio ? '' : b.url, stdio ? '{}' : merge(prev?.headers_json, b.headers), b.enabled ? 1 : 0,
@@ -94,6 +95,23 @@ tools.delete('/mcp/:id', async (req, res) => {
   await disconnect(req.params.id);
   run('DELETE FROM mcp_servers WHERE id = ?', req.params.id);
   res.json({ ok: true });
+});
+
+// Where the sign-in page sends the browser back. Mounted before the app lock (index.ts): the tab may not carry the
+// app's session, and the state check is what proves it is the sign-in this server started.
+export const mcpOAuth = Router();
+const page = (title: string, text: string) =>
+  `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font-family:system-ui;max-width:32rem;margin:4rem auto;padding:0 1rem">` +
+  `<h2>${title}</h2><p>${text.replace(/[<>&]/g, (c) => `&#${c.charCodeAt(0)};`)}</p><script>setTimeout(() => window.close(), 1500)</script>`;
+mcpOAuth.get('/mcp/:id/oauth/callback', async (req, res) => {
+  const q = z.object({ code: z.string().optional(), state: z.string().default(''), error: z.string().optional(), error_description: z.string().optional() }).parse(req.query);
+  try {
+    if (!q.code) throw new Error(q.error_description || q.error || 'The sign-in page sent no code');
+    await finishAuth(req.params.id, q.code, q.state);
+    res.send(page('Signed in', 'You can close this tab and go back to Trev LLM.'));
+  } catch (err) {
+    res.status(400).send(page('Sign-in failed', (err as Error).message));
+  }
 });
 
 // ---------- Skills ----------

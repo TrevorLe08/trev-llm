@@ -187,6 +187,8 @@ if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('model_
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('project_files', 'path')) db.exec("ALTER TABLE project_files ADD COLUMN path TEXT NOT NULL DEFAULT ''");
 // 1 = written by the AI (project_create_file): listed apart and not sent whole, until the user makes it a source.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('project_files', 'ai')) db.exec('ALTER TABLE project_files ADD COLUMN ai INTEGER NOT NULL DEFAULT 0');
+// OAuth sign-in of an HTTP MCP server (tools/mcp.ts): registered client, tokens, PKCE verifier, discovery; never sent to the browser.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('mcp_servers', 'oauth_json')) db.exec("ALTER TABLE mcp_servers ADD COLUMN oauth_json TEXT NOT NULL DEFAULT '{}'");
 // The icon the user picked for a provider ("lobe:<logo>" or an emoji); '' = guessed from its name in the browser.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'icon')) db.exec("ALTER TABLE providers ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
 // Left by features that are gone: the project helpers (models a project's chats could hand work to) and skill_sources,
