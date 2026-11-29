@@ -898,7 +898,7 @@ Mỗi lần AI gọi một công cụ MCP, thẻ hỏi hiện trên ô chat (b�
 
 - Máy chủ stdio chạy **với quyền của bạn**. Chỉ thêm máy chủ tin được, cấp thư mục tối thiểu.
 - Nội dung công cụ trả về có thể chứa chỉ dẫn nhằm lừa AI. Đọc kỹ thẻ hỏi trước khi bấm Always allow.
-- Danh sách công cụ gửi kèm mỗi tin nên **tốn context** (dòng *MCP tools*). Tắt **Tools** khi không cần.
+- Danh sách công cụ gửi kèm mỗi tin nên **tốn context** (dòng *MCP tools*). Tắt **Tools** khi không cần, hoặc mở danh sách tool trên thẻ server và tắt những tool không dùng (**All on** / **All off** cho cả server): tool đã tắt không còn được gửi.
 `,
 
   skills: `**Skill** là một quy trình bạn dạy AI: một thư mục có \`SKILL.md\` mô tả cách làm một loại việc (ví dụ tóm tắt biên bản họp theo mẫu của bạn), kèm script hay tài liệu nếu cần.

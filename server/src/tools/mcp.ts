@@ -18,6 +18,7 @@ export interface McpRow {
   headers_json: string;
   enabled: number;
   oauth_json: string;
+  disabled_tools_json: string;
 }
 
 interface Conn {
@@ -32,6 +33,7 @@ const live = new Map<string, Client>(); // connected clients, closed synchronous
 
 export const listServers = () => all<McpRow>('SELECT * FROM mcp_servers ORDER BY rowid');
 export const getServer = (id: string) => get<McpRow>('SELECT * FROM mcp_servers WHERE id = ?', id);
+export const offTools = (r: McpRow) => new Set<string>(JSON.parse(r.disabled_tools_json));
 
 // ---------- OAuth sign-in (HTTP servers that answer 401, e.g. Notion's hosted MCP) ----------
 const API_PORT = Number(process.env.API_PORT ?? 7332); // same as index.ts: the server the browser comes back to
@@ -145,7 +147,8 @@ export async function status(r: McpRow) {
   if (!r.enabled) return { state: 'off' as const, tools: [] };
   try {
     const { tools } = await connect(r);
-    return { state: 'ok' as const, tools: tools.map((t) => ({ name: t.name, description: t.description ?? '' })) };
+    const off = offTools(r);
+    return { state: 'ok' as const, tools: tools.map((t) => ({ name: t.name, description: t.description ?? '', enabled: !off.has(t.name) })) };
   } catch (err) {
     const signIn = err instanceof UnauthorizedError && pending.get(r.id)?.url;
     if (signIn) return { state: 'needs_auth' as const, authUrl: signIn, tools: [] };

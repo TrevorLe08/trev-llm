@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { all, run } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { decide } from '../tools/index.ts';
-import { disconnect, finishAuth, getServer, listServers, status, type McpRow } from '../tools/mcp.ts';
+import { disconnect, finishAuth, getServer, listServers, offTools, status, type McpRow } from '../tools/mcp.ts';
 import { checkSkill, installFiles, installZip, listSkillFiles, readSkillText, removeSkill, scanSkills } from '../tools/skills.ts';
 
 export const tools = Router();
@@ -88,6 +88,19 @@ tools.put('/mcp/:id', async (req, res) => {
   if (!prev) throw new HttpError(404, 'MCP server not found');
   save(prev.id, McpBody.parse(req.body), prev);
   await disconnect(prev.id); // reconnect with the new settings on next use
+  res.json({ ok: true });
+});
+
+// Switch one tool, or all of a server's tools ({ enabled } alone), on or off for the model.
+tools.put('/mcp/:id/tools', async (req, res) => {
+  const r = getServer(req.params.id);
+  if (!r) throw new HttpError(404, 'MCP server not found');
+  const { tool, enabled } = z.object({ tool: z.string().min(1).optional(), enabled: z.boolean() }).parse(req.body);
+  const off = offTools(r);
+  if (tool) void (enabled ? off.delete(tool) : off.add(tool));
+  else if (enabled) off.clear();
+  else for (const t of (await status(r)).tools) off.add(t.name);
+  run('UPDATE mcp_servers SET disabled_tools_json = ? WHERE id = ?', JSON.stringify([...off]), r.id);
   res.json({ ok: true });
 });
 

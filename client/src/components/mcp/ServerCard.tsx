@@ -24,6 +24,11 @@ export default function ServerCard({ s, onChanged, onEdit }: { s: McpServer; onC
     await api(`/mcp/${s.id}`, 'PUT', bodyOf(s, enabled)).catch((e: Error) => showError(e.message));
     onChanged();
   };
+  const on = st.tools.filter((t) => t.enabled).length;
+  const setTools = async (body: { tool?: string; enabled: boolean }) => {
+    await api(`/mcp/${s.id}/tools`, 'PUT', body).catch((e: Error) => showError(e.message));
+    onChanged();
+  };
   const remove = async () => {
     if ((await ask({ title: `Delete MCP server "${s.name}"?`, confirm: 'Delete', destructive: true })) === null) return;
     await api(`/mcp/${s.id}`, 'DELETE').catch((e: Error) => showError(e.message));
@@ -38,7 +43,7 @@ export default function ServerCard({ s, onChanged, onEdit }: { s: McpServer; onC
           <div className="flex items-center gap-2">
             <span className="font-medium">{s.name}</span>
             <Badge variant="secondary">{s.transport}</Badge>
-            {st.state === 'ok' && <Badge variant="success">{st.tools.length} tool</Badge>}
+            {st.state === 'ok' && <Badge variant={on ? 'success' : 'outline'}>{on === st.tools.length ? `${on} tools` : `${on} / ${st.tools.length} tools on`}</Badge>}
             {st.state === 'error' && <Badge variant="destructive">Connection error</Badge>}
             {st.state === 'off' && <Badge variant="outline">Off</Badge>}
             {st.state === 'needs_auth' && <Badge variant="outline">Needs sign-in</Badge>}
@@ -74,11 +79,25 @@ export default function ServerCard({ s, onChanged, onEdit }: { s: McpServer; onC
       {open && (
         <div className="border-t px-4 py-3 text-sm">
           {st.error && <pre className="mb-2 max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap text-destructive">{st.error}</pre>}
+          {st.tools.length > 0 && (
+            <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="flex-1">Tools that are off are not sent to the AI, so they take no context.</span>
+              <Button variant="outline" size="sm" className="h-7" onClick={() => void setTools({ enabled: true })} disabled={on === st.tools.length}>
+                All on
+              </Button>
+              <Button variant="outline" size="sm" className="h-7" onClick={() => void setTools({ enabled: false })} disabled={on === 0}>
+                All off
+              </Button>
+            </div>
+          )}
           <ul className="space-y-1.5">
             {st.tools.map((t) => (
-              <li key={t.name}>
-                <code className="text-xs font-semibold">{t.name}</code>
-                {t.description && <span className="ml-2 text-xs text-muted-foreground">{t.description}</span>}
+              <li key={t.name} className="flex items-start gap-2">
+                <Switch className="mt-0.5" checked={t.enabled} onCheckedChange={(v) => void setTools({ tool: t.name, enabled: v })} aria-label={`Use ${t.name}`} />
+                <div className={cn('min-w-0', !t.enabled && 'opacity-60')}>
+                  <code className="text-xs font-semibold">{t.name}</code>
+                  {t.description && <span className="line-clamp-2 text-xs text-muted-foreground">{t.description}</span>}
+                </div>
               </li>
             ))}
           </ul>

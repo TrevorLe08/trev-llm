@@ -1,6 +1,6 @@
 import type { ChatCompletionContentPartImage, ChatCompletionTool } from 'openai/resources/chat/completions';
 import { get, run } from '../core/db.ts';
-import { connect, listServers, resultText } from './mcp.ts';
+import { connect, listServers, offTools, resultText } from './mcp.ts';
 import { readSkillFile, runSkillScript, scanSkills } from './skills.ts';
 import { argsProblem } from '../agent/repair.ts';
 
@@ -91,7 +91,8 @@ export async function buildToolset(agent: false | { approval: ApprovalSrc; mustP
       .map(async (s) => {
         try {
           const { client, tools } = await connect(s);
-          for (const t of tools) {
+          const off = offTools(s);
+          for (const t of tools.filter((x) => !off.has(x.name))) {
             const name = fnName(`mcp__${s.name}__${t.name}`, entries);
             entries.set(name, {
               def: { type: 'function', function: { name, description: `[MCP ${s.name}] ${t.description ?? ''}`.slice(0, 1024), parameters: t.inputSchema } },

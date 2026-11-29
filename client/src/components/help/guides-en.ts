@@ -898,7 +898,7 @@ Each time the AI calls an MCP tool, a card appears above the message box (click 
 
 - stdio servers run **with your rights**. Only add servers you trust, with the smallest folder access needed.
 - What a tool returns can hold instructions meant to trick the AI. Read the card before choosing Always allow.
-- The tool list is sent with every message, so it **takes context** (the *MCP tools* row). Turn **Tools** off when not needed.
+- The tool list is sent with every message, so it **takes context** (the *MCP tools* row). Turn **Tools** off when not needed, or open a server's tool list on its card and switch off the tools you don't use (**All on** / **All off** for the whole server): they are no longer sent.
 `,
 
   skills: `A **skill** is a routine you teach the AI: a folder with a \`SKILL.md\` describing how to do one kind of job (e.g. summarising meeting minutes in your template), with scripts or documents if needed.
