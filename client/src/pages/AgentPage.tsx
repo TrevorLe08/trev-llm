@@ -173,7 +173,8 @@ export default function AgentPage() {
                 </Label>
                 <Select value={read || 'none'} onValueChange={(v) => pick({ read: v === 'none' ? '' : v })}>
                   <SelectTrigger aria-label="It may also read a Trev" className="h-8 w-auto max-w-48 border-0 bg-transparent px-2 shadow-none hover:bg-accent dark:bg-transparent" title="A Trev it may also read, besides the project">
-                    <span className="flex min-w-0 items-center gap-2">
+                    {/* SelectValue drops className and the trigger's own select-value styles miss it here, so style it from the wrapper */}
+                    <span className="flex min-w-0 items-center gap-2 *:data-[slot=select-value]:flex *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2">
                       {/* a Trev picked shows its own icon, from its item */}
                       {!read && <Layers className="size-4 shrink-0 text-muted-foreground" />}
                       <SelectValue />
@@ -183,8 +184,8 @@ export default function AgentPage() {
                     <SelectItem value="none">No Trev</SelectItem>
                     {trevs.map((p) => (
                       <SelectItem key={p.id} value={`trev:${p.id}`}>
-                        {p.icon ? <EmojiImg emoji={p.icon} className="size-4" /> : <FolderOpen className="size-4 text-muted-foreground" />}
-                        {p.name}
+                        {p.icon ? <EmojiImg emoji={p.icon} className="size-4 shrink-0" /> : <FolderOpen className="size-4 text-muted-foreground" />}
+                        <span className="truncate">{p.name}</span>
                       </SelectItem>
                     ))}
                   </SelectContent>
