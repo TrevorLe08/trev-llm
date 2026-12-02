@@ -137,6 +137,7 @@ interface Appearance {
   imageOn: boolean; // off: the theme's own background, the picture kept to switch back to
   blur: number; // px
   veil: number; // % of the background color laid over the picture, so text stays readable
+  lite: boolean; // for slow computers: no animations, transitions or frosted glass, the background video still
 }
 
 const IMAGE_KEY = 'appearance-image';
@@ -152,6 +153,7 @@ export const useAppearance = create<Appearance>()(
       imageOn: true,
       blur: 8,
       veil: 60,
+      lite: false,
     }),
     {
       name: 'appearance',
@@ -174,6 +176,9 @@ export const removeWebFont = (label: string) => set((s) => ({ webFonts: s.webFon
 export const setImageOn = (imageOn: boolean) => set({ imageOn });
 export const setBlur = (blur: number) => set({ blur });
 export const setVeil = (veil: number) => set({ veil });
+export const setLite = (lite: boolean) => set({ lite });
+// Lite mode, or the system asked for less motion
+export const reducedMotion = () => useAppearance.getState().lite || matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const pickPreset = (mode: Mode, name: string) => set((s) => ({ preset: { ...s.preset, [mode]: name }, colors: { ...s.colors, [mode]: PRESETS[mode][name] } }));
 export const setColor = (mode: Mode, key: keyof Palette, value: string) =>
   set((s) => {
@@ -263,10 +268,21 @@ async function showVideo(on: boolean) {
 // Stopped while the tab is hidden, and for people who asked their system for less motion (then it is a still picture).
 const playVideo = () => {
   if (!videoEl) return;
-  if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) videoEl.pause();
+  if (document.hidden || reducedMotion()) videoEl.pause();
   else void videoEl.play().catch(() => {});
 };
 document.addEventListener('visibilitychange', playVideo);
+// The webview sometimes stops the looping video by itself after a while (seen on the Usage page): a check every few
+// seconds sets it going again, seeking in place to wake a stuck decoder.
+let lastTime = -1;
+setInterval(() => {
+  if (!videoEl || document.hidden || reducedMotion()) return;
+  if (videoEl.paused || videoEl.currentTime === lastTime) {
+    videoEl.currentTime = videoEl.currentTime;
+    void videoEl.play().catch(() => {});
+  }
+  lastTime = videoEl.currentTime;
+}, 3000);
 
 let imageUrl: string | null = null; // a blob: URL, so the style attribute does not carry megabytes of base64
 let loading: Promise<string | null> | null = null; // looks applied one after another share one URL: a second would never be let go
@@ -324,13 +340,15 @@ async function apply() {
   root.setProperty('--app-image-blur', `${a.blur}px`);
   const backdrop = !!url || (shown && a.video && moving);
   document.documentElement.classList.toggle('has-app-image', backdrop);
+  document.documentElement.classList.toggle('lite', a.lite);
+  playVideo(); // Lite mode switched: pause or play
 
   if (a.preset[mode] === DEFAULT_PRESET[mode] && !backdrop) return VARS.forEach((v) => root.removeProperty(`--${v}`));
   const { bg, fg, accent } = a.colors[mode];
   // Over a picture or video: one layer of the background color dims it (the pages paint no background of their own), and the
   // sidebar and cards are half see-through. Dialogs, menus and small pieces keep the solid background.
   root.setProperty('--app-image-veil', mix(bg, a.veil, 'transparent'));
-  const surface = (c: string) => (backdrop ? mix(c, 50, 'transparent') : c);
+  const surface = (c: string) => (backdrop ? mix(c, a.lite ? 85 : 50, 'transparent') : c); // Lite has no frosted glass: less see-through
   const tint = (pct: number) => mix(fg, pct, bg);
   const tokens: Record<string, string> = {
     background: bg,

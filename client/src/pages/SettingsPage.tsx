@@ -28,7 +28,7 @@ export default function SettingsPage() {
 
   return (
     <div className="flex-1 overflow-y-auto p-6">
-      <div className={cn('mx-auto space-y-6', tab === 'providers' ? 'max-w-6xl' : 'max-w-3xl')}>
+      <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-xl font-semibold">Settings</h1>

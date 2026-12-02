@@ -21,6 +21,7 @@ import {
   setFont,
   setImage,
   setImageOn,
+  setLite,
   setVeil,
   useAppearance,
   type Mode,
@@ -281,6 +282,7 @@ export function AppearanceSettings() {
   const theme = useStore((s) => s.theme);
   const textSize = useStore((s) => s.textSize);
   const font = useAppearance((s) => s.font);
+  const lite = useAppearance((s) => s.lite);
 
   return (
     <section className="space-y-6">
@@ -308,6 +310,9 @@ export function AppearanceSettings() {
               ))}
             </SelectContent>
           </Select>
+        </Row>
+        <Row id="lite-mode" label="Lite mode" help="For slow computers: no animations or frosted glass, and a background video stays still">
+          <Switch id="lite-mode" className="shrink-0" checked={lite} onCheckedChange={setLite} />
         </Row>
       </div>
       <BackgroundCard />

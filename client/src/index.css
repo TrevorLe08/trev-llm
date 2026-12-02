@@ -143,6 +143,24 @@
   .has-app-image :is(.bg-card, [class*='bg-card/']) {
     backdrop-filter: blur(12px);
   }
+  /* and so do the side panels (the chat list, Info, the run and Trev panels) */
+  .has-app-image :is(.bg-sidebar, [class*='bg-sidebar/']) {
+    backdrop-filter: blur(20px);
+  }
+  /* Lite mode (Appearance, for slow computers): no animations, transitions or frosted glass */
+  .lite *,
+  .lite *::before,
+  .lite *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+    backdrop-filter: none !important;
+  }
+  /* except the greeting rising in once (layout/RisingText.tsx): cheap, and the page's welcome */
+  .lite .rising-word {
+    animation-duration: 500ms !important;
+  }
   body {
     @apply bg-background text-foreground antialiased;
     caret-color: var(--primary);

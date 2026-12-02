@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Download, Maximize2, Minimize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { reducedMotion } from '@/state/appearance.ts';
 import type { MindNode } from '@/types.ts';
 import { NODE_W, initialOpen, layoutTree, linkPath, svgString, type Link, type Placed } from '@/lib/mindmap.ts';
 import { branchPrompt, downloadBlob } from '@/lib/study-export.ts';
@@ -22,7 +23,7 @@ const MOVE = { duration: 260, easing: 'cubic-bezier(0.2, 0, 0, 1)' }; // how box
 type Pt = { x: number; y: number };
 const at = (p: Pt) => `translate(${p.x}px, ${p.y}px)`;
 const parentKey = (key: string) => key.split('.').slice(0, -1).join('.');
-const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const still = reducedMotion;
 // a link folded into the right edge of its parent: where a new one grows from
 const folded = (p: Placed) => {
   const x = p.x + NODE_W;

@@ -3,6 +3,7 @@ import { Popover, Slider } from 'radix-ui';
 import { ChevronDown, Sparkles, Zap } from 'lucide-react';
 import { setEffort, useStore } from '@/state/store.ts';
 import { AUTO, useSelectedModel } from '@/state/models.ts';
+import { reducedMotion } from '@/state/appearance.ts';
 import { AGENT_LEVELS, CHAT_LEVELS, capEffort, effortOf, type Effort } from '@/types.ts';
 import { cn } from '@/lib/utils';
 
@@ -125,7 +126,7 @@ export default function EffortPicker({ agent }: { agent: boolean }) {
   const e = useEffort(agent);
   if (!e) return null;
   const ultra = e.level === 'ultra';
-  const animate = typeof window !== 'undefined' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const animate = typeof window !== 'undefined' && !reducedMotion();
   return (
     <Popover.Root>
       <Popover.Trigger

@@ -8,7 +8,7 @@ export default function RisingText({ text, delay = 0 }: { text: string; delay?: 
       {text.split(' ').map((w, i) => (
         <Fragment key={i}>
           {i > 0 && ' ' /* a plain space between the moving words: the line still wraps there */}
-          <span aria-hidden className="inline-block animate-in duration-500 ease-out fade-in slide-in-from-bottom-3 motion-reduce:animate-none" style={{ animationDelay: `${delay + i * 70}ms`, animationFillMode: 'both' }}>
+          <span aria-hidden className="rising-word inline-block animate-in duration-500 ease-out fade-in slide-in-from-bottom-3 motion-reduce:animate-none" style={{ animationDelay: `${delay + i * 70}ms`, animationFillMode: 'both' }}>
             {w}
           </span>
         </Fragment>
