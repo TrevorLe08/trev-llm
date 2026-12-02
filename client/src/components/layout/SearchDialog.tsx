@@ -43,8 +43,8 @@ const PAGES = [
   ['/agent', Bot, 'Agent'],
   ['/models', Boxes, 'Models'],
   ['/usage', Activity, 'Usage'],
-  ['/mcp', Plug, 'MCP'],
-  ['/skills', Puzzle, 'Skills'],
+  ['/tools/mcp', Plug, 'Tools · MCP'],
+  ['/tools/skills', Puzzle, 'Tools · Skills'],
   ['/settings', Settings, 'Settings'],
   ['/help', CircleHelp, 'Help'],
 ] as const;

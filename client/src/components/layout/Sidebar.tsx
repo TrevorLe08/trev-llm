@@ -2,7 +2,7 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
-import { Activity, BookOpen, ImageIcon, BookOpenText, BookPlus, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Code2, Lock, Folder, FolderInput, FolderOpen, FolderPlus, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, Puzzle, Search, Settings, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
+import { Activity, BookOpen, ImageIcon, BookOpenText, BookPlus, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Code2, Lock, Folder, FolderInput, FolderOpen, FolderPlus, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings, SlidersHorizontal, Sun, Trash2, Wrench } from 'lucide-react';
 import { closeDrawer, setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { deleteAgentProject, deleteConversation, deleteConversations, renameConversation } from '@/state/chat.ts';
@@ -37,8 +37,7 @@ import { UserAvatar } from '@/components/profile/Profile.tsx';
 const MANAGE = [
   ['/models', Boxes, 'Models'],
   ['/usage', Activity, 'Usage'],
-  ['/mcp', Plug, 'MCP'],
-  ['/skills', Puzzle, 'Skills'],
+  ['/tools', Wrench, 'Tools'],
   ['/settings', Settings, 'Settings'],
 ] as const;
 
@@ -64,14 +63,14 @@ const THEMES = [
 // `rail`: the collapsed sidebar's icon-only button, menu opening to the right.
 function ManageMenu({ rail }: { rail?: boolean }) {
   const { pathname } = useLocation();
-  const active = MANAGE.some(([to]) => pathname.startsWith(to)) && pathname !== '/settings/profile';
+  const active = (MANAGE.some(([to]) => pathname.startsWith(to)) || pathname.startsWith('/skills')) && pathname !== '/settings/profile';
   const theme = useStore((s) => s.theme);
   const dark = useStore((s) => s.dark);
   const lockOn = useQuery(authQuery).data?.enabled;
   const { hasImage, imageOn, video } = useAppearance();
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className={cn(navClass({ isActive: active }, rail ? '' : 'w-full justify-start'), 'data-[state=open]:bg-sidebar-accent')} aria-label="Manage" title="Models, Usage, MCP, Skills, Settings">
+      <DropdownMenuTrigger className={cn(navClass({ isActive: active }, rail ? '' : 'w-full justify-start'), 'data-[state=open]:bg-sidebar-accent')} aria-label="Manage" title="Models, Usage, Tools, Settings">
         <SlidersHorizontal />
         {!rail && (
           <>
@@ -365,7 +364,7 @@ function WorkspaceGroup({ dir, runs, projects }: { dir: string; runs: ConvSummar
   return (
     <li>
       <div className="group/ws flex items-center gap-1 rounded-lg py-1 pr-1 pl-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent">
-        <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left hover:text-foreground" onClick={() => toggleFold(fold)} aria-expanded={open} title={dir || 'In the app or your notebooks'}>
+        <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left hover:text-foreground" onClick={() => toggleFold(fold)} aria-expanded={open} title={dir || 'Conversations or your notebooks'}>
           <span className="truncate">{name}</span>
           <ChevronDown className={cn('size-3.5 shrink-0 transition-transform', !open && '-rotate-90')} />
           {busy && !open && <Working label={`A task in ${name} is running`} />}

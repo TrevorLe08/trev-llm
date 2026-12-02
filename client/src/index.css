@@ -769,3 +769,100 @@ code,
     0 0 0 3px color-mix(in oklab, var(--primary) 18%, transparent),
     0 8px 26px -10px color-mix(in oklab, var(--primary) 32%, transparent);
 }
+
+/* Notion/draft-style Notebook Note editor (.note-draft) */
+.note-draft .tiptap {
+  min-height: 100%;
+  outline: none;
+}
+.note-draft .tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--muted-foreground);
+}
+.note-draft .tiptap :first-child {
+  margin-top: 0;
+}
+.note-draft .tiptap h1,
+.note-draft .tiptap h2,
+.note-draft .tiptap h3 {
+  margin-top: 1em;
+  margin-bottom: 0.35em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.note-draft .tiptap h1 {
+  font-size: 1.3rem;
+}
+.note-draft .tiptap h2 {
+  font-size: 1.12rem;
+}
+.note-draft .tiptap h3 {
+  font-size: 1rem;
+}
+.note-draft .tiptap p,
+.note-draft .tiptap ul,
+.note-draft .tiptap ol {
+  margin-top: 0.4em;
+  margin-bottom: 0.4em;
+}
+.note-draft .tiptap ul,
+.note-draft .tiptap ol {
+  padding-left: 1.4em;
+}
+.note-draft .tiptap ul {
+  list-style: disc;
+}
+.note-draft .tiptap ol {
+  list-style: decimal;
+}
+.note-draft .tiptap li p {
+  margin: 0.15em 0;
+}
+.note-draft .tiptap code {
+  border-radius: 0.25rem;
+  background: var(--muted);
+  padding: 0.1rem 0.3rem;
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+.note-draft .tiptap pre {
+  margin: 0.6em 0;
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border);
+  background: var(--muted);
+  padding: 0.65rem 0.85rem;
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+}
+.note-draft .tiptap pre code {
+  background: transparent;
+  padding: 0;
+}
+.note-draft .tiptap blockquote {
+  margin: 0.6em 0;
+  border-left: 2px solid color-mix(in oklab, var(--primary) 55%, var(--border));
+  padding-left: 0.75rem;
+  color: var(--muted-foreground);
+}
+.note-draft .tiptap hr {
+  margin: 0.9em 0;
+  border-color: var(--border);
+}
+.note-cite-pill {
+  margin: 0 1px;
+  cursor: pointer;
+  border-radius: 0.25rem;
+  background: color-mix(in oklab, var(--primary) 12%, transparent);
+  padding: 0 0.3rem;
+  font-size: 0.82em;
+  font-weight: 500;
+  color: var(--primary);
+  transition: background-color 150ms ease;
+}
+.note-cite-pill:hover {
+  background: color-mix(in oklab, var(--primary) 22%, transparent);
+}

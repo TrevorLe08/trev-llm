@@ -109,11 +109,22 @@ test('skills: a .zip or a folder installs, its files are listed and read, it is 
   await call('PUT', '/skills/enabled', { dir: greet.dir, enabled: true });
   assert.equal((await skills()).find((s) => s.name === 'greet')!.enabled, true);
 
+  // PUT /skills/settings updates scope & manual independently and rejects unknown dir
+  assert.equal((await call('PUT', '/skills/settings', { dir: path.join(SKILLS_DIR, 'missing'), scope: 'agent' })).status, 404);
+  assert.equal((await call('PUT', '/skills/settings', { dir: greet.dir, scope: 'chat' })).status, 200);
+  let updated = (await skills()).find((s) => s.name === 'greet')! as Skill & { scope: string; manual: boolean };
+  assert.deepEqual([updated.scope, updated.manual], ['chat', false]);
+  assert.equal((await call('PUT', '/skills/settings', { dir: greet.dir, manual: true })).status, 200);
+  updated = (await skills()).find((s) => s.name === 'greet')! as Skill & { scope: string; manual: boolean };
+  assert.deepEqual([updated.scope, updated.manual], ['chat', true]);
+  assert.ok(get('SELECT 1 FROM skill_settings WHERE dir = ?', greet.dir));
+
   // only a folder right inside the skills folder can be deleted
   for (const dir of [SKILLS_DIR, path.join(SKILLS_DIR, '..'), dataDir, path.join(SKILLS_DIR, 'greet', '..', '..')])
     assert.equal((await call('DELETE', '/skills', { dir })).status, 400, dir);
   assert.ok(existsSync(SKILLS_DIR));
   assert.equal((await call('DELETE', '/skills', { dir: greet.dir })).status, 200);
+  assert.equal(get('SELECT 1 FROM skill_settings WHERE dir = ?', greet.dir), undefined);
   assert.deepEqual((await skills()).map((s) => s.name), ['tidy']);
 });
 

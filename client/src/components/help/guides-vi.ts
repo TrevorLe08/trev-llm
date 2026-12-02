@@ -18,25 +18,29 @@ App không tự mang model. Bạn nối nó với một **provider** (nơi model
 - **Model trên máy:** llama.cpp (app tự bật khi cần) hoặc server có sẵn như Ollama. Chạy offline.
 - **Cổng trung gian** như 9Router: một địa chỉ gom nhiều model.
 
-Vào **Settings → Providers → Add provider** và chọn ở ô **Service**:
+Vào **Settings → Providers**. Trang này là một danh mục chia ba nhóm (các tab **All / Cloud / Local / Paid** để lọc):
 
-![Danh sách Service khi thêm provider](help:provider-service)
+![Trang Providers](help:providers)
 
-Chọn một hãng thì app tự điền tên, loại API và địa chỉ; bạn chỉ dán API key:
+- **Cloud Providers:** cổng trung gian, tunnel và Colab (9Router…).
+- **Local Providers:** chạy trên máy này (llama.cpp có sẵn, Ollama, LM Studio).
+- **API Key Providers** (*Paid*): key thương mại (OpenAI, Gemini, Claude, OpenRouter, DeepSeek, Groq, xAI, Mistral, NVIDIA NIM).
 
-![Form thêm provider Google Gemini](help:provider-add)
+Bấm thẻ của một hãng (thẻ ghi *No connections*) thì app tự điền tên, loại API và địa chỉ; bạn chỉ dán API key. Server không có trong danh sách: dùng **Add OpenAI Compatible**, **Add Anthropic Compatible** hoặc **Add Google Compatible** ở trên cùng.
+
+![Thêm Anthropic Claude](help:provider-add)
 
 | Ô | Điền gì |
 |---|---|
-| **Service** | OpenAI, Google Gemini, Anthropic Claude, OpenRouter, hoặc **Other** cho 9Router, Ollama, server khác |
 | **Name** | Tên hiển thị. Bấm icon bên trái để đổi icon |
 | **Type** | **OpenAI-compatible** (OpenAI, OpenRouter, 9Router, Ollama…), **Anthropic-compatible** (Claude, có prompt caching), **Google SDK (Gemini)** (API riêng của Google) |
+| **Base URL** | Địa chỉ API; chọn hãng từ danh mục thì đã điền sẵn |
+| **Category** | **Local** (prompt không rời máy), **Cloud** (cổng trung gian, Colab hay server từ xa) hoặc **Paid** (key thương mại: có [giới hạn chi tiêu](/help/context)). Quyết định quyền riêng tư |
 | **API key** | Link **Get an API key** dẫn tới trang lấy key. Key chỉ lưu trên máy này |
-| **Where it runs** | *Internet (cloud)* hay *This computer (local)*. Quyết định quyền riêng tư |
 
-Bấm **Add**, rồi **Test connection**.
+Bấm **Add**. Thẻ đã kết nối mở trang của provider: **Connection** (sửa, **Test**), **Models** (danh sách, ẩn, thêm model theo id) và với key Paid có thêm **Guardrails**. **Test All** thử cả một nhóm.
 
-> Ollama: chọn **Other**, Base URL \`http://localhost:11434/v1\`. File \`.gguf\` thì không cần provider mới: chọn provider **llama.cpp**, xem [Models và icon](/help/models).
+> Ollama: thẻ của nó nằm ở Local Providers (địa chỉ \`http://localhost:11434/v1\`). File \`.gguf\` thì không cần provider mới: dùng **llama.cpp** có sẵn, xem [Models và icon](/help/models).
 
 ## 2. Chọn model
 
@@ -65,7 +69,7 @@ Gõ ở ô dưới cùng, **Enter** để gửi, **Shift + Enter** để xuống
 - Dòng trên cùng: logo, công tắc chuyển **Chat / Code (Agent)** (**Alt + 1** / **Alt + 2**; hiện chuyển động khi chế độ kia đang chạy và chấm vàng trên **Code** khi một lượt đang chờ bạn), cùng nút **thu gọn** thanh bên (thu thành dải icon; ở chế độ Agent thì ẩn hẳn, mở lại từ dải trên khung chat hoặc **Ctrl + B**).
 - **New chat** mở chat mới (hoặc **New task** ở Code). **Search** (hoặc **Ctrl + K**) tìm chat, lượt agent, Trev, notebook, bài Help và trang.
 - **Trevs**, **Notebooks** và **Chats**: Trevs và Notebooks mỗi mục hiện 5 chat mới nhất; bấm mũi tên hoặc icon để gập/mở, nút bên phải tiêu đề để tạo mới. Mục đang gập (và icon khi thu gọn) vẫn hiện chuyển động khi AI đang trả lời bên trong. Menu **…** của chat thường có **Rename**, **Move to Trev**, **Delete**.
-- Dưới cùng: **Help**, **Manage** (Models, Usage, MCP, Skills, Settings, Theme) và hồ sơ của bạn.
+- Dưới cùng: **Help**, **Manage** (Models, Usage, Tools, Settings, Theme) và hồ sơ của bạn. **Tools** gồm hai tab **Skills** và **MCP**.
 - **Cửa sổ hẹp** (từ 1024 px trở xuống): thanh bên trượt đè lên trang. Bấm ra ngoài, nhấn **Esc** hoặc mở một chat để đóng. Panel bên phải cũng vậy.
 
 ## Tiếp theo
@@ -162,7 +166,13 @@ Nút góc trên phải bật tắt panel: **Context** (token đã dùng), **Skil
 ## Đọc mục Context
 
 - Dòng đầu: phần trăm đã dùng và **đã dùng / giới hạn** (ví dụ \`2k / 1M\`).
-- Thanh màu và danh sách chia ra: **Messages**, **Summary (/compact)**, **System prompt**, **Trev files**, **MCP tools**, **Tools**, **Skills**, **Attachments**, **Images**, **Last reply**, **Free**.
+- Thanh màu và danh sách chia thành ba nhóm. Rê chuột lên một dòng để làm sáng phần của nó trên thanh:
+  - **System & built-in:** **System instructions** và **Built-in tools**.
+  - **Custom & extensions:** **Custom instructions**, **Memory files** (\`AGENTS.md\` / \`CLAUDE.md\` của folder agent), **Skills**, **MCP tools** và **MCP server instructions**.
+  - **Conversation:** **Messages**, **Summary (/compact)**, file của Trev hoặc notebook, **Attachments**, **Images**, **Last reply** (hoặc *This reply (live)* khi đang viết) và **Free**.
+- Dòng có mũi tên nhỏ mở ra xem bên trong: từng tool, từng skill, từng server MCP, từng file luật, kèm số token. Nhờ vậy biết tool hay skill nào chiếm chỗ nhiều nhất.
+- Vạch trên thanh là mốc **tự compact** (90%): vượt mốc này, tin nhắn cũ được compact trước tin nhắn kế tiếp. Từ 40% có dòng vàng gợi ý **Compact** (nút ở dưới cùng cho biết còn bao nhiêu token tới lúc tự compact).
+- Trong chat notebook, dòng **Studio made in this chat** cho biết Studio đã tốn bao nhiêu khi chat này đang mở. Phần này tách riêng: lần gọi của Studio không bao giờ được gửi vào chat, nên không chiếm cửa sổ context.
 - *Total from the provider; the breakdown is estimated*: tổng do provider báo, cách chia là ước lượng.
 
 | Provider | Giới hạn context lấy từ |
@@ -205,8 +215,25 @@ Gõ **/compact** (có thể thêm yêu cầu). Model tóm tắt cuộc chat; t�
 4. **Tài liệu dùng nhiều lần** đưa vào [Trev](/help/projects) thay vì đính kèm lại.
 5. **Tắt Tools** khi không cần: danh sách MCP và skill cũng chiếm context.
 6. **Không dán cả file lớn** khi chỉ cần vài đoạn.
-7. **Studio:** chọn model rẻ trước khi tạo, xem [Notebooks](/help/notebooks).
+7. **Studio:** chọn model rẻ trước khi tạo, xem [Notebooks](/help/notebooks). Cột Studio ghi model, số token và chi phí của từng mục, và tổng của notebook ở trên danh sách.
 8. Xem tiền đi đâu ở **Usage**, lọc theo việc hoặc model.
+
+## Giới hạn chi tiêu cho API key trả phí
+
+Provider thuộc nhóm **Paid** (key thương mại bạn trả tiền) có các giới hạn chi tiêu, được server kiểm trước **mọi** lần gọi model: chat, agent, Studio, tóm tắt, embedding, giọng đọc, ảnh. Mở provider (Settings → Providers) → **Guardrails**:
+
+![Tab Guardrails của một key Paid](help:provider-guard)
+
+| Mục | Tác dụng (mặc định) |
+|---|---|
+| **Today's remaining tokens** | Thanh cho biết hạn mức hôm nay còn bao nhiêu: vàng khi dùng từ 80%, đỏ khi hết |
+| **Manual pick only** | Chặn **Auto** và việc chạy ngầm trên key này (đặt tên chat, tóm tắt nguồn, viết lại câu tìm kiếm, subagent bạn không yêu cầu). Bật |
+| **Daily token limit** | Input không cache + output mỗi ngày (500.000). Tới 100% thì yêu cầu kế tiếp hỏi **Allow once** hoặc dừng; 0 hay tắt công tắc = không giới hạn |
+| **Default Agent limits** | Số bước (25) và token (300.000) mà lượt agent trên key này bắt đầu với; 0 là bỏ giới hạn đó |
+| **Large prompt confirmation** | Hỏi trước khi gửi một prompt lớn hơn mức này (80.000 token) |
+| **Loop & burst guard** | Dừng vòng lặp mất kiểm soát khi quá nhiều yêu cầu mỗi phút (12) hoặc lỗi tool liên tiếp (4) |
+
+**Unrestricted mode** (ô đỏ) tắt mọi giới hạn của key đó, sau một lời cảnh báo; khi ấy huy hiệu đỏ hiện ở mọi nơi dùng key. **Reset defaults** đặt lại các giá trị trên. Provider Local và Cloud không có các giới hạn này.
 `,
 
   projects: `**Trev** dành cho việc dài với cùng tài liệu và cùng cách làm: một môn học, luận văn, một codebase. Trev gom **Instructions** (lời dặn chung), **Sources** (file nguồn) và các chat liên quan. Giống GPTs của ChatGPT hay Gem của Gemini.
@@ -296,8 +323,20 @@ Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định)
 - **Ảnh** làm nguồn: chữ trong ảnh được OCR; ảnh không có chữ giữ nguyên làm ảnh. Model có vision tự mở được một trang PDF, slide hay ảnh để xem hình và công thức.
 - **Ảnh trong tài liệu** được tách sẵn: bấm số trích dẫn sẽ thấy ảnh của đúng trang; AI có thể chèn ảnh vào câu trả lời.
 - **PDF scan** và **PDF lỗi font** được OCR ngay trên máy, không tốn token. Dòng nguồn hiện *Reading scan 12/300* (khoảng 5 giây một trang dày); tắt app thì lần sau đọc tiếp. **Tam giác vàng** nghĩa là có trang đọc kém, kiểm lại trước khi trích.
-- **Create note** viết ghi chú Markdown, tự lưu. Ghi chú cũng là một nguồn: tick thì chat đọc được.
+- **Create note** mở trình soạn ghi chú ở cột phải. Ghi chú cũng là một nguồn: tick thì chat đọc được.
 - Nhờ AI "lưu thành ghi chú" thì nó tạo **ghi chú chưa tick** (để chat không đọc lại lời AI như tài liệu), cuối ghi chú có mục **Sources** liệt kê trích dẫn. Đọc thấy ổn thì tick.
+
+## Ghi chú
+
+![Ghi chú mở cạnh chat](help:note)
+
+Trình soạn ghi chú viết như một tài liệu, bên dưới vẫn lưu ghi chú dạng Markdown. Gõ tới đâu lưu tới đó (*Saving… / Saved*; **Not saved · Retry** nếu lưu lỗi).
+
+- **Gõ \`/\`** ở đầu dòng hoặc sau dấu cách để chèn khối: tiêu đề 1–3, danh sách gạch đầu dòng hoặc đánh số, trích dẫn, khối code, đường kẻ. **↑ ↓** để chọn, **Enter** để chèn, **Esc** để đóng.
+- **Phím tắt Markdown** tự thành định dạng khi gõ: \`#\` tiêu đề, \`**đậm**\`, \`-\` danh sách, \`>\` trích dẫn.
+- **Bôi đen chữ** hiện thanh công cụ nhỏ: tiêu đề, đậm, nghiêng, gạch ngang, code, link, danh sách, trích dẫn, xoá định dạng.
+- **Nhãn trích dẫn:** \`[n]\` trong bài thành một nhãn bấm được khi danh sách ở cuối ghi chú có tên nguồn (\`- [1] chuong-2.pdf, p. 14\`). Bấm vào để xem đoạn trích, kèm **Open PDF at page 14**. Ghi chú AI lưu đều viết theo cách này.
+- **Source** (góc trên phải) hiện Markdown gốc, có **Ctrl + B / I / K** và danh sách tự nối khi **Enter**; **Draft** để quay lại. Tiêu đề là ô trên cùng; **Enter** ở đó nhảy xuống phần nội dung. Thùng rác xoá ghi chú.
 
 ## Hỏi đáp có trích dẫn
 
@@ -346,7 +385,8 @@ Bấm một loại để mở hộp tuỳ chọn: số lượng (**Fewer / Stand
 **Nhờ trong chat cũng được:** "tạo 20 flashcard khó về chương 2", "quiz extend mode chương 3". AI gửi yêu cầu sang Studio với đủ các tuỳ chọn trên; kết quả hiện **ngay trong chat** (quiz và flashcard làm tại chỗ, podcast nghe tại chỗ) và trong cột Studio.
 
 - Mỗi thẻ, câu hỏi, dòng báo cáo kèm **đoạn trích** được kiểm lại trong nguồn; không tìm thấy thì có cảnh báo vàng.
-- Menu **⋮**: **Rename**, **Prompt and sources**, **Delete**, và **Record again** cho podcast, video.
+- Mỗi mục ghi model, số token và chi phí (theo giá của model; có **~** khi là ước tính), và đầu danh sách cộng tổng cho notebook. Mục bị lỗi có nút **Try again**.
+- Menu **⋮**: **Rename**, **Prompt and sources**, **Record again** cho podcast, video, và **Delete** (**Stop and delete** khi đang tạo).
 - **Xuất file** không tốn token: Markdown, Word, PDF, Excel, CSV, PNG, MP4 tuỳ loại ([AI tạo file](/help/files)).
 
 ### Podcast, video và giọng đọc
@@ -492,7 +532,7 @@ Lượt nào cũng làm được: xem Trev, notebook, MCP server, skill (bật, 
 
 Đặt **AGENTS.md** (hoặc **AGENT.md**, **CLAUDE.md**) ở gốc folder để dặn cách làm việc ở đó: cách build, file không được sửa, quy ước đặt tên. Agent đọc file này đầu mỗi lượt (tối đa 8.000 ký tự).
 
-Đây cũng là **trí nhớ**: bảo "nhớ là build bằng \`make test\`" thì agent ghi vào file này, các lượt sau đọc lại. Prompt của agent còn có hệ điều hành, shell và nhánh git của folder.
+Đây cũng là **trí nhớ**: bảo "nhớ là build bằng \`make test\`" thì agent ghi vào file này, các lượt sau đọc lại. Prompt của agent còn có hệ điều hành, shell và nhánh git của folder. Dòng **Memory files** trong ô Context của lượt chạy liệt kê các file nó đã nạp (mỗi folder một file trong project nhiều folder) và mỗi file tốn bao nhiêu.
 
 Chưa có file? Gõ **/init**: agent đọc folder (README, file package và build) rồi viết AGENTS.md gồm lệnh, cấu trúc và quy ước. Muốn nhấn mạnh gì thì ghi sau lệnh: \`/init ghi rõ phần Docker\`.
 
@@ -863,6 +903,8 @@ Tên, ảnh đại diện, email và **bio** (nghề, sở thích, cách muốn 
 - **Font:** **Default** là Geist (có đủ dấu tiếng Việt); chọn font có trên máy hoặc dán link Google Fonts.
 - **Text size:** chỉnh cỡ chữ và khoảng cách toàn app, lưu riêng trong trình duyệt này.
 - **Ảnh hoặc video nền** cho cả app, kèm **Blur** và **Dimming** để chữ dễ đọc. Video phát lặp lại, không tiếng; tự dừng khi tab bị ẩn, và đứng yên nếu máy đang bật chế độ giảm chuyển động. Công tắc **Show** đổi qua lại giữa nền đó và nền mặc định mà không xoá; menu **Manage** cũng có mục **Background picture** (hoặc **video**) để đổi nhanh.
+- **Các panel bên** (danh sách chat, panel phải, panel của lượt agent, các cột của Trev và notebook) là kính mờ: ảnh hoặc video nền hiện mờ phía sau.
+- **Lite mode**, cho máy yếu: không hiệu ứng chuyển động, không kính mờ, video nền đứng yên. Các mặt nền đục hơn để chữ vẫn dễ đọc. App cũng theo cài đặt *giảm chuyển động* của hệ điều hành.
 - Chỉ lưu trong trình duyệt này, không ảnh hưởng AI.
 
 **Sáng / tối:** **Manage → Theme** (Light, Dark, System), hoặc nút **Dark mode / Light mode** ở góc trên trang Settings.
@@ -874,7 +916,7 @@ Personalization áp cho **mọi chat**. **Instructions** của [Trev](/help/proj
 
   mcp: `**MCP** (Model Context Protocol) nối công cụ ngoài cho AI: đọc thư mục, tra cứu, gọi một dịch vụ… Mỗi máy chủ MCP cung cấp một bộ công cụ model có thể gọi.
 
-Vào **Manage → MCP**. Công cụ chỉ được đưa cho AI khi nút **Tools** ở ô chat đang bật, và model phải hỗ trợ tool calling. Chat notebook không dùng máy chủ MCP (chỉ bám sát tài liệu nguồn).
+Vào **Manage → Tools → MCP**. Công cụ chỉ được đưa cho AI khi nút **Tools** ở ô chat đang bật, và model phải hỗ trợ tool calling. Chat notebook không dùng máy chủ MCP (chỉ bám sát tài liệu nguồn).
 
 ## Thêm máy chủ
 
@@ -903,16 +945,16 @@ Mỗi lần AI gọi một công cụ MCP, thẻ hỏi hiện trên ô chat (b�
 
   skills: `**Skill** là một quy trình bạn dạy AI: một thư mục có \`SKILL.md\` mô tả cách làm một loại việc (ví dụ tóm tắt biên bản họp theo mẫu của bạn), kèm script hay tài liệu nếu cần.
 
-Vào **Manage → Skills**:
+Vào **Manage → Tools → Skills** (ô lọc tìm skill theo tên hoặc mô tả):
 
-![Trang Skills](help:skills)
+![Tab Skills](help:skills)
 
 ## Thêm skill
 
 - **Upload file .zip:** một hay nhiều skill (tối đa 50 MB).
 - **Upload folder:** một thư mục skill, hoặc thư mục chứa nhiều skill (tối đa 100 MB).
-- **Kéo thả:** thả một file \`.zip\` hay thư mục skill vào bất kỳ chỗ nào trên trang Skills để cài.
-- **Nhờ Agent:** "tạo skill biến biên bản họp thành báo cáo". Agent viết \`SKILL.md\` (kèm script nếu cần) vào Manage → Skills, bật nó, rồi chạy thử script bằng \`skill_run\` tới khi chạy được. Chế độ duyệt **Ask** thì hỏi trước; không ghi đè skill trùng tên trừ khi bạn bảo.
+- **Kéo thả:** thả một file \`.zip\` hay thư mục skill vào bất kỳ chỗ nào trên tab Skills để cài.
+- **Nhờ Agent:** "tạo skill biến biên bản họp thành báo cáo". Agent viết \`SKILL.md\` (kèm script nếu cần) vào Manage → Tools → Skills, bật nó, rồi chạy thử script bằng \`skill_run\` tới khi chạy được. Chế độ duyệt **Ask** thì hỏi trước; không ghi đè skill trùng tên trừ khi bạn bảo.
 - Trùng tên thư mục thì **thay** skill cũ. \`node_modules\`, \`.git\`, \`__pycache__\`, \`.venv\` bị bỏ qua.
 
 ## Cấu trúc
@@ -937,6 +979,15 @@ Summarize the transcript as: Decisions, Action items (owner, due date), Open que
 
 **\`description\` quan trọng nhất:** AI chỉ thấy tên và dòng này để quyết định có dùng skill không. Viết rõ **làm gì** và **khi nào dùng** ("Use when…"). Mô tả thiếu hay quá ngắn bị cảnh báo trong trang chi tiết của skill.
 
+Hai dòng tuỳ chọn quyết định skill được dùng ở đâu và thế nào (trang của skill cũng đổi được, không sửa file):
+
+- \`scope: chat\`, \`agent\` hoặc \`both\`: nơi skill xuất hiện. Không ghi thì skill có thư mục \`scripts/\` là **Agent only**, còn lại là **Chat & Agent**.
+- \`manual: true\`: **Manual only**, skill không nằm trong prompt, chỉ nạp khi bạn gõ \`/tên\`. Hợp với skill lớn thỉnh thoảng mới dùng: chưa dùng thì không tốn context.
+
+## Nơi dùng
+
+Trong trang của skill, **Availability** chọn **Chat & Agent**, **Chat only** hoặc **Agent only**, cùng công tắc **Manual only**. Danh sách ghi phạm vi của từng skill, nhãn **Manual** và nhãn **Scripts**. Gõ \`/\` chỉ hiện skill được phép ở chỗ bạn đang đứng (chat hay lượt agent). Trong chat, AI đọc \`SKILL.md\` và tài liệu tham khảo của skill; script chỉ chạy trong lượt Agent.
+
 ## Dùng skill
 
 - Gõ \`/\` rồi chọn, hoặc gõ thẳng \`/meeting-notes\`. Nút **Tools** cần bật (trong chat notebook, chỉ skill bạn gọi rõ bằng \`/tên-skill\` mới được nạp, và bật **Tools** cho phép skill đó đọc thêm file đi kèm).
@@ -950,7 +1001,7 @@ Summarize the transcript as: Decisions, Action items (owner, due date), Open que
 ## Mẹo
 
 - Một skill một việc, mô tả một hai câu.
-- Tắt skill thừa: danh sách skill cũng chiếm context.
+- Tắt skill thừa, hoặc để **Manual only**: danh sách skill cũng chiếm context (xem dòng **Skills** trong [Context](/help/context)).
 - Việc lặp lại hằng tuần (báo cáo, review, email theo mẫu) là ứng viên tốt cho skill.
 `,
 
@@ -985,10 +1036,20 @@ Khung vàng dưới câu trả lời cho biết lý do:
 - Agent dừng sớm: xem tab **Cost** (có thể chạm **Limits**), rồi **Continue**.
 - Agent không Undo được: cần **Git** trên máy (trang Agent, mục Undo báo); folder quá 20.000 file hoặc 500 MB thì không chụp được.
 - \`web_search\` báo không có kết quả: DuckDuckGo có thể chặn khi gọi dồn dập; thử lại sau ít phút.
+- Gõ \`/\` không thấy skill: skill có thể đặt **Chat only** hay **Agent only** cho chế độ kia, hoặc đang tắt (Manage → Tools → Skills).
 
 ## Provider cloud bị từ chối
 
 Có thể **Local only** đang bật (cả app ở Settings → Privacy, hoặc cho Trev). Tắt nó hoặc chọn model local ([Riêng tư](/help/privacy)).
+
+## Key trả phí dừng lại hay hỏi trước khi gửi
+
+Đó là [giới hạn chi tiêu](/help/context) của key:
+
+- **Daily token limit reached:** **Allow once** gửi riêng yêu cầu này; hạn mức tính lại từ ngày mai. Tăng nó ở tab **Guardrails** của provider.
+- **Send ~N tokens?:** prompt lớn hơn mức **Large prompt confirmation**. Cứ gửi, hoặc mở chat mới hay /compact.
+- **Auto** không bao giờ chọn key này, tiêu đề hay tóm tắt chat cũng không chạy trên nó: **Manual pick only** đang bật. Tự chọn model của nó, hoặc tắt công tắc đó.
+- Agent dừng sau vài bước: do **Default Agent limits** của key, hoặc **Loop & burst guard**.
 
 ## Quên mật khẩu khoá app
 

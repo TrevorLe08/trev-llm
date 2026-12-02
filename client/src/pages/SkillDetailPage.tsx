@@ -5,7 +5,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-r
 import { skillsQuery } from '@/api/queries.ts';
 import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ChevronDown, Code2, Copy, Eye, Folder, Info, MoreVertical, Puzzle, Trash2, X, XCircle } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import type { Skill } from '@/types.ts';
+import type { Skill, SkillScope } from '@/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -14,7 +14,13 @@ import { cn, formatBytes } from '@/lib/utils';
 import { treeOrder } from '@/lib/tree-order';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
 import Markdown from '@/components/chat/Markdown.tsx';
-import { removeSkill, toggleSkill } from '@/components/skills/ToolPermissions.tsx';
+import { removeSkill, toggleSkill, updateSkillSettings } from '@/components/skills/ToolPermissions.tsx';
+
+const SCOPE_OPTIONS: [SkillScope, string][] = [
+  ['both', 'Chat & Agent'],
+  ['agent', 'Agent only'],
+  ['chat', 'Chat only'],
+];
 
 interface FileView {
   text: string;
@@ -38,7 +44,7 @@ export default function SkillDetail() {
   const { name = '' } = useParams();
   const { data: skills } = useQuery(skillsQuery);
   const skill = skills?.find((s) => s.name === name);
-  if (skills && !skill) return <Navigate to="/skills" replace />;
+  if (skills && !skill) return <Navigate to="/tools/skills" replace />;
   return (
     <div className="flex-1 overflow-y-auto p-6">
       <div className="mx-auto max-w-5xl">{skill ? <SkillPage skill={skill} /> : <Spinner className="size-4 text-muted-foreground" />}</div>
@@ -61,7 +67,7 @@ function SkillPage({ skill }: { skill: Skill }) {
 
   return (
     <div className="space-y-5">
-      <Link to="/skills" className="inline-flex items-center gap-1.5 rounded-lg border bg-card px-2.5 py-1 text-sm text-muted-foreground shadow-xs transition-colors hover:text-foreground">
+      <Link to="/tools/skills" className="inline-flex items-center gap-1.5 rounded-lg border bg-card px-2.5 py-1 text-sm text-muted-foreground shadow-xs transition-colors hover:text-foreground">
         <ArrowLeft className="size-4" /> Your skills
       </Link>
 
@@ -85,7 +91,7 @@ function SkillPage({ skill }: { skill: Skill }) {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-            <DropdownMenuItem variant="destructive" onSelect={async () => (await removeSkill(skill)) && navigate('/skills')}>
+            <DropdownMenuItem variant="destructive" onSelect={async () => (await removeSkill(skill)) && navigate('/tools/skills')}>
               <Trash2 /> Delete skill
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -123,8 +129,55 @@ function SkillPage({ skill }: { skill: Skill }) {
           <section className="space-y-1">
             <h2 className="font-medium">How to use</h2>
             <p className="text-muted-foreground">
-              Type <code className="rounded bg-muted px-1.5 py-0.5">/{skill.name}</code> anywhere in a message to use this skill. With tools on, the AI also reads the skill by itself when it fits.
+              Type <code className="rounded bg-muted px-1.5 py-0.5">/{skill.name}</code> anywhere in a message to use this skill
+              {skill.scope === 'agent' ? ' in Agent runs' : skill.scope === 'chat' ? ' in Chat' : ' in Chat or Agent runs'}.{' '}
+              {skill.manual
+                ? 'Manual mode is on: it stays out of the prompt and only loads when you invoke it.'
+                : 'With tools on, the AI also reads the skill by itself when it fits.'}
             </p>
+          </section>
+          <section className="space-y-3">
+            <h2 className="font-medium">Availability</h2>
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-medium text-foreground">Scope</div>
+                  <p className="text-xs text-muted-foreground">Choose where this skill appears and can be invoked.</p>
+                </div>
+                <div role="group" aria-label="Skill scope" className="inline-flex rounded-lg bg-muted p-0.5 text-xs">
+                  {SCOPE_OPTIONS.map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={skill.scope === value}
+                      onClick={() => void updateSkillSettings(skill, { scope: value })}
+                      className={cn(
+                        'cursor-pointer rounded-md px-2.5 py-1 font-medium text-muted-foreground transition-colors hover:text-foreground',
+                        skill.scope === value && 'bg-background text-foreground shadow-xs',
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {skill.hasScripts && skill.scope !== 'agent' && (
+                <p className="text-xs text-muted-foreground">Scripts only run in Agent runs; Chat reads SKILL.md and references only.</p>
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-4 border-t pt-3">
+              <div>
+                <div className="font-medium text-foreground">Manual only</div>
+                <p className="text-xs text-muted-foreground">
+                  Only load when you type <code className="rounded bg-muted px-1 py-0.5">/{skill.name}</code> — takes no context tokens otherwise.
+                </p>
+              </div>
+              <Switch
+                checked={skill.manual}
+                onCheckedChange={(v) => void updateSkillSettings(skill, { manual: v })}
+                aria-label={`Manual only for ${skill.name}`}
+              />
+            </div>
           </section>
           <section className="space-y-1.5">
             <h2 className="font-medium">Checks</h2>

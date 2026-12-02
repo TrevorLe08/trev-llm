@@ -85,10 +85,23 @@ It is a web app served from your own computer (a Node.js server and a React page
 | 🧩 **Interactive answers** | Charts, calculators, checklists, timelines, comparisons, forms and level-based flashcard and quiz sets drawn right in the chat |
 | 🖼️ **Pictures** | The AI draws and edits pictures in chats, Trevs and agent runs |
 | 🔌 **Any model** | OpenAI-compatible, Anthropic-compatible (Messages API with prompt caching) and Google SDK (Gemini) providers; llama.cpp run by the app; Auto picks a model per message |
-| 🔒 **Privacy** | Every provider is labelled Local or Cloud, Local only mode refuses the cloud, an optional app lock, and a line under the chat box that says where each message goes |
-| 💸 **Usage** | Every model call with its tokens and cost, charted over time and split by model, provider, use or chat mode; prices you type right in the Models table, per token or per picture |
-| 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark; your own palette, font and background picture or looping video, which you can switch off without deleting it |
+| 📝 **Notes** | A rich note editor in notebooks: slash menu, Markdown shortcuts, a selection toolbar, citation pills that open the passage, a Markdown source view and autosave |
+| 🔒 **Privacy** | Every provider is labelled Local, Cloud or Paid, Local only mode refuses the cloud, an optional app lock, and a line under the chat box that says where each message goes |
+| 💸 **Usage and guardrails** | Every model call with its tokens and cost, charted over time and split by model, provider, use or chat mode; prices you type right in the Models table; paid API keys get a daily token limit, agent limits, a large-prompt check and a loop guard |
+| 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark, frosted side panels; your own palette, font and background picture or looping video; **Lite mode** for slower computers |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides in Vietnamese and English |
+
+## What's new in 1.2.4
+
+- **Providers:** **Settings → Providers** is now a catalog in three groups (Cloud, Local, API Key Providers) with **All / Cloud / Local / Paid** tabs; click a card to connect it, or add any **OpenAI**, **Anthropic** or **Google Compatible** server. Each provider has its own page with **Connection**, **Models** and **Guardrails** tabs, and **Test All** checks every connection at once.
+- **Guardrails for paid API keys:** a provider marked **Paid** is never picked by **Auto** or used for titles and summaries (**Manual pick only**), stops at a **daily token limit** (500,000 by default, with **Allow once**), gives agent runs their own step and token limits, asks before a prompt over 80,000 tokens, and halts a loop of fast requests or repeated errors. **Unrestricted** turns them off; **Reset defaults** brings them back.
+- **Tools page:** **Manage → Tools** holds **Skills** and **MCP** in one place (`/tools/skills`, `/tools/mcp`).
+- **Skills:** each skill has an **Availability** (Chat & Agent, Chat only or Agent only) and a **Manual only** switch that keeps it out of the prompt until you type `/name`; both can be set in the skill's page or in its front matter (`scope`, `manual`).
+- **Context panel:** the breakdown is grouped into **System & built-in**, **Custom & extensions** (with **Memory files**, skills and each MCP server) and **Conversation**; rows open to show each tool, skill and file with its tokens. The bar marks the auto-compact point (90%), and notebook chats show what Studio spent while the chat was open.
+- **Notes:** a rich editor with a slash menu, Markdown shortcuts, a selection toolbar, citation pills, a Source/Draft toggle and autosave.
+- **Studio:** each item shows what it cost, and its **⋮** menu can stop it while it is being made.
+- **Look:** frosted side panels, and **Lite mode** (Settings → Appearance) that turns off blur and animations on slower computers.
+- **Fixes:** a security and reliability audit of the server and the client (chat streaming, the SSE reader, quizzes, memory leaks), and a test suite that runs isolated with honest assertions.
 
 ## What's new in 1.2.3
 
@@ -162,7 +175,7 @@ For a Desktop icon: right-click `Trev LLM.bat` → Send to → Desktop (create s
 
 ### First steps
 
-1. **Settings → Providers → Add provider**, pick a service, paste the API key, **Add**, then **Test connection**.
+1. **Settings → Providers**, click a provider's card (or **Add OpenAI / Anthropic / Google Compatible** for any other server), paste the API key, then **Test connection**. Mark a key you pay for as **Paid** to get its [guardrails](#connecting-models).
 2. Pick the provider in the strip above the chat box and the model at the bottom of the chat box, or leave **Auto** on.
 3. Open **Notebooks**, create one, and drop in your course material.
 
@@ -175,11 +188,13 @@ The in-app **Help** (sidebar, `/help`) walks through everything with screenshots
 ### Connecting models
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/provider-add-dark.png">
-  <img alt="Adding a provider" src="client/public/help-img/provider-add-light.png" width="640">
+  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/providers-dark.png">
+  <img alt="The provider catalog" src="client/public/help-img/providers-light.png" width="640">
 </picture>
 
-**Settings → Providers → Add provider**: pick **OpenAI**, **Google Gemini**, **Anthropic Claude** or **OpenRouter** to fill in the address and type, then paste the API key (a link to get one is right under the box).
+**Settings → Providers** is a catalog in three groups: **Cloud Providers**, **Local Providers** and **API Key Providers**, with **All / Cloud / Local / Paid** tabs. Click a card such as **OpenAI**, **Google Gemini**, **Anthropic Claude** or **OpenRouter** to fill in the address and type, then paste the API key (a link to get one is right under the box). **Add OpenAI / Anthropic / Google Compatible** connects any other server. Each provider opens on its own page with **Connection**, **Models** and **Guardrails** tabs; **Test All** checks every connection at once.
+
+Every provider has a **Category**: **Local** (on this computer), **Cloud** or **Paid** (a key billed per token).
 
 The **Type** is the API the provider speaks:
 
@@ -190,9 +205,21 @@ The **Type** is the API the provider speaks:
 | **Google SDK (Gemini)** | Gemini with a Google AI Studio key | Google's own API through `@google/genai`: chat with tools (thought signatures kept), embeddings, pictures (Gemini and Imagen) and voices |
 
 - Model lists leave out what cannot chat (embeddings, speech, pictures, video).
-- The **Context** box in a chat shows tokens used against the model's limit (OpenAI does not publish its limits, so there it shows tokens used only).
+- The **Context** box in a chat shows tokens used against the model's limit (OpenAI does not publish its limits, so there it shows tokens used only), split into **System & built-in**, **Custom & extensions** (memory files, skills, each MCP server) and **Conversation**; rows open to show each tool or file. Past 90% the chat compacts itself.
 - **Prices:** click the **Price** cell of a model on the Models page and type USD per 1M tokens (input, cached, output), or a price per picture for image models. With a price, every answer shows what it cost, and the Usage page adds it up.
 - Keys are stored on this computer (`server/data/app.db`, not encrypted) and never sent back to the browser.
+
+**Guardrails for Paid keys** (the provider's **Guardrails** tab, on by default):
+
+| Guardrail | Default | What it does |
+|---|---|---|
+| **Manual pick only** | on | **Auto** never picks the key; chat titles, source summaries and search rewrites don't run on it |
+| **Daily token limit** | 500,000 | Uncached input + output per day; warns at 80%, stops at 100% with **Allow once** |
+| **Default Agent limits** | 25 steps, 300,000 tokens | Applied when an agent run starts on the key |
+| **Large prompt confirmation** | 80,000 tokens | Asks before sending a bigger prompt |
+| **Loop & burst guard** | 12 requests/min, 4 errors | Stops runaway loops |
+
+**Unrestricted mode** turns them all off for one key; **Reset defaults** brings them back.
 
 The **Models** page has two views. **Chat models** lists one provider's chat models (star, context, price, test, and a **⋯** menu to chat, test, tune, hide or remove). **Roles** shows a card for each other job and the model set for it: **Embedding** and **Reranker** (search by meaning in notebooks), **Image** (drawing), **Voice** (podcasts and videos), **Title** (naming chats), **Decision** (a System One model for Auto, notebook retries, risky commands and secret checks) and **Agent** (**Plan** defaults to the run's model; **Subagent** is flexible). Each role opens on the same table as chat models and can use a **sub provider** (**Add a sub provider…**): an address, a key and an API type (OpenAI-compatible or Google SDK) of their own. Anthropic has no embedding, picture or voice API.
 
@@ -211,9 +238,10 @@ A notebook holds **sources** (up to 300, notes included) and the chats about the
 - **Retrieval:** each question sends only the passages that match it (BM25 without accents, plus embeddings when on, with page numbers), far fewer tokens than whole documents. The AI searches further with `source_search` and reads with `source_read`. With **Search first** on, no passages are sent and the AI searches by itself.
 - **Citations:** every point from a source carries **[n]**, which opens the passage (and the PDF at its page). Numbers that match no passage are struck through; an amber **[n]?** marks a citation that barely matches its passage, with a closer one suggested.
 - **Scanned PDFs** are read with OCR on your computer, up to 8 pages at once: about 0.4 to 0.5 s a page on a 16-thread CPU.
+- **Notes:** **Create note** opens a rich editor: `/` for blocks, Markdown shortcuts (`#`, `-`, `>`), a toolbar on selected text, **[n]** citations as pills that open the passage, **Source** for the raw Markdown, and autosave. Chats read a ticked note like a source.
 - **Prepare summaries** summarises each large source once, for the **Overview** mode and for Studio.
 - **/tutor** at the start of a notebook chat teaches a topic from the sources one question at a time: a short diagnostic, a live skill map and a final test.
-- **Studio** makes study guides, flashcards, quizzes, mind maps, infographics, slides, videos and podcasts. Ask in the chat ("make 20 flashcards on chapter 2") and the AI starts it with `studio_create`; it shows in the chat and in the Studio column.
+- **Studio** makes study guides, flashcards, quizzes, mind maps, infographics, slides, videos and podcasts. Ask in the chat ("make 20 flashcards on chapter 2") and the AI starts it with `studio_create`; it shows in the chat and in the Studio column. Each item shows what it cost, and its **⋮** menu stops one being made.
 - **Slides:** 10 looks (Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass), a **Format** (Presenter: few words, the explanation in the notes; Detailed: full sentences to read alone), pictures drawn by the **Image** model. Change the look afterwards at no token cost, **Present** full screen (F), or **Revise slide** to rewrite only the slide on screen, with **Undo**. Download PDF, PNG pictures or a .zip of them.
 - **Infographic:** one long poster of numbers, charts and ideas, drawn by the app (its text is always spelled right, maths as plain text), in 11 styles and three detail levels; quotes that could not be checked carry an amber **!**. Download SVG or PNG with the font inside.
 - **Video:** the slides with one narrator reading each slide's notes, from Brief (~1 min, 4 to 5 slides) to Long (8 to 9 min); each slide fades into the next and it ends on the logo scene. The MP4 is made by ffmpeg on your computer.
@@ -264,8 +292,10 @@ A **Trev** (a project) has **instructions** and **sources**: single files or who
 
 ### MCP, skills and /compact
 
+Both live under **Manage → Tools** (`/tools/skills`, `/tools/mcp`).
+
 - **MCP:** stdio servers (a command such as `npx -y @modelcontextprotocol/server-filesystem <folder>`) or HTTP servers (URL and headers, or OAuth **Sign in** for servers such as Notion). A Claude Desktop `mcpServers` JSON can be pasted in.
-- **Skills:** folders with a `SKILL.md` (front matter `name`, `description`) and optional `scripts/`, `references/`, `assets/`, added as a `.zip` or a folder (picked, or dropped onto the Skills page). Type `/skill-name` anywhere in a message to use one. Only the Agent runs skill scripts. The Agent can also make a skill for you (`skill_create`): it writes `SKILL.md` and any scripts, then tests them with `skill_run`.
+- **Skills:** folders with a `SKILL.md` (front matter `name`, `description`) and optional `scripts/`, `references/`, `assets/`, added as a `.zip` or a folder (picked, or dropped onto the Skills tab). Type `/skill-name` anywhere in a message to use one. Each skill's **Availability** is Chat & Agent, Chat only or Agent only (front matter `scope`; skills with `scripts/` default to Agent only), and **Manual only** (`manual: true`) keeps it out of the prompt until you call it. Only the Agent runs skill scripts. The Agent can also make a skill for you (`skill_create`): it writes `SKILL.md` and any scripts, then tests them with `skill_run`.
 - Every MCP tool call and script run asks first (Allow / Always allow / Deny).
 - **/compact** summarises a long chat so the next messages send far fewer tokens.
 
@@ -273,7 +303,7 @@ A **Trev** (a project) has **instructions** and **sources**: single files or who
 
 ## Privacy
 
-- Every provider is labelled **Local** (runs on this computer, data stays here) or **Cloud** (sent over the internet). 9router counts as cloud, since it forwards to online models.
+- Every provider is labelled **Local** (runs on this computer, data stays here), **Cloud** (sent over the internet) or **Paid** (cloud, billed per token, with guardrails). 9router counts as cloud, since it forwards to online models.
 - A line under the chat box always says where the message goes. Sending files to a cloud model asks first.
 - **Local only**, for one Trev or the whole app, makes the server refuse every cloud provider.
 - Your name and bio go to local models only, unless you allow them for cloud models too.

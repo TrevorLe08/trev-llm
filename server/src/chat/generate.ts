@@ -33,7 +33,7 @@ import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 import { screenshotTool } from '../agent/screenshot.ts';
 import { browserTools } from '../agent/browser.ts';
-import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, pruneOldImages, today, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
+import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, folderRuleItems, pruneOldImages, today, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { appAgentTools, appPrompt } from '../agent/app.ts';
 import { callFromText, canonicalCall, normalizeToolResult } from '../agent/repair.ts';
@@ -253,11 +253,37 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       ? (JSON.parse(lastReply.stats_json) as {
           promptTokens?: number;
           completionTokens?: number;
-          context?: { system: number; mcp?: number; tools?: number; skills?: number; chat: number; summary?: number; project?: number; files: number; images: number };
+          context?: {
+            system: number;
+            userInstructions?: number;
+            memory?: number;
+            mcp?: number;
+            mcpInstructions?: number;
+            tools?: number;
+            skills?: number;
+            chat: number;
+            summary?: number;
+            project?: number;
+            files: number;
+            images: number;
+          };
         })
       : undefined;
     const ctxParts = lastStats?.context;
-    const promptSum = ctxParts ? ctxParts.system + (ctxParts.mcp ?? 0) + (ctxParts.tools ?? 0) + (ctxParts.skills ?? 0) + ctxParts.chat + (ctxParts.summary ?? 0) + (ctxParts.project ?? 0) + ctxParts.files + ctxParts.images : 0;
+    const promptSum = ctxParts
+      ? ctxParts.system +
+        (ctxParts.userInstructions ?? 0) +
+        (ctxParts.memory ?? 0) +
+        (ctxParts.mcp ?? 0) +
+        (ctxParts.mcpInstructions ?? 0) +
+        (ctxParts.tools ?? 0) +
+        (ctxParts.skills ?? 0) +
+        ctxParts.chat +
+        (ctxParts.summary ?? 0) +
+        (ctxParts.project ?? 0) +
+        ctxParts.files +
+        ctxParts.images
+      : 0;
     const lastUsed = lastStats ? (lastStats.promptTokens ?? promptSum) + (lastStats.completionTokens ?? 0) : undefined;
     const lastChat = ctxParts ? ctxParts.chat + (lastStats?.completionTokens ?? 0) : undefined;
     const old = toApiMessages(rest, '', false, !!conv.notebook_id); // earlier answers, without their steps
@@ -397,9 +423,10 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     let planInfos: ModelInfo[] | undefined;
     let subInfos: ModelInfo[] | undefined;
     let subInfo: ModelInfo | undefined;
+    const invokedSkills = new Set(history.flatMap((m) => (m.role === 'user' ? [...m.content.matchAll(SKILL_TOKEN)].map((x) => x[1]) : [])));
     const toolset = withEntries(
       // a notebook chat answers from its sources: no MCP, and a skill only once the user names it with /name
-      withTools ? await (nbChat ? buildToolset(false, new Set(history.flatMap((m) => (m.role === 'user' ? [...m.content.matchAll(SKILL_TOKEN)].map((x) => x[1]) : []))), false) : buildToolset(agent ? { approval: liveApproval, mustPlan: agent.planFirst && !planShown } : false)) : null,
+      withTools ? await (nbChat ? buildToolset(false, invokedSkills, false) : buildToolset(agent ? { approval: liveApproval, mustPlan: agent.planFirst && !planShown, workspaceDirs: dirs } : false, undefined, true, invokedSkills)) : null,
       compact ? []
       : agent
         ? [
@@ -483,17 +510,21 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // An agent's results are files, not drawn answers: the ```ui format would only teach a small model to write JSON as text.
     const ui = s.ui && !compact && conv.agent_dir === null;
     // Model-facing: what an agent run may read besides its folder.
+    const trevObj = agent && conv.project_id ? getProject(conv.project_id) : null;
+    const trevInstructions = trevObj?.instructions.trim() ?? '';
     const attached = () => {
       if (conv.notebook_id) return `The user's notebook "${getNotebook(conv.notebook_id).name}" is attached: find what the task needs in its sources with source_search and source_read, and say which source and page you used.`;
-      if (!conv.project_id) return '';
-      const p = getProject(conv.project_id);
-      return `The user's Trev (project) "${p.name}" is attached: read its files with project_list, project_search and project_read.${p.instructions.trim() ? `\nIts instructions:\n${p.instructions.trim()}` : ''}`;
+      if (!trevObj) return '';
+      return `The user's Trev (project) "${trevObj.name}" is attached: read its files with project_list, project_search and project_read.${trevInstructions ? `\nIts instructions:\n${trevInstructions}` : ''}`;
     };
     // the run's notes to the user (AgentOptions.notes): cloud models only, never one on this computer (Ollama, llama.cpp)
     const notes = !!agent?.notes && provider.location !== 'local' && provider.kind !== 'llamacpp';
     const nbNote = nbTools ? notebooksPrompt(agent.notebooks) : hasAnyNb ? 'Turn on "My notebooks" on the Agent page if a task needs your notebooks.' : NO_NOTEBOOKS;
     const agentText = agent ? agentPrompt(folders, [attached(), appPrompt(appUse), web && WEB_PROMPT, nbNote, effort === 'ultra' && ULTRA_PROMPT + (hasFolders ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), agent.planFirst, notes) : '';
-    const about = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : '', aboutUser(s.user), styleGuide(s.style)].filter(Boolean).join('\n\n');
+    const uiGuideText = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : ''].filter(Boolean).join('\n\n');
+    const userProfileText = aboutUser(s.user);
+    const responseStyleText = styleGuide(s.style);
+    const about = [uiGuideText, userProfileText, responseStyleText].filter(Boolean).join('\n\n');
     // A project's or notebook's part of the prompt: its files or sources, as many whole as `budget` allows (a notebook
     // may send only the passages matching the latest two questions instead).
     const questions = history.filter((m) => m.role === 'user').slice(-2).reverse().map((m) => m.content);
@@ -522,9 +553,35 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       const text = [useTools ? TOOL_RULE : '', agentText, useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), date, project.lead ?? project.text, earlier].filter(Boolean).join('\n\n');
       return text ? [{ role: 'system', content: text }] : [];
     };
+    const tp = toolParts(useTools ? toolset : null);
+    const memoryItems = agent ? folderRuleItems(folders).map((r) => ({ name: r.name, tokens: estTokens(r.text) })) : [];
+    const agentCoreTokens = agent
+      ? Math.max(0, estTokens(agentText) - sum(memoryItems) - (trevInstructions ? estTokens(`\nIts instructions:\n${trevInstructions}`) : 0))
+      : 0;
+    const systemItems = [
+      { name: 'Agent system prompt', tokens: agentCoreTokens },
+      { name: 'Tool usage rules', tokens: useTools ? estTokens(TOOL_RULE) : 0 },
+      { name: 'Interactive UI guide', tokens: estTokens(uiGuideText) },
+      { name: 'Skills system guide', tokens: tp.skillGuide },
+    ].filter((i) => i.tokens > 0);
+    const buildUserInstructionItems = (sysPrompt: string) =>
+      [
+        { name: 'Model system prompt', tokens: estTokens(userPrompt(sysPrompt)) },
+        { name: 'User profile', tokens: estTokens(userProfileText) },
+        { name: 'Response style', tokens: estTokens(responseStyleText) },
+        { name: 'Trev instructions', tokens: trevInstructions ? estTokens(trevInstructions) : 0 },
+      ].filter((i) => i.tokens > 0);
+    const userInstructionItems = buildUserInstructionItems(cfg.systemPrompt);
     const parts: ContextParts = {
-      system: estTokens(userPrompt(cfg.systemPrompt)) + estTokens(about) + estTokens(agentText) + (useTools ? estTokens(TOOL_RULE) : 0),
-      ...toolParts(useTools ? toolset : null),
+      system: sum(systemItems),
+      systemItems,
+      userInstructions: sum(userInstructionItems),
+      userInstructionItems,
+      memory: memoryItems,
+      mcp: tp.mcp,
+      mcpInstructions: tp.mcpInstructions,
+      tools: tp.tools,
+      skills: tp.skills,
       chat: 0,
       summary: estTokens(earlier),
       project: estTokens(project.text),
@@ -606,7 +663,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const useModel = (m: string) => {
       model = failing = m;
       cfg = cfgFor(m);
-      parts.system = estTokens(userPrompt(cfg.systemPrompt)) + estTokens(about) + estTokens(agentText) + (useTools ? estTokens(TOOL_RULE) : 0);
+      parts.userInstructionItems = buildUserInstructionItems(cfg.systemPrompt);
+      parts.userInstructions = sum(parts.userInstructionItems);
       saveCfg(cfg);
       run('UPDATE messages SET model = ? WHERE id = ?', m, assistantId);
       // with the level it answers at, as that model takes it: the reply shows it while it streams (Auto effort included)
@@ -621,7 +679,18 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       try {
         if (model === AUTO) {
           const lastUser = history.findLast((m) => m.role === 'user')?.content ?? '';
-          const promptTokens = parts.system + sum(parts.mcp) + sum(parts.tools ?? []) + sum(parts.skills) + parts.chat + (parts.project ?? 0) + parts.files + parts.images * 1000;
+          const promptTokens =
+            parts.system +
+            (parts.userInstructions ?? 0) +
+            sum(parts.memory ?? []) +
+            sum(parts.mcp) +
+            sum(parts.mcpInstructions ?? []) +
+            sum(parts.tools ?? []) +
+            sum(parts.skills) +
+            parts.chat +
+            (parts.project ?? 0) +
+            parts.files +
+            parts.images * 1000;
           const label = decided?.need ?? null; // null: no decision model, or it failed (the regexes guess)
           const need = needOf(lastUser, { images: parts.images > 0, promptTokens, maxTokens: cfg.params.max_tokens, reasoningEffort: cfg.params.reasoning_effort, label });
           const sticky = history.findLast((m) => m.role === 'assistant' && m.auto && m.content)?.model;

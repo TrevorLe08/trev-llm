@@ -84,10 +84,23 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 🧩 **Giao diện thông minh** | Biểu đồ, máy tính, checklist, mốc thời gian, so sánh, form, bộ flashcard và quiz theo cấp độ, vẽ ngay trong chat |
 | 🖼️ **Tạo ảnh** | AI vẽ và sửa ảnh trong chat, Trev và Agent |
 | 🔌 **Mọi loại model** | Provider OpenAI-compatible, Anthropic-compatible (Messages API, có prompt caching) và Google SDK (Gemini); llama.cpp do app tự bật; Auto chọn model cho từng tin nhắn |
-| 🔒 **Riêng tư** | Mỗi provider gắn nhãn Local hay Cloud, chế độ Local only chặn cloud, khóa app tùy chọn, và dòng dưới ô chat cho biết tin nhắn đi đâu |
-| 💸 **Chi phí** | Mọi lần gọi model kèm token và tiền, biểu đồ theo thời gian, tách theo model, provider, việc hay chế độ chat; giá gõ thẳng trong bảng Models, theo token hoặc theo ảnh |
-| 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp, tắt được mà không phải xoá |
+| 📝 **Ghi chú** | Trình soạn ghi chú trong notebook: menu `/`, phím tắt Markdown, thanh công cụ khi bôi đen, trích dẫn dạng nhãn bấm mở đoạn nguồn, chế độ xem Markdown gốc và tự lưu |
+| 🔒 **Riêng tư** | Mỗi provider gắn nhãn Local, Cloud hay Paid, chế độ Local only chặn cloud, khóa app tùy chọn, và dòng dưới ô chat cho biết tin nhắn đi đâu |
+| 💸 **Chi phí và giới hạn** | Mọi lần gọi model kèm token và tiền, biểu đồ theo thời gian, tách theo model, provider, việc hay chế độ chat; giá gõ thẳng trong bảng Models; API key trả phí có hạn mức token mỗi ngày, giới hạn cho agent, hỏi trước prompt lớn và chặn vòng lặp |
+| 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; **Lite mode** cho máy yếu |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
+
+## Có gì mới ở 1.2.4
+
+- **Provider:** **Settings → Providers** giờ là một danh mục chia ba nhóm (Cloud, Local, API Key Providers) với các tab **All / Cloud / Local / Paid**; bấm một thẻ để nối, hoặc thêm bất kỳ server **OpenAI**, **Anthropic** hay **Google Compatible** nào. Mỗi provider có trang riêng với các tab **Connection**, **Models** và **Guardrails**, và **Test All** kiểm tra mọi kết nối một lượt.
+- **Giới hạn cho API key trả phí:** provider đánh dấu **Paid** không bao giờ được **Auto** chọn hay dùng để đặt tiêu đề, tóm tắt (**Manual pick only**), dừng ở **hạn mức token mỗi ngày** (mặc định 500.000, có **Allow once**), cho lượt agent giới hạn bước và token riêng, hỏi trước khi gửi prompt trên 80.000 token, và chặn vòng lặp gọi dồn dập hay lỗi liên tiếp. **Unrestricted** tắt hết; **Reset defaults** bật lại.
+- **Trang Tools:** **Manage → Tools** gom **Skills** và **MCP** vào một chỗ (`/tools/skills`, `/tools/mcp`).
+- **Skill:** mỗi skill có **Availability** (Chat & Agent, Chat only hay Agent only) và công tắc **Manual only** để skill không nằm trong prompt cho tới khi bạn gõ `/tên`; đặt được ở trang của skill hoặc trong front matter (`scope`, `manual`).
+- **Ô Context:** phần chia nhỏ gom thành **System & built-in**, **Custom & extensions** (có **Memory files**, skill và từng server MCP) và **Conversation**; mở từng dòng để xem mỗi tool, skill, file tốn bao nhiêu token. Thanh có vạch auto-compact (90%), và chat notebook hiện phần Studio đã tốn trong lúc chat mở.
+- **Ghi chú:** trình soạn mới với menu `/`, phím tắt Markdown, thanh công cụ khi bôi đen, nhãn trích dẫn, nút chuyển Source/Draft và tự lưu.
+- **Studio:** mỗi mục hiện chi phí, và menu **⋮** dừng được mục đang tạo.
+- **Giao diện:** panel bên mờ kiểu kính, và **Lite mode** (Settings → Appearance) tắt hiệu ứng mờ và chuyển động cho máy yếu.
+- **Sửa lỗi:** rà soát bảo mật và độ ổn định của server và client (stream chat, bộ đọc SSE, quiz, rò bộ nhớ), cùng bộ test chạy tách biệt với kiểm tra trung thực.
 
 ## Có gì mới ở 1.2.3
 
@@ -161,7 +174,7 @@ Muốn có icon ngoài Desktop: chuột phải `Trev LLM.bat` → Send to → De
 
 ### Những bước đầu tiên
 
-1. **Settings → Providers → Add provider**, chọn một hãng, dán API key, **Add**, rồi **Test connection**.
+1. **Settings → Providers**, bấm thẻ của một provider (hoặc **Add OpenAI / Anthropic / Google Compatible** cho server khác), dán API key, rồi **Test connection**. Key phải trả tiền thì đánh dấu **Paid** để có [giới hạn chi tiêu](#nối-với-model).
 2. Chọn provider ở dải phía trên ô chat và chọn model ở dưới ô chat, hoặc để **Auto**.
 3. Mở **Notebooks**, tạo một notebook và thả tài liệu môn học vào.
 
@@ -174,11 +187,13 @@ Trang **Help** trong app (thanh bên, `/help`) hướng dẫn mọi thứ kèm h
 ### Nối với model
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/provider-add-dark.png">
-  <img alt="Thêm provider" src="client/public/help-img/provider-add-light.png" width="640">
+  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/providers-dark.png">
+  <img alt="Danh mục provider" src="client/public/help-img/providers-light.png" width="640">
 </picture>
 
-**Settings → Providers → Add provider**: bấm **OpenAI**, **Google Gemini**, **Anthropic Claude** hoặc **OpenRouter** để điền sẵn địa chỉ và loại, rồi dán API key (có link lấy key ngay dưới ô).
+**Settings → Providers** là một danh mục chia ba nhóm: **Cloud Providers**, **Local Providers** và **API Key Providers**, với các tab **All / Cloud / Local / Paid**. Bấm một thẻ như **OpenAI**, **Google Gemini**, **Anthropic Claude** hoặc **OpenRouter** để điền sẵn địa chỉ và loại, rồi dán API key (có link lấy key ngay dưới ô). **Add OpenAI / Anthropic / Google Compatible** nối với server bất kỳ khác. Mỗi provider mở ra trang riêng với các tab **Connection**, **Models** và **Guardrails**; **Test All** kiểm tra mọi kết nối một lượt.
+
+Mỗi provider có một **Category**: **Local** (trên máy này), **Cloud** hoặc **Paid** (key tính tiền theo token).
 
 Ô **Type** là loại API mà provider nói:
 
@@ -189,9 +204,21 @@ Trang **Help** trong app (thanh bên, `/help`) hướng dẫn mọi thứ kèm h
 | **Google SDK (Gemini)** | Gemini với key của Google AI Studio | API riêng của Google qua `@google/genai`: chat có gọi tool (giữ chữ ký thought), embedding, ảnh (Gemini và Imagen) và giọng đọc |
 
 - Danh sách model bỏ những model không chat được (embedding, giọng nói, tạo ảnh, video).
-- Ô **Context** trong chat hiện số token đã dùng so với giới hạn của model (OpenAI không công bố giới hạn, nên với OpenAI chỉ hiện số token đã dùng).
+- Ô **Context** trong chat hiện số token đã dùng so với giới hạn của model (OpenAI không công bố giới hạn, nên với OpenAI chỉ hiện số token đã dùng), chia thành **System & built-in**, **Custom & extensions** (file trí nhớ, skill, từng server MCP) và **Conversation**; mở từng dòng để xem mỗi tool hay file. Quá 90% thì chat tự compact.
 - **Giá:** bấm ô **Price** của một model ở trang Models rồi gõ USD cho 1M token (input, cached, output), hoặc giá mỗi ảnh với model vẽ. Có giá thì mỗi câu trả lời hiện số tiền, trang Usage cộng tổng.
 - Key lưu trên máy này (`server/data/app.db`, không mã hóa) và không bao giờ gửi về trình duyệt.
+
+**Giới hạn cho key Paid** (tab **Guardrails** của provider, bật sẵn):
+
+| Giới hạn | Mặc định | Tác dụng |
+|---|---|---|
+| **Manual pick only** | bật | **Auto** không bao giờ chọn key này; đặt tiêu đề chat, tóm tắt nguồn và viết lại câu tìm kiếm không chạy trên nó |
+| **Daily token limit** | 500.000 | Input chưa cache + output mỗi ngày; cảnh báo ở 80%, dừng ở 100% kèm **Allow once** |
+| **Default Agent limits** | 25 bước, 300.000 token | Áp dụng khi một lượt agent chạy trên key này |
+| **Large prompt confirmation** | 80.000 token | Hỏi trước khi gửi prompt lớn hơn |
+| **Loop & burst guard** | 12 yêu cầu/phút, 4 lỗi | Chặn vòng lặp mất kiểm soát |
+
+**Unrestricted mode** tắt hết cho một key; **Reset defaults** đưa về mặc định.
 
 Trang **Models** có hai chế độ xem. **Chat models** liệt kê model chat của một provider (sao, context, giá, test, và menu **⋯** để chat, thử, chỉnh, ẩn hay gỡ). **Roles** có một thẻ cho mỗi việc khác cùng model đang đặt cho nó: **Embedding** và **Reranker** (tìm theo nghĩa trong notebook), **Image** (vẽ ảnh), **Voice** (podcast và video), **Title** (đặt tên chat), **Decision** (model System One cho Auto, tìm lại trong notebook, lệnh rủi ro và kiểm tra secret) và **Agent** (**Plan** mặc định dùng model của lượt chạy; **Subagent** linh hoạt). Mỗi vai trò mở ra cùng kiểu bảng như Chat models và dùng được **sub provider** (**Add a sub provider…**): địa chỉ, key và loại API riêng (OpenAI-compatible hoặc Google SDK). Anthropic không có API cho embedding, ảnh hay giọng đọc.
 
@@ -210,9 +237,10 @@ Một notebook gồm các **nguồn** (tối đa 300, tính cả ghi chú) và c
 - **Tìm đoạn:** mỗi câu hỏi chỉ gửi các đoạn nguồn khớp với nó (BM25 bỏ dấu, cộng embedding nếu bật, có số trang), ít token hơn nhiều so với gửi nguyên tài liệu. AI tìm thêm bằng `source_search` và đọc bằng `source_read`. Bật **Search first** thì không gửi kèm đoạn nào, AI tự tìm.
 - **Trích dẫn:** mỗi ý lấy từ nguồn có **[n]**, bấm để mở đoạn đó (PDF mở đúng trang). Số không khớp đoạn nào bị gạch; **[n]? màu hổ phách** là trích dẫn gần như không khớp đoạn nó chỉ tới, kèm gợi ý đoạn khớp hơn.
 - **PDF scan** được đọc bằng OCR trên máy, tối đa 8 trang cùng lúc: khoảng 0,4–0,5 giây một trang trên CPU 16 luồng.
+- **Ghi chú:** **Create note** mở trình soạn: `/` để chèn khối, phím tắt Markdown (`#`, `-`, `>`), thanh công cụ khi bôi đen, trích dẫn **[n]** thành nhãn bấm mở đoạn nguồn, **Source** để xem Markdown gốc, và tự lưu. Chat đọc ghi chú được tick như một nguồn.
 - **Prepare summaries** tóm tắt mỗi nguồn lớn một lần, dùng cho chế độ **Overview** và cho Studio.
 - **/tutor** ở đầu một chat notebook dạy một chủ đề từ nguồn theo kiểu hỏi từng câu: kiểm tra đầu vào ngắn, bản đồ kỹ năng cập nhật liên tục và bài kiểm tra cuối.
-- **Studio** làm study guide, flashcard, quiz, sơ đồ tư duy, infographic, slide, video và podcast. Nhờ trong chat ("tạo 20 flashcard về chương 2") thì AI gửi sang Studio bằng `studio_create`; kết quả hiện ngay trong chat và ở cột Studio.
+- **Studio** làm study guide, flashcard, quiz, sơ đồ tư duy, infographic, slide, video và podcast. Nhờ trong chat ("tạo 20 flashcard về chương 2") thì AI gửi sang Studio bằng `studio_create`; kết quả hiện ngay trong chat và ở cột Studio. Mỗi mục hiện chi phí, và menu **⋮** dừng được mục đang tạo.
 - **Slide:** 10 kiểu (Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass), **Format** (Presenter: ít chữ, giải thích nằm trong ghi chú; Detailed: câu đầy đủ để tự đọc), ảnh minh hoạ do model **Image** vẽ. Đổi kiểu sau khi tạo không tốn token, **Present** trình chiếu toàn màn hình (F), hoặc **Revise slide** để viết lại riêng slide đang xem, có **Undo**. Tải PDF, ảnh PNG hoặc file .zip chứa các ảnh.
 - **Infographic:** một poster dài gồm số liệu, biểu đồ và ý chính do app tự vẽ (chữ luôn đúng chính tả, công thức toán thành chữ thường), 11 style và ba mức chi tiết; đoạn trích chưa đối chiếu được có dấu **!** màu vàng. Tải SVG hoặc PNG đã nhúng font.
 - **Video:** các slide với một người đọc ghi chú của từng slide, từ Brief (~1 phút, 4–5 slide) tới Long (8–9 phút); các slide mờ dần sang nhau và kết thúc bằng cảnh logo. File MP4 do ffmpeg ghép ngay trên máy.
@@ -263,8 +291,10 @@ Một **Trev** (project) có **Instructions** và **Sources**: từng file hoặ
 
 ### MCP, skill và /compact
 
+Cả hai nằm ở **Manage → Tools** (`/tools/skills`, `/tools/mcp`).
+
 - **MCP:** server stdio (lệnh như `npx -y @modelcontextprotocol/server-filesystem <thư mục>`) hoặc HTTP (URL và header, hoặc nút **Sign in** OAuth cho server như Notion). Dán được JSON `mcpServers` giống Claude Desktop.
-- **Skill:** thư mục có `SKILL.md` (front matter `name`, `description`) kèm tùy ý `scripts/`, `references/`, `assets/`, thêm bằng file `.zip` hoặc thư mục (chọn, hoặc thả vào trang Skills). Gõ `/tên-skill` ở bất kỳ đâu trong tin nhắn để dùng. Chỉ Agent chạy được script của skill. Agent cũng tạo skill giúp bạn được (`skill_create`): viết `SKILL.md` và script, rồi chạy thử bằng `skill_run`.
+- **Skill:** thư mục có `SKILL.md` (front matter `name`, `description`) kèm tùy ý `scripts/`, `references/`, `assets/`, thêm bằng file `.zip` hoặc thư mục (chọn, hoặc thả vào tab Skills). Gõ `/tên-skill` ở bất kỳ đâu trong tin nhắn để dùng. **Availability** của mỗi skill là Chat & Agent, Chat only hoặc Agent only (front matter `scope`; skill có `scripts/` mặc định là Agent only), còn **Manual only** (`manual: true`) giữ skill ngoài prompt cho tới khi bạn gọi. Chỉ Agent chạy được script của skill. Agent cũng tạo skill giúp bạn được (`skill_create`): viết `SKILL.md` và script, rồi chạy thử bằng `skill_run`.
 - Mỗi lần AI gọi tool MCP hoặc chạy script đều hỏi trước (Allow / Always allow / Deny).
 - **/compact** tóm tắt chat dài để các tin sau tốn ít token hơn nhiều.
 
@@ -272,7 +302,7 @@ Một **Trev** (project) có **Instructions** và **Sources**: từng file hoặ
 
 ## Riêng tư
 
-- Mỗi provider được gắn nhãn **Local** (chạy trên máy này, dữ liệu không ra ngoài) hoặc **Cloud** (gửi qua internet). 9router tính là cloud vì nó chuyển tiếp lên các model online.
+- Mỗi provider được gắn nhãn **Local** (chạy trên máy này, dữ liệu không ra ngoài), **Cloud** (gửi qua internet) hoặc **Paid** (cloud, tính tiền theo token, có giới hạn chi tiêu). 9router tính là cloud vì nó chuyển tiếp lên các model online.
 - Dòng dưới ô chat luôn cho biết tin nhắn đi đâu. Gửi file cho model cloud sẽ hỏi lại trước.
 - **Local only**, bật cho một Trev hay cả app, khiến server từ chối mọi provider cloud.
 - Tên và bio chỉ gửi cho model local, trừ khi bạn cho phép gửi cả cho model cloud.

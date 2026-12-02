@@ -108,6 +108,11 @@ CREATE TABLE IF NOT EXISTS mcp_servers (
   url TEXT NOT NULL DEFAULT '', headers_json TEXT NOT NULL DEFAULT '{}', enabled INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS skill_disabled (dir TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS skill_settings (
+  dir TEXT PRIMARY KEY,
+  scope TEXT CHECK (scope IS NULL OR scope IN ('both', 'agent', 'chat')),
+  manual INTEGER CHECK (manual IS NULL OR manual IN (0, 1))
+);
 CREATE TABLE IF NOT EXISTS tool_allow (key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS llama_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS llama_config (model TEXT PRIMARY KEY, args_json TEXT NOT NULL);
@@ -146,68 +151,126 @@ CREATE TABLE IF NOT EXISTS agent_projects (
   updated_at INTEGER NOT NULL
 );
 `);
-// Tool-using replies store their rounds (text + tool calls) here; added after the first release.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('messages', 'steps_json')) db.exec('ALTER TABLE messages ADD COLUMN steps_json TEXT');
-// 1 = the model of this reply was picked by "auto".
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('messages', 'auto')) db.exec('ALTER TABLE messages ADD COLUMN auto INTEGER NOT NULL DEFAULT 0');
-// Chats grouped into a project (added later); NULL = not in a project.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'project_id')) db.exec('ALTER TABLE conversations ADD COLUMN project_id TEXT');
-// Chats about a notebook's sources (chat/notebooks.ts); NULL = not in a notebook.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'notebook_id')) db.exec('ALTER TABLE conversations ADD COLUMN notebook_id TEXT');
-// An agent run (agent/tools.ts): the folder on this computer it works in; NULL = an ordinary chat.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'agent_dir')) db.exec('ALTER TABLE conversations ADD COLUMN agent_dir TEXT');
-// Agent project (one or more folders on this computer) that this agent run belongs to; NULL = legacy or no-folder run.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'agent_project_id')) db.exec('ALTER TABLE conversations ADD COLUMN agent_project_id TEXT');
-// Its options (agent/tools.ts AgentOptions as JSON): approval mode and limits; NULL = the defaults.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'agent_json')) db.exec('ALTER TABLE conversations ADD COLUMN agent_json TEXT');
-// A note the user writes in a notebook is a text source with note = 1 (routes/notebooks.ts).
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('notebook_sources', 'note')) db.exec('ALTER TABLE notebook_sources ADD COLUMN note INTEGER NOT NULL DEFAULT 0');
-// An emoji the user picked to show for a project or notebook; '' = the default icon.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'icon')) db.exec("ALTER TABLE projects ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('notebooks', 'icon')) db.exec("ALTER TABLE notebooks ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
-// What the project is for ("What are you trying to achieve?"); added after projects shipped.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'description')) db.exec("ALTER TABLE projects ADD COLUMN description TEXT NOT NULL DEFAULT ''");
-// 'local' | 'cloud': whether prompts to this provider leave the computer; '' until filled in below.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'location')) db.exec("ALTER TABLE providers ADD COLUMN location TEXT NOT NULL DEFAULT ''");
-// 1 = chats in this project may only use local providers.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'local_only')) db.exec('ALTER TABLE projects ADD COLUMN local_only INTEGER NOT NULL DEFAULT 0');
-// what was asked for in the Studio dialog (chat/studio.ts StudioOptions), as JSON
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'options')) db.exec("ALTER TABLE studio_outputs ADD COLUMN options TEXT NOT NULL DEFAULT '{}'");
-// the chat that was open when it was made (none: made on the notebook's page); a deleted chat leaves it none
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'conversation_id')) db.exec('ALTER TABLE studio_outputs ADD COLUMN conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL');
-// how far a long job has got, shown while it runs (a podcast: "Recording 12/40"); '' = nothing to say
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'progress')) db.exec("ALTER TABLE studio_outputs ADD COLUMN progress TEXT NOT NULL DEFAULT ''");
-// The mode of the chat a model call was for (Usage page), kept when the chat is deleted; NULL = no chat, or one deleted
-// before this column. Filled once from the chats still there.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('usage_log', 'mode')) {
-  db.exec('ALTER TABLE usage_log ADD COLUMN mode TEXT');
-  db.exec(`UPDATE usage_log SET mode = COALESCE((SELECT ${CHAT_MODE} FROM conversations c WHERE c.id = usage_log.conversation_id), CASE WHEN notebook_id IS NOT NULL THEN 'notebook' END)`);
+export const SCHEMA_VERSION = 2;
+export const PROVIDER_MODEL_TABLES = [
+  'model_settings',
+  'model_prices',
+  'model_stars',
+  'model_icons',
+  'model_hidden',
+  'model_removed',
+  'model_custom',
+] as const;
+
+const userVersion = Number((db.prepare('PRAGMA user_version').get() as { user_version: number } | undefined)?.user_version ?? 0);
+
+if (userVersion < 1) {
+  // Tool-using replies store their rounds (text + tool calls) here; added after the first release.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('messages', 'steps_json')) db.exec('ALTER TABLE messages ADD COLUMN steps_json TEXT');
+  // 1 = the model of this reply was picked by "auto".
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('messages', 'auto')) db.exec('ALTER TABLE messages ADD COLUMN auto INTEGER NOT NULL DEFAULT 0');
+  // Chats grouped into a project (added later); NULL = not in a project.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'project_id')) db.exec('ALTER TABLE conversations ADD COLUMN project_id TEXT');
+  // Chats about a notebook's sources (chat/notebooks.ts); NULL = not in a notebook.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'notebook_id')) db.exec('ALTER TABLE conversations ADD COLUMN notebook_id TEXT');
+  // An agent run (agent/tools.ts): the folder on this computer it works in; NULL = an ordinary chat.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'agent_dir')) db.exec('ALTER TABLE conversations ADD COLUMN agent_dir TEXT');
+  // Agent project (one or more folders on this computer) that this agent run belongs to; NULL = legacy or no-folder run.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'agent_project_id')) db.exec('ALTER TABLE conversations ADD COLUMN agent_project_id TEXT');
+  // Its options (agent/tools.ts AgentOptions as JSON): approval mode and limits; NULL = the defaults.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'agent_json')) db.exec('ALTER TABLE conversations ADD COLUMN agent_json TEXT');
+  // A note the user writes in a notebook is a text source with note = 1 (routes/notebooks.ts).
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('notebook_sources', 'note')) db.exec('ALTER TABLE notebook_sources ADD COLUMN note INTEGER NOT NULL DEFAULT 0');
+  // An emoji the user picked to show for a project or notebook; '' = the default icon.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'icon')) db.exec("ALTER TABLE projects ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('notebooks', 'icon')) db.exec("ALTER TABLE notebooks ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
+  // What the project is for ("What are you trying to achieve?"); added after projects shipped.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'description')) db.exec("ALTER TABLE projects ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+  // 'local' | 'cloud': whether prompts to this provider leave the computer; '' until filled in below.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'location')) db.exec("ALTER TABLE providers ADD COLUMN location TEXT NOT NULL DEFAULT ''");
+  // 1 = chats in this project may only use local providers.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'local_only')) db.exec('ALTER TABLE projects ADD COLUMN local_only INTEGER NOT NULL DEFAULT 0');
+  // what was asked for in the Studio dialog (chat/studio.ts StudioOptions), as JSON
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'options')) db.exec("ALTER TABLE studio_outputs ADD COLUMN options TEXT NOT NULL DEFAULT '{}'");
+  // the chat that was open when it was made (none: made on the notebook's page); a deleted chat leaves it none
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'conversation_id')) db.exec('ALTER TABLE studio_outputs ADD COLUMN conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL');
+  // how far a long job has got, shown while it runs (a podcast: "Recording 12/40"); '' = nothing to say
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'progress')) db.exec("ALTER TABLE studio_outputs ADD COLUMN progress TEXT NOT NULL DEFAULT ''");
+  // The mode of the chat a model call was for (Usage page), kept when the chat is deleted; NULL = no chat, or one deleted
+  // before this column. Filled once from the chats still there.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('usage_log', 'mode')) {
+    db.exec('ALTER TABLE usage_log ADD COLUMN mode TEXT');
+    db.exec(`UPDATE usage_log SET mode = COALESCE((SELECT ${CHAT_MODE} FROM conversations c WHERE c.id = usage_log.conversation_id), CASE WHEN notebook_id IS NOT NULL THEN 'notebook' END)`);
+  }
+  // Provider's name as of the call, so deleted providers keep their name and remain searchable on the Usage page.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('usage_log', 'provider_name')) {
+    db.exec('ALTER TABLE usage_log ADD COLUMN provider_name TEXT');
+    db.exec('UPDATE usage_log SET provider_name = (SELECT name FROM providers p WHERE p.id = usage_log.provider_id) WHERE provider_name IS NULL');
+  }
+  // USD per call, for models that count no tokens (a picture); added to what the tokens cost.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('model_prices', 'per_call')) db.exec('ALTER TABLE model_prices ADD COLUMN per_call REAL');
+  // Where the file sits in the project ("src/app.ts" for a folder upload); '' = at the top, under its own name.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('project_files', 'path')) db.exec("ALTER TABLE project_files ADD COLUMN path TEXT NOT NULL DEFAULT ''");
+  // 1 = written by the AI (project_create_file): listed apart and not sent whole, until the user makes it a source.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('project_files', 'ai')) db.exec('ALTER TABLE project_files ADD COLUMN ai INTEGER NOT NULL DEFAULT 0');
+  // OAuth sign-in of an HTTP MCP server (tools/mcp.ts): registered client, tokens, PKCE verifier, discovery; never sent to the browser.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('mcp_servers', 'oauth_json')) db.exec("ALTER TABLE mcp_servers ADD COLUMN oauth_json TEXT NOT NULL DEFAULT '{}'");
+  // Tools of an MCP server the user switched off (names): not offered to the model, so they cost no context.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('mcp_servers', 'disabled_tools_json')) db.exec("ALTER TABLE mcp_servers ADD COLUMN disabled_tools_json TEXT NOT NULL DEFAULT '[]'");
+  // The icon the user picked for a provider ("lobe:<logo>" or an emoji); '' = guessed from its name in the browser.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'icon')) db.exec("ALTER TABLE providers ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
+  // Provider grouping in Settings: 'local', 'cloud' (gateways/Colab/tunnels), or 'paid' (commercial API keys).
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'category')) db.exec("ALTER TABLE providers ADD COLUMN category TEXT NOT NULL DEFAULT ''");
+  // Per-provider Paid API spending guardrails as JSON.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'guard_json')) db.exec("ALTER TABLE providers ADD COLUMN guard_json TEXT NOT NULL DEFAULT '{}'");
+  // Left by features that are gone: the project helpers (models a project's chats could hand work to) and skill_sources,
+  // a table from before the git history that nothing reads.
+  if (db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'helpers_json')) db.exec('ALTER TABLE projects DROP COLUMN helpers_json');
+  db.exec('DROP TABLE IF EXISTS skill_sources');
 }
-// Provider's name as of the call, so deleted providers keep their name and remain searchable on the Usage page.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('usage_log', 'provider_name')) {
-  db.exec('ALTER TABLE usage_log ADD COLUMN provider_name TEXT');
-  db.exec('UPDATE usage_log SET provider_name = (SELECT name FROM providers p WHERE p.id = usage_log.provider_id) WHERE provider_name IS NULL');
+
+if (userVersion < 2) {
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'input_tokens'))
+    db.exec('ALTER TABLE studio_outputs ADD COLUMN input_tokens INTEGER NOT NULL DEFAULT 0');
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'cached_tokens'))
+    db.exec('ALTER TABLE studio_outputs ADD COLUMN cached_tokens INTEGER NOT NULL DEFAULT 0');
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'output_tokens'))
+    db.exec('ALTER TABLE studio_outputs ADD COLUMN output_tokens INTEGER NOT NULL DEFAULT 0');
 }
-// USD per call, for models that count no tokens (a picture); added to what the tokens cost.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('model_prices', 'per_call')) db.exec('ALTER TABLE model_prices ADD COLUMN per_call REAL');
-// Where the file sits in the project ("src/app.ts" for a folder upload); '' = at the top, under its own name.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('project_files', 'path')) db.exec("ALTER TABLE project_files ADD COLUMN path TEXT NOT NULL DEFAULT ''");
-// 1 = written by the AI (project_create_file): listed apart and not sent whole, until the user makes it a source.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('project_files', 'ai')) db.exec('ALTER TABLE project_files ADD COLUMN ai INTEGER NOT NULL DEFAULT 0');
-// OAuth sign-in of an HTTP MCP server (tools/mcp.ts): registered client, tokens, PKCE verifier, discovery; never sent to the browser.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('mcp_servers', 'oauth_json')) db.exec("ALTER TABLE mcp_servers ADD COLUMN oauth_json TEXT NOT NULL DEFAULT '{}'");
-// Tools of an MCP server the user switched off (names): not offered to the model, so they cost no context.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('mcp_servers', 'disabled_tools_json')) db.exec("ALTER TABLE mcp_servers ADD COLUMN disabled_tools_json TEXT NOT NULL DEFAULT '[]'");
-// The icon the user picked for a provider ("lobe:<logo>" or an emoji); '' = guessed from its name in the browser.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'icon')) db.exec("ALTER TABLE providers ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
-// Provider grouping in Settings: 'local', 'cloud' (gateways/Colab/tunnels), or 'paid' (commercial API keys).
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'category')) db.exec("ALTER TABLE providers ADD COLUMN category TEXT NOT NULL DEFAULT ''");
-// Per-provider Paid API spending guardrails as JSON.
-if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'guard_json')) db.exec("ALTER TABLE providers ADD COLUMN guard_json TEXT NOT NULL DEFAULT '{}'");
-// Left by features that are gone: the project helpers (models a project's chats could hand work to) and skill_sources,
-// a table from before the git history that nothing reads.
-if (db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'helpers_json')) db.exec('ALTER TABLE projects DROP COLUMN helpers_json');
-db.exec('DROP TABLE IF EXISTS skill_sources');
+
+db.exec(`
+CREATE INDEX IF NOT EXISTS notebook_sources_attachment ON notebook_sources(attachment_id);
+CREATE INDEX IF NOT EXISTS project_files_attachment ON project_files(attachment_id);
+CREATE INDEX IF NOT EXISTS studio_outputs_notebook ON studio_outputs(notebook_id);
+CREATE INDEX IF NOT EXISTS conversations_updated ON conversations(updated_at DESC);
+CREATE INDEX IF NOT EXISTS conversations_project ON conversations(project_id) WHERE project_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS conversations_notebook ON conversations(notebook_id) WHERE notebook_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS conversations_agent_project ON conversations(agent_project_id) WHERE agent_project_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS attachments_created ON attachments(created_at);
+CREATE TRIGGER IF NOT EXISTS providers_drop AFTER DELETE ON providers BEGIN
+  DELETE FROM model_settings WHERE provider_id = old.id;
+  DELETE FROM model_prices WHERE provider_id = old.id;
+  DELETE FROM model_stars WHERE provider_id = old.id;
+  DELETE FROM model_icons WHERE provider_id = old.id;
+  DELETE FROM model_hidden WHERE provider_id = old.id;
+  DELETE FROM model_removed WHERE provider_id = old.id;
+  DELETE FROM model_custom WHERE provider_id = old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS conversations_mode_insert
+BEFORE INSERT ON conversations
+WHEN NEW.project_id IS NOT NULL AND NEW.notebook_id IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'A conversation cannot belong to both a project and a notebook');
+END;
+CREATE TRIGGER IF NOT EXISTS conversations_mode_update
+BEFORE UPDATE OF project_id, notebook_id ON conversations
+WHEN NEW.project_id IS NOT NULL AND NEW.notebook_id IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'A conversation cannot belong to both a project and a notebook');
+END;
+`);
+
+if (userVersion < SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 
 export const all = <T>(sql: string, ...params: SQLInputValue[]) => db.prepare(sql).all(...params) as T[];
 export const get = <T>(sql: string, ...params: SQLInputValue[]) => db.prepare(sql).get(...params) as T | undefined;
@@ -234,13 +297,22 @@ export function tx(fn: () => void) {
   db.exec(`RELEASE ${sp}`);
 }
 
+/** Delete a provider row along with all per-model metadata rows referencing it. */
+export function deleteProviderData(id: string) {
+  tx(() => {
+    run('DELETE FROM providers WHERE id = ?', id);
+    for (const table of PROVIDER_MODEL_TABLES) run(`DELETE FROM ${table} WHERE provider_id = ?`, id);
+  });
+}
+
 if (!get('SELECT 1 FROM providers LIMIT 1')) {
   run(`INSERT INTO providers (id, name, kind, base_url) VALUES ('9router', '9router', 'openai', 'http://localhost:20128/v1')`);
 }
 // LM Studio is no longer supported: its providers go, with what was saved per model for them. Chats that used one stay
 // readable and may continue on another provider.
-for (const { id } of db.prepare("SELECT id FROM providers WHERE kind = 'lmstudio'").all() as { id: string }[])
-  for (const table of ['providers', 'model_settings', 'model_stars', 'model_icons', 'model_hidden', 'model_custom']) db.prepare(`DELETE FROM ${table} WHERE ${table === 'providers' ? 'id' : 'provider_id'} = ?`).run(id);
+for (const { id } of db.prepare("SELECT id FROM providers WHERE kind = 'lmstudio'").all() as { id: string }[]) {
+  deleteProviderData(id);
+}
 // llama.cpp run by this app: always present as the single built-in local engine.
 if (!get("SELECT 1 FROM llama_settings WHERE key = 'seeded'")) {
   run("INSERT INTO llama_settings (key, value) VALUES ('seeded', '1')");
@@ -314,6 +386,9 @@ export interface StudioOutputRow {
   provider_id: string;
   model: string;
   tokens: number | null;
+  input_tokens: number;
+  cached_tokens: number;
+  output_tokens: number;
   tries: number;
   sources: string;
   progress: string;

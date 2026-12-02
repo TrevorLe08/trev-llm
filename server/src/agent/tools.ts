@@ -370,18 +370,38 @@ export function syntaxNote(file: string, text: string) {
   }
   return problem && `\nBut the file does not parse now: ${problem.split('\n')[0].slice(0, 300)}. Fix it.`;
 }
-function folderRules(dir: string) {
+function folderRuleEntry(dir: string): { file: string; text: string } | null {
   for (const name of RULE_FILES) {
     const file = path.join(dir, name);
     if (!existsSync(file)) continue;
     try {
       const text = readText(file).trim();
-      return text && `\nThe user's rules for this folder (${name}): follow them.\n${text.slice(0, MAX_RULES)}${text.length > MAX_RULES ? '\n…[cut]' : ''}`;
+      if (!text) return null;
+      return {
+        file: name,
+        text: `\nThe user's rules for this folder (${name}): follow them.\n${text.slice(0, MAX_RULES)}${text.length > MAX_RULES ? '\n…[cut]' : ''}`,
+      };
     } catch {
-      return ''; // a folder named AGENTS.md, or too big
+      return null; // a folder named AGENTS.md, or too big
     }
   }
-  return '';
+  return null;
+}
+
+/** Lists loaded rule/memory files (AGENTS.md, AGENT.md, CLAUDE.md) for the workspace folders. */
+export function folderRuleItems(folders: string | string[] | null): { name: string; text: string }[] {
+  const roots = workspaceRoots(folders);
+  const multi = roots.length > 1;
+  const items: { name: string; text: string }[] = [];
+  for (const r of roots) {
+    const entry = folderRuleEntry(r.dir);
+    if (!entry) continue;
+    items.push({
+      name: multi ? `${r.name}/${entry.file}` : entry.file,
+      text: multi ? `\n[Folder: ${r.name}]${entry.text}` : entry.text,
+    });
+  }
+  return items;
 }
 
 // Model-facing: what an agent run is told about its job and its folder (once per reply, so the start stays cached).
@@ -430,12 +450,8 @@ export function agentPrompt(folders: string | string[] | null, attached = '', pl
     : multi
       ? `across ${roots.length} project folders on this computer:\n${roots.map((r) => `- ${r.name}: ${r.dir}`).join('\n')}\nPrefix paths with the folder name (e.g. "${roots[0].name}/...") or use full paths. run_command runs in "${roots[0].name}" by default; pass "folder" to run in another folder.`
       : `in the folder ${roots[0].dir}`;
-  const allRules = roots
-    .map((r) => {
-      const txt = folderRules(r.dir);
-      return txt && multi ? `\n[Folder: ${r.name}]${txt}` : txt;
-    })
-    .filter(Boolean)
+  const allRules = folderRuleItems(folders)
+    .map((x) => x.text)
     .join('\n');
   return [
     `# Agent\nYou work as an agent ${where}. Do the user's task yourself with the tools, step by step:`,

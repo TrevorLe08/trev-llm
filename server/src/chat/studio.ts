@@ -1096,7 +1096,7 @@ export function retryStudio(id: string) {
   checkPaidRequest(provider, { kind: 'studio', conversationId: row.conversation_id, isExplicit: true, peekBypass: true });
   dropAudio(id);
   dropPictures(id);
-  run("UPDATE studio_outputs SET status = 'running', error = NULL, content = NULL, progress = '', tries = 0, tokens = NULL, updated_at = ? WHERE id = ?", Date.now(), id);
+  run("UPDATE studio_outputs SET status = 'running', error = NULL, content = NULL, progress = '', tries = 0, tokens = NULL, input_tokens = 0, cached_tokens = 0, output_tokens = 0, updated_at = ? WHERE id = ?", Date.now(), id);
   const ac = new AbortController();
   running.set(id, ac);
   void make(id, row.notebook_id, kind, JSON.parse(row.options) as StudioOptions, provider, row.model, ac.signal).finally(() => running.delete(id));
@@ -1154,6 +1154,9 @@ export async function reviseSlide(id: string, index: number, instruction: string
     const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true };
     let messages = base;
     let tokens = 0;
+    let inputTokens = 0;
+    let cachedTokens = 0;
+    let outputTokens = 0;
     let error = '';
     for (let tries = 1; tries <= 2; tries++) {
       const splitter = new ThinkSplitter();
@@ -1161,20 +1164,42 @@ export async function reviseSlide(id: string, index: number, instruction: string
       const body = { model: row.model, messages, stream: true, stream_options: { include_usage: true }, ...params } as ChatCompletionCreateParamsStreaming;
       const r = await streamRound(provider, body, ac.signal, () => {}, (c) => (text += splitter.push(c).content), use);
       text += splitter.flush().content;
-      tokens += (r.usage?.prompt_tokens ?? 0) + (r.usage?.completion_tokens ?? 0);
+      const inp = r.usage?.prompt_tokens ?? 0;
+      const cac = r.usage?.cached ?? 0;
+      const out = r.usage?.completion_tokens ?? 0;
+      inputTokens += inp;
+      cachedTokens += cac;
+      outputTokens += out;
+      tokens += inp + out;
       const p = parseShape(text, shape);
       if (p.ok) {
         // read again: a style change may have come in while the model wrote
         const now = JSON.parse(get<{ content: string }>('SELECT content FROM studio_outputs WHERE id = ?', id)!.content) as Revised;
         now.slides[index] = { ...p.value, ...(old.image && { image: old.image }), ...(old.picture && { picture: old.picture }) };
         now.undo = { index, slide: old };
-        run('UPDATE studio_outputs SET content = ?, tokens = ?, updated_at = ? WHERE id = ?', JSON.stringify(now), (row.tokens ?? 0) + tokens || null, Date.now(), id);
+        run(
+          'UPDATE studio_outputs SET content = ?, tokens = ?, input_tokens = ?, cached_tokens = ?, output_tokens = ?, updated_at = ? WHERE id = ?',
+          JSON.stringify(now),
+          (row.tokens ?? 0) + tokens || null,
+          (row.input_tokens ?? 0) + inputTokens,
+          (row.cached_tokens ?? 0) + cachedTokens,
+          (row.output_tokens ?? 0) + outputTokens,
+          Date.now(),
+          id,
+        );
         return;
       }
       error = p.error;
       messages = [...base, { role: 'assistant', content: text.slice(0, 4000) }, { role: 'user', content: `That answer cannot be used: ${p.error}. Reply again with only the JSON object.` }];
     }
-    run('UPDATE studio_outputs SET tokens = ? WHERE id = ?', (row.tokens ?? 0) + tokens || null, id);
+    run(
+      'UPDATE studio_outputs SET tokens = ?, input_tokens = ?, cached_tokens = ?, output_tokens = ? WHERE id = ?',
+      (row.tokens ?? 0) + tokens || null,
+      (row.input_tokens ?? 0) + inputTokens,
+      (row.cached_tokens ?? 0) + cachedTokens,
+      (row.output_tokens ?? 0) + outputTokens,
+      id,
+    );
     throw new HttpError(502, `The model's slide could not be used: ${error}`);
   } catch (err) {
     if (err instanceof HttpError) throw err;
@@ -1365,6 +1390,18 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
   const params = { ...apiParams(Params.parse(settingsFor(provider.id, model).params), provider), ...effortParams(info, o.thinking ?? 'low', provider.kind) };
   let messages = base;
   let tokens = 0;
+  let inputTokens = 0;
+  let cachedTokens = 0;
+  let outputTokens = 0;
+  const addUsage = (u?: { prompt_tokens?: number; cached?: number; completion_tokens?: number }) => {
+    const inp = u?.prompt_tokens ?? 0;
+    const cac = u?.cached ?? 0;
+    const out = u?.completion_tokens ?? 0;
+    inputTokens += inp;
+    cachedTokens += cac;
+    outputTokens += out;
+    tokens += inp + out;
+  };
   const use = { kind: 'studio' as const, notebookId, conversationId: get<{ c: string | null }>('SELECT conversation_id AS c FROM studio_outputs WHERE id = ?', id)?.c, explicit: true };
   let error = '';
   let paid = 0;
@@ -1382,8 +1419,8 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
       const body = { model, messages: [...base, { role: 'assistant', content: answer }, { role: 'user', content: ask }], stream: true, stream_options: { include_usage: true }, ...params } as ChatCompletionCreateParamsStreaming;
       const r = await streamRound(provider, body, signal, () => {}, (c) => (more += splitter.push(c).content), use);
       more += splitter.flush().content;
-      tokens += (r.usage?.prompt_tokens ?? 0) + (r.usage?.completion_tokens ?? 0);
-      run("UPDATE studio_outputs SET tokens = ?, progress = '' WHERE id = ?", tokens || null, id);
+      addUsage(r.usage);
+      run("UPDATE studio_outputs SET tokens = ?, input_tokens = ?, cached_tokens = ?, output_tokens = ?, progress = '' WHERE id = ?", tokens || null, inputTokens, cachedTokens, outputTokens, id);
       const p = parseShape(more, z.object(Object.fromEntries(missing.map((e) => [EXTRA_KEY[e], (EXTRAS[e].shape as z.ZodType).optional().catch(undefined)]))));
       return p.ok ? (p.value as Record<string, unknown>) : {};
     } catch (err) {
@@ -1401,8 +1438,8 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
       const body = { model, messages, stream: true, stream_options: { include_usage: true }, ...params } as ChatCompletionCreateParamsStreaming;
       const r = await streamRound(provider, body, signal, () => {}, (c) => (text += splitter.push(c).content), use);
       text += splitter.flush().content;
-      tokens += (r.usage?.prompt_tokens ?? 0) + (r.usage?.completion_tokens ?? 0);
-      run('UPDATE studio_outputs SET tokens = ? WHERE id = ?', tokens || null, id);
+      addUsage(r.usage);
+      run('UPDATE studio_outputs SET tokens = ?, input_tokens = ?, cached_tokens = ?, output_tokens = ? WHERE id = ?', tokens || null, inputTokens, cachedTokens, outputTokens, id);
       const cut = cutOff(r);
       if (cut) {
         // half a JSON object is no use: ask again from the start rather than to carry on

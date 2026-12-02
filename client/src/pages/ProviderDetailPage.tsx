@@ -34,7 +34,7 @@ import type { ModelInfo, PaidGuard, Provider, ProviderCategory } from '@/types.t
 import { guessCategory, isPlainRemote } from '@/lib/location';
 import { providerIconFor } from '@/lib/model-icons.ts';
 import { modelLabel } from '@/lib/model-name.ts';
-import { DEFAULT_PAID_GUARD, formatTokenCount, paidGuardStatus } from '@/lib/paid-guard.ts';
+import { DEFAULT_PAID_GUARD, dailyQuotaRemaining, formatTokenCount, paidGuardStatus } from '@/lib/paid-guard.ts';
 import { PROVIDER_CATALOG } from '@/lib/provider-presets.ts';
 import { compact } from '@/lib/usage.ts';
 import { cn } from '@/lib/utils';
@@ -335,6 +335,7 @@ function GuardrailsTab({ provider }: { provider: Provider }) {
   };
 
   const isDirty = JSON.stringify(draft) !== JSON.stringify(provider.guard ?? DEFAULT_PAID_GUARD);
+  const quota = provider.dailyUsage ? dailyQuotaRemaining(provider.dailyUsage.used, draft.dailyTokenLimit) : null;
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -361,23 +362,36 @@ function GuardrailsTab({ provider }: { provider: Provider }) {
 
   return (
     <form onSubmit={(e) => void save(e)} className="space-y-5">
-      {provider.dailyUsage && !draft.unrestricted && draft.dailyTokenLimit > 0 && (
+      {quota && !draft.unrestricted && draft.dailyTokenLimit > 0 && (
         <div className="space-y-2 rounded-xl border bg-card p-4 shadow-xs">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-medium text-muted-foreground">Today&apos;s token usage</span>
-            <span className="font-medium tabular-nums">
-              {formatTokenCount(provider.dailyUsage.used)} / {formatTokenCount(draft.dailyTokenLimit)} ({Math.round(provider.dailyUsage.ratio * 100)}%)
-            </span>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">Today&apos;s remaining tokens</span>
+            <div className="flex items-baseline gap-1.5 tabular-nums">
+              <span
+                className={cn(
+                  'text-base font-semibold',
+                  quota.state === 'exhausted' ? 'text-destructive' : quota.state === 'warn' ? 'text-amber-500' : 'text-foreground',
+                )}
+              >
+                {formatTokenCount(quota.remaining)}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                / {formatTokenCount(quota.limit)} left ({quota.remainingPct}%)
+              </span>
+            </div>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
             <div
               className={cn(
                 'h-full rounded-full transition-[width]',
-                provider.dailyUsage.ratio >= 1 ? 'bg-destructive' : provider.dailyUsage.ratio >= 0.8 ? 'bg-amber-500' : 'bg-primary',
+                quota.state === 'exhausted' ? 'bg-destructive' : quota.state === 'warn' ? 'bg-amber-500' : 'bg-primary',
               )}
-              style={{ width: `${Math.min(100, provider.dailyUsage.ratio * 100)}%` }}
+              style={{ width: `${quota.remainingPct}%` }}
             />
           </div>
+          {quota.used > 0 && (
+            <p className="text-[11px] text-muted-foreground tabular-nums">Used today: {formatTokenCount(quota.used)}</p>
+          )}
         </div>
       )}
 
@@ -509,28 +523,30 @@ function GuardrailsTab({ provider }: { provider: Provider }) {
         </SettingRow>
       </div>
 
-      <div className="space-y-2.5 rounded-xl border border-destructive/40 bg-destructive/5 px-5 py-4 shadow-xs">
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0 space-y-1">
-            <Label htmlFor="guard-unrestricted" className="font-semibold text-destructive">
-              Unrestricted mode
-            </Label>
-            <p className="text-xs text-destructive/85">Disable all token, Agent, prompt, loop, and Auto/background protections for this Paid key.</p>
+      <div className="overflow-hidden rounded-xl border border-destructive/50 bg-card shadow-xs">
+        <div className="space-y-2.5 bg-destructive/12 px-5 py-4">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 space-y-1">
+              <Label htmlFor="guard-unrestricted" className="font-semibold text-destructive">
+                Unrestricted mode
+              </Label>
+              <p className="text-xs text-foreground/85">Disable all token, Agent, prompt, loop, and Auto/background protections for this Paid key.</p>
+            </div>
+            <Switch id="guard-unrestricted" checked={draft.unrestricted} onCheckedChange={(v) => void toggleUnrestricted(v)} />
           </div>
-          <Switch id="guard-unrestricted" checked={draft.unrestricted} onCheckedChange={(v) => void toggleUnrestricted(v)} />
+          {draft.unrestricted && (
+            <p className="flex items-center gap-1.5 text-xs font-medium text-destructive">
+              <AlertTriangle className="size-3.5 shrink-0" />
+              All protections are OFF — red warning banners stay active whenever this Paid API key is used.
+            </p>
+          )}
         </div>
-        {draft.unrestricted && (
-          <p className="flex items-center gap-1.5 text-xs font-medium text-destructive">
-            <AlertTriangle className="size-3.5 shrink-0" />
-            All protections are OFF — red warning banners stay active whenever this Paid API key is used.
-          </p>
-        )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-5 py-3 shadow-xs">
         <span className="text-xs text-muted-foreground">{isDirty ? 'You have unsaved guardrail changes.' : 'All guardrails saved.'}</span>
         <div className="flex items-center gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={() => setDraft({ ...DEFAULT_PAID_GUARD })} disabled={saving}>
+          <Button type="button" variant="outline" size="sm" onClick={() => setDraft({ ...DEFAULT_PAID_GUARD })} disabled={saving}>
             Reset defaults
           </Button>
           <Button type="submit" disabled={saving}>

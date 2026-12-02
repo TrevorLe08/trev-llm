@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { all, get, run, tx, type ProviderRow } from '../core/db.ts';
+import { all, deleteProviderData, get, run, type ProviderRow } from '../core/db.ts';
 import { getProvider, listModels, listModelsWithState } from '../models/providers.ts';
 import { streamRound } from '../chat/stream.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
@@ -128,11 +128,7 @@ providers.delete('/:id', (req, res) => {
   const p = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', req.params.id);
   if (p?.kind === 'llamacpp') throw new HttpError(400, 'Built-in llama.cpp cannot be deleted');
   // what was saved per model goes with the provider, so a new one that reuses the id starts clean
-  tx(() => {
-    run('DELETE FROM providers WHERE id = ?', req.params.id);
-    for (const table of ['model_icons', 'model_hidden', 'model_removed', 'model_custom', 'model_stars', 'model_prices', 'model_settings'])
-      run(`DELETE FROM ${table} WHERE provider_id = ?`, req.params.id);
-  });
+  deleteProviderData(req.params.id);
   res.json({ ok: true });
 });
 

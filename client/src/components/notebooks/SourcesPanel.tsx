@@ -26,7 +26,7 @@ const busy = (job?: { status: string }) => job?.status === 'queued' || job?.stat
 
 // Left panel of a notebook: its sources and notes (tick what the chats read), and, in a chat, how full the context is
 // and which skills and tools it used. Documents can be dropped anywhere on it.
-export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, onHide }: { v: NotebookView; conversationId?: string; openNote: string | null; onOpenNote: (id: string) => void; onHide: () => void }) {
+export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, onHide }: { v: NotebookView; conversationId?: string; openNote: string | null; onOpenNote: (id: string) => void; onHide?: () => void }) {
   const { notebook, sources } = v;
   const input = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState(''); // "45%" while sending, "Reading 3/8" while the server reads them
@@ -60,9 +60,11 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
         <span className="text-xs text-muted-foreground">
           {picked.length}/{sources.length} used · {fmtTokens(picked.reduce((n, s) => n + s.tokens, 0))} tokens
         </span>
-        <Button variant="ghost" size="icon-xs" onClick={onHide} aria-label="Collapse the sources panel" title="Collapse the sources panel">
-          <PanelLeftClose />
-        </Button>
+        {onHide && (
+          <Button variant="ghost" size="icon-xs" onClick={onHide} aria-label="Collapse the sources panel" title="Collapse the sources panel">
+            <PanelLeftClose />
+          </Button>
+        )}
       </div>
       <div className="grid grid-cols-2 gap-2">
         <Button variant="outline" onClick={() => input.current?.click()} disabled={!!progress}>

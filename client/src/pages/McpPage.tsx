@@ -9,7 +9,7 @@ import ServerCard from '@/components/mcp/ServerCard.tsx';
 import ServerDialog from '@/components/mcp/ServerDialog.tsx';
 import ImportDialog from '@/components/mcp/ImportDialog.tsx';
 
-export default function McpSettings() {
+export default function McpSettings({ embedded = false }: { embedded?: boolean }) {
   const { data: servers = null, error, refetch, isFetching } = useQuery(mcpQuery);
   const [editing, setEditing] = useState<McpServer | 'new' | null>(null);
   const [importing, setImporting] = useState(false);
@@ -20,7 +20,7 @@ export default function McpSettings() {
     <section className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="mr-auto">
-          <h1 className="text-xl font-semibold">MCP servers</h1>
+          {!embedded && <h1 className="text-xl font-semibold">MCP servers</h1>}
           <p className="text-sm text-muted-foreground">MCP server tools are offered to the AI when "Tools" is on in the chat box. Every call asks you first.</p>
         </div>
         <Button variant="outline" size="sm" onClick={load} disabled={isFetching} aria-label="Recheck connections">

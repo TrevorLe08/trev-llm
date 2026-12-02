@@ -18,3 +18,23 @@ test('studioByChat: each chat that spent something, and the total of all', () =>
   assert.deepEqual(r.total, { tokens: 2000, items: 4 });
   assert.deepEqual(studioByChat([]), { chats: [], total: { tokens: 0, items: 0 } });
 });
+
+test('studioSpend and studioByChat sum USD costs when prices are supplied', () => {
+  const prices = [{ providerId: 'p1', model: 'm1', input: 1, cached: 0.1, output: 4 }];
+  const list = [
+    { conversation_id: 'a', provider_id: 'p1', model: 'm1', tokens: 1500, input_tokens: 1000, cached_tokens: 0, output_tokens: 500 },
+    { conversation_id: 'b', provider_id: 'p1', model: 'm1', tokens: 2000 }, // legacy estimated
+  ];
+  const spendA = studioSpend(list, 'a', prices);
+  assert.equal(spendA.tokens, 1500);
+  assert.equal(spendA.items, 1);
+  assert.equal(spendA.estimated, undefined);
+  assert.equal(spendA.cost?.toFixed(6), '0.003000');
+
+  const summary = studioByChat(list, prices);
+  assert.equal(summary.total.tokens, 3500);
+  assert.equal(summary.total.items, 2);
+  assert.equal(summary.total.estimated, true);
+  // a: 0.003 + b (1500*1 + 500*4)/1e6 = 0.0035 -> total 0.0065
+  assert.equal(summary.total.cost?.toFixed(6), '0.006500');
+});

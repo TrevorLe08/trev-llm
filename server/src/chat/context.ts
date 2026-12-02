@@ -10,9 +10,14 @@ export interface Item {
 
 export interface ContextParts {
   system: number;
+  systemItems?: Item[]; // built-in system/agent/UI/skill-guide instructions
+  userInstructions?: number;
+  userInstructionItems?: Item[]; // model prompt, profile, response style, project instructions
+  memory?: Item[]; // workspace rule/memory files (AGENTS.md, AGENT.md, CLAUDE.md)
   mcp: Item[]; // one per MCP tool definition
-  tools?: Item[]; // one per built-in tool definition (the Trev's project_*, image_create, an agent's ws_* …)
-  skills: Item[]; // one per skill line, plus the shared skill tools + instructions
+  mcpInstructions?: Item[]; // instructions advertised by connected MCP servers
+  tools?: Item[]; // one per built-in tool definition (ws_*, nb_*, project_*, skill_read, skill_run, image_create…)
+  skills: Item[]; // one per custom user skill line
   chat: number;
   summary?: number; // /compact summary standing in for the earlier messages
   project?: number; // the project's instructions + files
@@ -22,7 +27,10 @@ export interface ContextParts {
 
 export interface ContextSplit {
   system: number;
+  userInstructions: number;
+  memory: number;
   mcp: number;
+  mcpInstructions: number;
   tools: number;
   skills: number;
   chat: number;
@@ -31,7 +39,11 @@ export interface ContextSplit {
   files: number;
   images: number; // tokens
   imageCount: number;
+  systemItems: Item[];
+  userInstructionItems: Item[];
+  memoryItems: Item[];
   mcpItems: Item[];
+  mcpInstructionItems: Item[];
   toolItems: Item[];
   skillItems: Item[];
   estimated: boolean; // true when the provider gave no prompt_tokens to calibrate against
@@ -97,17 +109,18 @@ export function estMessages(msgs: ChatCompletionMessageParam[]): number {
 
 export const sum = (items: Item[]) => items.reduce((n, i) => n + i.tokens, 0);
 
-// Tool definitions are re-sent with every request. MCP tools and the built-in ones count one by one; skills count as
-// their line in the tool prompt, plus one shared item for skill_read/skill_run and the instructions around the list.
-export function toolParts(t: Toolset | null): Pick<ContextParts, 'mcp' | 'tools' | 'skills'> {
-  if (!t) return { mcp: [], tools: [], skills: [] };
+// Tool definitions are re-sent with every request. Built-in tools (including skill_read/skill_run) go under `tools`;
+// custom MCP tools go under `mcp`; custom skill catalog lines go under `skills`; MCP server instructions go under
+// `mcpInstructions`; and the system framing around the skill list goes to `skillGuide` (counted under System).
+export function toolParts(t: Toolset | null): Pick<ContextParts, 'mcp' | 'mcpInstructions' | 'tools' | 'skills'> & { skillGuide: number } {
+  if (!t) return { mcp: [], mcpInstructions: [], tools: [], skills: [], skillGuide: 0 };
   const defs = t.defs.map((d) => ({ name: 'function' in d ? d.function.name : '', tokens: estTokens(JSON.stringify(d)) }));
   const mcp = defs.filter((d) => d.name.startsWith('mcp__'));
-  const skillTool = (n: string) => n === 'skill_read' || n === 'skill_run';
-  const tools = defs.filter((d) => !d.name.startsWith('mcp__') && !skillTool(d.name));
-  const lines = t.skillLines.map((l) => ({ name: l.name, tokens: estTokens(l.line) }));
-  const shared = sum(defs.filter((d) => skillTool(d.name))) + estTokens(t.prompt) - sum(lines);
-  return { mcp, tools, skills: shared > 0 ? [{ name: 'skill_read + skill_run + instructions', tokens: shared }, ...lines] : lines };
+  const tools = defs.filter((d) => !d.name.startsWith('mcp__'));
+  const skills = t.skillLines.map((l) => ({ name: l.name, tokens: estTokens(l.line) }));
+  const mcpInstructions = (t.mcpInstructions ?? []).map((m) => ({ name: m.name, tokens: estTokens(m.text) }));
+  const skillGuide = Math.max(0, estTokens(t.prompt) - sum(skills) - sum(mcpInstructions));
+  return { mcp, mcpInstructions, tools, skills, skillGuide };
 }
 
 export const AUTO_COMPACT_RATIO = 0.9; // auto-compact earlier messages once context reaches 90% of the model's window
@@ -134,21 +147,69 @@ export function shouldAutoCompact(p: {
 
 // Scales the text estimates so the parts add up to the real prompt_tokens; whatever text can't explain goes to images.
 export function splitContext(p: ContextParts, promptTokens?: number): ContextSplit {
-  const text = p.system + sum(p.mcp) + sum(p.tools ?? []) + sum(p.skills) + p.chat + (p.summary ?? 0) + (p.project ?? 0) + p.files;
+  const sysList = p.systemItems ?? [];
+  const userList = p.userInstructionItems ?? [];
+  const memList = p.memory ?? [];
+  const mcpInstrList = p.mcpInstructions ?? [];
+  const sysBase = sysList.length ? sum(sysList) : p.system;
+  const userBase = userList.length ? sum(userList) : (p.userInstructions ?? 0);
+  const text =
+    sysBase +
+    userBase +
+    sum(memList) +
+    sum(p.mcp) +
+    sum(mcpInstrList) +
+    sum(p.tools ?? []) +
+    sum(p.skills) +
+    p.chat +
+    (p.summary ?? 0) +
+    (p.project ?? 0) +
+    p.files;
   const images = promptTokens && p.images ? Math.max(0, promptTokens - text) : 0;
   const k = !promptTokens ? 1 : text ? (promptTokens - images) / text : 0;
   const scale = (items: Item[]) => items.map((i) => ({ name: i.name, tokens: Math.round(i.tokens * k) })).sort((a, b) => b.tokens - a.tokens);
+  const systemItems = sysList.length ? scale(sysList) : [];
+  const userInstructionItems = userList.length ? scale(userList) : [];
+  const memoryItems = scale(memList);
   const mcpItems = scale(p.mcp);
+  const mcpInstructionItems = scale(mcpInstrList);
   const toolItems = scale(p.tools ?? []);
   const skillItems = scale(p.skills);
-  const system = Math.round(p.system * k);
+  const system = sysList.length ? sum(systemItems) : Math.round(p.system * k);
+  const userInstructions = userList.length ? sum(userInstructionItems) : Math.round((p.userInstructions ?? 0) * k);
+  const memory = sum(memoryItems);
   const files = Math.round(p.files * k);
   const summary = Math.round((p.summary ?? 0) * k);
   const project = Math.round((p.project ?? 0) * k);
   const mcp = sum(mcpItems);
+  const mcpInstructions = sum(mcpInstructionItems);
   const tools = sum(toolItems);
   const skills = sum(skillItems);
   // chat takes the rounding remainder (and template overhead) so the total is exact
-  const chat = promptTokens ? promptTokens - images - system - mcp - tools - skills - files - summary - project : Math.round(p.chat);
-  return { system, mcp, tools, skills, chat, summary, project, files, images, imageCount: p.images, mcpItems, toolItems, skillItems, estimated: !promptTokens };
+  const chat = promptTokens
+    ? promptTokens - images - system - userInstructions - memory - mcp - mcpInstructions - tools - skills - files - summary - project
+    : Math.round(p.chat);
+  return {
+    system,
+    userInstructions,
+    memory,
+    mcp,
+    mcpInstructions,
+    tools,
+    skills,
+    chat,
+    summary,
+    project,
+    files,
+    images,
+    imageCount: p.images,
+    systemItems,
+    userInstructionItems,
+    memoryItems,
+    mcpItems,
+    mcpInstructionItems,
+    toolItems,
+    skillItems,
+    estimated: !promptTokens,
+  };
 }

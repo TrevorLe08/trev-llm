@@ -2,14 +2,22 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client.ts';
 import { showError } from '@/state/store.ts';
 import { queryClient, skillsQuery, toolAllowQuery } from '@/api/queries.ts';
-import type { Skill } from '@/types.ts';
+import type { Skill, SkillScope } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { ask } from '@/components/layout/AskDialog.tsx';
 
 const refreshSkills = () => queryClient.invalidateQueries({ queryKey: skillsQuery.queryKey });
 
+export const skillAllowedIn = (s: Pick<Skill, 'enabled' | 'scope'>, isAgent: boolean) =>
+  s.enabled && (s.scope === 'both' || s.scope === (isAgent ? 'agent' : 'chat'));
+
 export async function toggleSkill(s: Skill, enabled: boolean) {
   await api('/skills/enabled', 'PUT', { dir: s.dir, enabled }).catch((e: Error) => showError(e.message));
+  void refreshSkills();
+}
+
+export async function updateSkillSettings(s: Skill, patch: { scope?: SkillScope | null; manual?: boolean | null }) {
+  await api('/skills/settings', 'PUT', { dir: s.dir, ...patch }).catch((e: Error) => showError(e.message));
   void refreshSkills();
 }
 

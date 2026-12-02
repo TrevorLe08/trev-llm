@@ -18,25 +18,29 @@ The app brings no model of its own. You connect it to a **provider** (where mode
 - **Models on your computer:** llama.cpp (the app starts it when needed) or a running server like Ollama. Works offline.
 - **A gateway** like 9Router: one address for many models.
 
-Go to **Settings → Providers → Add provider** and pick from **Service**:
+Go to **Settings → Providers**. The page is a catalog in three groups (the **All / Cloud / Local / Paid** tabs filter them):
 
-![The Service list when adding a provider](help:provider-service)
+![The Providers page](help:providers)
 
-Pick a company and the app fills in the name, API type and address; you only paste the key:
+- **Cloud Providers:** gateways, tunnels and Colab (9Router…).
+- **Local Providers:** runs on this computer (llama.cpp built in, Ollama, LM Studio).
+- **API Key Providers** (*Paid*): commercial keys (OpenAI, Gemini, Claude, OpenRouter, DeepSeek, Groq, xAI, Mistral, NVIDIA NIM).
 
-![Adding a Google Gemini provider](help:provider-add)
+Click a company's card (one marked *No connections*) and the app fills in the name, API type and address; you only paste the key. A server not in the list: **Add OpenAI Compatible**, **Add Anthropic Compatible** or **Add Google Compatible** at the top.
+
+![Adding Anthropic Claude](help:provider-add)
 
 | Field | What goes in |
 |---|---|
-| **Service** | OpenAI, Google Gemini, Anthropic Claude, OpenRouter, or **Other** for 9Router, Ollama, other servers |
 | **Name** | The display name. Click the icon on its left to change the icon |
 | **Type** | **OpenAI-compatible** (OpenAI, OpenRouter, 9Router, Ollama…), **Anthropic-compatible** (Claude, with prompt caching), **Google SDK (Gemini)** (Google's own API) |
+| **Base URL** | The API address; filled in for a company from the catalog |
+| **Category** | **Local** (prompts never leave the computer), **Cloud** (a gateway, Colab or remote server) or **Paid** (a commercial key: gets the spending [guardrails](/help/context)). This decides privacy |
 | **API key** | **Get an API key** links to the company's key page. The key is stored on this computer only |
-| **Where it runs** | *Internet (cloud)* or *This computer (local)*. This decides privacy |
 
-Click **Add**, then **Test connection**.
+Click **Add**. A connected card opens the provider's page: **Connection** (edit, **Test**), **Models** (its list, hide, add a model by id) and, for Paid keys, **Guardrails**. **Test All** tests a whole group.
 
-> Ollama: pick **Other**, Base URL \`http://localhost:11434/v1\`. For \`.gguf\` files you need no new provider: pick the **llama.cpp** provider, see [Models and icons](/help/models).
+> Ollama: its card is under Local Providers (address \`http://localhost:11434/v1\`). For \`.gguf\` files you need no new provider: use the built-in **llama.cpp**, see [Models and icons](/help/models).
 
 ## 2. Pick a model
 
@@ -65,7 +69,7 @@ Type in the box at the bottom, **Enter** to send, **Shift + Enter** for a new li
 - Top row: the logo, the **Chat / Code (Agent)** mode switch (**Alt + 1** / **Alt + 2**; shows an animation when the other mode is at work, and a yellow dot on **Code** when a run is waiting for you), and the **collapse** button (shrinks to a strip of icons; in Agent mode it hides completely and reopens from the strip over the chat box or **Ctrl + B**).
 - **New chat** opens a new chat (or **New task** in Code). **Search** (or **Ctrl + K**) finds chats, agent runs, Trevs, notebooks, Help guides and pages.
 - **Trevs**, **Notebooks** and **Chats**: Trevs and Notebooks each show their 5 newest chats; click the arrow or icon to fold or unfold, and the button beside the heading makes a new one. Folded sections (and collapsed icons) show an animation while the AI is replying inside them. Each ordinary chat's **…** menu has **Rename**, **Move to Trev**, **Delete**.
-- At the bottom: **Help**, **Manage** (Models, Usage, MCP, Skills, Settings, Theme) and your profile.
+- At the bottom: **Help**, **Manage** (Models, Usage, Tools, Settings, Theme) and your profile. **Tools** holds **Skills** and **MCP** as two tabs.
 - **Narrow windows** (1024 px or less): the sidebar slides over the page. Click outside, press **Esc** or open a chat to close it. The right panel does the same.
 
 ## Next
@@ -162,7 +166,13 @@ Pictures appear under the answer (ordinary chats), in the Trev's **Files** (Trev
 ## Reading Context
 
 - Top line: the percentage used and **used / limit** (e.g. \`2k / 1M\`).
-- The bar and list split it into **Messages**, **Summary (/compact)**, **System prompt**, **Trev files**, **MCP tools**, **Tools**, **Skills**, **Attachments**, **Images**, **Last reply**, **Free**.
+- The bar and list split it into three groups. Hover a row to light up its part of the bar:
+  - **System & built-in:** **System instructions** and **Built-in tools**.
+  - **Custom & extensions:** **Custom instructions**, **Memory files** (an agent folder's \`AGENTS.md\` / \`CLAUDE.md\`), **Skills**, **MCP tools** and **MCP server instructions**.
+  - **Conversation:** **Messages**, **Summary (/compact)**, the Trev's or notebook's files, **Attachments**, **Images**, **Last reply** (or *This reply (live)* while it writes) and **Free**.
+- A row with a small arrow opens to show what is in it: each tool, each skill, each MCP server, each rule file, with its tokens. That is how you find the one tool or skill that takes the most room.
+- The mark on the bar is the **auto-compact** point (90%): past it, earlier messages are compacted before your next message. From 40% a yellow note suggests **Compact** (the button at the bottom shows how many tokens remain until auto-compact).
+- In a notebook chat, **Studio made in this chat** shows what Studio spent while the chat was open. It is separate: Studio's calls are never sent into the chat, so they do not fill the window.
 - *Total from the provider; the breakdown is estimated*: the total is the provider's, the split is an estimate.
 
 | Provider | The context limit comes from |
@@ -205,8 +215,25 @@ Type **/compact** (optionally with a request). The model summarises the chat; fr
 4. **Documents you reuse** go in a [Trev](/help/projects) rather than being attached again.
 5. **Turn Tools off** when not needed: the MCP and skill lists take context too.
 6. **Don't paste a whole large file** when a few paragraphs will do.
-7. **Studio:** pick a cheap model before making something, see [Notebooks](/help/notebooks).
+7. **Studio:** pick a cheap model before making something, see [Notebooks](/help/notebooks). The Studio column shows each item's model, tokens and cost, and the notebook's total above the list.
 8. See where money goes on **Usage**, filtered by use or model.
+
+## Guardrails for paid API keys
+
+A provider in the **Paid** category (a commercial key you pay for) gets spending guardrails, checked on the server before **every** model call: chat, agent, Studio, summaries, embedding, voices, pictures. Open the provider (Settings → Providers) → **Guardrails**:
+
+![The Guardrails tab of a Paid key](help:provider-guard)
+
+| Setting | What it does (default) |
+|---|---|
+| **Today's remaining tokens** | A bar of what is left of the daily limit: amber from 80% used, red when spent |
+| **Manual pick only** | Blocks **Auto** and silent background work on this key (chat titles, source summaries, search rewrites, subagents you did not ask for). On |
+| **Daily token limit** | Uncached input + output per day (500,000). At 100% the next request asks **Allow once** or stops; 0 or the switch off = no limit |
+| **Default Agent limits** | Steps (25) and tokens (300,000) an agent run on this key starts with; 0 turns a cap off |
+| **Large prompt confirmation** | Asks before sending one prompt bigger than this (80,000 tokens) |
+| **Loop & burst guard** | Stops a runaway loop after too many requests a minute (12) or tool errors in a row (4) |
+
+**Unrestricted mode** (the red box) turns every guardrail off for that key, after a warning; a red badge then shows wherever the key is used. **Reset defaults** puts the values above back. Local and Cloud providers have no guardrails.
 `,
 
   projects: `A **Trev** is for long work on the same documents and the same way of working: a course, a thesis, a codebase. It gathers **Instructions** (shared directions), **Sources** (files) and the related chats. Like ChatGPT's GPTs or Gemini's Gems.
@@ -296,8 +323,20 @@ Drag a column's edge to resize it (double-click to reset); the top bar's buttons
 - **Pictures** as sources: text in them is read by OCR; pictures without text stay pictures. Vision models can open a PDF page, slide or picture to look at drawings and formulas.
 - **Pictures inside documents** are pulled out in advance: clicking a citation shows that page's pictures, and the AI can put them in its answer.
 - **Scanned PDFs** and **PDFs with broken fonts** are read by OCR on this computer, for free. The row shows *Reading scan 12/300* (about 5 seconds per dense page); closing the app resumes later. **A yellow triangle** means some pages read poorly: check before quoting.
-- **Create note** writes a Markdown note, saved as you type. A note is a source too: tick it for the chat to read it.
+- **Create note** opens the note editor in the right column. A note is a source too: tick it for the chat to read it.
 - Asked to "save this as a note", the AI makes an **unticked note** (so the chat doesn't read the AI's words back as a document), ending with a **Sources** list of its citations. Tick it once you've read it.
+
+## Notes
+
+![A note open beside the chat](help:note)
+
+The note editor writes like a document, and keeps the note as Markdown underneath. It saves as you type (*Saving… / Saved*; **Not saved · Retry** if the save failed).
+
+- **Type \`/\`** at the start of a line or after a space for blocks: headings 1–3, bulleted or numbered list, quote, code block, divider. **↑ ↓** pick, **Enter** inserts, **Esc** closes.
+- **Markdown shortcuts** turn into formatting as you type: \`#\` heading, \`**bold**\`, \`-\` list, \`>\` quote.
+- **Select text** for a small toolbar: headings, bold, italic, strikethrough, inline code, link, lists, quote, clear formatting.
+- **Citation pills:** a \`[n]\` in the text becomes a pill when the note's list at the bottom names a source (\`- [1] chapter-2.pdf, p. 14\`). Click it for the passage, with **Open PDF at page 14**. Notes the AI saves are written this way.
+- **Source** (top right) shows the raw Markdown, with **Ctrl + B / I / K** and lists that continue on **Enter**; **Draft** goes back. The title is the box at the top; **Enter** in it jumps to the text. The bin deletes the note.
 
 ## Answers with citations
 
@@ -346,7 +385,8 @@ Click a kind for its options: amount (**Fewer / Standard / More**) or **Length**
 **Or ask in the chat:** "make 20 hard flashcards on chapter 2", "an extend-mode quiz on chapter 3". The AI sends the request to Studio with all those options; the result appears **in the chat** (quizzes and flashcards work in place, podcasts play in place) and in the Studio column.
 
 - Each card, question and report line carries a **quote** checked against the sources; a yellow warning shows when it isn't found.
-- The **⋮** menu: **Rename**, **Prompt and sources**, **Delete**, and **Record again** for podcasts and videos.
+- Each item shows its model, tokens and cost (from the model's price; **~** when estimated), and the top of the list adds them up for the notebook. A failed item has **Try again**.
+- The **⋮** menu: **Rename**, **Prompt and sources**, **Record again** for podcasts and videos, and **Delete** (**Stop and delete** while it is being made).
 - **Exports** cost no tokens: Markdown, Word, PDF, Excel, CSV, PNG or MP4 depending on the kind ([AI-made files](/help/files)).
 
 ### Podcasts, videos and voices
@@ -492,7 +532,7 @@ Any run can: look at Trevs, notebooks, MCP servers and skills (on, off, failing)
 
 Put **AGENTS.md** (or **AGENT.md**, **CLAUDE.md**) at the folder's root to say how to work there: how to build, files not to touch, naming rules. The agent reads it at the start of each run (up to 8,000 characters).
 
-It is also the agent's **memory**: say "remember we build with \`make test\`" and it writes that into the file for later runs. The agent's prompt also has the OS, the shell and the folder's git branch.
+It is also the agent's **memory**: say "remember we build with \`make test\`" and it writes that into the file for later runs. The agent's prompt also has the OS, the shell and the folder's git branch. The **Memory files** row of the run's Context panel lists the files it loaded (one per folder in a multi-folder project) and what each costs.
 
 No file yet? Type **/init**: the agent reads the folder (README, package and build files) and writes AGENTS.md with its commands, layout and conventions. Add what to stress after it: \`/init note the Docker setup\`.
 
@@ -863,6 +903,8 @@ Applies to **every chat and model**, at once:
 - **Font:** **Default** is Geist (with full Vietnamese accents); pick one installed on the computer or paste a Google Fonts link.
 - **Text size:** scales text and spacing across the app, saved in this browser.
 - **A background picture or video** for the whole app, with **Blur** and **Dimming** to keep text readable. A video plays on a loop without sound; it pauses while the tab is hidden, and stays still if your system is set to reduce motion. The **Show** switch flips between it and the default background without deleting it; the **Manage** menu's **Background picture** (or **video**) item does the same in one click.
+- **Side panels** (the chat list, the right panel, the agent's run panel, a Trev's and a notebook's columns) are frosted glass: the picture or video shows blurred behind them.
+- **Lite mode**, for slow computers: no animations, transitions or frosted glass, and a background video stays still. Surfaces get less see-through so text stays readable. The app also follows your system's *reduce motion* setting.
 - Stored in this browser only; it doesn't affect the AI.
 
 **Light / dark:** **Manage → Theme** (Light, Dark, System), or the **Dark mode / Light mode** button at the top of Settings.
@@ -874,7 +916,7 @@ Personalization applies to **every chat**. A [Trev](/help/projects)'s **Instruct
 
   mcp: `**MCP** (Model Context Protocol) plugs outside tools into the AI: read a folder, look things up, call a service… Each MCP server provides a set of tools the model can call.
 
-Go to **Manage → MCP**. Tools are only given to the AI while **Tools** is on in the message box, and the model must support tool calling. Notebook chats never use MCP servers (they answer strictly from their sources).
+Go to **Manage → Tools → MCP**. Tools are only given to the AI while **Tools** is on in the message box, and the model must support tool calling. Notebook chats never use MCP servers (they answer strictly from their sources).
 
 ## Adding a server
 
@@ -903,16 +945,16 @@ Each time the AI calls an MCP tool, a card appears above the message box (click 
 
   skills: `A **skill** is a routine you teach the AI: a folder with a \`SKILL.md\` describing how to do one kind of job (e.g. summarising meeting minutes in your template), with scripts or documents if needed.
 
-Go to **Manage → Skills**:
+Go to **Manage → Tools → Skills** (the filter box finds one by name or description):
 
-![The Skills page](help:skills)
+![The Skills tab](help:skills)
 
 ## Adding skills
 
 - **Upload file .zip:** one or several skills (up to 50 MB).
 - **Upload folder:** one skill folder, or a folder of several (up to 100 MB).
-- **Drag and drop:** drop a \`.zip\` or a skill folder anywhere on the Skills page to install it.
-- **Ask the Agent:** "make a skill that turns my meeting notes into a report". It writes \`SKILL.md\` (and scripts if needed) into Manage → Skills, turns it on, and tests the scripts with \`skill_run\` until they work. It asks first when approval is **Ask**, and won't overwrite a skill of the same name unless you tell it to.
+- **Drag and drop:** drop a \`.zip\` or a skill folder anywhere on the Skills tab to install it.
+- **Ask the Agent:** "make a skill that turns my meeting notes into a report". It writes \`SKILL.md\` (and scripts if needed) into Manage → Tools → Skills, turns it on, and tests the scripts with \`skill_run\` until they work. It asks first when approval is **Ask**, and won't overwrite a skill of the same name unless you tell it to.
 - A skill with the same folder name **replaces** the old one. \`node_modules\`, \`.git\`, \`__pycache__\`, \`.venv\` are skipped.
 
 ## Layout
@@ -937,6 +979,15 @@ Summarize the transcript as: Decisions, Action items (owner, due date), Open que
 
 **\`description\` matters most:** the AI sees only the name and this line to decide whether to use the skill. Say **what it does** and **when to use it** ("Use when…"). A missing or too-short description is flagged on the skill's page.
 
+Two optional lines set where and how it is used (the skill's page changes them too, without touching the file):
+
+- \`scope: chat\`, \`agent\` or \`both\`: where it is offered. Without it, a skill with a \`scripts/\` folder is **Agent only** and the others are **Chat & Agent**.
+- \`manual: true\`: **Manual only**, it stays out of the prompt and loads only when you type \`/name\`. Good for big skills you call now and then: they cost no context until used.
+
+## Availability
+
+On a skill's page, **Availability** picks **Chat & Agent**, **Chat only** or **Agent only**, and the **Manual only** switch. The list shows each skill's scope, a **Manual** label and a **Scripts** label. Typing \`/\` lists only the skills allowed where you are (a chat or an agent run). In a chat the skill's \`SKILL.md\` and references are read; its scripts run only in Agent runs.
+
 ## Using skills
 
 - Type \`/\` and pick one, or type \`/meeting-notes\` directly. **Tools** must be on (in a notebook chat, only skills you explicitly name with \`/skill-name\` are loaded, and **Tools** lets them read their extra files).
@@ -950,7 +1001,7 @@ Reading a skill's files doesn't ask. **Running a script always asks** (**Allow /
 ## Tips
 
 - One skill, one job, a description of one or two sentences.
-- Turn off skills you don't use: the skill list takes context too.
+- Turn off skills you don't use, or make them **Manual only**: the skill list takes context too (see the **Skills** row of [Context](/help/context)).
 - Jobs you repeat every week (reports, reviews, template emails) make good skills.
 `,
 
@@ -985,10 +1036,20 @@ The yellow box under it gives the reason:
 - The agent stopped early: check the **Cost** tab (it may have hit **Limits**), then **Continue**.
 - No Undo for the agent: it needs **Git** (the Agent page's Undo section says so); folders over 20,000 files or 500 MB can't be snapshotted.
 - \`web_search\` finds nothing: DuckDuckGo may block bursts of searches; try again in a few minutes.
+- A skill doesn't show after \`/\`: it may be **Chat only** or **Agent only** for the other mode, or switched off (Manage → Tools → Skills).
 
 ## Cloud providers refused
 
 **Local only** may be on (for the app in Settings → Privacy, or for the Trev). Turn it off or pick a local model ([Privacy](/help/privacy)).
+
+## A Paid key stops or asks before sending
+
+That is its [guardrails](/help/context):
+
+- **Daily token limit reached:** **Allow once** sends this one request; the limit starts again tomorrow. Raise it on the provider's **Guardrails** tab.
+- **Send ~N tokens?:** the prompt is bigger than **Large prompt confirmation**. Send it, or start a new chat or /compact.
+- **Auto** never picks the key, and chat titles or summaries don't run on it: **Manual pick only** is on. Pick its model yourself, or switch that off.
+- The agent stops after a few steps: the key's **Default Agent limits**, or the **Loop & burst guard**.
 
 ## Forgot the app lock password
 

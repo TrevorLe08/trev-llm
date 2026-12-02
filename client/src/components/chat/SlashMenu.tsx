@@ -16,7 +16,7 @@ export const COMMANDS: { name: string; description: string; icon: typeof Minimiz
   { name: 'learn', description: 'Write what this chat taught (your corrections, what failed) into AGENTS.md for later runs', icon: Lightbulb, agent: true },
 ];
 export const commandIcon = (name: string) => COMMANDS.find((c) => c.name === name)?.icon ?? Minimize2;
-export type Option = { kind: 'command' | 'skill'; name: string; description: string; dir?: string };
+export type Option = { kind: 'command' | 'skill'; name: string; description: string; dir?: string; manual?: boolean };
 const TITLE = { command: 'Commands', skill: 'Skills' };
 
 // Names containing the query, those starting with it first.
@@ -51,7 +51,12 @@ export default function SlashMenu({ options, active, skills, below, onHover, onP
               return <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />;
             })()}
             <span className="min-w-0">
-              <span className="block text-sm font-medium">/{o.name}</span>
+              <span className="flex items-center gap-1.5 text-sm font-medium">
+                <span>/{o.name}</span>
+                {o.kind === 'skill' && o.manual && (
+                  <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">manual</span>
+                )}
+              </span>
               {o.description && <span className="block truncate text-xs text-muted-foreground">{o.description}</span>}
             </span>
           </button>
@@ -59,8 +64,8 @@ export default function SlashMenu({ options, active, skills, below, onHover, onP
       ))}
       {skills && !options.length && (
         <div className="px-2 py-2 text-sm text-muted-foreground">
-          {skills.some((s) => s.enabled) ? 'No matching skills.' : 'No skills are enabled.'}{' '}
-          <button className="text-primary underline-offset-4 hover:underline" onMouseDown={(e) => e.preventDefault()} onClick={() => navigate('/skills')}>
+          {skills.length > 0 ? 'No matching skills.' : 'No skills available here.'}{' '}
+          <button className="text-primary underline-offset-4 hover:underline" onMouseDown={(e) => e.preventDefault()} onClick={() => navigate('/tools/skills')}>
             Manage skills
           </button>
         </div>

@@ -2,18 +2,25 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { FileArchive, FolderUp, Puzzle, Trash2 } from 'lucide-react';
+import { FileArchive, FolderUp, Puzzle, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { showError } from '@/state/store.ts';
 import { skillsQuery } from '@/api/queries.ts';
-import type { Skill } from '@/types.ts';
+import type { Skill, SkillScope } from '@/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { DROP_RING, DropOverlay, relPath, useFileDrop } from '@/components/chat/FileDrop.tsx';
 import { cn } from '@/lib/utils';
-import { removeSkill, toggleSkill } from '@/components/skills/ToolPermissions.tsx';
+import { removeSkill, toggleSkill, updateSkillSettings } from '@/components/skills/ToolPermissions.tsx';
+
+const SCOPES: [SkillScope, string, string][] = [
+  ['both', 'Both', 'Available in Chat & Agent'],
+  ['agent', 'Agent', 'Available in Agent runs only'],
+  ['chat', 'Chat', 'Available in Chat only'],
+];
 
 // Same limits as the server; checked here first so a huge folder fails fast with a clear message.
 const MAX_FILES = 2000;
@@ -29,10 +36,11 @@ function issueBadge(s: Skill) {
   return null;
 }
 
-export default function SkillSettings() {
+export default function SkillSettings({ embedded = false }: { embedded?: boolean }) {
   const { data: skills = null, refetch } = useQuery(skillsQuery);
   const navigate = useNavigate();
   const [busy, setBusy] = useState<'zip' | 'folder' | null>(null);
+  const [query, setQuery] = useState('');
   const zipInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const load = () => void refetch();
@@ -81,41 +89,27 @@ export default function SkillSettings() {
   };
 
   const { dragging, dropProps } = useFileDrop(onDropFiles, true);
+  const q = query.trim().toLowerCase();
+  const filtered = skills && q ? skills.filter((s) => s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q)) : skills;
 
   return (
-    <section className={cn('relative -m-1 space-y-4 rounded-xl border border-transparent p-1 transition-[box-shadow,border-color]', dragging && DROP_RING)} {...dropProps}>
+    <section className={cn('relative -m-1 space-y-3 rounded-xl border border-transparent p-1 transition-[box-shadow,border-color]', dragging && DROP_RING)} {...dropProps}>
       {dragging && <DropOverlay label="Drop a .zip file or skill folder to install" className="rounded-xl" />}
-      <div>
-        <h1 className="text-xl font-semibold">Skills</h1>
-        <p className="text-sm text-muted-foreground">
-          Each skill is a folder with <code>SKILL.md</code> (front matter <code>name</code>, <code>description</code>), optionally with <code>scripts/</code>,{' '}
-          <code>references/</code>, <code>assets/</code>… Type <code>/skill-name</code> in chat to use one. Running a script always asks you first.
-        </p>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <button
-          onClick={() => zipInput.current?.click()}
-          disabled={!!busy}
-          className="cursor-pointer flex items-center gap-3 rounded-xl border border-dashed bg-card p-4 text-left shadow-xs transition-colors hover:border-primary hover:bg-primary/5 disabled:opacity-60"
-        >
-          {busy === 'zip' ? <Spinner kind="busy" className="size-6 shrink-0 text-primary" /> : <FileArchive className="size-6 shrink-0 text-primary" />}
-          <span>
-            <span className="block text-sm font-medium">Upload file .zip</span>
-            <span className="block text-xs text-muted-foreground">Drop or pick a .zip with one or more skills, up to 50 MB</span>
-          </span>
-        </button>
-        <button
-          onClick={() => folderInput.current?.click()}
-          disabled={!!busy}
-          className="cursor-pointer flex items-center gap-3 rounded-xl border border-dashed bg-card p-4 text-left shadow-xs transition-colors hover:border-primary hover:bg-primary/5 disabled:opacity-60"
-        >
-          {busy === 'folder' ? <Spinner kind="busy" className="size-6 shrink-0 text-primary" /> : <FolderUp className="size-6 shrink-0 text-primary" />}
-          <span>
-            <span className="block text-sm font-medium">Upload folder</span>
-            <span className="block text-xs text-muted-foreground">Drop or pick a skill folder (or a folder of skills), up to 100 MB</span>
-          </span>
-        </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="mr-auto min-w-0">
+          {!embedded && <h1 className="text-xl font-semibold">Skills</h1>}
+          <p className="text-sm text-muted-foreground">
+            Type <code>/skill-name</code> in chat, or drop a <code>.zip</code> / folder anywhere here to install. Scripts run in Agent only.
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => folderInput.current?.click()} disabled={!!busy}>
+            {busy === 'folder' ? <Spinner kind="busy" /> : <FolderUp />} Upload folder
+          </Button>
+          <Button size="sm" onClick={() => zipInput.current?.click()} disabled={!!busy}>
+            {busy === 'zip' ? <Spinner kind="busy" /> : <FileArchive />} Upload .zip
+          </Button>
+        </div>
         <input
           ref={zipInput}
           type="file"
@@ -139,34 +133,68 @@ export default function SkillSettings() {
           }}
         />
       </div>
-      <p className="text-xs text-muted-foreground">Uploading a skill with the same folder name replaces the old one. node_modules, .git, __pycache__ and .venv folders are skipped.</p>
+
+      {skills && skills.length > 5 && (
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter skills…" aria-label="Filter skills" className="h-8 pl-9 text-sm" />
+        </div>
+      )}
 
       {skills === null ? (
         <Spinner className="size-4 text-muted-foreground" />
       ) : skills.length ? (
-        <ul className="space-y-2">
-          {skills.map((s) => (
-            <li key={s.dir} className={cn('flex items-center gap-3 rounded-xl border bg-card shadow-xs transition-colors hover:border-primary/50', !s.enabled && 'opacity-60')}>
-              <button className="flex min-w-0 flex-1 items-start gap-3 p-4 text-left cursor-pointer" onClick={() => navigate(`/skills/${encodeURIComponent(s.name)}`)} aria-label={`Open skill ${s.name}`}>
-                <Puzzle className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
-                <span className="min-w-0">
-                  <span className="flex items-center gap-2">
-                    <span className="font-medium">{s.name}</span>
-                    {!s.enabled && <Badge variant="outline">Off</Badge>}
-                    {issueBadge(s)}
+        filtered?.length ? (
+          <ul className="space-y-2">
+            {filtered.map((s) => (
+              <li key={s.dir} className={cn('flex items-center gap-2.5 rounded-xl border bg-card shadow-xs transition-colors hover:border-primary/50', !s.enabled && 'opacity-60')}>
+                <button className="flex min-w-0 flex-1 items-center gap-2.5 px-3.5 py-2.5 text-left cursor-pointer" onClick={() => navigate(`/skills/${encodeURIComponent(s.name)}`)} aria-label={`Open skill ${s.name}`}>
+                  <Puzzle className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-medium">{s.name}</span>
+                      {!s.enabled && <Badge variant="outline">Off</Badge>}
+                      {s.manual && <Badge variant="secondary">Manual</Badge>}
+                      {s.hasScripts && <Badge variant="outline">Scripts</Badge>}
+                      {issueBadge(s)}
+                    </span>
+                    {s.description && <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{s.description}</span>}
                   </span>
-                  {s.description && <span className="line-clamp-2 block text-sm text-muted-foreground">{s.description}</span>}
-                </span>
-              </button>
-              <Switch checked={s.enabled} onCheckedChange={(v) => void toggleSkill(s, v)} aria-label={`Enable skill ${s.name}`} />
-              <Button variant="ghost" size="icon-sm" className="mr-3 text-destructive hover:text-destructive" aria-label={`Delete skill ${s.name}`} onClick={() => void removeSkill(s)}>
-                <Trash2 />
-              </Button>
-            </li>
-          ))}
-        </ul>
+                </button>
+                <div
+                  role="group"
+                  aria-label={`Scope for ${s.name}`}
+                  className={cn('hidden shrink-0 items-center rounded-lg bg-muted p-0.5 text-xs sm:inline-flex', !s.enabled && 'pointer-events-none opacity-50')}
+                >
+                  {SCOPES.map(([value, label, title]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      title={title}
+                      disabled={!s.enabled}
+                      aria-pressed={s.scope === value}
+                      onClick={() => void updateSkillSettings(s, { scope: value })}
+                      className={cn(
+                        'cursor-pointer rounded-md px-2 py-1 font-medium text-muted-foreground transition-colors hover:text-foreground',
+                        s.scope === value && 'bg-background text-foreground shadow-xs',
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <Switch checked={s.enabled} onCheckedChange={(v) => void toggleSkill(s, v)} aria-label={`Enable skill ${s.name}`} />
+                <Button variant="ghost" size="icon-sm" className="mr-2.5 text-destructive hover:text-destructive" aria-label={`Delete skill ${s.name}`} onClick={() => void removeSkill(s)}>
+                  <Trash2 />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="rounded-xl border border-dashed bg-card p-6 text-center text-sm text-muted-foreground">No matching skills.</p>
+        )
       ) : (
-        <p className="rounded-xl border border-dashed bg-card p-6 text-center text-sm text-muted-foreground">No skills yet.</p>
+        <p className="rounded-xl border border-dashed bg-card p-6 text-center text-sm text-muted-foreground">No skills yet. Drop a .zip or skill folder here, or use the buttons above.</p>
       )}
     </section>
   );

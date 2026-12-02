@@ -10,7 +10,9 @@ import PodcastPlayer from '@/components/notebooks/PodcastPlayer.tsx';
 import VideoPlayer from '@/components/notebooks/VideoPlayer.tsx';
 import { send } from '@/state/chat.ts';
 import { chatPath } from '@/lib/paths.ts';
-import { AUTO } from '@/state/models.ts';
+import { fmtUsd, studioItemCost } from '@/lib/cost.ts';
+import { studioByChat } from '@/lib/studio-tokens.ts';
+import { AUTO, usePrices } from '@/state/models.ts';
 import { confirmCloudSend, useDestination } from '@/state/privacy.ts';
 import { guard, showError, useStore } from '@/state/store.ts';
 import { cn } from '@/lib/utils';
@@ -123,6 +125,8 @@ const SPLIT = new Set(['summary', 'studyguide']);
 // in the top bar; below, what was made (newest first; one being made updates by itself), each with a ⋮ menu.
 export default function Studio({ notebookId, sources }: { notebookId: string; sources: NotebookView['sources'] }) {
   const { data: outputs = [] } = useQuery(studioQuery(notebookId));
+  const prices = usePrices();
+  const studioTotal = studioByChat(outputs, prices).total;
   const { provider, blocked } = useDestination();
   const [open, setOpen] = useState<StudioOutput | null>(null);
   const [creating, setCreating] = useState<StudioKind | null>(null);
@@ -195,67 +199,92 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
         ))}
       </div>
       {outputs.length > 0 && (
-        <ul className="mt-3 space-y-0.5">
-          {outputs.map((o) => (
-            <li key={o.id} className="group rounded-md px-2 py-1.5 hover:bg-accent/50">
-              <div className="flex items-center gap-2">
-                {o.status === 'running' ? (
-                  <Spinner kind="make" className="size-4 shrink-0 text-muted-foreground" />
-                ) : o.status === 'error' ? (
-                  <AlertTriangle className="size-4 shrink-0 text-destructive" />
-                ) : (
-                  (() => {
-                    const { icon: Icon, text } = kindOf(o.kind);
-                    return <Icon className={cn('size-4 shrink-0', text)} />;
-                  })()
-                )}
-                {/* a podcast whose voices failed still opens: its script is there */}
-                <button type="button" className="min-w-0 flex-1 truncate text-left text-sm disabled:cursor-default" disabled={o.status === 'running' || !o.content} onClick={() => setOpen(o)} title={o.title}>
-                  {o.title}
-                </button>
-                <DropdownMenu modal={false}>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-xs" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100" aria-label={`Options for ${o.title}`}>
-                      <MoreVertical />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-                    <DropdownMenuItem disabled={o.status === 'running'} onSelect={() => void rename(o)}>
-                      <Pencil /> Rename
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setPrompt(o)}>
-                      <Info /> Prompt and sources
-                    </DropdownMenuItem>
-                    {(o.kind === 'podcast' || o.kind === 'video') && o.content && (
-                      <DropdownMenuItem disabled={o.status === 'running'} onSelect={() => void record(o)}>
-                        <Mic /> Record again
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem variant="destructive" onSelect={() => void remove(o)}>
-                      <Trash2 /> {o.status === 'running' ? 'Stop and delete' : 'Delete'}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-              <p className="ml-6 text-xs text-muted-foreground">
-                {[o.model, o.tokens && `${fmtTokens(o.tokens)} tokens`, o.status === 'running' ? o.progress || (o.tries > 1 ? `trying again (${o.tries})…` : o.kind === 'podcast' ? 'writing the script…' : o.kind === 'video' ? 'making the slides…' : 'making…') : o.tries > 1 && `${o.tries} tries`].filter(Boolean).join(' · ')}
-              </p>
-              {o.error && <p className="ml-6 text-xs text-destructive">{o.error}</p>}
-              {o.status === 'error' && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-1.5 ml-6 h-7 text-xs"
-                  onClick={() => void retry(o)}
-                  title={(o.kind === 'podcast' || o.kind === 'video') && o.content ? 'Reads the script aloud again: it is not written again' : `Makes it again with ${o.model} and the same choices`}
-                >
-                  <RotateCcw /> Try again
-                </Button>
+        <>
+          {studioTotal.tokens > 0 && (
+            <p className="mt-3 flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+              <span>
+                {studioTotal.items} item{studioTotal.items === 1 ? '' : 's'} · {fmtTokens(studioTotal.tokens)} tokens
+              </span>
+              {studioTotal.cost !== undefined && (
+                <span className="font-medium text-foreground">
+                  {studioTotal.estimated ? '~' : ''}
+                  {fmtUsd(studioTotal.cost)}
+                </span>
               )}
-            </li>
-          ))}
-        </ul>
+            </p>
+          )}
+          <ul className="mt-2 space-y-0.5">
+            {outputs.map((o) => {
+              const cost = studioItemCost(o, prices);
+              return (
+                <li key={o.id} className="group rounded-md px-2 py-1.5 hover:bg-accent/50">
+                  <div className="flex items-center gap-2">
+                    {o.status === 'running' ? (
+                      <Spinner kind="make" className="size-4 shrink-0 text-muted-foreground" />
+                    ) : o.status === 'error' ? (
+                      <AlertTriangle className="size-4 shrink-0 text-destructive" />
+                    ) : (
+                      (() => {
+                        const { icon: Icon, text } = kindOf(o.kind);
+                        return <Icon className={cn('size-4 shrink-0', text)} />;
+                      })()
+                    )}
+                    {/* a podcast whose voices failed still opens: its script is there */}
+                    <button type="button" className="min-w-0 flex-1 truncate text-left text-sm disabled:cursor-default" disabled={o.status === 'running' || !o.content} onClick={() => setOpen(o)} title={o.title}>
+                      {o.title}
+                    </button>
+                    <DropdownMenu modal={false}>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon-xs" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100" aria-label={`Options for ${o.title}`}>
+                          <MoreVertical />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
+                        <DropdownMenuItem disabled={o.status === 'running'} onSelect={() => void rename(o)}>
+                          <Pencil /> Rename
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => setPrompt(o)}>
+                          <Info /> Prompt and sources
+                        </DropdownMenuItem>
+                        {(o.kind === 'podcast' || o.kind === 'video') && o.content && (
+                          <DropdownMenuItem disabled={o.status === 'running'} onSelect={() => void record(o)}>
+                            <Mic /> Record again
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem variant="destructive" onSelect={() => void remove(o)}>
+                          <Trash2 /> {o.status === 'running' ? 'Stop and delete' : 'Delete'}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                  <p className="ml-6 text-xs text-muted-foreground tabular-nums">
+                    {[
+                      o.model,
+                      o.tokens && `${fmtTokens(o.tokens)} tokens`,
+                      cost && `${cost.estimated ? '~' : ''}${fmtUsd(cost.usd)}`,
+                      o.status === 'running' ? o.progress || (o.tries > 1 ? `trying again (${o.tries})…` : o.kind === 'podcast' ? 'writing the script…' : o.kind === 'video' ? 'making the slides…' : 'making…') : o.tries > 1 && `${o.tries} tries`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                  {o.error && <p className="ml-6 text-xs text-destructive">{o.error}</p>}
+                  {o.status === 'error' && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-1.5 ml-6 h-7 text-xs"
+                      onClick={() => void retry(o)}
+                      title={(o.kind === 'podcast' || o.kind === 'video') && o.content ? 'Reads the script aloud again: it is not written again' : `Makes it again with ${o.model} and the same choices`}
+                    >
+                      <RotateCcw /> Try again
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
       {open && <OutputDialog notebookId={notebookId} o={outputs.find((x) => x.id === open.id) ?? open} onClose={() => setOpen(null)} onSaveCards={(cards) => saveCards(open, cards)} onExplain={explain} />}
       {creating && <CreateDialog k={creating} sources={sources} onCreate={(o) => make(creating.kind, o)} onClose={() => setCreating(null)} />}

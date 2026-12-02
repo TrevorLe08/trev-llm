@@ -48,19 +48,48 @@ test('shouldAutoCompact triggers at >= 90% of known context for both chats and a
   assert.equal(shouldAutoCompact({ estHistory: 70_000, isAgent: true, agentFallback: 64_000 }), true);
 });
 
-test('toolParts counts built-in tools apart from skills: skills keep only their lines, skill_read and the instructions', () => {
+test('toolParts counts built-in tools (including skill_read/skill_run) apart from custom skills, MCP instructions, and skillGuide', () => {
   const def = (name: string, description: string) => ({ type: 'function' as const, function: { name, description, parameters: { type: 'object', properties: {} } } });
   const line = '- pdf: Read PDF files';
+  const mcpInstr = '- graphify: Query the codebase graph first.';
   const t = {
-    defs: [def('mcp__a__x', 'x'), def('project_create_file', 'Create a file '.repeat(20)), def('skill_read', 'Read a skill')],
-    prompt: `# Skills\nHow to use them.\n${line}`,
+    defs: [def('mcp__a__x', 'x'), def('project_create_file', 'Create a file '.repeat(20)), def('skill_read', 'Read a skill'), def('skill_run', 'Run a skill')],
+    prompt: `# Skills\nHow to use them.\n${line}\n\n# MCP server instructions\n${mcpInstr}`,
     skillLines: [{ name: 'pdf', line }],
+    mcpInstructions: [{ name: 'graphify', text: mcpInstr }],
   } as unknown as Toolset;
   const p = toolParts(t);
   assert.deepEqual(p.mcp.map((i) => i.name), ['mcp__a__x']);
-  assert.deepEqual(p.tools!.map((i) => i.name), ['project_create_file']);
-  assert.deepEqual(p.skills.map((i) => i.name), ['skill_read + skill_run + instructions', 'pdf']);
-  const split = splitContext({ system: 0, ...p, chat: 0, files: 0, images: 0 });
-  assert.equal(split.tools, Math.round(p.tools![0].tokens)); // no usage reported: the estimate, rounded
-  assert.deepEqual(toolParts(null), { mcp: [], tools: [], skills: [] });
+  assert.deepEqual(p.tools!.map((i) => i.name), ['project_create_file', 'skill_read', 'skill_run']);
+  assert.deepEqual(p.skills.map((i) => i.name), ['pdf']);
+  assert.deepEqual(p.mcpInstructions!.map((i) => i.name), ['graphify']);
+  assert.ok(p.skillGuide > 0);
+  const split = splitContext({ system: p.skillGuide, systemItems: [{ name: 'Skills system guide', tokens: p.skillGuide }], ...p, chat: 0, files: 0, images: 0 });
+  assert.equal(split.tools, Math.round(p.tools![0].tokens) + Math.round(p.tools![1].tokens) + Math.round(p.tools![2].tokens));
+  assert.deepEqual(toolParts(null), { mcp: [], mcpInstructions: [], tools: [], skills: [], skillGuide: 0 });
+});
+
+test('splitContext keeps system, custom instructions, memory, and MCP instructions distinct and sums exactly to promptTokens', () => {
+  const s = splitContext(
+    {
+      system: 20,
+      systemItems: [{ name: 'Agent system prompt', tokens: 20 }],
+      userInstructions: 15,
+      userInstructionItems: [{ name: 'Model system prompt', tokens: 10 }, { name: 'User profile', tokens: 5 }],
+      memory: [{ name: 'AGENTS.md', tokens: 25 }],
+      mcp: [{ name: 'mcp__graphify__query_graph', tokens: 15 }],
+      mcpInstructions: [{ name: 'graphify', tokens: 10 }],
+      tools: [{ name: 'ws_read', tokens: 15 }],
+      skills: [{ name: 'pdf', tokens: 10 }],
+      chat: 40,
+      files: 0,
+      images: 0,
+    },
+    300,
+  );
+  const total = s.system + s.userInstructions + s.memory + s.mcp + s.mcpInstructions + s.tools + s.skills + s.chat + s.files + s.summary + s.project + s.images;
+  assert.equal(total, 300);
+  assert.deepEqual(s.memoryItems, [{ name: 'AGENTS.md', tokens: 50 }]);
+  assert.deepEqual(s.mcpInstructionItems, [{ name: 'graphify', tokens: 20 }]);
+  assert.deepEqual(s.userInstructionItems, [{ name: 'Model system prompt', tokens: 20 }, { name: 'User profile', tokens: 10 }]);
 });

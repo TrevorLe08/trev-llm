@@ -29,6 +29,7 @@ import { projectFilesOnly } from '@/components/projects/NewProjectDialog.tsx';
 import { sourceFilesOnly } from '@/components/notebooks/sources.ts';
 import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.tsx';
 import SlashMenu, { COMMANDS, commandIcon, ranked, type Option } from '@/components/chat/SlashMenu.tsx';
+import { skillAllowedIn } from '@/components/skills/ToolPermissions.tsx';
 import ModelPicker from '@/components/chat/ModelPicker.tsx';
 import ChatStrip from '@/components/chat/ChatStrip.tsx';
 import EffortPicker from '@/components/chat/EffortPicker.tsx';
@@ -88,17 +89,18 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const menuOpen = !!at && !dismissed;
   const q = slash?.toLowerCase() ?? '';
   const isAgent = agentDir !== undefined || agentProjectId !== undefined || chat?.agent_dir != null;
+  const eligibleSkills = skills ? skills.filter((s) => skillAllowedIn(s, isAgent)) : null;
   const available = COMMANDS.filter((c) => (!c.notebook || inNotebook) && (!c.agent || isAgent));
   const commands = menuOpen && at?.start === 0 ? ranked(available, q) : [];
-  const skillMatches = menuOpen && at ? ranked((skills ?? []).filter((s) => s.enabled), q) : [];
-  const options: Option[] = [...commands.map((c) => ({ ...c, kind: 'command' as const })), ...skillMatches.map((s) => ({ ...s, kind: 'skill' as const }))];
+  const skillMatches = menuOpen && at ? ranked(eligibleSkills ?? [], q) : [];
+  const options: Option[] = [...commands.map((c) => ({ ...c, kind: 'command' as const })), ...skillMatches.map((s) => ({ ...s, kind: 'skill' as const, manual: s.manual }))];
   // Skills and a command picked from the menu leave the text for a chip above it; skills go out as "/name" ahead of
   // the message, a command runs with the text as its instructions.
   const [chosen, setChosen] = useState<string[]>([]);
   const [cmd, setCmd] = useState<string | null>(null);
   // Same rule as the server's expandSkillCommand: "/name" of an enabled skill as a word of its own.
   const named = new Set([...chosen, ...[...text.matchAll(/(?<=^|\s)\/(\S+)/g)].map((m) => m[1])]);
-  const picked = skills?.filter((s) => s.enabled && named.has(s.name)) ?? [];
+  const picked = eligibleSkills?.filter((s) => named.has(s.name)) ?? [];
   const typed = available.find((c) => new RegExp(`^/${c.name}(\\s|$)`).test(text.trimStart()));
   const command = cmd ? available.find((c) => c.name === cmd) : typed;
   const CommandIcon = commandIcon(command?.name ?? '');
@@ -379,7 +381,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
         )}
         {...dropProps}
       >
-        {menuOpen && <SlashMenu options={options} active={active} skills={skills} below={below} onHover={setActive} onPick={pick} />}
+        {menuOpen && <SlashMenu options={options} active={active} skills={eligibleSkills} below={below} onHover={setActive} onPick={pick} />}
         {dragging && <DropOverlay label={inProject ? 'Drop files or folders to add them to the Trev' : inNotebook ? 'Drop documents to add them as sources' : 'Drop files here to attach'} className="rounded-3xl" />}
         {adding && (
           <div className="flex items-center gap-1.5 px-3 pt-3 text-xs text-muted-foreground">

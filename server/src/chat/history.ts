@@ -68,7 +68,7 @@ export function toApiMessages(history: MessageRow[], systemPrompt: string, nativ
       out.push(...assistantHistory(m, nativeTools, thoughts));
       continue;
     }
-    const content = (notebook && expandTutor(m.content)) || (agent && expandAgentCommand(m.content)) || expandSkillCommand(m.content, skills);
+    const content = (notebook && expandTutor(m.content)) || (agent && expandAgentCommand(m.content)) || expandSkillCommand(m.content, skills, { mode: agent ? 'agent' : 'chat' });
     const files = loadAttachments(attachmentsOf(m).map((a) => a.id));
     if (!files.length) {
       out.push({ role: 'user', content });

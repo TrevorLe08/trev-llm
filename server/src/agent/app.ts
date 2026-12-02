@@ -74,7 +74,8 @@ export function appAgentTools(o: { approval: ApprovalSrc; mustPlan: boolean; app
                 const issues = checkSkill(s)
                   .filter((i) => i.level !== 'info')
                   .map((i) => i.text);
-                return `- ${s.name} (${s.enabled ? 'on' : 'off'}): ${s.description.slice(0, 200) || 'no description'}${issues.length ? ` · issues: ${issues.join('; ')}` : ''}`;
+                const state = s.enabled ? (s.scope === 'both' ? 'on' : `on, ${s.scope} only`) : 'off';
+                return `- ${s.name} (${state}${s.manual ? ', manual' : ''}): ${s.description.slice(0, 200) || 'no description'}${issues.length ? ` · issues: ${issues.join('; ')}` : ''}`;
               }),
             ].join('\n'),
           );
@@ -114,6 +115,15 @@ export function appAgentTools(o: { approval: ApprovalSrc; mustPlan: boolean; app
               items: { type: 'object', properties: { path: { type: 'string', description: 'Relative path, e.g. scripts/convert.py' }, content: { type: 'string' } }, required: ['path', 'content'] },
               description: 'Other files of the skill. Scripts: .py .js .mjs .ts .ps1 .sh .bat .cmd',
             },
+            scope: {
+              type: 'string',
+              enum: ['both', 'agent', 'chat'],
+              description: 'Where the skill is available (default: "agent" if it has scripts/, else "both")',
+            },
+            manual: {
+              type: 'boolean',
+              description: 'true = only triggered when the user types /name (not auto-picked)',
+            },
             replace: { type: 'boolean', description: 'true to rewrite a skill of this name that already exists (all its files)' },
           },
           ['name', 'description', 'instructions'],
@@ -124,8 +134,11 @@ export function appAgentTools(o: { approval: ApprovalSrc; mustPlan: boolean; app
           if (!SKILL_NAME.test(name)) return { ok: false, text: `"${name}" is not a good skill name: use lowercase letters, digits and dashes, e.g. pdf-to-slides.` };
           if (existsSync(path.join(SKILLS_DIR, name)) && a.replace !== true) return { ok: false, text: `A skill named ${name} already exists. Pick another name, or pass replace: true to rewrite it.` };
           const extra = Array.isArray(a.files) ? (a.files as { path?: unknown; content?: unknown }[]) : [];
+          const frontmatter: Record<string, unknown> = { name, description: String(a.description ?? '').trim() };
+          if (a.scope === 'both' || a.scope === 'agent' || a.scope === 'chat') frontmatter.scope = a.scope;
+          if (typeof a.manual === 'boolean') frontmatter.manual = a.manual;
           const files: Record<string, Uint8Array> = {
-            'SKILL.md': new TextEncoder().encode(`---\n${YAML.stringify({ name, description: String(a.description ?? '').trim() })}---\n\n${String(a.instructions ?? '').trim()}\n`),
+            'SKILL.md': new TextEncoder().encode(`---\n${YAML.stringify(frontmatter)}---\n\n${String(a.instructions ?? '').trim()}\n`),
           };
           for (const f of extra) {
             const rel = String(f.path ?? '').replaceAll('\\', '/').replace(/^\.?\//, '');

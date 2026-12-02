@@ -24,6 +24,7 @@ export interface McpRow {
 interface Conn {
   client: Client;
   tools: Tool[];
+  instructions?: string;
 }
 
 const CONNECT_TIMEOUT = 60_000; // first `npx -y` run may download the package
@@ -107,6 +108,7 @@ export function connect(r: McpRow): Promise<Conn> {
           client.connect(transport).then(() => client.listTools()),
           new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`Server did not start within ${CONNECT_TIMEOUT / 1000}s`)), CONNECT_TIMEOUT))),
         ])) as Awaited<ReturnType<Client['listTools']>>;
+        const instructions = (client as { getInstructions?: () => string | undefined }).getInstructions?.()?.trim() || undefined;
         // disconnected (or tried again) meanwhile: this connection is not the one in use
         if (conns.get(r.id) !== p) {
           void client.close().catch(() => {});
@@ -118,7 +120,7 @@ export function connect(r: McpRow): Promise<Conn> {
           if (live.get(r.id) === client) live.delete(r.id);
         };
         live.set(r.id, client);
-        return { client, tools };
+        return { client, tools, instructions };
       } catch (err) {
         void client.close().catch(() => {});
         void transport.close().catch(() => {}); // a stdio server still starting when the time ran out: end its process too

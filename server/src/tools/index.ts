@@ -1,7 +1,7 @@
 import type { ChatCompletionContentPartImage, ChatCompletionTool } from 'openai/resources/chat/completions';
 import { get, run } from '../core/db.ts';
 import { connect, listServers, offTools, resultText } from './mcp.ts';
-import { readSkillFile, runSkillScript, scanSkills } from './skills.ts';
+import { readSkillFile, runSkillScript, scanSkills, skillAllowedIn } from './skills.ts';
 import { argsProblem } from '../agent/repair.ts';
 
 export interface ToolCall {
@@ -48,6 +48,7 @@ export interface Toolset {
   entries: Map<string, Entry>;
   errors: string[]; // MCP servers that failed to connect
   skillLines: { name: string; line: string }[]; // each enabled skill's line in `prompt`, for the context breakdown
+  mcpInstructions?: { name: string; text: string }[]; // server-provided instructions from connected MCP servers
 }
 
 const MAX_RESULT = 50_000;
@@ -80,17 +81,24 @@ export function chatLine(description: string) {
   return end >= 60 ? head.slice(0, end + 1) : `${head.replace(/\s+\S*$/, '')}…`;
 }
 
-export async function buildToolset(agent: false | { approval: ApprovalSrc; mustPlan: boolean } = false, only?: Set<string>, mcp = true): Promise<Toolset> {
+export async function buildToolset(
+  agent: false | { approval: ApprovalSrc; mustPlan: boolean; workspaceDirs?: string[] } = false,
+  only?: Set<string>,
+  mcp = true,
+  invoked?: Set<string>,
+): Promise<Toolset> {
   const asks = (key: string) => (agent && agent.mustPlan ? PLAN_KEY + key : agent && approvalOf(agent.approval) === 'all' ? null : key);
   const entries = new Map<string, Entry>();
   const errors: string[] = [];
+  const mcpInstructions: { name: string; text: string }[] = [];
 
   await Promise.all(
     listServers()
       .filter((s) => s.enabled && mcp)
       .map(async (s) => {
         try {
-          const { client, tools } = await connect(s);
+          const { client, tools, instructions } = await connect(s);
+          if (instructions) mcpInstructions.push({ name: s.name, text: `- ${s.name}: ${instructions}` });
           const off = offTools(s);
           for (const t of tools.filter((x) => !off.has(x.name))) {
             const name = fnName(`mcp__${s.name}__${t.name}`, entries);
@@ -109,15 +117,18 @@ export async function buildToolset(agent: false | { approval: ApprovalSrc; mustP
       }),
   );
 
-  const skills = scanSkills().filter((s) => s.enabled && (!only || only.has(s.name)));
+  const mode: 'agent' | 'chat' = agent ? 'agent' : 'chat';
+  const allowed = scanSkills().filter((s) => skillAllowedIn(s, mode));
+  const callable = only ? allowed.filter((s) => only.has(s.name)) : allowed.filter((s) => !s.manual || invoked?.has(s.name));
+  const catalog = only ? callable : allowed.filter((s) => !s.manual);
   // a chat gets each description cut to its first sentences (it is sent with every message); an agent run, which picks
   // skills for long jobs and pays for a wrong pick in many steps, gets them whole
-  const skillLines = skills.map((s) => ({ name: s.name, line: `- ${s.name}: ${agent ? s.description : chatLine(s.description)}` }));
+  const skillLines = catalog.map((s) => ({ name: s.name, line: `- ${s.name}: ${agent ? s.description : chatLine(s.description)}` }));
   let prompt = '';
-  if (skills.length || agent) {
-    const names = skills.map((s) => s.name);
+  if (callable.length || agent) {
+    const names = callable.map((s) => s.name);
     const pick = (a: Args) => {
-      const s = skills.find((x) => x.name === a.skill) ?? (agent ? scanSkills().find((x) => x.enabled && x.name === a.skill) : undefined);
+      const s = callable.find((x) => x.name === a.skill) ?? (agent ? scanSkills().find((x) => skillAllowedIn(x, 'agent') && x.name === a.skill) : undefined);
       if (!s) throw new Error(`Không có skill "${String(a.skill)}". Các skill: ${names.join(', ')}`);
       return s;
     };
@@ -140,13 +151,14 @@ export async function buildToolset(agent: false | { approval: ApprovalSrc; mustP
         type: 'function',
         function: {
           name: 'skill_run',
-          description: 'Run a script from a skill folder (python, node, powershell, bash, cmd by extension). Working directory is the skill folder. Returns exit code, stdout, stderr.',
+          description: 'Run a script from a skill folder (python, node, powershell, bash, cmd by extension). Working directory is the skill folder by default (or the workspace folder when cwd="workspace"). SKILL_DIR and WORKSPACE_DIR env vars are set when applicable. Returns exit code, stdout, stderr.',
           parameters: {
             type: 'object',
             properties: {
               skill: skillProp,
               script: { type: 'string', description: 'Script path relative to the skill folder, e.g. scripts/convert.py' },
               args: { type: 'array', items: { type: 'string' }, description: 'Command-line arguments' },
+              cwd: { type: 'string', enum: ['skill', 'workspace'], description: 'Working directory: "skill" (default, the skill folder) or "workspace" (the project folder). SKILL_DIR and WORKSPACE_DIR env vars are always set when applicable.' },
             },
             required: ['skill', 'script'],
           },
@@ -154,17 +166,22 @@ export async function buildToolset(agent: false | { approval: ApprovalSrc; mustP
       },
       approvalKey: (a) => {
         const script = String(a.script ?? '');
+        const cwdSuffix = a.cwd === 'workspace' ? ':workspace' : '';
         if (/\.(bat|cmd)$/i.test(script)) {
           const argKey = JSON.stringify(Array.isArray(a.args) ? a.args.map(String) : []);
-          return `${PLAN_KEY}skill_run:${String(a.skill)}/${script}:${argKey}`;
+          return `${PLAN_KEY}skill_run:${String(a.skill)}/${script}${cwdSuffix}:${argKey}`;
         }
-        return asks(`skill_run:${String(a.skill)}/${script}`);
+        return asks(`skill_run:${String(a.skill)}/${script}${cwdSuffix}`);
       },
-      run: async (a, signal) => (runSkillScript(pick(a), String(a.script), Array.isArray(a.args) ? a.args.map(String) : [], signal)),
+      run: async (a, signal) =>
+        runSkillScript(pick(a), String(a.script), Array.isArray(a.args) ? a.args.map(String) : [], signal, {
+          workspaceDirs: agent.workspaceDirs,
+          cwd: a.cwd === 'workspace' ? 'workspace' : 'skill',
+        }),
     });
     // Model-facing. Small local models skip steps and guess arguments unless told plainly, so the rules are explicit; a
     // chat, which cannot run scripts, gets them in one paragraph (half the tokens) since it reads and follows only.
-    if (skills.length && !agent) {
+    if (catalog.length && !agent) {
       prompt = [
         '# Skills',
         "A skill is a folder of expert instructions (SKILL.md) for one kind of task; following one gives far better results than working from memory. If a skill below fits the request (even partly), call skill_read(skill) and read the whole SKILL.md before anything else, then do its steps in order: its rules override your habits. Open a file it points to with skill_read(skill, path) when it applies to this request. This chat cannot run a skill's scripts: do the rest, and tell the user to run the task in the Agent or give the exact command. If none fits, answer normally without mentioning skills. Say briefly which skill you used.",
@@ -172,7 +189,7 @@ export async function buildToolset(agent: false | { approval: ApprovalSrc; mustP
         'Available skills (name: what it does and when to use it):',
         ...skillLines.map((s) => s.line),
       ].join('\n');
-    } else if (skills.length) {
+    } else if (catalog.length) {
       prompt = [
         '# Skills',
         'A skill is a folder of expert instructions (SKILL.md) for one kind of task, with optional scripts/, references/ and assets/. Following a skill gives far better results than working from memory.',
@@ -193,13 +210,18 @@ export async function buildToolset(agent: false | { approval: ApprovalSrc; mustP
     }
   }
 
-  return { defs: [...entries.values()].map((e) => e.def), prompt, entries, errors, skillLines };
+  if (mcpInstructions.length) {
+    const mcpBlock = ['# MCP server instructions', ...mcpInstructions.map((m) => m.text)].join('\n');
+    prompt = [prompt, mcpBlock].filter(Boolean).join('\n\n');
+  }
+
+  return { defs: [...entries.values()].map((e) => e.def), prompt, entries, errors, skillLines, mcpInstructions };
 }
 
 // Adds tools that are not MCP or skills (e.g. the project's) to a toolset, or makes one from them.
 export function withEntries(ts: Toolset | null, extra: [string, Entry][]): Toolset | null {
   if (!extra.length) return ts;
-  const out: Toolset = ts ?? { defs: [], prompt: '', entries: new Map(), errors: [], skillLines: [] };
+  const out: Toolset = ts ?? { defs: [], prompt: '', entries: new Map(), errors: [], skillLines: [], mcpInstructions: [] };
   for (const [name, e] of extra) {
     out.entries.set(name, e);
     out.defs.push(e.def);

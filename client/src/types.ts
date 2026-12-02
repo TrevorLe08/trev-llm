@@ -108,7 +108,10 @@ export interface Stats {
   // estimated split of promptTokens; missing on replies made before this existed
   context?: {
     system: number;
+    userInstructions?: number; // model prompt, user profile, style, project instructions
+    memory?: number; // workspace rule/memory files (AGENTS.md, AGENT.md, CLAUDE.md)
     mcp?: number; // MCP tool definitions; missing on older replies
+    mcpInstructions?: number; // MCP server instructions
     tools?: number; // the built-in tools' definitions; on older replies counted in skills
     skills?: number;
     chat: number;
@@ -117,7 +120,11 @@ export interface Stats {
     files: number;
     images: number;
     imageCount: number;
+    systemItems?: { name: string; tokens: number }[];
+    userInstructionItems?: { name: string; tokens: number }[];
+    memoryItems?: { name: string; tokens: number }[];
     mcpItems?: { name: string; tokens: number }[];
+    mcpInstructionItems?: { name: string; tokens: number }[];
     toolItems?: { name: string; tokens: number }[];
     skillItems?: { name: string; tokens: number }[];
     estimated: boolean;
@@ -175,11 +182,16 @@ export interface McpServer {
   status: { state: 'ok' | 'error' | 'off' | 'needs_auth'; error?: string; authUrl?: string; tools: { name: string; description: string; enabled: boolean }[] };
 }
 
+export type SkillScope = 'both' | 'agent' | 'chat';
+
 export interface Skill {
   name: string;
   description: string;
   dir: string;
   enabled: boolean;
+  scope: SkillScope;
+  manual: boolean;
+  hasScripts: boolean;
   issues?: { level: 'error' | 'warn' | 'info'; text: string }[]; // what may make it hard for the AI to pick or follow
 }
 
@@ -364,8 +376,12 @@ export interface StudioOutput {
   content: { title: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[]; undo?: { index: number; slide: StudioSlide }; narration?: number[]; summary?: { sections: StudioSection[] }; faq?: StudioSection[]; table?: { columns: string[]; rows: StudioRow[] } } & Partial<Podcast> | null; // by kind; a study guide may also have points, summary, faq, table (StudioOptions.extras)
   error: string | null;
   progress: string; // how far a long job has got ("Recording 12/40"); '' = nothing to say
+  provider_id?: string;
   model: string;
   tokens: number | null;
+  input_tokens?: number;
+  cached_tokens?: number;
+  output_tokens?: number;
   tries: number;
   sources: { id: string; name: string; part: 'all' | 'part' | 'none' }[];
   options: StudioOptions;

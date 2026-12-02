@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { conversationsQuery, studioQuery } from '@/api/queries.ts';
+import { fmtUsd } from '@/lib/cost.ts';
 import { chatPath } from '@/lib/paths.ts';
+import { usePrices } from '@/state/models.ts';
 import { cn } from '@/lib/utils';
 import { studioByChat, studioSpend } from '@/lib/studio-tokens.ts';
 import type { NotebookView } from '@/types.ts';
@@ -10,7 +12,8 @@ import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 // What Studio spent in the chat that is open ('' = none, nothing asked).
 export function useStudioSpend(notebookId: string, chatId: string) {
   const { data: outputs = [] } = useQuery({ ...studioQuery(notebookId), enabled: !!notebookId });
-  return studioSpend(outputs, chatId);
+  const prices = usePrices();
+  return studioSpend(outputs, chatId, prices);
 }
 
 // The colour of each chat's part of the bar; what is not in a chat is grey.
@@ -21,13 +24,22 @@ const COLORS = ['bg-fuchsia-500', 'bg-sky-500', 'bg-amber-500', 'bg-emerald-500'
 export default function StudioByChat({ notebookId }: { notebookId: string }) {
   const { data: outputs = [] } = useQuery(studioQuery(notebookId));
   const { data: chats = [] } = useQuery(conversationsQuery(''));
-  const { chats: rows, total } = studioByChat(outputs);
+  const prices = usePrices();
+  const { chats: rows, total } = studioByChat(outputs, prices);
   if (!rows.length) return <p className="text-xs text-muted-foreground">Nothing made in Studio yet.</p>;
   const colored = rows.map((r, i) => ({ ...r, chat: r.id ? chats.find((c) => c.id === r.id) : undefined, color: r.id ? COLORS[i % COLORS.length] : 'bg-muted-foreground/40' }));
   return (
     <div className="space-y-3 text-xs">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-sm font-medium">{fmtTokens(total.tokens)} tokens</span>
+        <span className="text-sm font-medium tabular-nums">
+          {fmtTokens(total.tokens)} tokens
+          {total.cost !== undefined && (
+            <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+              ({total.estimated ? '~' : ''}
+              {fmtUsd(total.cost)})
+            </span>
+          )}
+        </span>
         <span className="text-muted-foreground">Studio · {total.items} item{total.items === 1 ? '' : 's'}</span>
       </div>
       <div className="flex h-1.5 gap-px overflow-hidden rounded-full bg-muted">
@@ -48,7 +60,10 @@ export default function StudioByChat({ notebookId }: { notebookId: string }) {
                 Not in a chat
               </span>
             )}
-            <span className="text-muted-foreground tabular-nums">{fmtTokens(r.tokens)}</span>
+            <span className="text-muted-foreground tabular-nums">
+              {fmtTokens(r.tokens)}
+              {r.cost !== undefined ? ` · ${r.estimated ? '~' : ''}${fmtUsd(r.cost)}` : ''}
+            </span>
             <span className="w-10 text-right font-medium tabular-nums">{((r.tokens / total.tokens) * 100).toFixed(1)}%</span>
           </li>
         ))}

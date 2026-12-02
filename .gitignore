@@ -9,6 +9,9 @@ client/public/emoji
 .agent/
 scripts/help-shots/
 .claude/
+CLAUDE.md
+graphify-out/
+.graphifyignore
 *.bat
 # the desktop build (desktop/): what stage.mjs puts together, and Rust's output
 desktop/src-tauri/app

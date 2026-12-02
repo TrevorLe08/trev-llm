@@ -3,37 +3,96 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
 import path from 'node:path';
 import { unzipSync } from 'fflate';
 import YAML from 'yaml';
-import { all, SKILLS_DIR } from '../core/db.ts';
+import { all, run, SKILLS_DIR } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 
 // A skill is a folder with SKILL.md (YAML front matter: name, description) plus any scripts/, references/, assets/…
+export type SkillScope = 'both' | 'agent' | 'chat';
+
 export interface Skill {
   name: string;
   description: string;
   dir: string;
   enabled: boolean;
+  scope: SkillScope;
+  manual: boolean;
+  hasScripts: boolean;
 }
+
+export const skillAllowedIn = (skill: Pick<Skill, 'enabled' | 'scope'>, mode: 'chat' | 'agent') =>
+  skill.enabled && (skill.scope === 'both' || skill.scope === mode);
 
 const MAX_READ = 100_000;
 const MAX_OUTPUT = 30_000;
 const RUN_TIMEOUT = 120_000;
 
+function hasScriptsDir(dir: string): boolean {
+  const scriptsDir = path.join(dir, 'scripts');
+  if (!existsSync(scriptsDir)) return false;
+  try {
+    if (!statSync(scriptsDir).isDirectory()) return false;
+    return listTree(scriptsDir).some((f) => !f.endsWith('/'));
+  } catch {
+    return false;
+  }
+}
+
+function parseScope(meta: Record<string, unknown>): SkillScope | undefined {
+  if (typeof meta.scope === 'string') {
+    const s = meta.scope.trim().toLowerCase();
+    if (s === 'all' || s === 'both') return 'both';
+    if (s === 'agent' || s === 'chat') return s;
+  }
+  if (Array.isArray(meta.modes)) {
+    const modes = new Set(meta.modes.map((m) => String(m).trim().toLowerCase()));
+    const hasChat = modes.has('chat');
+    const hasAgent = modes.has('agent');
+    if (hasChat && hasAgent) return 'both';
+    if (hasAgent) return 'agent';
+    if (hasChat) return 'chat';
+  }
+  return undefined;
+}
+
+function parseManual(meta: Record<string, unknown>): boolean | undefined {
+  if (typeof meta.manual === 'boolean') return meta.manual;
+  if (typeof meta['disable-model-invocation'] === 'boolean') return meta['disable-model-invocation'];
+  if (typeof meta.trigger === 'string') {
+    const t = meta.trigger.trim().toLowerCase();
+    if (t === 'manual') return true;
+    if (t === 'auto') return false;
+  }
+  return undefined;
+}
+
 function readMeta(dir: string) {
   const file = path.join(dir, 'SKILL.md');
   if (!existsSync(file)) return null;
   const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(file, 'utf8'))?.[1];
-  let meta: { name?: unknown; description?: unknown } = {};
+  let meta: Record<string, unknown> = {};
   try {
-    meta = (fm && YAML.parse(fm)) || {};
+    meta = ((fm && YAML.parse(fm)) || {}) as Record<string, unknown>;
   } catch {
     // broken front matter: fall back to the folder name
   }
-  return { name: String(meta.name ?? path.basename(dir)), description: String(meta.description ?? '').trim() };
+  const hasScripts = hasScriptsDir(dir);
+  const defaultScope = parseScope(meta) ?? (hasScripts ? 'agent' : 'both');
+  const defaultManual = parseManual(meta) ?? false;
+  return {
+    name: String(meta.name ?? path.basename(dir)),
+    description: String(meta.description ?? '').trim(),
+    hasScripts,
+    defaultScope,
+    defaultManual,
+  };
 }
 
 // Every skill lives in its own folder under data/skills (installed from a .zip or an uploaded folder).
 export function scanSkills(): Skill[] {
   const disabled = new Set(all<{ dir: string }>('SELECT dir FROM skill_disabled').map((r) => r.dir));
+  const settings = new Map(
+    all<{ dir: string; scope: SkillScope | null; manual: number | null }>('SELECT dir, scope, manual FROM skill_settings').map((r) => [r.dir, r]),
+  );
   const seen = new Set<string>();
   const out: Skill[] = [];
   for (const d of readdirSync(SKILLS_DIR, { withFileTypes: true })) {
@@ -45,7 +104,16 @@ export function scanSkills(): Skill[] {
     let name = meta.name;
     for (let i = 2; seen.has(name); i++) name = `${meta.name}-${i}`;
     seen.add(name);
-    out.push({ ...meta, name, dir, enabled: !disabled.has(dir) });
+    const override = settings.get(dir);
+    out.push({
+      name,
+      description: meta.description,
+      dir,
+      enabled: !disabled.has(dir),
+      scope: override?.scope ?? meta.defaultScope,
+      manual: override?.manual != null ? !!override.manual : meta.defaultManual,
+      hasScripts: meta.hasScripts,
+    });
   }
   return out;
 }
@@ -90,7 +158,7 @@ export function checkSkill(skill: Skill): SkillIssue[] {
   if (!d) add('error', 'No description: the AI only sees the name, so it will rarely pick this skill. Add `description` to the front matter.');
   else {
     if (d.length < 40) add('warn', `The description is very short (${d.length} characters): say what the skill does and when to use it.`);
-    else if (!WHEN.test(d)) add('warn', 'The description does not say when to use the skill (e.g. "Use when the user asks for …"). The AI decides from this line alone.');
+    else if (!skill.manual && !WHEN.test(d)) add('warn', 'The description does not say when to use the skill (e.g. "Use when the user asks for …"). The AI decides from this line alone.');
     if (d.length > 1024) add('warn', 'The description is over 1024 characters; it is sent with every message, so keep it to one or two sentences.');
   }
   if (!/^[a-z0-9][a-z0-9-]*$/.test(skill.name)) add('warn', `The name "${skill.name}" has spaces, capitals or symbols, which makes /${skill.name} awkward to type. Use lowercase-with-dashes.`);
@@ -138,10 +206,10 @@ export function readSkillFile(skill: Skill, rel?: string): string {
 // URLs never match). Each named skill is inlined once; a leading "/name" is taken off the request text.
 export const SKILL_TOKEN = /(?<=^|\s)\/(\S+)/g;
 
-export function expandSkillCommand(text: string, skills: Skill[]): string {
+export function expandSkillCommand(text: string, skills: Skill[], opts?: { mode?: 'chat' | 'agent' }): string {
   const used = new Map<string, string>();
   for (const [, name] of text.matchAll(SKILL_TOKEN)) {
-    const skill = skills.find((s) => s.enabled && s.name === name);
+    const skill = skills.find((s) => (opts?.mode ? skillAllowedIn(s, opts.mode) : s.enabled) && s.name === name);
     if (!skill || used.has(name)) continue;
     try {
       used.set(name, readSkillFile(skill));
@@ -153,10 +221,17 @@ export function expandSkillCommand(text: string, skills: Skill[]): string {
   const lead = /^\/(\S+)[ \t]*\n?/.exec(text);
   const rest = (lead && used.has(lead[1]) ? text.slice(lead[0].length) : text).trim();
   const names = [...used.keys()].map((n) => `"${n}"`).join(', ');
+  const leadNote =
+    opts?.mode === 'chat'
+      ? `Người dùng gọi skill ${names}. SKILL.md đầy đủ nằm ngay bên dưới: đọc hết rồi làm đúng các bước theo thứ tự, tuân thủ mọi quy tắc trong đó. ` +
+        'File khác trong skill (references/…, template) đọc bằng skill_read khi SKILL.md bảo cần. ' +
+        'Chat này không chạy được script của skill: hãy làm các phần còn lại và hướng dẫn người dùng chạy trong Agent hoặc đưa lệnh cụ thể. ' +
+        'Nếu không có tool, hãy nói rõ người dùng cần làm gì.'
+      : `Người dùng gọi skill ${names}. SKILL.md đầy đủ nằm ngay bên dưới: đọc hết rồi làm đúng các bước theo thứ tự, tuân thủ mọi quy tắc trong đó. ` +
+        'File khác trong skill (references/…, template) đọc bằng skill_read khi SKILL.md bảo cần; script chạy bằng skill_run đúng như SKILL.md ghi, không tự đoán tham số, và kiểm tra kết quả trước khi báo xong. ' +
+        'Nếu không có tool, hãy nói rõ người dùng cần chạy gì.';
   return [
-    `Người dùng gọi skill ${names}. SKILL.md đầy đủ nằm ngay bên dưới: đọc hết rồi làm đúng các bước theo thứ tự, tuân thủ mọi quy tắc trong đó. ` +
-      'File khác trong skill (references/…, template) đọc bằng skill_read khi SKILL.md bảo cần; script chạy bằng skill_run đúng như SKILL.md ghi, không tự đoán tham số, và kiểm tra kết quả trước khi báo xong. ' +
-      'Nếu không có tool, hãy nói rõ người dùng cần chạy gì.',
+    leadNote,
     ...[...used].map(([name, body]) => `<skill name="${name}">\n${body}\n</skill>`),
     rest || '(Người dùng chưa ghi thêm yêu cầu — hãy hỏi họ cần gì với skill này.)',
   ].join('\n\n');
@@ -174,8 +249,14 @@ const INTERPRETERS: Record<string, (file: string) => [string, string[]]> = {
   '.cmd': (f) => ['cmd', ['/c', f]],
 };
 
-// Runs a script from the skill folder (cwd = the skill folder). Only called after the user approved it.
-export function runSkillScript(skill: Skill, script: string, args: string[] = [], signal?: AbortSignal): Promise<{ ok: boolean; text: string }> {
+// Runs a script from the skill folder (cwd = the skill folder by default, or the primary workspace folder). Only called after the user approved it.
+export function runSkillScript(
+  skill: Pick<Skill, 'dir'>,
+  script: string,
+  args: string[] = [],
+  signal?: AbortSignal,
+  opts?: { workspaceDirs?: string[]; cwd?: 'skill' | 'workspace' },
+): Promise<{ ok: boolean; text: string }> {
   const file = inside(skill.dir, script);
   const ext = path.extname(file).toLowerCase();
   const interp = INTERPRETERS[ext];
@@ -183,8 +264,20 @@ export function runSkillScript(skill: Skill, script: string, args: string[] = []
   if ((ext === '.bat' || ext === '.cmd') && args.some((a) => /[&|<>^%\r\n"`!]/.test(a))) {
     return Promise.resolve({ ok: false, text: 'Refused: .bat/.cmd skill arguments cannot contain shell metacharacters (& | < > ^ % " ` !)' });
   }
+  let cwd = skill.dir;
+  if (opts?.cwd === 'workspace') {
+    if (!opts.workspaceDirs?.length) {
+      return Promise.resolve({ ok: false, text: 'This run has no working folder, so cwd="workspace" cannot be used. Omit cwd or use "skill".' });
+    }
+    cwd = opts.workspaceDirs[0];
+  }
+  const env: NodeJS.ProcessEnv = { ...process.env, SKILL_DIR: skill.dir, PYTHONIOENCODING: 'utf-8' };
+  if (opts?.workspaceDirs?.length) {
+    env.WORKSPACE_DIR = opts.workspaceDirs[0];
+    env.WORKSPACE_DIRS = opts.workspaceDirs.join(path.delimiter);
+  }
   const [cmd, base] = interp(file);
-  return runProcess(cmd, [...base, ...args], { cwd: skill.dir, env: { ...process.env, SKILL_DIR: skill.dir, PYTHONIOENCODING: 'utf-8' }, timeout: RUN_TIMEOUT, max: MAX_OUTPUT, signal });
+  return runProcess(cmd, [...base, ...args], { cwd, env, timeout: RUN_TIMEOUT, max: MAX_OUTPUT, signal });
 }
 
 // Terminal colour and cursor codes ("ESC[36m"): a page and a model only see them as junk characters.
@@ -302,4 +395,6 @@ export function removeSkill(dir: string) {
   const real = path.resolve(dir);
   if (path.dirname(real) !== SKILLS_DIR) throw new HttpError(400, 'Not a skill folder');
   rmSync(real, { recursive: true, force: true });
+  run('DELETE FROM skill_disabled WHERE dir = ?', real);
+  run('DELETE FROM skill_settings WHERE dir = ?', real);
 }

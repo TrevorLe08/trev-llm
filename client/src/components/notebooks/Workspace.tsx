@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useMatch, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, BookOpen, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Trash2 } from 'lucide-react';
-import { conversationQuery, conversationsQuery, notebookQuery } from '@/api/queries.ts';
+import { conversationsQuery, notebookQuery } from '@/api/queries.ts';
 import { deleteNotebook, renameNotebook, setNotebookIcon } from '@/state/notebooks.ts';
 import { closeDrawer, setNotebookPanels, toggleNotebookPanel, useStore } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
@@ -24,7 +24,6 @@ export function NotebookWorkspace() {
   const conversationId = useMatch('/notebooks/:notebookId/chat/:conversationId')?.params.conversationId;
   const { data, error } = useQuery(notebookQuery(notebookId));
   const { data: chats = [] } = useQuery(conversationsQuery(''));
-  const { data: chat } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId });
   const [note, setNote] = useState<string | null>(null);
   const { left, right, showLeft, showRight } = useStore((s) => s.notebookPanels);
   // Showing or hiding a panel slides it (its width animates for a moment); resizing does not, so it follows the mouse.
@@ -49,31 +48,40 @@ export function NotebookWorkspace() {
   if (!data) return <Spinner className="m-auto size-5 text-muted-foreground" />;
   const { notebook, sources } = data;
   const openNote = sources.some((s) => s.id === note) ? note : null; // a deleted note closes
-  const sourcesBody = <SourcesPanel v={data} conversationId={conversationId} openNote={openNote} onOpenNote={setNote} onHide={narrow ? closeDrawer : () => setNotebookPanels({ showLeft: false })} />;
-  const studioBody = openNote ? <NoteEditor notebookId={notebook.id} noteId={openNote} onClose={() => setNote(null)} /> : <Studio notebookId={notebook.id} sources={sources} />;
+  const sourcesBody = <SourcesPanel v={data} conversationId={conversationId} openNote={openNote} onOpenNote={setNote} onHide={narrow ? closeDrawer : undefined} />;
+  const studioBody = openNote ? <NoteEditor notebookId={notebook.id} noteId={openNote} sources={sources} onClose={() => setNote(null)} /> : <Studio notebookId={notebook.id} sources={sources} />;
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b px-4 py-2">
-        <Link to="/" className="mr-1 text-xl leading-none" aria-label="Trev LLM" title="Trev LLM: back to chat">
-          <img src="/logo/logo.png" alt="logo"  width="24"/>
+      <header className="flex shrink-0 items-center gap-1.5 border-b bg-sidebar/50 px-3 py-1.5">
+        <Link to="/" className="flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-sidebar-accent" aria-label="Trev LLM" title="Trev LLM: back to chat">
+          <img src="/logo/logo.png" alt="logo" width="22" height="22" />
         </Link>
         {/* one step out: from a chat to the notebook, from the notebook to all notebooks */}
-        <Button variant="ghost" size="icon-sm" asChild>
+        <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground" asChild>
           <Link to={conversationId ? `/notebooks/${notebook.id}` : '/notebooks'} aria-label={conversationId ? 'Back to the notebook' : 'All notebooks'} title={conversationId ? 'Back to the notebook' : 'All notebooks'}>
             <ArrowLeft />
           </Link>
         </Button>
-        <Button variant="ghost" size="icon-sm" onClick={() => toggleNotebookPanel('left')} aria-label={openLeft ? 'Hide sources' : 'Show sources'} title={openLeft ? 'Hide sources' : 'Show sources'} aria-pressed={openLeft}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="shrink-0 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+          onClick={() => toggleNotebookPanel('left')}
+          aria-label={openLeft ? 'Hide sources' : 'Show sources'}
+          title={openLeft ? 'Hide sources' : 'Show sources'}
+          aria-pressed={openLeft}
+        >
           {openLeft ? <PanelLeftClose /> : <PanelLeftOpen />}
         </Button>
-        <EmojiButton emoji={notebook.icon} onPick={(e) => void setNotebookIcon(notebook.id, e)} label="Change the icon" className="flex size-8 items-center justify-center rounded-md text-xl hover:bg-accent">
-          <BookOpen className="size-5 text-muted-foreground" />
+        <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
+        <EmojiButton emoji={notebook.icon} onPick={(e) => void setNotebookIcon(notebook.id, e)} label="Change the icon" className="flex size-7 shrink-0 items-center justify-center rounded-md text-lg hover:bg-sidebar-accent">
+          <BookOpen className="size-4 text-muted-foreground" />
         </EmojiButton>
-        <h1 className="min-w-0 truncate text-lg font-medium">{notebook.name}</h1>
+        <h1 className="min-w-0 truncate text-sm font-medium">{notebook.name}</h1>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="Notebook options">
+            <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground" aria-label="Notebook options">
               <MoreHorizontal />
             </Button>
           </DropdownMenuTrigger>
@@ -107,7 +115,15 @@ export function NotebookWorkspace() {
         </DropdownMenu>
         {/* the provider and the model are picked in the chat box (components/chat/ChatStrip.tsx, ModelPicker.tsx) */}
         <span className="flex-1" />
-        <Button variant="ghost" size="icon-sm" onClick={() => toggleNotebookPanel('right')} aria-label={openRight ? 'Hide Studio' : 'Show Studio'} title={openRight ? 'Hide Studio' : 'Show Studio'} aria-pressed={openRight}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="shrink-0 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+          onClick={() => toggleNotebookPanel('right')}
+          aria-label={openRight ? 'Hide Studio' : 'Show Studio'}
+          title={openRight ? 'Hide Studio' : 'Show Studio'}
+          aria-pressed={openRight}
+        >
           {openRight ? <PanelRightClose /> : <PanelRightOpen />}
         </Button>
       </header>

@@ -111,7 +111,7 @@ test('Stop ends a running skill script with what it started, instead of waiting 
   const ac = new AbortController();
   setTimeout(() => ac.abort(), 300);
   const t = Date.now();
-  const r = await runSkillScript({ name: 's', description: '', dir, enabled: true }, win ? 'slow.cmd' : 'slow.sh', [], ac.signal);
+  const r = await runSkillScript({ dir }, win ? 'slow.cmd' : 'slow.sh', [], ac.signal);
   assert.ok(Date.now() - t < 5000, `took ${Date.now() - t} ms`);
   assert.match(r.text, /stopped by the user/);
   rmSync(dir, { recursive: true, force: true });
@@ -148,4 +148,86 @@ test('a chat lists each skill by the start of its description, in a short prompt
   assert.ok(chat.prompt.length < agent.prompt.length / 1.5, 'the chat prompt is the short one');
   assert.match(chat.prompt, /cannot run a skill's scripts/);
   assert.match(agent.prompt, /skill_run exactly as SKILL\.md shows/);
+});
+
+test('scope defaults to agent when scripts/ exists, respects frontmatter, and filters Chat vs Agent + manual mode', async () => {
+  const { buildToolset } = await import('../../src/tools/index.ts');
+  installFiles(
+    {
+      'auto-script/SKILL.md': strToU8('---\nname: auto-script\ndescription: Runs a script. Use when testing scripted default scope.\n---\nRun scripts/go.js.'),
+      'auto-script/scripts/go.js': strToU8('console.log("ok")'),
+      'chat-only/SKILL.md': strToU8('---\nname: chat-only\ndescription: Chat helper. Use when chatting.\nscope: chat\n---\nChat rules.'),
+      'manual-skill/SKILL.md': strToU8('---\nname: manual-skill\ndescription: Manual helper.\ndisable-model-invocation: true\n---\nManual instructions.'),
+    },
+    'skill',
+  );
+  const byName = new Map(scanSkills().map((s) => [s.name, s]));
+  assert.equal(byName.get('auto-script')!.hasScripts, true);
+  assert.equal(byName.get('auto-script')!.scope, 'agent');
+  assert.equal(byName.get('chat-only')!.scope, 'chat');
+  assert.equal(byName.get('manual-skill')!.manual, true);
+  // manual skills do not warn about missing "Use when…" phrasing
+  assert.equal(checkSkill(byName.get('manual-skill')!).some((i) => i.text.includes('does not say when to use')), false);
+
+  const chat = await buildToolset(false);
+  const chatNames = chat.skillLines.map((s) => s.name);
+  assert.ok(chatNames.includes('chat-only'));
+  assert.ok(!chatNames.includes('auto-script'));
+  assert.ok(!chatNames.includes('manual-skill'));
+
+  const agent = await buildToolset({ approval: 'ask', mustPlan: false });
+  const agentNames = agent.skillLines.map((s) => s.name);
+  assert.ok(agentNames.includes('auto-script'));
+  assert.ok(!agentNames.includes('chat-only'));
+  assert.ok(!agentNames.includes('manual-skill'));
+
+  // manual skill is omitted from prompt catalog, yet readable once explicitly invoked with /manual-skill
+  await assert.rejects(() => chat.entries.get('skill_read')!.run({ skill: 'manual-skill' }, new AbortController().signal));
+  const chatInvoked = await buildToolset(false, undefined, true, new Set(['manual-skill']));
+  assert.ok(!chatInvoked.skillLines.some((s) => s.name === 'manual-skill'));
+  const readManual = await chatInvoked.entries.get('skill_read')!.run({ skill: 'manual-skill' }, new AbortController().signal);
+  assert.equal(readManual.ok, true);
+  assert.match(readManual.text, /Manual instructions\./);
+
+  // expandSkillCommand enforces mode and drops skill_run guidance in chat mode
+  const all = scanSkills();
+  assert.equal(expandSkillCommand('/auto-script run it', all, { mode: 'chat' }), '/auto-script run it');
+  const chatExpanded = expandSkillCommand('/chat-only hi', all, { mode: 'chat' });
+  assert.doesNotMatch(chatExpanded, /skill_run/);
+  assert.match(chatExpanded, /Chat này không chạy được script/);
+});
+
+test('runSkillScript sets WORKSPACE_DIR/WORKSPACE_DIRS and supports cwd="workspace"', async () => {
+  const { runSkillScript } = await import('../../src/tools/skills.ts');
+  installFiles(
+    {
+      'ws-skill/SKILL.md': strToU8('---\nname: ws-skill\ndescription: Inspects workspace. Use when checking workspace env.\n---\nRun scripts/env.js'),
+      'ws-skill/scripts/env.js': strToU8('console.log(JSON.stringify({ cwd: process.cwd(), ws: process.env.WORKSPACE_DIR || null, all: process.env.WORKSPACE_DIRS || null, skill: process.env.SKILL_DIR || null }))'),
+    },
+    'skill',
+  );
+  const skill = scanSkills().find((s) => s.name === 'ws-skill')!;
+  const ws1 = mkdtempSync(path.join(tmpdir(), 'webgenai-ws1-'));
+  const ws2 = mkdtempSync(path.join(tmpdir(), 'webgenai-ws2-'));
+  try {
+    const defRun = await runSkillScript(skill, 'scripts/env.js', [], undefined, { workspaceDirs: [ws1, ws2] });
+    assert.equal(defRun.ok, true);
+    const defJson = JSON.parse(defRun.text.split('stdout:\n')[1]);
+    assert.equal(path.resolve(defJson.cwd), path.resolve(skill.dir));
+    assert.equal(path.resolve(defJson.ws), path.resolve(ws1));
+    assert.equal(defJson.all, [ws1, ws2].join(path.delimiter));
+    assert.equal(path.resolve(defJson.skill), path.resolve(skill.dir));
+
+    const wsRun = await runSkillScript(skill, 'scripts/env.js', [], undefined, { workspaceDirs: [ws1, ws2], cwd: 'workspace' });
+    assert.equal(wsRun.ok, true);
+    const wsJson = JSON.parse(wsRun.text.split('stdout:\n')[1]);
+    assert.equal(path.resolve(wsJson.cwd), path.resolve(ws1));
+
+    const noWs = await runSkillScript(skill, 'scripts/env.js', [], undefined, { cwd: 'workspace' });
+    assert.equal(noWs.ok, false);
+    assert.match(noWs.text, /no working folder/);
+  } finally {
+    rmSync(ws1, { recursive: true, force: true });
+    rmSync(ws2, { recursive: true, force: true });
+  }
 });

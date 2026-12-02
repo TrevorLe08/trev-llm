@@ -4,9 +4,8 @@ import { ChatPage } from '@/pages/ChatPage.tsx';
 import { RouteError } from '@/pages/RouteError.tsx';
 import { conversationQuery, mcpQuery, modelsQuery, notebooksQuery, projectsQuery, providersQuery, queryClient, skillsQuery } from '@/api/queries.ts';
 import { useStore } from '@/state/store.ts';
-import McpSettings from '@/pages/McpPage.tsx';
 import SkillDetail from '@/pages/SkillDetailPage.tsx';
-import SkillSettings from '@/pages/SkillsPage.tsx';
+import ToolsPage from '@/pages/ToolsPage.tsx';
 import ModelsPage from '@/pages/ModelsPage.tsx';
 import UsagePage from '@/pages/UsagePage.tsx';
 import ProjectPage from '@/pages/ProjectPage.tsx';
@@ -85,12 +84,14 @@ export const router = createBrowserRouter([
           </div>
         ),
       },
-      { path: 'mcp', element: <Page children={<McpSettings />} />, loader: () => (void queryClient.prefetchQuery(mcpQuery), null) },
+      { path: 'tools', element: <Navigate to="/tools/skills" replace /> },
       {
-        path: 'skills',
-        element: <Page children={<SkillSettings />} />,
-        loader: () => (void queryClient.prefetchQuery(skillsQuery), null),
+        path: 'tools/:tab',
+        element: <ToolsPage />,
+        loader: ({ params }) => (void (params.tab === 'mcp' ? queryClient.prefetchQuery(mcpQuery) : queryClient.prefetchQuery(skillsQuery)), null),
       },
+      { path: 'mcp', element: <Navigate to="/tools/mcp" replace /> },
+      { path: 'skills', element: <Navigate to="/tools/skills" replace /> },
       { path: 'skills/:name', element: <SkillDetail />, loader: () => (void queryClient.prefetchQuery(skillsQuery), null) },
       { path: 'settings', element: <Navigate to="/settings/providers" replace /> },
       { path: 'settings/providers/:providerId', element: <ProviderDetailPage />, loader: () => (void queryClient.prefetchQuery(providersQuery), null) },

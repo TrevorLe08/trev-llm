@@ -41,3 +41,26 @@ export function formatTokenCount(n: number): string {
   if (v < 1_000_000) return `${+(v / 1000).toFixed(1)}K`;
   return `${+(v / 1_000_000).toFixed(2)}M`;
 }
+
+export interface DailyQuotaProgress {
+  used: number;
+  limit: number;
+  remaining: number;
+  usedRatio: number;
+  remainingPct: number;
+  usedPct: number;
+  state: 'ok' | 'warn' | 'exhausted';
+}
+
+/** Computes remaining daily token quota and status from used/limit counters. */
+export function dailyQuotaRemaining(used: number, limit: number): DailyQuotaProgress {
+  const safeUsed = Number.isFinite(used) && used > 0 ? Math.round(used) : 0;
+  const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.round(limit) : 0;
+  const remaining = Math.max(0, safeLimit - safeUsed);
+  const usedRatio = safeLimit > 0 ? safeUsed / safeLimit : 0;
+  const remainingPct = safeLimit > 0 ? Math.max(0, Math.min(100, Math.round((remaining / safeLimit) * 100))) : 0;
+  const usedPct = safeLimit > 0 ? Math.max(0, Math.min(100, Math.round(usedRatio * 100))) : 0;
+  const state: DailyQuotaProgress['state'] =
+    safeLimit > 0 && remaining === 0 ? 'exhausted' : usedRatio >= 0.8 ? 'warn' : 'ok';
+  return { used: safeUsed, limit: safeLimit, remaining, usedRatio, remainingPct, usedPct, state };
+}

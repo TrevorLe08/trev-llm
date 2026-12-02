@@ -2,7 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { all, run, tx } from '../core/db.ts';
+import { all, get, run, tx } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { decide } from '../tools/index.ts';
 import { disconnect, finishAuth, getServer, listServers, offTools, status, type McpRow } from '../tools/mcp.ts';
@@ -213,6 +213,28 @@ tools.get('/skills/:name/file', (req, res) => {
 tools.put('/skills/enabled', (req, res) => {
   const { dir, enabled } = z.object({ dir: z.string(), enabled: z.boolean() }).parse(req.body);
   run(enabled ? 'DELETE FROM skill_disabled WHERE dir = ?' : 'INSERT OR IGNORE INTO skill_disabled VALUES (?)', dir);
+  res.json({ ok: true });
+});
+
+tools.put('/skills/settings', (req, res) => {
+  const { dir, scope, manual } = z
+    .object({
+      dir: z.string().min(1),
+      scope: z.enum(['both', 'agent', 'chat']).nullable().optional(),
+      manual: z.boolean().nullable().optional(),
+    })
+    .parse(req.body);
+  if (!scanSkills().some((s) => s.dir === dir)) throw new HttpError(404, 'Skill not found');
+  const prev = get<{ scope: string | null; manual: number | null }>('SELECT scope, manual FROM skill_settings WHERE dir = ?', dir);
+  const nextScope = scope === undefined ? (prev?.scope ?? null) : scope;
+  const nextManual = manual === undefined ? (prev?.manual ?? null) : manual === null ? null : manual ? 1 : 0;
+  if (nextScope === null && nextManual === null) run('DELETE FROM skill_settings WHERE dir = ?', dir);
+  else
+    run(
+      `INSERT INTO skill_settings (dir, scope, manual) VALUES (?, ?, ?)
+       ON CONFLICT(dir) DO UPDATE SET scope = excluded.scope, manual = excluded.manual`,
+      dir, nextScope, nextManual,
+    );
   res.json({ ok: true });
 });
 

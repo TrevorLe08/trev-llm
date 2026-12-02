@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useMatch, useParams, useSearchParams } from 'react-router';
-import { BookOpen, Bot, FolderOpen, Globe, PanelLeftOpen, PanelRightOpen, Pencil, Play, Undo2, X } from 'lucide-react';
+import { BookOpen, Bot, FolderOpen, Globe, MessageSquare, PanelLeftOpen, PanelRightOpen, Pencil, Play, Undo2, X } from 'lucide-react';
 import AgentProjectDialog from '@/components/agent/AgentProjectDialog.tsx';
 import { cn } from '@/lib/utils';
 import { agentSettings } from '@/lib/approval.ts';
@@ -112,13 +112,14 @@ export function ChatPage() {
 
   // an agent run's folder(s), helper tabs and run buttons sit in the strip over the chat box, after the provider
   const agentDirs = data?.conversation.agent_dirs?.length ? data.conversation.agent_dirs : data?.conversation.agent_dir ? [data.conversation.agent_dir] : [];
+  const agentNotebooks = !!data && agentSettings(data.conversation.agent_json).notebooks;
   const agentBar = conversationId && data && data.conversation.agent_dir !== null && (
     <div className="ml-2.5 flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
         <Link
           to={data.conversation.agent_project_id ? `/agent?project=${encodeURIComponent(data.conversation.agent_project_id)}` : '/agent'}
           className="flex min-w-0 items-center gap-1.5 overflow-hidden hover:text-foreground"
-          title={agentDirs.length ? agentDirs.join('\n') : 'Agent run with no folder'}
+          title={agentDirs.length ? agentDirs.join('\n') : agentNotebooks ? 'Agent run with notebooks' : 'Agent conversation with no folder'}
         >
           {agentDirs.length ? (
             <>
@@ -127,10 +128,15 @@ export function ChatPage() {
                 {data.conversation.agent_project_name || agentDirs[0].split(/[\\/]/).filter(Boolean).at(-1)}
               </span>
             </>
+          ) : agentNotebooks ? (
+            <>
+              <BookOpen className="size-4 shrink-0" />
+              <span className="text-sm font-medium text-foreground">Notebooks</span>
+            </>
           ) : (
             <>
-              <Bot className="size-4 shrink-0" />
-              <span className="text-sm font-medium text-foreground">{agentSettings(data.conversation.agent_json).notebooks ? 'Notebooks' : 'In the app'}</span>
+              <MessageSquare className="size-4 shrink-0" />
+              <span className="text-sm font-medium text-foreground">Conversation</span>
             </>
           )}
         </Link>
