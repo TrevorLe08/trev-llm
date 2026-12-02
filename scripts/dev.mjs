@@ -3,4 +3,4 @@
 import { spawn } from 'node:child_process';
 
 const dev = spawn('pnpm -r --parallel dev', { stdio: [process.stdin.isTTY ? 'inherit' : 'ignore', 'inherit', 'inherit'], shell: true });
-dev.on('exit', (code) => process.exit(code ?? 0));
+dev.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0))); // killed by a signal is a failure, not a clean exit

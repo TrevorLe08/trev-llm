@@ -95,6 +95,12 @@ function serve() {
   });
 }
 serve();
-for (let i = 0; i < 120 && !(await up(PORT)); i++) await new Promise((r) => setTimeout(r, 500));
-console.log(`Trev LLM: ${ADDRESS} (close this window to stop it)`);
-open();
+let ready = await up(PORT);
+for (let i = 0; i < 120 && !ready; i++) {
+  await new Promise((r) => setTimeout(r, 500));
+  ready = await up(PORT);
+}
+if (ready) {
+  console.log(`Trev LLM: ${ADDRESS} (close this window to stop it)`);
+  open();
+} else console.error(`The server did not answer at ${ADDRESS} within a minute, so the page is not opened: see above. It may still be starting; open ${ADDRESS} yourself.`);

@@ -121,14 +121,16 @@ export async function drawCards(sections: Section[], style: PosterStyle, fontFam
       host.append(box);
       const ig = new Infographic({ container: box, template: s.antv.template ?? s.variant, ...(s.antv.design && { design: s.antv.design }), data: s.antv.data, themeConfig: { colorPrimary: palette[0], colorBg: colors.panel, palette, base: { text: { 'font-family': fontFamily } } } });
       const loaded = new Promise<void>((done) => {
-        ig.on('loaded', () => done());
-        setTimeout(done, 3000); // an icon that never loads does not hold the poster up
+        const late = setTimeout(done, 3000); // an icon that never loads does not hold the poster up
+        ig.on('loaded', () => (clearTimeout(late), done()));
       });
       ig.render();
       await loaded;
       const url = await ig.toDataURL({ type: 'svg' });
       ig.destroy();
       const svg = new DOMParser().parseFromString(decodeURIComponent(url.slice(url.indexOf(',') + 1)), 'image/svg+xml').documentElement;
+      if (svg.nodeName !== 'svg' || svg.querySelector('parsererror')) continue; // not drawn: the poster's own layout shows instead
+      safeSvg(svg);
       const [x, y, w, h] = (svg.getAttribute('viewBox') ?? '0 0 0 0').split(/[\s,]+/).map(Number);
       if (w > 0 && h > 0) out[s.key] = { x, y, w, h, markup: svg.innerHTML };
     }
@@ -136,4 +138,12 @@ export async function drawCards(sections: Section[], style: PosterStyle, fontFam
   } finally {
     host.remove();
   }
+}
+
+// The card goes into the page as markup: what could run code (scripts, embedded pages, on* handlers, javascript: links)
+// is taken out. Text the model wrote is in it, and AntV draws text in <foreignObject>, which stays.
+export function safeSvg(svg: Element) {
+  for (const el of svg.querySelectorAll('script, iframe, object, embed')) el.remove();
+  for (const el of [svg, ...svg.querySelectorAll('*')])
+    for (const a of [...el.attributes]) if (/^on/i.test(a.name) || (/href$/i.test(a.name) && /^\s*javascript:/i.test(a.value))) el.removeAttribute(a.name);
 }

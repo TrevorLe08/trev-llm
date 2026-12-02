@@ -384,7 +384,11 @@ function Fit({ children }: { children: ReactNode }) {
       while (size > 0.5 && [el, ...el.children].some(over)) el.style.fontSize = `${(size -= 0.05)}em`;
     };
     fit();
-    void document.fonts.ready.then(fit); // KaTeX's fonts change the sizes once loaded
+    let live = true;
+    void document.fonts.ready.then(() => live && fit()); // KaTeX's fonts change the sizes once loaded
+    return () => {
+      live = false; // rendered again or gone: this run's late fit would size an old layout
+    };
   });
   return (
     <div ref={box} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

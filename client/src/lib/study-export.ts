@@ -1,5 +1,6 @@
 import type { Cited, StudioPoint, StudioQuestion, StudioSection } from '@/types.ts';
-import { parseUi, type Block, type MindNode } from '../components/ui-intelligent/parse.ts'; // relative: tests run in plain node
+import { parseUi, type Block, type MindNode } from '@/components/ui-intelligent/parse.ts';
+import { noteLocked } from '@/api/client.ts';
 
 // What a Studio output becomes as a file. Plain text builders; the download itself is in components/notebooks/StudyViews.tsx.
 
@@ -89,17 +90,22 @@ export const mdTable = (rows: string[][]) =>
 // Word, Excel or PDF built by the server from Markdown, the way the AI's files are.
 export async function downloadOffice(name: string, markdown: string) {
   const res = await fetch('/api/uploads/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, markdown }) });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Error ${res.status}`);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    noteLocked(res.status, data); // the app lock shows the lock screen, as api() does
+    throw new Error(data.error ?? `Error ${res.status}`);
+  }
   downloadBlob(name, await res.blob());
 }
 
-// Saves a file made in the page.
+// Saves a file made in the page. Its object URL is let go a minute later: revoked at once, a slow browser may not have
+// read it yet and save nothing.
 export function downloadBlob(name: string, blob: Blob) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name.replace(/[\\/:*?"<>|]+/g, ' ').trim();
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
 
 // A quiz answer: the option picked (single, as saved before types came), the options ticked (multi), the piece put in
@@ -108,7 +114,8 @@ export type QuizPick = number | number[];
 type Asked = Pick<StudioQuestion, 'question' | 'options' | 'answer'> & Partial<Pick<StudioQuestion, 'type' | 'answers' | 'left'>>;
 const BLANK = /_{3,}/g;
 const asList = (q: Asked, p: QuizPick) => (typeof p === 'number' ? [p] : q.type === 'multi' ? [...p].sort((a, b) => a - b) : p);
-export const rightPick = (q: Asked): number[] => q.answers ?? [q.answer ?? -1];
+// A multi question's answers in any order (a model may write [2, 0]); a cloze or match keeps its order, one per blank or row.
+export const rightPick = (q: Asked): number[] => (q.answers ? (q.type === 'multi' ? [...q.answers].sort((a, b) => a - b) : q.answers) : [q.answer ?? -1]);
 export const isRight = (q: Asked, p: QuizPick | undefined) => p !== undefined && asList(q, p).join() === rightPick(q).join();
 // The answer in words: the options, the sentence with its blanks filled ([piece]), or the pairs joined (a → b).
 export function pickText(q: Asked, p: QuizPick) {
@@ -148,7 +155,8 @@ export function savedQuiz(key: string, total: number): { at: number; picked: (Qu
     const s = JSON.parse(localStorage.getItem(key) ?? '{}') as { at?: number; picked?: (QuizPick | null)[]; done?: boolean; order?: unknown };
     const o = s.order;
     const order = Array.isArray(o) && o.length && o.every((i) => Number.isInteger(i) && i >= 0 && i < total) && new Set(o).size === o.length ? (o as number[]) : all;
-    return { at: s.at !== undefined && s.at >= 0 && s.at < order.length ? s.at : 0, picked: (s.picked ?? []).map((p) => p ?? undefined), done: !!s.done, order }; // JSON makes a skipped question null
+    const at = Number.isInteger(s.at) && s.at! >= 0 && s.at! < order.length ? s.at! : 0; // null, "2" or 1.5 from a broken save: the start
+    return { at, picked: Array.isArray(s.picked) ? s.picked.map((p) => p ?? undefined) : [], done: !!s.done, order }; // JSON makes a skipped question null
   } catch {
     return { at: 0, picked: [], done: false, order: all };
   }

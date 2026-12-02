@@ -40,7 +40,7 @@ import {
 } from 'lucide-react';
 import type { Cited, StudioCard, StudioCheck, StudioPoint, StudioQuestion, StudioRow, StudioSection } from '@/types.ts';
 import { toast } from 'sonner';
-import { csv, downloadOffice, explainPrompt, isRight, mdTable, pointPrompt, pointText, pointsMarkdown, quizPrompt, reportMarkdown, resultsPrompt, rightPick, savedQuiz, sectionPrompt, shuffle, sourceLine, toRetry, type QuizPick } from '@/lib/study-export.ts';
+import { csv, downloadBlob, downloadOffice, explainPrompt, isRight, mdTable, pointPrompt, pointText, pointsMarkdown, quizPrompt, reportMarkdown, resultsPrompt, rightPick, savedQuiz, sectionPrompt, shuffle, sourceLine, toRetry, type QuizPick } from '@/lib/study-export.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -71,13 +71,7 @@ export function Source({ c }: { c: Cited }) {
 // Shown in Studio's header (Studio.tsx: Warnings); each such item is marked where it is.
 export const unverified = (items: Cited[]) => items.filter((i) => !i.verified).length;
 
-function save(name: string, text: string, type: string) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
-  a.download = name.replace(/[\\/:*?"<>|]+/g, ' ').trim();
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
+const save = (name: string, text: string, type: string) => downloadBlob(name, new Blob([text], { type: `${type};charset=utf-8` }));
 const downloadCsv = (name: string, rows: string[][]) => save(`${name}.csv`, csv(rows), 'text/csv');
 const office = (name: string, markdown: string) => downloadOffice(name, markdown).catch((e: Error) => toast.error(e.message));
 const LABEL = { docx: 'Word', xlsx: 'Excel', pdf: 'PDF' };

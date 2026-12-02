@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 
-interface Ask {
+export interface Ask {
   title: string;
   description?: string;
   input?: string; // set = ask for text, starting with this value
@@ -13,24 +13,42 @@ interface Ask {
   resolve: (value: string | null) => void;
 }
 
-let show: (a: Ask) => void = () => {};
+// Questions asked while one is open wait their turn, so every ask() is answered (none is dropped and left hanging).
+let queue: Ask[] = [];
+const listeners = new Set<() => void>();
+const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
+const changed = () => listeners.forEach((l) => l());
 
 // Promise-based replacement for window.prompt/confirm. Resolves null on cancel, the text (or '') on confirm.
 // Opens on the next tick so a menu that triggered it can finish closing and not steal focus back.
-export const ask = (opts: Omit<Ask, 'resolve'>) => new Promise<string | null>((resolve) => setTimeout(() => show({ ...opts, resolve })));
+export const ask = (opts: Omit<Ask, 'resolve'>) =>
+  new Promise<string | null>((resolve) =>
+    setTimeout(() => {
+      queue = [...queue, { ...opts, resolve }];
+      changed();
+    }),
+  );
+
+// Answers `a` if it is the question showing (a double click answers it once, not the next one too).
+export function answerAsk(a: Ask | null, value: string | null) {
+  if (!a || queue[0] !== a) return;
+  queue = queue.slice(1);
+  a.resolve(value);
+  changed();
+}
+export const askShowing = () => queue[0] ?? null;
 
 export function AskDialog() {
-  const [a, setA] = useState<Ask | null>(null);
+  const a = useSyncExternalStore(subscribe, askShowing);
   const [text, setText] = useState('');
-  show = (next) => {
-    setText(next.input ?? '');
-    setA(next);
-  };
+  const [shown, setShown] = useState<Ask | null>(null);
+  if (shown !== a) {
+    // a new question: its own starting text (set while rendering, so the last one's never flashes)
+    setShown(a);
+    setText(a?.input ?? '');
+  }
 
-  const close = (value: string | null) => {
-    a?.resolve(value);
-    setA(null);
-  };
+  const close = (value: string | null) => answerAsk(a, value);
   const canConfirm = a?.input === undefined || text.trim() !== '';
 
   return (

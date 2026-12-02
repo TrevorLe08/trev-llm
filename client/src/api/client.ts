@@ -1,7 +1,7 @@
 import { useStore } from '@/state/store.ts';
 
 // The server refuses everything but /auth while the app lock is on: show the lock screen.
-const noteLocked = (status: number, data: { locked?: boolean }) => status === 401 && data.locked && useStore.setState({ locked: true });
+export const noteLocked = (status: number, data: { locked?: boolean }) => status === 401 && data.locked && useStore.setState({ locked: true });
 
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const isForm = body instanceof FormData;
@@ -56,17 +56,45 @@ export async function sse(path: string, body: unknown, signal: AbortSignal, on: 
   }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = '';
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) return;
-    buf += value;
-    for (let i = buf.indexOf('\n\n'); i >= 0; i = buf.indexOf('\n\n')) {
-      const block = buf.slice(0, i);
-      buf = buf.slice(i + 2);
-      const event = /^event: (.*)$/m.exec(block)?.[1];
-      const data = /^data: (.*)$/m.exec(block)?.[1];
-      const id = Number(/^id: (\d+)$/m.exec(block)?.[1]);
-      if (event && data) await on(event, JSON.parse(data), id || Date.now()); // a handler may hold the stream back (state/chat.ts lets text out smoothly)
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      buf += value ?? '';
+      if (!done && buf.endsWith('\r')) continue; // its \n may be in the next piece
+      buf = buf.replace(/\r\n?/g, '\n');
+      const blocks = buf.split('\n\n');
+      buf = done ? '' : blocks.pop()!; // at the end, a last event without its blank line still counts
+      for (const block of blocks) {
+        const { event, data, id } = sseFields(block);
+        if (!event || !data) continue;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(data);
+        } catch {
+          continue; // a broken event is dropped, not the whole reply
+        }
+        await on(event, parsed, id || Date.now()); // a handler may hold the stream back (state/chat.ts lets text out smoothly)
+      }
+      if (done) return;
     }
+  } finally {
+    reader.cancel().catch(() => {}); // a handler that threw, or Stop: the connection is let go
   }
+}
+
+// One event's fields, as the SSE standard reads them: `data:` lines joined, the space after the colon optional.
+function sseFields(block: string) {
+  let event = '';
+  let id = 0;
+  const data: string[] = [];
+  for (const line of block.split('\n')) {
+    const colon = line.indexOf(':');
+    if (colon === 0) continue; // a comment
+    const name = colon < 0 ? line : line.slice(0, colon);
+    const value = colon < 0 ? '' : line.slice(colon + 1).replace(/^ /, '');
+    if (name === 'event') event = value;
+    else if (name === 'data') data.push(value);
+    else if (name === 'id' && /^\d+$/.test(value)) id = Number(value);
+  }
+  return { event, data: data.join('\n'), id };
 }

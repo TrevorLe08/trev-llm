@@ -37,12 +37,17 @@ export const APPROVAL_MODES: readonly ApprovalMeta[] = [
 
 export const approvalMeta = (id?: ApprovalMode): ApprovalMeta => APPROVAL_MODES.find((m) => m.id === id) ?? APPROVAL_MODES[0];
 
-export function parseApproval(agentJson?: string | null): ApprovalMode {
-  if (!agentJson) return 'ask';
+// A chat's agent settings (conversation.agent_json); a broken or missing one reads as none.
+export function agentSettings(agentJson?: string | null): Record<string, unknown> {
   try {
-    const a = (JSON.parse(agentJson) as { approval?: unknown })?.approval;
-    return a === 'edits' || a === 'all' ? a : 'ask';
+    const v: unknown = JSON.parse(agentJson || '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
   } catch {
-    return 'ask';
+    return {};
   }
+}
+
+export function parseApproval(agentJson?: string | null): ApprovalMode {
+  const a = agentSettings(agentJson).approval;
+  return a === 'edits' || a === 'all' ? a : 'ask';
 }

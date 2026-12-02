@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
+import { useStore } from '@/state/store.ts';
 
 // The agent's browser in the desktop app (desktop/src-tauri): real webviews, one per tab of each chat, laid over the
 // browser view's page, which the user uses directly (at the screen's rate, sharp) and the server drives through their
@@ -23,8 +24,23 @@ export function nativeBrowser() {
     .invoke<number>('browser_start', {})
     .then((port) => api('/conversations/native-browser', 'POST', { port }))
     .then(() => void events())
-    .catch((e: unknown) => void toast.error(`The desktop browser could not start, so the agent's browser is streamed: ${e instanceof Error ? e.message : String(e)}`));
+    .catch((e: unknown) => {
+      told = null; // the next agent page tries again
+      toast.error(`The desktop browser could not start, so the agent's browser is streamed: ${e instanceof Error ? e.message : String(e)}`);
+    });
 }
+
+// While the app is locked every ask is refused: wait for the unlock instead of asking every 2 seconds.
+const unlocked = () =>
+  new Promise<void>((ok) => {
+    if (!useStore.getState().locked) return ok();
+    const off = useStore.subscribe((s) => {
+      if (!s.locked) {
+        off();
+        ok();
+      }
+    });
+  });
 
 // The server's asks, one batch after another: a tab's webview made or closed, an app shortcut pressed in a tab (the
 // keys come back to the app's page, and the shortcut runs as if pressed here).
@@ -33,8 +49,9 @@ async function events() {
     let batch: NativeEvent[] = [];
     try {
       batch = await api<NativeEvent[]>('/conversations/native-browser-events');
-    } catch {
-      await new Promise((ok) => setTimeout(ok, 2000)); // the server restarts: ask again soon
+    } catch (e) {
+      if ((e as { status?: number }).status === 401 && useStore.getState().locked) await unlocked();
+      else await new Promise((ok) => setTimeout(ok, 2000)); // the server restarts: ask again soon
     }
     for (const e of batch) {
       if (e.type === 'new') await core!.invoke('browser_new', { label: e.label }).catch(() => undefined);

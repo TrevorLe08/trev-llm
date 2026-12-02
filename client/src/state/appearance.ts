@@ -269,19 +269,26 @@ const playVideo = () => {
 document.addEventListener('visibilitychange', playVideo);
 
 let imageUrl: string | null = null; // a blob: URL, so the style attribute does not carry megabytes of base64
-async function imageCss() {
-  if (imageUrl) return imageUrl;
-  let data: string | null = null;
-  try {
-    data = localStorage.getItem(IMAGE_KEY);
-  } catch {
-    // storage blocked
-  }
-  // a picture saved before they moved to IndexedDB is still in localStorage
-  const blob = data ? await (await fetch(data)).blob() : await videoFile<Blob | undefined>((s) => s.get(VIDEO_KEY)).catch(() => undefined);
-  if (!blob) return null;
-  imageUrl = URL.createObjectURL(blob);
-  return imageUrl;
+let loading: Promise<string | null> | null = null; // looks applied one after another share one URL: a second would never be let go
+function imageCss() {
+  if (imageUrl) return Promise.resolve(imageUrl);
+  return (loading ??= (async () => {
+    let data: string | null = null;
+    try {
+      data = localStorage.getItem(IMAGE_KEY);
+    } catch {
+      // storage blocked
+    }
+    // a picture saved before they moved to IndexedDB is still in localStorage (a broken one: no picture, not a crash)
+    const blob = data
+      ? await fetch(data)
+          .then((r) => r.blob())
+          .catch(() => undefined)
+      : await videoFile<Blob | undefined>((s) => s.get(VIDEO_KEY)).catch(() => undefined);
+    if (!blob) return null;
+    imageUrl = URL.createObjectURL(blob);
+    return imageUrl;
+  })().finally(() => (loading = null)));
 }
 
 const mix = (a: string, pct: number, b: string) => `color-mix(in oklab, ${a} ${pct}%, ${b})`;

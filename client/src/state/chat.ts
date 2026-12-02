@@ -113,22 +113,42 @@ async function stream(
   }); // prompt + params: the server uses the model's saved settings
 }
 
+// Between a Send and its stream opening (making the chat, the paid-prompt check): a double Enter would start two.
+let starting = false;
+async function once(fn: () => Promise<void>) {
+  if (starting || get().streaming || following) return;
+  starting = true;
+  try {
+    await fn();
+  } finally {
+    starting = false;
+  }
+}
+
 // Re-attaches to a reply the server is still generating (after a reload, or coming back to that chat).
 export async function resume(conversationId: string, messageId: string) {
   // `streaming` is only set once the stream's first event arrives, so a second call before that (React runs effects
   // twice in development, a reload races a send) would follow the same reply twice and write every piece twice.
-  if (get().streaming || following) return;
+  if (starting || get().streaming || following) return;
   // It may have finished in between: then just load the final state.
   await follow(`/messages/${messageId}/stream`, null, () => void queryClient.invalidateQueries({ queryKey: conversationQuery(conversationId).queryKey }));
 }
 
 let following = false; // a stream is open (set before its first event arrives)
+let turn = 0; // which follow() owns `streaming`, `abort` and `following`: an older one ending must not clear a newer one's
 
 // Reads a reply's event stream into the store. With a body it starts the reply; without, it follows one already running.
 async function follow(path: string, body: object | null, onFail: (message: string) => void = showError, allowQuotaPrompt = true, allowLargePrompt = true) {
   const ac = new AbortController();
+  const mine = ++turn;
   abort = ac;
   following = true;
+  const release = () => {
+    if (turn !== mine) return;
+    set({ streaming: null });
+    abort = null;
+    following = false;
+  };
 
   // Tokens arrive far faster than the screen refreshes: buffer them and apply once per frame.
   // contentAt/reasoningAt: server time of the first buffered piece of each (timers stay right when replaying)
@@ -182,7 +202,8 @@ async function follow(path: string, body: object | null, onFail: (message: strin
       }
       // a hidden tab gets no frames: shown at once after a moment, unless the frames got there first
       const late = setTimeout(flush, 1500);
-      waiting.push(() => (clearTimeout(late), done()));
+      ac.signal.addEventListener('abort', flush, { once: true }); // Stop: no waiting for the frames
+      waiting.push(() => (clearTimeout(late), ac.signal.removeEventListener('abort', flush), done()));
     });
 
   const clearPhase = () => set((s) => (s.streaming?.phase ? { streaming: { ...s.streaming, phase: undefined } } : {}));
@@ -280,10 +301,10 @@ async function follow(path: string, body: object | null, onFail: (message: strin
       code?: string;
       data?: { providerId?: string; providerName?: string; used?: number; limit?: number; estimatedTokens?: number; threshold?: number };
     };
+    // While the question is open another reply may start (`following` is let go): the retry then waits for the user.
+    const free = () => !get().streaming && !following;
     if (!ac.signal.aborted && body && allowQuotaPrompt && err.code === 'PAID_DAILY_QUOTA' && err.data?.providerId) {
-      set({ streaming: null });
-      abort = null;
-      following = false;
+      release();
       const d = err.data;
       const ok = await ask({
         title: `Daily token limit reached for ${d.providerName ?? 'Paid provider'}`,
@@ -291,17 +312,18 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         confirm: 'Allow once',
         destructive: true,
       });
-      if (ok !== null) {
+      if (ok === null || !free()) return;
+      try {
         await api(`/providers/${d.providerId}/allow-once`, 'POST');
-        void queryClient.invalidateQueries({ queryKey: providersQuery.queryKey });
-        await follow(path, body, onFail, false, allowLargePrompt);
+      } catch (e) {
+        return onFail((e as Error).message);
       }
+      void queryClient.invalidateQueries({ queryKey: providersQuery.queryKey });
+      await follow(path, body, onFail, false, allowLargePrompt);
       return;
     }
     if (!ac.signal.aborted && body && allowLargePrompt && err.code === 'PAID_LARGE_PROMPT') {
-      set({ streaming: null });
-      abort = null;
-      following = false;
+      release();
       const d = err.data ?? {};
       const ok = await ask({
         title: `Send ~${Math.round(d.estimatedTokens ?? 0).toLocaleString()} tokens to ${d.providerName ?? 'Paid provider'}?`,
@@ -309,30 +331,28 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         confirm: 'Send anyway',
         destructive: true,
       });
-      if (ok !== null) {
-        await follow(path, { ...body, confirmLargePrompt: true }, onFail, allowQuotaPrompt, false);
-      }
+      if (ok !== null && free()) await follow(path, { ...body, confirmLargePrompt: true }, onFail, allowQuotaPrompt, false);
       return;
     }
     if (!ac.signal.aborted) onFail(err.message);
   } finally {
-    flush();
-    // After Stop the server saves the partial reply; mirror it locally to avoid racing that save.
-    const st = get().streaming;
-    if (ac.signal.aborted && st)
-      queryClient.setQueryData(conversationQuery(st.conversationId).queryKey, (v) =>
-        v && {
-          ...v,
-          messages: v.messages.map((m) =>
-            m.id === st.id
-              ? { ...m, model: st.model ?? m.model, content: roundsText(st.rounds), reasoning: st.reasoning, steps: st.rounds.some((r) => r.calls.length) ? st.rounds : null, stats: { finishReason: 'stopped' } }
-              : m,
-          ),
-        },
-      );
-    set({ streaming: null });
-    abort = null;
-    following = false;
+    if (turn === mine) {
+      flush();
+      // After Stop the server saves the partial reply; mirror it locally to avoid racing that save.
+      const st = get().streaming;
+      if (ac.signal.aborted && st)
+        queryClient.setQueryData(conversationQuery(st.conversationId).queryKey, (v) =>
+          v && {
+            ...v,
+            messages: v.messages.map((m) =>
+              m.id === st.id
+                ? { ...m, model: st.model ?? m.model, content: roundsText(st.rounds), reasoning: st.reasoning, steps: st.rounds.some((r) => r.calls.length) ? st.rounds : null, stats: { finishReason: 'stopped' } }
+                : m,
+            ),
+          },
+        );
+      release();
+    }
     void refreshConversations();
     void loadModels(); // model error flags may have changed, and so may what llama.cpp has loaded
     if (currentProvider()?.category === 'paid') void queryClient.invalidateQueries({ queryKey: providersQuery.queryKey });
@@ -343,8 +363,8 @@ async function follow(path: string, body: object | null, onFail: (message: strin
 // Only if the server can't be reached is the local stream cut.
 export async function stop() {
   const st = get().streaming;
-  if (st)
-    await api(`/messages/${st.id}/stop`, 'POST').catch(() => {
+  if (!st) return void abort?.abort(); // before the reply's first event there is no message to stop yet: just let go
+  await api(`/messages/${st.id}/stop`, 'POST').catch(() => {
       abort?.abort();
       showError('Could not reach the server to stop the reply: it may still be running there.');
     });
@@ -362,7 +382,8 @@ export async function decideTool(messageId: string, callId: string, decision: 'a
 }
 
 // Without a conversation, creates one first (inside `projectId` if given) and reports its id (the caller moves the URL there).
-export async function send(
+export const send = (...args: Parameters<typeof sendNow>) => once(() => sendNow(...args));
+async function sendNow(
   conversationId: string | undefined,
   content: string,
   attachmentIds: string[],
@@ -417,14 +438,14 @@ export async function deleteAgentProject(id: string) {
   });
 }
 
-export const regenerate = (messageId: string) => stream(`/messages/${messageId}/regenerate`, {}, { messageId });
+export const regenerate = (messageId: string) => once(() => stream(`/messages/${messageId}/regenerate`, {}, { messageId }));
 
 // /compact [instructions]: the model summarizes the chat; later replies send the summary instead of the messages before it.
 export const compact = (conversationId: string, instructions: string, confirmedLargePrompt?: boolean) =>
-  stream(`/conversations/${conversationId}/compact`, { instructions }, { conversationId, content: instructions, confirmedLargePrompt });
+  once(() => stream(`/conversations/${conversationId}/compact`, { instructions }, { conversationId, content: instructions, confirmedLargePrompt }));
 
 export const editAndSend = (messageId: string, content: string, attachmentIds: string[]) =>
-  stream(`/messages/${messageId}/edit`, { content, attachmentIds }, { messageId, content });
+  once(() => stream(`/messages/${messageId}/edit`, { content, attachmentIds }, { messageId, content }));
 
 export async function editInPlace(messageId: string, content: string) {
   await guard(async () => setConversation(await api<ConvView>(`/messages/${messageId}`, 'PATCH', { content })));

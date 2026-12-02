@@ -4,6 +4,7 @@ import { Link, useMatch, useParams, useSearchParams } from 'react-router';
 import { BookOpen, Bot, FolderOpen, Globe, PanelLeftOpen, PanelRightOpen, Pencil, Play, Undo2, X } from 'lucide-react';
 import AgentProjectDialog from '@/components/agent/AgentProjectDialog.tsx';
 import { cn } from '@/lib/utils';
+import { agentSettings } from '@/lib/approval.ts';
 import HelperChat, { HelperIcon, helperBusy, helperName, useHelpers } from '@/components/agent/HelperChat.tsx';
 import { Button } from '@/components/ui/button';
 import { closeDrawer, setParamsWidth, toggleParams, useStore } from '@/state/store.ts';
@@ -129,7 +130,7 @@ export function ChatPage() {
           ) : (
             <>
               <Bot className="size-4 shrink-0" />
-              <span className="text-sm font-medium text-foreground">{JSON.parse(data.conversation.agent_json ?? '{}').notebooks ? 'Notebooks' : 'In the app'}</span>
+              <span className="text-sm font-medium text-foreground">{agentSettings(data.conversation.agent_json).notebooks ? 'Notebooks' : 'In the app'}</span>
             </>
           )}
         </Link>

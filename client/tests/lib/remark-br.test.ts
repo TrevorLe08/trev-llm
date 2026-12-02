@@ -32,3 +32,20 @@ test('<details><summary> becomes a collapsible block, markdown inside still rend
   assert.match(html('<details open>\n\n<summary>S</summary>\n\nbody\n\n</details>'), /<details open="" [^>]*>\s*<summary[^>]*>S<\/summary>\s*<p>body<\/p>/);
   assert.match(html('<details>\n<summary>S</summary>\n\nbody'), /&lt;details&gt;/);
 });
+
+test('M5.3: a <details> inside another closes at its own </details>, and the outer one keeps what follows it', () => {
+  const out = html('<details>\n<summary>Outer</summary>\n\n<details>\n<summary>Inner</summary>\n\ninside\n\n</details>\n\nstill outer\n\n</details>\n\nafter');
+  assert.match(out, /<details[^>]*>\s*<summary[^>]*>Outer<\/summary>\s*<details[^>]*>\s*<summary[^>]*>Inner<\/summary>\s*<p>inside<\/p>\s*<\/details>\s*<p>still outer<\/p>\s*<\/details>\s*<p>after<\/p>/);
+  assert.doesNotMatch(out, /&lt;/);
+});
+
+test('M5.3: a tag nested in the same tag closes at its own pair', () => {
+  const out = html('<b>a <b>b</b> c</b> d');
+  assert.match(out, /<b>a <b>b<\/b> c<\/b> d/);
+  assert.doesNotMatch(out, /&lt;/);
+});
+
+test('M5.3: a summary keeps a comparison written with < and >', () => {
+  const out = html('<details>\n<summary>If a < b > c</summary>\n\nx\n\n</details>');
+  assert.match(out, /<summary[^>]*>If a &lt; b &gt; c<\/summary>/);
+});

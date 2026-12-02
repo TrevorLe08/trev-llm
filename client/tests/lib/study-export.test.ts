@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import '../browser-globals.ts';
 import { branchPrompt, csv, explainPrompt, fileBody, isRight, mdTable, pointsMarkdown, reportMarkdown, resultsPrompt, savedQuiz, shuffle, sourceLine, toRetry } from '../../src/lib/study-export.ts';
 
 test('csv quotes every cell, doubles quotes, keeps commas/line breaks, and neutralizes formula injection', () => {
@@ -97,4 +98,28 @@ test('files: a ```ui block becomes Markdown (no JSON in a Word file); a cell sta
   const c = { source: 'a.pdf', quote: 'q', page: null, verified: true };
   assert.doesNotMatch(reportMarkdown('T', [{ heading: 'H', body: ui({ type: 'table', columns: ['x'], rows: [['1']] }), ...c }]), /"type"/);
   assert.equal(mdTable([['a'], ['=5+3'], ['x = 1']]), '| a |\n|---|\n| \\=5+3 |\n| x = 1 |');
+});
+
+test('M5.3: a multi question whose right answers were saved out of order ([2, 0]) still grades a right pick as right', () => {
+  const multi = { type: 'multi' as const, question: 'Lâu dài? (Chọn 2)', options: ['Ổ cứng', 'RAM', 'SSD'], answers: [2, 0] };
+  assert.ok(isRight(multi, [0, 2]) && isRight(multi, [2, 0]) && !isRight(multi, [0]));
+  assert.equal(resultsPrompt([multi], [[0, 2]]), 'Kết quả bài quiz: đúng 1/1.\n\n1. Lâu dài? (Chọn 2)\n→ ✓ Ổ cứng; SSD');
+  // a cloze keeps its order: one answer per blank
+  const cloze = { type: 'cloze' as const, question: '___ lưu ___.', options: ['a', 'b'], answers: [1, 0] };
+  assert.ok(isRight(cloze, [1, 0]) && !isRight(cloze, [0, 1]));
+});
+
+test('M5.3: savedQuiz: a broken place (null, a string, a fraction) or picks that are not a list start over', () => {
+  let stored = '';
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => stored } });
+  for (const at of [null, '1', 1.5]) {
+    stored = JSON.stringify({ at, picked: [0] });
+    assert.equal(savedQuiz('k', 3).at, 0, JSON.stringify(at));
+  }
+  stored = JSON.stringify({ at: 1, picked: { 0: 1 } });
+  assert.deepEqual(savedQuiz('k', 3), { at: 1, picked: [], done: false, order: [0, 1, 2] });
+});
+
+test('M5.3: csv: a cell that starts a formula (=1+1, +, -, @, after spaces or a tab) is kept as text', () => {
+  assert.equal(csv([['=1+1', ' +2', '\t-3', '@SUM(A1)', 'ok']]), '\uFEFF"\'=1+1","\' +2","\'\t-3","\'@SUM(A1)","ok"');
 });

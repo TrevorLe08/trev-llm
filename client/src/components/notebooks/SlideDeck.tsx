@@ -4,6 +4,7 @@ import { zipSync } from 'fflate';
 import { ChevronLeft, ChevronRight, Download, FileDown, Images, Maximize2, Undo2, WandSparkles } from 'lucide-react';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { dataUrlBytes, imagePdf } from '@/lib/image-pdf.ts';
+import { downloadBlob } from '@/lib/study-export.ts';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { cn } from '@/lib/utils';
 import { guard } from '@/state/store.ts';
@@ -12,11 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { HtmlSlide, LOOKS, type DeckView } from '@/components/notebooks/HtmlSlide.tsx';
 
 const WIDTH = 1920; // pixels of a saved slide
-const saveAs = (blob: Blob, name: string) => {
-  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name.replace(/[\\/:*?"<>|]+/g, ' ').trim() });
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-};
+const saveAs = (blob: Blob, name: string) => downloadBlob(name, blob);
 
 // A slide deck made by Studio or by the AI in a project, drawn as HTML (HtmlSlide: maths by KaTeX): slide 1 is the
 // title slide made from the deck's title, the others are the slides. Saved as it is drawn: a PDF, or PNG pictures.

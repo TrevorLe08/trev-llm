@@ -3,6 +3,7 @@ import { Download, FileText, Pause, Play, SkipBack, SkipForward, Volume1, Volume
 import type { Podcast } from '@/types.ts';
 import { cn, fmtDuration } from '@/lib/utils';
 import { waveBars } from '@/lib/waveform.ts';
+import { downloadBlob } from '@/lib/study-export.ts';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
@@ -23,11 +24,12 @@ function useWaveform(base: string, p: Podcast) {
   useEffect(() => {
     if (!p.audio || waves.has(base)) return;
     let gone = false;
+    const ac = new AbortController(); // leaving the podcast stops the downloads of the clips not fetched yet
     void (async () => {
       const ctx = new OfflineAudioContext(1, 1, 44_100);
       const clips: { samples: Float32Array; ms: number }[] = [];
       for (const [i, l] of p.lines.entries()) {
-        const sound = await ctx.decodeAudioData(await (await fetch(`${base}/audio/${i}`)).arrayBuffer());
+        const sound = await ctx.decodeAudioData(await (await fetch(`${base}/audio/${i}`, { signal: ac.signal })).arrayBuffer());
         if (gone) return;
         clips.push({ samples: sound.getChannelData(0), ms: l.ms ?? sound.duration * 1000 });
       }
@@ -37,6 +39,7 @@ function useWaveform(base: string, p: Podcast) {
     })().catch(() => {}); // no waveform: the bars stay as placeholders, the sound still plays
     return () => {
       gone = true;
+      ac.abort();
     };
   }, [base, p]);
   return bars;
@@ -128,13 +131,7 @@ export default function PodcastPlayer({ base, title, p }: { base: string; title:
     go(i, Math.min(ms - starts[i], p.lines[i].ms ?? 0));
   };
   const now = (starts[at] ?? 0) + offset;
-  const download = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([podcastMarkdown(title, p)], { type: 'text/markdown' }));
-    a.download = `${title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'podcast'}.md`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
+  const download = () => downloadBlob(`${title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'podcast'}.md`, new Blob([podcastMarkdown(title, p)], { type: 'text/markdown' }));
   const VolumeIcon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
 
   return (

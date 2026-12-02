@@ -72,7 +72,7 @@ async function embeddedFont(font: string) {
 // or a card drawn by AntV Infographic (loaded with the first poster). A passage the app could not find in its source has an amber mark or a ⚠, in the files
 // too: the picture carries nothing else to say that it was not checked.
 export function Infographic({ title, data, onStyle }: { title: string; data: InfographicContent; onStyle?: (style: string) => void }) {
-  const style = data.style ?? 'dashboard';
+  const style = data.style && Object.hasOwn(STYLES, data.style) ? data.style : 'dashboard'; // one saved by a newer or older app: the default look, not a crash
   const c = STYLES[style].colors;
   const sections = useMemo(() => planSections(data, iconUri), [data]);
   const font = useFont();
@@ -82,6 +82,7 @@ export function Infographic({ title, data, onStyle }: { title: string; data: Inf
   useEffect(() => {
     let live = true;
     setCards(null);
+    setFailed(''); // another style after a failure: try again
     // measured once the font is in: before, the browser measures with another
     Promise.all([400, 700].map((w) => document.fonts.load(`${w} 16px ${font}`)))
       .catch(() => [])
