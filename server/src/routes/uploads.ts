@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, openSync, readFileSync, readSync, statSync, unlinkSync } from 'node:fs';
 import { getDocumentProxy } from 'unpdf';
 import path from 'node:path';
 import { get, run, UPLOAD_DIR, type AttachmentRow } from '../core/db.ts';
@@ -62,11 +62,49 @@ const upload = multer({
   },
 });
 
+function detectedImageMime(file: string): string | null {
+  const fd = openSync(file, 'r');
+  const b = Buffer.alloc(12);
+  let n = 0;
+  try {
+    n = readSync(fd, b, 0, 12, 0);
+  } finally {
+    closeSync(fd);
+  }
+  if (n >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a) return 'image/png';
+  if (n >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (n >= 6 && (b.subarray(0, 6).toString('ascii') === 'GIF87a' || b.subarray(0, 6).toString('ascii') === 'GIF89a')) return 'image/gif';
+  if (n >= 12 && b.subarray(0, 4).toString('ascii') === 'RIFF' && b.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return null;
+}
+
 uploads.post('/', upload.array('files', 10), async (req, res) => {
   const files = (req.files as Express.Multer.File[]) ?? [];
-  const out = [];
+  const out: Awaited<ReturnType<typeof ingest>>[] = [];
   // busboy decodes filenames as latin1; browsers send utf8.
-  for (const f of files) out.push(await ingest(f.filename, Buffer.from(f.originalname, 'latin1').toString('utf8'), f.mimetype, f.size, req.query.ocr === '1'));
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    try {
+      out.push(await ingest(f.filename, Buffer.from(f.originalname, 'latin1').toString('utf8'), f.mimetype, f.size, req.query.ocr === '1'));
+    } catch (err) {
+      for (const rest of files.slice(i + 1)) {
+        try {
+          unlinkSync(rest.path);
+        } catch {
+          // already gone
+        }
+      }
+      for (const done of out) {
+        run('DELETE FROM attachments WHERE id = ?', done.id);
+        try {
+          unlinkSync(path.join(UPLOAD_DIR, done.id));
+        } catch {
+          // already gone
+        }
+      }
+      throw err;
+    }
+  }
   res.json(out);
 });
 
@@ -89,7 +127,15 @@ export async function uploadFile(file: string, ocr = true) {
 async function ingest(id: string, name: string, type: string, size: number, ocr: boolean) {
   const file = path.join(UPLOAD_DIR, id);
   const office = OFFICE_EXT.test(name) ? OFFICE_MIME[name.slice(name.lastIndexOf('.') + 1).toLowerCase()] : undefined;
-  const mime = office ?? (IMAGE.test(type) || type === 'application/pdf' ? type : 'text/plain');
+  let mime = office ?? (IMAGE.test(type) || type === 'application/pdf' ? type : 'text/plain');
+  if (IMAGE.test(mime)) {
+    const actual = detectedImageMime(file);
+    if (!actual) {
+      unlinkSync(file);
+      throw new HttpError(400, `${name} is not a valid image file`);
+    }
+    mime = actual;
+  }
   if (mime !== 'application/pdf' && size > MAX_FILE) {
     unlinkSync(file);
     throw new HttpError(400, `${name} is larger than ${MAX_FILE / MB} MB (a PDF may be up to ${MAX_PDF / MB} MB)`);

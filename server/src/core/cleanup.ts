@@ -27,6 +27,14 @@ const size = (p: string): number => {
   }
 };
 const dirs = (p: string) => (existsSync(p) ? readdirSync(p) : []);
+// How long ago p last changed; 0 for a file gone meanwhile or not readable, so it is never counted as old junk.
+const age = (p: string) => {
+  try {
+    return Date.now() - statSync(p).mtimeMs;
+  } catch {
+    return 0;
+  }
+};
 const inside = (a: string, b: string) => {
   const r = path.relative(b, a);
   return !r.startsWith('..') && !path.isAbsolute(r);
@@ -48,7 +56,7 @@ const kinds: Record<string, { label: string; detail: string; find: () => string[
     detail: 'Files no chat, project or notebook uses: picked in the chat box but never sent, or left by a crash.',
     find: () => {
       const rows = new Set((db.prepare('SELECT id FROM attachments').all() as { id: string }[]).map((r) => r.id));
-      const stray = dirs(UPLOAD_DIR).filter((f) => !rows.has(f) && Date.now() - statSync(path.join(UPLOAD_DIR, f)).mtimeMs > 3600_000);
+      const stray = dirs(UPLOAD_DIR).filter((f) => !rows.has(f) && age(path.join(UPLOAD_DIR, f)) > 3600_000);
       return [...stray, ...unsentUploads().filter((id) => !attachmentUsed(id))].map((f) => path.join(UPLOAD_DIR, f));
     },
     drop: () => dropUnusedAttachments(unsentUploads()),
@@ -81,7 +89,7 @@ const kinds: Record<string, { label: string; detail: string; find: () => string[
       dirs(tmpdir())
         .filter((f) => /^(trev-video-|puppeteer_dev_(chrome|edge)_profile-)/.test(f))
         .map((f) => path.join(tmpdir(), f))
-        .filter((p) => Date.now() - statSync(p).mtimeMs > DAY),
+        .filter((p) => age(p) > DAY),
   },
   'left-behind': {
     label: 'Old folders left by a move',

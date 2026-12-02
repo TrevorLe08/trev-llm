@@ -2,6 +2,7 @@ import type { ConversationRow, ProviderRow } from '../core/db.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage, type Use } from '../core/usage.ts';
 import { assertMayUse } from '../chat/privacy.ts';
+import { checkPaidRequest } from '../chat/paid-guard.ts';
 import { type Custom, ModelChoice, asSaved, choiceProvider, resolveChoice } from './endpoint.ts';
 import { listModels, type Effort } from './providers.ts';
 
@@ -104,6 +105,15 @@ const WAIT = 3000; // ms; past this each use falls back (Jev usually answers in 
 export async function ask(c: DecisionChoice, state: string, questions: Record<string, Question>, use: Use, signal: AbortSignal, conv?: ConversationRow) {
   const p = choiceProvider(c);
   assertMayUse(p, conv); // local-only mode may have been turned on since the model was picked
+  if (use.kind !== 'test') {
+    checkPaidRequest(p, {
+      kind: use.kind,
+      conversationId: use.conversationId,
+      isExplicit: use.explicit ?? false,
+      consumeBypass: true,
+      recordBurst: true,
+    });
+  }
   const api = resolveChoice(c).custom?.api;
   // a Google provider (not a sub provider) asks Google's Decisions API, which lives under v1beta
   const google = !api && p.kind === 'gemini';
@@ -134,7 +144,7 @@ async function tryAsk(state: string, questions: Record<string, Question>, use: U
     return null;
   }
 }
-const useOf = (conv?: ConversationRow): Use => ({ kind: 'decision', conversationId: conv?.id, notebookId: conv?.notebook_id });
+const useOf = (conv?: ConversationRow): Use => ({ kind: 'decision', conversationId: conv?.id, notebookId: conv?.notebook_id, explicit: false });
 
 // ---------- Auto: what a message needs (models/auto.ts) and how hard it is (the reasoning effort) ----------
 

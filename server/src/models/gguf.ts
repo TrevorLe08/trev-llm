@@ -1,4 +1,4 @@
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
 
 // Reads one string value (e.g. tokenizer.chat_template) from a GGUF file's metadata without loading the model. With a
 // RegExp: the first key that matches, its value if a string, else '' (the key is there).
@@ -6,11 +6,13 @@ import { closeSync, openSync, readSync, statSync } from 'node:fs';
 // by reading through them in chunks.
 export function ggufString(file: string, wanted: string | RegExp): string | undefined {
   const fd = openSync(file, 'r');
+  const fileSize = fstatSync(fd).size;
   let buf = Buffer.alloc(0);
   let pos = 0; // file offset of buf[0]
   let at = 0; // read position in buf
   const need = (n: number) => {
     if (at + n <= buf.length) return;
+    if (!Number.isSafeInteger(n) || n < 0 || pos + at + n > fileSize) throw new Error('truncated GGUF'); // a size past the end: never allocate it
     const chunk = Buffer.alloc(Math.max(n, 1 << 20));
     const got = readSync(fd, chunk, 0, chunk.length, pos + buf.length);
     if (at + n > buf.length + got) throw new Error('truncated GGUF');
@@ -35,7 +37,16 @@ export function ggufString(file: string, wanted: string | RegExp): string | unde
     } else if (type === 9) {
       const t = u32();
       const count = u64();
-      for (let i = 0; i < count; i++) skip(t);
+      if (SIZE[t] && count * SIZE[t] > fileSize) throw new Error('truncated GGUF');
+      if (SIZE[t]) {
+        // fixed-size items: skip in chunks instead of one call per item
+        for (let left = count * SIZE[t]; left > 0; ) {
+          const step = Math.min(left, 1 << 20);
+          need(step);
+          at += step;
+          left -= step;
+        }
+      } else for (let i = 0; i < count; i++) skip(t);
     } else if (SIZE[type]) {
       need(SIZE[type]);
       at += SIZE[type];

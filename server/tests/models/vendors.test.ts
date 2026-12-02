@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { apiParams } from '../../src/chat/schema.ts';
-import { geminiLimits, isChatModel, modelId, vendorHeaders, vendorOf } from '../../src/models/vendors.ts';
+import { geminiLimits, isChatModel, isChatModelFor, modelId, sendAssistantThoughts, supportsStreamOptions, vendorHeaders, vendorOf } from '../../src/models/vendors.ts';
 
 const at = (base_url: string, kind: 'openai' | 'llamacpp' = 'openai') => ({ kind, base_url });
 
@@ -55,4 +55,58 @@ test("Gemini's context sizes come from Google's own list, across pages, and a fa
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test('sendAssistantThoughts and supportsStreamOptions match strict host rules', () => {
+  assert.equal(sendAssistantThoughts(at('https://api.openai.com/v1')), false);
+  assert.equal(sendAssistantThoughts({ kind: 'gemini', base_url: 'https://generativelanguage.googleapis.com' }), false);
+  assert.equal(sendAssistantThoughts({ kind: 'anthropic', base_url: 'https://api.anthropic.com' }), false);
+  assert.equal(sendAssistantThoughts(at('https://api.groq.com/openai/v1')), false);
+  assert.equal(sendAssistantThoughts(at('https://api.mistral.ai/v1')), false);
+  assert.equal(sendAssistantThoughts(at('https://api.x.ai/v1')), false);
+  assert.equal(sendAssistantThoughts(at('https://integrate.api.nvidia.com/v1')), false);
+
+  assert.equal(sendAssistantThoughts(at('https://api.deepseek.com/v1')), true);
+  assert.equal(sendAssistantThoughts(at('https://openrouter.ai/api/v1')), true);
+  assert.equal(sendAssistantThoughts(at('http://localhost:20128/v1')), true);
+  assert.equal(sendAssistantThoughts(at('http://localhost:11434/v1')), true);
+  assert.equal(sendAssistantThoughts(at('', 'llamacpp')), true);
+
+  assert.equal(supportsStreamOptions(at('https://api.mistral.ai/v1')), false);
+  assert.equal(supportsStreamOptions(at('https://api.openai.com/v1')), true);
+  assert.equal(supportsStreamOptions(at('https://api.groq.com/openai/v1')), true);
+  assert.equal(supportsStreamOptions(at('https://api.x.ai/v1')), true);
+  assert.equal(supportsStreamOptions(at('https://api.deepseek.com/v1')), true);
+  assert.equal(supportsStreamOptions(at('http://localhost:20128/v1')), true);
+});
+
+test('isChatModelFor filters non-chat, inactive, and non-text models per provider', () => {
+  const mistral = at('https://api.mistral.ai/v1');
+  assert.equal(isChatModelFor(mistral, 'mistral-embed', { capabilities: { completion_chat: false } }), false);
+  assert.equal(isChatModelFor(mistral, 'mistral-ocr-latest', { capabilities: { completion_chat: false } }), false);
+  assert.equal(isChatModelFor(mistral, 'mistral-large-latest', { capabilities: { completion_chat: true } }), true);
+
+  const groq = at('https://api.groq.com/openai/v1');
+  assert.equal(isChatModelFor(groq, 'llama-3.3-70b-versatile', { active: false }), false);
+  assert.equal(isChatModelFor(groq, 'whisper-large-v3', { active: true }), false);
+  assert.equal(isChatModelFor(groq, 'canopylabs/orpheus-v1-english', { active: true }), false);
+  assert.equal(isChatModelFor(groq, 'meta-llama/llama-prompt-guard-2-22m', { active: true }), false);
+  assert.equal(isChatModelFor(groq, 'llama-3.3-70b-versatile', { active: true }), true);
+
+  const xai = at('https://api.x.ai/v1');
+  assert.equal(isChatModelFor(xai, 'grok-2-image-1212'), false);
+  assert.equal(isChatModelFor(xai, 'grok-imagine-video'), false);
+  assert.equal(isChatModelFor(xai, 'grok-4'), true);
+
+  const nvidia = at('https://integrate.api.nvidia.com/v1');
+  assert.equal(isChatModelFor(nvidia, 'nvidia/nv-embed-v1'), false);
+  assert.equal(isChatModelFor(nvidia, 'nvidia/llama-3.2-nv-rerankqa-1b-v2'), false);
+  assert.equal(isChatModelFor(nvidia, 'nvidia/nemotron-4-340b-reward'), false);
+  assert.equal(isChatModelFor(nvidia, 'nvidia/nemoguard-jailbreak-detect'), false);
+  assert.equal(isChatModelFor(nvidia, 'black-forest-labs/flux.1-dev'), false);
+  assert.equal(isChatModelFor(nvidia, 'meta/llama-3.3-70b-instruct'), true);
+
+  const openrouter = at('https://openrouter.ai/api/v1');
+  assert.equal(isChatModelFor(openrouter, 'black-forest-labs/flux.2-pro', { architecture: { output_modalities: ['image'] } }), false);
+  assert.equal(isChatModelFor(openrouter, 'openai/gpt-5', { architecture: { output_modalities: ['text'] } }), true);
 });

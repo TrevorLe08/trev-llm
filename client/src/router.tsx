@@ -15,6 +15,7 @@ import NotebookPage from '@/pages/NotebookPage.tsx';
 import { NotebookWorkspace } from '@/components/notebooks/Workspace.tsx';
 import NotebooksPage from '@/pages/NotebooksPage.tsx';
 import SettingsPage from '@/pages/SettingsPage.tsx';
+import ProviderDetailPage from '@/pages/ProviderDetailPage.tsx';
 import HelpPage from '@/pages/HelpPage.tsx';
 import HelpSectionPage from '@/pages/HelpSectionPage.tsx';
 import AgentPage from '@/pages/AgentPage.tsx';
@@ -92,6 +93,7 @@ export const router = createBrowserRouter([
       },
       { path: 'skills/:name', element: <SkillDetail />, loader: () => (void queryClient.prefetchQuery(skillsQuery), null) },
       { path: 'settings', element: <Navigate to="/settings/providers" replace /> },
+      { path: 'settings/providers/:providerId', element: <ProviderDetailPage />, loader: () => (void queryClient.prefetchQuery(providersQuery), null) },
       { path: 'settings/:tab', element: <SettingsPage />, loader: () => (void queryClient.prefetchQuery(providersQuery), null) },
       { path: 'help', element: <HelpPage /> },
       { path: 'help/:section', element: <HelpSectionPage /> },

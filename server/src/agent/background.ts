@@ -11,6 +11,7 @@ const MAX_RUNNING = 5; // per folder
 const SETTLE_MS = 200; // after the first new output, so one read gets the lines that come together
 const STALL_MS = 5 * 60_000; // silent this long while running: the read says it may be stuck
 const LIMIT_MS = 24 * 3600_000; // the most a background command runs: one forgotten for days is ended
+const FINISHED_TTL_MS = 30 * 60_000; // cap how long finished jobs stay in memory
 const TAIL = 1500; // characters of its last output a read shows again when it went silent
 
 interface Bg {
@@ -34,11 +35,21 @@ function kill(child: ChildProcess) {
   if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
   if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true });
   else {
+    const pid = child.pid;
     try {
-      process.kill(-child.pid, 'SIGTERM'); // its process group (spawned detached)
+      process.kill(-pid, 'SIGTERM'); // its process group (spawned detached)
     } catch {
       child.kill();
     }
+    // a program that ignores SIGTERM: force it a moment later, unless it already ended
+    setTimeout(() => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      try {
+        process.kill(-pid, 'SIGKILL');
+      } catch {
+        child.kill('SIGKILL');
+      }
+    }, 3000).unref();
   }
 }
 process.on('exit', () => jobs.forEach((j) => kill(j.child)));
@@ -72,8 +83,18 @@ function find(dirs: string | string[], id: unknown) {
   return j;
 }
 
+function pruneFinishedJobs() {
+  const now = Date.now();
+  for (const [id, j] of jobs) {
+    if (j.code === null) continue;
+    const age = now - (j.endedAt ?? j.startedAt);
+    if ((j.seen >= j.out.length && age > 60_000) || age > FINISHED_TTL_MS) jobs.delete(id);
+  }
+}
+
 // Starts `command` (already wrapped for the shell as cmd + args) and returns its id; `signal`: the reply's Stop.
 export function startBackground(dir: string, command: string, cmd: string, args: string[], env: NodeJS.ProcessEnv, signal?: AbortSignal) {
+  pruneFinishedJobs();
   const running = mine(dir).filter((j) => j.code === null);
   if (running.length >= MAX_RUNNING) throw new Error(`${MAX_RUNNING} background commands already run in this folder (${running.map((j) => j.id).join(', ')}): stop one with command_stop first.`);
   for (const j of mine(dir)) if (j.code !== null && j.seen >= j.out.length) jobs.delete(j.id); // ended and read to its end
@@ -132,6 +153,7 @@ export const untilOf = (until: unknown) => (String(until ?? '').trim() ? new Reg
 // `until`) or its end. Silent for long while running: it says so, with its last lines again.
 export async function readBackground(dirs: string | string[], id: unknown, waitMs = 0, signal?: AbortSignal, until?: RegExp | null) {
   const j = find(dirs, id);
+  pruneFinishedJobs();
   const ready = () => (until ? until.test(j.out.slice(j.seen)) : j.out.length > j.seen);
   if (waitMs > 0 && j.code === null && !ready()) {
     await waitOn(j, waitMs, ready, signal);
@@ -161,6 +183,14 @@ export function watchBackground(dirs: string | string[], id: unknown, until: Reg
   if (j.code !== null) throw new Error(`${j.id} has already ended: read it with command_output.`);
   const ac = new AbortController();
   const matched = () => !!until && until.test(j.out.slice(j.seen));
+  if (matched()) {
+    queueMicrotask(() => {
+      if (ac.signal.aborted) return;
+      ac.abort();
+      wake(j.code !== null ? 'ended' : 'matched');
+    });
+    return () => ac.abort();
+  }
   void waitOn(j, ms, matched, ac.signal).then(() => {
     if (ac.signal.aborted) return;
     ac.abort();
@@ -172,6 +202,7 @@ export function watchBackground(dirs: string | string[], id: unknown, until: Reg
 export const commandOf = (dirs: string | string[], id: unknown) => find(dirs, id).command;
 
 export function listBackground(dirs: string | string[]) {
+  pruneFinishedJobs();
   const list = mine(dirs);
   return list.length ? `Background commands of this folder:\n${list.map((j) => `- ${j.id}: ${state(j)} · ${j.command}`).join('\n')}` : 'No background command was started in this folder.';
 }
@@ -200,8 +231,10 @@ export function serverUrl(out: string) {
 
 // The folder's commands for the run panel: how each stands and the end of what it printed (not marked as read by the
 // model), and the address of one still running that serves on this computer.
-export const jobsIn = (dirs: string | string[]) =>
-  mine(dirs).map((j) => ({ id: j.id, command: j.command, code: j.code, startedAt: j.startedAt, endedAt: j.endedAt ?? null, out: j.out.slice(-SHOWN), url: j.code === null ? serverUrl(j.out) : null }));
+export const jobsIn = (dirs: string | string[]) => {
+  pruneFinishedJobs();
+  return mine(dirs).map((j) => ({ id: j.id, command: j.command, code: j.code, startedAt: j.startedAt, endedAt: j.endedAt ?? null, out: j.out.slice(-SHOWN), url: j.code === null ? serverUrl(j.out) : null }));
+};
 
 // Whether a folder has commands still running, for finish to remind of them.
 export const runningIn = (dirs: string | string[]) => mine(dirs).filter((j) => j.code === null).map((j) => `${j.id} (${j.command})`);

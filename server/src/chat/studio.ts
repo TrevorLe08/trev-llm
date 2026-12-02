@@ -3,13 +3,15 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:
 import path from 'node:path';
 import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { z } from 'zod';
-import { all, DATA_DIR, get, run, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
+import { all, DATA_DIR, get, run, type ConversationRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import { pageAt } from '../core/documents.ts';
-import { friendlyError, HttpError, outOfCredit, transient } from '../core/http.ts';
+import { friendlyError, HttpError, isSafeId, outOfCredit, transient } from '../core/http.ts';
 import { defaultVoices, heygenVoicesOf, speak, voiceChoice, voiceOf, voicesFor, type Sound } from './speech.ts';
 import { imageChoice, makeImage } from './images.ts';
+import { choiceProvider } from '../models/endpoint.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { effortParams, getProvider, listModels } from '../models/providers.ts';
+import { checkPaidRequest } from './paid-guard.ts';
 import { assertMayUse } from './privacy.ts';
 import { ensureIndexed, sourceChunks, type Passage } from '../rag/chunks.ts';
 import { hybridSearch } from '../rag/embed.ts';
@@ -885,11 +887,22 @@ export interface Podcast {
   audio?: 'mp3' | 'wav'; // once read aloud
   voiceModel?: string;
 }
-const AUDIO_DIR = path.join(DATA_DIR, 'studio-audio');
-export const audioDir = (id: string) => path.join(AUDIO_DIR, id);
-export const dropAudio = (id: string) => rmSync(audioDir(id), { recursive: true, force: true });
+const AUDIO_DIR = path.resolve(DATA_DIR, 'studio-audio');
+export const audioDir = (id: string) => {
+  if (!isSafeId(id)) throw new HttpError(400, 'Invalid output id');
+  const dir = path.resolve(AUDIO_DIR, id);
+  if (path.dirname(dir) !== AUDIO_DIR) throw new HttpError(400, 'Invalid output id');
+  return dir;
+};
+export const dropAudio = (id: string) => {
+  if (!isSafeId(id)) return;
+  rmSync(audioDir(id), { recursive: true, force: true });
+};
 // clips of outputs that are gone (a deleted notebook takes its outputs with it in the database only)
 if (existsSync(AUDIO_DIR)) for (const d of readdirSync(AUDIO_DIR)) if (!get('SELECT 1 FROM studio_outputs WHERE id = ?', d)) dropAudio(d);
+
+const convOf = (conversationId: string | null | undefined) =>
+  conversationId ? get<Pick<ConversationRow, 'id' | 'project_id'>>('SELECT id, project_id FROM conversations WHERE id = ?', conversationId) : undefined;
 
 // Reads every line aloud with the Voice tab's model, each speaker with their voice, and says how far it has got.
 export async function recordPodcast(id: string, p: Podcast, o: StudioOptions, signal: AbortSignal): Promise<Podcast> {
@@ -899,14 +912,15 @@ export async function recordPodcast(id: string, p: Podcast, o: StudioOptions, si
   const auto = defaultVoices(choice.model, p.speakers.length, o.language);
   const voices = p.speakers.map((_, i) => voiceOf(choice.model, o.voices?.[i]) || auto[i]);
   const row = get<{ notebook_id: string; conversation_id: string | null }>('SELECT notebook_id, conversation_id FROM studio_outputs WHERE id = ?', id);
-  const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id };
+  const conv = convOf(row?.conversation_id);
+  const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id, explicit: true };
   dropAudio(id);
   mkdirSync(audioDir(id), { recursive: true });
   let mime: Sound['mime'] | undefined;
   const lines: Podcast['lines'] = [];
   for (const [i, l] of p.lines.entries()) {
     run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Recording ${i + 1}/${p.lines.length}`, Date.now(), id);
-    const s = await speak(choice, voices[l.speaker] ?? '', l.text, signal, use);
+    const s = await speak(choice, voices[l.speaker] ?? '', l.text, signal, use, conv);
     if (mime && s.mime !== mime) throw new Error('the voice model sent MP3 for some lines and WAV for others');
     mime = s.mime;
     writeFileSync(path.join(audioDir(id), `${i}.${mime === 'audio/wav' ? 'wav' : 'mp3'}`), s.bytes);
@@ -931,7 +945,8 @@ export async function narrateVideo(id: string, v: Video, o: StudioOptions, signa
   await heygenVoicesOf(choice);
   const voice = voiceOf(choice.model, o.voices?.[0]) || defaultVoices(choice.model, 1, o.language)[0] || '';
   const row = get<{ notebook_id: string; conversation_id: string | null }>('SELECT notebook_id, conversation_id FROM studio_outputs WHERE id = ?', id);
-  const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id };
+  const conv = convOf(row?.conversation_id);
+  const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id, explicit: true };
   dropAudio(id);
   mkdirSync(audioDir(id), { recursive: true });
   let mime: Sound['mime'] | undefined;
@@ -939,7 +954,7 @@ export async function narrateVideo(id: string, v: Video, o: StudioOptions, signa
   const narration: number[] = [];
   for (const [i, text] of texts.entries()) {
     run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Recording ${i + 1}/${texts.length}`, Date.now(), id);
-    const s = await speak(choice, voice, text, signal, use);
+    const s = await speak(choice, voice, text, signal, use, conv);
     if (mime && s.mime !== mime) throw new Error('the voice model sent MP3 for some slides and WAV for others');
     mime = s.mime;
     writeFileSync(path.join(audioDir(id), `${i}.${mime === 'audio/wav' ? 'wav' : 'mp3'}`), s.bytes);
@@ -949,9 +964,17 @@ export async function narrateVideo(id: string, v: Video, o: StudioOptions, signa
 }
 
 // ---------- a deck's pictures: data/studio-pictures/<output id>/<slide index>.<ext> ----------
-const PICTURES_DIR = path.join(DATA_DIR, 'studio-pictures');
-export const picturesDir = (id: string) => path.join(PICTURES_DIR, id);
-export const dropPictures = (id: string) => rmSync(picturesDir(id), { recursive: true, force: true });
+const PICTURES_DIR = path.resolve(DATA_DIR, 'studio-pictures');
+export const picturesDir = (id: string) => {
+  if (!isSafeId(id)) throw new HttpError(400, 'Invalid output id');
+  const dir = path.resolve(PICTURES_DIR, id);
+  if (path.dirname(dir) !== PICTURES_DIR) throw new HttpError(400, 'Invalid output id');
+  return dir;
+};
+export const dropPictures = (id: string) => {
+  if (!isSafeId(id)) return;
+  rmSync(picturesDir(id), { recursive: true, force: true });
+};
 if (existsSync(PICTURES_DIR)) for (const d of readdirSync(PICTURES_DIR)) if (!get('SELECT 1 FROM studio_outputs WHERE id = ?', d)) dropPictures(d);
 // A picture drawn in the deck's look, never with text in it (a model misspells it).
 const DRAW_STYLE: Record<Look, string> = {
@@ -975,6 +998,8 @@ export async function illustrate<T extends Deck>(id: string, deck: T, o: StudioO
   const choice = imageChoice();
   const want = deck.slides.flatMap((s, i) => (s.image ? [i] : [])).slice(0, picturesMax(o));
   if (!choice || !want.length) return deck;
+  const row = get<{ conversation_id: string | null }>('SELECT conversation_id FROM studio_outputs WHERE id = ?', id);
+  const conv = convOf(row?.conversation_id);
   mkdirSync(picturesDir(id), { recursive: true });
   const slides = [...deck.slides];
   let failed = 0; // misses in a row
@@ -983,7 +1008,7 @@ export async function illustrate<T extends Deck>(id: string, deck: T, o: StudioO
     if (s.picture && existsSync(path.join(picturesDir(id), `${i}.${s.picture}`))) continue;
     run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Drawing ${k + 1}/${want.length}`, Date.now(), id);
     try {
-      const p = await makeImage(choice, { prompt: DRAW_STYLE[deck.style ?? 'classic'] + NO_TEXT + s.image, aspect: '4:3' }, signal);
+      const p = await makeImage(choice, { prompt: DRAW_STYLE[deck.style ?? 'classic'] + NO_TEXT + s.image, aspect: '4:3', conv }, signal);
       const ext = p.mime.split('/')[1]; // png, jpeg or webp: makeImage checked the bytes
       writeFileSync(path.join(picturesDir(id), `${i}.${ext}`), p.bytes);
       slides[i] = { ...s, picture: ext };
@@ -1040,6 +1065,13 @@ export function recordAgain(id: string, voices?: string[]) {
   const row = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', id);
   if ((row?.kind !== 'podcast' && row?.kind !== 'video') || !row.content) throw new HttpError(400, 'Only a podcast or a video with its script can be recorded again');
   if (running.has(id)) throw new HttpError(409, 'It is being made now');
+  const vc = voiceChoice();
+  if (vc) {
+    const vp = choiceProvider(vc);
+    const conv = convOf(row.conversation_id);
+    assertMayUse(vp, conv);
+    checkPaidRequest(vp, { kind: 'speech', conversationId: row.conversation_id, isExplicit: true, peekBypass: true });
+  }
   const o = { ...(JSON.parse(row.options) as StudioOptions), ...(voices && { voices }) };
   run("UPDATE studio_outputs SET status = 'running', error = NULL, options = ?, updated_at = ? WHERE id = ?", JSON.stringify(o), Date.now(), id);
   const ac = new AbortController();
@@ -1059,7 +1091,9 @@ export function retryStudio(id: string) {
   const kind = KINDS[row.kind];
   if (!kind) throw new HttpError(400, `Unknown kind "${row.kind}"`);
   const provider = getProvider(row.provider_id); // gone: 404, and the item stays as it was
-  assertMayUse(provider);
+  const conv = convOf(row.conversation_id);
+  assertMayUse(provider, conv);
+  checkPaidRequest(provider, { kind: 'studio', conversationId: row.conversation_id, isExplicit: true, peekBypass: true });
   dropAudio(id);
   dropPictures(id);
   run("UPDATE studio_outputs SET status = 'running', error = NULL, content = NULL, progress = '', tries = 0, tokens = NULL, updated_at = ? WHERE id = ?", Date.now(), id);
@@ -1082,7 +1116,9 @@ export async function reviseSlide(id: string, index: number, instruction: string
   const old = deck.slides[index];
   if (!old) throw new HttpError(404, 'No such slide');
   const provider = getProvider(row.provider_id);
-  assertMayUse(provider);
+  const conv = convOf(row.conversation_id);
+  assertMayUse(provider, conv);
+  checkPaidRequest(provider, { kind: 'studio', conversationId: row.conversation_id, isExplicit: true, peekBypass: true });
   const ac = new AbortController();
   signal.addEventListener('abort', () => ac.abort());
   running.set(id, ac); // deleting the deck meanwhile stops it (stopStudio)
@@ -1115,7 +1151,7 @@ export async function reviseSlide(id: string, index: number, instruction: string
     ];
     const info = (await listModels(provider).catch(() => [])).find((i) => i.id === row.model);
     const params = { ...apiParams(Params.parse(settingsFor(provider.id, row.model).params), provider), ...effortParams(info, o.thinking ?? 'low', provider.kind) };
-    const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id };
+    const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true };
     let messages = base;
     let tokens = 0;
     let error = '';
@@ -1213,7 +1249,13 @@ export const STUDIO_PARAMS = {
   voices: { type: 'array', items: { type: 'string' }, description: "podcast: each speaker's voice in order; video: one voice, the narrator's. Given by the id or name of a voice of the Voice tab's model, '' for that speaker's default; only when the user names voices (a wrong one gets the list back). Leave out for the defaults, taking turns female and male" },
 };
 
-export function studioTool(notebookId: string, conversationId: string, who: () => { provider: ProviderRow; model: string }, ui: boolean): [string, Entry] {
+export function studioTool(
+  notebookId: string,
+  conversationId: string,
+  who: () => { provider: ProviderRow; model: string },
+  ui: boolean,
+  conv?: Pick<ConversationRow, 'id' | 'project_id'>,
+): [string, Entry] {
   const kinds = Object.keys(KINDS);
   return [
     'studio_create',
@@ -1282,6 +1324,9 @@ export function studioTool(notebookId: string, conversationId: string, who: () =
         const twin = get<{ id: string }>("SELECT id FROM studio_outputs WHERE notebook_id = ? AND conversation_id = ? AND kind = ? AND options = ? AND status = 'running'", notebookId, conversationId, kind, JSON.stringify(o.data));
         if (twin) return { ok: true, text: `That ${KINDS[kind].label} is already being made (item ${twin.id}, notebook ${notebookId}): do not start it again. Tell the user it shows in this chat when it is ready.` };
         const { provider, model } = who();
+        const c = conv ?? convOf(conversationId);
+        assertMayUse(provider, c);
+        checkPaidRequest(provider, { kind: 'studio', conversationId, isExplicit: true, peekBypass: true });
         const id = startStudio(notebookId, kind, provider, model, o.data, conversationId);
         // the ids let the chat show the item in place (client components/chat/StudioInChat.tsx)
         return { ok: true, text: `Started ${KINDS[kind].label} in Studio (item ${id}, notebook ${notebookId}). Tell the user it shows in this chat when it is ready (usually within a minute), and in the notebook's Studio panel; do not write it out in your answer.` };
@@ -1320,7 +1365,7 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
   const params = { ...apiParams(Params.parse(settingsFor(provider.id, model).params), provider), ...effortParams(info, o.thinking ?? 'low', provider.kind) };
   let messages = base;
   let tokens = 0;
-  const use = { kind: 'studio' as const, notebookId, conversationId: get<{ c: string | null }>('SELECT conversation_id AS c FROM studio_outputs WHERE id = ?', id)?.c };
+  const use = { kind: 'studio' as const, notebookId, conversationId: get<{ c: string | null }>('SELECT conversation_id AS c FROM studio_outputs WHERE id = ?', id)?.c, explicit: true };
   let error = '';
   let paid = 0;
   let used = 0;

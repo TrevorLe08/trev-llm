@@ -108,3 +108,199 @@ test('prices of several models save at once; null forgets one; a bad one saves n
   assert.equal(r.status, 400);
   assert.equal(mine((await call('GET', '/model-prices')).data).length, 1);
 });
+
+test('providers default and persist category (local, cloud, paid) while keeping location in sync', async () => {
+  const router = (await call('POST', '/providers', { name: '9router', kind: 'openai', base_url: 'http://localhost:20128/v1' })).data;
+  assert.equal(router.category, 'cloud');
+  assert.equal(router.location, 'cloud');
+
+  const ollama = (await call('POST', '/providers', { name: 'Ollama', kind: 'openai', base_url: 'http://localhost:11434/v1' })).data;
+  assert.equal(ollama.category, 'local');
+  assert.equal(ollama.location, 'local');
+
+  const gemini = (await call('POST', '/providers', { name: 'Google Gemini', kind: 'gemini', base_url: 'https://generativelanguage.googleapis.com' })).data;
+  assert.equal(gemini.category, 'paid');
+  assert.equal(gemini.location, 'cloud');
+
+  const colab = (await call('POST', '/providers', { name: 'Google Colab', kind: 'openai', base_url: 'https://xyz.trycloudflare.com/v1', category: 'cloud' })).data;
+  assert.equal(colab.category, 'cloud');
+  assert.equal(colab.location, 'cloud');
+
+  const edited = (await call('PUT', `/providers/${colab.id}`, { name: 'Colab Paid', kind: 'openai', base_url: 'https://xyz.trycloudflare.com/v1', category: 'paid' })).data;
+  assert.equal(edited.category, 'paid');
+  assert.equal(edited.location, 'cloud');
+
+  const switchedLocal = (await call('PUT', `/providers/${colab.id}`, { name: 'Local Box', kind: 'openai', base_url: 'http://localhost:1234/v1', category: 'local' })).data;
+  assert.equal(switchedLocal.category, 'local');
+  assert.equal(switchedLocal.location, 'local');
+
+  for (const id of [router.id, ollama.id, gemini.id, colab.id]) await call('DELETE', `/providers/${id}`);
+});
+
+test('listModels parses OpenRouter, Groq, and Mistral metadata and filters non-chat models', async () => {
+  const { listModels } = await import('../../src/models/providers.ts');
+  const realFetch = globalThis.fetch;
+  const mockResponses: Record<string, unknown> = {
+    'https://openrouter.ai/api/v1/models': {
+      data: [
+        {
+          id: 'anthropic/claude-sonnet-4.5',
+          name: 'Claude Sonnet 4.5',
+          context_length: 200000,
+          architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] },
+          reasoning: { supported_efforts: ['low', 'medium', 'high'] },
+          pricing: { prompt: '0.000003', completion: '0.000015' },
+        },
+        {
+          id: 'black-forest-labs/flux.2-pro',
+          name: 'FLUX.2 Pro',
+          architecture: { input_modalities: ['text'], output_modalities: ['image'] },
+        },
+      ],
+    },
+    'https://api.groq.com/openai/v1/models': {
+      data: [
+        { id: 'llama-3.3-70b-versatile', active: true, context_window: 131072 },
+        { id: 'deprecated-model', active: false, context_window: 8192 },
+        { id: 'whisper-large-v3', active: true, context_window: 448 },
+      ],
+    },
+    'https://api.mistral.ai/v1/models': {
+      data: [
+        { id: 'mistral-large-latest', max_context_length: 128000, capabilities: { completion_chat: true, vision: true } },
+        { id: 'mistral-embed', max_context_length: 8192, capabilities: { completion_chat: false } },
+      ],
+    },
+  };
+  globalThis.fetch = (async (url: string | URL) => {
+    const u = String(url);
+    const body = mockResponses[u];
+    return new Response(JSON.stringify(body ?? { data: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+
+  try {
+    const orList = await listModels({ id: 'or', name: 'OpenRouter', kind: 'openai', base_url: 'https://openrouter.ai/api/v1', api_key: 'k', location: 'cloud', icon: '' });
+    assert.equal(orList.length, 1);
+    assert.equal(orList[0].id, 'anthropic/claude-sonnet-4.5');
+    assert.equal(orList[0].name, 'Claude Sonnet 4.5');
+    assert.equal(orList[0].vision, true);
+    assert.equal(orList[0].maxContext, 200000);
+    assert.deepEqual(orList[0].reasoning, ['low', 'medium', 'high']);
+
+    const groqList = await listModels({ id: 'gq', name: 'Groq', kind: 'openai', base_url: 'https://api.groq.com/openai/v1', api_key: 'k', location: 'cloud', icon: '' });
+    assert.deepEqual(
+      groqList.map((m) => ({ id: m.id, maxContext: m.maxContext })),
+      [{ id: 'llama-3.3-70b-versatile', maxContext: 131072 }],
+    );
+
+    const mistralList = await listModels({ id: 'ms', name: 'Mistral', kind: 'openai', base_url: 'https://api.mistral.ai/v1', api_key: 'k', location: 'cloud', icon: '' });
+    assert.deepEqual(
+      mistralList.map((m) => ({ id: m.id, maxContext: m.maxContext, vision: m.vision })),
+      [{ id: 'mistral-large-latest', maxContext: 128000, vision: true }],
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('built-in llama.cpp is a fixed singleton: cannot duplicate, change kind, or delete, while renaming works', async () => {
+  // seeded on db startup
+  const list = (await call('GET', '/providers')).data as { id: string; kind: string; name: string }[];
+  const builtin = list.find((p) => p.kind === 'llamacpp');
+  assert.ok(builtin);
+
+  // cannot create a second llamacpp provider
+  const dup = await call('POST', '/providers', { name: 'Second llama', kind: 'llamacpp' });
+  assert.equal(dup.status, 400);
+
+  // cannot change built-in llamacpp kind
+  const retype = await call('PUT', `/providers/${builtin.id}`, { name: 'Changed', kind: 'openai', base_url: 'http://localhost:11434/v1' });
+  assert.equal(retype.status, 400);
+
+  // cannot convert another provider into llamacpp
+  const other = (await call('POST', '/providers', { name: 'Other', kind: 'openai', base_url: 'http://127.0.0.1:1/v1' })).data;
+  const convert = await call('PUT', `/providers/${other.id}`, { name: 'Other', kind: 'llamacpp' });
+  assert.equal(convert.status, 400);
+  await call('DELETE', `/providers/${other.id}`);
+
+  // cannot delete built-in llamacpp
+  const del = await call('DELETE', `/providers/${builtin.id}`);
+  assert.equal(del.status, 400);
+
+  // renaming built-in llamacpp succeeds
+  const renamed = await call('PUT', `/providers/${builtin.id}`, { name: 'Local Engine', kind: 'llamacpp' });
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.data.name, 'Local Engine');
+});
+
+test('paid provider persists guardrails, computes dailyUsage, preserves guard when omitted on PUT, and grants allow-once', async () => {
+  const created = await call('POST', '/providers', {
+    name: 'OpenAI Key',
+    kind: 'openai',
+    base_url: 'https://api.openai.com/v1',
+    category: 'paid',
+    guard: { dailyTokenLimit: 120_000, manualOnly: true },
+  });
+  assert.equal(created.status, 200);
+  assert.equal(created.data.category, 'paid');
+  assert.equal(created.data.guard.dailyTokenLimit, 120_000);
+  assert.equal(created.data.guard.manualOnly, true);
+  assert.deepEqual(created.data.dailyUsage, { used: 0, limit: 120_000, ratio: 0 });
+
+  run('INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output) VALUES (?, ?, ?, ?, ?, ?, ?)', Date.now(), created.data.id, 'gpt-5', 'chat', 70_000, 10_000, 20_000);
+
+  // Editing without sending guard keeps saved guard values and updates dailyUsage.
+  const edited = await call('PUT', `/providers/${created.data.id}`, {
+    name: 'OpenAI Renamed',
+    kind: 'openai',
+    base_url: 'https://api.openai.com/v1',
+    category: 'paid',
+  });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.data.guard.dailyTokenLimit, 120_000);
+  assert.equal(edited.data.dailyUsage.used, 80_000);
+
+  const allow = await call('POST', `/providers/${created.data.id}/allow-once`, {});
+  assert.equal(allow.status, 200);
+  assert.deepEqual(allow.data, { ok: true });
+
+  await call('DELETE', `/providers/${created.data.id}`);
+});
+
+test('provider catalog supports custom models, import-all restore/unhide, and deletes custom entries with provider', async () => {
+  run("INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES ('cat', 'Catalog', 'openai', ?, '', 'cloud')", `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`);
+
+  // Hide one and remove the other from upstream list.
+  await call('PUT', '/providers/cat/hidden', { models: ['gemini-x'], hidden: true });
+  await call('PUT', '/providers/cat/removed', { models: ['other'], removed: true });
+  let listed = (await call('GET', '/providers/cat/models')).data as { id: string; hidden?: boolean; custom?: boolean }[];
+  assert.deepEqual(listed.map((m) => [m.id, !!m.hidden]), [['gemini-x', true]]);
+
+  // Add a custom model; it appears with custom: true.
+  const addCustom = await call('POST', '/providers/cat/custom-models', { model: 'custom/fast-model', name: 'Fast Custom' });
+  assert.equal(addCustom.status, 200);
+  listed = (await call('GET', '/providers/cat/models')).data;
+  const custom = listed.find((m) => m.id === 'custom/fast-model');
+  assert.ok(custom && custom.custom === true);
+
+  // Import-all restores removed and unhides hidden models.
+  const imported = await call('POST', '/providers/cat/import-all', {});
+  assert.equal(imported.status, 200);
+  assert.equal(imported.data.restoredRemoved, 1);
+  assert.equal(imported.data.unhidden, 1);
+  listed = (await call('GET', '/providers/cat/models')).data;
+  assert.deepEqual(listed.map((m) => [m.id, !!m.hidden]), [
+    ['gemini-x', false],
+    ['other', false],
+    ['custom/fast-model', false],
+  ]);
+
+  // Delete custom model individually, and verify provider delete cleans up custom rows too.
+  await call('DELETE', '/providers/cat/custom-models', { model: 'custom/fast-model' });
+  listed = (await call('GET', '/providers/cat/models')).data;
+  assert.equal(listed.some((m) => m.id === 'custom/fast-model'), false);
+
+  await call('POST', '/providers/cat/custom-models', { model: 'custom/second' });
+  await call('DELETE', '/providers/cat');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM model_custom').get()!.n, 0);
+});

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
-import { all, get, run, UPLOAD_DIR, type AttachmentRow, type NotebookRow } from '../core/db.ts';
+import { all, get, run, UPLOAD_DIR, type AttachmentRow, type ConversationRow, type NotebookRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { OFFICE_EXT, officeImages, pageAt } from '../core/documents.ts';
 import { dropIndex, ensureIndexed, listPassages, type Passage } from '../rag/chunks.ts';
@@ -156,7 +156,16 @@ function overviewPart(sums: { s: Source; rows: SummaryRow[] }[], room: number) {
 // overview: the sources that have summaries (chat/summaries.ts) send those instead of passages. rewrites: the latest
 // question as search queries (rag/queries.ts), searched beside it and ranked together with it. covers: the decision
 // model's check (models/decision.ts) that the passages found answer the latest question; false adds a line saying not.
-export async function notebookContext(id: string, budget: number, questions: string[] = [], cites: Cite[] = [], overview = false, rewrites: string[] = [], covers?: (question: string, passages: string) => Promise<boolean | null>): Promise<NotebookPlan> {
+export async function notebookContext(
+  id: string,
+  budget: number,
+  questions: string[] = [],
+  cites: Cite[] = [],
+  overview = false,
+  rewrites: string[] = [],
+  covers?: (question: string, passages: string) => Promise<boolean | null>,
+  conv?: Pick<ConversationRow, 'id' | 'project_id'>,
+): Promise<NotebookPlan> {
   const n = get<NotebookRow>('SELECT * FROM notebooks WHERE id = ?', id);
   if (!n) return { text: '', images: [] };
   // Searching always returns something, even for a question the sources know nothing about (a pharmacy question in a
@@ -182,9 +191,9 @@ export async function notebookContext(id: string, budget: number, questions: str
   let used = 0;
   for (const [i, q] of questions.entries()) {
     const asked = i === 0 ? [q, ...rewrites] : [q];
-    const lists = await Promise.all(asked.map((x) => hybridSearch(x, ids, POOL)));
+    const lists = await Promise.all(asked.map((x) => hybridSearch(x, ids, POOL, conv)));
     const fused = lists.length > 1 ? fuse(lists, POOL, () => undefined) : lists[0];
-    const hits = routeHits(i === 0 ? await rerankHits(rewrites.length ? rewrites.join('; ') : q, fused) : fused, ids.length); // a reranker, if picked, reorders the best of them
+    const hits = routeHits(i === 0 ? await rerankHits(rewrites.length ? rewrites.join('; ') : q, fused, conv) : fused, ids.length); // a reranker, if picked, reorders the best of them
     const cap = i === 0 ? room : Math.min(room, used + room / 4); // an earlier question only tops up
     for (const p of hits) {
       if (p.score < hits[0].score * MIN_SCORE) break; // the rest barely match
@@ -236,7 +245,12 @@ export function withFound(messages: ChatCompletionMessageParam[], at: number, fo
 
 // Search and read the selected sources, for what the passages sent with the question do not cover. What they return
 // is numbered on from `cites`, so the answer can cite it too.
-export function notebookTools(id: string, cites: Cite[] = [], vision: () => boolean = () => true): [string, Entry][] {
+export function notebookTools(
+  id: string,
+  cites: Cite[] = [],
+  vision: () => boolean = () => true,
+  conv?: Pick<ConversationRow, 'id' | 'project_id'>,
+): [string, Entry][] {
   return [
     [
       'source_view_page',
@@ -288,7 +302,7 @@ export function notebookTools(id: string, cites: Cite[] = [], vision: () => bool
           if (!q.trim()) return { ok: false, text: 'Empty query' };
           const docs = readable(id);
           await ensureIndexed(docs.map((s) => s.id));
-          const hits = await hybridSearch(q, docs.map((s) => s.id), RANKED);
+          const hits = await hybridSearch(q, docs.map((s) => s.id), RANKED, conv);
           const names = new Map(docs.map((s) => [s.id, s.name]));
           const first = cites.length + 1;
           cites.push(...hits.map((h) => citeOf(h, names.get(h.attachment_id)!)));

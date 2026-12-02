@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { get, type ProviderRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
+import { defaultLocation } from '../core/location.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
+import { isMetadataUrl, ownApp } from '../agent/screenshot.ts';
 import { googleClient } from './gemini.ts';
 import { modelId, vendorOf } from './vendors.ts';
 
@@ -12,7 +14,10 @@ import { modelId, vendorOf } from './vendors.ts';
 export const Custom = z.object({
   // heygen: voices only (chat/speech.ts); the decision ones: the Decision tab only (models/decision.ts)
   api: z.enum(['openai', 'gemini', 'heygen', 'systemone', 'ollama-decide', 'openai-decisions', 'google-decisions']),
-  baseUrl: z.string().trim().url().max(500),
+  baseUrl: z
+    .url({ protocol: /^https?$/ })
+    .max(500)
+    .refine((u) => !ownApp(u) && !isMetadataUrl(u), 'That address is not allowed'),
   apiKey: z.string().trim().max(500).default(''), // '' on a save: keep the key saved for this address
 });
 export type Custom = z.infer<typeof Custom>;
@@ -23,14 +28,6 @@ export const apiFitsTab = (api: Custom['api'], tab: string) =>
 export const CUSTOM = 'custom'; // the providerId of a typed endpoint
 export const ModelChoice = z.object({ providerId: z.string().min(1), model: z.string().trim().min(1).max(300), custom: Custom.optional() });
 export type ModelChoice = z.infer<typeof ModelChoice>;
-
-const isLocal = (url: string) => {
-  try {
-    return /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|.+\.localhost)$/.test(new URL(url).hostname);
-  } catch {
-    return false;
-  }
-};
 
 // ---------- sub providers: an endpoint saved once (its name, kind of API, address and key) and picked on any of the
 // Embedding, Image, Voice and Title tabs, so switching between them never means typing a key again. A choice of one has the
@@ -78,7 +75,18 @@ export function choiceProvider(c: Pick<ModelChoice, 'providerId' | 'custom'>): P
   const e = endpointOf(c.providerId);
   if (c.providerId.startsWith(EP) && !e) throw new HttpError(400, 'That sub provider no longer exists: pick another');
   c = resolveChoice(c);
-  if (c.custom) return { id: e ? c.providerId : CUSTOM, name: e?.name ?? new URL(c.custom.baseUrl).host, kind: c.custom.api === 'gemini' ? 'gemini' : 'openai', base_url: c.custom.baseUrl, api_key: c.custom.apiKey, location: isLocal(c.custom.baseUrl) ? 'local' : 'cloud', icon: '' };
+  if (c.custom) {
+    const kind = c.custom.api === 'gemini' ? 'gemini' : 'openai';
+    return {
+      id: e ? c.providerId : CUSTOM,
+      name: e?.name ?? new URL(c.custom.baseUrl).host,
+      kind,
+      base_url: c.custom.baseUrl,
+      api_key: c.custom.apiKey,
+      location: defaultLocation(kind, c.custom.baseUrl),
+      icon: '',
+    };
+  }
   const p = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', c.providerId);
   if (!p) throw new HttpError(400, 'That provider no longer exists: pick another');
   return p;
@@ -122,7 +130,11 @@ export async function geminiSpeak(p: ProviderRow, model: string, voice: string, 
   const part = r.candidates?.[0]?.content?.parts?.find((x) => x.inlineData?.data)?.inlineData;
   if (!part?.data) throw new Error(`${p.name} sent no audio`);
   const rate = Number(/rate=(\d+)/.exec(part.mimeType ?? '')?.[1] ?? 24000);
-  return pcmWav(Buffer.from(part.data, 'base64'), rate);
+  return {
+    bytes: pcmWav(Buffer.from(part.data, 'base64'), rate),
+    input: r.usageMetadata?.promptTokenCount ?? 0,
+    output: (r.usageMetadata?.candidatesTokenCount ?? 0) + (r.usageMetadata?.thoughtsTokenCount ?? 0),
+  };
 }
 
 // 16-bit mono PCM under a WAV header.

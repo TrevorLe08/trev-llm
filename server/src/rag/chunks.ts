@@ -56,7 +56,11 @@ export function chunkText(text: string, starts: number[] | null): Chunk[] {
   if (starts && starts.length >= 4) {
     const key = (l: Line) => l.text.replace(/\d+/g, '#').toLowerCase();
     const edges = new Map<number, Line[]>(); // page -> its first two and last two lines
-    for (const l of lines) edges.set(l.page!, [...(edges.get(l.page!) ?? []), l]);
+    for (const l of lines) {
+      const ls = edges.get(l.page!);
+      if (ls) ls.push(l);
+      else edges.set(l.page!, [l]); // push, not a copy per line: a page of thousands of lines stays linear
+    }
     for (const [p, ls] of edges) edges.set(p, ls.length > 4 ? [...ls.slice(0, 2), ...ls.slice(-2)] : ls);
     const seen = new Map<string, number>(); // on how many pages a line's shape is at an edge
     for (const ls of edges.values()) for (const k of new Set(ls.map(key))) seen.set(k, (seen.get(k) ?? 0) + 1);
@@ -97,9 +101,11 @@ export function chunkText(text: string, starts: number[] | null): Chunk[] {
 
 // Forgets an upload's passages after its text changed (a note being edited): the next search cuts it again.
 export function dropIndex(id: string) {
-  run('DELETE FROM rag_fts WHERE attachment_id = ?', id);
-  run('DELETE FROM rag_indexed WHERE attachment_id = ?', id);
-  run('DELETE FROM rag_vec WHERE attachment_id = ?', id);
+  tx(() => {
+    run('DELETE FROM rag_fts WHERE attachment_id = ?', id);
+    run('DELETE FROM rag_indexed WHERE attachment_id = ?', id);
+    run('DELETE FROM rag_vec WHERE attachment_id = ?', id);
+  });
 }
 
 // Cuts the uploads not yet in the index into passages (a PDF gets its page starts first, which may rewrite its text).
@@ -137,6 +143,7 @@ export const sourceChunks = (id: string) =>
 
 // Question words, matched as typed (with accents: "dấu" and "đâu" differ, a word typed without accents is kept).
 // Rare in documents, they would outrank the words the question is about ("mainboard là gì" finding a page full of "là gì").
+const MAX_QUERY_WORDS = 40;
 const ASKING = /(?<!\p{L})(như thế nào|thế nào|ra sao|tại sao|vì sao|bao nhiêu)(?!\p{L})/gu;
 const FILLER = new Set(
   ('là gì nào những các của được và hoặc hay cho với về một này đó thì mà hãy giúp tôi mình bạn em ơi nhé ạ cái ' +
@@ -150,7 +157,9 @@ const FILLER = new Set(
 export function searchChunks(query: string, ids: string[], limit: number): Passage[] {
   const typed = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const kept = query.toLowerCase().replace(ASKING, ' ').match(/[\p{L}\p{N}]+/gu)?.filter((w) => !FILLER.has(w)) ?? [];
-  const words = kept.length ? kept : typed; // a question made only of such words still searches for them
+  // a question made only of such words still searches for them; a pasted page is cut to its first words, so one
+  // question never becomes thousands of OR terms for SQLite to rank
+  const words = [...new Set(kept.length ? kept : typed)].slice(0, MAX_QUERY_WORDS);
   if (!words.length || !ids.length) return [];
   const pairs = words.slice(1).map((w, i) => `${words[i]} ${w}`);
   return all<Passage>(

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { availableParallelism } from 'node:os';
+import { availableParallelism, totalmem } from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { UPLOAD_DIR, all, get, run } from '../core/db.ts';
@@ -12,7 +12,9 @@ import { dropIndex } from './chunks.ts';
 // Each page is saved as soon as it is read, so a job stopped by a restart goes on from where it was. The pages of a file
 // are read by several lanes at once; a lane is a thread (ocr-lane.ts), so the server stays responsive. Half the CPU's
 // threads, up to 8: on 16 threads (Core 7 240H) 8 lanes read a scanned page in 0.41 s against 0.54 s with 4, and 12 no faster.
-const LANES = Math.max(1, Math.min(8, Math.floor(availableParallelism() / 2)));
+// A lane drawing a 250 dpi page holds a few hundred MB, so a small-memory computer gets fewer: one per 2 GB.
+const LANES = Math.max(1, Math.min(8, Math.floor(availableParallelism() / 2), Math.floor(totalmem() / 2 ** 31)));
+const PAGE_TIMEOUT = Number(process.env.OCR_PAGE_TIMEOUT_MS ?? 180_000); // a page that never comes back counts as a crash
 
 const require = createRequire(import.meta.url);
 let running = false;
@@ -31,8 +33,10 @@ type Reply = { type: 'page'; page: number; text: string; confidence: number } | 
 export function startOcr() {
   if (running) return;
   running = true;
-  void drain();
+  void drain().catch((err) => console.error('OCR queue stopped:', err)); // a database error must not crash the server
 }
+
+export const ocrIdle = () => !running;
 
 // At startup: the unfinished jobs, and a job for the PDF sources added before garbled pages were looked for.
 export function resumeOcr() {
@@ -59,13 +63,16 @@ export async function pagePng(id: string, page: number) {
   }
 }
 
-async function drain() {
-  for (;;) {
-    const job = get<Job>("SELECT * FROM ocr_jobs WHERE status IN ('queued', 'running') ORDER BY created_at LIMIT 1");
-    if (!job) break;
-    await runJob(job);
+export async function drain() {
+  try {
+    for (;;) {
+      const job = get<Job>("SELECT * FROM ocr_jobs WHERE status IN ('queued', 'running') ORDER BY created_at LIMIT 1");
+      if (!job) break;
+      await runJob(job);
+    }
+  } finally {
+    running = false; // no await since the last look at the queue, so a job added meanwhile starts a new drain; an error never leaves it stuck
   }
-  running = false; // no await since the last look at the queue, so a job added meanwhile starts a new drain
 }
 
 const exists = (id: string) => !!get('SELECT 1 FROM attachments WHERE id = ?', id);
@@ -74,9 +81,11 @@ const setJob = (id: string, status: string, error: string | null = null) =>
 
 // One request to a lane and its answer. A lane that stops meanwhile (a crash) rejects it; a fatal answer (the PDF does
 // not open) rejects it with `fatal` set.
-function ask(lane: Worker, request: { type: 'page' | 'render'; page: number } | { type: 'layer' }) {
+function ask(lane: Worker, request: { type: 'page' | 'render'; page: number } | { type: 'layer' }, timeoutMs = PAGE_TIMEOUT) {
   return new Promise<Reply>((resolve, reject) => {
+    const timer = setTimeout(() => onStop(new Error(`The OCR thread did not answer within ${Math.round(timeoutMs / 1000)}s`)), timeoutMs);
     const off = () => {
+      clearTimeout(timer);
       lane.off('message', onMessage);
       lane.off('error', onStop);
       lane.off('exit', onStop);
@@ -120,6 +129,7 @@ async function runJob(job: Job) {
             crashes = 0;
           } catch (err) {
             if ((err as { fatal?: boolean }).fatal || ++crashes >= 3) throw err;
+            await thread.terminate().catch(() => undefined); // a hung thread would keep its memory and CPU
             thread = spawn();
           }
           if (!exists(id)) return;

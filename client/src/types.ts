@@ -1,3 +1,22 @@
+export type ProviderCategory = 'local' | 'cloud' | 'paid';
+
+export interface PaidGuard {
+  unrestricted: boolean;
+  manualOnly: boolean;
+  dailyTokenLimit: number;
+  agentDefaultMaxSteps: number;
+  agentDefaultMaxTokens: number;
+  largePromptThreshold: number;
+  burstPerMinute: number;
+  consecutiveToolErrors: number;
+}
+
+export interface ProviderDailyUsage {
+  used: number;
+  limit: number;
+  ratio: number;
+}
+
 export interface Provider {
   id: string;
   name: string;
@@ -5,6 +24,9 @@ export interface Provider {
   base_url: string;
   hasKey: boolean;
   location: 'local' | 'cloud'; // local: runs on this computer, prompts never leave it
+  category: ProviderCategory; // grouping in Settings: local, cloud (gateways/Colab/tunnels), or paid (commercial APIs)
+  guard?: PaidGuard | null;
+  dailyUsage?: ProviderDailyUsage | null;
   icon: string; // picked by the user: "lobe:<logo>" or an emoji; '' = guessed from the name (lib/model-icons.ts)
 }
 
@@ -37,6 +59,7 @@ export interface ModelInfo {
   error?: { at: number; status?: number; label: string; message: string }; // last error this model answered with
   reasoning?: Effort[]; // reasoning_effort values it takes; absent = no reasoning control
   price?: { input: number; cached: number | null; output: number }; // USD per million tokens, when the provider lists it (OpenRouter)
+  custom?: boolean; // added manually by the user for proxies lacking /models
 }
 
 // Lowest to highest, as the server has them (models/providers.ts). 'ultra' (Ultracode) is the agent's step above max.
@@ -234,6 +257,7 @@ export interface AgentOptions {
   subModel?: string; // the same provider's model for the helpers it gives searches to (sub_agent); none = the run's model
   notebooks?: boolean; // it may read and change the user's notebooks
   notes?: boolean; // a line to the user before its tool calls; cloud models only (default on)
+  unlimited?: boolean; // explicit opt-out from Paid provider default Agent caps
 }
 
 // A set of sources to study from; its chats answer from the sources that are selected.
@@ -426,7 +450,7 @@ export interface ProjectView {
 
 // System prompt + params saved for one model ('*', '*' = the defaults for every model).
 // The Usage page (server core/usage.ts): every model call's tokens, added up since the start of a range.
-export type UsageKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image' | 'speech' | 'title' | 'decision';
+export type UsageKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image' | 'speech' | 'title' | 'decision' | 'test';
 export interface UsageSums {
   requests: number;
   input: number | null; // null: no call in the range
@@ -439,14 +463,14 @@ export interface UsageReport {
   from: number;
   hourly: boolean; // series by hour (today, 24h), else by day
   totals: UsageSums;
-  byModel: (UsageSums & { providerId: string; model: string; last: number })[];
+  byModel: (UsageSums & { providerId: string; providerName?: string | null; model: string; last: number })[];
   byKind: (UsageSums & { kind: UsageKind; mode: ChatMode | null })[]; // chat replies apart per mode; null: a deleted chat's, or another use
   series: (UsageSums & { t: string })[]; // t: local 'YYYY-MM-DD HH:00' or 'YYYY-MM-DD'
-  cells: (UsageSums & { t: string; providerId: string; model: string; kind: UsageKind; mode: ChatMode | null })[]; // per model and use in each bucket: to price, and to split the time chart
+  cells: (UsageSums & { t: string; providerId: string; providerName?: string | null; model: string; kind: UsageKind; mode: ChatMode | null })[]; // per model and use in each bucket: to price, and to split the time chart
   page: number;
   pageSize: number; // latest calls on a page; the range holds totals.requests of them
-  recent: { id: number; at: number; providerId: string; model: string; kind: UsageKind; mode: ChatMode | null; input: number; cached: number; output: number; conversationId: string | null; notebookId: string | null; projectId: string | null; chat: string | null }[];
-  tags: { providerId: string; model: string; kind: UsageKind; requests: number }[]; // every one of the range, unfiltered
+  recent: { id: number; at: number; providerId: string; providerName?: string | null; model: string; kind: UsageKind; mode: ChatMode | null; input: number; cached: number; output: number; conversationId: string | null; notebookId: string | null; projectId: string | null; chat: string | null }[];
+  tags: { providerId: string; providerName?: string | null; model: string; kind: UsageKind; requests: number }[]; // every one of the range, unfiltered
 }
 // q: text in the model, provider name or chat title; per group the tags kept (any of them) or, as '!tag', left out
 export interface UsageFilter {

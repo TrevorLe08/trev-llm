@@ -1,30 +1,47 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { all, run, type ProviderRow } from '../core/db.ts';
+import { all, get, run, tx, type ProviderRow } from '../core/db.ts';
 import { getProvider, listModels, listModelsWithState } from '../models/providers.ts';
 import { streamRound } from '../chat/stream.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { routerApi } from '../models/llama.ts';
-import { defaultLocation } from '../core/location.ts';
+import { defaultCategory, defaultLocation } from '../core/location.ts';
 import { assertMayUse } from '../chat/privacy.ts';
+import { isMetadataUrl, ownApp } from '../agent/screenshot.ts';
+import { PaidGuardSchema, dailyUsageOf, grantAllowOnce, guardOf, serializeGuard } from '../chat/paid-guard.ts';
 
 export const providers = Router();
 
 // API keys never leave the server.
-const publicProvider = ({ api_key, ...p }: ProviderRow) => ({ ...p, hasKey: !!api_key });
+const publicProvider = ({ api_key, guard_json, ...p }: ProviderRow) => {
+  const category = p.category || defaultCategory(p.kind, p.base_url, p.location);
+  const full = { ...p, category, guard_json };
+  return {
+    ...p,
+    category,
+    hasKey: !!api_key,
+    guard: guardOf(full),
+    dailyUsage: dailyUsageOf(full),
+  };
+};
 
 const Icon = z.string().trim().max(64); // '' = guessed from the name
+const Category = z.enum(['local', 'cloud', 'paid']);
 
 const ProviderBody = z.union([
   z.object({
     name: z.string().trim().min(1).max(100),
     icon: Icon.optional(), // omitted = keep
     kind: z.enum(['openai', 'anthropic', 'gemini']), // the API it speaks: OpenAI-compatible, Anthropic-compatible, Google SDK
-    base_url: z.url({ protocol: /^https?$/ }),
+    base_url: z
+      .url({ protocol: /^https?$/ })
+      .refine((u) => !ownApp(u) && !isMetadataUrl(u), 'That address is not allowed'),
     api_key: z.string().max(500).optional(), // omitted = keep, '' = clear
     location: z.enum(['local', 'cloud']).optional(), // omitted: guessed when added, kept when edited
+    category: Category.optional(),
+    guard: PaidGuardSchema.partial().optional(),
   }),
   // run by this app: no address or key to configure, always local
   z.object({
@@ -34,6 +51,7 @@ const ProviderBody = z.union([
     base_url: z.literal('').default(''),
     api_key: z.undefined().optional(),
     location: z.literal('local').optional(),
+    category: z.literal('local').optional(),
   }),
 ]);
 
@@ -43,23 +61,60 @@ providers.get('/', (_req, res) => {
 
 providers.post('/', (req, res) => {
   const b = ProviderBody.parse(req.body);
+  if (b.kind === 'llamacpp' && get("SELECT 1 FROM providers WHERE kind = 'llamacpp' LIMIT 1")) {
+    throw new HttpError(400, 'llama.cpp is a built-in provider and cannot be added more than once');
+  }
   const id = randomUUID();
   const url = b.base_url.replace(/\/+$/, '');
+  const location = b.kind === 'llamacpp' ? 'local' : b.category ? (b.category === 'local' ? 'local' : 'cloud') : (b.location ?? defaultLocation(b.kind, url));
+  const category = b.kind === 'llamacpp' ? 'local' : (b.category ?? defaultCategory(b.kind, url, location));
+  const guardJson = b.kind !== 'llamacpp' && b.guard ? serializeGuard(b.guard) : '{}';
   run(
-    'INSERT INTO providers (id, name, kind, base_url, api_key, location, icon) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    id, b.name, b.kind, url, b.api_key ?? '', b.location ?? defaultLocation(b.kind, url), b.icon ?? '',
+    'INSERT INTO providers (id, name, kind, base_url, api_key, location, category, icon, guard_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    id, b.name, b.kind, url, b.api_key ?? '', location, category, b.icon ?? '', guardJson,
   );
   res.json(publicProvider(getProvider(id)));
 });
 
+const sameOrigin = (a: string, b: string) => {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+};
+
 providers.put('/:id', (req, res) => {
   const p = getProvider(req.params.id);
   const b = ProviderBody.parse(req.body);
+  if (p.kind === 'llamacpp' && b.kind !== 'llamacpp') throw new HttpError(400, 'Built-in llama.cpp cannot change its type');
+  if (p.kind !== 'llamacpp' && b.kind === 'llamacpp') throw new HttpError(400, 'llama.cpp is a built-in provider and cannot be duplicated');
+  const url = b.base_url.replace(/\/+$/, '');
+  const location = b.kind === 'llamacpp' ? 'local' : b.category ? (b.category === 'local' ? 'local' : 'cloud') : (b.location ?? p.location);
+  const category =
+    b.kind === 'llamacpp'
+      ? 'local'
+      : b.category
+        ? b.category
+        : b.location && b.location !== p.location
+          ? b.location === 'local'
+            ? 'local'
+            : defaultCategory(b.kind, url, 'cloud')
+          : p.category || defaultCategory(b.kind, url, location);
+  const guardJson = b.kind !== 'llamacpp' && b.guard ? serializeGuard(b.guard, p.guard_json) : (p.guard_json ?? '{}');
+  const nextKey = b.api_key !== undefined ? b.api_key : sameOrigin(url, p.base_url) ? p.api_key : '';
   run(
-    'UPDATE providers SET name = ?, kind = ?, base_url = ?, api_key = ?, location = ?, icon = ? WHERE id = ?',
-    b.name, b.kind, b.base_url.replace(/\/+$/, ''), b.api_key ?? p.api_key, b.kind === 'llamacpp' ? 'local' : (b.location ?? p.location), b.icon ?? p.icon, p.id,
+    'UPDATE providers SET name = ?, kind = ?, base_url = ?, api_key = ?, location = ?, category = ?, icon = ?, guard_json = ? WHERE id = ?',
+    b.name, b.kind, url, nextKey, location, category, b.icon ?? p.icon, guardJson, p.id,
   );
   res.json(publicProvider(getProvider(p.id)));
+});
+
+// Grants a single-use bypass past a Paid provider's daily token quota.
+providers.post('/:id/allow-once', (req, res) => {
+  const p = getProvider(req.params.id);
+  grantAllowOnce(p.id);
+  res.json({ ok: true });
 });
 
 // Just the icon (picked in the icon picker): null goes back to the guess.
@@ -70,15 +125,21 @@ providers.put('/:id/icon', (req, res) => {
 });
 
 providers.delete('/:id', (req, res) => {
-  run('DELETE FROM providers WHERE id = ?', req.params.id);
-  run('DELETE FROM model_icons WHERE provider_id = ?', req.params.id);
-  run('DELETE FROM model_hidden WHERE provider_id = ?', req.params.id);
-  run('DELETE FROM model_removed WHERE provider_id = ?', req.params.id);
+  const p = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', req.params.id);
+  if (p?.kind === 'llamacpp') throw new HttpError(400, 'Built-in llama.cpp cannot be deleted');
+  // what was saved per model goes with the provider, so a new one that reuses the id starts clean
+  tx(() => {
+    run('DELETE FROM providers WHERE id = ?', req.params.id);
+    for (const table of ['model_icons', 'model_hidden', 'model_removed', 'model_custom', 'model_stars', 'model_prices', 'model_settings'])
+      run(`DELETE FROM ${table} WHERE provider_id = ?`, req.params.id);
+  });
   res.json({ ok: true });
 });
 
 providers.get('/:id/models', async (req, res) => {
-  res.json(await listModelsWithState(getProvider(req.params.id)));
+  const p = getProvider(req.params.id);
+  assertMayUse(p);
+  res.json(await listModelsWithState(p));
 });
 
 providers.put('/:id/stars', (req, res) => {
@@ -115,6 +176,37 @@ providers.put('/:id/removed', (req, res) => {
   res.json({ ok: true });
 });
 
+// Adds or updates a manual custom model ID for proxies that omit or restrict /models.
+providers.post('/:id/custom-models', (req, res) => {
+  const { model, name } = z.object({ model: z.string().trim().min(1).max(300), name: z.string().trim().max(120).optional() }).parse(req.body);
+  const p = getProvider(req.params.id);
+  if (p.kind === 'llamacpp') throw new HttpError(400, 'Built-in llama.cpp scans local model files automatically');
+  run(
+    'INSERT INTO model_custom (provider_id, model, name) VALUES (?, ?, ?) ON CONFLICT (provider_id, model) DO UPDATE SET name = excluded.name',
+    p.id, model, name ?? '',
+  );
+  run('DELETE FROM model_removed WHERE provider_id = ? AND model = ?', p.id, model);
+  run('DELETE FROM model_hidden WHERE provider_id = ? AND model = ?', p.id, model);
+  res.json({ ok: true });
+});
+
+providers.delete('/:id/custom-models', (req, res) => {
+  const { model } = z.object({ model: z.string().min(1) }).parse(req.body);
+  const p = getProvider(req.params.id);
+  run('DELETE FROM model_custom WHERE provider_id = ? AND model = ?', p.id, model);
+  run('DELETE FROM model_hidden WHERE provider_id = ? AND model = ?', p.id, model);
+  run('DELETE FROM model_removed WHERE provider_id = ? AND model = ?', p.id, model);
+  res.json({ ok: true });
+});
+
+// Restores every removed model and unhides every hidden model for this provider in one step.
+providers.post('/:id/import-all', (req, res) => {
+  const p = getProvider(req.params.id);
+  const restoredRemoved = run('DELETE FROM model_removed WHERE provider_id = ?', p.id).changes;
+  const unhidden = run('DELETE FROM model_hidden WHERE provider_id = ?', p.id).changes;
+  res.json({ ok: true, restoredRemoved: Number(restoredRemoved), unhidden: Number(unhidden) });
+});
+
 // The icon shown for a model: a logo key ("lobe:gemini") or an emoji the user picked; null goes back to the guess.
 providers.put('/:id/icons', (req, res) => {
   const { model, icon } = z.object({ model: z.string().min(1), icon: z.string().trim().min(1).max(64).nullable() }).parse(req.body);
@@ -125,8 +217,10 @@ providers.put('/:id/icons', (req, res) => {
 });
 
 providers.post('/:id/test', async (req, res) => {
+  const p = getProvider(req.params.id);
+  assertMayUse(p);
   try {
-    res.json({ ok: true, count: (await listModels(getProvider(req.params.id))).length });
+    res.json({ ok: true, count: (await listModels(p)).length });
   } catch (err) {
     res.json({ ok: false, error: (err as Error).message });
   }
@@ -143,7 +237,7 @@ providers.post('/:id/test-model', async (req, res) => {
     // through the same reader as a chat, so Claude and Gemini answer through their own APIs
     let reply = '';
     const body = { model, messages: [{ role: 'user' as const, content: 'Reply with just: OK' }], stream: true as const, stream_options: { include_usage: true } };
-    await streamRound(p, body, AbortSignal.timeout(60_000), () => {}, (text) => (reply += text), { kind: 'chat' });
+    await streamRound(p, body, AbortSignal.timeout(60_000), () => {}, (text) => (reply += text), { kind: 'test' });
     clearModelError(p.id, model);
     res.json({ ok: true, ms: Date.now() - t0, reply: reply.trim().slice(0, 200) });
   } catch (err) {

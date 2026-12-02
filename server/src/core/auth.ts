@@ -1,4 +1,5 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 import type { Request, RequestHandler, Response } from 'express';
 import { getSetting, setSetting } from './settings.ts';
 
@@ -11,6 +12,7 @@ const sessions = new Set<string>();
 export const lockEnabled = () => !!getSetting('lock_hash');
 
 const hash = (password: string, salt: Buffer) => scryptSync(password, salt, 32);
+const scryptAsync = promisify(scrypt) as (password: string, salt: Buffer, keylen: number) => Promise<Buffer>;
 
 export function setPassword(password: string | null) {
   const salt = randomBytes(16);
@@ -18,10 +20,27 @@ export function setPassword(password: string | null) {
   sessions.clear(); // a new or removed password ends every session
 }
 
+function parseLockHash(): { salt: Buffer; stored: Buffer } | null {
+  const parts = (getSetting('lock_hash') ?? '').split(':');
+  if (parts.length !== 2) return null;
+  const [saltHex, storedHex] = parts;
+  if (!/^[0-9a-f]+$/i.test(saltHex) || !/^[0-9a-f]{64}$/i.test(storedHex)) return null;
+  const salt = Buffer.from(saltHex, 'hex');
+  const stored = Buffer.from(storedHex, 'hex');
+  return salt.length > 0 && stored.length === 32 ? { salt, stored } : null;
+}
+
 export function checkPassword(password: string) {
-  const [salt, stored] = (getSetting('lock_hash') ?? '').split(':');
-  if (!stored) return false;
-  return timingSafeEqual(hash(password, Buffer.from(salt, 'hex')), Buffer.from(stored, 'hex'));
+  const parsed = parseLockHash();
+  if (!parsed) return false;
+  return timingSafeEqual(hash(password, parsed.salt), parsed.stored);
+}
+
+export async function checkPasswordAsync(password: string): Promise<boolean> {
+  const parsed = parseLockHash();
+  if (!parsed) return false;
+  const derived = await scryptAsync(password, parsed.salt, 32);
+  return timingSafeEqual(derived, parsed.stored);
 }
 
 const tokenOf = (req: Request) =>
@@ -52,6 +71,6 @@ export function endSession(req: Request, res: Response) {
 
 // Mounted on /api: everything but /api/auth needs an unlocked session once a password is set.
 export const requireUnlocked: RequestHandler = (req, res, next) => {
-  if (req.path.startsWith('/auth') || isUnlocked(req)) return next();
+  if (/^\/auth(\/|$)/.test(req.path) || isUnlocked(req)) return next();
   res.status(401).json({ error: 'The app is locked', locked: true });
 };

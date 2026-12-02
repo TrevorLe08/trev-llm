@@ -22,7 +22,7 @@ export function IconView({ icon: i, className }: { icon: Icon | null; className?
       </svg>
     );
   const url = logoUrl(i.logo);
-  if (COLOUR.has(i.logo)) return <img src={url} alt="" draggable={false} className={cn('shrink-0', className)} />;
+  if (COLOUR.has(i.logo)) return <img src={url} alt="" loading="lazy" draggable={false} className={cn('shrink-0', className)} />;
   // one-colour logos are a stencil filled with the text colour, so they follow the theme
   return <span aria-hidden className={cn('inline-block shrink-0 bg-current mask-contain mask-center mask-no-repeat', className)} style={{ maskImage: `url(${url})`, WebkitMaskImage: `url(${url})` }} />;
 }

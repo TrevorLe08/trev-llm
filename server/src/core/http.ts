@@ -2,10 +2,14 @@ export class HttpError extends Error {
   constructor(
     public status: number,
     message: string,
+    public extra?: Record<string, unknown>,
   ) {
     super(message);
   }
 }
+
+// Single-segment identifier safe to join under a data subdirectory (blocks path traversal).
+export const isSafeId = (id: string) => /^[A-Za-z0-9._-]+$/.test(id) && id !== '.' && id !== '..';
 
 // Turns upstream/network failures into a message the user can act on.
 export function friendlyError(err: unknown, where: string): string {
@@ -26,6 +30,7 @@ export const outOfCredit = (err: unknown) => {
 };
 // An error that trying again a little later can get past: a timeout, a busy or rate-limited server, a dropped connection.
 export const transient = (err: unknown) => {
+  if (err instanceof HttpError && typeof err.extra?.code === 'string' && err.extra.code.startsWith('PAID_')) return false;
   const status = (err as { status?: number })?.status;
   return status ? status === 408 || status === 429 || status >= 500 : /connect|network|fetch failed|socket|ECONN|ETIMEDOUT/i.test(String((err as Error)?.message));
 };

@@ -18,8 +18,10 @@ test('auto: hard requirements filter, sticky stays first', () => {
   assert.deepEqual(rankModels(models, need('ảnh này là gì', { images: true }), p), ['gemini/flash-lite', 'gemini/gemini-pro']);
   assert.ok(!rankModels(models, need('x', { promptTokens: 40_000 }), p).includes('mistral/codestral-latest')); // context too small
   assert.equal(rankModels(models, need('sửa code'), p, 'gemini/gemini-pro')[0], 'gemini/gemini-pro');
-  // llama.cpp: only loaded models
+  // llama.cpp: only loaded models; gemini and anthropic cloud APIs do not need loaded[]
   assert.deepEqual(rankModels([m('a'), m('b', { loaded: [{ id: 'b' }] })], need('x'), { id: 'l', kind: 'llamacpp' }), ['b']);
+  assert.deepEqual(rankModels([m('gemini-2.5-flash'), m('gemini-2.5-pro')], need('hi'), { id: 'g', kind: 'gemini' }), ['gemini-2.5-flash', 'gemini-2.5-pro']);
+  assert.deepEqual(rankModels([m('claude-haiku-4-5'), m('claude-sonnet-4-5')], need('hi'), { id: 'c', kind: 'anthropic' }), ['claude-haiku-4-5', 'claude-sonnet-4-5']);
 });
 
 test('auto: a failed model cools down', () => {

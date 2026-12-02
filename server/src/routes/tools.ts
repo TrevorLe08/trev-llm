@@ -2,7 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { all, run } from '../core/db.ts';
+import { all, run, tx } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { decide } from '../tools/index.ts';
 import { disconnect, finishAuth, getServer, listServers, offTools, status, type McpRow } from '../tools/mcp.ts';
@@ -43,6 +43,14 @@ const publicServer = (r: McpRow) => ({
   enabled: !!r.enabled,
 });
 
+const sameOrigin = (a: string, b: string) => {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+};
+
 function save(id: string, b: McpBody, prev?: McpRow) {
   // Empty values mean "keep what was saved" so the UI never needs to know the secrets.
   const merge = (saved: string | undefined, next: Record<string, string>) => {
@@ -50,6 +58,7 @@ function save(id: string, b: McpBody, prev?: McpRow) {
     return JSON.stringify(Object.fromEntries(Object.entries(next).map(([k, v]) => [k, v === '' && k in old ? old[k] : v])));
   };
   const stdio = b.transport === 'stdio';
+  const prevHeaders = !stdio && prev && prev.transport === 'http' && sameOrigin(b.url, prev.url) ? prev.headers_json : undefined;
   run(
     `INSERT INTO mcp_servers (id, name, transport, command, args_json, env_json, url, headers_json, enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET name = excluded.name, transport = excluded.transport, command = excluded.command, args_json = excluded.args_json,
@@ -57,7 +66,7 @@ function save(id: string, b: McpBody, prev?: McpRow) {
        oauth_json = CASE WHEN url = excluded.url THEN oauth_json ELSE '{}' END`,
     id, b.name, b.transport,
     stdio ? b.command : '', JSON.stringify(stdio ? b.args : []), stdio ? merge(prev?.env_json, b.env) : '{}',
-    stdio ? '' : b.url, stdio ? '{}' : merge(prev?.headers_json, b.headers), b.enabled ? 1 : 0,
+    stdio ? '' : b.url, stdio ? '{}' : merge(prevHeaders, b.headers), b.enabled ? 1 : 0,
   );
 }
 
@@ -75,11 +84,10 @@ tools.post('/mcp', (req, res) => {
 // Claude Desktop / LM Studio style: { "mcpServers": { "name": { "command", "args", "env" } | { "url", "headers" } } }
 tools.post('/mcp/import', (req, res) => {
   const { mcpServers } = z.object({ mcpServers: z.record(z.string(), z.record(z.string(), z.unknown())) }).parse(req.body);
-  const names: string[] = [];
-  for (const [name, cfg] of Object.entries(mcpServers)) {
-    save(randomUUID(), McpBody.parse({ ...cfg, name, transport: cfg.url ? 'http' : 'stdio' }));
-    names.push(name);
-  }
+  // every server is checked before any is saved: one bad entry adds none
+  const bodies = Object.entries(mcpServers).map(([name, cfg]) => McpBody.parse({ ...cfg, name, transport: cfg.url ? 'http' : 'stdio' }));
+  tx(() => bodies.forEach((b) => save(randomUUID(), b)));
+  const names = bodies.map((b) => b.name);
   res.json({ added: names });
 });
 
@@ -148,7 +156,39 @@ tools.post('/skills/upload', zip.single('file'), (req, res) => {
 
 // A folder picked in the browser: each part's filename is its relative path ("my-skill/scripts/a.py").
 const MAX_FOLDER = 100 * 1024 * 1024;
-const folder = multer({ storage: multer.memoryStorage(), preservePath: true, limits: { fileSize: 20 * 1024 * 1024, files: 2000 } });
+const folderSizes = new WeakMap<Express.Request, number>();
+const boundedFolderMemory: multer.StorageEngine = {
+  _handleFile(req, file, cb) {
+    const chunks: Buffer[] = [];
+    let fileBytes = 0;
+    let failed = false;
+    const fail = (err: Error) => {
+      if (failed) return;
+      failed = true;
+      file.stream.resume();
+      cb(err);
+    };
+    file.stream.on('data', (chunk: Buffer) => {
+      if (failed) return;
+      fileBytes += chunk.length;
+      if (fileBytes > 20 * 1024 * 1024) return fail(new HttpError(413, 'A file in the folder is larger than 20 MB'));
+      const total = (folderSizes.get(req) ?? 0) + chunk.length;
+      if (total > MAX_FOLDER) return fail(new HttpError(413, 'The folder is larger than 100 MB'));
+      folderSizes.set(req, total);
+      chunks.push(chunk);
+    });
+    file.stream.on('limit', () => fail(new HttpError(413, 'A file in the folder is larger than 20 MB')));
+    file.stream.on('end', () => {
+      if (!failed) cb(null, { buffer: Buffer.concat(chunks), size: fileBytes } as Partial<Express.Multer.File>);
+    });
+    file.stream.on('error', (err) => fail(err));
+  },
+  _removeFile(_req, file, cb) {
+    (file as Partial<Express.Multer.File>).buffer = undefined;
+    cb(null);
+  },
+};
+const folder = multer({ storage: boundedFolderMemory, preservePath: true, limits: { fileSize: 20 * 1024 * 1024, files: 2000 } });
 tools.post(
   '/skills/upload-folder',
   (req, _res, next) => next(Number(req.headers['content-length'] ?? 0) > MAX_FOLDER ? new HttpError(413, 'The folder is larger than 100 MB') : undefined),

@@ -4,7 +4,7 @@ import { HttpError, friendlyError } from '../core/http.ts';
 import { modelError, type ModelError } from './model-errors.ts';
 import { routerApi, routerKey, scanModels } from './llama.ts';
 import { canStopThinking, isEmbeddingModel } from './gguf.ts';
-import { geminiLimits, isChatModel, modelId, vendorHeaders, vendorOf } from './vendors.ts';
+import { geminiLimits, isChatModel, isChatModelFor, modelId, vendorHeaders, vendorOf } from './vendors.ts';
 import { claudeClient } from './anthropic.ts';
 import { googleClient } from './gemini.ts';
 import { geminiEffort } from './gemini-effort.ts';
@@ -39,6 +39,7 @@ export interface ModelInfo {
   reasoning?: Effort[]; // reasoning_effort values the model takes; absent = no reasoning control
   price?: { input: number; cached: number | null; output: number }; // USD per million tokens, when the provider lists it (OpenRouter)
   icon?: string; // picked by the user: "lobe:<logo>" or an emoji; absent = guessed from the name in the browser
+  custom?: boolean; // added manually by the user for proxies lacking /models
 }
 
 // Lowest to highest. 'ultra' is the agent's level above max: sent as the model's highest (capEffort).
@@ -104,8 +105,23 @@ export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
     if (p.kind === 'anthropic') for await (const m of claudeClient(p).models.list({ limit: 1000 })) list.data.push(m);
     // 9router adds capabilities/context_length to the OpenAI model list; plain OpenAI servers don't.
     // Anthropic names its models in display_name and gives max_input_tokens; its capabilities are shaped differently.
+    // OpenRouter adds architecture, supported_parameters, reasoning, and name; Groq adds active and context_window; Mistral adds max_context_length and capabilities.completion_chat.
     type Extra = {
-      capabilities?: { vision?: boolean; reasoning?: boolean; thinkingCanDisable?: boolean; image_input?: { supported?: boolean }; effort?: Record<string, { supported?: boolean } | null> };
+      name?: string;
+      active?: boolean;
+      context_window?: number;
+      max_context_length?: number;
+      architecture?: { input_modalities?: string[]; output_modalities?: string[] };
+      supported_parameters?: string[];
+      reasoning?: { supported_efforts?: string[]; mandatory?: boolean } | null;
+      capabilities?: {
+        vision?: boolean;
+        reasoning?: boolean;
+        thinkingCanDisable?: boolean;
+        completion_chat?: boolean;
+        image_input?: { supported?: boolean };
+        effort?: Record<string, { supported?: boolean } | null>;
+      };
       context_length?: number;
       max_input_tokens?: number | null;
       display_name?: string;
@@ -113,15 +129,24 @@ export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
     };
     const limits = vendor === 'gemini' ? await geminiLimits(p.api_key) : new Map<string, { context: number; chat: boolean }>();
     return list.data
-      .filter((m) => isChatModel(vendor, m.id) && limits.get(modelId(m.id))?.chat !== false)
+      .filter((m) => isChatModelFor(p, m.id, m as Extra) && limits.get(modelId(m.id))?.chat !== false)
       .map((m) => {
         const x = m as typeof m & Extra;
-        // Claude lists each effort level it takes; 9router only says whether the model reasons
-        const own = p.kind === 'anthropic' ? EFFORTS.filter((e) => x.capabilities?.effort?.[e]?.supported) : [];
-        const reasoning = own.length ? own : x.capabilities?.reasoning ? ROUTED.slice(x.capabilities.thinkingCanDisable ? 0 : 1) : undefined;
-        const vision = x.capabilities?.vision ?? x.capabilities?.image_input?.supported;
-        const maxContext = x.context_length ?? x.max_input_tokens ?? limits.get(modelId(m.id))?.context ?? undefined;
-        return { id: modelId(m.id), name: x.display_name, vision, maxContext: maxContext || undefined, loaded: [], reasoning, price: priceOf(x.pricing) };
+        // Claude lists each effort level it takes; OpenRouter lists supported_efforts; 9router only says whether the model reasons
+        const own = vendorOf(p) === 'anthropic' ? EFFORTS.filter((e) => x.capabilities?.effort?.[e]?.supported) : [];
+        const orEfforts = Array.isArray(x.reasoning?.supported_efforts) ? EFFORTS.filter((e) => x.reasoning!.supported_efforts!.includes(e)) : [];
+        const reasoning = own.length
+          ? own
+          : orEfforts.length
+            ? orEfforts
+            : x.capabilities?.reasoning
+              ? ROUTED.slice(x.capabilities.thinkingCanDisable ? 0 : 1)
+              : x.supported_parameters?.includes('reasoning')
+                ? ROUTED.slice(1)
+                : undefined;
+        const vision = x.capabilities?.vision ?? x.capabilities?.image_input?.supported ?? (x.architecture?.input_modalities ? x.architecture.input_modalities.includes('image') : undefined);
+        const maxContext = x.context_length ?? x.context_window ?? x.max_context_length ?? x.max_input_tokens ?? limits.get(modelId(m.id))?.context ?? undefined;
+        return { id: modelId(m.id), name: x.display_name ?? x.name, vision, maxContext: maxContext || undefined, loaded: [], reasoning, price: priceOf(x.pricing) };
       });
   } catch (err) {
     throw new HttpError(502, friendlyError(err, p.name));
@@ -172,9 +197,25 @@ export function effortParams(info: ModelInfo | undefined, effort: Effort | undef
 // The model list plus what the app knows about each model: starred by the user, its icon, last error. Models the user
 // removed are left out (a router lists hundreds), so the pickers, Auto and the Models page never see them.
 export async function listModelsWithState(p: ProviderRow): Promise<ModelInfo[]> {
+  const customRows = all<{ model: string; name: string }>('SELECT model, name FROM model_custom WHERE provider_id = ? ORDER BY model', p.id);
+  const customMap = new Map(customRows.map((c) => [c.model, c.name]));
+  let upstream: ModelInfo[];
+  try {
+    upstream = await listModels(p);
+  } catch (err) {
+    if (!customRows.length) throw err;
+    upstream = [];
+  }
+  const seen = new Set(upstream.map((m) => m.id));
+  const merged: ModelInfo[] = [
+    ...upstream.map((m) => (customMap.has(m.id) ? { ...m, custom: true, ...(customMap.get(m.id) && { name: customMap.get(m.id) }) } : m)),
+    ...customRows.filter((c) => !seen.has(c.model)).map((c): ModelInfo => ({ id: c.model, ...(c.name && { name: c.name }), loaded: [], custom: true })),
+  ];
   const removed = new Set(all<{ model: string }>('SELECT model FROM model_removed WHERE provider_id = ?', p.id).map((r) => r.model));
   const stars = new Set(all<{ model: string }>('SELECT model FROM model_stars WHERE provider_id = ?', p.id).map((r) => r.model));
   const hidden = new Set(all<{ model: string }>('SELECT model FROM model_hidden WHERE provider_id = ?', p.id).map((r) => r.model));
   const icons = new Map(all<{ model: string; icon: string }>('SELECT model, icon FROM model_icons WHERE provider_id = ?', p.id).map((r) => [r.model, r.icon]));
-  return (await listModels(p)).filter((m) => !removed.has(m.id)).map((m) => ({ ...m, starred: stars.has(m.id), hidden: hidden.has(m.id), icon: icons.get(m.id), error: modelError(p.id, m.id) }));
+  return merged
+    .filter((m) => !removed.has(m.id))
+    .map((m) => ({ ...m, starred: stars.has(m.id), hidden: hidden.has(m.id), icon: icons.get(m.id), error: modelError(p.id, m.id) }));
 }

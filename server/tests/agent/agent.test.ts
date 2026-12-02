@@ -376,9 +376,13 @@ test('run_command runs in the working folder, asks per program, and gives the ex
   // nor another subcommand or flag of the same program
   assert.equal(runCmd.approvalKey({ command: 'git status --short' }), `agent:${work}:run:git status`);
   assert.equal(runCmd.approvalKey({ command: 'git reset --hard' }), `agent:${work}:run:git reset`);
-  assert.equal(runCmd.approvalKey({ command: 'python tests/run.py' }), `agent:${work}:run:python`);
+  assert.equal(runCmd.approvalKey({ command: 'python tests/run.py' }), `agent:${work}:run:python tests/run.py`);
   assert.equal(runCmd.approvalKey({ command: 'python -c "print(1)"' }), `agent:${work}:run:python -c "print(1)"`);
-  assert.equal(runCmd.approvalKey({ command: 'python -m pytest' }), `agent:${work}:run:python -m`);
+  assert.equal(runCmd.approvalKey({ command: 'python -c "import os"' }), `agent:${work}:run:python -c "import os"`);
+  assert.equal(runCmd.approvalKey({ command: 'cmd /c dir' }), `agent:${work}:run:cmd /c dir`);
+  assert.equal(runCmd.approvalKey({ command: 'curl https://example.com' }), `agent:${work}:run:curl https://example.com`);
+  assert.equal(runCmd.approvalKey({ command: 'rm ./tmp.txt' }), `agent:${work}:run:rm ./tmp.txt`);
+  assert.equal(runCmd.approvalKey({ command: 'python -m pytest' }), `agent:${work}:run:python -m pytest`);
   const r = await runCmd.run({ command: 'node -e "console.log(process.cwd())"' }, new AbortController().signal);
   assert.match(r.text, /^exit code: 0\nstdout:\n/);
   assert.ok(r.text.includes(work), r.text);

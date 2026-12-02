@@ -40,13 +40,16 @@ const config = (() => {
     return {};
   }
 })();
-let PORT = config.appPort ?? 7331;
+const validPort = (p) => Number.isInteger(p) && p >= 1 && p <= 65535;
+let PORT = validPort(config.appPort) ? config.appPort : 7331;
 if (!(await up(PORT)) && !(await take(PORT))) {
   PORT = await take(0);
-  console.log(`Another program holds port ${config.appPort ?? 7331}: Trev LLM moves to ${PORT} (kept from now on).`);
+  if (!validPort(PORT)) throw new Error('Could not acquire a valid local port');
+  console.log(`Another program holds port ${validPort(config.appPort) ? config.appPort : 7331}: Trev LLM moves to ${PORT} (kept from now on).`);
   mkdirSync(dirname(CONFIG), { recursive: true });
   writeFileSync(CONFIG, JSON.stringify({ ...config, appPort: PORT }, null, 2));
 }
+if (!validPort(PORT)) throw new Error('Invalid port');
 const ADDRESS = `http://localhost:${PORT}`;
 
 // The newest change among the files the page is built from.

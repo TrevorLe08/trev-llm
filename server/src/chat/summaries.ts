@@ -1,6 +1,6 @@
 import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions';
 import { all, get, run, type ProviderRow } from '../core/db.ts';
-import { HttpError, friendlyError } from '../core/http.ts';
+import { HttpError, friendlyError, transient } from '../core/http.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { getProvider } from '../models/providers.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
@@ -193,16 +193,19 @@ let running = false;
 export function startSummaries() {
   if (running) return;
   running = true;
-  void drain();
+  void drain().catch((err) => console.error('Summary queue stopped:', err)); // a database error must not crash the server
 }
 
 async function drain() {
-  for (;;) {
-    const job = get<JobRow>("SELECT * FROM summary_jobs WHERE status IN ('queued', 'running') ORDER BY created_at LIMIT 1");
-    if (!job) break;
-    await runJob(job);
+  try {
+    for (;;) {
+      const job = get<JobRow>("SELECT * FROM summary_jobs WHERE status IN ('queued', 'running') ORDER BY created_at LIMIT 1");
+      if (!job) break;
+      await runJob(job);
+    }
+  } finally {
+    running = false; // no await since the last look at the queue, so a job added meanwhile starts a new drain; an error never leaves it stuck
   }
-  running = false; // no await since the last look at the queue, so a job added meanwhile starts a new drain
 }
 
 const LEVEL0 =
@@ -224,7 +227,7 @@ async function summarise(job: JobRow, provider: ProviderRow, system: string, use
     const splitter = new ThinkSplitter();
     let text = '';
     try {
-      const r = await streamRound(provider, body, new AbortController().signal, () => {}, (c) => (text += splitter.push(c).content), { kind: 'summary' });
+      const r = await streamRound(provider, body, new AbortController().signal, () => {}, (c) => (text += splitter.push(c).content), { kind: 'summary', explicit: true });
       text += splitter.flush().content;
       run('UPDATE summary_jobs SET tokens = tokens + ? WHERE attachment_id = ?', (r.usage?.prompt_tokens ?? 0) + (r.usage?.completion_tokens ?? 0), job.attachment_id);
       const cut = cutOff(r);
@@ -233,6 +236,7 @@ async function summarise(job: JobRow, provider: ProviderRow, system: string, use
       else return text.trim();
     } catch (err) {
       error = friendlyError(err, provider.name);
+      if (!transient(err)) throw err instanceof HttpError ? err : new Error(error);
     }
   }
   throw new Error(`Failed after ${RETRIES + 1} tries: ${error}.`);

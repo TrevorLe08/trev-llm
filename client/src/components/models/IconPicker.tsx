@@ -10,6 +10,7 @@ import { IconView } from '@/components/models/ModelIcon.tsx';
 // What the logos are sorted into, as on icons.lobehub.com; "popular" are the ones a name or address is matched to.
 const GROUPS = [
   ['popular', 'Popular'],
+  ['all', 'All'],
   ['model', 'Models'],
   ['provider', 'Providers'],
   ['application', 'Apps'],
@@ -17,14 +18,18 @@ const GROUPS = [
 
 // The icon button beside a model or provider; it opens a picker of company logos and emoji. `guess` is what shows when
 // nothing is picked, `onPick(null)` goes back to it.
-export default function IconPicker({ name, icon, guess, onPick, size = 'size-4' }: { name: string; icon?: string; guess: Icon | null; onPick: (icon: string | null) => void; size?: string }) {
+export default function IconPicker({ name, icon, guess, onPick, size = 'size-4', modal }: { name: string; icon?: string; guess: Icon | null; onPick: (icon: string | null) => void; size?: string; modal?: boolean }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<'logos' | 'emoji'>(icon && !icon.startsWith(LOGO_PREFIX) ? 'emoji' : 'logos');
   const [group, setGroup] = useState<(typeof GROUPS)[number][0]>('popular');
   const [q, setQ] = useState('');
   const query = q.trim().toLowerCase();
   // a search looks through all of them
-  const shown = query ? LOGOS.filter((l) => `${l.label} ${l.key}`.toLowerCase().includes(query)) : LOGOS.filter((l) => (group === 'popular' ? l.popular : l.group === group));
+  const shown = query
+    ? LOGOS.filter((l) => `${l.label} ${l.key}`.toLowerCase().includes(query))
+    : group === 'all'
+      ? LOGOS
+      : LOGOS.filter((l) => (group === 'popular' ? l.popular : l.group === group));
   const pick = (v: string | null) => {
     onPick(v);
     setOpen(false);
@@ -33,7 +38,7 @@ export default function IconPicker({ name, icon, guess, onPick, size = 'size-4' 
     cn('flex size-8 cursor-pointer items-center justify-center rounded-md hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none', selected && 'bg-accent ring-1 ring-primary');
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root open={open} onOpenChange={setOpen} modal={modal}>
       <Popover.Trigger
         aria-label={`Icon of ${name}`}
         title="Change the icon"
@@ -76,7 +81,7 @@ export default function IconPicker({ name, icon, guess, onPick, size = 'size-4' 
                 />
               </label>
               {!query && (
-                <div className="mb-2 flex gap-1" role="tablist" aria-label="Logo groups">
+                <div className="mb-2 flex flex-wrap gap-1" role="tablist" aria-label="Logo groups">
                   {GROUPS.map(([g, label]) => (
                     <button key={g} role="tab" aria-selected={group === g} onClick={() => setGroup(g)} className={cn('cursor-pointer rounded-full px-3 py-1 text-xs font-medium text-muted-foreground hover:bg-accent', group === g && 'bg-primary/15 text-primary')}>
                       {label}

@@ -68,11 +68,15 @@ export function searchResults(html: string) {
     .flatMap((m, i) => {
       const href = /\bhref="([^"]+)"/.exec(m[1])?.[1];
       if (!href) return [];
-      const link = new URL(decode(href), 'https://duckduckgo.com');
-      const url = link.searchParams.get('uddg') ?? link.href; // the result's own address is inside the search site's link
-      if (/(^|\.)duckduckgo\.com$/.test(new URL(url).hostname)) return []; // an advertisement
-      const snippet = /class="[^"]*\bresult__snippet\b[^"]*"[^>]*>([\s\S]*?)<\/a>/.exec(html.slice(m.index, links[i + 1]?.index))?.[1] ?? '';
-      return [{ title: plain(m[2]), url, snippet: plain(snippet) }];
+      try {
+        const link = new URL(decode(href), 'https://duckduckgo.com');
+        const url = link.searchParams.get('uddg') ?? link.href; // the result's own address is inside the search site's link
+        if (/(^|\.)duckduckgo\.com$/.test(new URL(url).hostname)) return []; // an advertisement
+        const snippet = /class="[^"]*\bresult__snippet\b[^"]*"[^>]*>([\s\S]*?)<\/a>/.exec(html.slice(m.index, links[i + 1]?.index))?.[1] ?? '';
+        return [{ title: plain(m[2]), url, snippet: plain(snippet) }];
+      } catch {
+        return [];
+      }
     })
     .slice(0, MAX_RESULTS);
 }
@@ -165,7 +169,7 @@ export function webTools(approval: ApprovalSrc): [string, Entry][] {
       'web_search',
       {
         def: fn('web_search', `Search the web. Returns up to ${MAX_RESULTS} pages: title, address and a line of each. Read the one you need with web_fetch.`, { query: { type: 'string', description: 'A few words, as typed into a search engine' } }, ['query']),
-        approvalKey: () => (approval === 'all' ? null : 'agent:web:search'),
+        approvalKey: () => (approvalOf(approval) === 'all' ? null : 'agent:web:search'),
         run: async (a, signal) => {
           const query = String(a.query ?? '').trim();
           if (!query) return { ok: false, text: 'query is empty' };

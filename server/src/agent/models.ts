@@ -1,6 +1,7 @@
 import { all, type ConversationRow, type ProviderRow } from '../core/db.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
 import { assertMayUse } from '../chat/privacy.ts';
+import { guardOf } from '../chat/paid-guard.ts';
 import { ModelChoice, asSaved, choiceProvider, resolveChoice } from '../models/endpoint.ts';
 import { canStopThinking, isEmbeddingModel } from '../models/gguf.ts';
 import { scanModels } from '../models/llama.ts';
@@ -82,12 +83,24 @@ export async function resolveRequestedSubModel(
   currentProvider: ProviderRow,
   currentInfos: ModelInfo[] | undefined,
   conv?: ConversationRow,
+  opts?: { currentModel?: string; subTarget?: { provider: ProviderRow; model: string } | null },
 ): Promise<{ provider: ProviderRow; model: string; info?: ModelInfo } | { error: string }> {
+  const allowedUnderManualOnly = (p: ProviderRow, modelId: string) => {
+    const g = guardOf(p);
+    if (!g || g.unrestricted || !g.manualOnly) return true;
+    if (opts?.currentModel && p.id === currentProvider.id && modelId === opts.currentModel) return true;
+    if (opts?.subTarget && p.id === opts.subTarget.provider.id && modelId === opts.subTarget.model) return true;
+    return false;
+  };
+  const manualOnlyError = (p: ProviderRow) =>
+    `Model switching on Paid provider "${p.name}" is disabled while "Manual pick only" is on. Omit "model" to use the active model, or turn off "Manual pick only" in Settings → Providers.`;
+
   const currentList = currentInfos?.length ? currentInfos : await modelsForSubLookup(currentProvider);
   const currentHit = matchModelInfo(requested, currentList);
   if (currentHit) {
     try {
       assertMayUse(currentProvider, conv);
+      if (!allowedUnderManualOnly(currentProvider, currentHit.id)) return { error: manualOnlyError(currentProvider) };
       return { provider: currentProvider, model: currentHit.id, info: currentHit };
     } catch (err) {
       return { error: (err as Error).message };
@@ -97,6 +110,8 @@ export async function resolveRequestedSubModel(
   let blocked = false;
   const allowed: ProviderRow[] = [];
   for (const p of all<ProviderRow>('SELECT * FROM providers WHERE id != ?', currentProvider.id)) {
+    const g = guardOf(p);
+    if (g && !g.unrestricted && g.manualOnly && opts?.subTarget?.provider.id !== p.id) continue;
     try {
       assertMayUse(p, conv);
       allowed.push(p);
@@ -108,12 +123,13 @@ export async function resolveRequestedSubModel(
   const others = await Promise.all(allowed.map(async (p) => ({ p, list: await modelsForSubLookup(p) })));
   for (const { p, list } of others) {
     const hit = matchModelInfo(requested, list);
-    if (hit) return { provider: p, model: hit.id, info: hit };
+    if (hit && allowedUnderManualOnly(p, hit.id)) return { provider: p, model: hit.id, info: hit };
   }
 
   if (!currentList.length && others.every((o) => !o.list.length)) {
     try {
       assertMayUse(currentProvider, conv);
+      if (!allowedUnderManualOnly(currentProvider, requested)) return { error: manualOnlyError(currentProvider) };
       return { provider: currentProvider, model: requested };
     } catch (err) {
       return { error: (err as Error).message };

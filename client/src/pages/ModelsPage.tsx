@@ -1,7 +1,7 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { Fragment, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useShallow } from 'zustand/react/shallow';
 import { ArrowLeft, Cpu, Eye, EyeOff, MoreHorizontal, SlidersHorizontal, Star, FlaskConical, MessageSquare, RefreshCw, Search, Trash2, Undo2 } from 'lucide-react';
 import { useStore, type TestResult } from '@/state/store.ts';
@@ -228,6 +228,11 @@ export default function ModelsPage() {
                   <Button variant="outline" size="icon" onClick={() => void loadModels()} aria-label="Reload the model list" title="Reload the model list">
                     <RefreshCw />
                   </Button>
+                  {s.providerId && (
+                    <Button variant="outline" size="sm" asChild title="Connection, guardrails & model catalog">
+                      <Link to={`/settings/providers/${s.providerId}`}>Provider</Link>
+                    </Button>
+                  )}
                   <div className="relative w-64 sm:w-72">
                     <Search className="pointer-events-none z-10 absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
                     <Input className="pl-8" placeholder="Filter: words to match, -word to leave out…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter models" title="Every word must appear in the model's name, in any order; -word leaves those out" />

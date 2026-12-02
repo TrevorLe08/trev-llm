@@ -56,8 +56,14 @@ export default function ServerCard({ s, onChanged, onEdit }: { s: McpServer; onC
           <Button
             size="sm"
             onClick={() => {
-              window.open(st.authUrl, '_blank');
-              window.addEventListener('focus', onChanged, { once: true }); // back from the sign-in tab: show the new state
+              try {
+                const u = new URL(st.authUrl!);
+                if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('Unsupported sign-in URL');
+                window.open(u.href, '_blank', 'noopener,noreferrer');
+                window.addEventListener('focus', onChanged, { once: true }); // back from the sign-in tab: show the new state
+              } catch {
+                showError('Invalid sign-in URL');
+              }
             }}
           >
             <LogIn /> Sign in

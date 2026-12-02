@@ -23,6 +23,7 @@ const MAX_ITEMS = 150; // things to click listed in one result
 const IDLE_MS = 5 * 60_000; // an unused browser is closed
 const SETTLE_MS = 5000; // the longest a click waits for the page to finish loading
 const MAX_HOLD_MS = 5000;
+const MAX_PROBLEMS = 200;
 // A key as the model writes it, as the browser names it: "space" is " ", "ctrl" Control, a letter is lower case (a page
 // checks e.key === 'w'; "W" would be a shifted one).
 const KEYS: Record<string, string> = { space: ' ', spacebar: ' ', ctrl: 'Control', control: 'Control', cmd: 'Meta', meta: 'Meta', win: 'Meta', alt: 'Alt', option: 'Alt', shift: 'Shift', esc: 'Escape', escape: 'Escape', enter: 'Enter', return: 'Enter', tab: 'Tab', del: 'Delete', delete: 'Delete', backspace: 'Backspace', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', pageup: 'PageUp', pagedown: 'PageDown', home: 'Home', end: 'End' };
@@ -45,6 +46,7 @@ interface Session {
   timer?: NodeJS.Timeout;
   frame?: Buffer; // the page as it looks now (the screencast's latest picture), for the browser view
   watchers: Set<(frame: Buffer | null) => void>; // the views showing it live; null when it closes
+  cleanups: Set<() => void>; // page/screencast timer cleanups
   cursor: [number, number]; // where the mouse is, in the window's pixels
   n: number; // which browser this is, so a view reconnects to a new one
   byUser: string[]; // what the user did in the browser view since the agent's last result
@@ -56,7 +58,16 @@ interface Session {
 }
 type Wheel = { x: number; y: number; dx: number; dy: number };
 const sessions = new Map<string, Session>(); // one per chat: two runs never move each other's page
+const opening = new Map<string, Promise<Session>>(); // in-flight per-key browser launches
 let browsers = 0; // browsers started, for Session.n
+const pushProblem = (s: Session, msg: string) => {
+  s.problems.push(msg);
+  if (s.problems.length > MAX_PROBLEMS) s.problems.splice(0, s.problems.length - MAX_PROBLEMS);
+};
+const unshiftProblem = (s: Session, msg: string) => {
+  s.problems.unshift(msg);
+  if (s.problems.length > MAX_PROBLEMS) s.problems.length = MAX_PROBLEMS;
+};
 // The desktop app's browser: webviews laid over the browser view (desktop/src-tauri), one per tab of each chat, driven
 // through their DevTools port. Set, the chats' browsers open there; the web app and `pnpm dev` keep the headless one.
 let nativePort: number | null = null;
@@ -174,9 +185,17 @@ function addressOf(target: string, dirs: string | string[] | null): { url: strin
 }
 
 export async function closeBrowser(key: string) {
+  await opening.get(key)?.catch(() => undefined);
   const s = sessions.get(key);
   sessions.delete(key);
   frames.delete(key); // a size picked to try the page at ends with the browser
+  viewSize.delete(key);
+  holds.delete(key);
+  acting.delete(key);
+  if (s) {
+    for (const clean of s.cleanups) clean();
+    s.cleanups.clear();
+  }
   clearTimeout(s?.timer);
   if (s) unwatch(s);
   if (!s?.native) return void (await s?.browser.close().catch(() => undefined));
@@ -184,6 +203,22 @@ export async function closeBrowser(key: string) {
   await s.browser.disconnect().catch(() => undefined);
   for (const t of s.tabs) if (t.label) emit({ type: 'close', label: t.label });
 }
+
+export async function closeAllBrowsers() {
+  await Promise.allSettled([...sessions.keys()].map(closeBrowser));
+}
+
+process.on('exit', () => {
+  for (const s of sessions.values()) {
+    if (!s.native) {
+      try {
+        s.browser.process()?.kill();
+      } catch {
+        // ignore exit cleanup errors
+      }
+    }
+  }
+});
 
 // The views showing the page are told it closed, once; a frame the screencast sends while it closes reaches none
 function unwatch(s: Session) {
@@ -376,6 +411,12 @@ async function setUp(s: Session, page: Page, key: string, dir: string | string[]
   let last: string | undefined;
   let shooting = false;
   let still: NodeJS.Timeout | undefined;
+  const stopStill = () => clearTimeout(still);
+  s.cleanups.add(stopStill);
+  page.once('close', () => {
+    stopStill();
+    s.cleanups.delete(stopStill);
+  });
   cdp?.on('Page.screencastFrame', (f) => {
     void cdp!.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => undefined);
     if (shooting || f.data === last) return;
@@ -391,16 +432,16 @@ async function setUp(s: Session, page: Page, key: string, dir: string | string[]
     }, 150);
   });
   await cdp?.send('Page.startScreencast', { format: 'jpeg', quality: 80 });
-  page.on('pageerror', (e) => s.problems.push(`script error: ${(e as Error).message}`));
-  page.on('console', (m) => m.type() === 'error' && s.problems.push(`console: ${m.text()}`));
-  page.on('requestfailed', (r) => r.url() !== s.blocked && s.problems.push(`failed to load ${r.url()}: ${r.failure()?.errorText ?? ''}`));
+  page.on('pageerror', (e) => pushProblem(s, `script error: ${(e as Error).message}`));
+  page.on('console', (m) => m.type() === 'error' && pushProblem(s, `console: ${m.text()}`));
+  page.on('requestfailed', (r) => r.url() !== s.blocked && pushProblem(s, `failed to load ${r.url()}: ${r.failure()?.errorText ?? ''}`));
   // alert and confirm hold the page until answered
   page.on('dialog', (d) => {
-    s.problems.push(`the page showed a ${d.type()} box: "${d.message()}" (answered OK)`);
+    pushProblem(s, `the page showed a ${d.type()} box: "${d.message()}" (answered OK)`);
     void d.accept().catch(() => undefined);
   });
   page.on('popup', (p) => {
-    s.problems.push('the click opened a new tab, which was closed: open its address with browser_open to go there');
+    pushProblem(s, 'the click opened a new tab, which was closed: open its address with browser_open to go there');
     void p?.close().catch(() => undefined);
   });
   // a link or a form that leaves this computer is stopped before anything is sent; what the page itself loads (fonts, scripts) is not
@@ -432,28 +473,56 @@ async function session(key: string, dir: string | string[] | null, open: boolean
   if (s && !s.browser.connected) s = undefined;
   if (!s) {
     if (!open) throw new Error('No page is open: call browser_open first.');
-    // in the desktop app, a webview of its own for this chat's first tab; where that fails, a headless browser
-    let browser: Browser | undefined;
-    let page: Page | undefined;
-    const label = nativePort ? labelFor(key) : undefined;
-    if (nativePort && label) {
+    let pending = opening.get(key);
+    if (!pending) {
+      pending = (async () => {
+        // in the desktop app, a webview of its own for this chat's first tab; where that fails, a headless browser
+        let browser: Browser | undefined;
+        let page: Page | undefined;
+        const label = nativePort ? labelFor(key) : undefined;
+        if (nativePort && label) {
+          try {
+            browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${nativePort}`, defaultViewport: null });
+            page = await nativePage(browser, label);
+          } catch {
+            await browser?.disconnect().catch(() => undefined);
+            emit({ type: 'close', label });
+            browser = page = undefined;
+          }
+        }
+        const native = !!page;
+        browser ??= await headless();
+        page ??= await browser.newPage();
+        const made: Session = {
+          browser,
+          page,
+          tabs: [],
+          lastTab: 0,
+          problems: [],
+          blocked: '',
+          watchers: new Set(),
+          cleanups: new Set(),
+          cursor: [640, 400],
+          n: ++browsers,
+          byUser: [],
+          fit: !frames.get(key),
+          native,
+        };
+        browser.on('disconnected', () => unwatch(made)); // the browser crashed or was closed: the live views end too
+        await setUp(made, page, key, dir, native ? label : undefined);
+        sessions.set(key, made);
+        if (holds.has(key)) await hands(made, true);
+        return made;
+      })();
+      opening.set(key, pending);
       try {
-        browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${nativePort}`, defaultViewport: null });
-        page = await nativePage(browser, label);
-      } catch {
-        await browser?.disconnect().catch(() => undefined);
-        emit({ type: 'close', label });
-        browser = page = undefined;
+        s = await pending;
+      } finally {
+        if (opening.get(key) === pending) opening.delete(key);
       }
+    } else {
+      s = await pending;
     }
-    const native = !!page;
-    browser ??= await headless();
-    page ??= await browser.newPage();
-    const made: Session = (s = { browser, page, tabs: [], lastTab: 0, problems: [], blocked: '', watchers: new Set(), cursor: [640, 400], n: ++browsers, byUser: [], fit: !frames.get(key), native });
-    browser.on('disconnected', () => unwatch(made)); // the browser crashed or was closed: the live views end too
-    await setUp(made, page, key, dir, native ? label : undefined);
-    sessions.set(key, s);
-    if (holds.has(key)) await hands(s, true);
   }
   clearTimeout(s.timer);
   // an unused headless browser is closed; the desktop one stays, as the user may be looking at it
@@ -607,7 +676,9 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
     const s = sessions.get(key);
     if (s?.native) await think(s, null);
     try {
-      return await Promise.race([work(), stopping]);
+      const workPromise = work();
+      workPromise.catch(() => undefined);
+      return await Promise.race([workPromise, stopping]);
     } finally {
       acting.delete(key);
       if (holds.has(key)) await hands(sessions.get(key), true);
@@ -741,7 +812,7 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
         ),
         // the user is asked before a browser opens in front of them (unless the run may do anything); going to another
         // page in an open one only looks, and only at this computer
-        approvalKey: () => (approvalOf(approval) === 'all' || sessions.get(key)?.browser.connected ? null : `agent:${scopeKey}:browser-open`),
+        approvalKey: () => (mustPlan ? `${PLAN_KEY}agent:${scopeKey}:browser-open` : approvalOf(approval) === 'all' || sessions.get(key)?.browser.connected ? null : `agent:${scopeKey}:browser-open`),
         run: (a, signal) =>
           during(signal, async () => {
             const sized = !!(a.device || a.width || a.height);
@@ -762,7 +833,7 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
             s.blocked = '';
             if (sized) await resizeTo(key, s, a);
             const res = await s.page.goto(url, { waitUntil: 'networkidle0', timeout: 30_000 });
-            if (res && !res.ok()) s.problems.unshift(`the page answered ${res.status()} ${res.statusText()}`);
+            if (res && !res.ok()) unshiftProblem(s, `the page answered ${res.status()} ${res.statusText()}`);
             return look(s, dir, '', true);
           }),
       },
@@ -1143,7 +1214,7 @@ export async function userInput(key: string, dir: string | string[] | null, i: z
     s.blocked = '';
     note(`opened ${to.url}`);
     const res = await s.page.goto(to.url, nav);
-    if (res && !res.ok()) s.problems.push(`the page answered ${res.status()} ${res.statusText()}`);
+    if (res && !res.ok()) pushProblem(s, `the page answered ${res.status()} ${res.statusText()}`);
   } else if (i.kind === 'back' || i.kind === 'forward' || i.kind === 'reload') {
     note(i.kind === 'reload' ? 'reloaded it' : `went ${i.kind}`);
     await (i.kind === 'back' ? s.page.goBack(nav) : i.kind === 'forward' ? s.page.goForward(nav) : s.page.reload(nav));

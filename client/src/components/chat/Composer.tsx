@@ -1,15 +1,17 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router';
+import { useNavigate, Link } from 'react-router';
 import { toast } from 'sonner';
-import { ArrowUp, BookOpenText, Cloud, Paperclip, Plus, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, ArrowUp, BookOpenText, Cloud, Paperclip, Plus, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X, type LucideIcon } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { showError, toggleOverview, toggleSearchFirst, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
 import { compact, say, send, setConversationApproval, stop } from '@/state/chat.ts';
 import { selectedModel } from '@/state/models.ts';
-import { conversationQuery, notebookQuery, skillsQuery } from '@/api/queries.ts';
-import { confirmCloudSend, confirmSecretSend, useDestination } from '@/state/privacy.ts';
+import { conversationQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
+import { confirmCloudSend, confirmLargePaidPrompt, confirmSecretSend, useDestination } from '@/state/privacy.ts';
+import { estTokens } from '@/lib/tokens.ts';
+import { formatTokenCount, guardDisabledReasons, paidGuardStatus } from '@/lib/paid-guard.ts';
 import { onCompose, onReply, takeReply } from '@/components/ui-intelligent/compose.ts';
 import { addProjectFiles } from '@/state/projects.ts';
 import { addSources } from '@/state/notebooks.ts';
@@ -44,11 +46,20 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const searchFirst = useStore((s) => s.searchFirst);
   const shareProfile = useStore((s) => s.shareProfile);
   const shareWithCloud = useStore((s) => s.shareWithCloud);
-  const chat = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId }).data?.conversation;
+  const convData = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId }).data;
+  const chat = convData?.conversation;
   const inProject = projectId ?? chat?.project_id ?? undefined; // files dropped here go to this project, not into a message
   const inNotebook = notebookId ?? chat?.notebook_id ?? undefined; // …or become this notebook's sources
   const { provider, cloud, blocked } = useDestination(inProject);
-  const prepared = useQuery({ ...notebookQuery(inNotebook ?? ''), enabled: !!inNotebook }).data?.sources.some((s) => s.selected && s.summary?.status === 'done' && !s.summary.stale);
+  const projectTokens = useQuery({ ...projectQuery(inProject ?? ''), enabled: !!inProject }).data?.tokens ?? 0;
+  const notebookData = useQuery({ ...notebookQuery(inNotebook ?? ''), enabled: !!inNotebook }).data;
+  const prepared = notebookData?.sources.some((s) => s.selected && s.summary?.status === 'done' && !s.summary.stale);
+  const notebookTokens = searchFirst
+    ? 0
+    : Math.min(
+        (notebookData?.sources ?? []).filter((s) => s.selected).reduce((n, s) => n + s.tokens, 0),
+        overview ? 12_000 : 8_000,
+      );
   const navigate = useNavigate();
   const streaming = useStore((s) => !!s.streaming);
   // an agent run working here takes messages without being stopped: they go in before its next step
@@ -56,6 +67,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const [text, setText] = useState('');
   const [quote, setQuote] = useState(''); // Reply in the chat's right-click menu: sent as a Markdown quote before the text
   const [files, setFiles] = useState<Attachment[]>([]);
+  const fileBytes = useRef(new Map<string, number>());
   const [pending, setPending] = useState<string[]>([]); // names still uploading
   const [adding, setAdding] = useState(''); // progress of files going to the project
   const fileInput = useRef<HTMLInputElement>(null);
@@ -165,6 +177,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
         form.append('files', f);
         try {
           const added = await api<Attachment[]>('/uploads', 'POST', form);
+          for (const a of added) fileBytes.current.set(a.id, f.size);
           setFiles((prev) => [...prev, ...added]);
         } catch (e) {
           showError((e as Error).message);
@@ -223,8 +236,18 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
     // a project's files go along once its first chat starts; attached files every time they are new
     if (!(await confirmCloudSend(provider, files.length, conversationId ? undefined : projectId, conversationId ? undefined : notebookId))) return;
     if (!(await confirmSecretSend(provider, text))) return;
-    const said =command ? body : skillsAhead + (quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text}` : text);
-    void send(conversationId, said, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId, notebookId, agentDir)), projectId, notebookId, agentDir, agent, agentProjectId);
+    const said = command ? body : skillsAhead + (quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text}` : text);
+    const lastPrompt = [...(convData?.messages ?? [])].reverse().find((m) => m.role === 'assistant' && m.stats?.promptTokens)?.stats?.promptTokens;
+    const historyEst = lastPrompt ?? (convData?.messages ?? []).reduce((a, m) => a + estTokens(m.content), 0);
+    const filesEst = files.reduce((a, f) => a + (f.mime.startsWith('image/') ? 1000 : Math.ceil((fileBytes.current.get(f.id) ?? 4000) / 4)), 0);
+    const estTotal = historyEst + estTokens(said) + filesEst + (!conversationId ? projectTokens + notebookTokens : 0);
+    const threshold = provider?.category === 'paid' && provider.guard && !provider.guard.unrestricted ? provider.guard.largePromptThreshold : 0;
+    let confirmedLargePrompt = false;
+    if (threshold > 0 && estTotal > threshold) {
+      if (!(await confirmLargePaidPrompt(provider, estTotal))) return;
+      confirmedLargePrompt = true;
+    }
+    void send(conversationId, said, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId, notebookId, agentDir)), projectId, notebookId, agentDir, agent, agentProjectId, confirmedLargePrompt || undefined);
     setText('');
     setQuote('');
     setFiles([]);
@@ -293,6 +316,12 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   };
 
   const canSend = !uploading && !!(text.trim() || files.length || chosen.length || cmd);
+  const guardStatus = paidGuardStatus(provider);
+  const disabledReasons = provider?.guard ? guardDisabledReasons(provider.guard) : [];
+  const agentUnlimitedOnPaid = isAgent && provider?.category === 'paid' && !!agent?.unlimited;
+  const quotaRatio = provider?.dailyUsage && provider.dailyUsage.limit > 0 ? provider.dailyUsage.ratio : 0;
+  const showReducedBanner = guardStatus === 'reduced' || (provider?.category === 'paid' && guardStatus !== 'unrestricted' && agentUnlimitedOnPaid);
+  const bannerReasons = [...disabledReasons, ...(agentUnlimitedOnPaid ? ['Agent caps overridden'] : [])];
 
   return (
     <div className="relative px-4 pb-4">
@@ -305,6 +334,39 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       {/* the strip and the box in one frame, as Antigravity's: three layers apart, the page, the frame and the box,
           tinted softly by the theme's accent while keeping background-picture blur intact */}
       <div className="composer-frame mx-auto max-w-4xl rounded-[1.75rem] border p-1">
+      {guardStatus === 'unrestricted' && provider && (
+        <div role="status" className="mx-1 mt-1 mb-0.5 flex items-center gap-2 rounded-2xl border border-destructive/30 bg-destructive/15 px-3 py-1.5 text-xs font-medium text-destructive">
+          <AlertTriangle className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            Paid API ({provider.name}) · Unrestricted mode — all token, Agent, prompt &amp; loop protections are OFF.
+          </span>
+          <Link to={`/settings/providers/${provider.id}?tab=guardrails`} className="shrink-0 underline underline-offset-2 hover:opacity-80">
+            Settings
+          </Link>
+        </div>
+      )}
+      {showReducedBanner && provider && (
+        <div role="status" className="mx-1 mt-1 mb-0.5 flex items-center gap-2 rounded-2xl border border-destructive/25 bg-destructive/10 px-3 py-1.5 text-xs font-medium text-destructive">
+          <AlertTriangle className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate" title={bannerReasons.join(', ')}>
+            Paid API ({provider.name}) · Protections off: {bannerReasons.join(' · ')}
+          </span>
+          <Link to={`/settings/providers/${provider.id}?tab=guardrails`} className="shrink-0 underline underline-offset-2 hover:opacity-80">
+            Settings
+          </Link>
+        </div>
+      )}
+      {guardStatus === 'protected' && !agentUnlimitedOnPaid && quotaRatio >= 0.8 && provider?.dailyUsage && (
+        <div role="status" className={cn('mx-1 mt-1 mb-0.5 flex items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs font-medium', quotaRatio >= 1 ? 'border-destructive/30 bg-destructive/15 text-destructive' : 'border-amber-500/30 bg-amber-500/15 text-amber-700 dark:text-amber-400')}>
+          <AlertTriangle className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            Daily quota for {provider.name}: {Math.round(quotaRatio * 100)}% ({formatTokenCount(provider.dailyUsage.used)} / {formatTokenCount(provider.dailyUsage.limit)} tokens)
+          </span>
+          <Link to={`/settings/providers/${provider.id}?tab=guardrails`} className="shrink-0 underline underline-offset-2 hover:opacity-80">
+            Settings
+          </Link>
+        </div>
+      )}
       <ChatStrip lockedProviderId={conversationId ? chat?.provider_id : null} projectId={inProject}>
         {strip}
       </ChatStrip>

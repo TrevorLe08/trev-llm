@@ -13,6 +13,7 @@ import { openaiClient } from '../models/providers.ts';
 import { modelId, vendorOf } from '../models/vendors.ts';
 import type { Entry } from '../tools/index.ts';
 import { assertMayUse } from './privacy.ts';
+import { checkPaidRequest } from './paid-guard.ts';
 import { addProjectFile, fn, projectFiles, projectPath } from './projects.ts';
 import { allMessages, attachmentIdsOf } from './store.ts';
 
@@ -90,11 +91,16 @@ async function googlePicture(p: ProviderRow, model: string, prompt: string, aspe
     const r = await ai.models.generateImages({ model, prompt, config: { numberOfImages: 1, aspectRatio: aspect, abortSignal: signal } });
     const g = r.generatedImages?.[0];
     if (!g?.image?.imageBytes) throw new Error(`The model sent no picture${g?.raiFilteredReason ? `: ${g.raiFilteredReason}` : ''}`);
-    return { bytes: Buffer.from(g.image.imageBytes, 'base64'), input: 0, output: 0 };
+    return { bytes: Buffer.from(g.image.imageBytes, 'base64'), input: 0, cached: undefined, output: 0 };
   }
   const b = geminiBody(prompt, aspect, inputs);
   const r = await ai.models.generateContent({ model, contents: b.contents, config: { ...b.config, abortSignal: signal } });
-  return { bytes: geminiPicture(r), input: r.usageMetadata?.promptTokenCount ?? 0, output: r.usageMetadata?.candidatesTokenCount ?? 0 };
+  return {
+    bytes: geminiPicture(r),
+    input: r.usageMetadata?.promptTokenCount ?? 0,
+    cached: r.usageMetadata?.cachedContentTokenCount || undefined,
+    output: (r.usageMetadata?.candidatesTokenCount ?? 0) + (r.usageMetadata?.thoughtsTokenCount ?? 0),
+  };
 }
 
 // One picture from `prompt`, starting from `inputs` when given (an edit). Refused for a cloud provider in local-only
@@ -102,6 +108,7 @@ async function googlePicture(p: ProviderRow, model: string, prompt: string, aspe
 export async function makeImage(c: ImageChoice, o: { prompt: string; aspect?: Aspect; inputs?: Picture[]; conv?: Pick<ConversationRow, 'id' | 'project_id'> }, signal?: AbortSignal): Promise<Picture> {
   const p = choiceProvider(c);
   assertMayUse(p, o.conv);
+  checkPaidRequest(p, { kind: 'image', conversationId: o.conv?.id, isExplicit: true, consumeBypass: true });
   const aspect = o.aspect ?? defaultAspect();
   const inputs = o.inputs ?? [];
   const use = { kind: 'image' as const, conversationId: o.conv?.id };
@@ -109,7 +116,7 @@ export async function makeImage(c: ImageChoice, o: { prompt: string; aspect?: As
   const vendor = vendorOf(p);
   if (apiOf(p, c) === 'gemini') {
     const r = await googlePicture(p, modelId(c.model), o.prompt, aspect, inputs, signal);
-    logUsage(use, p.id, c.model, { input: r.input, output: r.output });
+    logUsage(use, p.id, c.model, { input: r.input, cached: r.cached, output: r.output });
     bytes = r.bytes;
   } else {
     const client = await openaiClient(p);
@@ -132,8 +139,19 @@ export async function makeImage(c: ImageChoice, o: { prompt: string; aspect?: As
       vendor === 'openai' && inputs.length
         ? await client.images.edit({ model: c.model, prompt: o.prompt, image: await Promise.all(inputs.map((x, i) => toFile(x.bytes, `input-${i}${EXT[x.mime]}`, { type: x.mime }))), size }, { signal })
         : await generate(true).catch((err) => (vendor !== 'openai' && sizeRefused(err) ? generate(false) : Promise.reject(err)));
-    const u = r.usage as { input_tokens?: number; output_tokens?: number } | undefined;
-    logUsage(use, p.id, c.model, { input: u?.input_tokens ?? 0, output: u?.output_tokens ?? 0 });
+    const u = r.usage as {
+      input_tokens?: number;
+      prompt_tokens?: number;
+      output_tokens?: number;
+      completion_tokens?: number;
+      input_tokens_details?: { cached_tokens?: number };
+      prompt_tokens_details?: { cached_tokens?: number };
+    } | undefined;
+    logUsage(use, p.id, c.model, {
+      input: u?.input_tokens ?? u?.prompt_tokens ?? 0,
+      cached: u?.input_tokens_details?.cached_tokens ?? u?.prompt_tokens_details?.cached_tokens,
+      output: u?.output_tokens ?? u?.completion_tokens ?? 0,
+    });
     const d = r.data?.[0];
     if (d?.b64_json) bytes = Buffer.from(d.b64_json, 'base64');
     else if (d?.url) bytes = new Uint8Array(await (await fetch(d.url, { signal })).arrayBuffer());

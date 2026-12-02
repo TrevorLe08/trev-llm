@@ -9,6 +9,7 @@ import { allMessages, attachmentIdsOf, dropUnusedAttachments, flushDeleted, shot
 import { closeBrowser } from '../agent/browser.ts';
 import { dropSnapshots } from '../agent/snapshot.ts';
 import { agentFolders } from '../agent/tools.ts';
+import { cancelWait } from '../agent/waits.ts';
 
 export interface AgentProject {
   id: string;
@@ -96,7 +97,10 @@ agentProjects.patch('/:id', (req, res) => {
 agentProjects.delete('/:id', (req, res) => {
   const p = getAgentProject(req.params.id);
   const convs = all<{ id: string }>('SELECT id FROM conversations WHERE agent_project_id = ?', p.id);
-  for (const { id } of convs) activeJob(id)?.ac.abort();
+  for (const { id } of convs) {
+    cancelWait(id);
+    activeJob(id)?.ac.abort();
+  }
   const files = convs.flatMap(({ id }) => {
     const msgs = allMessages(id);
     return [...attachmentIdsOf(msgs), ...shotIdsOf(msgs)];

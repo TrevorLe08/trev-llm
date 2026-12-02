@@ -41,13 +41,15 @@ export function parkRun(conversationId: string, reply: string, dirs: string[], a
   wait.cancel = watchBackground(dirs, job, until, minutes * 60_000, (why) => {
     if (waits.get(conversationId) !== wait) return; // cancelled, or another wait took its place
     waits.delete(conversationId);
-    void readBackground(dirs, job).then((out) => {
-      const what =
-        why === 'ended' ? `${job} has ended.`
-        : why === 'matched' ? `${job} printed what you waited for (${until!.source}).`
-        : `${minutes} min passed and ${job} still runs: check whether it is stuck before you wait again.`;
-      resume(`${WAIT_LEAD} ${what}\n${out}`);
-    });
+    void readBackground(dirs, job)
+      .then((out) => {
+        const what =
+          why === 'ended' ? `${job} has ended.`
+          : why === 'matched' ? `${job} printed what you waited for (${until!.source}).`
+          : `${minutes} min passed and ${job} still runs: check whether it is stuck before you wait again.`;
+        resume(`${WAIT_LEAD} ${what}\n${out}`);
+      })
+      .catch(() => undefined);
   });
   waits.set(conversationId, wait);
 }

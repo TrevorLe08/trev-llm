@@ -1,11 +1,12 @@
 import { api, sse } from '@/api/client.ts';
-import { conversationQuery, queryClient, refreshAgentProjects, refreshConversations, setConversation } from '@/api/queries.ts';
+import { conversationQuery, notebookQuery, projectQuery, providersQuery, queryClient, refreshAgentProjects, refreshConversations, setConversation } from '@/api/queries.ts';
 import { isLocal, isOnline } from '@/api/network.ts';
 import type { AgentOptions, ConvView, Round, Stats, ToolCall } from '@/types.ts';
 import { effortOf } from '@/types.ts';
 import { estTokens } from '@/lib/tokens.ts';
 import { get, guard, set, showError } from '@/state/store.ts';
 import { AUTO, currentProvider, loadModels, selectedModel } from '@/state/models.ts';
+import { confirmLargePaidPrompt } from '@/state/privacy.ts';
 import { askToNotify, notifyAgent } from '@/lib/notify.ts';
 import { toast } from 'sonner';
 import { ask } from '@/components/layout/AskDialog.tsx';
@@ -48,12 +49,47 @@ export async function deleteConversations(ids: string[]) {
   });
 }
 
-async function stream(path: string, body: object) {
+function estimateStreamTokens(opts: { conversationId?: string; messageId?: string; content?: string; filesEst?: number; projectId?: string; notebookId?: string }): number {
+  let convView = opts.conversationId ? queryClient.getQueryData(conversationQuery(opts.conversationId).queryKey) : undefined;
+  if (!convView && opts.messageId) {
+    for (const [, data] of queryClient.getQueriesData<ConvView>({ queryKey: ['conversation'] })) {
+      if (data?.messages.some((m) => m.id === opts.messageId)) {
+        convView = data;
+        break;
+      }
+    }
+  }
+  const lastPrompt = [...(convView?.messages ?? [])].reverse().find((m) => m.role === 'assistant' && m.stats?.promptTokens)?.stats?.promptTokens;
+  const historyEst = lastPrompt ?? (convView?.messages ?? []).reduce((a, m) => a + estTokens(m.content), 0);
+  const projectEst = !convView && opts.projectId ? (queryClient.getQueryData(projectQuery(opts.projectId).queryKey)?.tokens ?? 0) : 0;
+  let notebookEst = 0;
+  if (!convView && opts.notebookId && !get().searchFirst) {
+    const nb = queryClient.getQueryData(notebookQuery(opts.notebookId).queryKey);
+    const selectedTokens = (nb?.sources ?? []).filter((s) => s.selected).reduce((n, s) => n + s.tokens, 0);
+    notebookEst = Math.min(selectedTokens, get().overview ? 12_000 : 8_000);
+  }
+  return historyEst + estTokens(opts.content ?? '') + (opts.filesEst ?? 0) + projectEst + notebookEst;
+}
+
+async function stream(
+  path: string,
+  body: object,
+  opts?: { conversationId?: string; messageId?: string; content?: string; filesEst?: number; confirmedLargePrompt?: boolean },
+) {
   if (get().streaming || following) return; // one reply at a time: a double click on Send would start two
   const { providerId, model, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, profile, effort, agentEffort, style, intelligentUi } = get();
   if (!model) return showError('No model selected');
   const p = currentProvider();
   if (!isOnline() && !isLocal(p)) return showError(`No internet connection: ${p?.name ?? 'this provider'} can't be reached. Local models (llama.cpp) still work.`);
+  let confirmLargePrompt = opts?.confirmedLargePrompt;
+  const threshold = p?.category === 'paid' && p.guard && !p.guard.unrestricted ? p.guard.largePromptThreshold : 0;
+  if (!confirmLargePrompt && threshold > 0) {
+    const est = estimateStreamTokens(opts ?? {});
+    if (est > threshold) {
+      if (!(await confirmLargePaidPrompt(p, est))) return;
+      confirmLargePrompt = true;
+    }
+  }
   // Who you are goes to local models only, unless allowed in Settings → Privacy.
   const personal = isLocal(p) || shareWithCloud;
   const user = shareProfile && personal ? { name: profile.name, bio: profile.bio } : undefined; // email stays in the browser
@@ -62,7 +98,19 @@ async function stream(path: string, body: object) {
   const thinks = model === AUTO || !!selectedModel()?.reasoning?.length;
   // a chat with Auto and no level picked sends none: the decision model picks it per message (server: Medium without one)
   const levels = thinks ? { ...(model === AUTO && !effort ? {} : { effort: effortOf(effort, false) }), agentEffort: effortOf(agentEffort, true) } : {};
-  await follow(path, { providerId, model, tools: toolsEnabled, overview, searchFirst, ui: intelligentUi, user, ...levels, style, ...body }); // prompt + params: the server uses the model's saved settings
+  await follow(path, {
+    providerId,
+    model,
+    tools: toolsEnabled,
+    overview,
+    searchFirst,
+    ui: intelligentUi,
+    user,
+    ...levels,
+    style,
+    ...(confirmLargePrompt && { confirmLargePrompt: true }),
+    ...body,
+  }); // prompt + params: the server uses the model's saved settings
 }
 
 // Re-attaches to a reply the server is still generating (after a reload, or coming back to that chat).
@@ -77,7 +125,7 @@ export async function resume(conversationId: string, messageId: string) {
 let following = false; // a stream is open (set before its first event arrives)
 
 // Reads a reply's event stream into the store. With a body it starts the reply; without, it follows one already running.
-async function follow(path: string, body: object | null, onFail: (message: string) => void = showError) {
+async function follow(path: string, body: object | null, onFail: (message: string) => void = showError, allowQuotaPrompt = true, allowLargePrompt = true) {
   const ac = new AbortController();
   abort = ac;
   following = true;
@@ -203,6 +251,21 @@ async function follow(path: string, body: object | null, onFail: (message: strin
       else if (event === 'context') set((s) => (s.streaming ? { streaming: { ...s.streaming, ctx: data as Stats, live: 0 } } : {}));
       else if (event === 'model') set((s) => (s.streaming ? { streaming: { ...s.streaming, model: data.model, effort: data.effort } } : {}));
       else if (event === 'said') lastRound((r) => ({ ...r, said: [...(r.said ?? []), data.text] }));
+      else if (event === 'note')
+        set((s) => {
+          if (!s.streaming) return {};
+          const r = s.streaming.rounds.at(-1)!;
+          const promoted = String(data.content ?? r.reasoning ?? '');
+          const nextRounds = [...s.streaming.rounds.slice(0, -1), { ...r, content: promoted, reasoning: '', thinkMs: undefined, thinkStart: undefined }];
+          return {
+            streaming: {
+              ...s.streaming,
+              rounds: nextRounds,
+              reasoning: nextRounds.map((x) => x.reasoning ?? '').filter(Boolean).join('\n\n'),
+            },
+          };
+        });
+      else if (event === 'warning') toast.warning(data.message);
       else if (event === 'error') showError(data.message);
       else if (event === 'done' && data) {
         setConversation(data); // null: the chat was deleted meanwhile
@@ -213,7 +276,45 @@ async function follow(path: string, body: object | null, onFail: (message: strin
       }
     });
   } catch (e) {
-    if (!ac.signal.aborted) onFail((e as Error).message);
+    const err = e as Error & {
+      code?: string;
+      data?: { providerId?: string; providerName?: string; used?: number; limit?: number; estimatedTokens?: number; threshold?: number };
+    };
+    if (!ac.signal.aborted && body && allowQuotaPrompt && err.code === 'PAID_DAILY_QUOTA' && err.data?.providerId) {
+      set({ streaming: null });
+      abort = null;
+      following = false;
+      const d = err.data;
+      const ok = await ask({
+        title: `Daily token limit reached for ${d.providerName ?? 'Paid provider'}`,
+        description: `${(d.used ?? 0).toLocaleString()} / ${(d.limit ?? 0).toLocaleString()} billable tokens used today. Allow this one request past the limit, or adjust limits in Settings → Providers.`,
+        confirm: 'Allow once',
+        destructive: true,
+      });
+      if (ok !== null) {
+        await api(`/providers/${d.providerId}/allow-once`, 'POST');
+        void queryClient.invalidateQueries({ queryKey: providersQuery.queryKey });
+        await follow(path, body, onFail, false, allowLargePrompt);
+      }
+      return;
+    }
+    if (!ac.signal.aborted && body && allowLargePrompt && err.code === 'PAID_LARGE_PROMPT') {
+      set({ streaming: null });
+      abort = null;
+      following = false;
+      const d = err.data ?? {};
+      const ok = await ask({
+        title: `Send ~${Math.round(d.estimatedTokens ?? 0).toLocaleString()} tokens to ${d.providerName ?? 'Paid provider'}?`,
+        description: `This Paid API request exceeds your ${(d.threshold ?? 0).toLocaleString()}-token confirmation threshold. Continue sending, or adjust thresholds in Settings → Providers.`,
+        confirm: 'Send anyway',
+        destructive: true,
+      });
+      if (ok !== null) {
+        await follow(path, { ...body, confirmLargePrompt: true }, onFail, allowQuotaPrompt, false);
+      }
+      return;
+    }
+    if (!ac.signal.aborted) onFail(err.message);
   } finally {
     flush();
     // After Stop the server saves the partial reply; mirror it locally to avoid racing that save.
@@ -234,6 +335,7 @@ async function follow(path: string, body: object | null, onFail: (message: strin
     following = false;
     void refreshConversations();
     void loadModels(); // model error flags may have changed, and so may what llama.cpp has loaded
+    if (currentProvider()?.category === 'paid') void queryClient.invalidateQueries({ queryKey: providersQuery.queryKey });
   }
 }
 
@@ -270,8 +372,21 @@ export async function send(
   agentDir?: string,
   agent?: AgentOptions,
   agentProjectId?: string,
+  confirmedLargePrompt?: boolean,
 ) {
   let id = conversationId;
+  let confirmed = confirmedLargePrompt;
+  if (!id && !confirmed) {
+    const p = currentProvider();
+    const threshold = p?.category === 'paid' && p.guard && !p.guard.unrestricted ? p.guard.largePromptThreshold : 0;
+    if (threshold > 0) {
+      const est = estimateStreamTokens({ content, projectId, notebookId });
+      if (est > threshold) {
+        if (!(await confirmLargePaidPrompt(p, est))) return;
+        confirmed = true;
+      }
+    }
+  }
   if (agentDir !== undefined || agentProjectId !== undefined) askToNotify(); // an agent run takes a while: say when it ends or waits, if the user lets us
   if (!id) {
     // agentDir '': an agent run with no folder, in the app only
@@ -292,7 +407,7 @@ export async function send(
     id = v.conversation.id;
     onCreated?.(id);
   }
-  await stream(`/conversations/${id}/messages`, { content, attachmentIds });
+  await stream(`/conversations/${id}/messages`, { content, attachmentIds }, { conversationId: id, content, confirmedLargePrompt: confirmed });
 }
 
 export async function deleteAgentProject(id: string) {
@@ -302,13 +417,14 @@ export async function deleteAgentProject(id: string) {
   });
 }
 
-export const regenerate = (messageId: string) => stream(`/messages/${messageId}/regenerate`, {});
+export const regenerate = (messageId: string) => stream(`/messages/${messageId}/regenerate`, {}, { messageId });
 
 // /compact [instructions]: the model summarizes the chat; later replies send the summary instead of the messages before it.
-export const compact = (conversationId: string, instructions: string) => stream(`/conversations/${conversationId}/compact`, { instructions });
+export const compact = (conversationId: string, instructions: string, confirmedLargePrompt?: boolean) =>
+  stream(`/conversations/${conversationId}/compact`, { instructions }, { conversationId, content: instructions, confirmedLargePrompt });
 
 export const editAndSend = (messageId: string, content: string, attachmentIds: string[]) =>
-  stream(`/messages/${messageId}/edit`, { content, attachmentIds });
+  stream(`/messages/${messageId}/edit`, { content, attachmentIds }, { messageId, content });
 
 export async function editInPlace(messageId: string, content: string) {
   await guard(async () => setConversation(await api<ConvView>(`/messages/${messageId}`, 'PATCH', { content })));

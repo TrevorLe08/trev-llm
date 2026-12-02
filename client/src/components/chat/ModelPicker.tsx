@@ -1,6 +1,6 @@
 import { Sparkles } from 'lucide-react';
 import { useStore } from '@/state/store.ts';
-import { AUTO, pickable, setModel, useModels } from '@/state/models.ts';
+import { AUTO, pickable, setModel, useCurrentProvider, useModels } from '@/state/models.ts';
 import ModelDropdown from '@/components/models/ModelDropdown.tsx';
 import { fromModelInfo } from '@/lib/model-options.ts';
 
@@ -9,8 +9,10 @@ import { fromModelInfo } from '@/lib/model-options.ts';
 export default function ModelPicker() {
   const model = useStore((s) => s.model);
   const busy = useStore((s) => !!s.streaming);
+  const provider = useCurrentProvider();
   const { models, error, loading } = useModels();
   const options = pickable(models, model).map(fromModelInfo);
+  const hideAuto = provider?.category === 'paid' && !!provider.guard && !provider.guard.unrestricted && provider.guard.manualOnly;
 
   return (
     <ModelDropdown
@@ -24,12 +26,16 @@ export default function ModelPicker() {
       placeholder="Pick a model"
       ariaLabel="Model"
       title={busy ? 'The model can be changed once this reply is done' : `${model === AUTO ? 'Auto' : model}: change the model`}
-      special={{
-        value: AUTO,
-        label: 'Auto',
-        description: 'picks a model',
-        icon: <Sparkles className="size-4 shrink-0 text-primary" />,
-      }}
+      special={
+        hideAuto
+          ? undefined
+          : {
+              value: AUTO,
+              label: 'Auto',
+              description: 'picks a model',
+              icon: <Sparkles className="size-4 shrink-0 text-primary" />,
+            }
+      }
     />
   );
 }

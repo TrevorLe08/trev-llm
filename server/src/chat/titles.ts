@@ -68,7 +68,7 @@ export async function nameChat(conv: ConversationRow, first: MessageRow, assista
   const was = defaultTitle(first.content, files);
   if (get<{ title: string }>('SELECT title FROM conversations WHERE id = ?', conv.id)?.title !== was) return;
   try {
-    const title = await writeTitle(c, first.content || files.map((f) => f.name).join(', '), reply, { kind: 'title', conversationId: conv.id, notebookId: conv.notebook_id }, signal, conv);
+    const title = await writeTitle(c, first.content || files.map((f) => f.name).join(', '), reply, { kind: 'title', conversationId: conv.id, notebookId: conv.notebook_id, explicit: false }, signal, conv);
     run('UPDATE conversations SET title = ? WHERE id = ? AND title = ?', title, conv.id, was);
   } catch {
     // the first-message title stays, as without a title model

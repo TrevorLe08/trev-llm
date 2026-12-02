@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
-import { AppWindow, BookOpen, CalendarCheck, CalendarDays, Check, FolderOpen, Gauge, GraduationCap, Layers, ListChecks, MessageSquareText, Pencil, Plus, Settings2, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, AppWindow, BookOpen, CalendarCheck, CalendarDays, Check, FolderOpen, Gauge, GraduationCap, Layers, ListChecks, MessageSquareText, Pencil, Plus, Settings2, type LucideIcon } from 'lucide-react';
 import { agentProjectsQuery, projectsQuery } from '@/api/queries.ts';
 import { agentModelsQuery } from '@/components/models/AgentModelsPanel.tsx';
+import { useCurrentProvider } from '@/state/models.ts';
 import AgentProjectDialog from '@/components/agent/AgentProjectDialog.tsx';
 import Composer from '@/components/chat/Composer.tsx';
 import { compose } from '@/components/ui-intelligent/compose.ts';
@@ -25,7 +26,7 @@ interface Setup extends AgentOptions {
   read: string; // '' | 'trev:<id>': a Trev it may read besides the project (the notebooks have their own switch)
 }
 const KEY = 'agent-setup';
-const DEFAULTS: Setup = { agentProjectId: '', read: '', approval: 'ask', maxSteps: 0, maxTokens: 0, planFirst: false, notebooks: false, notes: true };
+const DEFAULTS: Setup = { agentProjectId: '', read: '', approval: 'ask', maxSteps: 0, maxTokens: 0, planFirst: false, notebooks: false, notes: true, unlimited: false };
 const load = (): Setup => {
   try {
     return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
@@ -69,6 +70,9 @@ export default function AgentPage() {
   const agentProjects = useQuery(agentProjectsQuery).data ?? [];
   const trevs = useQuery(projectsQuery).data ?? [];
   const { data: agentModels } = useQuery(agentModelsQuery);
+  const provider = useCurrentProvider();
+  const paidDefaultSteps = provider?.category === 'paid' && provider.guard && !provider.guard.unrestricted && !setup.unlimited ? provider.guard.agentDefaultMaxSteps : 0;
+  const paidDefaultTokens = provider?.category === 'paid' && provider.guard && !provider.guard.unrestricted && !setup.unlimited ? provider.guard.agentDefaultMaxTokens : 0;
   const pick = (v: Partial<Setup>) => {
     setSetup((s) => {
       const next = { ...s, ...v };
@@ -112,6 +116,7 @@ export default function AgentPage() {
     setup.maxSteps && `${setup.maxSteps} steps`,
     setup.maxTokens && `${setup.maxTokens.toLocaleString('en')} tokens`,
     setup.maxUsd && `$${setup.maxUsd}`,
+    setup.unlimited && 'unlimited',
     setup.notes === false && 'no notes',
   ].filter(Boolean);
 
@@ -223,7 +228,7 @@ export default function AgentPage() {
       <Composer
         agentDir={selected ? (selected.dirs[0] ?? '') : ''}
         agentProjectId={selected?.id}
-        agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, notebooks: !!setup.notebooks, notes: setup.notes !== false }}
+        agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, notebooks: !!setup.notebooks, notes: setup.notes !== false, unlimited: !!setup.unlimited }}
         onApprovalChange={(approval) => pick({ approval })}
         projectId={read ? read.slice('trev:'.length) : undefined}
         // the project it works in, on the strip as a run's chat shows it (ChatPage's agentBar), to pick from all of them
@@ -289,11 +294,11 @@ export default function AgentPage() {
             <div className="grid grid-cols-3 gap-2">
               <label className="grid gap-1 text-xs text-muted-foreground">
                 Steps
-                <Input className={limit} type="number" min={0} max={100} defaultValue={setup.maxSteps || ''} placeholder="none" onBlur={(e) => pick({ maxSteps: kept(e, num(e.target.value, 1, 100)) })} />
+                <Input className={limit} type="number" min={0} max={100} defaultValue={setup.maxSteps || ''} placeholder={paidDefaultSteps ? `${paidDefaultSteps} (Paid default)` : 'none'} onBlur={(e) => pick({ maxSteps: kept(e, num(e.target.value, 1, 100)) })} />
               </label>
               <label className="grid gap-1 text-xs text-muted-foreground">
                 Tokens
-                <Input className={limit} type="number" min={0} step={10_000} defaultValue={setup.maxTokens || ''} placeholder="none" onBlur={(e) => pick({ maxTokens: kept(e, num(e.target.value, 10_000, 10_000_000)) })} />
+                <Input className={limit} type="number" min={0} step={10_000} defaultValue={setup.maxTokens || ''} placeholder={paidDefaultTokens ? `${paidDefaultTokens.toLocaleString()} (Paid default)` : 'none'} onBlur={(e) => pick({ maxTokens: kept(e, num(e.target.value, 10_000, 10_000_000)) })} />
               </label>
               <label className="grid gap-1 text-xs text-muted-foreground">
                 Money, $
@@ -311,7 +316,24 @@ export default function AgentPage() {
                 />
               </label>
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">Empty or 0: no limit. Steps up to 100; tokens not counting cache. At a limit it stops and sums up what it did.</p>
+            {provider?.category === 'paid' && (
+              <div className="mt-3 space-y-2 rounded-lg border border-border bg-background/60 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-medium">No limits (override Paid defaults)</div>
+                    <div className="text-[11px] text-muted-foreground">Run without Paid default step or token caps.</div>
+                  </div>
+                  <Switch checked={!!setup.unlimited} onCheckedChange={(v) => pick({ unlimited: v })} aria-label="No limits (override Paid defaults)" />
+                </div>
+                {setup.unlimited && (
+                  <p className="flex items-center gap-1.5 rounded-md border border-destructive/30 bg-destructive/15 px-2 py-1 text-[11px] font-medium text-destructive">
+                    <AlertTriangle className="size-3.5 shrink-0" />
+                    Unlimited on Paid API: Agent step &amp; token safety caps are disabled for this run.
+                  </p>
+                )}
+              </div>
+            )}
+            <p className="mt-2 text-xs text-muted-foreground">Empty or 0: no limit (or Paid default when on a Paid API key). Steps up to 100; tokens not counting cache. At a limit it stops and sums up what it did.</p>
           </Panel>
           <hr className="border-border" />
           <Panel icon={<MessageSquareText />} title="Progress notes" action={<Switch checked={setup.notes !== false} onCheckedChange={(v) => pick({ notes: v })} aria-label="Say in one line what it does before each group of steps" />}>

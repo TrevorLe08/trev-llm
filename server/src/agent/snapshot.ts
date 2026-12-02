@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, wr
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { DATA_DIR } from '../core/db.ts';
+import { HttpError, isSafeId } from '../core/http.ts';
 import { workspaceRoots, type WorkspaceRoot } from './tools.ts';
 
 // Undo for agent runs: before each reply the folder is committed to a git repository of the app's own
@@ -16,7 +17,13 @@ const MAX_FILES = 20_000;
 const MAX_BYTES = 500 * 1024 * 1024; // a bigger folder gets no snapshot: copying it would be slow and fill the disk
 const MAX_FILE = 20 * 1024 * 1024; // a bigger file (a video, a dataset) is left out of the snapshot, so Undo does not touch it
 
-export const gitDir = (conversationId: string) => path.join(DATA_DIR, 'agent-git', conversationId);
+const AGENT_GIT_DIR = path.resolve(DATA_DIR, 'agent-git');
+export const gitDir = (conversationId: string) => {
+  if (!isSafeId(conversationId)) throw new HttpError(400, 'Invalid conversation id');
+  const dir = path.resolve(AGENT_GIT_DIR, conversationId);
+  if (path.dirname(dir) !== AGENT_GIT_DIR) throw new HttpError(400, 'Invalid conversation id');
+  return dir;
+};
 
 const samePath = (a: string, b: string) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
 const hashDir = (dir: string) => createHash('sha1').update(process.platform === 'win32' ? dir.toLowerCase() : dir).digest('hex').slice(0, 12);
@@ -86,9 +93,14 @@ async function stage(repoDir: string, dir: string) {
 
 // One git job at a time per conversation: a review reading the folder must not meet a snapshot's index lock.
 const queues = new Map<string, Promise<unknown>>();
+const dropped = new Set<string>();
 function locked<T>(conversationId: string, job: () => Promise<T>): Promise<T> {
-  const next = (queues.get(conversationId) ?? Promise.resolve()).then(job, job);
-  queues.set(conversationId, next.catch(() => {}));
+  const prev = queues.get(conversationId) ?? Promise.resolve();
+  const next = prev.then(job, job);
+  const tail = next.catch(() => {}).finally(() => {
+    if (queues.get(conversationId) === tail) queues.delete(conversationId);
+  });
+  queues.set(conversationId, tail);
   return next;
 }
 
@@ -97,6 +109,7 @@ const dirList = (dirs: string | string[]) => (Array.isArray(dirs) ? dirs : dirs 
 // Commits the folder(s) as they are now under `tag`. Throws when it cannot (no git, folder too big): the run goes on without undo.
 export const snapshot = (conversationId: string, dirs: string | string[], tag: string) =>
   locked(conversationId, async () => {
+    if (dropped.has(conversationId)) return;
     const list = dirList(dirs);
     for (const dir of list) {
       if (!existsSync(dir)) continue;
@@ -259,7 +272,7 @@ async function goBack(repoDir: string, dir: string, tag: string, only?: string[]
   const kept: string[] = [];
   const sinceTag = ended ? await changes(repoDir, dir, tag, 'HEAD') : byRuns; // a file already as it was at `tag` needs nothing (undone one by one before)
   for (const [f, status] of byRuns) if (sinceTag.has(f) && (!only || only.includes(f))) (byUser.has(f) || (!ended && !only) ? kept : status === 'A' ? removed : restored).push(f);
-  for (const f of removed) rmSync(path.join(dir, f), { force: true });
+  for (const f of removed) rmSync(path.join(dir, f), { recursive: true, force: true });
   if (restored.length) {
     // a list file, not arguments: Windows caps a command line at 32k characters
     const list = path.join(repoDir, 'undo-paths');
@@ -273,4 +286,15 @@ async function goBack(repoDir: string, dir: string, tag: string, only?: string[]
   return { restored, removed, kept };
 }
 
-export const dropSnapshots = (conversationId: string) => rmSync(gitDir(conversationId), { recursive: true, force: true });
+export const dropSnapshots = (conversationId: string) => {
+  if (!isSafeId(conversationId)) return;
+  dropped.add(conversationId);
+  if (dropped.size > 1000) dropped.delete(dropped.values().next().value!);
+  if (!queues.has(conversationId)) {
+    rmSync(gitDir(conversationId), { recursive: true, force: true });
+    return;
+  }
+  void locked(conversationId, async () => {
+    rmSync(gitDir(conversationId), { recursive: true, force: true });
+  });
+};

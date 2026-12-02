@@ -11,12 +11,34 @@ import { ZOOM_PARAM, zoomOf, zoomPicture, zoomText } from './zoom.ts';
 const PICTURES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 const PAGES = new Set(['.html', '.htm', '.svg']);
 export const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/i;
+export function isLoopbackHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  if (LOCAL.test(h)) return true;
+  if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h) || h === '0.0.0.0') return true;
+  if (h === '[::]' || h === '[0:0:0:0:0:0:0:1]' || h === '[0:0:0:0:0:0:0:0]') return true;
+  if (/^\[::ffff:(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|0\.0\.0\.0|7f[0-9a-f]{2}:[0-9a-f]{1,4}|0:0)\]$/.test(h)) return true;
+  return false;
+}
+export function isMetadataUrl(raw: string): boolean {
+  try {
+    const h = new URL(raw).hostname.toLowerCase();
+    return (
+      h === 'metadata.google.internal' ||
+      /^169\.254\.\d{1,3}\.\d{1,3}$/.test(h) ||
+      /^\[?(fd00:ec2::254|::ffff:169\.254\.\d{1,3}\.\d{1,3}|::ffff:a9fe:[0-9a-f]{1,4})\]?$/.test(h)
+    );
+  } catch {
+    return false;
+  }
+}
+const effectivePort = (u: URL) =>
+  u.port || (u.protocol === 'https:' || u.protocol === 'wss:' ? '443' : u.protocol === 'http:' || u.protocol === 'ws:' ? '80' : '');
 // The app's own page and API: an agent there could let its own calls through, change the user's settings or read other chats.
-const OWN = new Set([new URL(PAGE).port, String(process.env.API_PORT ?? 7332)].filter(Boolean));
+const OWN = new Set([effectivePort(new URL(PAGE)), String(process.env.API_PORT ?? 7332)].filter(Boolean));
 export const ownApp = (raw: string) => {
   try {
     const u = new URL(raw);
-    return /^https?:$/.test(u.protocol) && LOCAL.test(u.hostname) && OWN.has(u.port);
+    return /^(https?|wss?):$/.test(u.protocol) && isLoopbackHost(u.hostname) && OWN.has(effectivePort(u));
   } catch {
     return false;
   }

@@ -67,7 +67,7 @@ const isCooling = (providerId: string, model: string, now: number) => (cooling.g
 export function rankModels(models: ModelInfo[], need: Need, provider: Pick<ProviderRow, 'id' | 'kind'>, sticky?: string | null, now = Date.now()) {
   const eligible = models.filter((m) => {
     if (m.type === 'embedding' || m.id === AUTO || m.error || m.hidden) return false;
-    if (provider.kind !== 'openai' && !m.loaded.length) return false; // local: never trigger a surprise multi-GB load
+    if (provider.kind === 'llamacpp' && !m.loaded.length) return false; // local: never trigger a surprise multi-GB load
     if (need.images && m.vision !== true) return false;
     const ctx = m.loaded[0]?.contextLength ?? m.maxContext;
     if (ctx && need.promptTokens + need.maxTokens > ctx) return false;

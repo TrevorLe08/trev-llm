@@ -57,6 +57,8 @@ export function saveSettings(s: Settings) {
 // ---------- load settings per model ('*' = defaults for every model) ----------
 const num = z.number().finite();
 const int = z.number().int();
+// Options the app sets itself, or that point the server at other files, addresses or keys: never from the web.
+const LOCKED = /^(m|model|model-.+|mmproj.*|api-key.*|host|port|path|.+-file|lora.*|control-vector.*|slot-save-path|ssl-.+|hf.*|.+-url|.+-dir|models-.+|no-models-.+)$/i;
 const CACHE = z.enum(['f32', 'f16', 'bf16', 'q8_0', 'q4_0', 'q4_1', 'iq4_nl', 'q5_0', 'q5_1']);
 // Keys are llama-server arguments as written in a preset file; only these can be set from the web.
 export const LoadConfig = z
@@ -79,7 +81,8 @@ export const LoadConfig = z
     extra: z
       .string()
       .max(4000)
-      .refine((s) => s.split('\n').every((l) => !l.trim() || /^[A-Za-z0-9_-]+\s*=\s*[^\r\n[\]]*$/.test(l.trim())), 'Each line must look like: option-name = value'),
+      .refine((s) => s.split('\n').every((l) => !l.trim() || /^[A-Za-z0-9_-]+\s*=\s*[^\r\n[\]]*$/.test(l.trim())), 'Each line must look like: option-name = value')
+      .refine((s) => s.split('\n').every((l) => !LOCKED.test(l.split('=')[0].trim())), 'That option is set by the app and cannot be changed here'),
   })
   .partial();
 export type LoadConfig = z.infer<typeof LoadConfig>;
@@ -115,8 +118,16 @@ export function scanModels(dirs = settings().modelDirs): LocalModel[] {
     for (const e of entries) {
       const p = path.join(dir, e.name);
       if (e.isDirectory() && depth < 4) walk(p, depth + 1);
-      else if (e.isFile() && /\.gguf$/i.test(e.name) && !/^mmproj/i.test(e.name) && !/-0000[2-9]-of-|-000[1-9]\d-of-/.test(e.name))
-        found.push({ id: e.name.replace(/(-00001-of-\d+)?\.gguf$/i, ''), path: p, mmproj: mmproj && path.join(dir, mmproj.name), sizeBytes: statSync(p).size });
+      else if (e.isFile() && /\.gguf$/i.test(e.name) && !/^mmproj/i.test(e.name) && !/-0000[2-9]-of-|-000[1-9]\d-of-/.test(e.name)) {
+        let sizeBytes: number;
+        try {
+          sizeBytes = statSync(p).size;
+        } catch {
+          continue; // gone or unreadable since the folder was listed
+        }
+        // the id is a section name in the preset file: no brackets or line breaks
+        found.push({ id: e.name.replace(/(-00001-of-\d+)?\.gguf$/i, '').replace(/[[\]\r\n]/g, '_'), path: p, mmproj: mmproj && path.join(dir, mmproj.name), sizeBytes });
+      }
     }
   };
   for (const d of dirs) walk(d, 0);
@@ -188,6 +199,7 @@ interface Lane {
   max: () => number;
   router: Router | null;
   starting: Promise<Router> | null; // one start at a time, however many requests ask
+  gen?: number; // raised by stop(): a start still waiting for /health when it was stopped kills what it started
 }
 const chat: Lane = { preset: PRESET, pidFile: path.join(DIR, 'router.pid'), text: () => presetText(), max: () => settings().modelsMax, router: null, starting: null };
 const embedLane: Lane = { preset: path.join(DIR, 'embed.ini'), pidFile: path.join(DIR, 'embed.pid'), text: () => embedPreset(), max: () => 1, router: null, starting: null };
@@ -225,10 +237,15 @@ function killStale(pidFile: string) {
   if (!existsSync(pidFile)) return;
   const pid = Number(readFileSync(pidFile, 'utf8'));
   try {
-    const out = execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true });
-    if (/llama-server/i.test(out)) process.kill(pid);
+    if (Number.isInteger(pid) && pid > 0) {
+      const out =
+        process.platform === 'win32'
+          ? execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true })
+          : execFileSync('ps', ['-p', String(pid), '-o', 'comm='], { encoding: 'utf8' });
+      if (/llama-server/i.test(out)) process.kill(pid);
+    }
   } catch {
-    // not Windows, or already gone
+    // already gone
   }
   rmSync(pidFile, { force: true });
 }
@@ -266,10 +283,15 @@ async function start(lane: Lane): Promise<Router> {
   writeFileSync(lane.preset, lane.text());
   const port = await freePort();
   const key = randomBytes(24).toString('hex'); // the router allows any web origin; the key keeps other sites out
-  const proc = spawn(bin, ['--host', '127.0.0.1', '--port', String(port), '--api-key', key, '--models-preset', lane.preset, '--models-max', String(lane.max())], {
+  const gen = lane.gen ?? 0;
+  // the key goes in the environment, not the command line, which any program on the computer can list
+  const proc = spawn(bin, ['--host', '127.0.0.1', '--port', String(port), '--models-preset', lane.preset, '--models-max', String(lane.max())], {
     cwd: DIR,
     windowsHide: true,
+    env: { ...process.env, LLAMA_API_KEY: key },
   });
+  let spawnError: Error | null = null;
+  proc.on('error', (err) => (spawnError = err)); // a missing or blocked file: without a handler it would crash the app
   if (proc.pid) writeFileSync(lane.pidFile, String(proc.pid));
   proc.stdout?.on('data', remember);
   proc.stderr?.on('data', remember);
@@ -278,9 +300,14 @@ async function start(lane: Lane): Promise<Router> {
   });
   const url = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100; i++) {
-    if (proc.exitCode !== null) throw new HttpError(502, `llama-server exited (code ${proc.exitCode}): ${logTail.slice(-3).join(' | ')}`);
+    if (spawnError) throw new HttpError(502, `llama-server could not start: ${(spawnError as Error).message}`);
+    if (proc.exitCode !== null || proc.signalCode !== null) throw new HttpError(502, `llama-server exited (${proc.exitCode ?? proc.signalCode}): ${logTail.slice(-3).join(' | ')}`);
+    if ((lane.gen ?? 0) !== gen) {
+      proc.kill();
+      throw new HttpError(409, 'llama-server was stopped while it started');
+    }
     const ok = await fetch(`${url}/health`, { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.ok, () => false);
-    if (ok) return (lane.router = { proc, url, key });
+    if (ok && (lane.gen ?? 0) === gen) return (lane.router = { proc, url, key });
     await new Promise((r) => setTimeout(r, 200));
   }
   proc.kill();
@@ -288,6 +315,7 @@ async function start(lane: Lane): Promise<Router> {
 }
 
 function stop(lane: Lane) {
+  lane.gen = (lane.gen ?? 0) + 1;
   lane.router?.proc.kill();
   lane.router = null;
   rmSync(lane.pidFile, { force: true });
@@ -319,6 +347,7 @@ export async function applyPresets() {
   mkdirSync(DIR, { recursive: true });
   writeFileSync(PRESET, presetText());
   stopEmbedRouter();
+  stopRerankRouter();
   if (routerInfo().running) await routerApi('/models?reload=1');
 }
 
@@ -351,7 +380,8 @@ export function watchLoad(model: string, on: { progress: (pct: number) => void; 
     try {
       const r = await ensureRouter();
       const res = await fetch(`${r.url}/models/sse`, { headers: { Authorization: `Bearer ${r.key}` }, signal: ac.signal });
-      const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+      if (!res.ok || !res.body) return;
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = '';
       for (;;) {
         const { value, done } = await reader.read();
@@ -361,7 +391,12 @@ export function watchLoad(model: string, on: { progress: (pct: number) => void; 
         buf = lines.pop()!;
         for (const line of lines) {
           if (!line.startsWith('data:')) continue;
-          const e = JSON.parse(line.slice(5)) as { model?: string; data?: { status?: string; progress?: { value?: number } } };
+          let e: { model?: string; data?: { status?: string; progress?: { value?: number } } };
+          try {
+            e = JSON.parse(line.slice(5));
+          } catch {
+            continue; // one broken event: keep following
+          }
           if (e.model !== model) continue;
           if (e.data?.status === 'loaded') return on.loaded();
           const v = e.data?.progress?.value;

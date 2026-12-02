@@ -25,6 +25,7 @@ export const AgentOptions = z.object({
   subModel: z.string().trim().min(1).max(300).optional(), // the same provider's model for the helpers (agent/sub.ts)
   notebooks: z.boolean().default(false), // it may change the user's notebooks; every run may read them (agent/notebooks.ts)
   notes: z.boolean().default(true), // a line to the user before its tool calls; never with a local model (chat/generate.ts)
+  unlimited: z.boolean().optional(), // explicit opt-out from Paid provider default agent caps
 });
 export type AgentOptions = z.infer<typeof AgentOptions>;
 export type ApprovalSrc = AgentOptions['approval'] | (() => AgentOptions['approval']);
@@ -106,10 +107,31 @@ export function psAnd(command: string) {
 // What "Always" for a command covers: its program with its first word when that is a subcommand or a flag ("git status"
 // does not cover "git reset", "python x.py" not "python -c"), or the whole command when it can run more than one:
 // chained, redirected, or with anything PowerShell runs inside an argument ($x, $(…), (…), @(…), { … }).
+const FULL_CMD_PROGRAMS = new Set([
+  'cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe', 'sh', 'bash', 'zsh',
+  'curl', 'curl.exe', 'wget', 'rm', 'del', 'erase', 'rd', 'rmdir', 'remove-item', 'ri',
+  'mv', 'move-item', 'chmod', 'chown', 'sudo', 'reg', 'reg.exe', 'schtasks', 'taskkill',
+  // Windows programs that fetch or run code named in their arguments
+  'mshta', 'mshta.exe', 'cscript', 'cscript.exe', 'wscript', 'wscript.exe', 'rundll32', 'rundll32.exe', 'regsvr32', 'regsvr32.exe',
+  'certutil', 'certutil.exe', 'bitsadmin', 'bitsadmin.exe', 'msiexec', 'msiexec.exe', 'start', 'start-process',
+  'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm', 'invoke-expression', 'iex',
+]);
+const EXEC_FLAGS = /^(\/c|\/k|-c|-e|--eval|-command|-encodedcommand|-enc|-ec)$/i;
+const SCRIPT_RUNNERS = new Set(['python', 'python3', 'python.exe', 'python3.exe', 'py', 'py.exe', 'node', 'node.exe', 'tsx', 'ts-node', 'deno', 'bun', 'ruby', 'perl', 'php']);
+const PACKAGE_RUNNERS = new Set(['npx', 'bunx', 'pnpx']); // the package named next is the code that runs
+const RUN_SUBCOMMANDS = /^(exec|dlx|x)$/; // npm exec / pnpm dlx / yarn dlx / bun x <package>
+
 export const runKey = (command: string) => {
   const c = command.trim().toLowerCase();
   if (/[;&|<>`\r\n(){}$]/.test(c)) return c;
-  const [program, first] = c.split(/\s+/);
+  const [program, first, second] = c.split(/\s+/);
+  if (FULL_CMD_PROGRAMS.has(program)) return c;
+  if (first && EXEC_FLAGS.test(first)) return c;
+  // the module or package is what runs, so "Always" covers that one only
+  if (SCRIPT_RUNNERS.has(program) && first === '-m') return second ? `${program} -m ${second}` : c;
+  if (PACKAGE_RUNNERS.has(program) && first) return `${program} ${first}`;
+  if (first && RUN_SUBCOMMANDS.test(first) && /^(npm|pnpm|yarn|bun)(\.cmd|\.exe)?$/.test(program)) return second ? `${program} ${first} ${second}` : c;
+  if (SCRIPT_RUNNERS.has(program) && first) return `${program} ${first}`;
   return first && !/[./\\:]/.test(first) ? `${program} ${first}` : program; // a file or path argument: the program alone
 };
 
@@ -171,7 +193,7 @@ export function workspaceRoots(folders: string | string[] | null | undefined): W
 
 const inside = (root: string, p: string) => {
   const rel = path.relative(root, p);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 };
 
 // `p` (relative to the folder) as a full path, refused when it leads out of the folder, also through a link.
@@ -180,7 +202,11 @@ export function inDir(dir: string, p: unknown, write = false) {
   // a new file: check the nearest thing that exists. A link counts even when what it points to does not: writing
   // through it would make that file, wherever it is.
   let real = full;
-  while (!there(real)) real = path.dirname(real);
+  while (!there(real)) {
+    const parent = path.dirname(real);
+    if (parent === real) throw new Error(`${String(p)} is outside the working folder; use a path inside it`);
+    real = parent;
+  }
   try {
     real = path.join(realpathSync(real), path.relative(real, full));
   } catch {
@@ -258,8 +284,11 @@ const there = (p: string) => {
     return false;
   }
 };
-// .git as Windows (and macOS) also find it: in any case, with trailing dots or spaces, or by its short name GIT~1
-export const isGit = (part: string) => /^\.git[. ]*$/i.test(part) || /^git~\d+$/i.test(part);
+// .git as Windows (and macOS) also find it: in any case, with trailing dots or spaces, by short name GIT~1, or NTFS streams
+export const isGit = (part: string) => {
+  const base = part.split(':')[0];
+  return /^\.git[. ]*$/i.test(base) || /^git~\d+$/i.test(base);
+};
 
 const rel = (dir: string, p: string) => path.relative(dir, p).split(path.sep).join('/');
 const cap = (s: string) => (s.length > MAX_OUT ? `${s.slice(0, MAX_OUT)}\n…[cut: ask for less]` : s);
@@ -298,7 +327,13 @@ export function walk(dir: string, from: string, max: number, depth = Infinity) {
   if (statSync(from).isFile()) return [rel(dir, from)];
   const out: string[] = [];
   const go = (d: string, level = 1) => {
-    for (const e of readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    let entries;
+    try {
+      entries = readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    } catch {
+      return;
+    }
+    for (const e of entries) {
       if (out.length >= max) return;
       const full = path.join(d, e.name);
       if (e.isDirectory()) {
@@ -986,9 +1021,10 @@ export const SUMMARY_LEAD = 'The work so far, summarized because the conversatio
 export function dropOldResults(messages: ChatCompletionMessageParam[], context: number | undefined, keep = 3, measured?: number) {
   if ((measured ?? estTokens(JSON.stringify(messages))) <= agentBudget(context)) return false;
   const results = messages.flatMap((m, i) => (m.role === 'tool' && typeof m.content === 'string' && m.content.length > DROPPED.length && !m.content.startsWith(DROPPED.slice(0, 30)) ? [i] : []));
-  for (const i of results.slice(0, -keep)) messages[i] = { ...(messages[i] as ChatCompletionToolMessageParam), content: DROPPED };
+  const drop = keep <= 0 ? results : results.slice(0, -keep);
+  for (const i of drop) messages[i] = { ...(messages[i] as ChatCompletionToolMessageParam), content: DROPPED };
   const prunedImgs = pruneOldImages(messages, 1);
-  return results.length > keep || prunedImgs > 0;
+  return drop.length > 0 || prunedImgs > 0;
 }
 
 // Replaces the one place `oldStr` appears in `text` and saves the result; a file written with CRLF keeps its CRLF.
@@ -1016,7 +1052,7 @@ export function editText(text: string, oldStr: string, newStr: string, save: (t:
     // A small model copies ws_read's "3: " with one space too many: match again ignoring each line's indentation, and
     // indent new_str as the file is.
     const lines = oldStr.split(/\r?\n/);
-    const loose = new RegExp(`^${lines.map((l) => `[ \\t]*${l.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[ \\t]*`).join('\\r?\\n')}`, 'gm');
+    const loose = new RegExp(`^${lines.map((l) => `[ \\t]*${l.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[ \\t]*`).join('\\r?\\n')}(?=\\r?$)`, 'gm');
     const found = [...text.matchAll(loose)];
     if (found.length === 1 && oldStr.trim()) {
       const said = /^[ \t]*/.exec(oldStr)![0];

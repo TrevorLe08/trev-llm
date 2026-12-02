@@ -61,14 +61,18 @@ export const OFFICE_MIME: Record<string, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
-// Zip bomb guard: a small upload can unpack to gigabytes, so a part that is too big once unpacked is refused unread.
+// Zip bomb guard: a small upload can unpack to gigabytes, so a part (or total archive) that is too big is refused unread.
 const MAX_PART = 50 * 1024 * 1024;
+const MAX_TOTAL_FACTOR = 3;
+const MAX_XLSX_COL = 16_384; // Excel's XFD limit; avoids dense-array OOM on sparse refs like ZZZZZZ1
 
 const ENTITY: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const unxml = (s: string) =>
-  s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, e: string) =>
-    e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENTITY[e.toLowerCase()],
-  );
+  s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, e: string) => {
+    if (e[0] !== '#') return ENTITY[e.toLowerCase()];
+    const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1);
+    return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+  });
 
 const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 const numberOf = (name: string) => +(/(\d+)\.xml$/.exec(name)?.[1] ?? 0);
@@ -104,13 +108,36 @@ function sheets(parts: Record<string, Uint8Array>) {
           const type = attr(c[1], 't');
           const v = /<v>([^<]*)<\/v>/.exec(c[2] ?? '')?.[1] ?? '';
           const value = type === 'inlineStr' ? runsOf(c[2] ?? '') : type === 's' ? (shared[+v] ?? '') : type === 'b' ? (v === '1' ? 'TRUE' : 'FALSE') : unxml(v);
-          if (value) cells[column(attr(c[1], 'r') ?? '')] = value.replace(/\s+/g, ' ');
+          if (value) {
+            const col = column(attr(c[1], 'r') ?? '');
+            if (col < 0 || col >= MAX_XLSX_COL) throw new HttpError(400, 'Spreadsheet has too many columns');
+            cells[col] = value.replace(/\s+/g, ' ');
+          }
         }
         return Array.from(cells, (v) => v ?? '').join('\t');
       });
       return `## Sheet: ${name}\n${rows.filter((r) => r.trim()).join('\n')}`;
     })
     .join('\n\n');
+}
+
+function boundedUnzip(data: Uint8Array, name: string, wanted: (entry: string) => boolean, maxPart: number): Record<string, Uint8Array> {
+  const maxTotal = maxPart * MAX_TOTAL_FACTOR;
+  let seenHeaderBytes = 0;
+  const parts = unzipSync(data, {
+    filter: (f) => {
+      if (!wanted(f.name)) return false;
+      seenHeaderBytes += f.originalSize;
+      if (f.originalSize > maxPart || seenHeaderBytes > maxTotal) throw new HttpError(400, `${name} is too large once unpacked`);
+      return true;
+    },
+  });
+  let totalBytes = 0;
+  for (const buf of Object.values(parts)) {
+    totalBytes += buf.byteLength;
+    if (buf.byteLength > maxPart || totalBytes > maxTotal) throw new HttpError(400, `${name} is too large once unpacked`);
+  }
+  return parts;
 }
 
 // The pictures of a .docx or .pptx, in the order they appear. slide: where one is in a .pptx; at: where its paragraph
@@ -120,7 +147,13 @@ export function officeImages(data: Uint8Array, name: string) {
   const dir = pptx ? 'ppt' : 'word';
   const main = pptx ? /^ppt\/slides\/slide\d+\.xml$/ : /^word\/document\.xml$/;
   const relsOf = (doc: string) => doc.replace(/([^/]+)$/, '_rels/$1.rels');
-  const parts = unzipSync(data, { filter: (f) => f.originalSize <= MAX_PART && (main.test(f.name) || f.name.startsWith(`${dir}/`) && f.name.endsWith('.rels') || f.name.startsWith(`${dir}/media/`)) });
+  let parts: Record<string, Uint8Array>;
+  try {
+    parts = boundedUnzip(data, name, (n) => main.test(n) || (n.startsWith(`${dir}/`) && n.endsWith('.rels')) || n.startsWith(`${dir}/media/`), MAX_PART);
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    return [];
+  }
   const out: { slide: number; at: number; mime: string; bytes: Uint8Array }[] = [];
   for (const doc of Object.keys(parts).filter((n) => main.test(n)).sort((a, b) => numberOf(a) - numberOf(b))) {
     if (!parts[relsOf(doc)]) continue;
@@ -147,13 +180,7 @@ export function officeText(data: Uint8Array, name: string, maxPart = MAX_PART): 
     kind === 'docx' ? n === 'word/document.xml' : kind === 'pptx' ? /^ppt\/slides\/slide\d+\.xml$/.test(n) : /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/.test(n);
   let parts: Record<string, Uint8Array>;
   try {
-    parts = unzipSync(data, {
-      filter: (f) => {
-        if (!wanted(f.name)) return false;
-        if (f.originalSize > maxPart) throw new HttpError(400, `${name} is too large once unpacked`);
-        return true;
-      },
-    });
+    parts = boundedUnzip(data, name, wanted, maxPart);
   } catch (err) {
     if (err instanceof HttpError) throw err;
     throw new HttpError(400, `${name} is not a valid ${kind} file`);

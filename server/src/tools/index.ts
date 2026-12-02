@@ -96,7 +96,7 @@ export async function buildToolset(agent: false | { approval: ApprovalSrc; mustP
             const name = fnName(`mcp__${s.name}__${t.name}`, entries);
             entries.set(name, {
               def: { type: 'function', function: { name, description: `[MCP ${s.name}] ${t.description ?? ''}`.slice(0, 1024), parameters: t.inputSchema } },
-              approvalKey: () => (t.annotations?.readOnlyHint && agent && approvalOf(agent.approval) !== 'all' ? name : asks(name)), // a read-only one asks as it always did
+              approvalKey: () => asks(name),
               run: async (args, signal) => {
                 const r = await client.callTool({ name: t.name, arguments: args }, undefined, { signal, timeout: 300_000 });
                 return { ok: !r.isError, text: resultText(r.content) || JSON.stringify(r.structuredContent ?? '') };
@@ -152,7 +152,14 @@ export async function buildToolset(agent: false | { approval: ApprovalSrc; mustP
           },
         },
       },
-      approvalKey: (a) => asks(`skill_run:${String(a.skill)}/${String(a.script)}`),
+      approvalKey: (a) => {
+        const script = String(a.script ?? '');
+        if (/\.(bat|cmd)$/i.test(script)) {
+          const argKey = JSON.stringify(Array.isArray(a.args) ? a.args.map(String) : []);
+          return `${PLAN_KEY}skill_run:${String(a.skill)}/${script}:${argKey}`;
+        }
+        return asks(`skill_run:${String(a.skill)}/${script}`);
+      },
       run: async (a, signal) => (runSkillScript(pick(a), String(a.script), Array.isArray(a.args) ? a.args.map(String) : [], signal)),
     });
     // Model-facing. Small local models skip steps and guess arguments unless told plainly, so the rules are explicit; a

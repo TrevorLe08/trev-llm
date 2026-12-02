@@ -7,3 +7,5 @@ allowBuilds:
   esbuild: true
   protobufjs: false # its postinstall only checks versions
   tesseract.js: false # its postinstall only prints a donation notice
+minimumReleaseAgeExclude:
+  - '@lobehub/icons-static-svg@1.107.0'

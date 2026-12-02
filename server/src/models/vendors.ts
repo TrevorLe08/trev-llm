@@ -19,6 +19,28 @@ export function vendorOf(p: Pick<ProviderRow, 'kind' | 'base_url'>): Vendor | nu
   }
 }
 
+export function apiHostOf(p: Pick<ProviderRow, 'kind' | 'base_url'>): string | null {
+  if (p.kind === 'llamacpp') return null;
+  try {
+    return new URL(p.base_url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+const STRICT_HISTORY_HOSTS = new Set(['api.groq.com', 'api.mistral.ai', 'api.x.ai', 'integrate.api.nvidia.com']);
+
+// Groq, Mistral, xAI, and strict NVIDIA NIM endpoints reject reasoning_content in historical assistant messages (400/422).
+export function sendAssistantThoughts(p: Pick<ProviderRow, 'kind' | 'base_url'>): boolean {
+  if (vendorOf(p) !== null) return false;
+  return !STRICT_HISTORY_HOSTS.has(apiHostOf(p) ?? '');
+}
+
+// Mistral rejects stream_options with 422 extra_forbidden.
+export function supportsStreamOptions(p: Pick<ProviderRow, 'kind' | 'base_url'>): boolean {
+  return apiHostOf(p) !== 'api.mistral.ai';
+}
+
 // Anthropic's model list is its native API, which reads the key from x-api-key (chat completions take the Bearer one).
 export const vendorHeaders = (v: Vendor | null, apiKey: string): Record<string, string> | undefined =>
   v === 'anthropic' && apiKey ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' } : undefined;
@@ -42,6 +64,24 @@ export function vendorParams<T extends Record<string, unknown>>(v: Vendor | null
 // The lists of OpenAI and Google also hold models that can't chat (embeddings, speech, images, video).
 const NOT_CHAT = /embed|tts|whisper|transcribe|dall-e|imagen|veo|lyria|image|audio|realtime|moderation|aqa/i;
 export const isChatModel = (v: Vendor | null, id: string) => !v || !NOT_CHAT.test(id);
+
+const HOST_NOT_CHAT =
+  /embed|rerank|whisper|transcribe|tts|orpheus|dall-e|imagen|imagine|veo|lyria|diffusion|\bflux\b|image|video|audio|realtime|moderation|prompt-guard|llama-guard|nemoguard|safeguard|content-safety|reward|\bocr\b|nemoretriever|\bbge-|\baqa\b/i;
+
+export interface RawModelMeta {
+  active?: boolean;
+  capabilities?: { completion_chat?: boolean };
+  architecture?: { output_modalities?: string[] };
+}
+
+export function isChatModelFor(p: Pick<ProviderRow, 'kind' | 'base_url'>, id: string, raw?: RawModelMeta): boolean {
+  if (raw?.active === false) return false;
+  if (raw?.capabilities?.completion_chat === false) return false;
+  if (Array.isArray(raw?.architecture?.output_modalities) && raw.architecture.output_modalities.length > 0 && !raw.architecture.output_modalities.includes('text')) return false;
+  if (!isChatModel(vendorOf(p), id)) return false;
+  if (STRICT_HISTORY_HOSTS.has(apiHostOf(p) ?? '') && HOST_NOT_CHAT.test(id)) return false;
+  return true;
+}
 
 // Google lists "models/gemini-…"; chat requests take the bare name.
 export const modelId = (id: string) => id.replace(/^models\//, '');

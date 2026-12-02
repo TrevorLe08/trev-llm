@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { branchPrompt, csv, explainPrompt, fileBody, isRight, mdTable, pointsMarkdown, reportMarkdown, resultsPrompt, savedQuiz, shuffle, sourceLine, toRetry } from '../../src/lib/study-export.ts';
 
-test('csv quotes every cell, doubles quotes, keeps commas and line breaks inside cells', () => {
+test('csv quotes every cell, doubles quotes, keeps commas/line breaks, and neutralizes formula injection', () => {
   assert.equal(csv([['a', 'b,c'], ['say "hi"', 'x\ny']]), '﻿"a","b,c"\r\n"say ""hi""","x\ny"');
+  assert.equal(csv([['=1+1', '+cmd', '-1', '@SUM(A1)', ' =2+2', '\t=x']]), '﻿"\'=1+1","\'+cmd","\'-1","\'@SUM(A1)","\' =2+2","\'\t=x"');
 });
 
 test('key points and a study guide: a cited point keeps its source, an old plain one still exports, questions go with their section', () => {

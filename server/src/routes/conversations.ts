@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { all, get, run, type AgentProjectRow, type ConversationRow, type MessageRow } from '../core/db.ts';
-import { HttpError } from '../core/http.ts';
+import { HttpError, isSafeId } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { allMessages, attachmentIdsOf, dropUnusedAttachments, flushDeleted, getConversation, getMessage, setLeaf, shotIdsOf, view } from '../chat/store.ts';
 import { closeBrowser } from '../agent/browser.ts';
@@ -134,7 +134,7 @@ conversations.get('/:id', (req, res) => {
 // Rename, move into / out of a project (projectId null), or update an agent run's approval mode.
 conversations.patch('/:id', (req, res) => {
   const b = z
-    .object({ title: z.string().trim().min(1).max(200), projectId: z.string().min(1), approval: AgentOptions.shape.approval })
+    .object({ title: z.string().trim().min(1).max(200), projectId: z.string().min(1), approval: AgentOptions.shape.approval.unwrap() })
     .partial()
     .parse(req.body);
   const c = getConversation(req.params.id);
@@ -159,12 +159,15 @@ conversations.patch('/:id', (req, res) => {
 
 // Deletes the chat with its files (unless another chat or a project still uses them).
 conversations.delete('/:id', (req, res) => {
-  activeJob(req.params.id)?.ac.abort();
-  const msgs = allMessages(req.params.id);
+  const id = req.params.id;
+  if (!isSafeId(id)) throw new HttpError(400, 'Invalid conversation id');
+  if (!get('SELECT 1 FROM conversations WHERE id = ?', id)) return void res.json({ ok: true });
+  activeJob(id)?.ac.abort();
+  const msgs = allMessages(id);
   const files = [...attachmentIdsOf(msgs), ...shotIdsOf(msgs)];
-  run('DELETE FROM conversations WHERE id = ?', req.params.id);
-  dropSnapshots(req.params.id); // an agent run's undo history; its folder stays as it is
-  void closeBrowser(req.params.id).catch(() => undefined); // its page (the desktop app's hidden webview has no idle timeout)
+  run('DELETE FROM conversations WHERE id = ?', id);
+  dropSnapshots(id); // an agent run's undo history; its folder stays as it is
+  void closeBrowser(id).catch(() => undefined); // its page (the desktop app's hidden webview has no idle timeout)
   dropUnusedAttachments(files);
   flushDeleted();
   res.json({ ok: true });

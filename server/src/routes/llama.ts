@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { existsSync } from 'node:fs';
 import { z } from 'zod';
+import { localOnlyMode } from '../chat/privacy.ts';
 import { HttpError } from '../core/http.ts';
 import {
   LoadConfig,
@@ -75,6 +76,9 @@ llama.put('/llama/config', async (req, res) => {
 
 // Download a model from Hugging Face into llama.cpp's cache, e.g. "ggml-org/gemma-3-4b-it-GGUF:Q4_K_M".
 llama.post('/llama/download', async (req, res) => {
+  if (localOnlyMode()) {
+    throw new HttpError(400, 'Local only mode is on: downloading models from Hugging Face is disabled. Turn off Local only mode in Settings → Privacy.');
+  }
   const { model } = z.object({ model: z.string().regex(/^[\w.-]+\/[\w.-]+(:[\w.-]+)?$/, 'Format: author/repo[:quant]') }).parse(req.body);
   res.json(await routerApi('/models', { body: { model } }));
 });
@@ -91,6 +95,7 @@ llama.get('/llama/events', async (req, res) => {
   const ac = new AbortController();
   req.on('close', () => ac.abort());
   const up = await fetch(`${r.url}/models/sse`, { headers: { Authorization: `Bearer ${r.key}` }, signal: ac.signal });
+  if (!up.ok || !up.body) throw new HttpError(502, `llama.cpp did not open its event stream (${up.status})`);
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
   try {
     for await (const chunk of up.body as unknown as AsyncIterable<Uint8Array>) res.write(chunk);

@@ -69,7 +69,9 @@ test('a typed endpoint: local or cloud by its address; Google root from any form
   assert.equal(googleBase('https://generativelanguage.googleapis.com'), 'https://generativelanguage.googleapis.com');
   assert.equal(googleBase('http://localhost:20128/v1'), 'http://localhost:20128');
   assert.equal(choiceProvider({ providerId: 'custom', custom: google }).kind, 'gemini');
-  assert.equal(choiceProvider({ providerId: 'custom', custom: { api: 'openai', baseUrl: 'http://localhost:20128/v1', apiKey: '' } }).location, 'local');
+  assert.equal(choiceProvider({ providerId: 'custom', custom: { api: 'openai', baseUrl: 'http://localhost:20128/v1', apiKey: '' } }).location, 'cloud'); // 9Router forwards to the internet
+  assert.equal(choiceProvider({ providerId: 'custom', custom: { api: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '' } }).location, 'local'); // Ollama
+  assert.equal(choiceProvider({ providerId: 'custom', custom: { api: 'openai', baseUrl: 'http://localhost:1234/v1', apiKey: '' } }).location, 'local'); // LM Studio
   assert.equal(choiceProvider({ providerId: 'custom', custom: { api: 'openai', baseUrl: 'https://api.openai.com/v1', apiKey: 'k' } }).location, 'cloud');
   const saved = { providerId: 'custom', model: 'm', custom: { api: 'openai' as const, baseUrl: 'https://x.test/v1', apiKey: 'secret' } };
   assert.deepEqual(publicChoice(saved)!.custom, { api: 'openai', baseUrl: 'https://x.test/v1', apiKey: '', hasKey: true });

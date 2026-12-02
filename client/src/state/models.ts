@@ -64,8 +64,10 @@ export function useModelSync() {
   useEffect(() => {
     if (!models) return;
     const chat = models.filter((m) => m.type !== 'embedding');
-    if (get().model !== AUTO && !chat.some((m) => m.id === get().model)) set({ model: chat.find((m) => m.loaded.length)?.id ?? chat[0]?.id ?? '' });
-  }, [models]);
+    const curProv = providers?.find((p) => p.id === providerId);
+    const blockAuto = curProv?.category === 'paid' && !!curProv.guard && !curProv.guard.unrestricted && curProv.guard.manualOnly;
+    if ((get().model !== AUTO || blockAuto) && !chat.some((m) => m.id === get().model)) set({ model: chat.find((m) => m.loaded.length)?.id ?? chat[0]?.id ?? '' });
+  }, [models, providers, providerId]);
 }
 
 export const loadModels = () => refreshModels(get().providerId);
@@ -123,16 +125,14 @@ export async function setModelIcon(model: string, icon: string | null) {
 }
 
 // Hides or shows models in the pickers (not deleting them); the Models page still lists every one.
-export async function setHidden(models: string[], hidden: boolean) {
-  const { providerId } = get();
+export async function setHidden(models: string[], hidden: boolean, providerId = get().providerId) {
   const ids = new Set(models);
   queryClient.setQueryData(modelsQuery(providerId).queryKey, (list) => list?.map((m) => (ids.has(m.id) ? { ...m, hidden } : m)));
   if ((await guard(() => api(`/providers/${providerId}/hidden`, 'PUT', { models, hidden }))) === undefined) void refreshModels(providerId);
 }
 
 // Removes models from every list of this app, Auto included (the provider keeps them), or brings them back.
-export async function setRemoved(models: string[], removed: boolean) {
-  const { providerId } = get();
+export async function setRemoved(models: string[], removed: boolean, providerId = get().providerId) {
   const ids = new Set(models);
   if (removed) queryClient.setQueryData(modelsQuery(providerId).queryKey, (list) => list?.filter((m) => !ids.has(m.id)));
   await guard(() => api(`/providers/${providerId}/removed`, 'PUT', { models, removed }));

@@ -27,19 +27,24 @@ import { startImages } from './rag/images.ts';
 import { resumeOcr } from './rag/ocr.ts';
 import { startSummaries } from './chat/summaries.ts';
 import { markInterruptedRuns } from './chat/generate.ts';
+import { closeAllMcp } from './tools/mcp.ts';
+import { closeAllBrowsers } from './agent/browser.ts';
 
 const PORT = Number(process.env.API_PORT ?? 7332); // not PORT: dev tools set that for the Vite side
-const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
 const app = express();
 
 // Local-only app: block DNS rebinding (Host) and other websites posting to us (Origin).
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (!LOCAL.test(req.headers.host ?? '') || (origin && !LOCAL.test(origin.replace(/^https?:\/\//, '')))) {
+  if (!LOCAL.test(req.headers.host ?? '') || (origin && !LOCAL.test(origin.replace(/^https?:\/\//i, '')))) {
     res.status(403).json({ error: 'Forbidden' });
     return;
   }
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'no-referrer');
   next();
 });
 app.use(express.json({ limit: '2mb' }));
@@ -82,7 +87,7 @@ const onError: ErrorRequestHandler = (err, _req, res, _next) => {
   const message = err instanceof ZodError ? err.issues.map((i) => i.message).join('; ') : err.message;
   if (status === 500) console.error(err);
   if (res.headersSent) return res.end();
-  res.status(status).json({ error: message });
+  res.status(status).json({ error: message, ...(err instanceof HttpError ? err.extra : undefined) });
 };
 app.use(onError);
 
@@ -93,3 +98,14 @@ resumeOcr(); // scans left unread when the app stopped, and sources with garbled
 startImages(); // pictures of the sources not looked through yet
 startSummaries(); // summaries left unfinished
 app.listen(PORT, '127.0.0.1', () => console.log(`API: http://127.0.0.1:${PORT}`));
+
+// One orderly stop for Ctrl+C and SIGTERM: MCP servers and browsers close first (a few seconds at most), then the 'exit'
+// handlers stop llama.cpp and background commands. A second signal leaves at once.
+let stopping = false;
+async function shutdown() {
+  if (stopping) process.exit(1);
+  stopping = true;
+  await Promise.race([Promise.allSettled([closeAllMcp(), closeAllBrowsers()]), new Promise((r) => setTimeout(r, 3000).unref())]);
+  process.exit(0);
+}
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => void shutdown());

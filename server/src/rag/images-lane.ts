@@ -33,11 +33,13 @@ const worthKeeping = (hash: string) => (times.set(hash, (times.get(hash) ?? 0) +
 
 function keep(hash: string, bytes: Uint8Array, mime: string, width: number, height: number, where: { page: number | null; slide: number; at: number }) {
   const id = randomUUID();
+  parentPort!.postMessage({ type: 'wrote', id }); // first: if writing crashes the thread, the parent still removes it
   writeFileSync(path.join(dir, id), bytes);
   found.push({ id, hash, mime, width, height, size: bytes.length, ...where });
 }
 
 function encode(data: Uint8ClampedArray, width: number, height: number, channels: number) {
+  if (![1, 3, 4].includes(channels) || data.length < width * height * channels) throw new Error('Unsupported pixel layout');
   const canvas = createCanvas(width, height);
   const g = canvas.getContext('2d');
   const rgba = g.createImageData(width, height);
@@ -59,7 +61,10 @@ async function fromPdf() {
     const page = await doc.getPage(n);
     const { width: pw, height: ph } = page.getViewport({ scale: 1 });
     for (const im of await extractImages(doc, n).catch(() => [])) {
-      if (im.width < MIN_WIDTH || im.height < MIN_HEIGHT || Math.abs(im.width / im.height - pw / ph) < 0.03) continue;
+      // shortcut: extractImages gives no placement, so "fills the page" is guessed: the page's shape AND at least ~72 dpi
+      // over its whole width (a scan, a slide background). A 16:9 chart drawn small on a 16:9 page is kept; read the
+      // operator list's transforms if real placement is ever needed.
+      if (im.width < MIN_WIDTH || im.height < MIN_HEIGHT || (Math.abs(im.width / im.height - pw / ph) < 0.03 && im.width >= pw * 0.9)) continue;
       const hash = createHash('sha1').update(im.data).digest('hex');
       if (!worthKeeping(hash)) continue;
       try {
@@ -71,6 +76,8 @@ async function fromPdf() {
     }
     page.cleanup();
   }
+  // free PDF.js's memory for the document (its types here leave destroy out)
+  await (doc as unknown as { destroy?: () => Promise<void> }).destroy?.();
 }
 
 async function fromOffice() {
@@ -88,4 +95,4 @@ async function fromOffice() {
 
 await (pdf ? fromPdf() : fromOffice());
 for (const f of found) if (times.get(f.hash)! >= REPEATED) rmSync(path.join(dir, f.id), { force: true });
-parentPort!.postMessage(found.filter((f) => times.get(f.hash)! < REPEATED).map(({ hash: _hash, ...f }) => f));
+parentPort!.postMessage({ type: 'done', found: found.filter((f) => times.get(f.hash)! < REPEATED).map(({ hash: _hash, ...f }) => f) });

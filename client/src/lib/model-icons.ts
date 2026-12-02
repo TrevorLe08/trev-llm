@@ -73,16 +73,21 @@ const HOSTS: [RegExp, LogoKey][] = [
   [/groq/, 'groq'],
   [/ollama/, 'ollama'],
   [/lm ?studio|lmstudio/, 'lmstudio'],
+  [/colab/, 'colab'],
   [/generativelanguage/, 'gemini'],
   [/api\.openai\.com/, 'openai'],
   [/api\.anthropic\.com/, 'claude'],
+  [/api\.x\.ai/, 'xai'],
+  [/integrate\.api\.nvidia\.com/, 'nvidia'],
+  [/api\.mistral\.ai/, 'mistral'],
+  [/api\.deepseek\.com/, 'deepseek'],
 ];
 
 // A provider's icon: the picked one, else from its name and address (a host above, or the company: "Google Gemini",
 // api.openai.com); null = the robot.
 export function providerIconFor(p: { name: string; base_url: string; kind: string }, picked?: string | null): Icon | null {
+  if (p.kind === 'llamacpp') return pickedIcon(picked);
   const text = `${p.name} ${p.base_url}`.toLowerCase();
   const host = HOSTS.find(([re]) => re.test(text));
-  // llama.cpp has no logo here, and its name would read as Meta's Llama
-  return pickedIcon(picked) ?? (host ? { logo: host[1] } : null) ?? (p.kind === 'llamacpp' ? null : guess(text));
+  return pickedIcon(picked) ?? (host ? { logo: host[1] } : null) ?? guess(text);
 }

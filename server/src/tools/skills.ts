@@ -54,6 +54,8 @@ export function scanSkills(): Skill[] {
 function inside(dir: string, rel = '.') {
   const base = realpathSync(dir);
   const target = path.resolve(base, rel);
+  // outside first: a 404 for a path outside would tell what exists elsewhere on the computer
+  if (target !== base && !target.startsWith(base + path.sep)) throw new HttpError(400, `Path is outside the skill: ${rel}`);
   if (!existsSync(target)) throw new HttpError(404, `No such file: ${rel}`);
   const real = realpathSync(target);
   if (real !== base && !real.startsWith(base + path.sep)) throw new HttpError(400, `Path is outside the skill: ${rel}`);
@@ -161,7 +163,7 @@ export function expandSkillCommand(text: string, skills: Skill[]): string {
 }
 
 const INTERPRETERS: Record<string, (file: string) => [string, string[]]> = {
-  '.py': (f) => ['python', [f]],
+  '.py': (f) => [process.platform === 'win32' ? 'python' : 'python3', [f]], // Ubuntu and macOS ship python3 only
   '.js': (f) => [process.execPath, [f]],
   '.mjs': (f) => [process.execPath, [f]],
   '.cjs': (f) => [process.execPath, [f]],
@@ -175,8 +177,12 @@ const INTERPRETERS: Record<string, (file: string) => [string, string[]]> = {
 // Runs a script from the skill folder (cwd = the skill folder). Only called after the user approved it.
 export function runSkillScript(skill: Skill, script: string, args: string[] = [], signal?: AbortSignal): Promise<{ ok: boolean; text: string }> {
   const file = inside(skill.dir, script);
-  const interp = INTERPRETERS[path.extname(file).toLowerCase()];
+  const ext = path.extname(file).toLowerCase();
+  const interp = INTERPRETERS[ext];
   if (!interp) return Promise.resolve({ ok: false, text: `Không biết cách chạy file ${script}. Hỗ trợ: ${Object.keys(INTERPRETERS).join(' ')}` });
+  if ((ext === '.bat' || ext === '.cmd') && args.some((a) => /[&|<>^%\r\n"`!]/.test(a))) {
+    return Promise.resolve({ ok: false, text: 'Refused: .bat/.cmd skill arguments cannot contain shell metacharacters (& | < > ^ % " ` !)' });
+  }
   const [cmd, base] = interp(file);
   return runProcess(cmd, [...base, ...args], { cwd: skill.dir, env: { ...process.env, SKILL_DIR: skill.dir, PYTHONIOENCODING: 'utf-8' }, timeout: RUN_TIMEOUT, max: MAX_OUTPUT, signal });
 }
@@ -192,6 +198,7 @@ export function runProcess(cmd: string, args: string[], o: { cwd: string; env?: 
   if (o.signal?.aborted) return Promise.resolve({ ok: false, text: 'Stopped by the user before it ran' });
   return new Promise((resolve) => {
     let timedOut = false;
+    let stopped = false; // set only when Stop really ended it, not when the abort came after it had finished
     // detached on macOS and Linux: its own process group, so Stop ends what it started too (a child holding the output
     // would keep it waiting). execFile passes it on to spawn, though its type does not list it.
     const opts = { cwd: o.cwd, env: o.env, maxBuffer: 10 * 1024 * 1024, windowsHide: true, detached: process.platform !== 'win32' };
@@ -199,12 +206,14 @@ export function runProcess(cmd: string, args: string[], o: { cwd: string; env?: 
       clearTimeout(timer);
       o.signal?.removeEventListener('abort', stop);
       const code = err ? ((err as { code?: number | string }).code ?? 1) : 0;
-      const why = o.signal?.aborted ? 'stopped by the user' : timedOut ? `timeout sau ${o.timeout / 1000}s` : code;
+      const why = stopped ? 'stopped by the user' : timedOut ? `timeout sau ${o.timeout / 1000}s` : code;
       const text = [`exit code: ${why}`, stdout && `stdout:\n${noAnsi(stdout)}`, stderr && `stderr:\n${noAnsi(stderr)}`].filter(Boolean).join('\n');
       resolve({ ok: !err, text: text.length > o.max ? `${text.slice(0, o.max / 2)}\n…[cut]…\n${text.slice(-o.max / 2)}` : text });
     });
     child.stdin?.end(); // a program that reads input gets end-of-file instead of waiting until the time limit
     const stop = () => {
+      if (child.exitCode !== null || child.signalCode !== null) return; // already over: its pid may belong to another program now
+      if (!timedOut) stopped = true;
       if (process.platform === 'win32' && child.pid) return void execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true });
       try {
         process.kill(-child.pid!, 'SIGKILL');
@@ -222,7 +231,33 @@ export function runProcess(cmd: string, args: string[], o: { cwd: string; env?: 
 
 const safeName = (s: string) => s.replace(/[^\w.-]+/g, '-').replace(/^[.-]+/, '').slice(0, 80) || 'skill';
 
-export const installZip = (buf: Uint8Array, zipName: string) => installFiles(unzipSync(buf), zipName.replace(/\.zip$/i, ''));
+const MAX_ZIP_FILES = 2000;
+const MAX_ZIP_UNPACKED = 100 * 1024 * 1024;
+
+export function installZip(buf: Uint8Array, zipName: string) {
+  let count = 0;
+  let seenBytes = 0;
+  let files: Record<string, Uint8Array>;
+  try {
+    files = unzipSync(buf, {
+      filter: (f) => {
+        if (++count > MAX_ZIP_FILES) throw new HttpError(400, `Too many files (max ${MAX_ZIP_FILES})`);
+        seenBytes += f.originalSize;
+        if (seenBytes > MAX_ZIP_UNPACKED) throw new HttpError(413, 'The zip is larger than 100 MB once unpacked');
+        return true;
+      },
+    });
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(400, 'Invalid or corrupted .zip file');
+  }
+  let actualBytes = 0;
+  for (const data of Object.values(files)) {
+    actualBytes += data.byteLength;
+    if (actualBytes > MAX_ZIP_UNPACKED) throw new HttpError(413, 'The zip is larger than 100 MB once unpacked');
+  }
+  return installFiles(files, zipName.replace(/\.zip$/i, ''));
+}
 
 // Installs every skill (folder holding SKILL.md) found in files keyed by relative path ("my-skill/scripts/a.py"),
 // coming from a .zip or an uploaded folder, into data/skills/<folder>. Returns the folder names.
@@ -249,7 +284,9 @@ export function installFiles(files: Record<string, Uint8Array>, fallbackName: st
       });
     return { folder, dest, writes };
   });
-  const twice = plan.find((p, i) => plan.findIndex((q) => q.dest === p.dest) !== i);
+  // Windows and macOS file names ignore case: "Skill" and "skill" are one folder there
+  const same = (a: string, b: string) => (process.platform === 'linux' ? a === b : a.toLowerCase() === b.toLowerCase());
+  const twice = plan.find((p, i) => plan.findIndex((q) => same(q.dest, p.dest)) !== i);
   if (twice) throw new HttpError(400, `Two skills in this upload would both go in the folder "${twice.folder}": rename one`);
   for (const { dest, writes } of plan) {
     rmSync(dest, { recursive: true, force: true });

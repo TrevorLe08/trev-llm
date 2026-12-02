@@ -46,24 +46,25 @@ function lockKey(rawArgs: string, roots: WorkspaceRoot[]) {
 
 const sameOrInside = (parent: string, child: string) => {
   const r = path.relative(parent, child);
-  return r === '' || (!r.startsWith('..') && !path.isAbsolute(r));
+  return r === '' || (r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r));
 };
 
-function resolveScopes(scope: string, roots: WorkspaceRoot[]): string[] {
-  const out: string[] = [];
+function resolveScopes(scope: string, roots: WorkspaceRoot[]): { allowed: string[]; bad: string[] } {
+  const allowed: string[] = [];
+  const bad: string[] = [];
   for (const raw of scope.split(/[,;]/).map((s) => s.trim()).filter(Boolean)) {
     const cleaned = raw.replace(/[\\/]\*+$/, '') || '.';
     try {
-      out.push(inWorkspace(roots, cleaned, false).full);
+      allowed.push(inWorkspace(roots, cleaned, false).full);
     } catch {
       try {
-        out.push(inWorkspace(roots, cleaned, true, false).full);
+        allowed.push(inWorkspace(roots, cleaned, true, true).full);
       } catch {
-        // unrecognized scope token: ignore so it does not invent a false lock
+        bad.push(raw);
       }
     }
   }
-  return out;
+  return { allowed, bad };
 }
 
 function checkScope(name: string, rawArgs: string, scope: string, allowed: string[], roots: WorkspaceRoot[]): string | null {
@@ -77,18 +78,24 @@ function checkScope(name: string, rawArgs: string, scope: string, allowed: strin
   if (name === 'ws_write' || name === 'ws_edit') {
     if (typeof args.path !== 'string' || !args.path.trim()) return null;
     try {
-      const target = inWorkspace(roots, args.path, true, false).full;
+      let target: string;
+      try {
+        target = inWorkspace(roots, args.path, true, false).full;
+      } catch {
+        target = inWorkspace(roots, args.path, true, true).full;
+      }
       if (!allowed.some((p) => sameOrInside(p, target))) {
         return `Refused: "${args.path}" is outside your assigned scope (${scope}). Stay within your assigned scope.`;
       }
     } catch {
       return null; // inWorkspace error will be reported cleanly by runTool
     }
-  } else if (name === 'run_command' && typeof args.folder === 'string' && args.folder.trim()) {
+  } else if (name === 'run_command') {
+    const folderArg = typeof args.folder === 'string' ? args.folder.trim() : '';
     try {
-      const cwd = inWorkspace(roots, args.folder, false).full;
-      if (!allowed.some((p) => sameOrInside(p, cwd) || sameOrInside(cwd, p))) {
-        return `Refused: folder "${args.folder}" is outside your assigned scope (${scope}).`;
+      const cwd = folderArg ? inWorkspace(roots, folderArg, false).full : roots[0]?.dir;
+      if (!cwd || !allowed.some((p) => sameOrInside(p, cwd))) {
+        return `Refused: folder "${folderArg || '.'}" is outside your assigned scope (${scope}).`;
       }
     } catch {
       return null;
@@ -204,7 +211,17 @@ export function subAgentTool(o: {
         const activeContext = target ? target.context : o.context();
         const scope = String(a.scope ?? '').trim();
         const roots = workspaceRoots(o.dir);
-        const allowedScopes = writeMode && scope ? resolveScopes(scope, roots) : [];
+        let allowedScopes: string[] = [];
+        if (writeMode && scope) {
+          const resolvedScope = resolveScopes(scope, roots);
+          if (!resolvedScope.allowed.length || resolvedScope.bad.length) {
+            return {
+              ok: false,
+              text: `Refused: invalid scope "${scope}" (${resolvedScope.bad.join(', ') || 'not inside workspace'}). Specify a valid path inside the workspace.`,
+            };
+          }
+          allowedScopes = resolvedScope.allowed;
+        }
         const maxSteps = writeMode ? WORKER_STEPS : SUB_STEPS;
         const steps: ToolCall[] = []; // what the Helpers tab shows, without the providers' extras
         const show = () => update?.({ sub: { model: activeModel, ...(writeMode ? { mode: 'write' as const } : {}), steps } });

@@ -13,7 +13,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     noteLocked(res.status, data);
-    throw Object.assign(new Error(data.error ?? `Error ${res.status}`), { status: res.status });
+    throw Object.assign(new Error(data.error ?? `Error ${res.status}`), { status: res.status, code: data.code, data });
   }
   return data as T;
 }
@@ -52,7 +52,7 @@ export async function sse(path: string, body: unknown, signal: AbortSignal, on: 
   if (!res.ok || !res.body) {
     const data = await res.json().catch(() => ({}));
     noteLocked(res.status, data);
-    throw new Error(data.error ?? `Error ${res.status}`);
+    throw Object.assign(new Error(data.error ?? `Error ${res.status}`), { status: res.status, code: data.code, data });
   }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = '';

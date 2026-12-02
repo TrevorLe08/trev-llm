@@ -106,6 +106,7 @@ export const unsentUploads = () => all<{ id: string }>('SELECT id FROM attachmen
 export const sweepUnsentUploads = () => dropUnusedAttachments(unsentUploads());
 
 export function loadAttachments(ids: string[]) {
+  ids = [...new Set(ids)]; // the same file twice is one file, not a missing one
   if (!ids.length) return [];
   const rows = all<AttachmentRow>(`SELECT * FROM attachments WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids);
   if (rows.length !== ids.length) throw new HttpError(400, 'Attachment not found');

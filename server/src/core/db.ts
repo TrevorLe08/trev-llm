@@ -2,7 +2,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { defaultLocation } from './location.ts';
+import { defaultCategory, defaultLocation, type ProviderCategory } from './location.ts';
 import { dataDir, llamaDir } from './config.ts';
 
 export const DATA_DIR = dataDir(); // chosen in Settings → Storage (core/config.ts); the DATA_DIR variable runs a test instance on separate data
@@ -17,6 +17,7 @@ export const db = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
 export const CHAT_MODE = "CASE WHEN c.agent_dir IS NOT NULL THEN 'agent' WHEN c.notebook_id IS NOT NULL THEN 'notebook' WHEN c.project_id IS NOT NULL THEN 'trev' ELSE 'chat' END";
 db.exec(`
 PRAGMA journal_mode = WAL;
+PRAGMA busy_timeout = 5000; -- another connection (a backup, a second instance) holding the file: wait instead of SQLITE_BUSY
 PRAGMA foreign_keys = ON;
 PRAGMA secure_delete = ON; -- deleted chats and files are overwritten in the database file, not just unlinked
 CREATE TABLE IF NOT EXISTS providers (
@@ -136,6 +137,7 @@ CREATE TABLE IF NOT EXISTS model_stars (provider_id TEXT NOT NULL, model TEXT NO
 CREATE TABLE IF NOT EXISTS model_icons (provider_id TEXT NOT NULL, model TEXT NOT NULL, icon TEXT NOT NULL, PRIMARY KEY (provider_id, model));
 CREATE TABLE IF NOT EXISTS model_hidden (provider_id TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY (provider_id, model));
 CREATE TABLE IF NOT EXISTS model_removed (provider_id TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY (provider_id, model));
+CREATE TABLE IF NOT EXISTS model_custom (provider_id TEXT NOT NULL, model TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', PRIMARY KEY (provider_id, model));
 CREATE TABLE IF NOT EXISTS agent_projects (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -181,6 +183,11 @@ if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('usage_
   db.exec('ALTER TABLE usage_log ADD COLUMN mode TEXT');
   db.exec(`UPDATE usage_log SET mode = COALESCE((SELECT ${CHAT_MODE} FROM conversations c WHERE c.id = usage_log.conversation_id), CASE WHEN notebook_id IS NOT NULL THEN 'notebook' END)`);
 }
+// Provider's name as of the call, so deleted providers keep their name and remain searchable on the Usage page.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('usage_log', 'provider_name')) {
+  db.exec('ALTER TABLE usage_log ADD COLUMN provider_name TEXT');
+  db.exec('UPDATE usage_log SET provider_name = (SELECT name FROM providers p WHERE p.id = usage_log.provider_id) WHERE provider_name IS NULL');
+}
 // USD per call, for models that count no tokens (a picture); added to what the tokens cost.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('model_prices', 'per_call')) db.exec('ALTER TABLE model_prices ADD COLUMN per_call REAL');
 // Where the file sits in the project ("src/app.ts" for a folder upload); '' = at the top, under its own name.
@@ -193,6 +200,10 @@ if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('mcp_se
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('mcp_servers', 'disabled_tools_json')) db.exec("ALTER TABLE mcp_servers ADD COLUMN disabled_tools_json TEXT NOT NULL DEFAULT '[]'");
 // The icon the user picked for a provider ("lobe:<logo>" or an emoji); '' = guessed from its name in the browser.
 if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'icon')) db.exec("ALTER TABLE providers ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
+// Provider grouping in Settings: 'local', 'cloud' (gateways/Colab/tunnels), or 'paid' (commercial API keys).
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'category')) db.exec("ALTER TABLE providers ADD COLUMN category TEXT NOT NULL DEFAULT ''");
+// Per-provider Paid API spending guardrails as JSON.
+if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'guard_json')) db.exec("ALTER TABLE providers ADD COLUMN guard_json TEXT NOT NULL DEFAULT '{}'");
 // Left by features that are gone: the project helpers (models a project's chats could hand work to) and skill_sources,
 // a table from before the git history that nothing reads.
 if (db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('projects', 'helpers_json')) db.exec('ALTER TABLE projects DROP COLUMN helpers_json');
@@ -201,16 +212,26 @@ db.exec('DROP TABLE IF EXISTS skill_sources');
 export const all = <T>(sql: string, ...params: SQLInputValue[]) => db.prepare(sql).all(...params) as T[];
 export const get = <T>(sql: string, ...params: SQLInputValue[]) => db.prepare(sql).get(...params) as T | undefined;
 export const run = (sql: string, ...params: SQLInputValue[]) => db.prepare(sql).run(...params);
-// All the writes of fn, or none of them when it throws.
+// All the writes of fn, or none of them when it throws. A savepoint per call, so a tx inside another only undoes its own
+// writes, and a failed rollback never hides the error that caused it.
+let txDepth = 0;
 export function tx(fn: () => void) {
-  db.exec('BEGIN');
+  const sp = `tx${txDepth}`;
+  db.exec(`SAVEPOINT ${sp}`);
+  txDepth++;
   try {
     fn();
-    db.exec('COMMIT');
   } catch (err) {
-    db.exec('ROLLBACK');
+    txDepth--;
+    try {
+      db.exec(`ROLLBACK TO ${sp}; RELEASE ${sp}`);
+    } catch {
+      // the savepoint is already gone (SQLite rolled back on its own): the original error is what matters
+    }
     throw err;
   }
+  txDepth--;
+  db.exec(`RELEASE ${sp}`);
 }
 
 if (!get('SELECT 1 FROM providers LIMIT 1')) {
@@ -219,15 +240,20 @@ if (!get('SELECT 1 FROM providers LIMIT 1')) {
 // LM Studio is no longer supported: its providers go, with what was saved per model for them. Chats that used one stay
 // readable and may continue on another provider.
 for (const { id } of db.prepare("SELECT id FROM providers WHERE kind = 'lmstudio'").all() as { id: string }[])
-  for (const table of ['providers', 'model_settings', 'model_stars', 'model_icons', 'model_hidden']) db.prepare(`DELETE FROM ${table} WHERE ${table === 'providers' ? 'id' : 'provider_id'} = ?`).run(id);
-// llama.cpp run by this app (added later): created once, so deleting it sticks.
+  for (const table of ['providers', 'model_settings', 'model_stars', 'model_icons', 'model_hidden', 'model_custom']) db.prepare(`DELETE FROM ${table} WHERE ${table === 'providers' ? 'id' : 'provider_id'} = ?`).run(id);
+// llama.cpp run by this app: always present as the single built-in local engine.
 if (!get("SELECT 1 FROM llama_settings WHERE key = 'seeded'")) {
-  run(`INSERT OR IGNORE INTO providers (id, name, kind, base_url) VALUES ('llamacpp', 'llama.cpp', 'llamacpp', '')`);
   run("INSERT INTO llama_settings (key, value) VALUES ('seeded', '1')");
+}
+if (!get("SELECT 1 FROM providers WHERE kind = 'llamacpp' LIMIT 1")) {
+  run(`INSERT OR IGNORE INTO providers (id, name, kind, base_url, location, category) VALUES ('llamacpp', 'llama.cpp', 'llamacpp', '', 'local', 'local')`);
 }
 // Providers from before the Local/Cloud label (and the seeds above) get their guessed location once.
 for (const p of all<{ id: string; kind: string; base_url: string }>("SELECT id, kind, base_url FROM providers WHERE location = ''"))
   run('UPDATE providers SET location = ? WHERE id = ?', defaultLocation(p.kind, p.base_url), p.id);
+// Providers from before the Local/Cloud/Paid category get their guessed category once.
+for (const p of all<{ id: string; kind: string; base_url: string; location: 'local' | 'cloud' }>("SELECT id, kind, base_url, location FROM providers WHERE category = ''"))
+  run('UPDATE providers SET category = ? WHERE id = ?', defaultCategory(p.kind, p.base_url, p.location), p.id);
 // Claude and Gemini were OpenAI-compatible providers known by their address; they got types of their own (their own
 // APIs: models/anthropic.ts, models/gemini.ts). Once, so a later pick of OpenAI-compatible for them sticks.
 if (!get("SELECT 1 FROM app_settings WHERE key = 'native-apis'")) {
@@ -255,6 +281,8 @@ export interface ProviderRow {
   base_url: string;
   api_key: string;
   location: 'local' | 'cloud';
+  category?: ProviderCategory;
+  guard_json?: string;
   icon: string;
 }
 export interface ConversationRow {

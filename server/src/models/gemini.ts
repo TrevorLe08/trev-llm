@@ -14,7 +14,7 @@ export const googleBase = (base: string) => base.trim().replace(/\/+$/, '').repl
 
 // No retries in the SDK (it would try 5 times): the app says what failed, and the callers that should wait do.
 export const googleClient = (p: Pick<ProviderRow, 'api_key' | 'base_url'>) =>
-  new GoogleGenAI({ apiKey: p.api_key, httpOptions: { ...(p.base_url && { baseUrl: googleBase(p.base_url) }), retryOptions: { attempts: 1 } } });
+  new GoogleGenAI({ apiKey: p.api_key || 'none', httpOptions: { ...(p.base_url && { baseUrl: googleBase(p.base_url) }), retryOptions: { attempts: 1 } } });
 
 // Gemini's own parts of a model turn (thoughts and calls with their signatures), kept on the turn's first tool call (its
 // `extra`, which goes back with the history) so the turn is sent back unchanged: Gemini 3 refuses tool calls of the
@@ -151,7 +151,17 @@ export class GeminiTurn {
     if (c?.finishMessage) this.message = c.finishMessage;
     if (r.promptFeedback?.blockReason) this.reason = FinishReason.SAFETY;
     const u = r.usageMetadata;
-    if (u) this.usage = { prompt_tokens: u.promptTokenCount ?? 0, completion_tokens: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0), cached: u.cachedContentTokenCount || undefined };
+    if (u) {
+      const prompt = (u.promptTokenCount ?? 0) + (u.toolUsePromptTokenCount ?? 0);
+      const completion = (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0);
+      const cached = u.cachedContentTokenCount ?? 0;
+      const nextPrompt = Math.max(this.usage?.prompt_tokens ?? 0, prompt);
+      const nextCompletion = Math.max(this.usage?.completion_tokens ?? 0, completion);
+      const nextCached = Math.min(nextPrompt, Math.max(this.usage?.cached ?? 0, cached));
+      if (nextPrompt || nextCompletion || nextCached) {
+        this.usage = { prompt_tokens: nextPrompt, completion_tokens: nextCompletion, cached: nextCached || undefined };
+      }
+    }
     return out;
   }
 

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { ASPECTS, ImageChoice, defaultAspect, setDefaultAspect, imageChoice, imageModels, makeImage, setImageChoice } from '../chat/images.ts';
+import { checkPaidRequest } from '../chat/paid-guard.ts';
 import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.ts';
 import { streamRound } from '../chat/stream.ts';
 import { heygenVoicesOf, loadHeygenVoices, setVoiceChoice, speak, VoiceChoice, voiceChoice, voiceModels, voicesFor } from '../chat/speech.ts';
@@ -144,6 +145,7 @@ settings.post('/:tab/models', async (req, res) => {
   if (api && !apiFitsTab(api, req.params.tab))
     throw new HttpError(400, api === 'heygen' ? 'HeyGen only reads aloud: pick it on the Voice tab' : DECIDE_APIS.includes(api) ? 'A decision API only answers on the Decision tab' : 'The Decision tab needs a decision API or an OpenAI-compatible router with /systemone');
   const p = choiceProvider(c);
+  assertMayUse(p);
   try {
     res.json(await tab.list(p, c));
   } catch (err) {
@@ -164,7 +166,7 @@ settings.put('/embedding', async (req, res) => {
   stopEmbedRouter(); // a local model starts again as the new one
   if (choice)
     try {
-      await embed(choice, ['test'], AbortSignal.timeout(120_000)); // a model that cannot embed is refused now, not at the first question
+      await embed(choice, ['test'], AbortSignal.timeout(120_000), { explicit: true }); // a model that cannot embed is refused now, not at the first question
     } catch (err) {
       setEmbedChoice(before);
       throw new HttpError(400, friendlyError(err, choice.model));
@@ -173,29 +175,30 @@ settings.put('/embedding', async (req, res) => {
 });
 
 // The optional reranker for notebook search (rag/rerank.ts). Passages go to a cloud one only after the user confirmed it.
-settings.get('/rerank', (_req, res) => void res.json({ choice: rerankChoice(), error: rerankStatus.error }));
+settings.get('/rerank', (_req, res) => void res.json({ choice: publicChoice(rerankChoice()), error: rerankStatus.error }));
 
 settings.get('/rerank/models', (req, res) => void res.json(rerankModels(getProvider(String(req.query.providerId)))));
 
 settings.put('/rerank', async (req, res) => {
   const b = z.object({ choice: EmbedChoice.nullable(), confirmCloud: z.boolean().optional() }).parse(req.body);
   const before = rerankChoice();
-  if (b.choice) {
-    const p = getProvider(b.choice.providerId);
+  const choice = withSavedKey(b.choice, before);
+  if (choice) {
+    const p = choiceProvider(choice);
     if (p.location === 'cloud' && !b.confirmCloud) throw new HttpError(400, `Confirm first: questions and the passages found for them will be sent to ${p.name}`);
     assertMayUse(p);
   }
-  setRerankChoice(b.choice);
+  setRerankChoice(choice);
   stopRerankRouter(); // a local model starts again as the new one
   rerankStatus.error = '';
-  if (b.choice)
+  if (choice)
     try {
-      await rerank(b.choice, 'test', ['a test passage', 'another'], AbortSignal.timeout(120_000)); // a model that cannot rerank is refused now
+      await rerank(choice, 'test', ['a test passage', 'another'], AbortSignal.timeout(120_000)); // a model that cannot rerank is refused now
     } catch (err) {
       setRerankChoice(before);
-      throw new HttpError(400, friendlyError(err, b.choice.model));
+      throw new HttpError(400, friendlyError(err, choice.model));
     }
-  res.json({ choice: rerankChoice(), error: '' });
+  res.json({ choice: publicChoice(rerankChoice()), error: '' });
 });
 
 // Two sample passages scored by the reranker in use, to see that it still answers (Rerank card's Test).
@@ -296,7 +299,7 @@ settings.get('/title', (_req, res) => void res.json({ choice: publicChoice(title
 
 const titleSample = async (choice: TitleChoice) => {
   try {
-    return await writeTitle(choice, 'Giải thích giúp mình định luật 2 Newton với một ví dụ.', 'Định luật 2 Newton: F = m·a. Ví dụ: đẩy xe 10 kg với lực 20 N thì xe tăng tốc 2 m/s².', { kind: 'title' }, AbortSignal.timeout(60_000));
+    return await writeTitle(choice, 'Giải thích giúp mình định luật 2 Newton với một ví dụ.', 'Định luật 2 Newton: F = m·a. Ví dụ: đẩy xe 10 kg với lực 20 N thì xe tăng tốc 2 m/s².', { kind: 'title', explicit: true }, AbortSignal.timeout(60_000));
   } catch (err) {
     throw new HttpError(400, friendlyError(err, choice.model));
   }
@@ -318,7 +321,7 @@ settings.get('/decision', (_req, res) => void res.json({ choice: publicChoice(de
 
 const decisionSample = async (choice: DecisionChoice) => {
   try {
-    return await choose(choice, 'User message:\nGiúp mình sửa lỗi TypeError trong hàm Python này', NEED_ASK, NEEDS, { kind: 'decision' }, AbortSignal.timeout(30_000));
+    return await choose(choice, 'User message:\nGiúp mình sửa lỗi TypeError trong hàm Python này', NEED_ASK, NEEDS, { kind: 'decision', explicit: true }, AbortSignal.timeout(30_000));
   } catch (err) {
     throw new HttpError(400, friendlyError(err, choice.model));
   }
@@ -366,7 +369,7 @@ settings.post('/agent/test', async (req, res) => {
   try {
     let reply = '';
     const body = { model: c.model, messages: [{ role: 'user' as const, content: 'Reply with just: OK' }], stream: true as const, stream_options: { include_usage: true } };
-    await streamRound(p, body, AbortSignal.timeout(60_000), () => {}, (text) => (reply += text), { kind: 'chat' });
+    await streamRound(p, body, AbortSignal.timeout(60_000), () => {}, (text) => (reply += text), { kind: 'test' });
     res.json({ sample: reply.trim().slice(0, 200) || 'OK' });
   } catch (err) {
     throw new HttpError(400, friendlyError(err, c.model));
@@ -409,7 +412,7 @@ settings.post('/embedding/test', async (req, res) => {
   if (!c) throw new HttpError(400, 'No embedding model is in use');
   if (asked && choiceProvider(c).kind === 'llamacpp' && (c.providerId !== used?.providerId || c.model !== used?.model)) throw new HttpError(400, 'Use it first: a local embedding model is tried once it runs');
   try {
-    const [v] = await embed(c, ['Xin chào, đây là một câu thử.'], AbortSignal.timeout(120_000));
+    const [v] = await embed(c, ['Xin chào, đây là một câu thử.'], AbortSignal.timeout(120_000), { explicit: true });
     res.json({ dims: v.length });
   } catch (err) {
     throw new HttpError(400, friendlyError(err, c.model));
@@ -418,8 +421,12 @@ settings.post('/embedding/test', async (req, res) => {
 
 // Embeds every notebook source now rather than as questions reach them.
 settings.post('/embedding/build', (_req, res) => {
-  if (!embedChoice()) throw new HttpError(400, 'Pick an embedding model first');
-  void embedAllSources();
+  const c = embedChoice();
+  if (!c) throw new HttpError(400, 'Pick an embedding model first');
+  const p = choiceProvider(c);
+  assertMayUse(p);
+  checkPaidRequest(p, { kind: 'embed', isExplicit: true, peekBypass: true });
+  void embedAllSources(undefined, true);
   res.json(embedStatus());
 });
 

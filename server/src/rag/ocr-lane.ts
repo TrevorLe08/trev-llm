@@ -47,10 +47,15 @@ port.on('message', async (m: { type: 'page' | 'render'; page: number } | { type:
     }
   }
   try {
-    const picture = image ? readFileSync(file) : await draw(m.page, DPI, MAX_WIDTH);
     // cacheMethod none: the language data is not copied into the working folder; errorHandler: a failed page rejects
-    // its own call, it must not crash the thread
+    // its own call, it must not crash the thread. Tesseract that cannot start (language data missing, WASM failing)
+    // fails the job with its reason instead of saving every page as empty.
     tesseract ??= await createWorker('vie', 1, { langPath, gzip: true, cacheMethod: 'none', errorHandler: () => {} });
+  } catch (err) {
+    return port.postMessage({ type: 'fatal', message: `OCR could not start: ${(err as Error)?.message ?? err}` });
+  }
+  try {
+    const picture = image ? readFileSync(file) : await draw(m.page, DPI, MAX_WIDTH);
     const { data } = await tesseract.recognize(picture);
     // an image with no text worth keeping (a photo, a diagram) stays a picture, for a model to look at
     const none = image && (data.confidence < MIN_CONFIDENCE || data.text.replace(/\s/g, '').length < MIN_LETTERS);

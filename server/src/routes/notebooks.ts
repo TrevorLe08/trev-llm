@@ -4,10 +4,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { all, get, run, tx, UPLOAD_DIR, type AttachmentRow, type NotebookRow } from '../core/db.ts';
-import { HttpError } from '../core/http.ts';
+import { HttpError, isSafeId } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
 import { MAX_SOURCES, addNote, getNotebook, notebookSources, readable, saveNote, uniqueName } from '../chat/notebooks.ts';
+import { checkPaidRequest } from '../chat/paid-guard.ts';
 import { assertMayUse } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
 import { attachment, deckPptx, fileName, layoutDeck, LOOKS, slidePng, type Deck } from '../chat/slides.ts';
@@ -15,6 +16,7 @@ import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, POST
 import { joinSounds } from '../chat/speech.ts';
 import multer from 'multer';
 import { AUTO } from '../models/auto.ts';
+import { choiceProvider } from '../models/endpoint.ts';
 import { getProvider } from '../models/providers.ts';
 import { embedAllSources, embedChoice, notebookEmbedStatus } from '../rag/embed.ts';
 import { picturesIn, startImages } from '../rag/images.ts';
@@ -83,8 +85,12 @@ notebooks.get('/:id/embedding', (req, res) => {
 
 notebooks.post('/:id/embedding', async (req, res) => {
   const n = getNotebook(req.params.id);
-  if (!embedChoice()) throw new HttpError(400, 'Pick an embedding model first, on the Models page (Embedding tab)');
-  await embedAllSources(n.id);
+  const c = embedChoice();
+  if (!c) throw new HttpError(400, 'Pick an embedding model first, on the Models page (Embedding tab)');
+  const p = choiceProvider(c);
+  assertMayUse(p);
+  checkPaidRequest(p, { kind: 'embed', isExplicit: true, peekBypass: true });
+  await embedAllSources(n.id, true);
   res.json(notebookEmbedStatus(n.id));
 });
 
@@ -195,6 +201,7 @@ notebooks.post('/:id/summaries', async (req, res) => {
   if (model === AUTO) throw new HttpError(400, 'Pick a model in the top bar: Auto cannot choose one for summaries.');
   const provider = getProvider(providerId);
   assertMayUse(provider);
+  checkPaidRequest(provider, { kind: 'summary', isExplicit: true, peekBypass: true });
   const chosen = sources ? notebookSources(n.id).filter((s) => sources.includes(s.id)) : toSummarise(n.id);
   if (sources && chosen.length !== new Set(sources).size) throw new HttpError(400, 'Source not found');
   if (!(await queueSummaries(chosen, provider, model))) throw new HttpError(400, 'No source needs summaries: they are small enough to be read whole, or already summarised.');
@@ -226,6 +233,7 @@ notebooks.post('/:id/studio', (req, res) => {
   if (model === AUTO) throw new HttpError(400, 'Pick a model in the top bar: Auto cannot choose one for Studio.');
   const provider = getProvider(providerId);
   assertMayUse(provider);
+  checkPaidRequest(provider, { kind: 'studio', conversationId, isExplicit: true, peekBypass: true });
   // the chat it is made in (its tokens are counted there); it must be one of this notebook's
   if (conversationId && !get('SELECT 1 FROM conversations WHERE id = ? AND notebook_id = ?', conversationId, n.id)) throw new HttpError(400, 'That chat is not in this notebook');
   startStudio(n.id, kind, provider, model, options, conversationId);
@@ -328,16 +336,29 @@ notebooks.get('/:id/studio/:outputId/picture/:n', (req, res) => {
 // A video as one MP4, made once and kept with its narration (so reading it aloud again drops it): the browser sends a
 // JPEG of each slide (it alone draws them as shown), ffmpeg adds the narration.
 const frames = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 200 } });
-notebooks.post('/:id/studio/:outputId/video.mp4', frames.array('frames'), async (req, res) => {
-  const o = studioOutputs(getNotebook(String(req.params.id)).id).find((x) => x.id === String(req.params.outputId));
+const videoOutputOf = (notebookId: string, outputId: string) => {
+  if (!isSafeId(outputId)) throw new HttpError(400, 'Invalid output id');
+  const o = studioOutputs(getNotebook(notebookId).id).find((x) => x.id === outputId);
   const v = o?.content as unknown as Video | null;
   if (o?.kind !== 'video' || !v?.audio || !v.narration?.length) throw new HttpError(404, 'No video read aloud here');
-  const pics = ((req.files ?? []) as Express.Multer.File[]).map((f) => f.buffer);
-  if (pics.length !== v.narration.length) throw new HttpError(400, `Send one picture for each of the ${v.narration.length} slides`);
-  if (pics.some((b) => b[0] !== 0xff || b[1] !== 0xd8)) throw new HttpError(400, 'The slides must be JPEG pictures');
-  await saveVideo(o.id, v, pics);
-  res.status(204).end();
-});
+  return { o, v };
+};
+notebooks.post(
+  '/:id/studio/:outputId/video.mp4',
+  (req, _res, next) => {
+    videoOutputOf(String(req.params.id), String(req.params.outputId));
+    next();
+  },
+  frames.array('frames'),
+  async (req, res) => {
+    const { o, v } = videoOutputOf(String(req.params.id), String(req.params.outputId));
+    const pics = ((req.files ?? []) as Express.Multer.File[]).map((f) => f.buffer);
+    if (pics.length !== v.narration!.length) throw new HttpError(400, `Send one picture for each of the ${v.narration!.length} slides`);
+    if (pics.some((b) => b[0] !== 0xff || b[1] !== 0xd8)) throw new HttpError(400, 'The slides must be JPEG pictures');
+    await saveVideo(o.id, v, pics);
+    res.status(204).end();
+  },
+);
 
 // The video's MP4 once made (404 before): played in place (sendFile answers range requests, so it seeks), or ?download.
 notebooks.get('/:id/studio/:outputId/video.mp4', (req, res) => {
@@ -383,10 +404,14 @@ notebooks.post('/:id/studio/:outputId/record', (req, res) => {
 // Deletes an output; one still being made is stopped.
 notebooks.delete('/:id/studio/:outputId', (req, res) => {
   const n = getNotebook(req.params.id);
-  stopStudio(req.params.outputId);
-  run('DELETE FROM studio_outputs WHERE id = ? AND notebook_id = ?', req.params.outputId, n.id);
-  dropAudio(req.params.outputId);
-  dropPictures(req.params.outputId);
+  if (!isSafeId(req.params.outputId)) throw new HttpError(400, 'Invalid output id');
+  const existing = get<{ id: string }>('SELECT id FROM studio_outputs WHERE id = ? AND notebook_id = ?', req.params.outputId, n.id);
+  if (existing) {
+    stopStudio(existing.id);
+    run('DELETE FROM studio_outputs WHERE id = ? AND notebook_id = ?', existing.id, n.id);
+    dropAudio(existing.id);
+    dropPictures(existing.id);
+  }
   res.json(studioOutputs(n.id));
 });
 

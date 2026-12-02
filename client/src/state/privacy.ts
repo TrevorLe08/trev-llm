@@ -75,3 +75,16 @@ export async function confirmCloudSend(provider: Provider | undefined, files: nu
   });
   return ok !== null;
 }
+
+// Asked before a Paid API request exceeding the provider's largePromptThreshold is sent.
+export async function confirmLargePaidPrompt(provider: Provider | undefined, estimatedTokens: number) {
+  if (!provider || provider.category !== 'paid' || !provider.guard || provider.guard.unrestricted || !provider.guard.largePromptThreshold) return true;
+  if (estimatedTokens <= provider.guard.largePromptThreshold) return true;
+  const ok = await ask({
+    title: `Send ~${Math.round(estimatedTokens).toLocaleString()} tokens to ${provider.name}?`,
+    description: `This Paid API request exceeds your ${provider.guard.largePromptThreshold.toLocaleString()}-token confirmation threshold. Continue sending, or adjust thresholds in Settings → Providers.`,
+    confirm: 'Send anyway',
+    destructive: true,
+  });
+  return ok !== null;
+}

@@ -9,17 +9,18 @@ import { decideAuto, passagesAnswer, riskyCommand } from '../models/decision.ts'
 import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { EFFORTS, capEffort, effortParams, getProvider, oneLower, listModels, listModelsWithState, type Effort, type ModelInfo } from '../models/providers.ts';
-import { ThinkSplitter } from '../models/reasoning.ts';
+import { ThinkSplitter, isMisroutedProgressNote } from '../models/reasoning.ts';
 import { PLAN_KEY, allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
 import { SKILL_TOKEN } from '../tools/skills.ts';
 import { AUTO_COMPACT_RATIO, aboutUser, estMessages, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
 import { chatPictures, folderPictures, imageTool, saveUpload, trevPictures } from './images.ts';
 import { NOT_RUN, midRun, thoughtOf, toApiMessages, toolCallParams } from './history.ts';
-import { vendorOf } from '../models/vendors.ts';
+import { sendAssistantThoughts, vendorOf } from '../models/vendors.ts';
 import { checkCites, flagSuspectCites, getNotebook, notebookContext, notebookTools, withFound, type Cite, type NotebookPlan } from './notebooks.ts';
 import { fileBudget, getProject, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
+import { checkPaidRequest, guardOf } from './paid-guard.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
 import { allMessages, attachmentsOf, getConversation, insertUser, keepOnlySummary, loadAttachments, setLeaf, view } from './store.ts';
 import { WAIT_LEAD, cancelWait, parkRun } from '../agent/waits.ts';
@@ -199,8 +200,14 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     await reply();
   } catch (err) {
     // Unexpected failure outside the model call: never leave a job hanging as "active".
-    run("DELETE FROM messages WHERE id = ? AND content = ''", assistantId);
-    setLeaf(conv.id, parentId);
+    const saved = get<{ content: string; reasoning: string; steps_json: string | null }>(
+      'SELECT content, reasoning, steps_json FROM messages WHERE id = ?',
+      assistantId,
+    );
+    if (!saved || (!saved.content && !saved.reasoning && !saved.steps_json)) {
+      run('DELETE FROM messages WHERE id = ?', assistantId);
+      setLeaf(conv.id, parentId);
+    }
     send('error', { message: friendlyError(err, provider.name) });
   }
   // before `done`, so the chat list it refreshes shows the new title; Stop, or 30 s, gives up on it
@@ -274,7 +281,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         ac.signal,
         () => {},
         said.add,
-        { kind: 'compact', conversationId: conv.id, notebookId: conv.notebook_id },
+        { kind: 'compact', conversationId: conv.id, notebookId: conv.notebook_id, explicit: false },
       );
       const { text } = said.done();
       if (!text.trim()) return path;
@@ -303,6 +310,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const dirs = conversationDirs(conv);
     const hasFolders = dirs.length > 0;
     const folders = hasFolders ? dirs : null;
+    const paidWarn = checkPaidRequest(provider, { kind: compact ? 'compact' : 'chat', conversationId: conv.id, isAuto: s.model === AUTO, isExplicit: true, confirmLargePrompt: s.confirmLargePrompt, peekBypass: true }).warning;
+    if (paidWarn) send('warning', { message: paidWarn });
     // An agent run: the folder(s) as they are now, so Undo can put back what this reply changes.
     if (hasFolders && !compact) {
       send('phase', { label: 'Saving a snapshot of the folder (for Undo)…' });
@@ -359,7 +368,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // a notebook's or Trev's tools; an agent run may have one of them to read from, besides its folder
     const attachedTools = () =>
       conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false), ...(agent ? [] : imageTool(trevPictures(conv.project_id), conv))]
-      : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites, () => info?.vision !== false), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui)]
+      : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites, () => info?.vision !== false, conv), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui, conv)]
       : [];
     // an agent reads the web, unless nothing may leave this computer (local-only mode, or a local-only Trev attached)
     const web = !!agent && !localOnlyMode() && !(conv.project_id && getProject(conv.project_id).local_only);
@@ -378,6 +387,13 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const planTarget = agent ? (agent.planModel ? { provider, model: agent.planModel } : resolveAgentModel(planChoice(), conv)) : null;
     // Ultracode uses the run's own model for worker subagents; normal mode uses per-run subModel or Models → Agent's subagent model.
     const subTarget = agent && effort !== 'ultra' ? (agent.subModel ? { provider, model: agent.subModel } : resolveAgentModel(subChoice(), conv)) : null;
+    const paidGuard = guardOf(provider);
+    const allowImplicitSubagents = !paidGuard || paidGuard.unrestricted || !paidGuard.manualOnly || !!subTarget;
+    const applyPaidAgentDefaults = !!agent && !!paidGuard && !paidGuard.unrestricted && !agent.unlimited;
+    const paidStepCap = applyPaidAgentDefaults && paidGuard.agentDefaultMaxSteps > 0 ? paidGuard.agentDefaultMaxSteps : 0;
+    const paidTokenCap = applyPaidAgentDefaults && paidGuard.agentDefaultMaxTokens > 0 ? paidGuard.agentDefaultMaxTokens : 0;
+    const effectiveMaxSteps = agent ? (agent.maxSteps || paidStepCap || Infinity) : conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
+    const effectiveMaxTokens = agent ? (agent.maxTokens || paidTokenCap) : 0;
     let planInfos: ModelInfo[] | undefined;
     let subInfos: ModelInfo[] | undefined;
     let subInfo: ModelInfo | undefined;
@@ -395,7 +411,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               : []),
             // a subagent reads the folder in a context of its own; a run in the app only has nothing for one to read.
             // Only when the user's last message asks for subagents, or the run is Ultracode (ULTRA_SPLIT says when to use one).
-            ...(hasFolders && (effort === 'ultra' || SUBAGENT_ASKED.test(history.findLast((m) => m.role === 'user')?.content ?? ''))
+            ...(hasFolders && allowImplicitSubagents && (effort === 'ultra' || SUBAGENT_ASKED.test(history.findLast((m) => m.role === 'user')?.content ?? ''))
               ? [
                   subAgentTool({
                     dir: dirs,
@@ -407,7 +423,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                     allowWrite: effort === 'ultra',
                     resolveTarget: async (req) => {
                       if (req.model) {
-                        const r = await resolveRequestedSubModel(req.model, provider, infos, conv);
+                        const r = await resolveRequestedSubModel(req.model, provider, infos, conv, { currentModel: model, subTarget });
                         if ('error' in r) return r;
                         const subEffort = req.effort === 'lower' ? oneLower(r.info?.reasoning, effort) : effort;
                         return {
@@ -439,7 +455,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                 ]
               : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
-            ...(nbTools ? notebookAgentTools({ dir: folders, approval: liveApproval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks, cites, onUsage: (u, pid, m) => trackNbUsage?.(u, pid, m) }) : []),
+            ...(nbTools ? notebookAgentTools({ dir: folders, approval: liveApproval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, conv, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks, cites, onUsage: (u, pid, m) => trackNbUsage?.(u, pid, m) }) : []),
             ...appAgentTools({ approval: liveApproval, mustPlan: agent.planFirst && !planShown, ...appUse }),
             ...(web ? webTools(liveApproval) : []),
             ...attachedTools(),
@@ -459,9 +475,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const { summary, rest } = afterSummary(history);
     const earlier = earlierText(summary);
     // The system message is built per request: with Auto, the picked model's own prompt applies.
-    // thinking goes back only where tools are on (DeepSeek ignores it otherwise) and the provider is not one that refuses
-    // fields it does not know (OpenAI) or builds its own messages (Claude, Gemini: their parts travel in `extra`)
-    const thoughts = useTools && !vendorOf(provider);
+    // thinking goes back only where tools are on (DeepSeek ignores it otherwise) and the provider accepts it
+    // (OpenAI/strict gateways like Groq, Mistral, xAI, NIM refuse it, and Claude/Gemini send their own parts in `extra`)
+    const thoughts = useTools && sendAssistantThoughts(provider);
     const messages = toApiMessages(rest, '', useTools, !!conv.notebook_id, thoughts, !!agent);
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
     // An agent's results are files, not drawn answers: the ```ui format would only teach a small model to write JSON as text.
@@ -493,8 +509,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       agent ? projectContext(null, budget, vision)
       : conv.notebook_id
         ? searchFirst
-          ? notebookContext(conv.notebook_id, budget, [], cites, s.overview)
-          : notebookContext(conv.notebook_id, budget, questions, cites, s.overview, model && !compact ? await (rewrites ??= searchQueries(provider, model, info, history, ac.signal, { kind: 'search', conversationId: conv.id, notebookId: conv.notebook_id })) : [], covers)
+          ? notebookContext(conv.notebook_id, budget, [], cites, s.overview, [], undefined, conv)
+          : notebookContext(conv.notebook_id, budget, questions, cites, s.overview, model && !compact ? await (rewrites ??= searchQueries(provider, model, info, history, ac.signal, { kind: 'search', conversationId: conv.id, notebookId: conv.notebook_id, explicit: false })) : [], covers, conv)
         : projectContext(conv.project_id, budget, vision);
     let project = await contextFor(fileBudget(), true); // until the model is known
     const asked = messages.findLastIndex((m) => m.role === 'user'); // the message being answered: what a notebook found for it goes with it
@@ -616,7 +632,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           if (!candidates.length)
             throw new HttpError(
               400,
-              provider.kind !== 'openai'
+              provider.kind === 'llamacpp'
                 ? `Auto only picks models already loaded in ${provider.name} (with vision when sending images). Load a model on the Models page first.`
                 : 'Auto found no suitable model (needs vision for images and enough context for the chat; models reporting errors are skipped — press Test on the Models page to retry them).',
             );
@@ -640,7 +656,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         const repeats = new Map<string, { text: string; n: number }>(); // each canonical call: its normalized result, and how often in a row it came
         const failStreaks = new Map<string, number>(); // consecutive failures per tool name
         const recentWindow: { sig: string; norm: string }[] = []; // sliding window to catch A -> B -> A -> B cycles
-        const maxRounds = agent ? agent.maxSteps || Infinity : conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
+        const maxRounds = effectiveMaxSteps;
         // an agent run's money limit, at each model's price typed on the Models page, else the one the provider lists
         const priceOf = (pid: string, m: string, fallbackInfo?: ModelInfo) =>
           get<NonNullable<ModelInfo['price']>>('SELECT input, cached, output FROM model_prices WHERE provider_id = ? AND model = ?', pid, m) ??
@@ -664,7 +680,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           const subModel = target?.model ?? subTarget?.model ?? model; // a cheaper or faster one may do the reading
           const subTargetInfo = (target?.info as ModelInfo | undefined) ?? (subTarget ? subInfo : info);
           const subEffort = (target?.effort as Effort | undefined) ?? effort;
-          const subThoughts = !vendorOf(subProvider);
+          const subThoughts = sendAssistantThoughts(subProvider);
           const subParams = subProvider.id === provider.id && subModel === model ? cfg.params : settingsFor(subProvider.id, subModel).params;
           const r = await streamRound(
             subProvider,
@@ -672,7 +688,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             ac.signal,
             () => {},
             said.add,
-            { kind: 'chat', conversationId: conv.id, notebookId: conv.notebook_id },
+            { kind: 'chat', conversationId: conv.id, notebookId: conv.notebook_id, explicit: true, confirmLargePrompt: s.confirmLargePrompt },
           );
           const { text, thought } = said.done();
           usd += costOf(r.usage, subProvider.id, subModel, subTargetInfo);
@@ -724,28 +740,35 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               const said = answerOnly();
               failingProvider = provider;
               failing = model;
-              const summary = await streamRound(
-                provider,
-                { model, messages: [...systemMessages(), ...apiMessages, { role: 'user', content: AGENT_SUMMARY }], stream: true, stream_options: { include_usage: true }, ...apiParams(cfg.params, provider), tools: defs(), tool_choice: 'none' } as ChatCompletionCreateParamsStreaming,
-                ac.signal,
-                () => {},
-                said.add,
-                { kind: 'compact', conversationId: conv.id, notebookId: conv.notebook_id },
-              );
-              const { text } = said.done();
-              usd += costOf(summary.usage, provider.id, model);
-              billed.prompt += summary.usage?.prompt_tokens ?? 0; // it counts towards the run's cost and limits
-              billed.cached += summary.usage?.cached ?? 0;
-              completionTokens += summary.usage?.completion_tokens ?? 0;
-              const task = history.findLast((m) => m.role === 'user')?.content ?? '';
-              // the plan goes along as it was last written, so the steps it ticks stay the same ones
-              const plan = rounds.flatMap((r) => r.calls).findLast((c) => c.name === 'todo_write' && c.status === 'done')?.result;
-              // a summary that came back empty (only thinking, or cut) keeps the run's messages as they are
-              if (text.trim()) {
-                check.known?.clear(); // the files read are in the summary only in short, so read again before replaced whole
-                apiMessages.splice(0, apiMessages.length, { role: 'user', content: `${task}\n\n${SUMMARY_LEAD}\n${text.trim()}${plan ? `\n\nYour plan, as you last wrote it with todo_write:\n${plan}` : ''}` });
-                reshaped = true;
-                known = undefined;
+              let summary: StreamedRound | null = null;
+              try {
+                summary = await streamRound(
+                  provider,
+                  { model, messages: [...systemMessages(), ...apiMessages, { role: 'user', content: AGENT_SUMMARY }], stream: true, stream_options: { include_usage: true }, ...apiParams(cfg.params, provider), tools: defs(), tool_choice: 'none' } as ChatCompletionCreateParamsStreaming,
+                  ac.signal,
+                  () => {},
+                  said.add,
+                  { kind: 'compact', conversationId: conv.id, notebookId: conv.notebook_id, explicit: false },
+                );
+              } catch (err) {
+                if (!(err instanceof HttpError && err.extra?.code === 'PAID_MANUAL_ONLY')) throw err;
+              }
+              if (summary) {
+                const { text } = said.done();
+                usd += costOf(summary.usage, provider.id, model);
+                billed.prompt += summary.usage?.prompt_tokens ?? 0; // it counts towards the run's cost and limits
+                billed.cached += summary.usage?.cached ?? 0;
+                completionTokens += summary.usage?.completion_tokens ?? 0;
+                const task = history.findLast((m) => m.role === 'user')?.content ?? '';
+                // the plan goes along as it was last written, so the steps it ticks stay the same ones
+                const plan = rounds.flatMap((r) => r.calls).findLast((c) => c.name === 'todo_write' && c.status === 'done')?.result;
+                // a summary that came back empty (only thinking, or cut) keeps the run's messages as they are
+                if (text.trim()) {
+                  check.known?.clear(); // the files read are in the summary only in short, so read again before replaced whole
+                  apiMessages.splice(0, apiMessages.length, { role: 'user', content: `${task}\n\n${SUMMARY_LEAD}\n${text.trim()}${plan ? `\n\nYour plan, as you last wrote it with todo_write:\n${plan}` : ''}` });
+                  reshaped = true;
+                  known = undefined;
+                }
               }
             }
           }
@@ -798,7 +821,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                   const split = splitter.push(c);
                   add(split.content, r + split.reasoning);
                 },
-                { kind: compact ? 'compact' : 'chat', conversationId: conv.id, notebookId: conv.notebook_id },
+                { kind: compact ? 'compact' : 'chat', conversationId: conv.id, notebookId: conv.notebook_id, explicit: true, confirmLargePrompt: s.confirmLargePrompt },
                 writing,
               );
               break;
@@ -870,18 +893,18 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             }
           }
           if (calls.length) nudges = 0;
-          if (!calls.length || !useTools) break;
+          if (ac.signal.aborted || !calls.length || !useTools) break;
           if (wrapUp) {
             error = `Stopped: the AI kept calling tools after the ${limit.toLowerCase()}.`;
             break;
           }
-          // an agent run's own token limit: what it sent and wrote, minus what the provider read from its cache
-          const overBudget = !!agent?.maxTokens && billed.prompt - billed.cached + completionTokens > agent.maxTokens;
+          // an agent run's own token limit (or Paid API default cap): what it sent and wrote, minus what the provider read from its cache
+          const overBudget = !!effectiveMaxTokens && billed.prompt - billed.cached + completionTokens > effectiveMaxTokens;
           const overMoney = !!agent?.maxUsd && usd > agent.maxUsd;
           if (step > maxRounds || overBudget || overMoney) {
             // These last calls are not run; the model answers from the results it already has.
             wrapUp = true;
-            limit = overMoney ? `Money limit ($${agent!.maxUsd})` : overBudget ? `Token limit (${agent!.maxTokens.toLocaleString('en')})` : `Tool limit (${maxRounds} rounds)`;
+            limit = overMoney ? `Money limit ($${agent!.maxUsd})` : overBudget ? `Token limit (${effectiveMaxTokens.toLocaleString('en')})` : `Tool limit (${maxRounds} rounds)`;
             apiMessages.push({ role: 'user', content: `${limit} reached. Do not call any more tools: answer now from the results so far (what is done, what is left), in the language of my earlier messages.` });
             rounds.push({ content: '', calls: [] });
             send('round', {});
@@ -889,6 +912,13 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           }
 
           const round = rounds.at(-1)!;
+          if (agent && notes && !round.content.trim() && isMisroutedProgressNote(stepModel, round.reasoning)) {
+            round.content = round.reasoning!.trim();
+            round.reasoning = '';
+            round.thinkMs = undefined;
+            reasoning = rounds.map((x) => x.reasoning ?? '').filter(Boolean).join('\n\n');
+            send('note', { content: round.content });
+          }
           // "Drawing it now, wait…" written before image_create: the picture shows it, the words only clutter the reply
           if (calls.every((c) => c.name === 'image_create')) round.content = '';
           // a model (or gateway) may give two calls the same id: each gets its own, or the second would take the first's result
@@ -902,6 +932,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           const isRead = (x: ToolCall) => !!toolset!.entries.get(x.name)?.parallel;
           const early = new Map<string, ReturnType<typeof runTool>>(); // calls already started, by id
           for (const [i, c] of round.calls.entries()) {
+            if (ac.signal.aborted) break;
             let key = approvalKey(toolset!, c);
             // a command the approval mode or an "Always" lets through is still asked, this once, when the decision model
             // rates it risky (models/decision.ts); never the other way round
@@ -909,6 +940,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               key = `${PLAN_KEY}risky:${c.args}`;
               c.risky = true;
             }
+            if (ac.signal.aborted) break;
             if (key && !isAlwaysAllowed(key)) {
               if (key.startsWith(PLAN_KEY)) c.once = true;
               send('tool', c); // pending: the client shows Allow / Deny
@@ -973,6 +1005,10 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                 if (pic) c.shot = saveUpload(`${c.name}.${pic[1].slice(6)}`, { bytes: Buffer.from(pic[2], 'base64'), mime: pic[1] });
               }
               if (r.file) c.file = r.file;
+              const stepGuard = guardOf(stepProvider);
+              if (agent && stepGuard && !stepGuard.unrestricted && stepGuard.consecutiveToolErrors > 0 && streak >= stepGuard.consecutiveToolErrors) {
+                error = `Stopped by Paid API loop guard: tool "${c.name}" failed ${streak} times in a row on ${stepProvider.name}. Inspect the error or adjust guardrails in Settings → Providers.`;
+              }
             }
             send('tool', c);
             apiMessages.push({ role: 'tool', tool_call_id: c.id, content: c.result ?? '' });
@@ -980,10 +1016,11 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               for (const x of round.calls) if (x.status === 'running') x.status = 'pending'; // reads started with this one, never waited for
               break;
             }
+            if (error) break;
           }
           if (shown.length) apiMessages.push({ role: 'user', content: shown });
           if (agent) pruneOldImages(apiMessages, 2);
-          if (ac.signal.aborted) break;
+          if (ac.signal.aborted || error) break;
           rounds.push({ content: '', calls: [] });
           send('round', {});
           // An agent's finish or ask_user: its text is the answer, and the run ends here ('ask': it waits for the user).
@@ -1041,7 +1078,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const after = compacted
       ? { ...(before ?? splitContext(parts)), chat: 0, files: 0, images: 0, imageCount: 0, summary: estTokens(earlierText(content)), estimated: true }
       : undefined;
-    if (!content && !reasoning && !steps && error) {
+    if (!content && !reasoning && !steps && (error || ac.signal.aborted)) {
       run('DELETE FROM messages WHERE id = ?', assistantId);
       setLeaf(conv.id, parentId);
     } else {

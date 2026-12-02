@@ -99,11 +99,12 @@ export function connect(r: McpRow): Promise<Conn> {
   if (!p) {
     p = (async () => {
       const client = new Client({ name: 'web-genai', version: '1.0.0' });
+      const transport = transportFor(r);
       let timer: NodeJS.Timeout | undefined;
       try {
         // listing its tools is in the time limit too: a server that starts and then never answers would hang every run
         const { tools } = (await Promise.race([
-          client.connect(transportFor(r)).then(() => client.listTools()),
+          client.connect(transport).then(() => client.listTools()),
           new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`Server did not start within ${CONNECT_TIMEOUT / 1000}s`)), CONNECT_TIMEOUT))),
         ])) as Awaited<ReturnType<Client['listTools']>>;
         // disconnected (or tried again) meanwhile: this connection is not the one in use
@@ -120,6 +121,7 @@ export function connect(r: McpRow): Promise<Conn> {
         return { client, tools };
       } catch (err) {
         void client.close().catch(() => {});
+        void transport.close().catch(() => {}); // a stdio server still starting when the time ran out: end its process too
         if (err instanceof UnauthorizedError) throw err;
         const tail = stderrTail.get(r.id)?.trim();
         throw new Error(`${(err as Error).message}${tail ? `\n${tail}` : ''}`);
@@ -167,4 +169,10 @@ export function resultText(content: unknown): string {
 
 // Close stdin of stdio servers on shutdown so they exit instead of lingering (Windows does not kill child processes for us).
 process.on('exit', () => live.forEach((c) => void c.close().catch(() => {})));
-for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => process.exit());
+// Ctrl+C / SIGTERM: index.ts waits on this before it exits, so each server gets to close properly.
+export async function closeAllMcp() {
+  const clients = [...live.values()];
+  live.clear();
+  conns.clear();
+  await Promise.allSettled(clients.map((c) => c.close()));
+}

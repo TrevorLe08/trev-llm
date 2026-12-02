@@ -55,6 +55,7 @@ export const Settings = z.object({
   effort: z.enum(EFFORTS).optional(), // reasoning picked in the chat box (Auto too); capped per model (capEffort)
   agentEffort: z.enum(EFFORTS).optional(), // the same for agent runs, which go above high
   style: Style.optional(), // Settings → Personalization
+  confirmLargePrompt: z.boolean().optional(),
 });
 export type Settings = z.infer<typeof Settings>;
 

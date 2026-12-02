@@ -8,7 +8,7 @@ import { after, test } from 'node:test';
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 const { db, all, run } = await import('../../src/core/db.ts');
-const { backfillUsage, logUsage, usageReport } = await import('../../src/core/usage.ts');
+const { backfillUsage, logUsage, snapshotUse, usageReport } = await import('../../src/core/usage.ts');
 after(() => {
   db.close();
   rmSync(dataDir, { recursive: true, force: true });
@@ -76,4 +76,31 @@ test("chat replies are kept apart by their chat's mode, still after the chat is 
   run("DELETE FROM conversations WHERE id IN ('ag', 'tr')");
   const rows = (usageReport('today').byKind as { kind: string; mode: string | null; input: number }[]).map((k) => `${k.kind}:${k.mode}:${k.input}`);
   assert.ok(rows.includes('chat:agent:7') && rows.includes('chat:trev:5') && rows.includes('title:null:1'), rows.join(' '));
+});
+
+test('rounds fractional tokens, clamps cached <= input, and reports test kind separately from chat', () => {
+  logUsage({ kind: 'test' }, 'p', 'm', { input: 12.6, cached: 50, output: 3.2 });
+  const r = usageReport('today');
+  const latest = r.recent[0] as { kind: string; mode: string | null; input: number; cached: number; output: number };
+  assert.deepEqual({ kind: latest.kind, mode: latest.mode, input: latest.input, cached: latest.cached, output: latest.output }, { kind: 'test', mode: null, input: 13, cached: 13, output: 3 });
+  assert.ok((r.byKind as { kind: string; mode: string | null }[]).some((k) => k.kind === 'test' && k.mode === null));
+});
+
+test('snapshotUse preserves mode and providerName after conversation and provider are deleted and keeps removed providers searchable', () => {
+  const t = Date.now();
+  run("INSERT INTO providers (id, name, kind, base_url) VALUES ('gone-prov', 'Ephemeral Gateway', 'openai', '')");
+  run("INSERT INTO conversations (id, title, created_at, updated_at, agent_dir) VALUES ('gone-chat', 'Temp Run', ?, ?, '')", t, t);
+  const snap = snapshotUse({ kind: 'chat', conversationId: 'gone-chat' }, 'gone-prov', 'Ephemeral Gateway');
+  run("DELETE FROM conversations WHERE id = 'gone-chat'");
+  run("DELETE FROM providers WHERE id = 'gone-prov'");
+  logUsage(snap, 'gone-prov', 'gone-model', { input: 250, cached: 100, output: 25 });
+
+  const filtered = usageReport('today', new Date(), 0, { q: 'ephemeral' });
+  assert.equal(filtered.totals.requests, 1);
+  assert.equal(filtered.totals.input, 250);
+  assert.equal(filtered.totals.cached, 100);
+  assert.equal(filtered.totals.output, 25);
+  assert.equal((filtered.byModel[0] as { providerName?: string | null }).providerName, 'Ephemeral Gateway');
+  assert.equal((filtered.recent[0] as { mode: string | null; providerName?: string | null }).mode, 'agent');
+  assert.equal((filtered.recent[0] as { mode: string | null; providerName?: string | null }).providerName, 'Ephemeral Gateway');
 });

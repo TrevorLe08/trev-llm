@@ -2,19 +2,46 @@ import { CHAT_MODE, all, get, run } from './db.ts';
 
 // Every model call the app makes, with the tokens the provider counted: the Usage page. Kept apart from the messages,
 // so deleting a chat or /compact does not take its usage with it.
-export type UseKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image' | 'speech' | 'title' | 'decision';
+export type UseKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image' | 'speech' | 'title' | 'decision' | 'test';
 export interface Use {
   kind: UseKind;
   conversationId?: string | null;
   notebookId?: string | null;
+  mode?: string | null;
+  providerName?: string | null;
+  explicit?: boolean;
+  confirmLargePrompt?: boolean;
+}
+
+const resolveMode = (use: Use) =>
+  use.mode !== undefined
+    ? use.mode
+    : (use.conversationId && get<{ mode: string }>(`SELECT ${CHAT_MODE} AS mode FROM conversations c WHERE c.id = ?`, use.conversationId)?.mode) || (use.notebookId ? 'notebook' : null);
+
+const resolveProviderName = (providerId?: string, providerName?: string | null) =>
+  providerName !== undefined
+    ? providerName
+    : (providerId ? get<{ name: string }>('SELECT name FROM providers WHERE id = ?', providerId)?.name ?? null : null);
+
+/** Snapshots chat mode and provider name before an async request starts, so deleting either mid-flight keeps usage metadata. */
+export function snapshotUse(use: Use, providerId?: string, providerName?: string): Use {
+  return {
+    ...use,
+    mode: resolveMode(use),
+    providerName: providerName ?? resolveProviderName(providerId, use.providerName),
+  };
 }
 
 export function logUsage(use: Use, providerId: string, model: string, t: { input: number; cached?: number; output: number }) {
   // the chat's mode now, so deleting the chat later keeps it; a notebook's call without a chat (Studio on its page) is the notebook's
-  const mode = (use.conversationId && get<{ mode: string }>(`SELECT ${CHAT_MODE} AS mode FROM conversations c WHERE c.id = ?`, use.conversationId)?.mode) || (use.notebookId ? 'notebook' : null);
+  const mode = resolveMode(use);
+  const providerName = resolveProviderName(providerId, use.providerName);
+  const input = Math.round(Math.max(0, Number.isFinite(t.input) ? t.input : 0));
+  const cached = Math.min(input, Math.round(Math.max(0, Number.isFinite(t.cached ?? 0) ? (t.cached ?? 0) : 0)));
+  const output = Math.round(Math.max(0, Number.isFinite(t.output) ? t.output : 0));
   run(
-    'INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output, conversation_id, notebook_id, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    Date.now(), providerId, model, use.kind, Math.max(0, t.input), Math.max(0, t.cached ?? 0), Math.max(0, t.output), use.conversationId ?? null, use.notebookId ?? null, mode,
+    'INSERT INTO usage_log (at, provider_id, provider_name, model, kind, input, cached, output, conversation_id, notebook_id, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    Date.now(), providerId, providerName, model, use.kind, input, cached, output, use.conversationId ?? null, use.notebookId ?? null, mode,
   );
 }
 
@@ -68,8 +95,8 @@ function filterSql(from: number, f: UsageFilter) {
   // shortcut: SQLite's lower() folds ASCII only, so "Ả" in a title does not match "ả"; use a JS-side match if that matters
   const q = f.q?.trim().toLowerCase();
   if (q) {
-    sql.push(`(instr(lower(u.model), ?) OR u.provider_id IN (SELECT id FROM providers WHERE instr(lower(name), ?)) OR u.conversation_id IN (SELECT id FROM conversations WHERE instr(lower(title), ?)))`);
-    args.push(q, q, q);
+    sql.push(`(instr(lower(u.model), ?) OR instr(lower(COALESCE(u.provider_name, '')), ?) OR u.provider_id IN (SELECT id FROM providers WHERE instr(lower(name), ?)) OR u.conversation_id IN (SELECT id FROM conversations WHERE instr(lower(title), ?)))`);
+    args.push(q, q, q, q);
   }
   return { where: sql.join(' AND '), args };
 }
@@ -81,29 +108,41 @@ export function usageReport(range: Range, now = new Date(), page = 0, filter: Us
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const from = range === 'today' ? midnight : range === 'all' ? 0 : now.getTime() - RANGES[range];
   const { where, args } = filterSql(from, filter);
-  const sum = 'count(*) AS requests, sum(input) AS input, sum(cached) AS cached, sum(output) AS output';
+  const sum = 'count(*) AS requests, sum(u.input) AS input, sum(u.cached) AS cached, sum(u.output) AS output';
   const hourly = range === 'today' || range === '24h';
   const chatMode = "CASE WHEN u.kind = 'chat' THEN u.mode END";
   // local time buckets: an hour for a day, a day otherwise
-  const bucket = hourly ? "strftime('%Y-%m-%d %H:00', at / 1000, 'unixepoch', 'localtime')" : "strftime('%Y-%m-%d', at / 1000, 'unixepoch', 'localtime')";
+  const bucket = hourly ? "strftime('%Y-%m-%d %H:00', u.at / 1000, 'unixepoch', 'localtime')" : "strftime('%Y-%m-%d', u.at / 1000, 'unixepoch', 'localtime')";
   return {
     from,
     hourly,
     totals: get<{ requests: number; input: number | null; cached: number | null; output: number | null }>(`SELECT ${sum} FROM usage_log u WHERE ${where}`, ...args)!,
-    byModel: all(`SELECT provider_id AS providerId, model, ${sum}, max(at) AS last FROM usage_log u WHERE ${where} GROUP BY provider_id, model ORDER BY sum(input) + sum(output) DESC`, ...args),
+    byModel: all(
+      `SELECT u.provider_id AS providerId, COALESCE(p.name, max(u.provider_name)) AS providerName, u.model, ${sum}, max(u.at) AS last
+       FROM usage_log u LEFT JOIN providers p ON p.id = u.provider_id WHERE ${where} GROUP BY u.provider_id, u.model ORDER BY sum(u.input) + sum(u.output) DESC`,
+      ...args,
+    ),
     // chat replies apart per mode (agent, notebook, trev, chat; none: a chat deleted before modes were kept)
-    byKind: all(`SELECT kind, ${chatMode} AS mode, ${sum} FROM usage_log u WHERE ${where} GROUP BY kind, 2 ORDER BY sum(input) + sum(output) DESC`, ...args),
+    byKind: all(`SELECT u.kind, ${chatMode} AS mode, ${sum} FROM usage_log u WHERE ${where} GROUP BY u.kind, ${chatMode} ORDER BY sum(u.input) + sum(u.output) DESC`, ...args),
     series: all(`SELECT ${bucket} AS t, ${sum} FROM usage_log u WHERE ${where} GROUP BY t ORDER BY t`, ...args),
     // per model and use in each bucket: the page prices them (cost over time and by use) and splits the time chart by them
-    cells: all(`SELECT ${bucket} AS t, provider_id AS providerId, model, kind, ${chatMode} AS mode, ${sum} FROM usage_log u WHERE ${where} GROUP BY t, provider_id, model, kind, 5`, ...args),
+    cells: all(
+      `SELECT ${bucket} AS t, u.provider_id AS providerId, COALESCE(p.name, max(u.provider_name)) AS providerName, u.model, u.kind, ${chatMode} AS mode, ${sum}
+       FROM usage_log u LEFT JOIN providers p ON p.id = u.provider_id WHERE ${where} GROUP BY t, u.provider_id, u.model, u.kind, ${chatMode}`,
+      ...args,
+    ),
     recent: all(
-      `SELECT u.id, u.at, u.provider_id AS providerId, u.model, u.kind, ${chatMode} AS mode, u.input, u.cached, u.output, u.conversation_id AS conversationId, u.notebook_id AS notebookId,
+      `SELECT u.id, u.at, u.provider_id AS providerId, COALESCE(p.name, u.provider_name) AS providerName, u.model, u.kind, ${chatMode} AS mode, u.input, u.cached, u.output, u.conversation_id AS conversationId, u.notebook_id AS notebookId,
         c.project_id AS projectId, c.title AS chat
-      FROM usage_log u LEFT JOIN conversations c ON c.id = u.conversation_id WHERE ${where} ORDER BY u.at DESC, u.id DESC LIMIT ? OFFSET ?`,
+      FROM usage_log u LEFT JOIN conversations c ON c.id = u.conversation_id LEFT JOIN providers p ON p.id = u.provider_id WHERE ${where} ORDER BY u.at DESC, u.id DESC LIMIT ? OFFSET ?`,
       ...args, PAGE, page * PAGE,
     ),
     page,
     pageSize: PAGE,
-    tags: all(`SELECT provider_id AS providerId, model, kind, count(*) AS requests FROM usage_log WHERE at >= ? GROUP BY provider_id, model, kind`, from),
+    tags: all(
+      `SELECT u.provider_id AS providerId, COALESCE(p.name, max(u.provider_name)) AS providerName, u.model, u.kind, count(*) AS requests
+       FROM usage_log u LEFT JOIN providers p ON p.id = u.provider_id WHERE u.at >= ? GROUP BY u.provider_id, u.model, u.kind`,
+      from,
+    ),
   };
 }

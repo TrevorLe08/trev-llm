@@ -21,12 +21,15 @@ const ASK =
 
 // The lines of a reply as queries: list marks, numbers and quotes taken off, empty and repeated lines dropped.
 export function parseQueries(text: string, question: string): string[] {
-  // A model that answered the message instead (a heading, a rule, a line ending in ":", code) wrote no queries: the lines
-  // of its answer were searched as if they were, beside the question.
-  if (/^\s*(#{1,6}\s|[-*_]{2,}\s*$)|:\s*$|`/m.test(text)) return [];
+  // A model that answered the message instead (a heading, a rule, code, a line ending in ":" past the first) wrote no
+  // queries: the lines of its answer were searched as if they were, beside the question. A first line ending in ":"
+  // ("Here are the queries:") is a preface, left out.
+  const lines = text.split('\n').filter((l) => l.trim());
+  if (lines[0] && /:\s*$/.test(lines[0])) lines.shift();
+  if (lines.some((l) => /^\s*(#{1,6}\s|[-*_]{2,}\s*$)|:\s*$|`/.test(l))) return [];
   const seen = new Set([question.trim().toLowerCase()]);
   const out: string[] = [];
-  for (const line of text.split('\n')) {
+  for (const line of lines) {
     const q = line.replace(/^\s*(?:[-*•]|\d+[.)]|query\s*\d*:)\s*/i, '').replace(/^["'“]|["'”]$/g, '').trim();
     if (q.length < 2 || q.length > 200 || seen.has(q.toLowerCase())) continue;
     seen.add(q.toLowerCase());
@@ -69,7 +72,9 @@ export async function searchQueries(
   const splitter = new ThinkSplitter();
   let text = '';
   try {
+    // stream_options: streamRound drops it for a provider that does not take it (models/vendors.ts supportsStreamOptions)
     await streamRound(provider, body, AbortSignal.any([signal, AbortSignal.timeout(WAIT)]), () => {}, (c) => (text += splitter.push(c).content), use);
+    text += splitter.flush().content; // the last words, held back in case they started a <think> tag
   } catch {
     return [];
   }

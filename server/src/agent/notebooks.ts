@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { all, DATA_DIR, get, run, type NotebookRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
+import { all, DATA_DIR, get, run, type ConversationRow, type NotebookRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import { PLAN_KEY, type Entry } from '../tools/index.ts';
 import { fileBudget, fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
@@ -103,7 +103,11 @@ function branch(chat: { id: string; leaf_id: string | null }) {
   const rows = all<{ id: string; parent_id: string | null; role: string; content: string }>('SELECT id, parent_id, role, content FROM messages WHERE conversation_id = ? ORDER BY created_at', chat.id);
   const byId = new Map(rows.map((m) => [m.id, m]));
   const out: typeof rows = [];
-  for (let m = chat.leaf_id ? byId.get(chat.leaf_id) : undefined; m; m = m.parent_id ? byId.get(m.parent_id) : undefined) out.unshift(m);
+  const seen = new Set<string>();
+  for (let m = chat.leaf_id ? byId.get(chat.leaf_id) : undefined; m && !seen.has(m.id); m = m.parent_id ? byId.get(m.parent_id) : undefined) {
+    seen.add(m.id);
+    out.unshift(m);
+  }
   return out.length ? out : rows;
 }
 
@@ -137,7 +141,7 @@ function describe(nb: NotebookRow & { active_at: number }, full: boolean) {
 // The agent's notebook tools. Reading runs freely; writing asks in the "ask" approval mode, and a Studio item (which
 // costs a model's tokens) asks unless nothing asks; `mustPlan` asks for every change until a plan is OK'd, as for files.
 // `dir`: the run's folder, from which nb_add_source takes files (none: that tool is left out).
-export function notebookAgentTools(o: { dir: string | string[] | null; approval: ApprovalSrc; mustPlan: boolean; conversationId: string; who: () => { provider: ProviderRow; model: string }; ui: boolean; check?: SelfCheck; write?: boolean; cites?: Cite[]; onUsage?: (usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void }): [string, Entry][] {
+export function notebookAgentTools(o: { dir: string | string[] | null; approval: ApprovalSrc; mustPlan: boolean; conversationId: string; conv?: Pick<ConversationRow, 'id' | 'project_id'>; who: () => { provider: ProviderRow; model: string }; ui: boolean; check?: SelfCheck; write?: boolean; cites?: Cite[]; onUsage?: (usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void }): [string, Entry][] {
   const roots = workspaceRoots(o.dir);
   const writeKey = () => (o.mustPlan ? `${PLAN_KEY}agent:notebooks:write` : approvalOf(o.approval) === 'ask' ? 'agent:notebooks:write' : null);
   const costKey = () => (o.mustPlan ? `${PLAN_KEY}agent:notebooks:studio` : approvalOf(o.approval) === 'all' ? null : 'agent:notebooks:studio');
@@ -146,7 +150,7 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
   const keepOld = (s: Source) => {
     const dir = path.join(DATA_DIR, 'note-history', s.id);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, `${Date.now()}.md`), s.text ?? '');
+    writeFileSync(path.join(dir, `${Date.now()}-${randomUUID().slice(0, 8)}.md`), s.text ?? '');
   };
   const kinds = Object.keys(KINDS);
   // a note written whole or edited is checked against the sources before finish (tools.ts); not the plan, nor an append
@@ -164,7 +168,8 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
   // every round of a run)
   const readChat = async (a: Record<string, unknown>) => {
     const ref = String(a.chat ?? '').trim();
-    const chat = ref.length >= 4 ? get<Chat & { notebook_id: string }>('SELECT id, title, updated_at, leaf_id, notebook_id FROM conversations WHERE id LIKE ? AND notebook_id IS NOT NULL AND agent_dir IS NULL', `${ref}%`) : undefined;
+    const escaped = ref.replace(/[\\%_]/g, '\\$&');
+    const chat = ref.length >= 4 ? get<Chat & { notebook_id: string }>("SELECT id, title, updated_at, leaf_id, notebook_id FROM conversations WHERE id LIKE ? ESCAPE '\\' AND notebook_id IS NOT NULL AND agent_dir IS NULL", `${escaped}%`) : undefined;
     if (!chat) return { ok: false, text: `No notebook chat "${ref}": use a chat id from nb_overview.` };
     const msgs = branch(chat).filter((m) => m.content.trim());
     const blocks = msgs.map((m, i) => `[${i + 1}] ${m.role === 'user' ? 'User' : 'AI'}: ${m.content.length > 1500 ? `${m.content.slice(0, 1500)}…[cut]` : m.content}`);
@@ -202,7 +207,12 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
     const it = byName(rows.map((r) => ({ ...r, name: r.title })), a.item, 'Studio item');
     if (!it.content) return ok(`"${it.title}" (${KINDS[it.kind]?.label ?? it.kind}) has no content: it is ${it.status}${it.error ? `, ${it.error}` : ''}.`);
     // the passages each item quotes are left out: long, and nb_read opens the source itself
-    const data = JSON.stringify(JSON.parse(it.content), (k, v) => (k === 'quote' ? undefined : v));
+    let data: string;
+    try {
+      data = JSON.stringify(JSON.parse(it.content), (k, v) => (k === 'quote' ? undefined : v));
+    } catch {
+      data = it.content;
+    }
     const from = Math.max(0, Math.floor(Number(a.offset) || 0));
     const end = from + READ_CHUNK;
     return ok(`${KINDS[it.kind]?.label ?? it.kind} "${it.title}" (${it.status}, ${day(it.created_at)}), characters ${from}-${Math.min(end, data.length)} of ${data.length}:\n${data.slice(from, end)}${end < data.length ? `\n…[more: nb_read with this item and offset ${end}]` : ''}`);
@@ -307,6 +317,7 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
             q,
             docs.map((s) => s.id),
             RANKED,
+            o.conv,
           );
           const names = new Map(docs.map((s) => [s.id, s.name]));
           const first = cites.length + 1;
@@ -333,7 +344,7 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
           const { provider, model } = o.who();
           const info = (await listModels(provider).catch(() => [])).find((i) => i.id === model);
           const found: Cite[] = [];
-          const plan = await notebookContext(nb.id, fileBudget(info), [question], found);
+          const plan = await notebookContext(nb.id, fileBudget(info), [question], found, false, [], undefined, o.conv);
           const body = {
             model,
             messages: [
@@ -347,7 +358,7 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
           } as ChatCompletionCreateParamsStreaming;
           const splitter = new ThinkSplitter();
           let text = '';
-          const r = await streamRound(provider, body, signal ?? new AbortController().signal, () => {}, (c) => (text += splitter.push(c).content), { kind: 'chat', conversationId: o.conversationId, notebookId: nb.id });
+          const r = await streamRound(provider, body, signal ?? new AbortController().signal, () => {}, (c) => (text += splitter.push(c).content), { kind: 'chat', conversationId: o.conversationId, notebookId: nb.id, explicit: true });
           o.onUsage?.(r.usage, provider.id, model);
           text = (text + splitter.flush().content).trim();
           if (!text) return { ok: false, text: `${model} sent no answer: try again, or use nb_search.` };
@@ -393,7 +404,7 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
               .trim()
               .slice(0, 200) || 'Note';
           const content = withSources(String(a.content ?? ''), cites); // its [n] listed at the end, as a notebook chat's notes
-          const old = notebookSources(nb.id).find((s) => s.note && s.name === title);
+          const old = notebookSources(nb.id).find((s) => s.note && s.name.toLowerCase() === title.toLowerCase());
           if (old && a.append === true) {
             saveNote(old.id, old.name, `${(old.text ?? '').trimEnd()}\n\n${content.trim()}\n`);
             touch(nb.id);
@@ -508,7 +519,7 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
         approvalKey: costKey,
         run: async (a, signal) => {
           const { notebook, ...rest } = a;
-          return studioTool(notebookOf(notebook).id, o.conversationId, o.who, o.ui)[1].run(rest, signal);
+          return studioTool(notebookOf(notebook).id, o.conversationId, o.who, o.ui, o.conv)[1].run(rest, signal);
         },
       },
     ],

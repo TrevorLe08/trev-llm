@@ -70,6 +70,7 @@ const KINDS: Record<UsageKind, string> = {
   speech: 'Voices (podcasts)',
   title: 'Chat titles',
   decision: 'Decisions (Auto)',
+  test: 'Connection tests',
 };
 
 // Chat replies by the chat they were for; none: a chat deleted before the mode was kept with the call.
@@ -160,6 +161,18 @@ export default function UsagePage() {
     return p ? tokenCost({ input: n(s.input), cached: n(s.cached), output: n(s.output) }, p) + s.requests * (p.perCall ?? 0) : undefined;
   };
   const provider = (id: string) => providers.find((p) => p.id === id);
+  const savedNames = useMemo(() => {
+    const m = new Map<string, string>();
+    if (!r) return m;
+    for (const x of [...r.byModel, ...r.tags, ...r.cells, ...r.recent]) {
+      if (x.providerName && !m.has(x.providerId)) m.set(x.providerId, x.providerName);
+    }
+    return m;
+  }, [r]);
+  const removedLabel = (id: string) => {
+    const saved = savedNames.get(id);
+    return saved ? `${saved} (removed)` : id ? 'Removed provider' : 'Unknown';
+  };
   const toggle = (g: Group, v: string) => {
     setTags((t) => {
       const { [v]: was, ...rest } = t[g];
@@ -208,9 +221,9 @@ export default function UsagePage() {
     const rows = r.byModel.filter((m) => m.providerId === id);
     return {
       key: id,
-      text: provider(id)?.name ?? 'Removed provider',
+      text: provider(id)?.name ?? removedLabel(id),
       icon: provider(id) && <ProviderIcon provider={provider(id)!} className="size-3.5 shrink-0" />,
-      label: <ProviderName p={provider(id)} id={id} />,
+      label: <ProviderName p={provider(id)} id={id} savedName={savedNames.get(id)} />,
       value: pick({
         requests: rows.reduce((a, m) => a + m.requests, 0),
         tokens: rows.reduce((a, m) => a + n(m.input) + n(m.output), 0),
@@ -252,7 +265,7 @@ export default function UsagePage() {
     for (const c of r.cells) {
       const v = show === 'requests' ? c.requests : show === 'cost' ? (costOf(c) ?? 0) : n(c.input) + n(c.output);
       const key = split === 'model' ? modelKey(c.model) : split === 'provider' ? c.providerId : useKey(c.kind, c.mode);
-      const name = split === 'model' ? modelLabel(c.model) : split === 'provider' ? (provider(c.providerId)?.name ?? 'Removed provider') : useLabel(c.kind, c.mode);
+      const name = split === 'model' ? modelLabel(c.model) : split === 'provider' ? (provider(c.providerId)?.name ?? (c.providerName ? `${c.providerName} (removed)` : removedLabel(c.providerId))) : useLabel(c.kind, c.mode);
       const e = per.get(key) ?? { name, total: 0, at: new Map() };
       e.total += v;
       e.at.set(c.t, (e.at.get(c.t) ?? 0) + v);
@@ -341,7 +354,7 @@ export default function UsagePage() {
                 </Button>
               </div>
               <TagGroup title="What for" values={options('kind', (t) => t.kind).map(([v]) => v)} state={tags.kind} onToggle={(v) => toggle('kind', v)} label={(v) => KINDS[v as UsageKind] ?? v} />
-              <TagGroup title="Provider" values={options('provider', (t) => t.providerId).map(([v]) => v)} state={tags.provider} onToggle={(v) => toggle('provider', v)} label={(v) => <ProviderName p={provider(v)} id={v} />} />
+              <TagGroup title="Provider" values={options('provider', (t) => t.providerId).map(([v]) => v)} state={tags.provider} onToggle={(v) => toggle('provider', v)} label={(v) => <ProviderName p={provider(v)} id={v} savedName={savedNames.get(v)} />} />
               <ModelTags options={options('model', (t) => t.model)} state={tags.model} onToggle={(v) => toggle('model', v)} />
             </div>
           </div>
@@ -354,7 +367,7 @@ export default function UsagePage() {
         <Stat label="Cached input" value={n(r.totals.cached)} tone="text-sky-600 dark:text-sky-400" color={CACHED} spark={spark((s) => n(s.cached))}>
           <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted" role="meter" aria-label="Share of input from cache" aria-valuenow={Math.round(cachedShare * 100)} aria-valuemin={0} aria-valuemax={100}>
-              <div className="h-full rounded-full bg-sky-500" style={{ width: `${cachedShare * 100}%` }} />
+              <div className="h-full rounded-full bg-sky-500" style={{ width: `${Math.min(100, cachedShare * 100)}%` }} />
             </div>
             <span className="whitespace-nowrap tabular-nums">{Math.round(cachedShare * 100)}% of input</span>
           </div>
@@ -440,7 +453,7 @@ export default function UsagePage() {
         </div>
       )}
 
-      <ModelTable groups={groups} provider={provider} />
+      <ModelTable groups={groups} provider={provider} savedNames={savedNames} />
 
       <Table
         title="Latest calls"
@@ -739,7 +752,7 @@ const COLS: [SortKey, string][] = [
 const CostCell = ({ cost }: { cost?: number }) => (cost === undefined ? <span title="No price for this model: set one in Models → Price">—</span> : <>{fmtUsd(cost)}</>);
 
 // A row per model whichever provider served it, its providers inside; sorted by a column, else most tokens first.
-function ModelTable({ groups, provider }: { groups: ModelGroup[]; provider: (id: string) => Provider | undefined }) {
+function ModelTable({ groups, provider, savedNames }: { groups: ModelGroup[]; provider: (id: string) => Provider | undefined; savedNames: Map<string, string> }) {
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean } | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [limit, setLimit] = useState(MODELS_SHOWN); // rows shown in the order picked; See more adds as many again
@@ -808,7 +821,7 @@ function ModelTable({ groups, provider }: { groups: ModelGroup[]; provider: (id:
                           {g.rows.length} providers
                         </button>
                       ) : (
-                        <ProviderName p={provider(g.rows[0].providerId)} id={g.rows[0].providerId} />
+                        <ProviderName p={provider(g.rows[0].providerId)} id={g.rows[0].providerId} savedName={savedNames.get(g.rows[0].providerId)} />
                       )}
                     </td>
                     <Num>{g.requests.toLocaleString()}</Num>
@@ -830,7 +843,7 @@ function ModelTable({ groups, provider }: { groups: ModelGroup[]; provider: (id:
                           </span>
                         </td>
                         <td className="py-1 pl-4">
-                          <ProviderName p={provider(m.providerId)} id={m.providerId} />
+                          <ProviderName p={provider(m.providerId)} id={m.providerId} savedName={savedNames.get(m.providerId)} />
                         </td>
                         <Num>{m.requests.toLocaleString()}</Num>
                         <Num>{exact(n(m.input))}</Num>
@@ -884,14 +897,14 @@ function Table({ title, head, children, footer }: { title: string; head: string[
 
 const Num = ({ children, className }: { children: React.ReactNode; className?: string }) => <td className={cn('py-1.5 pl-4 text-right whitespace-nowrap tabular-nums', className)}>{children}</td>;
 
-function ProviderName({ p, id }: { p?: Provider; id: string }) {
+function ProviderName({ p, id, savedName }: { p?: Provider; id: string; savedName?: string }) {
   return p ? (
     <span className="flex items-center gap-1.5 whitespace-nowrap">
       <ProviderIcon provider={p} className="size-4" /> {p.name}
     </span>
   ) : (
     <span className="text-muted-foreground" title={id}>
-      {id ? 'removed provider' : 'unknown'}
+      {savedName ? `${savedName} (removed)` : id ? 'removed provider' : 'unknown'}
     </span>
   );
 }

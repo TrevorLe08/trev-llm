@@ -1,4 +1,4 @@
-import type { ProviderRow } from '../core/db.ts';
+import type { ConversationRow, ProviderRow } from '../core/db.ts';
 import { apiOf, asSaved, choiceProvider, resolveChoice, geminiModels, geminiSpeak, ModelChoice } from '../models/endpoint.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage, type Use } from '../core/usage.ts';
@@ -6,6 +6,7 @@ import { openaiClient } from '../models/providers.ts';
 import { modelId, vendorOf } from '../models/vendors.ts';
 import { estTokens } from './context.ts';
 import { assertMayUse } from './privacy.ts';
+import { checkPaidRequest } from './paid-guard.ts';
 
 // Reading text aloud for a notebook's podcasts (Studio): the model picked on the Models page's Voice tab, through the
 // OpenAI speech API (/audio/speech). 9Router serves Gemini, OpenAI and the free Edge voices there; Edge names its voice
@@ -76,6 +77,7 @@ const heygenError = async (res: Response) => {
 };
 
 export async function loadHeygenVoices(p: ProviderRow) {
+  assertMayUse(p);
   const res = await fetch(`${heygenBase(p)}/v3/models/audio/voices?type=public`, { headers: { 'X-Api-Key': p.api_key }, signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw Object.assign(new Error(`HeyGen refused the voice list (${res.status}): ${await heygenError(res)}`), { status: res.status });
   const list = rows(await res.json()).map((r) => {
@@ -183,7 +185,10 @@ function wavParts(b: Uint8Array) {
     i += 8 + size + (size % 2);
   }
   if (!fmt || !data) throw new Error('A WAV without its format or its samples');
-  return { fmt, data, byteRate: new DataView(fmt.buffer, fmt.byteOffset, fmt.byteLength).getUint32(8, true) };
+  if (fmt.byteLength < 16) throw new Error('A WAV with a broken format header');
+  const byteRate = new DataView(fmt.buffer, fmt.byteOffset, fmt.byteLength).getUint32(8, true);
+  if (!byteRate) throw new Error('A WAV with a broken format header');
+  return { fmt, data, byteRate };
 }
 
 // Where an MP3's frames start: after an ID3v2 tag, if any.
@@ -222,6 +227,7 @@ export function soundMs(b: Uint8Array, mime: Sound['mime']): number {
 
 // Several sounds of one kind as one file: MP3 frames one after another (tags left out), WAV samples under one header.
 export function joinSounds(parts: Uint8Array[], mime: Sound['mime']): Uint8Array {
+  if (!parts.length) throw new Error('No sound to join');
   if (mime === 'audio/mpeg') return Buffer.concat(parts.map((b) => b.subarray(id3End(b), b.length >= 128 && b[b.length - 128] === 0x54 && b[b.length - 127] === 0x41 && b[b.length - 126] === 0x47 ? b.length - 128 : b.length)));
   const ws = parts.map(wavParts);
   const data = Buffer.concat(ws.map((w) => w.data));
@@ -245,16 +251,30 @@ const wait = (ms: number, signal?: AbortSignal) =>
 const RETRY_MS = Number(process.env.SPEECH_RETRY_MS ?? 15_000); // a free tier that said 429 (too many) is waited out this long, times the try
 
 // `text` read by `voice`. Refused for a cloud provider in local-only mode, like every request to a model.
-export async function speak(c: VoiceChoice, voice: string, text: string, signal?: AbortSignal, use: Use = { kind: 'speech' }): Promise<Sound> {
+export async function speak(
+  c: VoiceChoice,
+  voice: string,
+  text: string,
+  signal?: AbortSignal,
+  use: Use = { kind: 'speech' },
+  conv?: Pick<ConversationRow, 'id' | 'project_id'>,
+): Promise<Sound> {
   const p = choiceProvider(c);
-  assertMayUse(p);
+  assertMayUse(p, conv);
+  checkPaidRequest(p, {
+    kind: use.kind,
+    conversationId: use.conversationId,
+    isExplicit: use.explicit ?? true,
+    consumeBypass: true,
+    recordBurst: true,
+  });
   const edge = c.model === EDGE || c.model.startsWith(`${EDGE}/`);
   const body = { model: edge ? `${EDGE}/${voice || 'vi-VN-HoaiMyNeural'}` : c.model, input: text, ...(!edge && voice && { voice }), response_format: 'mp3' };
   for (let t = 0; ; t++) {
     if (apiOf(p, c) === 'gemini') {
       try {
-        const bytes = await geminiSpeak(p, c.model, voice, text, signal);
-        logUsage(use, p.id, c.model, { input: estTokens(text), output: 0 });
+        const { bytes, input, output } = await geminiSpeak(p, c.model, voice, text, signal);
+        logUsage(use, p.id, c.model, { input: input || Math.round(estTokens(text)), output });
         return { bytes, mime: 'audio/wav', ms: soundMs(bytes, 'audio/wav') };
       } catch (err) {
         if (![429, 503].includes((err as { status?: number }).status ?? 0) || t >= 4) throw err; // rate-limited or busy: wait and try again, then give up
@@ -266,7 +286,7 @@ export async function speak(c: VoiceChoice, voice: string, text: string, signal?
     if (heygen instanceof Uint8Array) {
       const mime = soundType(heygen);
       if (!mime) throw new Error('HeyGen sent something that is not MP3 or WAV audio');
-      logUsage(use, p.id, c.model, { input: estTokens(text), output: 0 });
+      logUsage(use, p.id, c.model, { input: Math.round(estTokens(text)), output: 0 });
       return { bytes: heygen, mime, ms: soundMs(heygen, mime) };
     }
     if (heygen && heygen.status !== 429) throw Object.assign(new Error(`HeyGen could not read it aloud (${heygen.status}): ${await heygenError(heygen)}`), { status: heygen.status });
@@ -296,7 +316,7 @@ export async function speak(c: VoiceChoice, voice: string, text: string, signal?
     }
     const mime = soundType(bytes);
     if (!mime) throw new Error(`${p.name} sent something that is not MP3 or WAV audio`);
-    logUsage(use, p.id, c.model, { input: estTokens(text), output: 0 });
+    logUsage(use, p.id, c.model, { input: Math.round(estTokens(text)), output: 0 });
     return { bytes, mime, ms: soundMs(bytes, mime) };
   }
 }

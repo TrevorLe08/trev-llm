@@ -8,7 +8,7 @@ import type { ProviderRow } from '../core/db.ts';
 // chat/stream.ts reads Claude's stream back into the same result.
 
 export const claudeClient = (p: ProviderRow) =>
-  new Anthropic({ apiKey: p.api_key, baseURL: p.base_url.replace(/\/v1\/?$/, ''), maxRetries: 0 });
+  new Anthropic({ apiKey: p.api_key || 'none', baseURL: p.base_url.replace(/\/v1\/?$/, ''), maxRetries: 0 });
 
 // Claude's own blocks of an assistant turn (thinking with its signature, text, tool calls), kept on the turn's first
 // tool call (its `extra`, which goes back with the history) so the turn is sent back unchanged: thinking before tool
@@ -74,7 +74,7 @@ export function toClaude(body: ChatCompletionCreateParamsStreaming, safe = false
     if (m.role === 'assistant') {
       const calls = (m.tool_calls ?? []) as { id: string; function: { name: string; arguments: string }; extra_content?: ClaudeExtra }[];
       const own = calls[0]?.extra_content?.anthropic;
-      push('assistant', own ?? [...parts(m.content as string), ...calls.map((c): Anthropic.ToolUseBlockParam => ({ type: 'tool_use', id: c.id, name: c.function.name, input: input(c.function.arguments) }))]);
+      push('assistant', own ? [...own] : [...parts(m.content as string), ...calls.map((c): Anthropic.ToolUseBlockParam => ({ type: 'tool_use', id: c.id, name: c.function.name, input: input(c.function.arguments) }))]);
     } else if (m.role === 'tool') push('user', [{ type: 'tool_result', tool_use_id: m.tool_call_id, content: text(m.content) || '(empty)' }]);
     else if (m.role === 'user') push('user', parts(m.content));
     else push('user', [{ type: 'text', text: text(m.content) }]); // a system note later in the chat
@@ -83,7 +83,10 @@ export function toClaude(body: ChatCompletionCreateParamsStreaming, safe = false
   for (const [i, m] of messages.entries()) {
     if (i >= from || m.role !== 'assistant') continue;
     const kept = (m.content as Anthropic.ContentBlockParam[]).filter((x) => x.type !== 'thinking' && x.type !== 'redacted_thinking');
-    if (kept.length) m.content = kept; // a new array: the turn's own blocks are the history's
+    // a new array: the turn's own blocks are the history's. A reply that was only thinking keeps it, except in the safe
+    // retry, which must send none: a placeholder keeps the turn (an empty assistant message is refused)
+    if (kept.length) m.content = kept;
+    else if (safe) m.content = [{ type: 'text', text: '(thinking omitted)' }];
   }
   const b = body as ChatCompletionCreateParamsStreaming & { reasoning_effort?: string; max_completion_tokens?: number };
   const effort = b.reasoning_effort ? EFFORT[b.reasoning_effort] : undefined;

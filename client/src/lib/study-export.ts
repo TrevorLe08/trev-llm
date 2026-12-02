@@ -3,8 +3,9 @@ import { parseUi, type Block, type MindNode } from '../components/ui-intelligent
 
 // What a Studio output becomes as a file. Plain text builders; the download itself is in components/notebooks/StudyViews.tsx.
 
-// CSV with every cell quoted; the BOM lets Excel read accents.
-export const csv = (rows: string[][]) => '﻿' + rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\r\n');
+// CSV with every cell quoted; the BOM lets Excel read accents and leading formula characters are neutralized.
+const safeCsvCell = (c: string) => (/^[\t\r ]*[=+\-@]|^[\t\r]/.test(c) ? `'${c}` : c);
+export const csv = (rows: string[][]) => '﻿' + rows.map((r) => r.map((c) => `"${safeCsvCell(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
 
 // Where a passage came from, as text: "Source: file, page 3", marked when the quote was not found in the source.
 export const sourceLine = (c: Cited) => `${c.source}${c.page ? `, page ${c.page}` : ''}${c.verified ? '' : ' (quote not found in the source)'}`;

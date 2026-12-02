@@ -1,12 +1,11 @@
 // Regenerates the logos of AI models, providers and apps from LobeHub Icons (the @lobehub/icons-static-svg package, MIT):
 // src/assets/lobe-icons/*.svg and src/lib/lobe-icon-list.ts. Run `pnpm icons` after upgrading the package.
 // The package has no categories; they come from the toc.json of the lobe-icons repository, fetched here.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
 const TOC = 'https://raw.githubusercontent.com/lobehub/lobe-icons/master/src/toc.json';
-const MAX_BYTES = 20_000; // one picture is 100 KB (a whole illustration), the rest 1-8 KB
 
 const require = createRequire(import.meta.url);
 const pkg = path.dirname(require.resolve('@lobehub/icons-static-svg/package.json'));
@@ -23,7 +22,7 @@ for (const t of toc) {
   const key = t.id.toLowerCase();
   const colour = existsSync(path.join(pkg, 'icons', `${key}-color.svg`)); // else the one-colour logo (follows the theme)
   const file = path.join(pkg, 'icons', `${key}${colour ? '-color' : ''}.svg`);
-  if (!existsSync(file) || statSync(file).size > MAX_BYTES) {
+  if (!existsSync(file)) {
     skipped.push(key);
     continue;
   }
