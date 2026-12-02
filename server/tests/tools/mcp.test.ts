@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import express from 'express';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+
+// Isolated data dir; must be set before db.ts is loaded.
+const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
+process.env.DATA_DIR = dataDir;
+const { disconnect, finishAuth, getServer, status } = await import('../../src/tools/mcp.ts');
+const { db, run } = await import('../../src/core/db.ts');
+const { buildToolset } = await import('../../src/tools/index.ts');
+const { tools: toolsRoutes } = await import('../../src/routes/tools.ts');
+
+// A tiny OAuth-protected MCP server: 401 without the token, discovery, registration, token exchange.
+let verifierSent = '';
+const http = createServer(async (req, res) => {
+  const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  const json = (body: unknown, code = 200) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+  const body = async () => {
+    let s = '';
+    for await (const c of req) s += c;
+    return s;
+  };
+  if (req.url === '/mcp') {
+    if (req.headers.authorization !== 'Bearer tok') {
+      res.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource"` }).end();
+      return;
+    }
+    const server = new McpServer({ name: 'test', version: '1.0.0' });
+    server.registerTool('ping', { description: 'answers pong' }, async () => ({ content: [{ type: 'text', text: 'pong' }] }));
+    server.registerTool('echo', { description: 'says it back' }, async () => ({ content: [{ type: 'text', text: 'echo' }] }));
+    const t = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    await server.connect(t);
+    await t.handleRequest(req, res);
+    return;
+  }
+  if (req.url === '/.well-known/oauth-protected-resource') return json({ resource: `${base}/mcp`, authorization_servers: [base] });
+  if (req.url === '/.well-known/oauth-authorization-server')
+    return json({
+      issuer: base,
+      authorization_endpoint: `${base}/authorize`,
+      token_endpoint: `${base}/token`,
+      registration_endpoint: `${base}/register`,
+      response_types_supported: ['code'],
+      code_challenge_methods_supported: ['S256'],
+    });
+  if (req.url === '/register') return json({ ...JSON.parse(await body()), client_id: 'c1' }, 201);
+  if (req.url === '/token') {
+    const f = new URLSearchParams(await body());
+    if (f.get('code') !== 'the-code') return json({ error: 'invalid_grant' }, 400);
+    verifierSent = f.get('code_verifier') ?? '';
+    return json({ access_token: 'tok', token_type: 'Bearer', refresh_token: 'r1' });
+  }
+  res.writeHead(404).end();
+});
+await new Promise<void>((ok) => http.listen(0, '127.0.0.1', ok));
+const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`;
+
+after(async () => {
+  await disconnect('s1');
+  http.close();
+  db.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('an OAuth server shows needs_auth with a stable sign-in link, then ok after the callback', async () => {
+  run("INSERT INTO mcp_servers (id, name, transport, url) VALUES ('s1', 'oauth', 'http', ?)", url);
+  const row = () => getServer('s1')!;
+
+  const first = await status(row());
+  assert.equal(first.state, 'needs_auth');
+  const link = new URL(first.authUrl!);
+  assert.equal(link.pathname, '/authorize');
+  assert.equal(link.searchParams.get('client_id'), 'c1');
+  assert.ok(link.searchParams.get('code_challenge'));
+  // asking again while the user signs in must not start a new sign-in (that would break the open link)
+  assert.equal((await status(row())).authUrl, first.authUrl);
+
+  await assert.rejects(finishAuth('s1', 'the-code', 'wrong-state'), /out of date/);
+  await finishAuth('s1', 'the-code', link.searchParams.get('state')!);
+  assert.equal(verifierSent, JSON.parse(row().oauth_json).verifier);
+
+  const ok = await status(row());
+  assert.equal(ok.state, 'ok');
+  assert.deepEqual(ok.tools.map((t) => t.name), ['ping', 'echo']);
+
+  // a restart only has what is in the database
+  await disconnect('s1');
+  assert.equal(JSON.parse(row().oauth_json).tokens.access_token, 'tok');
+  assert.equal((await status(row())).state, 'ok');
+});
+
+test('a tool switched off is not offered to the model, and comes back when switched on', async () => {
+  // its own server, signed in already (a token kept from before), so the test runs without the one above
+  run("INSERT INTO mcp_servers (id, name, transport, url, oauth_json) VALUES ('s2', 'switch', 'http', ?, ?)", url, JSON.stringify({ tokens: { access_token: 'tok', token_type: 'Bearer' } }));
+  after(() => disconnect('s2'));
+  const mcpNames = async () => (await buildToolset()).defs.flatMap((d) => ('function' in d && d.function.name.startsWith('mcp__switch__') ? [d.function.name] : []));
+  assert.deepEqual(await mcpNames(), ['mcp__switch__ping', 'mcp__switch__echo']);
+
+  const app = express().use(express.json()).use('/api', toolsRoutes).listen(0, '127.0.0.1');
+
+  await once(app, 'listening');
+  const put = (body: object) =>
+    fetch(`http://127.0.0.1:${(app.address() as AddressInfo).port}/api/mcp/s2/tools`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  after(() => app.close());
+
+  await put({ enabled: false }); // all off
+  assert.deepEqual(await mcpNames(), []);
+  await put({ tool: 'echo', enabled: true });
+  assert.deepEqual(await mcpNames(), ['mcp__switch__echo']);
+  assert.deepEqual((await status(getServer('s2')!)).tools.map((t) => [t.name, t.enabled]), [['ping', false], ['echo', true]]);
+
+  await put({ tool: 'ping', enabled: true });
+  assert.deepEqual(await mcpNames(), ['mcp__switch__ping', 'mcp__switch__echo']);
+});

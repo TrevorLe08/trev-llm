@@ -13,7 +13,7 @@ test('page buttons: the first, the last, two either side, a gap only where pages
 import { curve } from '../../src/components/ui-intelligent/curve.ts';
 
 test('compact keeps small counts whole and shortens big ones up to trillions', () => {
-  assert.equal(compact(9_999), (9_999).toLocaleString());
+  assert.match(compact(9_999), /^9\D?999$/); // whole, in the reader's own grouping (9,999 or 9.999), not computed the way compact does
   assert.equal(compact(321_212), '321K');
   assert.equal(compact(63_185_057), '63.2M');
   assert.equal(compact(1_234_567_890_123), '1.23T');

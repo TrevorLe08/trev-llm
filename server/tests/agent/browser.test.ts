@@ -6,11 +6,14 @@ import { after, test } from 'node:test';
 
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 const { browserTools, closeBrowser, keyName, pageState, userInput } = await import('../../src/agent/browser.ts');
+const { db } = await import('../../src/core/db.ts'); // loaded by the module above: closed so its folder can go
 
 const work = realpathSync(mkdtempSync(path.join(tmpdir(), 'webgenai-browser-')));
 after(async () => {
   await closeBrowser(work);
   rmSync(work, { recursive: true, force: true });
+  db.close();
+  rmSync(process.env.DATA_DIR!, { recursive: true, force: true });
 });
 writeFileSync(
   path.join(work, 'page.html'),

@@ -42,7 +42,10 @@ test('preset file: defaults, per-model settings, no section injection', () => {
     text,
     ['version = 1', '', '[*]', 'device = Vulkan0', 'ctx-size = 8192', 'flash-attn = on', '', '[m1]', 'model = C:/models/m1.gguf', 'ctx-size = 4096', 'no-kv-offload = true', 'temp = 0.5', ''].join('\n'),
   );
-  assert.equal(LoadConfig.safeParse({ extra: 'x = 1\n[evil]\nmodel = /etc/passwd' }).success, false);
+  // each refused on its own: a section header, and an option the app sets itself
+  assert.equal(LoadConfig.safeParse({ extra: 'x = 1\n[evil]' }).success, false);
+  assert.equal(LoadConfig.safeParse({ extra: 'x = 1\nmodel = /etc/passwd' }).success, false);
+  assert.equal(LoadConfig.safeParse({ extra: 'x = 1\ntemp = 0.5' }).success, true);
   assert.equal(LoadConfig.safeParse({ 'cache-type-k': 'q8_0', 'n-gpu-layers': 'all' }).success, true);
   assert.equal(LoadConfig.safeParse({ 'flash-attn': 'yes' }).success, false);
 });

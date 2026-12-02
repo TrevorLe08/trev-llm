@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -19,10 +20,11 @@ const { modelSettings } = await import('../../src/routes/model-settings.ts');
 const mock = http.createServer((_req, res) =>
   res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'gemini-x', object: 'model' }, { id: 'other', object: 'model' }] })),
 );
-mock.listen(0);
+await once(mock.listen(0, '127.0.0.1'), 'listening');
 const app = express().use(express.json()).use('/providers', providers).use(modelSettings);
 app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
-const server = app.listen(0);
+const server = app.listen(0, '127.0.0.1');
+await once(server, 'listening');
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 after(() => {
   server.close();

@@ -7,9 +7,14 @@ import { pathToFileURL } from 'node:url';
 
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 const { screenshotTool } = await import('../../src/agent/screenshot.ts');
+const { db } = await import('../../src/core/db.ts'); // loaded by the module above: closed so its folder can go
 
 const work = mkdtempSync(path.join(tmpdir(), 'webgenai-shot-'));
-after(() => rmSync(work, { recursive: true, force: true }));
+after(() => {
+  rmSync(work, { recursive: true, force: true });
+  db.close();
+  rmSync(process.env.DATA_DIR!, { recursive: true, force: true });
+});
 writeFileSync(path.join(work, 'page.html'), '<h1 style="color:red">Hello</h1><script>missingFunction()</script>');
 writeFileSync(path.join(work, 'notes.txt'), 'text');
 // a 1×1 PNG

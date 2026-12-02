@@ -1,3 +1,5 @@
+import type { RequestHandler } from 'express';
+
 export class HttpError extends Error {
   constructor(
     public status: number,
@@ -7,6 +9,21 @@ export class HttpError extends Error {
     super(message);
   }
 }
+
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+
+// Local-only app: block DNS rebinding (Host) and other websites posting to us (Origin).
+export const localOnly: RequestHandler = (req, res, next) => {
+  const origin = req.headers.origin;
+  if (!LOCAL.test(req.headers.host ?? '') || (origin && !LOCAL.test(origin.replace(/^https?:\/\//i, '')))) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+};
 
 // Single-segment identifier safe to join under a data subdirectory (blocks path traversal).
 export const isSafeId = (id: string) => /^[A-Za-z0-9._-]+$/.test(id) && id !== '.' && id !== '..';

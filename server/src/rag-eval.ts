@@ -2,11 +2,11 @@
 // passages a chat reply would be sent the right ones, how high, and how many tokens. Searches the notebook's ticked
 // sources the way a reply does (keywords, meaning and a reranker when picked; without the model's rewrite of the
 // question). Reads the app's data; may index or embed sources that were not yet.
-//   pnpm --filter server rag-eval rag-eval/cntt.json [--show]
+//   pnpm --filter server rag-eval rag-eval/cntt.json [--show] [--budget 2000]
 //
 // A set: { "notebook": name or id, "questions": [{ "q": "…", "expect": [{ "source"?: part of its name, "page"?: 3,
 // "text"?: words the passage holds }] }] }. A question is found when every expect is met by one of the passages sent;
-// "none": true marks a question the sources do not answer (only listed: the model is the one that should say so).
+// "none": true marks a question the sources do not answer (counted apart: see tally).
 import { readFileSync } from 'node:fs';
 import { all, get } from './core/db.ts';
 import { notebookContext, type Cite } from './chat/notebooks.ts';
@@ -39,10 +39,25 @@ export function rankOf(e: Expect, cites: Cite[], textOf: (c: Cite) => string, pa
   });
 }
 
+// The score of a set. A question is found when every expect is met; its rank is the worst of them (the answer needs all
+// its passages), so MRR does not reward finding one part early. A "none" question that still got passages is a false
+// alarm: searching always returns something, and the model is then left to see that it does not answer.
+export function tally(rows: { none?: boolean; ranks: number[]; passages: number }[]) {
+  const asked = rows.filter((r) => !r.none);
+  const found = asked.filter((r) => r.ranks.length > 0 && r.ranks.every((k) => k >= 0));
+  const rr = found.reduce((s, r) => s + 1 / (Math.max(...r.ranks) + 1), 0);
+  const nones = rows.filter((r) => r.none);
+  return { asked: asked.length, found: found.length, mrr: asked.length ? rr / asked.length : null, nones: nones.length, falseAlarms: nones.filter((r) => r.passages > 0).length };
+}
+
 if (import.meta.main) {
-  const [file, flag] = process.argv.slice(2);
-  if (!file) {
-    console.error('Usage: pnpm --filter server rag-eval <set.json> [--show]');
+  const args = process.argv.slice(2);
+  const file = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--budget');
+  const show = args.includes('--show');
+  // --budget <tokens>: the room for passages, small enough that a source is not sent whole (by default a chat's own)
+  const budget = args.includes('--budget') ? Number(args[args.indexOf('--budget') + 1]) : fileBudget();
+  if (!file || !(budget > 0)) {
+    console.error('Usage: pnpm --filter server rag-eval <set.json> [--show] [--budget <tokens>]');
     process.exit(1);
   }
   const set = JSON.parse(readFileSync(file, 'utf8')) as { notebook: string; questions: Question[] };
@@ -57,33 +72,27 @@ if (import.meta.main) {
     return s ? [pageAt(s, c.start), pageAt(s, c.start + c.length - 1)] : null;
   };
 
-  let asked = 0;
-  let found = 0;
-  let rr = 0; // sum of 1 / rank of the first right passage
   let tokens = 0;
+  const rows: Parameters<typeof tally>[0] = [];
   for (const [i, x] of set.questions.entries()) {
     const cites: Cite[] = [];
-    const plan = await notebookContext(nb.id, fileBudget(), [x.q], cites);
+    const plan = await notebookContext(nb.id, budget, [x.q], cites);
     const sent = plan.sources ?? { tokens: 0, passages: 0 };
     tokens += sent.tokens;
-    let line: string;
-    if (x.none) line = `  –  ${x.q}  (not in the sources; ${sent.passages} passages sent)`;
-    else {
-      asked++;
-      const ranks = (x.expect ?? []).map((e) => rankOf(e, cites, textOf, pagesOf));
-      const ok = ranks.length > 0 && ranks.every((r) => r >= 0);
-      if (ok) {
-        found++;
-        rr += 1 / (Math.min(...ranks) + 1);
-      }
-      line = `${ok ? '  ✓' : '  ✗'}  ${x.q}  (${ranks.map((r) => (r < 0 ? 'missing' : `#${r + 1}`)).join(', ')} of ${sent.passages})`;
-    }
+    const ranks = x.none ? [] : (x.expect ?? []).map((e) => rankOf(e, cites, textOf, pagesOf));
+    rows.push({ none: x.none, ranks, passages: sent.passages });
+    const ok = ranks.length > 0 && ranks.every((r) => r >= 0);
+    const line = x.none
+      ? `${sent.passages ? '  !' : '  –'}  ${x.q}  (not in the sources; ${sent.passages} passages sent)`
+      : `${ok ? '  ✓' : '  ✗'}  ${x.q}  (${ranks.map((r) => (r < 0 ? 'missing' : `#${r + 1}`)).join(', ')} of ${sent.passages})`;
     console.log(`${String(i + 1).padStart(3)}${line}`);
-    if (flag === '--show') for (const [k, c] of cites.entries()) console.log(`        #${k + 1} ${c.name}${pagesOf(c) ? ` p.${pagesOf(c)!.join('-')}` : ''}: ${textOf(c).slice(0, 90).replace(/\s+/g, ' ')}`);
+    if (show) for (const [k, c] of cites.entries()) console.log(`        #${k + 1} ${c.name}${pagesOf(c) ? ` p.${pagesOf(c)!.join('-')}` : ''}: ${textOf(c).slice(0, 90).replace(/\s+/g, ' ')}`);
   }
   const n = set.questions.length;
+  const t = tally(rows);
   console.log(
-    `\n${nb.name}: found ${found} of ${asked} (${asked ? Math.round((100 * found) / asked) : 0}%), MRR ${asked ? (rr / asked).toFixed(2) : '-'}, ${Math.round(tokens / Math.max(n, 1))} tokens of passages per question`,
+    `\n${nb.name}: found ${t.found} of ${t.asked} (${t.asked ? Math.round((100 * t.found) / t.asked) : 0}%), MRR ${t.mrr === null ? '-' : t.mrr.toFixed(2)} (worst passage of each), ${Math.round(tokens / Math.max(n, 1))} tokens of passages per question` +
+      (t.nones ? `; not in the sources: ${t.falseAlarms} of ${t.nones} still sent passages` : ''),
   );
   process.exit(0); // embedding started in the background is left for the app
 }

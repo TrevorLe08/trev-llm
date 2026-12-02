@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 
 // Isolated data dir; must be set before db.ts is loaded.
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 const { NEED_ASK, NEEDS, choose, decideAuto, decisionAnswers, decisionRequest, effortOfScore, passagesAnswer, riskyCommand, secretIn, setDecisionChoice } = await import('../../src/models/decision.ts');
-const { run } = await import('../../src/core/db.ts');
+const { db, run } = await import('../../src/core/db.ts');
+after(() => {
+  db.close();
+  rmSync(process.env.DATA_DIR!, { recursive: true, force: true });
+});
 const { apiFitsTab } = await import('../../src/models/endpoint.ts');
 const { needOf } = await import('../../src/models/auto.ts');
 

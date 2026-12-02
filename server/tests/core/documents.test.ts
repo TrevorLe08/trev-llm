@@ -69,4 +69,6 @@ test('officeImages: the pictures in the order they are used, per slide; other ki
   const [pic] = officeImages(doc, 'a.docx');
   assert.equal(strFromU8(pic.bytes), 'P');
   assert.equal(officeText(doc, 'a.docx').slice(pic.at), 'Two'); // where it is in the text
+  // a file that is not a zip has no pictures; it does not throw (its text is refused on its own, above)
+  assert.deepEqual(officeImages(strToU8('not a zip'), 'x.pptx'), []);
 });

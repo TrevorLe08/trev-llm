@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { expandAgentCommand } from '../../src/agent/commands.ts';
+
+test('/init and /review become their instructions, with what the user added', () => {
+  assert.match(expandAgentCommand('/init')!, /write the folder's rules file/);
+  assert.match(expandAgentCommand('/init note the Docker setup')!, /The user adds: note the Docker setup$/);
+  assert.match(expandAgentCommand('/review')!, /Change nothing[\s\S]*What to review: the uncommitted changes$/);
+  assert.match(expandAgentCommand('/review branch feat-x')!, /What to review: branch feat-x$/);
+});
+
+test('/plan, /browser and /learn become their instructions, and /browser turns the browser tools on', async () => {
+  assert.match(expandAgentCommand('/plan add dark mode')!, /whole plan in "plan"[\s\S]*Proceed with this plan\?[\s\S]*Change no file[\s\S]*The task: add dark mode$/);
+  assert.match(expandAgentCommand('/plan')!, /No task given/);
+  assert.match(expandAgentCommand('/browser check the login')!, /browser_open[\s\S]*The task: check the login$/);
+  assert.match(expandAgentCommand('/learn')!, /"Lessons" heading/);
+  const { BROWSER_ASKED } = await import('../../src/chat/generate.ts');
+  assert.match('/browser kiểm tra trang chủ', BROWSER_ASKED);
+});
+
+test('the commands anywhere else, or a longer word, are left alone', () => {
+  assert.equal(expandAgentCommand('please /review it'), null);
+  assert.equal(expandAgentCommand('/initial plan'), null);
+  assert.equal(expandAgentCommand('/reviews'), null);
+});

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -17,7 +18,7 @@ const { endJob, startJob } = await import('../../src/core/jobs.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { conversations, messages } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { agentOptions, agentTools, ultraOptions, dropOldResults, agentBudget, todoNudge, TODO_NUDGE, editText, inDir, pruneOldImages, psAnd } = await import('../../src/agent/tools.ts');
+const { agentOptions, agentTools, ultraOptions, dropOldResults, agentBudget, todoNudge, TODO_NUDGE, editText, inDir, pruneOldImages, psAnd, syntaxNote } = await import('../../src/agent/tools.ts');
 const { browserTools } = await import('../../src/agent/browser.ts');
 const { webTools } = await import('../../src/agent/web.ts');
 const { canonicalCall, normalizeToolResult } = await import('../../src/agent/repair.ts');
@@ -57,12 +58,13 @@ const mock = http.createServer((req, res) => {
     res.end('data: [DONE]\n\n');
   });
 });
-mock.listen(0);
+await once(mock.listen(0, '127.0.0.1'), 'listening');
 run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'lm', 'LM', 'openai', `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`, '', 'local');
 
 const app = express().use(express.json()).use('/conversations', conversations).use('/messages', messages).use('/', chat);
 app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
-const server = app.listen(0);
+const server = app.listen(0, '127.0.0.1');
+await once(server, 'listening');
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 after(() => {
   server.close();
@@ -70,7 +72,7 @@ after(() => {
   mock.close();
   db.close();
   rmSync(dataDir, { recursive: true, force: true });
-  rmSync(work, { recursive: true, force: true });
+  rmSync(work, { recursive: true, force: true, maxRetries: 10 }); // Windows: a run's child process can still hold it for a moment
 });
 const post = async (url: string, body: unknown) => {
   const r = await fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -162,8 +164,9 @@ test('an edit whose new text is in the file already says so; ws_search and ws_li
   assert.equal(isAlwaysAllowed(writeKey), false);
 });
 
-test('ws_list takes a pattern, ws_search a regex and a glob, ws_write keeps a file the run has not read, run_command a time limit', async () => {
+test('ws_list takes a pattern, ws_search a regex and a glob, ws_write keeps a file the run has not read, run_command a time limit', async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-tools-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(path.join(dir, 'src'));
   writeFileSync(path.join(dir, 'src', 'a.ts'), 'class UserService {}\nconst x = 1;\n');
   writeFileSync(path.join(dir, 'src', 'b.md'), 'class NoteService\n');
@@ -182,7 +185,6 @@ test('ws_list takes a pattern, ws_search a regex and a glob, ws_write keeps a fi
   assert.equal(tools.ws_write.approvalKey({ path: 'src/a.ts' }), `agent:${dir}:write`);
   assert.match(await go('ws_write', { path: 'src/a.ts', content: 'x' }), /^Replaced src\/a\.ts/);
   assert.match(await go('run_command', { command: 'node -e "setTimeout(() => {}, 20000)"', timeout_s: 1 }), /^exit code: timeout sau 1s/);
-  rmSync(dir, { recursive: true, force: true });
 });
 
 test('reads in one reply all run, a provider failure that passes is retried, and a call going in circles is told so', async () => {
@@ -367,7 +369,7 @@ test('a run whose checklist stood still for TODO_NUDGE steps is reminded of it',
   assert.match(todoNudge([...quiet(TODO_NUDGE, 'ws_edit'), r()], undefined) ?? '', /no checklist/);
 });
 
-test('run_command runs in the working folder, asks per program, and gives the exit code and output', async () => {
+test('run_command runs in the working folder, asks per program, and gives the exit code and output', async (t) => {
   const runCmd = agentTools(work).find(([n]) => n === 'run_command')![1];
   assert.equal(runCmd.approvalKey({ command: 'G++ main.cpp -o m.exe' }), `agent:${work}:run:g++`);
   // "Always" for git does not cover what is chained to it: such a command is asked as a whole
@@ -387,21 +389,22 @@ test('run_command runs in the working folder, asks per program, and gives the ex
   assert.match(r.text, /^exit code: 0\nstdout:\n/);
   assert.ok(r.text.includes(work), r.text);
   assert.match((await runCmd.run({ command: 'node -e "process.exit(3)"' }, new AbortController().signal)).text, /^exit code: 3/);
-  if (process.platform !== 'win32') return; // sh has && of its own
-  // Windows PowerShell 5.1 has no &&: the second command runs only when the first worked, with the failing exit code kept
   const and = async (command: string) => (await runCmd.run({ command }, new AbortController().signal)).text;
-  // a UTF-8 file without a BOM reads as written (PowerShell 5.1 alone takes it for ANSI: "Táº¡o")
-  writeFileSync(path.join(work, 'vi.txt'), 'Tạo HTTP server để test');
-  assert.match(await and('Get-Content vi.txt'), /Tạo HTTP server để test/);
-  assert.match(await and('cat vi.txt | Select-Object -First 1'), /Tạo HTTP server để test/);
-  rmSync(path.join(work, 'vi.txt'));
+  // && runs the second command only when the first worked, the failing exit code kept; || runs a fallback and gives its 0
+  // (sh has both; Windows PowerShell 5.1 has neither, and the tool adds them)
   assert.match(await and('node -e "console.log(1)" && node -e "console.log(2)"'), /^exit code: 0\nstdout:\n1\r?\n2/);
   const failed = await and('node -e "process.exit(3)" && node -e "console.log(\'ran\')"');
   assert.match(failed, /^exit code: 3/);
   assert.ok(!failed.includes('ran'), failed);
-  // || runs fallback on failure and returns 0 when fallback succeeds; curl alias is removed so curl.exe is used
   assert.match(await and('node -e "process.exit(3)" || node -e "console.log(\'fallback\')"'), /^exit code: 0\nstdout:\nfallback/);
-  assert.match(await and('Get-Alias curl -ErrorAction SilentlyContinue; echo done'), /^exit code: 0\nstdout:\ndone/);
+  if (process.platform === 'win32') {
+    // PowerShell alone: a UTF-8 file without a BOM reads as written (5.1 alone takes it for ANSI: "Táº¡o"), and curl is curl.exe
+    writeFileSync(path.join(work, 'vi.txt'), 'Tạo HTTP server để test');
+    t.after(() => rmSync(path.join(work, 'vi.txt'), { force: true }));
+    assert.match(await and('Get-Content vi.txt'), /Tạo HTTP server để test/);
+    assert.match(await and('cat vi.txt | Select-Object -First 1'), /Tạo HTTP server để test/);
+    assert.match(await and('Get-Alias curl -ErrorAction SilentlyContinue; echo done'), /^exit code: 0\nstdout:\ndone/);
+  }
 });
 
 test('psAnd turns && outside quotes into a stop on failure, and leaves the rest alone', () => {
@@ -416,8 +419,9 @@ test('psAnd turns && outside quotes into a stop on failure, and leaves the rest 
   assert.equal(psAnd('echo a#b && c'), `echo a#b\n${exit}\nc`); // # inside a word is no comment
 });
 
-test('Undo undoes what the run did (CRLF byte for byte, new files gone) and keeps what the user did after it', async () => {
+test('Undo undoes what the run did (CRLF byte for byte, new files gone) and keeps what the user did after it', async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-undo-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(path.join(dir, 'a.txt'), 'one\r\n');
   writeFileSync(path.join(dir, 'b.txt'), 'two');
   writeFileSync(path.join(dir, 'c [1].txt'), 'three');
@@ -457,11 +461,11 @@ test('Undo undoes what the run did (CRLF byte for byte, new files gone) and keep
   assert.equal((await post(`/conversations/${conv.id}/undo`, { messageId: 'nope' })).status, 404);
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
   assert.ok(!existsSync(path.join(dataDir, 'agent-git', conv.id))); // the undo history goes with the run
-  rmSync(dir, { recursive: true, force: true });
 });
 
-test('Undo of a run whose end was not marked keeps every file unless the user picks them, and copies no big file that came since', async () => {
+test('Undo of a run whose end was not marked keeps every file unless the user picks them, and copies no big file that came since', async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-nomark-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(path.join(dir, 'a.txt'), 'one');
   const conv = JSON.parse((await post('/conversations', { agentDir: dir })).text).conversation;
   reply = () => {
@@ -482,7 +486,6 @@ test('Undo of a run whose end was not marked keeps every file unless the user pi
   // picked by the user from the run's diff: taken back
   assert.deepEqual(JSON.parse((await post(`/conversations/${conv.id}/undo`, { messageId: id, paths: ['new.txt'] })).text), { restored: [], removed: ['new.txt'], kept: [] });
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
-  rmSync(dir, { recursive: true, force: true });
 });
 
 test('finish asks again after each new change, goes on with the plan of the task, and a file out of context is read again', async () => {
@@ -504,6 +507,12 @@ test('finish asks again after each new change, goes on with the plan of the task
 const newRun = async (body: object = {}) => JSON.parse((await post('/conversations', { agentDir: work, ...body })).text).conversation as { id: string; notebook_id: string | null };
 const ask = (id: string, content = 'go') => post(`/conversations/${id}/messages`, { providerId: 'lm', model: 'small', content });
 const lastReply = async (id: string) => (await (await fetch(`${base}/conversations/${id}`)).json()).messages.at(-1);
+// until the run waits for the user's OK on a call: polled, not a fixed sleep
+const untilAsked = async (replyId: string) => {
+  const { awaitsDecision } = await import('../../src/tools/index.ts');
+  for (let i = 0; i < 250 && !awaitsDecision(replyId); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(awaitsDecision(replyId), 'the run should wait for an approval');
+};
 
 test('Stop during an approval saves the call as not run, and the next message says so', async () => {
   const conv = await newRun(); // asks before writing: the run waits there
@@ -515,8 +524,7 @@ test('Stop during an approval saves the call as not run, and the next message sa
     await new Promise((r) => setTimeout(r, 50));
     replyId = (await (await fetch(`${base}/conversations/${conv.id}`)).json()).active ?? '';
   }
-  while (seen.length < 1) await new Promise((r) => setTimeout(r, 20));
-  await new Promise((r) => setTimeout(r, 50));
+  await untilAsked(replyId);
   await post(`/messages/${replyId}/stop`, {});
   await running;
   const call = (await lastReply(conv.id)).steps[0].calls[0];
@@ -528,8 +536,9 @@ test('Stop during an approval saves the call as not run, and the next message sa
   assert.ok(!existsSync(path.join(work, 'stopped.txt')));
 });
 
-test('review lists what the runs changed with a diff; deleting a message puts the folder back to before it', async () => {
+test('review lists what the runs changed with a diff; deleting a message puts the folder back to before it', async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-review-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(path.join(dir, 'src'));
   writeFileSync(path.join(dir, 'src', 'a.txt'), 'one\ntwo\nthree\n');
   writeFileSync(path.join(dir, 'b.txt'), 'gone soon');
@@ -587,7 +596,6 @@ test('review lists what the runs changed with a diff; deleting a message puts th
   assert.equal(d3.undone, undefined);
   assert.ok(existsSync(path.join(dir, 'third.txt')));
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
-  rmSync(dir, { recursive: true, force: true });
 });
 
 test('a call written as text runs, a round without a call gets a reminder, and the run stops after two in a row', async () => {
@@ -689,8 +697,9 @@ test('approval modes, the step limit, ask_user, a notebook to read, and a run cu
   assert.equal(JSON.parse((db.prepare("SELECT stats_json FROM messages WHERE id = 'cut'").get() as { stats_json: string }).stats_json).finishReason, 'interrupted');
 });
 
-test('Undo of one file leaves the others, and a later full Undo does only what is left', async () => {
+test('Undo of one file leaves the others, and a later full Undo does only what is left', async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-undo1-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(path.join(dir, 'a.txt'), 'a');
   writeFileSync(path.join(dir, 'b.txt'), 'b');
   const conv = JSON.parse((await post('/conversations', { agentDir: dir })).text).conversation;
@@ -706,12 +715,12 @@ test('Undo of one file leaves the others, and a later full Undo does only what i
   assert.deepEqual(JSON.parse((await post(`/conversations/${conv.id}/undo`, { messageId: id })).text), { restored: ['b.txt'], removed: [], kept: [] });
   assert.equal(readFileSync(path.join(dir, 'b.txt'), 'utf8'), 'b');
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
-  rmSync(dir, { recursive: true, force: true });
 });
 
-test('AGENTS.md goes into the prompt; plan-first asks for every change until a plan is OKd; ids a gateway repeats are made new; finish after unrun code is sent back once', async () => {
+test('AGENTS.md goes into the prompt; plan-first asks for every change until a plan is OKd; ids a gateway repeats are made new; finish after unrun code is sent back once', async (t) => {
   const { awaitsDecision, decide } = await import('../../src/tools/index.ts');
   const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-rules-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(path.join(dir, 'AGENTS.md'), 'Build with: make test\nNever touch vendor/');
   const conv = JSON.parse((await post('/conversations', { agentDir: dir, agent: { approval: 'all', planFirst: true } })).text).conversation;
   const results = (b: Body) => b.messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
@@ -759,7 +768,6 @@ test('AGENTS.md goes into the prompt; plan-first asks for every change until a p
   await turn3;
   assert.ok(!existsSync(path.join(dir, 'b.cpp')));
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
-  rmSync(dir, { recursive: true, force: true });
 });
 
 test('the money limit stops a run at the model price, and says when no price is known', async () => {
@@ -790,9 +798,8 @@ test('a message sent while a run works goes in before its next step, and stays i
     await new Promise((r) => setTimeout(r, 50));
     replyId = (await (await fetch(`${base}/conversations/${conv.id}`)).json()).active ?? '';
   }
-  while (seen.length < 1) await new Promise((r) => setTimeout(r, 20));
+  await untilAsked(replyId);
   assert.equal((await post(`/messages/${replyId}/say`, { content: 'Call it y.txt instead' })).status, 200);
-  await new Promise((r) => setTimeout(r, 50));
   decide(`${replyId}/c1`, 'deny');
   await running;
   assert.equal(seen.length, 2);
@@ -807,7 +814,7 @@ test('a message sent while a run works goes in before its next step, and stays i
   assert.ok(seen[0].messages.some((m) => m.role === 'user' && String(m.content).endsWith('Call it y.txt instead')));
 });
 
-test('planning rounds use the planning model; a run still too long is summarized once; big files stay out of Undo', async () => {
+test('planning rounds use the planning model; a run still too long is summarized once; big files stay out of Undo', async (t) => {
   const conv = await newRun({ agent: { approval: 'all', planModel: 'big' } });
   seen.length = 0;
   // every round reports 200k prompt tokens: nothing to drop, so the run is summarized, then goes on from the summary
@@ -832,6 +839,7 @@ test('planning rounds use the planning model; a run still too long is summarized
   assert.equal(setup.git, true);
 
   const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-big-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(path.join(dir, 'a.txt'), 'a');
   writeFileSync(path.join(dir, 'big [1].bin'), Buffer.alloc(21 * 1024 * 1024, 1));
   const run2 = JSON.parse((await post('/conversations', { agentDir: dir })).text).conversation;
@@ -845,7 +853,6 @@ test('planning rounds use the planning model; a run still too long is summarized
   assert.deepEqual(undone, { restored: ['a.txt'], removed: [], kept: [] }); // the big file is not in the snapshot
   assert.equal(readFileSync(path.join(dir, 'big [1].bin'))[0], 2);
   await fetch(`${base}/conversations/${run2.id}`, { method: 'DELETE' });
-  rmSync(dir, { recursive: true, force: true });
 });
 
 test('a long agent conversation is compacted before the next task, keeping its messages', async () => {
@@ -870,7 +877,6 @@ test('a long agent conversation is compacted before the next task, keeping its m
   assert.equal((await post(`/messages/${v.messages[2].id}/regenerate`, { providerId: 'lm', model: 'small' })).status, 400);
 });
 
-const { syntaxNote } = await import('../../src/agent/tools.ts');
 const none = new AbortController().signal;
 
 test('finish is sent back once for a plan with steps left and for what failed calls taught, then goes through', async () => {
@@ -1087,9 +1093,10 @@ test('a todo_write move is kept as the whole list, goes on from the last reply o
 });
 
 
-test('a reading helper that runs out of room or steps gets only the report tool, and an unreported one says what it read', async () => {
+test('a reading helper that runs out of room or steps gets only the report tool, and an unreported one says what it read', async (t) => {
   const { subAgentTool } = await import('../../src/agent/sub.ts');
   const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-helper-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(path.join(dir, 'a.js'), 'x'.repeat(4000));
   const entries = new Map(agentTools(dir, 'all'));
   const toolset = { defs: [...entries.values()].map((e) => e.def), prompt: '', entries, errors: [], skillLines: [] };
@@ -1120,7 +1127,6 @@ test('a reading helper that runs out of room or steps gets only the report tool,
   const lost = await helper(3000, false).run({ task: 'Read a.js' }, none);
   assert.equal(lost.ok, false);
   assert.match(lost.text, /^The helper did not report \(your context is nearly full\)\. It read: a\.js\. Read what you still need yourself/);
-  rmSync(dir, { recursive: true, force: true });
 });
 
 test('command_wait parks a run; it goes on by itself when the command prints what it waits for; Cancel wait stops that', async () => {

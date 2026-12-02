@@ -17,15 +17,12 @@ after(() => {
 
 const zip = (files: Record<string, string>) => zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])));
 
+// two skills named "dup" (a and b); the tests that read them install it when it is not there, so each runs on its own
+const PACK = { 'pack/a/SKILL.md': '---\nname: dup\ndescription: A\n---\n', 'pack/a/refs/x/SKILL.md': 'nested', 'pack/b/SKILL.md': '---\nname: dup\ndescription: B\n---\n' };
+const withPack = () => existsSync(path.join(dataDir, 'skills/a')) || installZip(zip(PACK), 'pack.zip');
+
 test('zip with several skills installs each; nested SKILL.md stays inside its parent', () => {
-  const installed = installZip(
-    zip({
-      'pack/a/SKILL.md': '---\nname: dup\ndescription: A\n---\n',
-      'pack/a/refs/x/SKILL.md': 'nested',
-      'pack/b/SKILL.md': '---\nname: dup\ndescription: B\n---\n',
-    }),
-    'pack.zip',
-  );
+  const installed = installZip(zip(PACK), 'pack.zip');
   assert.deepEqual(installed.sort(), ['a', 'b']);
   assert.ok(existsSync(path.join(dataDir, 'skills/a/refs/x/SKILL.md')));
   // same front-matter name twice: still addressable separately
@@ -39,6 +36,7 @@ test('zip-slip rejects the whole zip and writes nothing', () => {
 });
 
 test('skill_read cannot leave the skill folder', () => {
+  withPack();
   const skill = scanSkills().find((s) => s.dir.endsWith(`${path.sep}a`))!;
   assert.match(readSkillFile(skill), /refs\/x\/SKILL.md[\s\S]*--- SKILL.md ---/);
   assert.throws(() => readSkillFile(skill, '../b/SKILL.md'), /outside the skill/);
@@ -46,6 +44,7 @@ test('skill_read cannot leave the skill folder', () => {
 });
 
 test('/skill-name inlines that skill; other text is untouched', () => {
+  withPack();
   const skills = scanSkills();
   const out = expandSkillCommand('/dup-2 tóm tắt file này', skills);
   assert.match(out, /^Người dùng gọi skill "dup-2"/);
@@ -124,6 +123,7 @@ test('two skills of one upload that would share a folder are refused, and nothin
 });
 
 test('a toolset limited to some skills offers only those, and none when the set is empty (a notebook chat)', async () => {
+  withPack();
   const { buildToolset } = await import('../../src/tools/index.ts');
   const named = await buildToolset(false, new Set(['dup-2']));
   assert.deepEqual(named.skillLines.map((s) => s.name), ['dup-2']);

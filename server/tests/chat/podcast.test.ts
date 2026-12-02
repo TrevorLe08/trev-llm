@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -80,14 +81,15 @@ const mock = http.createServer((req, res) => {
     res.end('data: [DONE]\n\n');
   });
 });
-mock.listen(0);
+await once(mock.listen(0, '127.0.0.1'), 'listening');
 const url = `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`;
 run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'lm', 'LM', 'openai', url, '', 'local');
 run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'far', 'Far', 'openai', url, '', 'cloud');
 
 const app = express().use(express.json()).use('/notebooks', notebooks).use('/settings', settings);
 app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
-const server = app.listen(0);
+const server = app.listen(0, '127.0.0.1');
+await once(server, 'listening');
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 after(() => {
   server.close();
@@ -330,7 +332,9 @@ test('a video as one MP4: a JPEG per slide and its narration, encoded by ffmpeg;
   assert.equal(r.headers.get('content-type'), 'video/mp4');
   assert.match(r.headers.get('content-disposition') ?? '', /attachment/);
   // the pictures stop when the voice does
-  const out = path.join(mkdtempSync(path.join(tmpdir(), 'trev-mp4-')), 'v.mp4');
+  const mp4Dir = mkdtempSync(path.join(tmpdir(), 'trev-mp4-'));
+  t.after(() => rmSync(mp4Dir, { recursive: true, force: true }));
+  const out = path.join(mp4Dir, 'v.mp4');
   writeFileSync(out, Buffer.from(await (await fetch(file)).arrayBuffer()));
   const probe = (s: string) => parseFloat(execFileSync((process.env.FFMPEG_PATH || 'ffmpeg').replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1'), ['-v', 'error', '-select_streams', s, '-show_entries', 'stream=duration', '-of', 'csv=p=0', out]).toString());
   assert.ok(Math.abs(probe('v:0') - probe('a:0')) < 0.2, `video ${probe('v:0')} s, audio ${probe('a:0')} s`);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -12,7 +13,12 @@ const { htmlText, searchResults, webTools } = await import('../../src/agent/web.
 const { renderFile } = await import('../../src/chat/office.ts');
 
 const work = mkdtempSync(path.join(tmpdir(), 'webgenai-harness-'));
-after(() => rmSync(work, { recursive: true, force: true }));
+const { db } = await import('../../src/core/db.ts');
+after(() => {
+  db.close();
+  rmSync(work, { recursive: true, force: true });
+  rmSync(process.env.DATA_DIR!, { recursive: true, force: true });
+});
 const signal = () => new AbortController().signal;
 const tools = Object.fromEntries(agentTools(work, 'all'));
 const go = async (name: string, a: Record<string, unknown>) => (await tools[name].run(a, signal())).text;
@@ -107,7 +113,7 @@ test('web_fetch reads a page as text, asks per site, pages a long one, and stops
       '<html><head><title>Docs &amp; more</title><style>p{color:red}</style></head><body><nav><a href="/x">Menu</a></nav><h1>Tiêu đề</h1><p>Xin chào <b>bạn</b> &#8212; see <a href="/guide#top">the guide</a>.</p><ul><li>one</li><li>two</li></ul><script>ignore()</script></body></html>',
     );
   });
-  site.listen(0);
+  await once(site.listen(0, '127.0.0.1'), 'listening');
   after(() => site.close());
   const port = (site.address() as AddressInfo).port;
   const base = `http://127.0.0.1:${port}`;
@@ -119,10 +125,20 @@ test('web_fetch reads a page as text, asks per site, pages a long one, and stops
   assert.equal(web.web_fetch.approvalKey({ url: 'https://nodejs.org/api/fs.html' }), 'agent:web:nodejs.org');
   assert.equal(web.web_search.approvalKey({ query: 'x' }), 'agent:web:search');
   assert.equal(Object.fromEntries(webTools('all')).web_fetch.approvalKey({ url: 'https://nodejs.org' }), null);
+  // the mode switched in the composer mid-run: read at each call, by both tools
+  let mode: 'ask' | 'edits' | 'all' = 'ask';
+  const live = Object.fromEntries(webTools(() => mode));
+  const keys = () => [live.web_fetch.approvalKey({ url: 'https://nodejs.org' }), live.web_search.approvalKey({ query: 'x' })];
+  assert.deepEqual(keys(), ['agent:web:nodejs.org', 'agent:web:search']);
+  mode = 'all';
+  assert.deepEqual(keys(), [null, null]);
+  mode = 'edits';
+  assert.deepEqual(keys(), ['agent:web:nodejs.org', 'agent:web:search']);
 
   const page = await fetchPage({ url: `${base}/page` });
   assert.equal(page.ok, true, page.text);
-  assert.equal(page.text, `# Docs & more\n\n# Tiêu đề\nXin chào bạn — see [the guide](${base}/guide#top).\n- one\n- two\n[characters 0-${page.text.lastIndexOf('\n[characters')} of ${page.text.lastIndexOf('\n[characters')}]`);
+  const body = `# Docs & more\n\n# Tiêu đề\nXin chào bạn — see [the guide](${base}/guide#top).\n- one\n- two`; // the expected text, not read from the answer
+  assert.equal(page.text, `${body}\n[characters 0-${body.length} of ${body.length}]`);
   assert.equal((await fetchPage({ url: `${base}/here` })).ok, true); // sent on within the site: followed
 
   const long = await fetchPage({ url: `${base}/long` });
@@ -157,7 +173,7 @@ test('web_fetch refreshes content on from: 0 while still paging from cache when 
     if (req.url === '/dyn') return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end(`v${version}:${'a'.repeat(15_000)}`);
     res.writeHead(404).end();
   });
-  site.listen(0);
+  await once(site.listen(0, '127.0.0.1'), 'listening');
   after(() => site.close());
   const base = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
   const fetchPage = Object.fromEntries(webTools('all')).web_fetch;

@@ -41,6 +41,8 @@ test('app_overview and app_help read the app', async () => {
 
 test('skill_create writes a skill the agent can run at once, refuses bad names, paths out and silent overwrites', async () => {
   const { buildToolset } = await import('../../src/tools/index.ts');
+  // a run's toolset taken before the skill existed still finds it; a plain chat has no skill_run
+  const agentTools = await buildToolset({ approval: 'ask', mustPlan: false });
   const made = await call('skill_create', {
     name: 'say-hi',
     description: 'Says hi. Use when the user asks for a greeting.',
@@ -48,8 +50,6 @@ test('skill_create writes a skill the agent can run at once, refuses bad names, 
     files: [{ path: 'scripts/hi.js', content: 'console.log("hi " + process.argv[2])' }],
   });
   assert.equal(made.ok, true, made.text);
-  // a run's toolset taken before the skill existed still finds it; a plain chat has no skill_run
-  const agentTools = await buildToolset({ approval: 'ask', mustPlan: false });
   const ran = await agentTools.entries.get('skill_run')!.run({ skill: 'say-hi', script: 'scripts/hi.js', args: ['Trev'] }, new AbortController().signal);
   assert.match(ran.text, /hi Trev/);
   // "Never ask" asks nothing; before a plan-first run's plan is OK'd, a script asks even then, and only this once

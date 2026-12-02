@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -44,12 +45,13 @@ const mock = http.createServer((req, res) => {
     res.end('data: [DONE]\n\n');
   });
 });
-mock.listen(0);
+await once(mock.listen(0, '127.0.0.1'), 'listening');
 run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'lm', 'LM', 'openai', `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`, '', 'local');
 
 const app = express().use(express.json()).use('/conversations', conversations).use('/', chat);
 app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
-const server = app.listen(0);
+const server = app.listen(0, '127.0.0.1');
+await once(server, 'listening');
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 after(() => {
   server.close();
@@ -152,6 +154,10 @@ test('notebook tools: read, write notes (the old text kept), tick, add a source,
 });
 
 test('a long source: its map from the summaries, reading by page, and searching only in it', async () => {
+  // what the test above leaves (a note and a second source), made here when it did not run
+  const has = (name: string) => notebookSources('nb1aaaaa-0000').some((s) => s.name === name);
+  if (!has('Roadmap')) addNote('nb1aaaaa-0000', 'Roadmap', 'Next: STL', false);
+  if (!has('chapter1.md')) await call('nb_add_source', { notebook: 'Learning Cpp', path: 'chapter1.md' });
   const pages = ['Pointers hold addresses. ', 'Classes bundle data and methods. ', 'Virtual functions dispatch at run time. '].map((p) => p.repeat(40));
   writeFileSync(path.join(work, 'book.md'), pages.join(''));
   await call('nb_add_source', { notebook: 'Learning Cpp', path: 'book.md' });

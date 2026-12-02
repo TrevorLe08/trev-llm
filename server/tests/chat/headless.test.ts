@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { test } from 'node:test';
+import { headless } from '../../src/chat/video-render.ts';
+
+const browser = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'].some(existsSync) || !!process.env.BROWSER_PATH;
+
+// The desktop app started by its installer has __COMPAT_LAYER: Edge started itself again without it and quit, so the
+// launch failed ("Code: 0") and that Edge was left running.
+test('headless: starts under a compatibility layer', { skip: !browser && 'no Edge or Chrome here' }, async () => {
+  process.env.__COMPAT_LAYER = 'RunAsInvoker';
+  try {
+    const b = await headless();
+    assert.match(await b.version(), /Edg|Chrome/);
+    await b.close();
+  } finally {
+    delete process.env.__COMPAT_LAYER;
+  }
+});

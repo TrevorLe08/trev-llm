@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -44,12 +45,13 @@ const mock = http.createServer((req, res) => {
     json({ error: { message: `no ${req.url}` } }, 404);
   });
 });
-mock.listen(0);
+await once(mock.listen(0, '127.0.0.1'), 'listening');
 const url = `http://127.0.0.1:${(mock.address() as AddressInfo).port}`;
 
 const app = express().use(express.json()).use('/settings', settings);
 app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
-const server = app.listen(0);
+const server = app.listen(0, '127.0.0.1');
+await once(server, 'listening');
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 after(() => {
   server.close();

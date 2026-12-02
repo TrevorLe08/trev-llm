@@ -14,7 +14,13 @@ after(() => {
   rmSync(dataDir, { recursive: true, force: true });
 });
 
-test('an old database is backfilled once from its replies, Studio items and summaries', () => {
+// Each test starts from an empty log and makes what it reads, so it runs alone too (--test-name-pattern).
+const reset = () => {
+  for (const t of ['usage_log', 'messages', 'conversations']) run(`DELETE FROM ${t}`);
+  run("DELETE FROM providers WHERE id = 'e'");
+};
+// chat "Chat" with one reply of 100 + 10 tokens an hour ago, and a question with none
+const oldChat = () => {
   const t = Date.now() - 3600_000;
   run("INSERT INTO conversations (id, title, provider_id, model, created_at, updated_at) VALUES ('c', 'Chat', 'p', 'm', ?, ?)", t, t);
   run(
@@ -22,6 +28,24 @@ test('an old database is backfilled once from its replies, Studio items and summ
     JSON.stringify({ promptTokens: 100, completionTokens: 10 }), t,
   );
   run("INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('u', 'c', 'user', 'q', ?)", t); // no tokens: not counted
+};
+// the backfilled reply, then a chat call and a search call in chat c, an embedding, and one call 40 days old
+const someCalls = () => {
+  reset();
+  oldChat();
+  backfillUsage();
+  logUsage({ kind: 'chat', conversationId: 'c' }, 'p', 'm', { input: 1000, cached: 400, output: 50 });
+  logUsage({ kind: 'search', conversationId: 'c' }, 'p', 'm', { input: 200, output: 20 });
+  logUsage({ kind: 'embed' }, 'e', 'bge', { input: 500, output: 0 });
+  run("INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output) VALUES (?, 'p', 'm', 'chat', 9999, 0, 9)", Date.now() - 40 * 86_400_000); // too old for 30d
+};
+const twelveChats = () => {
+  for (let i = 0; i < 12; i++) logUsage({ kind: 'chat' }, 'p', 'm', { input: i, output: 0 });
+};
+
+test('an old database is backfilled once from its replies, Studio items and summaries', () => {
+  reset();
+  oldChat();
   backfillUsage();
   backfillUsage(); // twice: nothing added
   assert.deepEqual(all('SELECT provider_id, model, kind, input, output, conversation_id FROM usage_log').map((r) => ({ ...(r as object) })), [
@@ -30,10 +54,7 @@ test('an old database is backfilled once from its replies, Studio items and summ
 });
 
 test('the report adds up by model, kind and time, from the start of the range', () => {
-  logUsage({ kind: 'chat', conversationId: 'c' }, 'p', 'm', { input: 1000, cached: 400, output: 50 });
-  logUsage({ kind: 'search', conversationId: 'c' }, 'p', 'm', { input: 200, output: 20 });
-  logUsage({ kind: 'embed' }, 'e', 'bge', { input: 500, output: 0 });
-  run("INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output) VALUES (?, 'p', 'm', 'chat', 9999, 0, 9)", Date.now() - 40 * 86_400_000); // too old for 30d
+  someCalls();
 
   const r = usageReport('30d');
   assert.deepEqual({ ...r.totals }, { requests: 4, input: 1800, cached: 400, output: 80 }); // with the backfilled reply
@@ -41,7 +62,7 @@ test('the report adds up by model, kind and time, from the start of the range', 
   assert.deepEqual(r.byKind.map((x) => (x as { kind: string }).kind).sort(), ['chat', 'embed', 'search']);
   assert.equal(r.hourly, false);
   assert.equal(r.recent.length, 4);
-  for (let i = 0; i < 12; i++) logUsage({ kind: 'chat' }, 'p', 'm', { input: i, output: 0 });
+  twelveChats();
   const [p0, p1] = [usageReport('30d', new Date(), 0), usageReport('30d', new Date(), 1)];
   assert.deepEqual([p0.recent.length, p1.recent.length, (p0.recent[0] as { input: number }).input, (p1.recent[0] as { input: number }).input], [10, 6, 11, 1]); // 16 calls: newest first, 10 a page
   assert.equal(usageReport('all').totals.requests, 17);
@@ -53,6 +74,8 @@ test('the report adds up by model, kind and time, from the start of the range', 
 });
 
 test('filters keep any of the tags of a group, leave out the "!" ones, and search model, provider and chat title', () => {
+  someCalls();
+  twelveChats();
   run("INSERT INTO providers (id, name, kind, base_url) VALUES ('e', 'Embedder Co', 'openai', '')");
   const now = new Date();
   const count = (f: Parameters<typeof usageReport>[3]) => usageReport('all', now, 0, f).totals.requests;

@@ -33,6 +33,10 @@ test('isMisroutedProgressNote promotes GPT/Codex user-facing progress notes with
   assert.equal(isMisroutedProgressNote('gpt-6-luna', '- Step 1\n- Step 2'), false);
   assert.equal(isMisroutedProgressNote('gpt-6-luna', 'The user wants me to inspect the CSS layout for mobile viewports.'), false);
   assert.equal(isMisroutedProgressNote('gpt-6-luna', 'x'.repeat(460)), false);
+  // short English thinking to itself, one sentence: still thinking, not a note to the user
+  for (const s of ['I need to check package.json before editing.', 'I should look at the tests first.', 'I must not touch the lock file.', 'I have to find where the port is set.'])
+    assert.equal(isMisroutedProgressNote('gpt-6-luna', s), false, s);
+  assert.equal(isMisroutedProgressNote('gpt-6-luna', "I'll read the config to see which port it uses."), true); // what it is doing, told to the user
 
   // Non-GPT models are left untouched
   assert.equal(isMisroutedProgressNote('claude-sonnet-4-6', 'Tớ sẽ kiểm tra file index.html nhé.'), false);

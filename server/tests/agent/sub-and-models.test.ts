@@ -1,0 +1,436 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import express, { type ErrorRequestHandler } from 'express';
+import { ZodError } from 'zod';
+
+const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-submod-test-'));
+process.env.DATA_DIR = dataDir;
+const { db, run } = await import('../../src/core/db.ts');
+const { HttpError } = await import('../../src/core/http.ts');
+const { settings } = await import('../../src/routes/settings.ts');
+const { conversations } = await import('../../src/routes/conversations.ts');
+const { chat } = await import('../../src/routes/chat.ts');
+const { tools } = await import('../../src/routes/tools.ts');
+
+const work = realpathSync(mkdtempSync(path.join(tmpdir(), 'webgenai-submod-work-')));
+mkdirSync(path.join(work, 'src'), { recursive: true });
+writeFileSync(path.join(work, 'src', 'a.txt'), 'hello\n');
+
+type Body = {
+  model: string;
+  messages: { role: string; content: unknown; reasoning_content?: unknown; tool_calls?: { extra_content?: unknown }[] }[];
+  tools?: { function: { name: string } }[];
+  reasoning_effort?: string;
+};
+type Call = { name: string; args: unknown; extra?: unknown };
+type MockHandler = (b: Body) => { content?: string; call?: Call; calls?: Call[]; thinking?: string };
+
+let onMain: MockHandler = () => ({ call: { name: 'finish', args: { summary: 'done' } } });
+let onPlan: MockHandler = () => ({ call: { name: 'finish', args: { summary: 'plan done' } } });
+const mainSeen: Body[] = [];
+const planSeen: Body[] = [];
+
+function makeMock(seen: Body[], handler: () => MockHandler, models: { id: string; object: string; capabilities?: { reasoning?: boolean } }[]) {
+  return http.createServer((req, res) => {
+    if (req.url!.endsWith('/models')) {
+      return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+        JSON.stringify({
+          object: 'list',
+          data: models,
+        }),
+      );
+    }
+    let raw = '';
+    req.on('data', (d) => (raw += d));
+    req.on('end', () => {
+      try {
+        const b = JSON.parse(raw) as Body;
+        seen.push(b);
+        const r = handler()(b);
+        const calls = r.calls ?? (r.call ? [r.call] : []);
+        const delta = calls.length
+          ? {
+              role: 'assistant',
+              tool_calls: calls.map((c, i) => ({
+                index: i,
+                id: `c${seen.length}_${i}`,
+                type: 'function',
+                function: { name: c.name, arguments: JSON.stringify(c.args) },
+                ...(c.extra ? { extra_content: c.extra } : {}),
+              })),
+            }
+          : { role: 'assistant', content: r.content };
+        const chunk = (c: object) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: b.model, ...c })}\n\n`;
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        if (r.thinking) res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: r.thinking } }] }));
+        res.write(chunk({ choices: [{ index: 0, delta }] }));
+        res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: calls.length ? 'tool_calls' : 'stop' }] }));
+        res.end('data: [DONE]\n\n');
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: (err as Error).message } }));
+      }
+    });
+  });
+}
+
+const mainMock = makeMock(mainSeen, () => onMain, [
+  { id: 'main-m', object: 'model' },
+  { id: 'sub-m', object: 'model' },
+  { id: 'reason-m', object: 'model', capabilities: { reasoning: true } },
+]);
+const planMock = makeMock(planSeen, () => onPlan, [
+  { id: 'plan-m', object: 'model' },
+  { id: 'sub-m', object: 'model' },
+]);
+await once(mainMock.listen(0, '127.0.0.1'), 'listening');
+await once(planMock.listen(0, '127.0.0.1'), 'listening');
+
+const mainPort = (mainMock.address() as AddressInfo).port;
+const planPort = (planMock.address() as AddressInfo).port;
+run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'p-main', 'Main', 'openai', `http://127.0.0.1:${mainPort}/v1`, '', 'local');
+run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'p-plan', 'PlanProv', 'openai', `http://127.0.0.1:${planPort}/v1`, '', 'local');
+
+const app = express()
+  .use(express.json())
+  .use('/settings', settings)
+  .use('/conversations', conversations)
+  .use('/', chat)
+  .use('/', tools);
+app.use(((err, _req, res, _next) => {
+  const status = err instanceof HttpError ? err.status : err instanceof ZodError ? 400 : 500;
+  const message = err instanceof ZodError ? err.issues.map((i) => i.message).join('; ') : err.message;
+  res.status(status).json({ error: message });
+}) as ErrorRequestHandler);
+
+const server = app.listen(0, '127.0.0.1');
+
+await once(server, 'listening');
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+after(() => {
+  server.close();
+  mainMock.closeAllConnections();
+  mainMock.close();
+  planMock.closeAllConnections();
+  planMock.close();
+  db.close();
+  rmSync(dataDir, { recursive: true, force: true });
+  rmSync(work, { recursive: true, force: true });
+});
+
+async function apiReq(method: string, url: string, body?: unknown) {
+  const r = await fetch(base + url, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: r.status, json: (await r.json()) as Record<string, unknown> };
+}
+
+async function createRun(agent: Record<string, unknown>) {
+  const r = await apiReq('POST', '/conversations', { agentDir: work, agent });
+  assert.equal(r.status, 200);
+  return (r.json as { conversation: { id: string } }).conversation;
+}
+
+async function sendRun(convId: string, content: string, agentEffort?: string, model = 'main-m') {
+  const r = await fetch(`${base}/conversations/${convId}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ providerId: 'p-main', model, content, agentEffort }),
+  });
+  return { status: r.status, text: await r.text() };
+}
+
+test('GET/PUT /settings/agent-models and sub-provider delete protection', async () => {
+  const ep = await apiReq('POST', '/settings/endpoints', { name: 'CustomPlan', api: 'openai', baseUrl: `http://127.0.0.1:${planPort}/v1`, apiKey: '' });
+  assert.equal(ep.status, 200);
+  const epId = ep.json.id as string;
+
+  const saved = await apiReq('PUT', '/settings/agent-models', {
+    plan: { providerId: epId, model: 'plan-m' },
+    sub: { providerId: 'p-main', model: 'sub-m' },
+  });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.json, {
+    plan: {
+      providerId: epId,
+      model: 'plan-m',
+      custom: { api: 'openai', apiKey: '', baseUrl: `http://127.0.0.1:${planPort}/v1`, hasKey: false },
+    },
+    sub: { providerId: 'p-main', model: 'sub-m' },
+  });
+
+  // Deleting sub-provider while used by agent tab fails 409
+  const delBlocked = await apiReq('DELETE', `/settings/endpoints/${epId}`);
+  assert.equal(delBlocked.status, 409);
+
+  // Clear plan & sub
+  const cleared = await apiReq('PUT', '/settings/agent-models', { plan: null, sub: null });
+  assert.equal(cleared.status, 200);
+  assert.deepEqual(cleared.json, { plan: null, sub: null });
+
+  const delOk = await apiReq('DELETE', `/settings/endpoints/${epId}`);
+  assert.equal(delOk.status, 200);
+});
+
+test('cross-provider planChoice runs step 1 on plan provider and strips foreign extras for main provider', async () => {
+  mainSeen.length = 0;
+  planSeen.length = 0;
+  await apiReq('PUT', '/settings/agent-models', {
+    plan: { providerId: 'p-plan', model: 'plan-m' },
+    sub: null,
+  });
+
+  onPlan = () => ({
+    thinking: 'foreign thought',
+    call: { name: 'ws_list', args: {}, extra: { google: { thoughtSignature: 'sig-123' } } },
+  });
+  onMain = () => ({
+    call: { name: 'finish', args: { summary: 'all clear' } },
+  });
+
+  const conv = await createRun({ approval: 'all' });
+  const res = await sendRun(conv.id, 'List files and finish');
+  assert.equal(res.status, 200);
+  assert.equal(planSeen.length, 1);
+  assert.equal(planSeen[0].model, 'plan-m');
+  assert.equal(mainSeen.length, 1);
+  assert.equal(mainSeen[0].model, 'main-m');
+
+  // Foreign reasoning_content and extra_content from plan provider must be stripped
+  const assistantMsg = mainSeen[0].messages.find((m) => m.role === 'assistant');
+  assert.ok(assistantMsg);
+  assert.equal(assistantMsg.reasoning_content, undefined);
+  assert.equal(assistantMsg.tool_calls?.[0]?.extra_content, undefined);
+
+  await apiReq('PUT', '/settings/agent-models', { plan: null });
+});
+
+test('global subChoice used in normal mode, ignored in Ultracode where worker uses main model', async () => {
+  mainSeen.length = 0;
+  planSeen.length = 0;
+  await apiReq('PUT', '/settings/agent-models', {
+    plan: null,
+    sub: { providerId: 'p-plan', model: 'sub-m' },
+  });
+
+  // 1) Normal mode: sub_agent uses subChoice (p-plan / sub-m) and stays read-only
+  let subDone = false;
+  onMain = () =>
+    subDone
+      ? { call: { name: 'finish', args: { summary: 'read ok' } } }
+      : ((subDone = true), { call: { name: 'sub_agent', args: { role: 'Reader', task: 'Read src/a.txt' } } });
+  onPlan = (b) => {
+    // Verify read-only subagent has no ws_write, run_command, ask_user, finish, or sub_agent
+    const toolNames = (b.tools ?? []).map((t) => t.function.name);
+    assert.ok(toolNames.includes('ws_read'));
+    assert.ok(!toolNames.includes('ws_write'));
+    assert.ok(!toolNames.includes('run_command'));
+    assert.ok(!toolNames.includes('ask_user'));
+    assert.ok(!toolNames.includes('finish'));
+    assert.ok(!toolNames.includes('sub_agent'));
+    return { call: { name: 'report', args: { findings: 'hello' } } };
+  };
+
+  const normalConv = await createRun({ approval: 'all' });
+  await sendRun(normalConv.id, 'Use a subagent to check src/a.txt', 'low');
+  assert.equal(planSeen.length, 1);
+  assert.equal(planSeen[0].model, 'sub-m');
+
+  // 2) Ultracode: ignores subChoice, uses main model, and allows mode: 'write' worker
+  mainSeen.length = 0;
+  planSeen.length = 0;
+  let workerRan = false;
+  onMain = (b) => {
+    const isSub = b.messages[0]?.role === 'system' && String(b.messages[0].content).startsWith('You are a worker subagent');
+    if (isSub) {
+      const toolNames = (b.tools ?? []).map((t) => t.function.name);
+      assert.ok(toolNames.includes('ws_write'));
+      assert.ok(toolNames.includes('ws_edit'));
+      assert.ok(toolNames.includes('run_command'));
+      assert.ok(!toolNames.includes('sub_agent'));
+      assert.ok(!toolNames.includes('ask_user'));
+      assert.ok(!toolNames.includes('finish'));
+      const hasDone = b.messages.some((m) => m.role === 'tool');
+      return hasDone
+        ? { call: { name: 'report', args: { findings: 'created src/worker.txt' } } }
+        : { call: { name: 'ws_write', args: { path: 'src/worker.txt', content: 'from worker\n' } } };
+    }
+    if (!workerRan) {
+      workerRan = true;
+      return { call: { name: 'sub_agent', args: { role: 'Writer', mode: 'write', scope: 'src/', task: 'Write src/worker.txt' } } };
+    }
+    return { call: { name: 'finish', args: { summary: 'worker finished' } } };
+  };
+
+  const ultraConv = await createRun({ approval: 'all' });
+  const ultraRes = await sendRun(ultraConv.id, 'Write src/worker.txt', 'ultra');
+  assert.equal(ultraRes.status, 200);
+  assert.ok(!ultraRes.text.includes('event: error'), ultraRes.text);
+  assert.equal(planSeen.length, 0); // Ultracode did NOT send subagent to subChoice
+  assert.equal(readFileSync(path.join(work, 'src', 'worker.txt'), 'utf8'), 'from worker\n');
+
+  await apiReq('PUT', '/settings/agent-models', { sub: null });
+});
+
+test('Ultracode worker subagent honors approval (deny blocks write, allow writes file)', async () => {
+  mainSeen.length = 0;
+  let step = 0;
+  onMain = (b) => {
+    const isSub = b.messages[0]?.role === 'system' && String(b.messages[0].content).startsWith('You are a worker subagent');
+    if (isSub) {
+      const toolMsgs = b.messages.filter((m) => m.role === 'tool');
+      if (toolMsgs.length === 0) {
+        return { call: { name: 'ws_write', args: { path: 'src/denied.txt', content: 'nope\n' } } };
+      }
+      if (toolMsgs.length === 1) {
+        assert.match(String(toolMsgs[0].content), /từ chối/);
+        return { call: { name: 'ws_write', args: { path: 'src/allowed.txt', content: 'yes\n' } } };
+      }
+      return { call: { name: 'report', args: { findings: 'wrote allowed.txt, denied.txt was rejected' } } };
+    }
+    step++;
+    if (step === 1) return { call: { name: 'sub_agent', args: { role: 'Worker', mode: 'write', scope: 'src/', task: 'Write files' } } };
+    return { call: { name: 'finish', args: { summary: 'done with approval' } } };
+  };
+
+  const conv = await createRun({ approval: 'ask' });
+  const streamPromise = fetch(`${base}/conversations/${conv.id}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ providerId: 'p-main', model: 'main-m', content: 'Run worker', agentEffort: 'ultra' }),
+  });
+
+  // Read SSE stream and respond to pending subagent tool calls in order (1st deny, 2nd allow)
+  const r = await streamPromise;
+  assert.equal(r.status, 200);
+  const reader = r.body!.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  const decided = new Set<string>();
+  let count = 0;
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const events = buf.split('\n\n');
+    buf = events.pop() ?? '';
+    for (const ev of events) {
+      const dataLine = ev.split('\n').find((l) => l.startsWith('data: '));
+      if (!dataLine || !ev.includes('event: tool')) continue;
+      const call = JSON.parse(dataLine.slice(6)) as { id: string; status: string; sub?: { steps: { id: string; status: string }[] } };
+      // Find assistant message id from DB
+      const msg = db.prepare("SELECT id FROM messages WHERE conversation_id = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1").get(conv.id) as { id: string } | undefined;
+      for (const s of call.sub?.steps ?? []) {
+        if (s.status === 'pending' && !decided.has(s.id) && msg) {
+          decided.add(s.id);
+          count++;
+          await apiReq('POST', '/tool-calls/decide', {
+            messageId: msg.id,
+            callId: s.id,
+            decision: count === 1 ? 'deny' : 'allow',
+          });
+        }
+      }
+    }
+  }
+
+  assert.equal(count, 2);
+  assert.equal(existsSync(path.join(work, 'src', 'denied.txt')), false);
+  assert.equal(readFileSync(path.join(work, 'src', 'allowed.txt'), 'utf8'), 'yes\n');
+});
+
+test('Ultracode worker subagent refuses writes outside its assigned scope', async () => {
+  mainSeen.length = 0;
+  let workerCalled = false;
+  onMain = (b) => {
+    const isSub = b.messages[0]?.role === 'system' && String(b.messages[0].content).startsWith('You are a worker subagent');
+    if (isSub) {
+      const toolMsgs = b.messages.filter((m) => m.role === 'tool');
+      if (toolMsgs.length === 0) return { call: { name: 'ws_write', args: { path: 'outside.txt', content: 'nope\n' } } };
+      assert.match(String(toolMsgs[0].content), /outside your assigned scope/);
+      return { call: { name: 'report', args: { findings: 'blocked outside scope' } } };
+    }
+    if (!workerCalled) {
+      workerCalled = true;
+      return { call: { name: 'sub_agent', args: { role: 'ScopedWriter', mode: 'write', scope: 'src/', task: 'Write outside.txt' } } };
+    }
+    return { call: { name: 'finish', args: { summary: 'scope enforced' } } };
+  };
+
+  const conv = await createRun({ approval: 'all' });
+  const res = await sendRun(conv.id, 'Test scope enforcement', 'ultra');
+  assert.equal(res.status, 200);
+  assert.equal(existsSync(path.join(work, 'outside.txt')), false);
+});
+
+test('flexible subagent: default uses main model with same/lower effort, explicit model resolves across providers', async () => {
+  await apiReq('PUT', '/settings/agent-models', { plan: null, sub: null });
+  mainSeen.length = 0;
+  planSeen.length = 0;
+
+  let turn = 0;
+  onMain = (b) => {
+    const sys = String(b.messages[0]?.content ?? '');
+    if (sys.startsWith('You are a helper') || sys.startsWith('You are a worker subagent')) {
+      return { call: { name: 'report', args: { findings: `ran on ${b.model} at ${b.reasoning_effort ?? 'none'}` } } };
+    }
+    turn++;
+    if (turn === 1) {
+      return {
+        calls: [
+          { name: 'sub_agent', args: { role: 'SameEffort', effort: 'same', task: 'Check A' } },
+          { name: 'sub_agent', args: { role: 'LowerEffort', effort: 'lower', task: 'Check B' } },
+        ],
+      };
+    }
+    return { call: { name: 'finish', args: { summary: 'both checked' } } };
+  };
+
+  const conv1 = await createRun({ approval: 'all' });
+  const res1 = await sendRun(conv1.id, 'Use subagents to check A and B', 'high', 'reason-m');
+  assert.equal(res1.status, 200);
+  const subReqs = mainSeen.filter((b) => String(b.messages[0]?.content ?? '').startsWith('You are a helper'));
+  assert.equal(subReqs.length, 2);
+  assert.ok(subReqs.every((r) => r.model === 'reason-m'));
+  assert.deepEqual(
+    subReqs.map((r) => r.reasoning_effort).sort(),
+    ['high', 'medium'],
+  );
+
+  // Explicit model requested by user resolves across providers (`plan-m` on `p-plan`), even in Ultracode
+  mainSeen.length = 0;
+  planSeen.length = 0;
+  let step2 = 0;
+  let toolMsgs2: string[] = [];
+  onPlan = (b) => ({ call: { name: 'report', args: { findings: `plan prov saw ${b.model}` } } });
+  onMain = (b) => {
+    step2++;
+    if (step2 === 1) {
+      return {
+        calls: [
+          { name: 'sub_agent', args: { role: 'NamedModel', model: 'plan-m', task: 'Inspect with plan-m' } },
+          { name: 'sub_agent', args: { role: 'MissingModel', model: 'does-not-exist-xyz', task: 'Should report error cleanly' } },
+        ],
+      };
+    }
+    toolMsgs2 = b.messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
+    return { call: { name: 'finish', args: { summary: 'explicit model and error handled' } } };
+  };
+
+  const conv2 = await createRun({ approval: 'all' });
+  const res2 = await sendRun(conv2.id, 'Run subagent on plan-m', 'ultra', 'reason-m');
+  assert.equal(res2.status, 200);
+  assert.equal(planSeen.length, 1);
+  assert.equal(planSeen[0].model, 'plan-m');
+  assert.ok(toolMsgs2.some((t) => t.includes('plan prov saw plan-m')));
+  assert.ok(toolMsgs2.some((t) => t.includes('was not found')));
+});

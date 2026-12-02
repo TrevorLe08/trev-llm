@@ -20,7 +20,7 @@ test('answersText: one answer as it is, several as a numbered list, skipped ones
 
 test('the message answering an ask: its questions, and the answers read back from answersText', () => {
   const call = { name: 'ask_user', args: JSON.stringify({ questions: [{ question: 'How many?' }, { question: 'Topics?' }] }) };
-  const asking = { role: 'assistant', stats: { finishReason: 'ask' }, steps: [{ calls: [{ name: 'todo_write', args: '{}' }, call] }] };
+  const asking = { role: 'assistant', stats: { finishReason: 'ask' }, steps: [{ calls: [{ id: '1', name: 'todo_write', args: '{}' }, { id: '2', ...call }] }] };
   const qs = askedIn(asking);
   assert.deepEqual(qs.map((q) => q.question), ['How many?', 'Topics?']);
   assert.deepEqual(askedIn({ ...asking, stats: { finishReason: 'stop' } }), []);

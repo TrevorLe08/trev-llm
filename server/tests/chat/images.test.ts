@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -56,14 +57,15 @@ const mock = http.createServer((req, res) => {
     res.end('data: [DONE]\n\n');
   });
 });
-mock.listen(0);
+await once(mock.listen(0, '127.0.0.1'), 'listening');
 const mockUrl = `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`;
 run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'lm', 'LM', 'openai', mockUrl, '', 'local');
 run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'far', 'Far', 'openai', mockUrl, '', 'cloud');
 
 const app = express().use(express.json({ limit: '5mb' })).use('/conversations', conversations).use('/projects', projects).use('/notebooks', notebooks).use('/settings', settings).use('/', chat);
 app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
-const server = app.listen(0);
+const server = app.listen(0, '127.0.0.1');
+await once(server, 'listening');
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 after(() => {
   server.close();
@@ -124,6 +126,7 @@ test('the Image tab: 9Router-style list, pick, try; a cloud provider is refused 
 });
 
 test('a chat: the picture is kept with the reply, and the next one starts from it by name', async () => {
+  await call('PUT', '/settings/image', { choice: { providerId: 'lm', model: 'cf/flux-1-schnell' } }); // its own image model, so it runs alone too
   allowAlways('image_create');
   const conv = (await call('POST', '/conversations', {})).data.conversation.id;
   // "drawing it now…" said before the call is dropped (Gemini 3.5 Flash Lite wrote it as a ```ui block)
@@ -161,6 +164,8 @@ test('a chat: the picture is kept with the reply, and the next one starts from i
 });
 
 test('a Trev keeps pictures as its files, an agent writes them in its folder, a notebook has no image tool', async () => {
+  allowAlways('image_create'); // as the test above, so it runs alone too
+  await call('PUT', '/settings/image', { choice: { providerId: 'lm', model: 'cf/flux-1-schnell' } }); // its own image model, so it runs alone too
   const p = (await call('POST', '/projects', { name: 'Art' })).data.project.id;
   const tconv = (await call('POST', '/conversations', { projectId: p })).data.conversation.id;
   reply = drawThen({ prompt: 'a logo', name: 'art/logo.png' });

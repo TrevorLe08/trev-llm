@@ -47,5 +47,6 @@ export function isMisroutedProgressNote(model: string, reasoning: string | undef
   if (/(?:^|\n)\s*(?:#|\*\*)/.test(text)) return false;
   if (/(?:^|\n)\s*(?:[-*•]|\d+\.|```)/.test(text)) return false;
   if (/^(?:the user|user (?:wants|asks|is asking|said|requested)|wait[,.: ]|hmm\b|okay[, ]+let'?s see|let'?s think|step \d|plan:|reasoning:|analysis:|thinking:)/i.test(text)) return false;
+  if (/^I (?:need|have|ought) to\b|^I (?:should|must)\b/i.test(text)) return false; // it talking to itself ("I need to check…")
   return true;
 }

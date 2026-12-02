@@ -212,7 +212,7 @@ test('brackets a model miscounted are put right; brackets inside strings are lef
   const tabs = { type: 'tabs', tabs: [{ label: 'A', blocks: [{ type: 'text', text: 'if (a[0]) { x(); } "q" \\' }] }] };
   const json = JSON.stringify(tabs);
   assert.equal(balance(json), json); // correct JSON is kept as it is
-  assert.deepEqual(ok(tabs), parseUi(`${json}]}`).block as Block); // one too many at the end
+  assert.deepEqual(ok(tabs), (parseUi(`${json}]}`) as { block: Block }).block); // one too many at the end
   assert.ok('block' in parseUi(json.slice(0, -2))); // the last two missing
   assert.ok('block' in parseUi(json.replace('}]}]}', '}]}}'))); // a "]" skipped before a "}"
   assert.ok('error' in parseUi('{"type": "text", "text": }'));

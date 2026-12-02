@@ -9,8 +9,6 @@ client/public/emoji
 .agent/
 scripts/help-shots/
 .claude/
-server/tests/
-client/tests/
 *.bat
 # the desktop build (desktop/): what stage.mjs puts together, and Rust's output
 desktop/src-tauri/app

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import multer from 'multer';
 import { ZodError } from 'zod';
-import { HttpError } from './core/http.ts';
+import { HttpError, localOnly } from './core/http.ts';
 import { chat } from './routes/chat.ts';
 import { conversations, messages } from './routes/conversations.ts';
 import { presets } from './routes/presets.ts';
@@ -31,22 +31,10 @@ import { closeAllMcp } from './tools/mcp.ts';
 import { closeAllBrowsers } from './agent/browser.ts';
 
 const PORT = Number(process.env.API_PORT ?? 7332); // not PORT: dev tools set that for the Vite side
-const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
 const app = express();
 
-// Local-only app: block DNS rebinding (Host) and other websites posting to us (Origin).
-app.use((req, res, next) => {
-  const origin = req.headers.origin;
-  if (!LOCAL.test(req.headers.host ?? '') || (origin && !LOCAL.test(origin.replace(/^https?:\/\//i, '')))) {
-    res.status(403).json({ error: 'Forbidden' });
-    return;
-  }
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('Referrer-Policy', 'no-referrer');
-  next();
-});
+app.use(localOnly);
 app.use(express.json({ limit: '2mb' }));
 app.use('/api/auth', auth);
 app.use('/api', mcpOAuth); // MCP sign-in callback, checked by its OAuth state

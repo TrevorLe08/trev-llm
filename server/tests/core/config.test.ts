@@ -44,7 +44,7 @@ test('the data folder: the one chosen, a move done before the database opens (th
 });
 
 test('no config yet: the default folder', () => {
-  rmSync(process.env.TREV_CONFIG!);
+  rmSync(process.env.TREV_CONFIG!, { force: true }); // there or not (the test above writes one)
   assert.match(withoutEnv(dataDir), /server[\\/]data$/);
 });
 
