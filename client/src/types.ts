@@ -361,6 +361,8 @@ export interface ResearchSection {
   status: 'pending' | 'running' | 'done' | 'error';
   error?: string;
   points?: ResearchPoint[];
+  table?: Cited & { caption: string; columns: string[]; rows: string[][] };
+  figure?: { id: string; width: number; height: number; source: string; page: number | null }; // a picture of the source itself
 }
 export interface ResearchContent {
   title: string;

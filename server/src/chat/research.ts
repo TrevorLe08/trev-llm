@@ -7,6 +7,7 @@ import { getProvider } from '../models/providers.ts';
 import { addUsage, askJson, citeRefs, compareMarkdown, lookAt, paramsFor, pickDocs, type Compare } from './compare.ts';
 import { estTokens } from './context.ts';
 import { addNote, notebookSources } from './notebooks.ts';
+import { picturesIn } from '../rag/images.ts';
 import { checkPaidRequest } from './paid-guard.ts';
 import { assertMayUse } from './privacy.ts';
 import { convOf, running, STUDIO_SYSTEM, studioSample, verifyCites } from './studio.ts';
@@ -40,6 +41,24 @@ export interface ResearchPoint {
   start?: number;
   length?: number;
 }
+// A table the model drew from the sources for a section, its quote checked like a point's.
+export interface ResearchTable {
+  caption: string;
+  columns: string[];
+  rows: string[][];
+  source: string;
+  quote: string;
+  verified: boolean;
+  page: number | null;
+}
+// A picture of the source itself (a figure of the PDF), from where the section's first checked passages are: no model draws it.
+export interface ResearchFigure {
+  id: string; // served at /api/uploads/:id
+  width: number;
+  height: number;
+  source: string;
+  page: number | null;
+}
 export interface ResearchSection {
   id: string;
   heading: string;
@@ -47,6 +66,8 @@ export interface ResearchSection {
   status: 'pending' | 'running' | 'done' | 'error';
   error?: string;
   points?: ResearchPoint[];
+  table?: ResearchTable;
+  figure?: ResearchFigure;
 }
 export interface Research {
   title: string;
@@ -161,12 +182,35 @@ function launch(id: string) {
 }
 
 const POINTS_EXAMPLE = '{"points": [{"text": "one point in one to three sentences", "source": "the file name", "quote": "words copied exactly from that source"}]}';
+const Cell = z.union([z.string(), z.number(), z.boolean(), z.null()]).transform((v) => String(v ?? '').trim().slice(0, 300));
+const Table = z.object({
+  caption: z.string().trim().min(1).max(200),
+  columns: z.array(z.string().trim().min(1).max(80)).min(2).max(6),
+  rows: z.array(z.array(Cell)).min(1).max(12),
+  source: z.string().trim().default(''),
+  quote: z.string().trim().default(''),
+});
 const Points = z.object({
   points: z
     .array(z.object({ text: z.string().trim().min(1).max(MAX_POINT), source: z.string().trim().default(''), quote: z.string().trim().default('') }))
     .min(1)
     .max(12),
+  table: Table.nullish().catch(undefined), // a table that cannot be used is left out, the points are kept
 });
+const TABLE_ASK =
+  'Only when the sources give numbers or several items worth setting side by side for this section (sizes, speeds, times, kinds with their traits), also give "table": ' +
+  '{"caption": "what it shows", "columns": ["2 to 6 headings"], "rows": [["one value per column"]], "source": "the file name", "quote": "10 to 40 words copied exactly from that source that back its values"}, ' +
+  'every value from the sources (one row per item, at most 12); otherwise leave "table" out. ';
+const MIN_FIGURE = 120; // pixels a side: smaller is a logo or an icon, not a figure
+
+// The first picture of the source near the section's checked passages, not shown in an earlier section.
+function figureFor(points: ResearchPoint[], taken: Set<string>): ResearchFigure | undefined {
+  for (const p of points) {
+    if (!p.verified || !p.attachment_id || p.start === undefined) continue;
+    const pic = picturesIn(p.attachment_id, p.start, p.length ?? 1).find((x) => !taken.has(x.id) && x.width >= MIN_FIGURE && x.height >= MIN_FIGURE);
+    if (pic) return { ...pic, source: p.source, page: p.page };
+  }
+}
 const ENDS_EXAMPLE = '{"title": "the report title", "intro": "the opening paragraph", "conclusion_heading": "Conclusion", "conclusion": "the conclusion"}';
 const Ends = z.object({
   title: z.string().trim().min(1).max(200),
@@ -207,11 +251,21 @@ async function work(id: string, row: StudioOutputRow, provider: ProviderRow, sig
             `${others ? ` The other sections cover the rest; do not repeat them:\n${others}\n` : ' '}` +
             '"text": one point in one to three sentences, with its numbers and conditions, in Markdown ($…$ for maths, `backticks` for code); ' +
             '"source": the source file name exactly as after "--- Source:"; "quote": 10 to 40 words copied exactly from that source that back the point. Never quote a summary written by AI. ' +
+            TABLE_ASK +
             `Write the points in ${languageOf(o.language)}; the quotes stay in the source's own words. Reply with one JSON object and nothing else, in this shape:\n${POINTS_EXAMPLE}`,
         },
       ];
       const v = await askJson(provider, row.model, params, base, Points, POINTS_EXAMPLE, signal, use, onUsage);
-      Object.assign(s, { status: 'done', points: await verifyCites(docs, v.points) });
+      const points = await verifyCites(docs, v.points);
+      let table: ResearchTable | undefined;
+      if (v.table) {
+        const { columns } = v.table;
+        const rows = v.table.rows.filter((x) => x.some(Boolean)).map((x) => columns.map((_, k) => x[k] ?? '')); // one value per column
+        const [checked] = await verifyCites(docs, [{ source: v.table.source, quote: v.table.quote }]);
+        if (rows.length) table = { caption: v.table.caption, columns, rows, ...checked, quote: v.table.quote };
+      }
+      const taken = new Set(r.sections.flatMap((x) => (x.id !== s.id && x.figure ? [x.figure.id] : [])));
+      Object.assign(s, { status: 'done', points, table, figure: figureFor(points, taken) });
     } catch (err) {
       if (signal.aborted) return;
       Object.assign(s, { status: 'error', error: err instanceof Error ? err.message : String(err) });
@@ -249,11 +303,27 @@ async function work(id: string, row: StudioOutputRow, provider: ProviderRow, sig
 }
 const fail = (id: string, error: string) => run("UPDATE studio_outputs SET status = 'error', error = ?, progress = '', updated_at = ? WHERE id = ?", error, Date.now(), id);
 
-// The note: one ## per section (so a section can later be edited alone), [n] after each checked point.
+// Points read as prose: this many to a paragraph (client Research.tsx PER_PARAGRAPH)
+const PER_PARAGRAPH = 3;
+const paragraphs = <T,>(points: T[]) => Array.from({ length: Math.ceil(points.length / PER_PARAGRAPH) }, (_, i) => points.slice(i * PER_PARAGRAPH, (i + 1) * PER_PARAGRAPH));
+
+// The note: one ## per section (so a section can later be edited alone), [n] after each checked point, then its table
+// and its figure, numbered through the report.
 export function researchMarkdown(r: Research) {
   const { ref, list } = citeRefs();
-  const point = (p: ResearchPoint) => p.text + (p.verified ? ref(p) : ' *(not verified)*');
-  const sections = r.sections.map((s) => `## ${s.heading}\n\n${(s.points ?? []).map(point).join('\n\n')}`);
+  const cite = (c: { verified: boolean; source: string; page: number | null }) => (c.verified ? ref(c) : ' *(not verified)*');
+  const point = (p: ResearchPoint) => p.text + cite(p);
+  const esc = (v: string) => v.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
+  let [tables, figures] = [0, 0];
+  const sections = r.sections.map((s) => {
+    const parts = [`## ${s.heading}`, ...paragraphs(s.points ?? []).map((ps) => ps.map(point).join(' '))];
+    if (s.table) {
+      const t = s.table;
+      parts.push(`*Table ${++tables}. ${esc(t.caption)}*${cite(t)}\n\n| ${t.columns.map(esc).join(' | ')} |\n|${t.columns.map(() => '---').join('|')}|\n${t.rows.map((x) => `| ${x.map(esc).join(' | ')} |`).join('\n')}`);
+    }
+    if (s.figure) parts.push(`![Figure ${++figures}. ${s.figure.source}${s.figure.page ? `, page ${s.figure.page}` : ''}](/api/uploads/${s.figure.id})`);
+    return parts.join('\n\n');
+  });
   return [`**Research question:** ${r.question}`, r.intro, ...sections, r.conclusion && `## ${r.conclusionHeading ?? 'Conclusion'}\n\n${r.conclusion}`].filter(Boolean).join('\n\n') + `\n${list()}`;
 }
 

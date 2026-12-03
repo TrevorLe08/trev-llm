@@ -105,6 +105,11 @@ async function start(nb: string, body: object = {}) {
 
 const user = (m: Msg[]) => m[1].content;
 const sectionOf = (m: Msg[]) => /Write its section "([^"]+)"/.exec(user(m))?.[1];
+// The first section's table, made of numbers and with a row too long and one empty; the second's cannot be used.
+const TABLES: Record<string, unknown> = {
+  'Ai được khảo sát': { caption: 'Cỡ mẫu', columns: ['Nghiên cứu', 'Số người'], rows: [['A', 120, 'thừa'], ['', ''], ['B', 45]], source: 'a.md', quote: 'Nghiên cứu A khảo sát 120 sinh viên năm nhất' },
+  'Kết quả về điểm thi': { caption: 'Một cột', columns: ['x'], rows: [['1']] },
+};
 // A section gets one checked point from a.md and one with a quote found in no source; the ends are written plainly.
 const honest = (m: Msg[]) => {
   if (sectionOf(m))
@@ -114,6 +119,7 @@ const honest = (m: Msg[]) => {
           { text: `Điểm của mục ${sectionOf(m)}`, source: 'a.md', quote: 'Nghiên cứu A khảo sát 120 sinh viên năm nhất' },
           { text: 'Một ý bịa', source: 'b.md', quote: 'Câu này không hề có trong nguồn nào cả đâu nhé' },
         ],
+        table: TABLES[sectionOf(m)!],
       }),
     };
   if (/Its sections, as written/.test(user(m))) return { content: JSON.stringify({ title: 'Học nhóm', intro: 'Mở đầu.', conclusion_heading: 'Kết luận', conclusion: 'Kết luận ở đây.' }) };
@@ -124,6 +130,9 @@ const notes = (nb: string) => get<{ n: number }>('SELECT COUNT(*) AS n FROM note
 
 test('research: the outline as edited, one call per section within budget, then the ends from the sections alone, saved as a note', async () => {
   const nb = await seed('rep');
+  // a.md's pictures: a logo too small to be a figure, then a figure (where its first passage is)
+  run('INSERT INTO source_images VALUES (?, ?, ?, ?, ?, ?, ?)', 'logo-a', 'rep-a.md', null, 0, A.length, 40, 40);
+  run('INSERT INTO source_images VALUES (?, ?, ?, ?, ?, ?, ?)', 'fig-a', 'rep-a.md', null, 0, A.length, 400, 300);
   answer = honest;
   const t = await start(nb);
   assert.equal(t.status, 'done', t.error ?? '');
@@ -133,6 +142,7 @@ test('research: the outline as edited, one call per section within budget, then 
   for (const m of seen) assert.ok(estTokens(user(m)) <= 6000 + 1000, `a call of ${estTokens(user(m))} tokens`);
   assert.ok(seen.every((m) => !user(m).includes(LONG.slice(0, 20000)))); // passages near its query, never a source whole
   assert.match(user(seen[0]), /- Kết quả về điểm thi/); // told the other sections
+  assert.match(user(seen[0]), /Only when the sources give numbers.*"table"/);
   const ends = user(seen[2]);
   assert.doesNotMatch(ends, /--- Source:|Nghiên cứu A khảo sát/); // no sources and no quotes
   assert.match(ends, /## Ai được khảo sát\n- Điểm của mục Ai được khảo sát/);
@@ -146,8 +156,9 @@ test('research: the outline as edited, one call per section within budget, then 
   assert.equal(note.name, 'Học nhóm');
   assert.equal(
     note.text,
-    '**Research question:** Học nhóm có giúp gì?\n\nMở đầu.\n\n## Ai được khảo sát\n\nĐiểm của mục Ai được khảo sát [1]\n\nMột ý bịa *(not verified)*\n\n' +
-      '## Kết quả về điểm thi\n\nĐiểm của mục Kết quả về điểm thi [1]\n\nMột ý bịa *(not verified)*\n\n## Kết luận\n\nKết luận ở đây.\n\n## Sources\n\n- [1] a.md\n',
+    '**Research question:** Học nhóm có giúp gì?\n\nMở đầu.\n\n## Ai được khảo sát\n\nĐiểm của mục Ai được khảo sát [1] Một ý bịa *(not verified)*\n\n' + // points read as prose, 3 to a paragraph
+      '*Table 1. Cỡ mẫu* [1]\n\n| Nghiên cứu | Số người |\n|---|---|\n| A | 120 |\n| B | 45 |\n\n![Figure 1. a.md](/api/uploads/fig-a)\n\n' + // the figure once: not again in the next section
+      '## Kết quả về điểm thi\n\nĐiểm của mục Kết quả về điểm thi [1] Một ý bịa *(not verified)*\n\n## Kết luận\n\nKết luận ở đây.\n\n## Sources\n\n- [1] a.md\n',
   );
 });
 

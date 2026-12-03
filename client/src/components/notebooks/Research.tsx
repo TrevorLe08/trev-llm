@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Clock, FileSearch, NotebookPen, Plus, Sparkles, X } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { notebookQuery, queryClient, studioQuery } from '@/api/queries.ts';
-import type { NotebookView, ResearchContent, ResearchPoint, StudioOutput } from '@/types.ts';
+import type { NotebookView, ResearchContent, ResearchPoint, ResearchSection, StudioOutput } from '@/types.ts';
 import { guard } from '@/state/store.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { Rich } from '@/components/ui-intelligent/Tex.tsx';
 import { Source } from '@/components/notebooks/StudyViews.tsx';
+import ZoomImage from '@/components/chat/ZoomImage.tsx';
 import { LANGUAGES, SourcePicker } from '@/components/notebooks/StudioDialogs.tsx';
 import type { Who } from '@/components/notebooks/Compare.tsx';
 
@@ -190,31 +191,93 @@ export function ResearchDialog({ notebookId, sources, ready, onClose }: { notebo
   );
 }
 
-function Point({ p }: { p: ResearchPoint }) {
-  const [open, setOpen] = useState(false);
+// Points read as prose: this many to a paragraph, as in the note (server chat/research.ts PER_PARAGRAPH). Each ends in
+// its citation: [n] (its source and page) or ⚠ (its passage was not found), which opens the passage under the paragraph.
+const PER_PARAGRAPH = 3;
+function Paragraph({ points, nums }: { points: ResearchPoint[]; nums: (number | undefined)[] }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const shown = open === null ? undefined : points[open];
   return (
     <div>
-      {/* not a <button>: Rich may draw Markdown blocks, which a button cannot hold */}
-      <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setOpen(!open))}
-        className="flex cursor-pointer gap-1.5 rounded-md px-1 py-0.5 transition-colors outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
-        title={p.verified ? `${p.source}${p.page ? `, page ${p.page}` : ''}` : 'The passage was not found in the source: check it'}
-      >
-        {!p.verified && <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-label="Not verified" />}
-        <div className="min-w-0">
-          <Rich text={p.text} />
-        </div>
+      <div className="indent-8 text-justify">
+        {points.map((p, i) => (
+          <span key={i}>
+            {i > 0 && ' '}
+            {/* inline: Rich may draw Markdown paragraphs, and the citation belongs on the same line */}
+            <Rich text={p.text} className="inline [&_p]:my-0 [&_p]:inline" />
+            <Cite c={p} n={nums[i]} open={open === i} onClick={() => setOpen(open === i ? null : i)} />
+          </span>
+        ))}
       </div>
-      {open && (
-        <div className="mt-1 mb-2 ml-1">
-          <Source c={p} />
+      {shown && (
+        <div className="my-2">
+          <Source c={shown} />
         </div>
       )}
     </div>
+  );
+}
+const chunks = <T,>(a: T[]) => Array.from({ length: Math.ceil(a.length / PER_PARAGRAPH) }, (_, i) => a.slice(i * PER_PARAGRAPH, (i + 1) * PER_PARAGRAPH));
+
+// The report laid out as a document: a title block, its contents, numbered sections with indented, justified paragraphs,
+// [n] after each checked point and table (numbered as in its note: one per source and page), the tables and the figures
+// of the sources numbered through it, and the sources at the end.
+type Citable = { verified: boolean; source: string; page: number | null };
+function Cite({ c, n, open, onClick }: { c: Citable; n?: number; open: boolean; onClick: () => void }) {
+  return (
+    <sup className="ml-0.5">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onClick}
+        className={cn('cursor-pointer rounded px-0.5 text-[0.7rem] font-medium transition-colors hover:bg-accent', c.verified ? 'text-primary' : 'text-amber-600 dark:text-amber-400', open && 'bg-accent')}
+        title={c.verified ? `${c.source}${c.page ? `, page ${c.page}` : ''}` : 'The passage was not found in the source: check it'}
+        aria-label={c.verified ? `Source ${n}: ${c.source}` : 'Not verified: show the passage'}
+      >
+        {c.verified ? `[${n}]` : <AlertTriangle className="inline size-3" />}
+      </button>
+    </sup>
+  );
+}
+
+function TableBlock({ t, num, n }: { t: NonNullable<ResearchSection['table']>; num: number; n?: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <figure className="my-6">
+      <figcaption className="mb-2 text-center text-sm">
+        <span className="font-semibold">Table {num}.</span> {t.caption}
+        <Cite c={t} n={n} open={open} onClick={() => setOpen(!open)} />
+      </figcaption>
+      <div className="overflow-x-auto rounded-lg border">
+        <table className="w-full text-left text-sm leading-normal">
+          <thead className="bg-muted/60">
+            <tr>
+              {t.columns.map((c, i) => (
+                <th key={i} className="px-3 py-2 font-semibold">
+                  <Rich text={c} />
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {t.rows.map((r, i) => (
+              <tr key={i} className="border-t even:bg-muted/20">
+                {r.map((v, k) => (
+                  <td key={k} className="px-3 py-1.5 align-top">
+                    <Rich text={v} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {open && (
+        <div className="mt-2">
+          <Source c={t} />
+        </div>
+      )}
+    </figure>
   );
 }
 
@@ -222,40 +285,114 @@ export function ResearchView({ notebookId, o, onOpenNote }: { notebookId: string
   const r = o.content as unknown as ResearchContent;
   const { data: nb } = useQuery(notebookQuery(notebookId));
   const note = r.noteId && nb?.sources.find((s) => s.id === r.noteId);
+  const refs: string[] = [];
+  const refOf = (c: Citable) => {
+    if (!c.verified) return undefined;
+    const line = `${c.source}${c.page ? `, page ${c.page}` : ''}`;
+    return refs.indexOf(line) + 1 || refs.push(line);
+  };
+  // in the note's order: a section's points, then its table
+  const numbered = r.sections.map((s) => ({ points: (s.points ?? []).map(refOf), table: s.table && refOf(s.table) }));
+  let [tables, figures] = [0, 0];
+  const anchor = (i: number) => `${o.id}-section-${i}`;
+  const goTo = (i: number) => document.getElementById(anchor(i))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const contents = [...r.sections.map((s) => s.heading), ...(r.conclusion ? [r.conclusionHeading ?? 'Conclusion'] : [])];
+  const heading = 'flex scroll-mt-4 items-baseline gap-3 border-b pb-1.5 text-lg font-semibold tracking-tight';
   return (
-    <article className="mx-auto max-w-3xl space-y-5 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1 text-sm text-muted-foreground">{r.question}</p>
+    <div className="space-y-3">
+      <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-end gap-2">
+        {o.status === 'running' && (
+          <p className="mr-auto flex items-center gap-2 text-xs text-muted-foreground">
+            <Spinner kind="make" className="size-3.5" /> {o.progress || 'Writing…'}
+          </p>
+        )}
+        {r.noteId && nb && !note && <span className="text-xs text-muted-foreground">Its note was deleted.</span>}
         {note && onOpenNote && (
           <Button size="sm" onClick={() => onOpenNote(note.id)}>
             <NotebookPen /> Open note
           </Button>
         )}
-        {r.noteId && nb && !note && <span className="text-xs text-muted-foreground">Its note was deleted.</span>}
       </div>
-      {o.status === 'running' && (
-        <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Spinner kind="make" className="size-3.5" /> {o.progress || 'Writing…'}
-        </p>
-      )}
-      {r.intro && <Rich text={r.intro} />}
-      {r.sections.map((s) => (
-        <section key={s.id} className="space-y-1.5">
-          <h3 className="flex items-center gap-2 font-medium">
-            {s.status === 'running' ? <Spinner kind="make" className="size-4 shrink-0" /> : s.status === 'pending' ? <Clock className="size-4 shrink-0 text-muted-foreground" aria-label="Not written yet" /> : s.status === 'error' ? <AlertTriangle className="size-4 shrink-0 text-destructive" aria-label="Failed" /> : null}
-            {s.heading}
-          </h3>
-          {s.status === 'error' && <p className="text-xs text-destructive">{s.error}</p>}
-          <div className={cn('space-y-1', s.status !== 'done' && 'opacity-60')}>{s.points?.map((p, i) => <Point key={i} p={p} />)}</div>
-        </section>
-      ))}
-      {r.conclusion && (
-        <section className="space-y-1.5">
-          <h3 className="font-medium">{r.conclusionHeading ?? 'Conclusion'}</h3>
-          <Rich text={r.conclusion} />
-        </section>
-      )}
-      <p className="text-xs text-muted-foreground">Click a point to see the passage it came from. ⚠ marks one whose passage was not found in the source: check it before trusting it. The opening and the conclusion are written from the sections only.</p>
-    </article>
+      <article className="mx-auto max-w-3xl rounded-xl border bg-card px-6 py-8 text-[0.9375rem] leading-relaxed shadow-sm sm:px-12 sm:py-10">
+        <header className="mb-6 border-b pb-6 text-center">
+          <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">{TEMPLATES[r.template]?.[0] ?? 'Research report'}</p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-balance">{r.title}</h1>
+          <p className="mx-auto mt-3 max-w-xl text-sm text-balance text-muted-foreground italic">{r.question}</p>
+          <p className="mt-3 text-xs text-muted-foreground">
+            {o.sources.length} source{o.sources.length === 1 ? '' : 's'} · {o.model} · {new Date(o.created_at).toLocaleDateString()}
+          </p>
+        </header>
+        {contents.length > 1 && (
+          <nav aria-label="Contents" className="mb-8 rounded-lg border bg-muted/30 px-5 py-4">
+            <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">Contents</p>
+            <ol className="mt-2 space-y-0.5 text-sm">
+              {contents.map((h, i) => (
+                <li key={i}>
+                  <button type="button" onClick={() => goTo(i)} className="flex w-full cursor-pointer gap-3 rounded px-1 py-0.5 text-left transition-colors hover:bg-accent">
+                    <span className="w-5 shrink-0 text-right tabular-nums">{i + 1}.</span>
+                    <span>{h}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </nav>
+        )}
+        {r.intro && (
+          <div className="indent-8 text-justify">
+            <Rich text={r.intro} />
+          </div>
+        )}
+        {r.sections.map((s, i) => (
+          <section key={s.id} className="mt-8">
+            <h2 id={anchor(i)} className={heading}>
+              <span className="tabular-nums">{i + 1}.</span>
+              <span className="flex-1">{s.heading}</span>
+              {s.status === 'running' ? <Spinner kind="make" className="size-4 shrink-0" /> : s.status === 'pending' ? <Clock className="size-4 shrink-0 text-muted-foreground" aria-label="Not written yet" /> : s.status === 'error' ? <AlertTriangle className="size-4 shrink-0 text-destructive" aria-label="Failed" /> : null}
+            </h2>
+            {s.status === 'error' && <p className="mt-2 text-xs text-destructive">{s.error}</p>}
+            <div className={cn('mt-3 space-y-2.5', s.status !== 'done' && 'opacity-60')}>
+              {chunks(s.points ?? []).map((ps, k) => (
+                <Paragraph key={k} points={ps} nums={numbered[i].points.slice(k * PER_PARAGRAPH, (k + 1) * PER_PARAGRAPH)} />
+              ))}
+            </div>
+            {s.table && <TableBlock t={s.table} num={++tables} n={numbered[i].table} />}
+            {s.figure && (
+              <figure className="my-6 text-center">
+                <ZoomImage src={`/api/uploads/${s.figure.id}`} alt={`Figure from ${s.figure.source}`} className="mx-auto max-h-80 max-w-full rounded-md border bg-white object-contain p-2" />
+                <figcaption className="mt-2 text-xs text-muted-foreground">
+                  <span className="font-semibold">Figure {++figures}.</span> From {s.figure.source}
+                  {s.figure.page ? `, page ${s.figure.page}` : ''}
+                </figcaption>
+              </figure>
+            )}
+          </section>
+        ))}
+        {r.conclusion && (
+          <section className="mt-8">
+            <h2 id={anchor(r.sections.length)} className={heading}>
+              <span className="tabular-nums">{r.sections.length + 1}.</span>
+              <span className="flex-1">{r.conclusionHeading ?? 'Conclusion'}</span>
+            </h2>
+            <div className="mt-3 indent-8 text-justify">
+              <Rich text={r.conclusion} />
+            </div>
+          </section>
+        )}
+        {refs.length > 0 && (
+          <footer className="mt-10 border-t pt-5">
+            <h2 className="text-sm font-semibold tracking-widest text-muted-foreground uppercase">Sources</h2>
+            <ol className="mt-2 space-y-1 text-sm">
+              {refs.map((line, i) => (
+                <li key={line} className="flex gap-2">
+                  <span className="w-7 shrink-0 text-right text-muted-foreground tabular-nums">[{i + 1}]</span>
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ol>
+          </footer>
+        )}
+      </article>
+      <p className="mx-auto max-w-3xl text-xs text-muted-foreground">Click a [n] to see the passage it came from. ⚠ marks a point whose passage was not found in the source: check it before trusting it. Figures are pictures of the sources, from where the section's passages are. The opening and the conclusion are written from the sections only.</p>
+    </div>
   );
 }
