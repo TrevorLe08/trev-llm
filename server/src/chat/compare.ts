@@ -183,10 +183,17 @@ const Cells = z.object({
     )
     .max(40),
 });
+// A value is one line of a table cell (also in the note's Markdown table, which cannot hold a code block or $$…$$): the
+// app draws its `code` and $…$ maths (client Rich), as in the other Studio views.
+const CELL_FORMAT =
+  'A value is one line of Markdown: `backticks` around code, a name, a keyword or a short line of code (never a code block); maths in LaTeX inside $…$, never bare text: ' +
+  '$f = 2 \\times 10^{9}\\,\\text{Hz}$, $T_0 = 0{,}5\\,\\text{ns}$, $2^{n}$, not 2 x 10^9 Hz, T₀ or 2^n (a Vietnamese decimal comma as {,}); inside the JSON every backslash is doubled. ' +
+  '"quote" stays plain words copied from the source. ';
 export const rowAsk = (question: string, cols: { name: string }[], language?: string) =>
   `${question ? `The research question: ${question}\n` : ''}Answer each question below from this one source only:\n${cols.map((c, i) => `${i + 1}. ${c.name}`).join('\n')}\n` +
   'For each give "col": its number; "value": the answer as the source gives it, in a few words or one or two sentences, with its numbers and conditions ("" when the source does not say it: never guess or add what you know); ' +
   '"quote": 10 to 40 words copied exactly from the source that back the value ("" when the value is ""). ' +
+  CELL_FORMAT +
   `Write the values in ${language ?? 'the language of the source'}; the quotes stay in the source's own words. Reply with one JSON object and nothing else, in this shape:\n${CELLS_EXAMPLE}`;
 
 // One source's answers to `cols`, each quote checked against that source.

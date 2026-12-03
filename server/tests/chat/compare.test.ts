@@ -130,6 +130,7 @@ test('compare: reads 3 sources first, one call each with only that source; Run a
   assert.ok(seen.every((m) => (m[1].content.match(/--- Source:/g) ?? []).length === 1));
   assert.deepEqual(asked(seen[0]), ['Đối tượng', 'Kết quả']);
   assert.match(seen[0][1].content, /The research question: Học nhóm có giúp gì\?/);
+  assert.match(seen[0][1].content, /`backticks` around code.*maths in LaTeX inside \$…\$/); // drawn by the table like the other Studio views
   assert.deepEqual(t.content.rows.map((r) => r.status), ['done', 'done', 'done', 'pending', 'pending']);
   assert.equal(values(t, 0)[0], 'Nghiên cứu A khảo sát 120 sinh viên năm nhất');
   assert.ok(t.content.rows.slice(0, 3).every((r) => Object.values(r.cells).every((c) => c.verified)));

@@ -23,6 +23,7 @@ export const MAX_ROWS = 20; // server chat/compare.ts MAX_ROWS
 const [MIN_COLS, MAX_COLS] = [2, 8];
 const TRIAL = 3; // rows read first (server: TRIAL)
 type Col = { id?: string; name: string };
+const QUESTION_HINTS = ['What does each chapter teach, and how do they build on each other?', 'What must I know from each source for the final exam?', 'How do these sources differ on the same topic (e.g. how memory is organised)?'];
 // what Studio checked before anything is sent: the model in the top bar, local only, a cloud send (Studio.tsx)
 export type Who = { providerId: string; model: string; conversationId?: string };
 
@@ -95,8 +96,8 @@ export function CompareDialog({ notebookId, sources, ready, onClose }: { noteboo
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             maxLength={2000}
-            rows={2}
-            placeholder="e.g. Does studying in groups raise exam results?"
+            rows={4}
+            placeholder={['What the table should help you answer. Things to try', ...QUESTION_HINTS.map((h) => `   • ${h}`)].join('\n')}
             className="w-full resize-none rounded-lg border bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
           />
         </div>
