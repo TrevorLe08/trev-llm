@@ -363,12 +363,16 @@ export interface ResearchSection {
   points?: ResearchPoint[];
   table?: Cited & { caption: string; columns: string[]; rows: string[][] };
   figure?: { id: string; width: number; height: number; source: string; page: number | null }; // a picture of the source itself
+  ui?: string; // interactive: a ```ui block's JSON
+  suggest?: { kind: 'mindmap' | 'quiz' | 'flashcards' | 'infographic' | 'studyguide' | 'slides' | 'podcast' | 'video'; title: string; topic: string }; // interactive: a Studio item to make for it
+  made?: string; // the Studio item made from suggest
 }
 export interface ResearchContent {
   title: string;
   question: string;
   template: 'briefing' | 'review' | 'compare' | 'custom';
   instructions: string;
+  depth?: 'standard' | 'detailed' | 'interactive';
   sections: ResearchSection[];
   intro?: string;
   conclusionHeading?: string;
@@ -485,6 +489,8 @@ export interface NotebookView {
     size: number;
     selected: boolean;
     note: boolean; // written in the app
+    url?: string; // found on the web: the page it was read from
+    abstractOnly?: boolean; // a paper whose full text was not found openly: only its abstract
     tokens: number;
     ocr?: { status: 'queued' | 'running' | 'done' | 'error'; error: string | null; done: number; total: number; low: number }; // a scan read by OCR: pages read, pages to read, pages read poorly
     summary?: { status: 'queued' | 'running' | 'done' | 'error'; done: number; total: number; tokens: number; error: string | null; stale: boolean }; // made by a model, once: sections summarised, sections to summarise, tokens spent; stale: the text changed since

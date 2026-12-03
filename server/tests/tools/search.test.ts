@@ -72,8 +72,10 @@ const call = async (method: string, url: string, body?: unknown) => {
 };
 const mcp = (tool: string, more: object = {}) => ({ type: 'mcp', id: `m1:${tool}`, server: 'm1', tool, param: 'query', ...more });
 const DDG_ENGINE = { type: 'ddg', id: 'ddg' };
+// the academic engines built in (tools/academic.ts) turned off: they would be added, on, to a list without them
+const ACADEMIC_OFF = ['semanticscholar', 'arxiv', 'openalex', 'crossref', 'pubmed'].map((id) => ({ type: 'academic', id, enabled: false }));
 async function engines(web: object[], news: object[] = []) {
-  const r = await call('PUT', '/search', { web, news, academic: [] });
+  const r = await call('PUT', '/search', { web, news, academic: ACADEMIC_OFF });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   return r.data;
 }

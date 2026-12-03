@@ -11,6 +11,7 @@ import { compose } from '@/components/ui-intelligent/compose.ts';
 import { OutputDialog } from '@/components/notebooks/Studio.tsx';
 import { Flashcards, Quiz } from '@/components/notebooks/StudyViews.tsx';
 import PodcastPlayer from '@/components/notebooks/PodcastPlayer.tsx';
+import { MindMap } from '@/components/notebooks/MindMap.tsx';
 import { NotebookIdContext } from '@/components/chat/Citations.tsx';
 
 // studio_create (a notebook chat) and nb_studio (an agent) say which item they started (server chat/studio.ts)
@@ -29,10 +30,11 @@ export const studioItems = (rounds: Round[]) =>
 // The Studio items a reply started, shown in the chat so the user takes the quiz, the flashcards or listens to the
 // podcast here, without going to the notebook. A question from them, or a quiz's results, goes into the chat box to read and send (compose).
 export default function StudioInChat({ rounds }: { rounds: Round[] }) {
-  return studioItems(rounds).map(([id, notebookId]) => <Item key={id} id={id} notebookId={notebookId} />);
+  return studioItems(rounds).map(([id, notebookId]) => <StudioItem key={id} id={id} notebookId={notebookId} />);
 }
 
-function Item({ id, notebookId }: { id: string; notebookId: string }) {
+// map: a mind map is drawn in place too (in a research report), not only opened full size
+export function StudioItem({ id, notebookId, map = false }: { id: string; notebookId: string; map?: boolean }) {
   const o = useQuery(studioQuery(notebookId)).data?.find((x) => x.id === id);
   const [open, setOpen] = useState(false);
   if (!o) return null; // deleted from the Studio panel
@@ -44,7 +46,8 @@ function Item({ id, notebookId }: { id: string; notebookId: string }) {
   // a quiz, flashcards or a podcast fit in the chat; the other kinds open full size. A podcast whose voices failed still
   // opens: its script is there.
   const podcast = o.kind === 'podcast' && o.content?.lines ? (o.content as unknown as Podcast) : null;
-  const inline = o.status === 'done' && (o.content?.questions || o.content?.cards || podcast);
+  const mindMap = map && o.content?.root ? o.content.root : null;
+  const inline = o.status === 'done' && (o.content?.questions || o.content?.cards || podcast || mindMap);
   const opens = o.status === 'done' || (podcast && o.status === 'error');
   return (
     <NotebookIdContext.Provider value={notebookId}>
@@ -62,7 +65,9 @@ function Item({ id, notebookId }: { id: string; notebookId: string }) {
       {o.status === 'error' && o.error && <p className="px-4 pb-3 text-sm text-destructive">{o.error}</p>}
       {inline && (
         <div className="h-[30rem] border-t px-4 py-3">
-          {podcast ? (
+          {mindMap ? (
+            <MindMap title={o.title} root={mindMap} onAsk={compose} />
+          ) : podcast ? (
             <PodcastPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} title={o.title} p={podcast} />
           ) : o.content?.questions ? (
             <Quiz id={o.id} questions={o.content.questions} onExplain={compose} onResults={compose} />

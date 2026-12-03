@@ -32,9 +32,9 @@ export const getNotebook = (id: string) => {
   return n;
 };
 
-export type Source = AttachmentRow & { selected: number; note: number }; // selected 0: left out of the chats; note 1: written in the app
+export type Source = AttachmentRow & { selected: number; note: number; meta_json: string | null }; // selected 0: left out of the chats; note 1: written in the app; meta_json: where a page of the web came from
 export const notebookSources = (id: string) =>
-  all<Source>('SELECT a.*, s.selected, s.note FROM notebook_sources s JOIN attachments a ON a.id = s.attachment_id WHERE s.notebook_id = ? ORDER BY a.name COLLATE NOCASE', id);
+  all<Source>('SELECT a.*, s.selected, s.note, s.meta_json FROM notebook_sources s JOIN attachments a ON a.id = s.attachment_id WHERE s.notebook_id = ? ORDER BY a.name COLLATE NOCASE', id);
 // The sources a chat reads: selected, and with text (an image has it once OCR has read it).
 export const readable = (id: string) => notebookSources(id).filter((s) => s.selected && s.text !== null);
 

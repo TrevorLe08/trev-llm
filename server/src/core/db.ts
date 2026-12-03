@@ -151,7 +151,7 @@ CREATE TABLE IF NOT EXISTS agent_projects (
   updated_at INTEGER NOT NULL
 );
 `);
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const PROVIDER_MODEL_TABLES = [
   'model_settings',
   'model_prices',
@@ -236,6 +236,11 @@ if (userVersion < 2) {
     db.exec('ALTER TABLE studio_outputs ADD COLUMN cached_tokens INTEGER NOT NULL DEFAULT 0');
   if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('studio_outputs', 'output_tokens'))
     db.exec('ALTER TABLE studio_outputs ADD COLUMN output_tokens INTEGER NOT NULL DEFAULT 0');
+}
+
+if (userVersion < 3) {
+  // Where a source found on the web came from (routes/notebooks.ts web/import): {url, title, engine, fetched_at}; NULL = a file
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('notebook_sources', 'meta_json')) db.exec('ALTER TABLE notebook_sources ADD COLUMN meta_json TEXT');
 }
 
 db.exec(`

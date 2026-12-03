@@ -6,7 +6,8 @@ import { all, get, run, tx } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { decide } from '../tools/index.ts';
 import { disconnect, finishAuth, getServer, listServers, offTools, status, type McpRow } from '../tools/mcp.ts';
-import { engineName, engineStatus, saveSearchConfig, SearchConfig, searchCandidates, searchConfig } from '../tools/search.ts';
+import { academicEmail, academicKeys, engineName, engineStatus, saveAcademic, saveSearchConfig, SearchConfig, searchCandidates, searchConfig, searchKinds } from '../tools/search.ts';
+import { ACADEMIC, openAlexLeft } from '../tools/academic.ts';
 import { checkSkill, installFiles, installZip, listSkillFiles, readSkillText, removeSkill, scanSkills } from '../tools/skills.ts';
 
 export const tools = Router();
@@ -149,11 +150,26 @@ const utf8Name = (n: string) => Buffer.from(n, 'latin1').toString('utf8');
 const searchView = async () => {
   const config = searchConfig();
   const engines = Object.fromEntries(Object.entries(config).map(([k, list]) => [k, list.map((e) => ({ ...e, name: engineName(e), status: engineStatus(e) }))]));
-  return { engines, candidates: await searchCandidates() };
+  const keys = academicKeys();
+  // what OpenAlex says is left of today's allowance; not known when it does not answer
+  const budget = keys.openalex ? await openAlexLeft(keys.openalex, AbortSignal.timeout(5000)).catch(() => undefined) : undefined;
+  const academic = { email: academicEmail(), keys: Object.fromEntries(ACADEMIC.map((id) => [id, !!keys[id]])), budget: budget ?? null };
+  return { engines, candidates: await searchCandidates(), academic };
 };
 tools.get('/search', async (_req, res) => void res.json(await searchView()));
+// the kinds a notebook's Find on the web offers: those with an engine on (no MCP server is connected for it)
+tools.get('/search/kinds', (_req, res) => void res.json(searchKinds()));
 tools.put('/search', async (req, res) => {
   saveSearchConfig(SearchConfig.parse(req.body));
+  res.json(await searchView());
+});
+// the key of an academic engine ('' clears it) or the email Crossref and Unpaywall are asked with ('' clears it)
+const AcademicBody = z.object({
+  email: z.union([z.literal(''), z.string().trim().email().max(200)]).optional(),
+  key: z.object({ id: z.enum(ACADEMIC), value: z.string().trim().max(200) }).optional(),
+});
+tools.put('/search/academic', async (req, res) => {
+  saveAcademic(AcademicBody.parse(req.body));
   res.json(await searchView());
 });
 

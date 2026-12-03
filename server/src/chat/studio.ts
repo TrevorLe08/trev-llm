@@ -29,7 +29,7 @@ import { MIN_SOURCE, freshSummaries, pagesLabel, type SummaryRow } from './summa
 import { cutOff, streamRound } from './stream.ts';
 import { slidesVideo } from './video-file.ts';
 import { slideFrames } from './video-render.ts';
-import { MATH_STYLE, UI_FORMAT } from './ui-blocks.ts';
+import { MATH_STYLE, PLAIN_WORDS, UI_FORMAT } from './ui-blocks.ts';
 // shortcut: read from the client's folder (the app has no shared package); move it to one if a third user appears
 import { parseUi } from '../../../client/src/components/ui-intelligent/parse.ts';
 
@@ -111,7 +111,9 @@ const MAIN_ONLY = ' Leave out side parts (cover, author or teacher, table of con
 const MARKDOWN_ASK =
   ' Every text field is Markdown. Code of more than one line goes in a fenced block with its language, one line of code per line as it would be written, ' +
   'never numbered (inside the JSON string a line break is \\n): "```cpp\\n#include <iostream>\\nint main() {\\n    std::cout << \\"Hi\\";\\n}\\n```". ' +
-  'A name, a keyword or one short expression goes in `backticks`. ' +
+  'A name or keyword from code, or one short expression of code, goes in `backticks`. ' +
+  PLAIN_WORDS +
+  ' ' +
   MATH_STYLE +
   ' Inside the JSON every backslash is doubled: "$$\\\\dfrac{a}{b}$$". "quote" stays plain words copied from the source.';
 

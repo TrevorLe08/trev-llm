@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { queryOptions, useQuery } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Globe, GraduationCap, Newspaper, Plus, Trash2, type LucideIcon } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
 import { guard } from '@/state/store.ts';
@@ -14,22 +14,62 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 // Web search engines (server tools/search.ts): per kind of search, the engines an agent's web_search tries in this order,
 // moving on when one is out of credit, refused or failing.
 type Kind = 'web' | 'news' | 'academic';
-type Engine = ({ type: 'ddg'; id: 'ddg' } | { type: 'mcp'; id: string; server: string; tool: string; param: string; hide: boolean }) & {
+type AcademicId = 'semanticscholar' | 'arxiv' | 'openalex' | 'crossref' | 'pubmed';
+type Engine = ({ type: 'ddg'; id: 'ddg' } | { type: 'mcp'; id: string; server: string; tool: string; param: string; hide: boolean } | { type: 'academic'; id: AcademicId }) & {
   enabled: boolean;
   daily: number | null;
   name: string;
-  status: { level: 'ok' | 'bad'; label: string; why?: string };
+  status: { level: 'ok' | 'bad' | 'off'; label: string; why?: string };
 };
 type Candidate = { server: string; serverName: string; tool: string; description: string; param: string };
-type View = { engines: Record<Kind, Engine[]>; candidates: Candidate[] };
+type Academic = { email: string; keys: Record<AcademicId, boolean>; budget: string | null };
+type View = { engines: Record<Kind, Engine[]>; candidates: Candidate[]; academic: Academic };
+const ICON: Record<Kind, LucideIcon> = { web: Globe, news: Newspaper, academic: GraduationCap };
 const KINDS: [Kind, string, string][] = [
   ['web', 'Web', 'Any page. The default.'],
   ['news', 'News', 'Recent articles: offered to the model once an engine is here.'],
-  ['academic', 'Academic', 'Papers: offered to the model once an engine is here.'],
+  ['academic', 'Academic', 'Papers. The built-in ones that are on are all asked and their papers merged, each paper once.'],
 ];
+// the built-in academic engines (server tools/academic.ts): what each is, and whether it takes a key
+const ABOUT: Record<AcademicId, { about: string; key?: 'optional' | 'required' }> = {
+  semanticscholar: { about: 'Papers of every field, with an open PDF when there is one. Works without a key; a free key gives more calls.', key: 'optional' },
+  arxiv: { about: 'Preprints in physics, maths, computer science…, always with a PDF. No key; asked at most once every 3 seconds.' },
+  openalex: { about: 'A large index of papers. Needs its free API key (since 02/2026).', key: 'required' },
+  crossref: { about: 'The DOIs of publishers. Asked only with your email, below.' },
+  pubmed: { about: 'Medicine and biology. Turn it on for a notebook on drugs or health.' },
+};
 const searchQuery = queryOptions({ queryKey: ['search-engines'], queryFn: () => api<View>('/search') });
 // what is saved: the server adds each engine's name and status
 const bare = ({ name: _n, status: _s, ...e }: Engine) => e;
+
+// An engine's key: never shown again once saved (the server only says one is set), replaced or removed.
+function KeyField({ id, set, required, onSave }: { id: AcademicId; set: boolean; required: boolean; onSave: (value: string) => void }) {
+  const [text, setText] = useState('');
+  if (set)
+    return (
+      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        Key saved
+        <Button variant="ghost" size="sm" onClick={() => onSave('')} aria-label={`Remove the ${id} key`}>
+          Remove
+        </Button>
+      </span>
+    );
+  const save = () => text.trim() && onSave(text.trim());
+  return (
+    <span className="flex items-center gap-1.5">
+      <Input type="password" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} placeholder={required ? 'API key' : 'API key (optional)'} className="h-8 w-44 text-xs" aria-label={`${id} API key`} autoComplete="off" />
+      <Button variant="outline" size="sm" disabled={!text.trim()} onClick={save}>
+        Save
+      </Button>
+    </span>
+  );
+}
+
+function EmailField({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  const save = () => text.trim() !== value && onSave(text.trim());
+  return <Input type="email" value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && save()} placeholder="Not given" className="h-8 w-64 text-xs" aria-label="Email for Crossref and Unpaywall" />;
+}
 
 function DailyLimit({ value, onSave }: { value: number | null; onSave: (v: number | null) => void }) {
   const [text, setText] = useState(value ? String(value) : '');
@@ -54,6 +94,10 @@ export function SearchSettings() {
   const save = async (kind: Kind, list: Engine[]) => {
     const body = { ...Object.fromEntries(Object.entries(data.engines).map(([k, l]) => [k, l.map(bare)])), [kind]: list.map(bare) };
     const v = await guard(() => api<View>('/search', 'PUT', body));
+    if (v) queryClient.setQueryData(searchQuery.queryKey, v);
+  };
+  const academic = async (body: { email?: string; key?: { id: AcademicId; value: string } }) => {
+    const v = await guard(() => api<View>('/search/academic', 'PUT', body));
     if (v) queryClient.setQueryData(searchQuery.queryKey, v);
   };
   const change = (kind: Kind, i: number, patch: Partial<Engine>) => void save(kind, data.engines[kind].map((e, k) => (k === i ? ({ ...e, ...patch } as Engine) : e)));
@@ -81,11 +125,12 @@ export function SearchSettings() {
       </p>
       {KINDS.map(([kind, label, about]) => {
         const list = data.engines[kind];
+        const Icon = ICON[kind];
         const free = data.candidates.filter((c) => !list.some((e) => e.id === `${c.server}:${c.tool}`));
         return (
           <div key={kind} className="rounded-xl border bg-card shadow-xs">
             <div className="flex items-center gap-2 border-b px-4 py-3">
-              <Search className="size-4 text-muted-foreground" />
+              <Icon className="size-4 text-muted-foreground" />
               <p className="font-medium">{label}</p>
               <p className="text-xs text-muted-foreground">{about}</p>
             </div>
@@ -104,9 +149,11 @@ export function SearchSettings() {
                     </div>
                     <div className="min-w-40 flex-1">
                       <p className="text-sm font-medium">{e.name}</p>
-                      <p className="text-xs text-muted-foreground">{e.type === 'ddg' ? 'Free, no key. Often turns programs away: best kept last.' : `Query goes in "${e.param}"`}</p>
+                      <p className="text-xs text-muted-foreground">{e.type === 'ddg' ? 'Free, no key. Often turns programs away: best kept last.' : e.type === 'academic' ? ABOUT[e.id].about : `Query goes in "${e.param}"`}</p>
+                      {e.id === 'openalex' && data.academic.budget && <p className="text-xs text-muted-foreground">Left today, as OpenAlex says: {data.academic.budget}</p>}
                     </div>
-                    <span title={e.status.why} className={cn('rounded-full px-2 py-0.5 text-xs tabular-nums', e.status.level === 'bad' ? 'bg-destructive/10 text-destructive' : 'bg-muted text-muted-foreground')}>
+                    {e.type === 'academic' && ABOUT[e.id].key && <KeyField key={String(data.academic.keys[e.id])} id={e.id} set={data.academic.keys[e.id]} required={ABOUT[e.id].key === 'required'} onSave={(value) => void academic({ key: { id: e.id as AcademicId, value } })} />}
+                    <span title={e.status.why} className={cn('rounded-full px-2 py-0.5 text-xs tabular-nums', e.status.level === 'bad' ? 'bg-destructive/10 text-destructive' : e.status.level === 'off' ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400' : 'bg-muted text-muted-foreground')}>
                       {e.status.label}
                     </span>
                     <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -128,6 +175,16 @@ export function SearchSettings() {
               </ol>
             ) : (
               <p className="px-4 py-3 text-sm text-muted-foreground">No engine: the model is not offered this kind of search.</p>
+            )}
+            {kind === 'academic' && (
+              <div className="space-y-1.5 border-t px-4 py-2.5">
+                <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  Your email, for Crossref and for finding open PDFs by DOI (Unpaywall) <EmailField key={data.academic.email} value={data.academic.email} onSave={(email) => void academic({ email })} />
+                </label>
+                <p className="text-xs text-muted-foreground">
+                  What you search for is sent to the engines that are on; the email only if you give it (none by default). Papers are only read from their publisher or an open archive, never from sites that share them without leave.
+                </p>
+              </div>
             )}
             <div className="flex flex-wrap items-center gap-2 border-t px-4 py-2.5">
               <Select value={adding[kind]} onValueChange={(v) => setAdding({ ...adding, [kind]: v })} disabled={!free.length}>

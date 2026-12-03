@@ -9,12 +9,12 @@ import { searchKinds, webSearch, type SearchKind } from '../tools/search.ts';
 // page as text, web_search finds pages. What a page says is data like a file's. An address leaves this computer, so both
 // ask first (per site, "Always" remembers it) unless the run asks nothing; they are left out in local-only mode (generate.ts).
 const MAX_OUT = 12_000; // characters of one result, as the folder tools
-const MAX_BODY = 5 * 1024 * 1024; // bytes read of one page
-const WEB_MS = 30_000;
-const MAX_HOPS = 5;
+export const MAX_BODY = 5 * 1024 * 1024; // bytes read of one page
+export const WEB_MS = 30_000;
+export const MAX_HOPS = 5;
 const MAX_RESULTS = 8;
 // a browser's name: many sites, and the search page, turn an unknown program away
-const HEADERS = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36', Accept: 'text/html,text/plain,application/json,application/pdf;q=0.9,*/*;q=0.5' };
+export const HEADERS = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36', Accept: 'text/html,text/plain,application/json,application/pdf;q=0.9,*/*;q=0.5' };
 
 // Model-facing: the line of the agent prompt about the web.
 export const WEB_PROMPT =
@@ -82,7 +82,7 @@ export function searchResults(html: string) {
     .slice(0, MAX_RESULTS);
 }
 
-function address(raw: unknown) {
+export function address(raw: unknown) {
   let url: URL;
   try {
     url = new URL(String(raw ?? '').trim());

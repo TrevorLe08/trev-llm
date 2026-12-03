@@ -11,6 +11,8 @@ import { picturesIn } from '../rag/images.ts';
 import { checkPaidRequest } from './paid-guard.ts';
 import { assertMayUse } from './privacy.ts';
 import { convOf, running, STUDIO_SYSTEM, studioSample, verifyCites } from './studio.ts';
+import { PLAIN_WORDS, UI_FORMAT } from './ui-blocks.ts';
+import { parseUi } from '../../../client/src/components/ui-intelligent/parse.ts';
 
 // Research report (Studio kind "research", STORM made small): the person writes a question and edits an outline the
 // model suggests; then each section is written in a call of its own from the passages nearest its query (SECTION_ROOM
@@ -30,6 +32,29 @@ export const TEMPLATES = {
   custom: "the report the person describes below",
 } as const;
 type Template = keyof typeof TEMPLATES;
+// How much it holds: standard; detailed (more sections and points, each explained, from more passages); interactive
+// (standard, and a section may hold a ```ui view and suggest a Studio item to make for it, shown where it belongs)
+export const DEPTHS = ['standard', 'detailed', 'interactive'] as const;
+type Depth = (typeof DEPTHS)[number];
+const DETAILED_ROOM = 10_000; // tokens of passages a detailed section is written from
+// The Studio kinds a section may suggest: those made for one topic (client Research.tsx SUGGESTED)
+// what each is for, as the model is told
+const SUGGEST = {
+  mindmap: 'how its ideas connect',
+  quiz: 'to test it',
+  flashcards: 'terms or facts to remember',
+  infographic: 'numbers and facts at a glance',
+  studyguide: 'key terms, questions and points to revise',
+  slides: 'a short deck to present it',
+  podcast: 'a talk to listen to about it',
+  video: 'a narrated explainer of it',
+} as const;
+export const SUGGEST_KINDS = Object.keys(SUGGEST) as [keyof typeof SUGGEST, ...(keyof typeof SUGGEST)[]];
+export interface ResearchSuggest {
+  kind: (typeof SUGGEST_KINDS)[number];
+  title: string;
+  topic: string; // what it is made about, put in the Studio dialog's box
+}
 
 export interface ResearchPoint {
   text: string;
@@ -68,12 +93,16 @@ export interface ResearchSection {
   points?: ResearchPoint[];
   table?: ResearchTable;
   figure?: ResearchFigure;
+  ui?: string; // interactive: a ```ui block's JSON, checked by the client's parser
+  suggest?: ResearchSuggest; // interactive: a Studio item to make for this section
+  made?: string; // the Studio item made from suggest, shown in its place
 }
 export interface Research {
   title: string;
   question: string;
   template: Template;
   instructions: string;
+  depth?: Depth; // none: standard (made before depths)
   sections: ResearchSection[];
   intro?: string;
   conclusionHeading?: string;
@@ -89,6 +118,7 @@ const Shared = {
   instructions: z.string().trim().max(2000).default(''),
   sources: z.array(z.string().min(1)).max(500).optional(),
   language: z.string().trim().min(1).max(40).optional(),
+  depth: z.enum(DEPTHS).default('standard'),
 };
 const needsWords = (b: { template: string; instructions: string }) => b.template !== 'custom' || !!b.instructions;
 const CUSTOM_ASK = { message: 'Say what the report should be: the custom template needs a request.', path: ['instructions'] };
@@ -124,7 +154,7 @@ export async function suggestOutline(notebookId: string, provider: ProviderRow, 
       role: 'user',
       content:
         `${lookAt(docs, OUTLINE_ROOM).join('\n\n')}${table}\n\n---\n\n${kindAsk(b)}` +
-        'Suggest its outline: 4 to 8 sections in the order they are read, not counting the opening and the conclusion (they are written later). ' +
+        `Suggest its outline: ${b.depth === 'detailed' ? '6 to 10' : '4 to 8'} sections in the order they are read, not counting the opening and the conclusion (they are written later). ` +
         '"heading": the section title; "query": a few words to search the sources with for what goes in it. Use only what these sources cover. ' +
         `Write in ${languageOf(b.language)}. Reply with one JSON object and nothing else, in this shape:\n${OUTLINE_EXAMPLE}`,
     },
@@ -149,6 +179,7 @@ export function startResearch(notebookId: string, provider: ProviderRow, model: 
     question: b.question,
     template: b.template,
     instructions: b.instructions,
+    depth: b.depth,
     sections: b.outline.map((s) => ({ id: randomUUID().slice(0, 8), heading: s.heading, query: s.query || s.heading, status: 'pending' })),
   };
   const options: Options = { topic: b.question, sources: docs.map((s) => s.id), language: b.language, thinking: b.thinking };
@@ -196,11 +227,40 @@ const Points = z.object({
     .min(1)
     .max(12),
   table: Table.nullish().catch(undefined), // a table that cannot be used is left out, the points are kept
+  // interactive: a view and a Studio item, each left out when it cannot be used
+  ui: z.unknown().optional(),
+  suggest: z.object({ kind: z.enum(SUGGEST_KINDS), title: z.string().trim().min(1).max(120), topic: z.string().trim().min(1).max(500) }).nullish().catch(undefined),
 });
+// A ```ui block the model gave as an object or as its JSON text: kept only if the client can draw it, and never a form
+// (its answers would go nowhere in a report) or a study block, also inside tabs or a section (flashcards and a quiz are
+// Studio items, suggested instead).
+const LEFT_OUT = /"type"\s*:\s*"(form|study)"/;
+export function uiOf(v: unknown): string | undefined {
+  const json = typeof v === 'string' ? v.trim() : v && typeof v === 'object' ? JSON.stringify(v) : '';
+  if (!json) return undefined;
+  const r = parseUi(json);
+  return 'block' in r && !LEFT_OUT.test(json) ? json : undefined;
+}
 const TABLE_ASK =
   'Only when the sources give numbers or several items worth setting side by side for this section (sizes, speeds, times, kinds with their traits), also give "table": ' +
   '{"caption": "what it shows", "columns": ["2 to 6 headings"], "rows": [["one value per column"]], "source": "the file name", "quote": "10 to 40 words copied exactly from that source that back its values"}, ' +
   'every value from the sources (one row per item, at most 12); otherwise leave "table" out. ';
+const POINTS_ASK = {
+  standard: '2 to 8 points in the order they are read',
+  detailed: '4 to 12 points in the order they are read, covering it fully',
+} as const;
+const POINT_ASK = {
+  standard: '"text": one point in one to three sentences, with its numbers and conditions',
+  detailed: '"text": one point in two to four sentences that explain each term it uses and give the example, number or condition the sources give',
+} as const;
+// used: what the sections before it suggested, so the report does not suggest flashcards five times
+const interactiveAsk = (used: string[]) =>
+  'This report is interactive. Where a view shows this section better than prose (numbers to compare, a trend, steps, events in time, alternatives, items with traits, a formula to try), also give "ui": one object in the format below, built only from what the sources say, not the values of its "table" again; no "form" or "study" blocks (flashcards and quizzes go in "suggest"); otherwise leave "ui" out. ' +
+  `Where making something would help to learn this section, also give "suggest": {"kind": one of ${Object.entries(SUGGEST).map(([k, v]) => `"${k}" (${v})`).join(', ')}, "title": "a short title", "topic": "one or two sentences: what it should be about"}; at most one, the kind that fits this section best, otherwise leave "suggest" out.` +
+  (used.length ? ` Earlier sections already suggest: ${used.join(', ')}; pick another kind unless that one fits far better.` : '') +
+  '\nThe "ui" format:\n' +
+  UI_FORMAT +
+  '\n';
 const MIN_FIGURE = 120; // pixels a side: smaller is a logo or an icon, not a figure
 
 // The first picture of the source near the section's checked passages, not shown in an earlier section.
@@ -239,7 +299,9 @@ async function work(id: string, row: StudioOutputRow, provider: ProviderRow, sig
     save(id, r);
     try {
       if (!docs.length) throw new Error('None of its sources is in the notebook any more.');
-      const sample = await studioSample(docs, SECTION_ROOM, s.query);
+      const depth = r.depth ?? 'standard';
+      const words = depth === 'detailed' ? 'detailed' : 'standard';
+      const sample = await studioSample(docs, depth === 'detailed' ? DETAILED_ROOM : SECTION_ROOM, s.query);
       if (!sample.text) throw new Error('Nothing in the sources matches this section.');
       const others = r.sections.filter((x) => x.id !== s.id).map((x) => `- ${x.heading}`).join('\n');
       const base: ChatCompletionMessageParam[] = [
@@ -247,11 +309,15 @@ async function work(id: string, row: StudioOutputRow, provider: ProviderRow, sig
         {
           role: 'user',
           content:
-            `${sample.text}\n\n---\n\n${kindAsk(r)}Write its section "${s.heading}" from these sources only: 2 to 8 points in the order they are read.` +
+            `${sample.text}\n\n---\n\n${kindAsk(r)}Write its section "${s.heading}" from these sources only: ${POINTS_ASK[words]}.` +
             `${others ? ` The other sections cover the rest; do not repeat them:\n${others}\n` : ' '}` +
-            '"text": one point in one to three sentences, with its numbers and conditions, in Markdown ($…$ for maths, `backticks` for code); ' +
+            POINT_ASK[words] +
+            ', in Markdown ($…$ for maths, `backticks` for code; ' +
+            PLAIN_WORDS +
+            '); ' +
             '"source": the source file name exactly as after "--- Source:"; "quote": 10 to 40 words copied exactly from that source that back the point. Never quote a summary written by AI. ' +
             TABLE_ASK +
+            (depth === 'interactive' ? interactiveAsk(r.sections.flatMap((x) => (x.id !== s.id && x.suggest ? [x.suggest.kind] : []))) : '') +
             `Write the points in ${languageOf(o.language)}; the quotes stay in the source's own words. Reply with one JSON object and nothing else, in this shape:\n${POINTS_EXAMPLE}`,
         },
       ];
@@ -265,7 +331,8 @@ async function work(id: string, row: StudioOutputRow, provider: ProviderRow, sig
         if (rows.length) table = { caption: v.table.caption, columns, rows, ...checked, quote: v.table.quote };
       }
       const taken = new Set(r.sections.flatMap((x) => (x.id !== s.id && x.figure ? [x.figure.id] : [])));
-      Object.assign(s, { status: 'done', points, table, figure: figureFor(points, taken) });
+      const extra = depth === 'interactive' ? { ui: uiOf(v.ui), suggest: v.suggest ?? undefined } : {};
+      Object.assign(s, { status: 'done', points, table, figure: figureFor(points, taken), ...extra });
     } catch (err) {
       if (signal.aborted) return;
       Object.assign(s, { status: 'error', error: err instanceof Error ? err.message : String(err) });
@@ -328,10 +395,24 @@ export function researchMarkdown(r: Research, language?: string) {
       const t = s.table;
       parts.push(`*${w.table} ${++tables}. ${esc(t.caption)}*${cite(t)}\n\n| ${t.columns.map(esc).join(' | ')} |\n|${t.columns.map(() => '---').join('|')}|\n${t.rows.map((x) => `| ${x.map(esc).join(' | ')} |`).join('\n')}`);
     }
+    if (s.ui) parts.push(`\`\`\`ui\n${s.ui}\n\`\`\``);
     if (s.figure) parts.push(`![${w.figure} ${++figures}. ${w.from} ${s.figure.source}${s.figure.page ? `, ${w.page} ${s.figure.page}` : ''}](/api/uploads/${s.figure.id})`);
     return parts.join('\n\n');
   });
   return [`**Research question:** ${r.question}`, r.intro, ...sections, r.conclusion && `## ${r.conclusionHeading ?? 'Conclusion'}\n\n${r.conclusion}`].filter(Boolean).join('\n\n') + `\n${list()}`;
+}
+
+// The Studio item made from a section's suggestion, shown in its place in the report.
+export function setMade(notebookId: string, outputId: string, sectionId: string, itemId: string) {
+  const row = get<StudioOutputRow>("SELECT * FROM studio_outputs WHERE id = ? AND notebook_id = ? AND kind = 'research'", outputId, notebookId);
+  if (!row?.content) throw new HttpError(404, 'Not found');
+  if (running.has(outputId)) throw new HttpError(409, 'The report is being written: add it once it is done'); // its writer would save over it
+  const r = JSON.parse(row.content) as Research;
+  const s = r.sections.find((x) => x.id === sectionId);
+  if (!s?.suggest) throw new HttpError(400, 'That section suggests nothing to make');
+  if (!get('SELECT 1 FROM studio_outputs WHERE id = ? AND notebook_id = ? AND kind = ?', itemId, notebookId, s.suggest.kind)) throw new HttpError(400, `No ${s.suggest.kind} ${itemId} in this notebook`);
+  s.made = itemId;
+  save(outputId, r);
 }
 
 // A server stopped mid-way: studio.ts marked the report failed; the section being written then failed too (Retry).

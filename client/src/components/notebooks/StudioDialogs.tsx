@@ -149,7 +149,8 @@ export function SourcePicker({ sources, picked, onChange }: { sources: NotebookV
 
 // What to make it from and how, then Create. Only the questions this kind has are asked. onCreate resolves true when
 // it started (the dialog then closes).
-export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind; sources: NotebookView['sources']; onCreate: (o: StudioOptions) => Promise<boolean>; onClose: () => void }) {
+// topic: what the box starts with (a research report's suggestion)
+export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose }: { k: StudioKind; sources: NotebookView['sources']; topic?: string; onCreate: (o: StudioOptions) => Promise<boolean>; onClose: () => void }) {
   const [count, setCount] = useState<keyof typeof VIDEO_LENGTHS>('standard');
   const three = count === 'brief' ? 'standard' : count; // brief is a video's only
   const [difficulty, setDifficulty] = useState<keyof typeof LEVELS>('medium');
@@ -158,7 +159,7 @@ export function CreateDialog({ k, sources, onCreate, onClose }: { k: StudioKind;
   const [extend, setExtend] = useState(false);
   const [types, setTypes] = useState(DEFAULT_TYPES);
   const [extras, setExtras] = useState<StudioExtra[]>([]);
-  const [topic, setTopic] = useState('');
+  const [topic, setTopic] = useState(start);
   const [picked, setPicked] = useState(() => sources.filter((s) => s.selected).map((s) => s.id));
   const [busy, setBusy] = useState(false);
   const [style, setStyle] = useState<Format>('talk');

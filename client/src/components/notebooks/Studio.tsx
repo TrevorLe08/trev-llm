@@ -136,7 +136,7 @@ const KINDS: StudioKind[] = [
     topic: { label: 'Describe the table you want', hints: ['The key terms, with columns: term, meaning, example', 'Every algorithm in the sources with its complexity and use', 'The main findings of each source: source, claim, evidence'] },
   },
 ];
-const kindOf = (kind: string) => KINDS.find((k) => k.kind === kind) ?? KINDS[0];
+export const kindOf = (kind: string) => KINDS.find((k) => k.kind === kind) ?? KINDS[0];
 const SPLIT = new Set(['summary', 'studyguide']);
 
 // Studio on the notebook page: a tile opens the dialog of what to make (from which sources, how), made with the model

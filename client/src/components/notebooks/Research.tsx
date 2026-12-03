@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Clock, FileSearch, NotebookPen, Plus, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, BookOpen, Check, Clock, FileSearch, FileText, NotebookPen, Plus, Sparkles, X } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { notebookQuery, queryClient, studioQuery } from '@/api/queries.ts';
-import type { NotebookView, ResearchContent, ResearchPoint, ResearchSection, StudioOutput } from '@/types.ts';
+import type { NotebookView, ResearchContent, ResearchPoint, ResearchSection, StudioOptions, StudioOutput } from '@/types.ts';
 import { guard } from '@/state/store.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -14,7 +14,11 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { Rich } from '@/components/ui-intelligent/Tex.tsx';
 import { Source } from '@/components/notebooks/StudyViews.tsx';
 import ZoomImage from '@/components/chat/ZoomImage.tsx';
-import { LANGUAGES, SourcePicker } from '@/components/notebooks/StudioDialogs.tsx';
+import { CreateDialog, LANGUAGES, SourcePicker } from '@/components/notebooks/StudioDialogs.tsx';
+import { kindOf } from '@/components/notebooks/Studio.tsx';
+import { StudioItem } from '@/components/chat/StudioInChat.tsx';
+import UiBlock from '@/components/ui-intelligent/UiBlock.tsx';
+import { useStore } from '@/state/store.ts';
 import type { Who } from '@/components/notebooks/Compare.tsx';
 
 // Research report (server chat/research.ts): the dialog that suggests an outline to edit and starts the report, and the
@@ -26,10 +30,17 @@ const TEMPLATES = {
   custom: ['Custom', 'Say what the report should be'],
 } as const;
 type Template = keyof typeof TEMPLATES;
+// How much the report holds (server chat/research.ts DEPTHS)
+const DEPTHS = {
+  standard: [FileText, 'Standard', 'The key points of each section, each with the passage it rests on.'],
+  detailed: [BookOpen, 'Detailed', 'More sections and points, each term explained with the examples the sources give. Uses more tokens.'],
+  interactive: [Sparkles, 'Interactive', 'Charts, tables and other views in the text, and a mind map, quiz or flashcards suggested where they help.'],
+} as const;
+type Depth = keyof typeof DEPTHS;
 const [MIN_SECTIONS, MAX_SECTIONS] = [2, 10];
 type Item = { heading: string; query: string };
 const QUESTION_HINTS = ['Does studying in groups raise exam scores, and for whom?', 'What do these sources say about how memory is organised, and where do they disagree?', 'What must a beginner know first about this topic?'];
-const AREA = 'w-full resize-none rounded-lg border bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
+const AREA = 'w-full resize-none rounded-lg border bg-transparent px-3 py-2 text-sm leading-relaxed outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
 function OutlineEditor({ items, onChange }: { items: Item[]; onChange: (items: Item[]) => void }) {
   const set = (i: number, x: Partial<Item>) => onChange(items.map((y, k) => (k === i ? { ...y, ...x } : y)));
@@ -59,6 +70,7 @@ export function ResearchDialog({ notebookId, sources, ready, onClose }: { notebo
   const tables = outputs.filter((x) => x.kind === 'compare' && x.content);
   const [question, setQuestion] = useState('');
   const [template, setTemplate] = useState<Template>('briefing');
+  const [depth, setDepth] = useState<Depth>('standard');
   const [instructions, setInstructions] = useState('');
   const [picked, setPicked] = useState(() => sources.filter((s) => s.selected).map((s) => s.id));
   const [table, setTable] = useState('none');
@@ -66,7 +78,7 @@ export function ResearchDialog({ notebookId, sources, ready, onClose }: { notebo
   const [outline, setOutline] = useState<Item[]>([]);
   const [busy, setBusy] = useState<'suggest' | 'create' | null>(null);
   const filled = outline.filter((x) => x.heading.trim()).map((x) => ({ heading: x.heading.trim(), query: x.query.trim() }));
-  const shared = () => ({ question: question.trim(), template, instructions: instructions.trim(), sources: picked, language: language === 'auto' ? undefined : language });
+  const shared = () => ({ question: question.trim(), template, instructions: instructions.trim(), sources: picked, language: language === 'auto' ? undefined : language, depth });
   const missing = !question.trim() ? 'Write the research question.' : !picked.length ? 'Pick at least one source.' : template === 'custom' && !instructions.trim() ? 'Say what the report should be.' : '';
 
   const suggest = async () => {
@@ -107,17 +119,50 @@ export function ResearchDialog({ notebookId, sources, ready, onClose }: { notebo
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             maxLength={2000}
-            rows={3}
-            placeholder={['What the report should answer. Things to try', ...QUESTION_HINTS.map((h) => `   • ${h}`)].join('\n')}
-            className={AREA}
+            rows={4}
+            placeholder="What should the report answer?"
+            className={cn(AREA, 'min-h-24 px-4 py-3 text-[0.9375rem]')}
           />
+          {!question.trim() && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-muted-foreground">Try:</span>
+              {QUESTION_HINTS.map((h) => (
+                <button key={h} type="button" onClick={() => setQuestion(h)} className="cursor-pointer rounded-full border px-2.5 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+                  {h}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="space-y-2">
+          <p id="research-depth" className="text-sm font-medium">
+            Detail
+          </p>
+          <div role="radiogroup" aria-labelledby="research-depth" className="grid gap-2 sm:grid-cols-3">
+            {Object.entries(DEPTHS).map(([v, [Icon, label, about]]) => (
+              <button
+                key={v}
+                type="button"
+                role="radio"
+                aria-checked={depth === v}
+                onClick={() => setDepth(v as Depth)}
+                className={cn('relative flex cursor-pointer flex-col rounded-xl border p-3 text-left transition-colors hover:bg-accent/50', depth === v && 'border-primary bg-primary/5 ring-1 ring-primary')}
+              >
+                <span className="flex items-center gap-2 pr-5 text-sm font-medium">
+                  <Icon className="size-4 text-primary" /> {label}
+                </span>
+                <span className="mt-1 block text-xs leading-snug text-muted-foreground">{about}</span>
+                {depth === v && <Check className="absolute top-3 right-3 size-4 text-primary" />}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
           <div className="space-y-2">
             <p className="text-sm font-medium">Kind of report</p>
             <Select value={template} onValueChange={(v) => setTemplate(v as Template)}>
               <SelectTrigger className="w-full" aria-label="Kind of report">
-                <SelectValue />
+                <SelectValue>{TEMPLATES[template][0]}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {Object.entries(TEMPLATES).map(([v, [label, about]]) => (
@@ -127,6 +172,7 @@ export function ResearchDialog({ notebookId, sources, ready, onClose }: { notebo
                 ))}
               </SelectContent>
             </Select>
+            <p className="text-xs text-muted-foreground">{TEMPLATES[template][1]}</p>
           </div>
           <div className="space-y-2">
             <p className="text-sm font-medium">Language</p>
@@ -181,7 +227,7 @@ export function ResearchDialog({ notebookId, sources, ready, onClose }: { notebo
           {outline.length ? <OutlineEditor items={outline} onChange={setOutline} /> : <p className="text-sm text-muted-foreground">Suggest an outline, or <button type="button" className="cursor-pointer underline underline-offset-2" onClick={() => setOutline([{ heading: '', query: '' }, { heading: '', query: '' }])}>write your own</button>. The opening and the conclusion are added at the end.</p>}
         </div>
         <DialogFooter className="items-center border-t pt-4 sm:justify-between">
-          <p className="text-xs text-muted-foreground">{missing || (filled.length < MIN_SECTIONS ? `The outline needs at least ${MIN_SECTIONS} sections.` : `${filled.length} sections, one call each, then one for the opening and the conclusion.`)}</p>
+          <p className="text-xs text-muted-foreground">{missing || (filled.length < MIN_SECTIONS ? `The outline needs at least ${MIN_SECTIONS} sections.` : `${filled.length} ${DEPTHS[depth][1].toLowerCase()} sections, one call each, then one for the opening and the conclusion.`)}</p>
           <Button onClick={() => void create()} disabled={!!busy || !!missing || filled.length < MIN_SECTIONS}>
             Write the report
           </Button>
@@ -288,6 +334,49 @@ function TableBlock({ t, num, n, word }: { t: NonNullable<ResearchSection['table
   );
 }
 
+// Interactive: a Studio item a section suggests, made from the report's sources with its model in the Studio dialog
+// (its topic already written); once made it shows here, in the section's place (server chat/research.ts setMade).
+const SUGGESTED = { mindmap: 'Mind map', quiz: 'Quiz', flashcards: 'Flashcards', infographic: 'Infographic', studyguide: 'Study guide', slides: 'Slides', podcast: 'Podcast', video: 'Video' } as const;
+function Suggestion({ notebookId, o, section }: { notebookId: string; o: StudioOutput; section: ResearchSection }) {
+  const { data: nb } = useQuery(notebookQuery(notebookId));
+  const [hidden, setHidden] = useState(false);
+  const [making, setMaking] = useState(false);
+  const s = section.suggest!;
+  if (hidden) return null;
+  const k = kindOf(s.kind);
+  // the report's sources ticked in the dialog, not the notebook's
+  const sources = (nb?.sources ?? []).map((x) => ({ ...x, selected: o.sources.some((u) => u.id === x.id) }));
+  const make = async (options: StudioOptions) => {
+    const before = new Set((queryClient.getQueryData(studioQuery(notebookId).queryKey) ?? []).map((x) => x.id));
+    const who = { providerId: o.provider_id ?? useStore.getState().providerId, model: o.model, conversationId: o.conversation_id ?? undefined };
+    const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio`, 'POST', { kind: s.kind, ...who, options: { ...options, ui: useStore.getState().intelligentUi || undefined } }));
+    if (!list) return false;
+    const item = list.find((x) => x.kind === s.kind && !before.has(x.id));
+    const saved = item && (await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}`, 'PATCH', { made: { section: section.id, item: item.id } })));
+    queryClient.setQueryData(studioQuery(notebookId).queryKey, saved || list);
+    return true;
+  };
+  return (
+    <div className="my-6 flex items-start gap-3 rounded-xl border bg-muted/30 p-4">
+      <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg', k.bg, k.text)}>
+        <k.icon className="size-4" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-xs text-muted-foreground">Suggested · {SUGGESTED[s.kind]}</p>
+        <p className="font-medium">{s.title}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{s.topic}</p>
+        <Button size="sm" variant="outline" className="mt-3" disabled={o.status === 'running'} title={o.status === 'running' ? 'Once the report is written' : `Make it with ${o.model}, from the report's sources`} onClick={() => setMaking(true)}>
+          <Plus /> Add
+        </Button>
+      </div>
+      <Button variant="ghost" size="icon-xs" aria-label="Hide this suggestion" title="Hide this suggestion" onClick={() => setHidden(true)}>
+        <X />
+      </Button>
+      {making && <CreateDialog k={k} sources={sources} topic={s.topic} onCreate={make} onClose={() => setMaking(false)} />}
+    </div>
+  );
+}
+
 export function ResearchView({ notebookId, o, onOpenNote }: { notebookId: string; o: StudioOutput; onOpenNote?: (id: string) => void }) {
   const r = o.content as unknown as ResearchContent;
   const { data: nb } = useQuery(notebookQuery(notebookId));
@@ -323,7 +412,10 @@ export function ResearchView({ notebookId, o, onOpenNote }: { notebookId: string
       </div>
       <article className="mx-auto max-w-3xl rounded-xl border bg-card px-6 py-8 text-[0.9375rem] leading-relaxed shadow-sm sm:px-12 sm:py-10">
         <header className="mb-6 border-b pb-6 text-center">
-          <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">{TEMPLATES[r.template]?.[0] ?? 'Research report'}</p>
+          <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
+            {TEMPLATES[r.template]?.[0] ?? 'Research report'}
+            {r.depth && r.depth !== 'standard' && ` · ${DEPTHS[r.depth][1]}`}
+          </p>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight text-balance">{r.title}</h1>
           <p className="mx-auto mt-3 max-w-xl text-sm text-balance text-muted-foreground italic">{r.question}</p>
           <p className="mt-3 text-xs text-muted-foreground">
@@ -375,6 +467,18 @@ export function ResearchView({ notebookId, o, onOpenNote }: { notebookId: string
                   {s.figure.page ? `, ${w.page} ${s.figure.page}` : ''}
                 </figcaption>
               </figure>
+            )}
+            {s.ui && (
+              <div className="my-6">
+                <UiBlock text={s.ui} fallback={null} />
+              </div>
+            )}
+            {s.made ? (
+              <div className="my-6">
+                <StudioItem id={s.made} notebookId={notebookId} map />
+              </div>
+            ) : (
+              s.suggest && <Suggestion notebookId={notebookId} o={o} section={s} />
             )}
           </section>
         ))}

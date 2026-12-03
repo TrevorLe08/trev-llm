@@ -201,6 +201,61 @@ test('research: deleted while it is written: stopped, and no note is left behind
   assert.equal(notes(nb), 0);
 });
 
+test('research: detailed reads more and asks for more; interactive keeps a view it can draw and a suggestion, then the item made from it', async () => {
+  const nb = await seed('depth');
+  answer = honest;
+  const plain = user((await start(nb), seen[0]));
+  let t = await start(nb, { depth: 'detailed' });
+  assert.equal(t.status, 'done', t.error ?? '');
+  assert.match(user(seen[0]), /4 to 12 points/);
+  assert.match(user(seen[0]), /explain each term/);
+  assert.doesNotMatch(user(seen[0]), /This report is interactive/);
+  assert.ok(estTokens(user(seen[0])) > estTokens(plain), 'more passages');
+
+  // the first section's view can be drawn; the second's is a form (never kept) and its suggestion has an unknown kind
+  const CHART = { type: 'chart', kind: 'bar', labels: ['A', 'B'], series: [{ name: 'Số người', values: [120, 45] }] };
+  answer = (m) => {
+    const r = honest(m);
+    const first = sectionOf(m) === OUTLINE[0].heading;
+    if (!sectionOf(m)) return r;
+    return {
+      content: JSON.stringify({
+        ...JSON.parse(r.content!),
+        ui: first ? CHART : { type: 'form', fields: [{ id: 'x', label: 'x' }], submit: { label: 'Gửi', prompt: '{x}' } },
+        suggest: first ? { kind: 'mindmap', title: 'Ai được khảo sát', topic: 'Hai nhóm được khảo sát' } : { kind: 'essay', title: 'x', topic: 'y' },
+      }),
+    };
+  };
+  t = await start(nb, { depth: 'interactive' });
+  assert.equal(t.status, 'done', t.error ?? '');
+  assert.match(user(seen[0]), /This report is interactive[\s\S]*"type":"chart"/);
+  assert.match(user(seen[0]), /"slides" \(a short deck/); // more kinds than the study ones
+  assert.match(user(seen[1]), /Earlier sections already suggest: mindmap; pick another kind/);
+  assert.match(user(seen[0]), /never for the names of drugs/);
+  type Rich = Section & { id: string; ui?: string; suggest?: { kind: string }; made?: string };
+  const [a, b] = t.content.sections as Rich[];
+  assert.deepEqual(JSON.parse(a.ui!), CHART);
+  assert.equal(a.suggest!.kind, 'mindmap');
+  assert.equal(b.ui, undefined);
+  assert.equal(b.suggest, undefined);
+  assert.match(noteOf(t.content.noteId!)!.text, /```ui\n\{"type":"chart"[^\n]*\n```/); // the note draws it too
+  // a quiz or flashcards are Studio's, also inside tabs
+  const { uiOf } = await import('../../src/chat/research.ts');
+  const STUDY = { type: 'study', levels: [{ questions: [{ question: 'q', options: ['a', 'b'], answer: 0 }] }] };
+  assert.equal(uiOf(STUDY), undefined);
+  assert.equal(uiOf({ type: 'tabs', tabs: [{ label: 'x', blocks: [CHART] }, { label: 'y', blocks: [STUDY] }] }), undefined);
+  assert.ok(uiOf({ type: 'tabs', tabs: [{ label: 'x', blocks: [CHART] }] }));
+
+  // the item made from the suggestion is recorded in its section; another kind, another notebook's or no suggestion is refused
+  run("INSERT INTO studio_outputs (id, notebook_id, kind, title, status, provider_id, model, options, sources, created_at, updated_at) VALUES ('map1', ?, 'mindmap', 'm', 'done', 'lm', 'main', '{}', '[]', 0, 0)", nb);
+  run("INSERT INTO studio_outputs (id, notebook_id, kind, title, status, provider_id, model, options, sources, created_at, updated_at) VALUES ('quiz1', ?, 'quiz', 'q', 'done', 'lm', 'main', '{}', '[]', 0, 0)", nb);
+  const patch = (section: string, item: string) => call('PATCH', `/notebooks/${nb}/studio/${t.id}`, { made: { section, item } });
+  assert.equal((await patch(a.id, 'quiz1')).status, 400);
+  assert.equal((await patch(b.id, 'map1')).status, 400);
+  assert.equal((await patch(a.id, 'map1')).status, 200);
+  assert.equal(((await idle(nb, t.id)).content.sections as Rich[])[0].made, 'map1');
+});
+
 test('research: suggests an outline from the question, a look at each source and a compare table', async () => {
   const nb = await seed('outline');
   seen.length = 0;

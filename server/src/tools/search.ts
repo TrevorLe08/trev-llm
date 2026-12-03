@@ -4,6 +4,7 @@ import { QUOTA } from '../models/model-errors.ts';
 import { get as fetchPage, searchResults } from '../agent/web.ts';
 import { connect, getServer, listServers, resultText } from './mcp.ts';
 import type { ToolResult } from './index.ts';
+import { ACADEMIC, ACADEMIC_NAME, ADAPTERS, NEEDS, ON_FIRST, byline, merge, pirate, type AcademicId, type Paper } from './academic.ts';
 
 // Web search through several engines (plan N4). The model sees one web_search tool and picks the kind of search; the
 // server picks the engine: the first in the person's order that is on, not out of quota, not refused and under its daily
@@ -27,12 +28,15 @@ export const Engine = z.discriminatedUnion('type', [
     daily: z.number().int().min(1).max(100_000).nullable().default(null),
     hide: z.boolean().default(true),
   }),
+  // a built-in academic engine (plan N6, tools/academic.ts)
+  z.object({ type: z.literal('academic'), id: z.enum(ACADEMIC), enabled: z.boolean().default(true), daily: z.number().int().min(1).max(100_000).nullable().default(null) }),
 ]);
 export type Engine = z.infer<typeof Engine>;
 const List = z.array(Engine).max(20).refine((l) => new Set(l.map((e) => e.id)).size === l.length, 'An engine is in this list twice');
 export const SearchConfig = z.object({ web: List, news: List, academic: List });
 export type SearchConfig = z.infer<typeof SearchConfig>;
-const DEFAULT: SearchConfig = { web: [{ type: 'ddg', id: 'ddg', enabled: true, daily: null }], news: [], academic: [] };
+const BUILT_IN = ACADEMIC.map((id) => ({ type: 'academic' as const, id, enabled: ON_FIRST[id], daily: null }));
+const DEFAULT: SearchConfig = { web: [{ type: 'ddg', id: 'ddg', enabled: true, daily: null }], news: [], academic: BUILT_IN };
 
 // quota: out until `until` (tomorrow, or what Retry-After said); auth: its key was refused, skipped until the list is saved again
 type State = { mark?: 'quota' | 'auth'; until?: number; why?: string; day?: string; count?: number };
@@ -45,12 +49,35 @@ const used = (s: State) => (s.day === today() ? (s.count ?? 0) : 0);
 
 export const searchConfig = (): SearchConfig => {
   const saved = SearchConfig.safeParse(JSON.parse(getSetting('search_engines') ?? 'null'));
-  return saved.success ? saved.data : DEFAULT;
+  if (!saved.success) return DEFAULT;
+  // a list saved before an engine was built in gets it at the end
+  const academic = saved.data.academic;
+  return { ...saved.data, academic: [...academic, ...BUILT_IN.filter((b) => !academic.some((e) => e.id === b.id))] };
 };
+// What the academic engines need from the person, kept apart from the list (the client only learns whether a key is set):
+// keys (Semantic Scholar's is optional, OpenAlex's required) and the email Crossref and Unpaywall are asked with.
+export const academicKeys = () => JSON.parse(getSetting('search_keys') ?? '{}') as Partial<Record<AcademicId, string>>;
+export const academicEmail = () => getSetting('academic_email') ?? '';
+export function saveAcademic(b: { email?: string; key?: { id: AcademicId; value: string } }) {
+  if (b.email !== undefined) setSetting('academic_email', b.email || null);
+  if (b.key) setSetting('search_keys', JSON.stringify({ ...academicKeys(), [b.key.id]: b.key.value || undefined }));
+  // a new key or email may be what a refused engine was missing
+  for (const id of ACADEMIC) Object.assign(stateOf(id), { mark: undefined, until: undefined, why: undefined });
+  keep();
+}
+// what an engine still needs before it is asked, as the settings page and the router say it
+export function missing(e: Engine) {
+  if (e.type !== 'academic') return null;
+  const need = NEEDS[e.id];
+  if (need === 'key' && !academicKeys()[e.id]) return 'needs an API key';
+  if (need === 'email' && !academicEmail()) return 'needs your email';
+  return null;
+}
 // Saved by the person: a refused key or a used-up plan is taken as fixed (tried again; the day's counts stay), and the
 // MCP tools it names must exist.
 export function saveSearchConfig(c: SearchConfig) {
   for (const e of Object.values(c).flat()) if (e.type === 'mcp' && !getServer(e.server)) throw Object.assign(new Error(`No MCP server ${e.server}`), { status: 400 });
+  if ([...c.web, ...c.news].some((e) => e.type === 'academic')) throw Object.assign(new Error('An academic engine goes in the academic list'), { status: 400 });
   setSetting('search_engines', JSON.stringify(c));
   for (const e of Object.values(c).flat()) Object.assign(stateOf(e.id), { mark: undefined, until: undefined, why: undefined });
   keep();
@@ -61,12 +88,15 @@ export const searchKinds = () => SEARCH_KINDS.filter((k) => searchConfig()[k].so
 
 export function engineName(e: Engine) {
   if (e.type === 'ddg') return 'DuckDuckGo';
+  if (e.type === 'academic') return ACADEMIC_NAME[e.id];
   return `${getServer(e.server)?.name ?? 'a removed MCP server'} / ${e.tool}`;
 }
 
 // For the settings page: each engine's state as a short line.
 export function engineStatus(e: Engine) {
   const s = stateOf(e.id);
+  const need = missing(e);
+  if (need) return { level: 'off' as const, label: need[0].toUpperCase() + need.slice(1) };
   if (s.mark === 'auth') return { level: 'bad' as const, label: 'Key refused', why: s.why };
   if (s.mark === 'quota' && (s.until ?? 0) > Date.now()) return { level: 'bad' as const, label: s.until! >= tomorrow() - 1000 ? 'Out until tomorrow' : `Out until ${new Date(s.until!).toLocaleTimeString()}`, why: s.why };
   const n = used(s);
@@ -84,11 +114,11 @@ const AUTH = /\b(401|403)\b|unauthori[sz]ed|forbidden|invalid.{0,20}(api.?key|to
 // fixes it), or passing (tried again next time).
 function mark(e: Engine, err: Fail | Error) {
   const s = stateOf(e.id);
-  const status = err instanceof Fail ? err.status : undefined;
+  const status = (err as Fail).status; // a Fail, or academic.ts's ApiError
   const msg = err.message.slice(0, 300);
   if (err instanceof Fail && err.passing) return `failed (${msg})`;
   if (status === 402 || status === 429 || QUOTA.test(msg)) {
-    const after = err instanceof Fail ? err.retryAfter : undefined;
+    const after = (err as Fail).retryAfter;
     Object.assign(s, { mark: 'quota', until: after ? Date.now() + after * 1000 : tomorrow(), why: msg });
     keep();
     return after ? `out of quota for ${after}s` : 'out of quota until tomorrow';
@@ -101,8 +131,52 @@ function mark(e: Engine, err: Fail | Error) {
   return `failed (${msg.split('\n')[0].slice(0, 120)})`;
 }
 
-// One engine's answer as the model reads it, and how many results it has (an MCP tool's text is taken whole: 1 if any).
-async function ask(e: Engine, query: string, signal: AbortSignal): Promise<{ text: string; count: number }> {
+export type Found = { title: string; url: string; snippet: string; paper?: Paper };
+const MAX_LINKS = 10;
+// The pages an MCP search tool's text names: its JSON's objects with a url (or link, href), else Markdown links and
+// addresses on their own, the line above taken as the title ("Title: …" / "URL: …" / "Content: …" as many tools write).
+// shortcut: guesses from the shapes search tools commonly answer in; a tool with another shape gives no links (the agent still reads its text)
+export function linksIn(text: string): Found[] {
+  const out = new Map<string, Found>();
+  const label = (v: unknown) => String(v ?? '').replace(/^[\s#>*\d.)-]*(?:(?:title|url|content|snippet|description|summary)\s*:\s*)?/i, '').replace(/\s+/g, ' ').trim();
+  const add = (url: unknown, title: unknown, snippet: unknown) => {
+    if (typeof url !== 'string' || !/^https?:\/\/\S+$/i.test(url) || out.has(url)) return;
+    let host: string;
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      return;
+    }
+    const t = label(title);
+    out.set(url, { url, title: (t && !/https?:\/\//i.test(t) ? t : host).slice(0, 300), snippet: label(snippet).slice(0, 500) });
+  };
+  try {
+    const walk = (v: unknown): void => {
+      if (Array.isArray(v)) return v.forEach(walk);
+      if (!v || typeof v !== 'object') return;
+      const o = v as Record<string, unknown>;
+      const url = o.url ?? o.link ?? o.href;
+      if (typeof url === 'string') add(url, o.title ?? o.name, o.snippet ?? o.description ?? o.content ?? o.text ?? o.summary);
+      else Object.values(o).forEach(walk);
+    };
+    walk(JSON.parse(text));
+  } catch {
+    const lines = text.split('\n');
+    lines.forEach((line, i) => {
+      for (const m of line.matchAll(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g)) add(m[2], m[1], lines[i + 1]);
+      for (const m of line.matchAll(/https?:\/\/[^\s)<>"'\]]+/g)) add(m[0].replace(/[.,;]+$/, ''), lines[i - 1], lines[i + 1]);
+    });
+  }
+  return [...out.values()].slice(0, MAX_LINKS);
+}
+
+// One engine's answer as the model reads it, how many results it has (an MCP tool's text is taken whole: 1 if any),
+// and the pages it names.
+async function ask(e: Engine, query: string, signal: AbortSignal): Promise<{ text: string; count: number; items: Found[]; papers?: Paper[] }> {
+  if (e.type === 'academic') {
+    const papers = await ADAPTERS[e.id](query, signal, e.id === 'crossref' ? academicEmail() : academicKeys()[e.id]);
+    return { text: '', count: papers.length, items: [], papers };
+  }
   if (e.type === 'ddg') {
     const { res, data } = await fetchPage(new URL(`${DDG}?q=${encodeURIComponent(query)}`), signal);
     // its 403 is a block of programs, not a key: only a 429 says to wait
@@ -110,7 +184,7 @@ async function ask(e: Engine, query: string, signal: AbortSignal): Promise<{ tex
     const found = searchResults(data.toString('utf8'));
     // its page with nothing to read: blocked (a check that it is a person) more often than a search with no results
     if (!found.length) throw new Fail('no results could be read from its page (blocked, or nothing found)', undefined, undefined, true);
-    return { text: found.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}${r.snippet ? `\n   ${r.snippet}` : ''}`).join('\n'), count: found.length };
+    return { text: found.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}${r.snippet ? `\n   ${r.snippet}` : ''}`).join('\n'), count: found.length, items: found };
   }
   const row = getServer(e.server);
   if (!row?.enabled) throw new Fail('its MCP server is off or removed');
@@ -118,17 +192,50 @@ async function ask(e: Engine, query: string, signal: AbortSignal): Promise<{ tex
   const r = await client.callTool({ name: e.tool, arguments: { [e.param]: query } }, undefined, { signal, timeout: 60_000 });
   const text = (resultText(r.content) || (r.structuredContent ? JSON.stringify(r.structuredContent) : '')).trim();
   if (r.isError) throw new Fail(text || 'the tool answered with an error');
-  return { text: text.length > MAX_OUT ? `${text.slice(0, MAX_OUT)}\n…[cut]` : text, count: text ? 1 : 0 };
+  return { text: text.length > MAX_OUT ? `${text.slice(0, MAX_OUT)}\n…[cut]` : text, count: text ? 1 : 0, items: linksIn(text).filter((f) => !pirate(f.url)) };
 }
 
+// The model's web_search: the first engine's answer as text.
 export async function webSearch(query: string, kind: SearchKind, signal: AbortSignal): Promise<ToolResult> {
+  const r = await route(query, kind, signal, false);
+  if (!r.ok) return { ok: false, text: r.why };
+  return { ok: true, text: `Searched with ${r.engine}${r.notes.length ? ` (${r.notes.join('; ')})` : ''}.\n\n${r.text}` };
+}
+// A notebook's Find on the web (plan N5): the pages of the first engine that names some, without a model.
+export async function searchLinks(query: string, kind: SearchKind, signal: AbortSignal) {
+  const r = await route(query, kind, signal, true);
+  return r.ok ? { engine: r.engine, notes: r.notes, items: r.items } : { engine: null, notes: [r.why], items: [] };
+}
+
+type Routed = { ok: true; engine: string; notes: string[]; text: string; items: Found[] } | { ok: false; why: string };
+// The papers of the academic engines as one answer: for the model a numbered list, for a notebook each paper a link.
+function papersFound(engines: string[], notes: string[], lists: Paper[][]): Routed {
+  const papers = merge(lists).slice(0, 15);
+  const items = papers.map((p) => ({ title: p.title, url: p.url, snippet: [byline(p), p.abstract.slice(0, 300)].filter(Boolean).join(' — '), paper: p }));
+  const text = papers
+    .map((p, i) => [`${i + 1}. ${p.title}`, byline(p), p.url, p.pdfUrl && `PDF: ${p.pdfUrl}`, p.doi && `DOI: ${p.doi}`, p.abstract && p.abstract.slice(0, 600)].filter(Boolean).join('\n   '))
+    .join('\n');
+  return { ok: true, engine: engines.join(' + '), notes, text, items };
+}
+// links: an answer that names no page counts as nothing found. The academic engines built in are all asked, in order, and
+// their papers merged (one paper once); another engine answers alone, as for the other kinds, and is not asked once
+// papers are found.
+async function route(query: string, kind: SearchKind, signal: AbortSignal, links: boolean): Promise<Routed> {
   const list = searchConfig()[kind].filter((e) => e.enabled);
-  if (!list.length) return { ok: false, text: `No search engine is on for ${kind} search: the user can add one in Tools → Web search.` };
+  if (!list.length) return { ok: false, why: `No search engine is on for ${kind} search: the user can add one in Tools → Web search.` };
   const notes: string[] = []; // why each engine before the one that answered did not
+  const found: Paper[][] = [];
+  const answered: string[] = [];
   let empty = 0;
   for (const e of list) {
     const name = engineName(e);
     const s = stateOf(e.id);
+    if (found.length && e.type !== 'academic') continue;
+    const need = missing(e);
+    if (need) {
+      notes.push(`${name}: ${need}`);
+      continue;
+    }
     if (s.mark === 'auth') {
       notes.push(`${name}: its key was refused`);
       continue;
@@ -145,18 +252,24 @@ export async function webSearch(query: string, kind: SearchKind, signal: AbortSi
     keep();
     try {
       const out = await ask(e, query, signal);
-      if (!out.count) {
-        notes.push(`${name}: nothing found`);
+      if (out.papers) {
+        if (out.papers.length) found.push(out.papers), answered.push(name);
+        else notes.push(`${name}: nothing found`);
+        continue;
+      }
+      if (!(links ? out.items.length : out.count)) {
+        notes.push(`${name}: ${out.count ? 'no page addresses could be read from its answer' : 'nothing found'}`);
         if (++empty >= 2) break; // tried one more: the next ones would likely find nothing too, at a cost
         continue;
       }
-      return { ok: true, text: `Searched with ${name}${notes.length ? ` (${notes.join('; ')})` : ''}.\n\n${out.text}` };
+      return { ok: true, engine: name, notes, text: out.text, items: out.items };
     } catch (err) {
       if (signal.aborted) throw err;
       notes.push(`${name}: ${mark(e, err as Error)}`);
     }
   }
-  return { ok: false, text: `The search gave nothing for "${query}". ${notes.join('; ')}.` };
+  if (found.length) return papersFound(answered, notes, found);
+  return { ok: false, why: `The search gave nothing for "${query}". ${notes.join('; ')}.` };
 }
 
 // The MCP tools that could be search engines, for the settings page: every tool of each server that is on, search-like

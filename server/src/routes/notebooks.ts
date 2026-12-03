@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { all, get, run, tx, UPLOAD_DIR, type AttachmentRow, type NotebookRow } from '../core/db.ts';
@@ -9,12 +9,12 @@ import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
 import { MAX_SOURCES, addNote, getNotebook, notebookSources, readable, saveNote, uniqueName } from '../chat/notebooks.ts';
 import { checkPaidRequest } from '../chat/paid-guard.ts';
-import { assertMayUse } from '../chat/privacy.ts';
+import { assertMayUse, localOnlyMode } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
 import { attachment, deckPptx, fileName, layoutDeck, LOOKS, slidePng, type Deck } from '../chat/slides.ts';
 import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, POSTER_STYLES, recordAgain, retryStudio, reviseSlide, undoRevise, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
 import { compareAction, CompareAction, compareNote, CompareStart, reconcileColumn, startCompare, suggestColumns } from '../chat/compare.ts';
-import { OutlineAsk, ResearchStart, retryResearch, startResearch, suggestOutline } from '../chat/research.ts';
+import { OutlineAsk, ResearchStart, retryResearch, setMade, startResearch, suggestOutline } from '../chat/research.ts';
 import { joinSounds } from '../chat/speech.ts';
 import multer from 'multer';
 import { AUTO } from '../models/auto.ts';
@@ -23,6 +23,9 @@ import { getProvider } from '../models/providers.ts';
 import { embedAllSources, embedChoice, notebookEmbedStatus } from '../rag/embed.ts';
 import { picturesIn, startImages } from '../rag/images.ts';
 import { attachmentIdsOf, dropUnusedAttachments, flushDeleted } from '../chat/store.ts';
+import { fetchSource, paperSource } from '../chat/web-sources.ts';
+import { academicEmail, SEARCH_KINDS, searchLinks } from '../tools/search.ts';
+import { ingest } from './uploads.ts';
 
 export const notebooks = Router();
 
@@ -40,8 +43,13 @@ function view(id: string) {
   );
   const list = notebookSources(id);
   const summaries = summaryStates(id, list);
-  const sources = list.map((s) => ({ id: s.id, name: s.name, mime: s.mime, size: s.size, selected: !!s.selected, note: !!s.note, tokens: sourceTokens(s.id, s.text ?? ''), ocr: jobs.get(s.id), summary: summaries.get(s.id) }));
+  const sources = list.map((s) => ({ id: s.id, name: s.name, mime: s.mime, size: s.size, selected: !!s.selected, note: !!s.note, ...meta(s.meta_json), tokens: sourceTokens(s.id, s.text ?? ''), ocr: jobs.get(s.id), summary: summaries.get(s.id) }));
   return { notebook, sources };
+}
+// what a source found on the web says of where it came from
+function meta(json: string | null) {
+  const m = json ? (JSON.parse(json) as { url?: string; abstract_only?: boolean }) : {};
+  return { url: m.url, abstractOnly: m.abstract_only || undefined };
 }
 // Counting tokens in a multi-megabyte scan on every call adds up (the page asks every few seconds while a scan is read).
 const tokenMemo = new Map<string, { length: number; tokens: number }>();
@@ -115,6 +123,73 @@ notebooks.post('/:id/sources', (req, res) => {
   startImages();
   touch(n.id);
   res.json(view(n.id));
+});
+
+// Find on the web (plan N5): the search engines of Tools → Web search, without a model; then the pages ticked, read and
+// added as sources. Nothing leaves this computer in local-only mode.
+const webAllowed = () => {
+  if (localOnlyMode()) throw new HttpError(400, 'Local only mode is on: nothing is searched or read on the web. Turn it off in Settings → Privacy.');
+};
+notebooks.post('/:id/web/search', async (req, res) => {
+  webAllowed();
+  getNotebook(req.params.id);
+  const { query, kind } = z.object({ query: z.string().trim().min(1).max(300), kind: z.enum(SEARCH_KINDS).default('web') }).parse(req.body);
+  const ac = new AbortController();
+  res.on('close', () => !res.writableEnded && ac.abort());
+  res.json(await searchLinks(query, kind, ac.signal));
+});
+const Url = z.string().trim().url().max(2000);
+// a paper of an academic search (tools/academic.ts Paper), as the search gave it
+const PaperPick = z.object({
+  title: z.string().trim().min(1).max(500),
+  authors: z.array(z.string().max(200)).max(100).default([]),
+  year: z.number().int().nullable().default(null),
+  venue: z.string().max(300).default(''),
+  doi: z.string().max(300).nullable().default(null),
+  arxiv: z.string().max(100).nullable().default(null),
+  url: Url,
+  pdfUrl: Url.nullable().default(null),
+  abstract: z.string().max(20_000).default(''),
+  citations: z.number().int().nullable().default(null),
+});
+const WebPick = z.object({ url: Url, title: z.string().trim().max(300).default(''), engine: z.string().trim().max(200).default(''), paper: PaperPick.optional() });
+notebooks.post('/:id/web/import', async (req, res) => {
+  webAllowed();
+  const n = getNotebook(req.params.id);
+  const { items } = z.object({ items: z.array(WebPick).min(1).max(10) }).parse(req.body);
+  if (notebookSources(n.id).length + items.length > MAX_SOURCES) throw new HttpError(400, `A notebook holds up to ${MAX_SOURCES} sources`);
+  const ac = new AbortController();
+  res.on('close', () => !res.writableEnded && ac.abort());
+  const failed: { url: string; error: string }[] = [];
+  let added = 0;
+  for (const it of items) {
+    const have = new Set(notebookSources(n.id).flatMap((s) => (s.meta_json ? [(JSON.parse(s.meta_json) as { url?: string }).url] : [])));
+    if (have.has(it.url)) {
+      failed.push({ url: it.url, error: 'already a source of this notebook' });
+      continue;
+    }
+    try {
+      const page = it.paper ? await paperSource(it.paper, academicEmail(), ac.signal) : { ...(await fetchSource(it.url, it.title, ac.signal)), abstractOnly: false };
+      const id = randomUUID();
+      writeFileSync(path.join(UPLOAD_DIR, id), page.data);
+      // the AI cites sources by name: one taken gets a number before its extension
+      const taken = new Set(notebookSources(n.id).map((s) => s.name));
+      const dot = page.name.lastIndexOf('.');
+      let name = page.name;
+      for (let k = 2; taken.has(name); k++) name = `${page.name.slice(0, dot)} (${k})${page.name.slice(dot)}`;
+      await ingest(id, name, page.mime, page.data.length, true); // deletes the file when it cannot be read
+      run('INSERT INTO notebook_sources (notebook_id, attachment_id, added_at, meta_json) VALUES (?, ?, ?, ?)', n.id, id, Date.now(), JSON.stringify({ url: it.paper ? it.paper.url : page.url, title: it.title, engine: it.engine, fetched_at: Date.now(), ...(it.paper && { doi: it.paper.doi, authors: it.paper.authors, year: it.paper.year, venue: it.paper.venue, pdf_url: page.mime === 'application/pdf' ? page.url : undefined, abstract_only: page.abstractOnly || undefined }) }));
+      added++;
+    } catch (err) {
+      if (ac.signal.aborted) throw err;
+      failed.push({ url: it.url, error: (err as Error).message });
+    }
+  }
+  if (added) {
+    startImages();
+    touch(n.id);
+  }
+  res.json({ view: view(n.id), failed });
 });
 
 // Selects all the sources for the chats, or leaves them all out.
@@ -341,11 +416,12 @@ notebooks.get('/:id/studio/:outputId/slides/:n.png', (req, res) => {
   res.send(slidePng(slide));
 });
 
-// Renames an output, saves the cards of a deck of flashcards as edited in the app (added, changed, deleted), or gives a
+// Renames an output, records the Studio item made from a research report section's suggestion, saves the cards of a deck of flashcards as edited in the app (added, changed, deleted), or gives a
 // slide deck or an infographic another style (drawn anew in the app; a video's frames are already filmed, so not one).
 notebooks.patch('/:id/studio/:outputId', (req, res) => {
-  const b = z.object({ title: Name, cards: z.array(EditedCard).min(1).max(200), style: z.string() }).partial().parse(req.body);
+  const b = z.object({ title: Name, cards: z.array(EditedCard).min(1).max(200), style: z.string(), made: z.object({ section: z.string().min(1), item: z.string().min(1) }) }).partial().parse(req.body);
   const n = getNotebook(req.params.id);
+  if (b.made) setMade(n.id, req.params.outputId, b.made.section, b.made.item);
   const o = studioOutputs(n.id).find((x) => x.id === req.params.outputId);
   if (!o) throw new HttpError(404, 'Not found');
   if (b.cards && !o.content?.cards) throw new HttpError(400, 'Only a deck of flashcards has cards');

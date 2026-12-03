@@ -2,13 +2,13 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle, BookText, CircleCheck, CircleDashed, NotebookPen, PanelLeftClose, Plus, ScanSearch, StickyNote, X } from 'lucide-react';
+import { AlertTriangle, BookText, CircleCheck, CircleDashed, Globe, NotebookPen, PanelLeftClose, Plus, ScanSearch, StickyNote, X } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
 import { addSources, createNote, prepareSummaries, removeSource, selectAllSources, selectSource } from '@/state/notebooks.ts';
 import { AUTO } from '@/state/models.ts';
 import { useStore } from '@/state/store.ts';
-import { useDestination } from '@/state/privacy.ts';
+import { useCloudBlock, useDestination } from '@/state/privacy.ts';
 import type { NotebookView } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,7 @@ import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import { SOURCE_ACCEPT, sourceFilesOnly } from '@/components/notebooks/sources.ts';
 import StudioByChat, { SummaryTokens } from '@/components/notebooks/StudioTokens.tsx';
 import SummaryDialog from '@/components/notebooks/SummaryDialog.tsx';
+import WebSourcesDialog from '@/components/notebooks/WebSources.tsx';
 
 const busy = (job?: { status: string }) => job?.status === 'queued' || job?.status === 'running';
 
@@ -35,6 +36,8 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
   const [reading, setReading] = useState<{ id: string; name: string } | null>(null); // the source whose summaries are open
   const model = useStore((s) => s.model);
   const { provider, blocked } = useDestination();
+  const offline = useCloudBlock(); // local-only mode: nothing is searched on the web
+  const [finding, setFinding] = useState(false);
   // sources above this are summarised (the server's MIN_SOURCE)
   const large = sources.filter((s) => !s.note && s.tokens > 8000);
   const ready = large.filter((s) => s.summary?.status === 'done' && !s.summary.stale);
@@ -73,6 +76,11 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
         <Button variant="outline" onClick={async () => { const id = await createNote(notebook.id); if (id) onOpenNote(id); }}>
           <NotebookPen /> Create note
         </Button>
+        {!offline && (
+          <Button variant="outline" className="col-span-2" onClick={() => setFinding(true)}>
+            <Globe /> Find on the web
+          </Button>
+        )}
         <input
           ref={input}
           type="file"
@@ -111,14 +119,20 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
                 : undefined;
               return (
                 <li key={s.id} className={cn('group flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-accent/50', s.id === openNote && 'bg-accent')}>
-                  {s.note ? <StickyNote className="size-4 shrink-0 text-amber-500" /> : <FileIcon name={s.name} className="size-4" />}
+                  {s.note ? <StickyNote className="size-4 shrink-0 text-amber-500" /> : s.url ? <Globe className="size-4 shrink-0 text-sky-500" aria-label="From the web" /> : <FileIcon name={s.name} className="size-4" />}
                   {s.note ? (
                     <button type="button" onClick={() => onOpenNote(s.id)} className={cn('min-w-0 flex-1 truncate text-left text-sm hover:underline', !s.selected && 'text-muted-foreground')} title={`Open note "${s.name}"`}>
                       {s.name}
                     </button>
                   ) : (
-                    <span className={cn('min-w-0 flex-1 truncate text-sm', !s.selected && 'text-muted-foreground')} title={s.name}>
+                    <span className={cn('min-w-0 flex-1 truncate text-sm', !s.selected && 'text-muted-foreground')} title={s.url ? `${s.name}
+${s.url}` : s.name}>
                       {s.name}
+                    </span>
+                  )}
+                  {s.abstractOnly && (
+                    <span className="shrink-0 rounded bg-amber-500/10 px-1.5 text-[11px] text-amber-700 dark:text-amber-400" title="Only its abstract: the full text was not found openly">
+                      Abstract only
                     </span>
                   )}
                   {vectors.has(s.id) && <EmbedMark v={vectors.get(s.id)!} model={embedding.st!.model!} />}
@@ -204,6 +218,7 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
         )}
       </div>
       <SummaryDialog notebookId={notebook.id} source={reading} onClose={() => setReading(null)} />
+      <WebSourcesDialog notebookId={notebook.id} open={finding} onClose={() => setFinding(false)} />
     </div>
   );
 }

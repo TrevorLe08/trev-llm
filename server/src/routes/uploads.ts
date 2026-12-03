@@ -124,7 +124,7 @@ export async function uploadFile(file: string, ocr = true) {
 
 // Reads an upload saved as UPLOAD_DIR/<id> and records it; the file is deleted when it cannot be read.
 // ocr: for a notebook source, where scans are read by OCR rather than refused.
-async function ingest(id: string, name: string, type: string, size: number, ocr: boolean) {
+export async function ingest(id: string, name: string, type: string, size: number, ocr: boolean) {
   const file = path.join(UPLOAD_DIR, id);
   const office = OFFICE_EXT.test(name) ? OFFICE_MIME[name.slice(name.lastIndexOf('.') + 1).toLowerCase()] : undefined;
   let mime = office ?? (IMAGE.test(type) || type === 'application/pdf' ? type : 'text/plain');
