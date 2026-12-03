@@ -313,3 +313,57 @@ test('compare: a table being read when the app stopped keeps its rows; the one b
   assert.deepEqual(c.rows.map((r) => [r.status, r.error]), [['done', undefined], ['error', 'Stopped: the app was restarted while this was being read.']]);
   assert.equal(all('SELECT 1 FROM studio_outputs WHERE status = ?', 'running').length, 0);
 });
+
+type Groups = Record<string, { groups: { kind: string; rows: string[]; reason: string }[] }>;
+const groupsOf = async (nb: string, id: string) => ((await idle(nb, id)).content as unknown as { reconcile?: Groups }).reconcile;
+test('reconcile: one call with only the checked answers; made-up rows dropped; groups go when an answer changes', async () => {
+  const nb = await seed('rec');
+  answer = (m) => (sourceOf(m) === 'b.md' ? { content: JSON.stringify({ cells: [{ col: 1, value: 'Bịa', quote: 'Không có trong nguồn chút nào đâu' }, { col: 2, value: 'Bịa', quote: 'Không có trong nguồn chút nào đâu' }] }) } : honest(m));
+  const t = await start(nb, { question: 'Học nhóm', columns: ['Đối tượng', 'Kết quả'] });
+  const [col, other] = t.content.columns;
+  seen.length = 0;
+  answer = () => ({ content: JSON.stringify({ groups: [{ kind: 'differ', rows: [1, 2, 9], reason: 'Khác đối tượng' }, { kind: 'single', rows: [2], reason: 'lặp' }, { kind: 'agree', rows: [0], reason: 'bịa' }] }) });
+  const r = await call('POST', `/notebooks/${nb}/studio/${t.id}/reconcile`, { column: col.id });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(seen.length, 1);
+  const sent = seen[0][1].content;
+  assert.match(sent, /Row 1 \(a\.md\).*\nPassage: "Nghiên cứu A/);
+  assert.match(sent, /Row 2 \(c\.md\)/); // b.md's answer was not found in its source: not sent
+  assert.doesNotMatch(sent, /b\.md|Bịa|--- Source:/); // and no source text, only the answers
+  // row 9 and row 0 do not exist, row 2 is taken already: dropped, and so is the group left empty
+  assert.deepEqual((await groupsOf(nb, t.id))?.[col.id].groups, [{ kind: 'differ', rows: ['rec-a.md', 'rec-c.md'], reason: 'Khác đối tượng' }]);
+
+  // its column's answer read again: those groups no longer hold; another column's do
+  await call('POST', `/notebooks/${nb}/studio/${t.id}/reconcile`, { column: other.id });
+  answer = honest;
+  await act(nb, t.id, { action: 'columns', columns: [{ id: col.id, name: col.name }, { id: other.id, name: other.name }, { name: 'Ở đâu' }] });
+  assert.deepEqual(Object.keys((await groupsOf(nb, t.id)) ?? {}).sort(), [col.id, other.id].sort()); // a new column changes no old answers
+  await act(nb, t.id, { action: 'row', sourceId: 'rec-a.md' });
+  assert.deepEqual((await groupsOf(nb, t.id)) ?? {}, {});
+  // a removed column takes its groups with it
+  answer = () => ({ content: JSON.stringify({ groups: [{ kind: 'agree', rows: [1, 2], reason: 'Giống' }] }) });
+  await call('POST', `/notebooks/${nb}/studio/${t.id}/reconcile`, { column: col.id });
+  await act(nb, t.id, { action: 'columns', columns: [{ id: other.id, name: other.name }, { name: 'Ở đâu' }] });
+  assert.deepEqual((await groupsOf(nb, t.id)) ?? {}, {});
+});
+
+test('reconcile: refused with fewer than 2 checked answers, for an unknown column, and while rows are read', async () => {
+  const nb = await seed('recbad');
+  answer = honest;
+  const t = await start(nb, { columns: ['a', 'b'], sources: ['recbad-a.md'] });
+  seen.length = 0;
+  const post = (column: string, id = t.id) => call('POST', `/notebooks/${nb}/studio/${id}/reconcile`, { column });
+  assert.deepEqual([(await post(t.content.columns[0].id)).status, (await post('nope')).status, (await post('x', 'nope')).status], [400, 404, 404]);
+  assert.equal((await call('POST', `/notebooks/${nb}/studio/${t.id}/reconcile`, {})).status, 400);
+  let release!: () => void;
+  gate = new Promise((r) => (release = r));
+  try {
+    await call('POST', `/notebooks/${nb}/studio/${t.id}/compare`, { action: 'add', sources: ['recbad-b.md'] });
+    assert.equal((await post(t.content.columns[0].id)).status, 409);
+  } finally {
+    release();
+    gate = Promise.resolve();
+  }
+  await idle(nb, t.id);
+  assert.equal(seen.length, 1); // only the added row; nothing sent for the refused ones
+});

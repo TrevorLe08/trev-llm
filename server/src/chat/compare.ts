@@ -48,11 +48,17 @@ export interface CompareRow {
   error?: string;
   cells: Record<string, CompareCell>; // by column id
 }
+// N2: one column's checked answers sorted into groups by the model; each group names its rows, never new quotes.
+export type GroupKind = 'agree' | 'differ' | 'scope' | 'single';
+export interface Reconciled {
+  groups: { kind: GroupKind; rows: string[]; reason: string }[]; // rows: source ids
+}
 export interface Compare {
   title: string;
   question: string;
   columns: { id: string; name: string }[];
   rows: CompareRow[];
+  reconcile?: Record<string, Reconciled>; // by column id; dropped when an answer in that column changes
 }
 
 const ColumnName = z.string().trim().min(1).max(300);
@@ -71,19 +77,21 @@ export const CompareAction = z.discriminatedUnion('action', [
 ]);
 type Options = { topic?: string; sources?: string[]; language?: string; thinking?: 'none' | 'low' | 'medium' | 'high' };
 type Job = { sourceId: string; cols?: string[] }; // cols: only these columns (a row already done); none = all
-type Usage = { prompt_tokens?: number; cached?: number; completion_tokens?: number };
+export type Usage = { prompt_tokens?: number; cached?: number; completion_tokens?: number };
 
 const newId = () => randomUUID().slice(0, 8);
 const contentOf = (id: string) => JSON.parse(get<{ content: string }>('SELECT content FROM studio_outputs WHERE id = ?', id)!.content) as Compare;
 const save = (id: string, c: Compare) => run('UPDATE studio_outputs SET content = ?, updated_at = ? WHERE id = ?', JSON.stringify(c), Date.now(), id);
-function saveRow(id: string, r: CompareRow) {
+// stale: the columns whose answers changed, so their groups no longer hold
+function saveRow(id: string, r: CompareRow, stale: string[] = []) {
   const c = contentOf(id);
   const i = c.rows.findIndex((x) => x.sourceId === r.sourceId);
   if (i < 0) return; // taken out meanwhile
   c.rows[i] = r;
+  for (const col of stale) delete c.reconcile?.[col];
   save(id, c);
 }
-const addUsage = (id: string, u?: Usage) =>
+export const addUsage = (id: string, u?: Usage) =>
   run(
     'UPDATE studio_outputs SET tokens = COALESCE(tokens, 0) + ?, input_tokens = COALESCE(input_tokens, 0) + ?, cached_tokens = COALESCE(cached_tokens, 0) + ?, output_tokens = COALESCE(output_tokens, 0) + ? WHERE id = ?',
     (u?.prompt_tokens ?? 0) + (u?.completion_tokens ?? 0),
@@ -93,14 +101,14 @@ const addUsage = (id: string, u?: Usage) =>
     id,
   );
 
-async function paramsFor(provider: ProviderRow, model: string, thinking: Options['thinking']) {
+export async function paramsFor(provider: ProviderRow, model: string, thinking: Options['thinking']) {
   const info = (await listModels(provider).catch(() => [])).find((i) => i.id === model);
   return { ...apiParams(Params.parse(settingsFor(provider.id, model).params), provider), ...effortParams(info, thinking ?? 'low', provider.kind) };
 }
 
 // One request whose answer must have `shape`, tried again as studio.ts make() does: an outage up to MAX_TRIES times, an
 // answer that cannot be used MAX_PAID times (told what was wrong). Throws the last error.
-async function askJson<T>(
+export async function askJson<T>(
   provider: ProviderRow,
   model: string,
   params: object,
@@ -255,7 +263,7 @@ async function work(id: string, row: StudioOutputRow, provider: ProviderRow, job
       const { error: _e, ...rest } = r;
       // the columns as they are now: one taken out while this row was read is not put back
       const now = new Set(contentOf(id).columns.map((col) => col.id));
-      saveRow(id, { ...rest, status: 'done', cells: Object.fromEntries(Object.entries({ ...r.cells, ...cells }).filter(([k]) => now.has(k))) });
+      saveRow(id, { ...rest, status: 'done', cells: Object.fromEntries(Object.entries({ ...r.cells, ...cells }).filter(([k]) => now.has(k))) }, cols.map((col) => col.id));
     } catch (err) {
       if (signal.aborted) return;
       saveRow(id, { ...r, status: 'error', error: err instanceof Error ? err.message : String(err) });
@@ -264,7 +272,19 @@ async function work(id: string, row: StudioOutputRow, provider: ProviderRow, job
   run("UPDATE studio_outputs SET status = 'done', progress = '', updated_at = ? WHERE id = ?", Date.now(), id);
 }
 
-const pickDocs = (notebookId: string, ids?: string[]) => (ids?.length ? notebookSources(notebookId).filter((s) => ids.includes(s.id) && s.text !== null) : readable(notebookId));
+// A short look at each source, `room` tokens in all: its first summary level when it has one, else its beginning.
+export function lookAt(docs: Source[], room: number) {
+  const each = Math.floor(room / docs.length);
+  return docs.map((s) => {
+    const text = s.text ?? '';
+    const sums = freshSummaries(s.id, text.length)?.filter((r) => r.level === 0);
+    const body = sums?.length ? `[Summary written by AI]\n${sums.map((r) => r.text).join('\n')}` : text;
+    const t = estTokens(body);
+    return `--- Source: ${s.name} ---\n${t > each ? body.slice(0, Math.floor((body.length * each) / t)) : body}`;
+  });
+}
+
+export const pickDocs = (notebookId: string, ids?: string[]) => (ids?.length ? notebookSources(notebookId).filter((s) => ids.includes(s.id) && s.text !== null) : readable(notebookId));
 
 // Starts a table: its rows from the sources picked (the ticked ones when none), the first TRIAL of them read now.
 export function startCompare(notebookId: string, provider: ProviderRow, model: string, input: z.infer<typeof CompareStart>, conversationId: string | null = null) {
@@ -320,6 +340,7 @@ export function compareAction(id: string, a: z.infer<typeof CompareAction>) {
   const fresh = c.columns.filter((col) => !old.has(col.id)).map((col) => col.id);
   const keep = new Set(c.columns.map((col) => col.id));
   for (const r of c.rows) r.cells = Object.fromEntries(Object.entries(r.cells).filter(([k]) => keep.has(k)));
+  if (c.reconcile) c.reconcile = Object.fromEntries(Object.entries(c.reconcile).filter(([k]) => keep.has(k)));
   save(id, c);
   if (fresh.length) launch(id, c.rows.filter((r) => r.status === 'done').map((r) => ({ sourceId: r.sourceId, cols: fresh })));
 }
@@ -329,14 +350,7 @@ export function compareAction(id: string, a: z.infer<typeof CompareAction>) {
 export async function suggestColumns(notebookId: string, provider: ProviderRow, model: string, question: string, sources: string[] | undefined, signal: AbortSignal) {
   const docs = pickDocs(notebookId, sources).slice(0, MAX_ROWS);
   if (!docs.length) throw new HttpError(400, 'Pick at least one source with text.');
-  const room = Math.floor(SUGGEST_ROOM / docs.length);
-  const look = docs.map((s) => {
-    const text = s.text ?? '';
-    const sums = freshSummaries(s.id, text.length)?.filter((r) => r.level === 0);
-    const body = sums?.length ? `[Summary written by AI]\n${sums.map((r) => r.text).join('\n')}` : text;
-    const t = estTokens(body);
-    return `--- Source: ${s.name} ---\n${t > room ? body.slice(0, Math.floor((body.length * room) / t)) : body}`;
-  });
+  const look = lookAt(docs, SUGGEST_ROOM);
   const example = '{"columns": ["a question to ask each source", "..."]}';
   const base: ChatCompletionMessageParam[] = [
     { role: 'system', content: STUDIO_SYSTEM },
@@ -359,13 +373,74 @@ export async function suggestColumns(notebookId: string, provider: ProviderRow, 
 
 // The table as a note (not ticked, so chats do not read it as a source), with [n] after each checked value and the list
 // of Sources the note editor links (client lib/note-citations.ts): "- [1] file.pdf, page 3".
-export function compareMarkdown(c: Compare) {
+// N2: one column's answers sorted into groups (agree, differ, differ in conditions or scope, said by one source only), in
+// one call that reads only that column's checked answers and their quotes, never the sources again. The model may only
+// point at rows: a row number it made up is dropped. Answered once saved.
+const GROUP_KINDS = ['agree', 'differ', 'scope', 'single'] as const;
+const GROUPS_EXAMPLE = '{"groups": [{"kind": "agree", "rows": [1, 3], "reason": "one sentence on what they share"}]}';
+export async function reconcileColumn(id: string, colId: string, signal: AbortSignal) {
+  const row = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', id);
+  if (!row || row.kind !== 'compare' || !row.content) throw new HttpError(404, 'Compare table not found');
+  if (running.has(id)) throw new HttpError(409, 'Rows are being read now: wait for them, or delete the table to stop it.');
+  const c = JSON.parse(row.content) as Compare;
+  const col = c.columns.find((x) => x.id === colId);
+  if (!col) throw new HttpError(404, 'No such column');
+  // only checked answers: one whose passage was not found proves nothing either way
+  const answers = c.rows.flatMap((r) => (r.status === 'done' && r.cells[colId]?.value && r.cells[colId].verified ? [{ r, cell: r.cells[colId] }] : []));
+  if (answers.length < 2) throw new HttpError(400, 'This column needs at least 2 checked answers to compare.');
+  const provider = getProvider(row.provider_id);
+  assertMayUse(provider, convOf(row.conversation_id));
+  checkPaidRequest(provider, { kind: 'studio', conversationId: row.conversation_id, isExplicit: true, peekBypass: true });
+  const o = JSON.parse(row.options) as Options;
+  const base: ChatCompletionMessageParam[] = [
+    { role: 'system', content: STUDIO_SYSTEM },
+    {
+      role: 'user',
+      content:
+        `${c.question ? `The research question: ${c.question}\n` : ''}How sources answered the question "${col.name}", each with the passage it rests on:\n\n` +
+        answers.map(({ r, cell }, i) => `Row ${i + 1} (${r.name}): ${cell.value}\nPassage: "${cell.quote}"`).join('\n\n') +
+        '\n\n---\n\nSort the rows into groups: "agree" (they say the same), "differ" (they say different or opposite things), "scope" (they seem to differ but answer under different conditions, samples, times or definitions), "single" (said by one row only, nothing to compare with). ' +
+        'Every row goes in exactly one group; a group of "agree", "differ" or "scope" has at least 2 rows. Judge only from these answers and passages: do not add facts or quotes. ' +
+        `"reason": one sentence saying what they share or how they differ. Write the reasons in ${o.language ?? 'the language of the answers'}. Reply with one JSON object and nothing else, in this shape:\n${GROUPS_EXAMPLE}`,
+    },
+  ];
+  const shape = z.object({ groups: z.array(z.object({ kind: z.enum(GROUP_KINDS), rows: z.array(z.coerce.number().int()).min(1).max(MAX_ROWS), reason: z.string().trim().min(1).max(600) })).min(1).max(MAX_ROWS) });
+  const ac = new AbortController();
+  signal.addEventListener('abort', () => ac.abort());
+  running.set(id, ac); // deleting the table meanwhile stops it (stopStudio)
+  try {
+    const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true };
+    const v = await askJson(provider, row.model, await paramsFor(provider, row.model, o.thinking), base, shape, GROUPS_EXAMPLE, ac.signal, use, (u) => addUsage(id, u));
+    const seen = new Set<number>();
+    const groups = v.groups
+      .map((g) => ({ ...g, rows: g.rows.filter((n) => n >= 1 && n <= answers.length && !seen.has(n) && seen.add(n)) }))
+      .filter((g) => g.rows.length)
+      .map((g) => ({ kind: g.kind, reason: g.reason, rows: g.rows.map((n) => answers[n - 1].r.sourceId) }));
+    const now = contentOf(id); // read again: nothing else changes it while this holds `running`, but the rows' cells are its own
+    now.reconcile = { ...now.reconcile, [colId]: { groups } };
+    save(id, now);
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(ac.signal.aborted ? 499 : 502, ac.signal.aborted ? 'Stopped' : (err as Error).message);
+  } finally {
+    running.delete(id);
+  }
+}
+
+// [n] for a checked passage, one number per source and page, and the Sources list of a note (client lib/note-citations.ts).
+export function citeRefs() {
   const refs: string[] = [];
-  const ref = (cell: CompareCell) => {
-    const line = `${cell.source}${cell.page ? `, page ${cell.page}` : ''}`;
-    const n = refs.indexOf(line) + 1 || refs.push(line);
-    return ` [${n}]`;
+  return {
+    ref: (c: { source: string; page: number | null }) => {
+      const line = `${c.source}${c.page ? `, page ${c.page}` : ''}`;
+      return ` [${refs.indexOf(line) + 1 || refs.push(line)}]`;
+    },
+    list: () => (refs.length ? `\n## Sources\n\n${refs.map((l, i) => `- [${i + 1}] ${l}`).join('\n')}\n` : ''),
   };
+}
+
+export function compareMarkdown(c: Compare) {
+  const { ref, list } = citeRefs();
   const esc = (s: string) => s.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
   const head = `| Source | ${c.columns.map((col) => esc(col.name)).join(' | ')} |\n|---|${c.columns.map(() => '---').join('|')}|`;
   const rows = c.rows.map(
@@ -378,7 +453,7 @@ export function compareMarkdown(c: Compare) {
         })
         .join(' | ')} |`,
   );
-  return `${c.question ? `**Research question:** ${esc(c.question)}\n\n` : ''}${head}\n${rows.join('\n')}\n${refs.length ? `\n## Sources\n\n${refs.map((l, i) => `- [${i + 1}] ${l}`).join('\n')}\n` : ''}`;
+  return `${c.question ? `**Research question:** ${esc(c.question)}\n\n` : ''}${head}\n${rows.join('\n')}\n${list()}`;
 }
 
 export function compareNote(id: string) {

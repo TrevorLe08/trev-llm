@@ -49,7 +49,7 @@ export function NotebookWorkspace() {
   const { notebook, sources } = data;
   const openNote = sources.some((s) => s.id === note) ? note : null; // a deleted note closes
   const sourcesBody = <SourcesPanel v={data} conversationId={conversationId} openNote={openNote} onOpenNote={setNote} onHide={narrow ? closeDrawer : undefined} />;
-  const studioBody = openNote ? <NoteEditor notebookId={notebook.id} noteId={openNote} sources={sources} onClose={() => setNote(null)} /> : <Studio notebookId={notebook.id} sources={sources} />;
+  const studioBody = openNote ? <NoteEditor notebookId={notebook.id} noteId={openNote} sources={sources} onClose={() => setNote(null)} /> : <Studio notebookId={notebook.id} sources={sources} onOpenNote={setNote} />;
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">

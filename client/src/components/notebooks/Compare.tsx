@@ -1,10 +1,10 @@
 import { Fragment, useState, type KeyboardEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle, Clock, Columns3, Download, NotebookPen, Play, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Clock, Columns3, Download, NotebookPen, Play, Plus, RotateCcw, Scale, Sparkles, X } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { notebookQuery, queryClient, studioQuery } from '@/api/queries.ts';
-import type { CompareContent, NotebookView, StudioOutput } from '@/types.ts';
+import type { CompareContent, GroupKind, NotebookView, StudioOutput } from '@/types.ts';
 import { guard } from '@/state/store.ts';
 import { csv, downloadBlob, mdTable } from '@/lib/study-export.ts';
 import { cn } from '@/lib/utils';
@@ -145,13 +145,68 @@ export function CompareDialog({ notebookId, sources, ready, onClose }: { noteboo
   );
 }
 
+// N2: how the sources' answers in one column sit together (server chat/compare.ts reconcileColumn)
+const GROUPS: Record<GroupKind, { label: string; className: string }> = {
+  agree: { label: 'Agree', className: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400' },
+  differ: { label: 'May conflict: check both passages', className: 'bg-red-500/15 text-red-700 dark:text-red-400' },
+  scope: { label: 'Different conditions', className: 'bg-amber-500/15 text-amber-700 dark:text-amber-400' },
+  single: { label: 'Only one source', className: 'bg-muted text-muted-foreground' },
+};
+
+function Groups({ c, col, busy, onAgain, onClose }: { c: CompareContent; col: { id: string; name: string }; busy: boolean; onAgain: () => void; onClose: () => void }) {
+  const groups = c.reconcile?.[col.id]?.groups ?? [];
+  return (
+    <section className="space-y-3 rounded-xl border p-3" aria-label={`How the answers to ${col.name} compare`}>
+      <div className="flex items-center gap-2">
+        <Scale className="size-4 shrink-0 text-muted-foreground" />
+        <p className="min-w-0 flex-1 truncate text-sm font-medium">{col.name}</p>
+        <Button variant="outline" size="sm" disabled={busy} onClick={onAgain} title="Sorts the checked answers again">
+          {busy ? <Spinner kind="make" className="size-4" /> : <RotateCcw />} Again
+        </Button>
+        <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
+          <X />
+        </Button>
+      </div>
+      {groups.map((g, i) => {
+        const rows = g.rows.flatMap((id) => {
+          const r = c.rows.find((x) => x.sourceId === id);
+          const cell = r?.cells[col.id];
+          return r && cell?.value ? [{ r, cell }] : [];
+        });
+        return (
+          <div key={i} className="space-y-2">
+            <p className="text-sm">
+              <span className={cn('mr-2 rounded-full px-2 py-0.5 text-xs font-medium', GROUPS[g.kind].className)}>{GROUPS[g.kind].label}</span>
+              <Rich text={g.reason} />
+            </p>
+            {/* differ: the passages side by side, to see the clash in the sources' own words */}
+            <div className={cn('grid gap-2', g.kind === 'differ' && rows.length > 1 && 'sm:grid-cols-2')}>
+              {rows.map(({ r, cell }) => (
+                <div key={r.sourceId} className="space-y-1">
+                  <p className="text-sm">
+                    <span className="font-medium">{r.name}:</span> <Rich text={cell.value} />
+                  </p>
+                  {g.kind === 'differ' && <Source c={cell} />}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+      <p className="text-xs text-muted-foreground">Sorted by the model from the checked answers and their passages only (⚠ answers are left out). Open an answer in the table to read its passage.</p>
+    </section>
+  );
+}
+
 export function CompareTable({ notebookId, o }: { notebookId: string; o: StudioOutput }) {
   const c = o.content as unknown as CompareContent;
   const { data: nb } = useQuery(notebookQuery(notebookId));
   const [open, setOpen] = useState<{ row: string; col: string } | null>(null);
   const [editing, setEditing] = useState<Col[] | null>(null);
   const [adding, setAdding] = useState<string[]>([]);
-  const busy = o.status === 'running';
+  const [shownGroups, setShownGroups] = useState<string | null>(null); // a column id
+  const [sorting, setSorting] = useState<string | null>(null);
+  const busy = o.status === 'running' || !!sorting;
   const left = c.rows.filter((r) => r.status !== 'done').length;
   const present = new Set(nb?.sources.map((s) => s.id));
   const candidates = nb?.sources.filter((s) => !c.rows.some((r) => r.sourceId === s.id)) ?? [];
@@ -192,6 +247,16 @@ export function CompareTable({ notebookId, o }: { notebookId: string; o: StudioO
     const table = mdTable([['Source', ...c.columns.map((col) => col.name)], ...c.rows.map((r) => [r.name, ...c.columns.map((col) => cellText(r.status, r.cells[col.id]?.value))])]);
     downloadBlob(`${o.title}.md`, new Blob([`# ${o.title}\n\n${c.question ? `${c.question}\n\n` : ''}${table}\n`], { type: 'text/markdown;charset=utf-8' }));
   };
+  const checked = (col: string) => c.rows.filter((r) => r.status === 'done' && r.cells[col]?.value && r.cells[col].verified).length;
+  const reconcile = async (col: string) => {
+    setSorting(col);
+    const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}/reconcile`, 'POST', { column: col }));
+    setSorting(null);
+    if (!list) return;
+    queryClient.setQueryData(studioQuery(notebookId).queryKey, list);
+    setShownGroups(col);
+  };
+  const groupsCol = c.columns.find((col) => col.id === shownGroups && c.reconcile?.[col.id]);
   const toggle = (row: string, col: string) => setOpen(open?.row === row && open.col === col ? null : { row, col });
   const onKey = (e: KeyboardEvent, row: string, col: string) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle(row, col));
 
@@ -239,7 +304,20 @@ export function CompareTable({ notebookId, o }: { notebookId: string; o: StudioO
               <th className="px-3 py-2 font-medium">Source</th>
               {c.columns.map((col) => (
                 <th key={col.id} className="min-w-48 px-3 py-2 font-medium">
-                  {col.name}
+                  <span className="flex items-start gap-1">
+                    <span className="flex-1">{col.name}</span>
+                    <Button
+                      variant={shownGroups === col.id ? 'secondary' : 'ghost'}
+                      size="icon-xs"
+                      className="-my-0.5 shrink-0"
+                      disabled={sorting === col.id || (!c.reconcile?.[col.id] && (busy || checked(col.id) < 2))}
+                      aria-label={`Compare the answers to ${col.name}`}
+                      title={c.reconcile?.[col.id] ? 'Show where the answers agree and differ' : checked(col.id) < 2 ? 'Needs at least 2 checked answers' : 'Sort the answers: agree, differ, different conditions, only one source'}
+                      onClick={() => (c.reconcile?.[col.id] ? setShownGroups(shownGroups === col.id ? null : col.id) : void reconcile(col.id))}
+                    >
+                      {sorting === col.id ? <Spinner kind="make" className="size-3.5" /> : <Scale />}
+                    </Button>
+                  </span>
                 </th>
               ))}
             </tr>
@@ -307,6 +385,7 @@ export function CompareTable({ notebookId, o }: { notebookId: string; o: StudioO
           </tbody>
         </table>
       </div>
+      {groupsCol && <Groups c={c} col={groupsCol} busy={busy} onAgain={() => void reconcile(groupsCol.id)} onClose={() => setShownGroups(null)} />}
       <p className="text-xs text-muted-foreground">Click an answer to see the passage it came from. ⚠ marks one whose passage was not found in the source: check it before trusting it. — means the source does not say.</p>
       {editing && (
         <Dialog open onOpenChange={(v) => !v && setEditing(null)}>

@@ -1,11 +1,11 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useMatch, useNavigate } from 'react-router';
-import { AlertTriangle, RotateCcw, ChartNoAxesCombined, ChevronDown, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, MessageSquare, Mic, MoreVertical, Network, Pencil, Podcast, Presentation, Table2, Trash2, Clapperboard, Columns3 } from 'lucide-react';
+import { AlertTriangle, RotateCcw, ChartNoAxesCombined, ChevronDown, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, MessageSquare, Mic, MoreVertical, Network, Pencil, Podcast, Presentation, Table2, Trash2, Clapperboard, Columns3, FileSearch } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { conversationsQuery, queryClient, studioQuery } from '@/api/queries.ts';
-import type { Cited, CompareContent, InfographicContent, NotebookView, Podcast as PodcastContent, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
+import { conversationsQuery, notebookQuery, queryClient, studioQuery } from '@/api/queries.ts';
+import type { Cited, CompareContent, ResearchContent, InfographicContent, NotebookView, Podcast as PodcastContent, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
 import PodcastPlayer from '@/components/notebooks/PodcastPlayer.tsx';
 import VideoPlayer from '@/components/notebooks/VideoPlayer.tsx';
 import { send } from '@/state/chat.ts';
@@ -28,6 +28,7 @@ import type { DeckView } from '@/components/notebooks/HtmlSlide.tsx';
 import { DataTable, Faq, Flashcards, KeyPoints, Quiz, StudyGuide, SummaryView, unverified } from '@/components/notebooks/StudyViews.tsx';
 import { CreateDialog, PromptDialog, type StudioKind } from '@/components/notebooks/StudioDialogs.tsx';
 import { CompareDialog, CompareTable, type Who } from '@/components/notebooks/Compare.tsx';
+import { ResearchDialog, ResearchView } from '@/components/notebooks/Research.tsx';
 import { onReply } from '@/components/ui-intelligent/compose.ts';
 
 // What Studio can make; the server has the request and JSON shape of each (server/src/chat/studio.ts).
@@ -118,6 +119,14 @@ const KINDS: StudioKind[] = [
     topic: { label: 'Research question', hints: [] }, // its own dialog (Compare.tsx)
   },
   {
+    kind: 'research',
+    label: 'Research report',
+    icon: FileSearch,
+    bg: 'bg-teal-500/15',
+    text: 'text-teal-600',
+    topic: { label: 'Research question', hints: [] }, // its own dialog (Research.tsx)
+  },
+  {
     kind: 'table',
     label: 'Data table',
     hidden: true,
@@ -132,8 +141,19 @@ const SPLIT = new Set(['summary', 'studyguide']);
 
 // Studio on the notebook page: a tile opens the dialog of what to make (from which sources, how), made with the model
 // in the top bar; below, what was made (newest first; one being made updates by itself), each with a ⋮ menu.
-export default function Studio({ notebookId, sources }: { notebookId: string; sources: NotebookView['sources'] }) {
+// The items that open while being made: they fill in part by part.
+const LIVE = new Set(['compare', 'research']);
+
+export default function Studio({ notebookId, sources, onOpenNote }: { notebookId: string; sources: NotebookView['sources']; onOpenNote?: (id: string) => void }) {
   const { data: outputs = [] } = useQuery(studioQuery(notebookId));
+  // a research report saved its note in the background: the sources list gets it (once per note, so a deleted one is not fetched for again)
+  const fetched = useRef(new Set<string>());
+  useEffect(() => {
+    const fresh = outputs.flatMap((o) => (o.kind === 'research' && (o.content as unknown as ResearchContent | null)?.noteId) || []).filter((id) => !fetched.current.has(id) && !sources.some((s) => s.id === id));
+    if (!fresh.length) return;
+    fresh.forEach((id) => fetched.current.add(id));
+    void queryClient.invalidateQueries({ queryKey: notebookQuery(notebookId).queryKey });
+  }, [outputs, sources, notebookId]);
   const prices = usePrices();
   const studioTotal = studioByChat(outputs, prices).total;
   const { provider, blocked } = useDestination();
@@ -244,7 +264,7 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
                       })()
                     )}
                     {/* a podcast whose voices failed still opens: its script is there; a compare table opens while its rows are read */}
-                    <button type="button" className="min-w-0 flex-1 truncate text-left text-sm disabled:cursor-default" disabled={(o.status === 'running' && o.kind !== 'compare') || !o.content} onClick={() => setOpen(o)} title={o.title}>
+                    <button type="button" className="min-w-0 flex-1 truncate text-left text-sm disabled:cursor-default" disabled={(o.status === 'running' && !LIVE.has(o.kind)) || !o.content} onClick={() => setOpen(o)} title={o.title}>
                       {o.title}
                     </button>
                     <DropdownMenu modal={false}>
@@ -278,6 +298,7 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
                       o.tokens && `${fmtTokens(o.tokens)} tokens`,
                       cost && `${cost.estimated ? '~' : ''}${fmtUsd(cost.usd)}`,
                       o.kind === 'compare' && o.content && `${(o.content as unknown as CompareContent).rows.filter((r) => r.status === 'done').length}/${(o.content as unknown as CompareContent).rows.length} rows`,
+                      o.kind === 'research' && o.content && o.status !== 'done' && `${(o.content as unknown as ResearchContent).sections.filter((r) => r.status === 'done').length}/${(o.content as unknown as ResearchContent).sections.length} sections`,
                       o.status === 'running' ? o.progress || (o.tries > 1 ? `trying again (${o.tries})…` : o.kind === 'podcast' ? 'writing the script…' : o.kind === 'video' ? 'making the slides…' : 'making…') : o.tries > 1 && `${o.tries} tries`,
                     ]
                       .filter(Boolean)
@@ -301,9 +322,11 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
           </ul>
         </>
       )}
-      {open && <OutputDialog notebookId={notebookId} o={outputs.find((x) => x.id === open.id) ?? open} onClose={() => setOpen(null)} onSaveCards={(cards) => saveCards(open, cards)} onExplain={explain} />}
+      {open && <OutputDialog notebookId={notebookId} o={outputs.find((x) => x.id === open.id) ?? open} onClose={() => setOpen(null)} onSaveCards={(cards) => saveCards(open, cards)} onExplain={explain} onOpenNote={onOpenNote} />}
       {creating?.kind === 'compare' ? (
         <CompareDialog notebookId={notebookId} sources={sources} ready={ready} onClose={() => setCreating(null)} />
+      ) : creating?.kind === 'research' ? (
+        <ResearchDialog notebookId={notebookId} sources={sources} ready={ready} onClose={() => setCreating(null)} />
       ) : (
         creating && <CreateDialog k={creating} sources={sources} onCreate={(o) => make(creating.kind, o)} onClose={() => setCreating(null)} />
       )}
@@ -339,6 +362,8 @@ function Warnings({ o }: { o: StudioOutput }) {
   const items: Cited[] =
     o.kind === 'compare'
       ? (c as unknown as CompareContent | null)?.rows.flatMap((r) => Object.values(r.cells).filter((x) => x.value)) ?? []
+      : o.kind === 'research'
+      ? (c as unknown as ResearchContent | null)?.sections.flatMap((s) => s.points ?? []) ?? []
       : [c?.cards, c?.questions, c?.sections, c?.rows, c?.points?.filter((p) => typeof p !== 'string'), c?.summary?.sections, c?.faq, c?.table?.rows].flatMap((x): Cited[] => x ?? []);
   const off = unverified(items);
   const short = [left.length > 0 && `${left.length}/${o.sources.length} sources partly read`, off > 0 && `${off} unchecked`].filter(Boolean);
@@ -356,6 +381,8 @@ function Warnings({ o }: { o: StudioOutput }) {
             <p>
               {o.kind === 'compare'
                 ? `Too long to read whole, so each was read at the passages nearest each column: ${left.map((s) => s.name).join(', ')}.`
+                : o.kind === 'research'
+                ? 'Each section was written from the passages nearest it, not from the whole sources.'
                 : o.options.topic
                 ? `Only the passages most about the focus were read: ${left.map((s) => `${s.name} (${s.part === 'part' ? 'some passages' : 'none on this focus'})`).join(', ')}.`
                 : `Too long to read whole, so passages spread over each were read: ${left.map((s) => `${s.name} (${s.part === 'part' ? 'excerpts' : 'not read'})`).join(', ')}.`}
@@ -373,7 +400,7 @@ function Warnings({ o }: { o: StudioOutput }) {
 }
 
 // Also opened from a chat that started the item (components/chat/StudioInChat.tsx).
-export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }: { notebookId: string; o: StudioOutput; onClose: () => void; onSaveCards: (cards: StudioCard[]) => Promise<boolean>; onExplain: (text: string) => void }) {
+export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain, onOpenNote }: { notebookId: string; o: StudioOutput; onClose: () => void; onSaveCards: (cards: StudioCard[]) => Promise<boolean>; onExplain: (text: string) => void; onOpenNote?: (id: string) => void }) {
   useEffect(() => onReply(onClose), [onClose]); // Reply on its text (right-click menu): close, so the chat it went to shows
   // a deck or an infographic in another style: saved, then drawn anew from the list the server sends back
   const restyle = async (style: string) => {
@@ -405,6 +432,8 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }:
         <div data-selectable data-studio={o.kind} className={cn('relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto', SPLIT.has(o.kind) && '@container flex flex-col')}>
           {o.kind === 'compare' && o.content ? (
             <CompareTable notebookId={notebookId} o={o} />
+          ) : o.kind === 'research' && o.content ? (
+            <ResearchView notebookId={notebookId} o={o} onOpenNote={onOpenNote} />
           ) : o.kind === 'video' && o.content?.slides && o.content.narration ? (
             <VideoPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} deck={{ ...(o.content as DeckView), pictures: `/api/notebooks/${notebookId}/studio/${o.id}` }} narration={o.content.narration} />
           ) : o.kind === 'podcast' && o.content?.lines ? (

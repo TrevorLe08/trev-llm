@@ -13,7 +13,8 @@ import { assertMayUse } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
 import { attachment, deckPptx, fileName, layoutDeck, LOOKS, slidePng, type Deck } from '../chat/slides.ts';
 import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, POSTER_STYLES, recordAgain, retryStudio, reviseSlide, undoRevise, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
-import { compareAction, CompareAction, compareNote, CompareStart, startCompare, suggestColumns } from '../chat/compare.ts';
+import { compareAction, CompareAction, compareNote, CompareStart, reconcileColumn, startCompare, suggestColumns } from '../chat/compare.ts';
+import { OutlineAsk, ResearchStart, retryResearch, startResearch, suggestOutline } from '../chat/research.ts';
 import { joinSounds } from '../chat/speech.ts';
 import multer from 'multer';
 import { AUTO } from '../models/auto.ts';
@@ -277,6 +278,33 @@ notebooks.post('/:id/studio/:outputId/compare', (req, res) => {
   res.json(studioOutputs(n.id));
 });
 
+// One column's answers sorted into agree / differ / scope / single groups; answered once saved.
+notebooks.post('/:id/studio/:outputId/reconcile', async (req, res) => {
+  const { column } = z.object({ column: z.string().min(1).max(100) }).parse(req.body);
+  const n = getNotebook(req.params.id);
+  if (!studioOutputs(n.id).some((x) => x.id === req.params.outputId)) throw new HttpError(404, 'Not found');
+  const ac = new AbortController();
+  res.on('close', () => !res.writableEnded && ac.abort());
+  await reconcileColumn(req.params.outputId, column, ac.signal);
+  res.json(studioOutputs(n.id));
+});
+
+// A research report (chat/research.ts): an outline suggested from the question, then the report from the outline as edited.
+notebooks.post('/:id/studio/outline', async (req, res) => {
+  const b = Who.and(OutlineAsk).parse(req.body);
+  const n = getNotebook(req.params.id);
+  const provider = whoFor(n.id, b);
+  const ac = new AbortController();
+  res.on('close', () => !res.writableEnded && ac.abort());
+  res.json({ sections: await suggestOutline(n.id, provider, b.model, b, ac.signal) });
+});
+notebooks.post('/:id/studio/research', (req, res) => {
+  const b = Who.and(ResearchStart).parse(req.body);
+  const n = getNotebook(req.params.id);
+  startResearch(n.id, whoFor(n.id, b), b.model, b, b.conversationId);
+  res.json(studioOutputs(n.id));
+});
+
 // A compare table saved as a note, not ticked.
 notebooks.post('/:id/studio/:outputId/note', (req, res) => {
   const n = getNotebook(req.params.id);
@@ -418,7 +446,8 @@ notebooks.get('/:id/studio/:outputId/video.mp4', (req, res) => {
 notebooks.post('/:id/studio/:outputId/retry', (req, res) => {
   const n = getNotebook(req.params.id);
   if (!studioOutputs(n.id).some((x) => x.id === req.params.outputId)) throw new HttpError(404, 'Not found');
-  retryStudio(req.params.outputId);
+  if (get("SELECT 1 FROM studio_outputs WHERE id = ? AND kind = 'research'", req.params.outputId)) retryResearch(req.params.outputId);
+  else retryStudio(req.params.outputId);
   res.json(studioOutputs(n.id));
 });
 

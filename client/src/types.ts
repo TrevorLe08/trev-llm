@@ -339,11 +339,39 @@ export interface CompareRow {
   error?: string;
   cells: Record<string, CompareCell>; // by column id
 }
+export type GroupKind = 'agree' | 'differ' | 'scope' | 'single';
 export interface CompareContent {
   title: string;
   question: string;
   columns: { id: string; name: string }[];
   rows: CompareRow[];
+  // a column's checked answers sorted into groups (rows: source ids), by column id
+  reconcile?: Record<string, { groups: { kind: GroupKind; rows: string[]; reason: string }[] }>;
+}
+
+// A research report (server/src/chat/research.ts): sections written one by one from the outline the person edited,
+// each point with the quote it rests on; saved as a note (noteId) once whole.
+export interface ResearchPoint extends Cited {
+  text: string;
+}
+export interface ResearchSection {
+  id: string;
+  heading: string;
+  query: string;
+  status: 'pending' | 'running' | 'done' | 'error';
+  error?: string;
+  points?: ResearchPoint[];
+}
+export interface ResearchContent {
+  title: string;
+  question: string;
+  template: 'briefing' | 'review' | 'compare' | 'custom';
+  instructions: string;
+  sections: ResearchSection[];
+  intro?: string;
+  conclusionHeading?: string;
+  conclusion?: string;
+  noteId?: string;
 }
 
 export type PosterStyle = 'dashboard' | 'report' | 'insights' | 'midnight' | 'pastel' | 'editorial' | 'pop' | 'forest' | 'ocean' | 'blueprint' | 'minimal';

@@ -1,0 +1,266 @@
+import { randomUUID } from 'node:crypto';
+import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import { z } from 'zod';
+import { all, get, run, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
+import { HttpError } from '../core/http.ts';
+import { getProvider } from '../models/providers.ts';
+import { addUsage, askJson, citeRefs, compareMarkdown, lookAt, paramsFor, pickDocs, type Compare } from './compare.ts';
+import { estTokens } from './context.ts';
+import { addNote, notebookSources } from './notebooks.ts';
+import { checkPaidRequest } from './paid-guard.ts';
+import { assertMayUse } from './privacy.ts';
+import { convOf, running, STUDIO_SYSTEM, studioSample, verifyCites } from './studio.ts';
+
+// Research report (Studio kind "research", STORM made small): the person writes a question and edits an outline the
+// model suggests; then each section is written in a call of its own from the passages nearest its query (SECTION_ROOM
+// tokens), every point with a quote checked against its source; then the opening and the conclusion from the sections
+// alone, never the sources again. The report is saved as a note that is not ticked. A section that fails fails the
+// report, and Retry writes only the sections not done.
+const SECTION_ROOM = 6000; // tokens of passages one section is written from
+const OUTLINE_ROOM = 6000; // tokens of all the sources read to suggest an outline
+const TABLE_ROOM = 3000; // tokens of a compare table read with them
+const MAX_SECTIONS = 10;
+const MAX_POINT = 1500; // characters
+
+export const TEMPLATES = {
+  briefing: 'a briefing: the key facts and what they mean, for someone who has to decide or act on them',
+  review: 'a literature review: what the sources study, how, what they find, where they agree or disagree, and what is still open',
+  compare: 'a comparison of the sources: section by section, how each one answers and where they differ',
+  custom: "the report the person describes below",
+} as const;
+type Template = keyof typeof TEMPLATES;
+
+export interface ResearchPoint {
+  text: string;
+  source: string;
+  quote: string;
+  verified: boolean;
+  page: number | null;
+  attachment_id?: string;
+  start?: number;
+  length?: number;
+}
+export interface ResearchSection {
+  id: string;
+  heading: string;
+  query: string; // what its passages are searched with
+  status: 'pending' | 'running' | 'done' | 'error';
+  error?: string;
+  points?: ResearchPoint[];
+}
+export interface Research {
+  title: string;
+  question: string;
+  template: Template;
+  instructions: string;
+  sections: ResearchSection[];
+  intro?: string;
+  conclusionHeading?: string;
+  conclusion?: string;
+  noteId?: string; // the note it was saved as
+}
+
+const Heading = z.string().trim().min(1).max(200);
+const OutlineItem = z.object({ heading: Heading, query: z.string().trim().max(300).default('') });
+const Shared = {
+  question: z.string().trim().min(1).max(2000),
+  template: z.enum(['briefing', 'review', 'compare', 'custom']).default('briefing'),
+  instructions: z.string().trim().max(2000).default(''),
+  sources: z.array(z.string().min(1)).max(500).optional(),
+  language: z.string().trim().min(1).max(40).optional(),
+};
+const needsWords = (b: { template: string; instructions: string }) => b.template !== 'custom' || !!b.instructions;
+const CUSTOM_ASK = { message: 'Say what the report should be: the custom template needs a request.', path: ['instructions'] };
+export const OutlineAsk = z.object({ ...Shared, compareId: z.string().min(1).optional() }).refine(needsWords, CUSTOM_ASK);
+export const ResearchStart = z
+  .object({ ...Shared, outline: z.array(OutlineItem).min(2).max(MAX_SECTIONS), thinking: z.enum(['none', 'low', 'medium', 'high']).optional() })
+  .refine(needsWords, CUSTOM_ASK);
+type Options = { topic: string; sources: string[]; language?: string; thinking?: 'none' | 'low' | 'medium' | 'high' }; // topic: the question, shown as its prompt
+
+const contentOf = (id: string) => JSON.parse(get<{ content: string }>('SELECT content FROM studio_outputs WHERE id = ?', id)!.content) as Research;
+const save = (id: string, r: Research) => run('UPDATE studio_outputs SET content = ?, title = ?, updated_at = ? WHERE id = ?', JSON.stringify(r), r.title, Date.now(), id);
+const kindAsk = (r: { question: string; template: Template; instructions: string }) =>
+  `The research question: ${r.question}\nThe report is ${TEMPLATES[r.template]}.${r.instructions ? `\nWhat the person asks of it: ${r.instructions}` : ''}\n`;
+const languageOf = (language?: string) => language ?? 'the language of the research question';
+
+// The outline to start from: the question, the template, a short look at each source and, if picked, a compare table of
+// this notebook (its values and the sources they come from). Answered once written.
+const OUTLINE_EXAMPLE = '{"sections": [{"heading": "a section title", "query": "words to search the sources with for it"}]}';
+export async function suggestOutline(notebookId: string, provider: ProviderRow, model: string, b: z.infer<typeof OutlineAsk>, signal: AbortSignal) {
+  const docs = pickDocs(notebookId, b.sources);
+  if (!docs.length) throw new HttpError(400, 'No source is ticked: tick the sources to read, then try again.');
+  let table = '';
+  if (b.compareId) {
+    const t = get<StudioOutputRow>("SELECT * FROM studio_outputs WHERE id = ? AND notebook_id = ? AND kind = 'compare'", b.compareId, notebookId);
+    if (!t?.content) throw new HttpError(404, 'Compare table not found');
+    const md = compareMarkdown(JSON.parse(t.content) as Compare);
+    const n = estTokens(md);
+    table = `\n\nA compare table made from these sources:\n${n > TABLE_ROOM ? md.slice(0, Math.floor((md.length * TABLE_ROOM) / n)) : md}`;
+  }
+  const base: ChatCompletionMessageParam[] = [
+    { role: 'system', content: STUDIO_SYSTEM },
+    {
+      role: 'user',
+      content:
+        `${lookAt(docs, OUTLINE_ROOM).join('\n\n')}${table}\n\n---\n\n${kindAsk(b)}` +
+        'Suggest its outline: 4 to 8 sections in the order they are read, not counting the opening and the conclusion (they are written later). ' +
+        '"heading": the section title; "query": a few words to search the sources with for what goes in it. Use only what these sources cover. ' +
+        `Write in ${languageOf(b.language)}. Reply with one JSON object and nothing else, in this shape:\n${OUTLINE_EXAMPLE}`,
+    },
+  ];
+  const shape = z.object({ sections: z.array(OutlineItem).min(2).max(MAX_SECTIONS * 2) });
+  const use = { kind: 'studio' as const, notebookId, explicit: true };
+  try {
+    const v = await askJson(provider, model, await paramsFor(provider, model, 'low'), base, shape, OUTLINE_EXAMPLE, signal, use, () => {});
+    return v.sections.slice(0, MAX_SECTIONS).map((s) => ({ heading: s.heading, query: s.query || s.heading }));
+  } catch (err) {
+    throw new HttpError(signal.aborted ? 499 : 502, signal.aborted ? 'Stopped' : `The outline could not be made: ${(err as Error).message}`);
+  }
+}
+
+export function startResearch(notebookId: string, provider: ProviderRow, model: string, b: z.infer<typeof ResearchStart>, conversationId: string | null = null) {
+  const docs = pickDocs(notebookId, b.sources);
+  if (!docs.length) throw new HttpError(400, b.sources?.length ? 'None of the chosen sources has text to read.' : 'No source is ticked: tick the sources to read, then try again.');
+  const id = randomUUID();
+  const now = Date.now();
+  const content: Research = {
+    title: b.question.slice(0, 120),
+    question: b.question,
+    template: b.template,
+    instructions: b.instructions,
+    sections: b.outline.map((s) => ({ id: randomUUID().slice(0, 8), heading: s.heading, query: s.query || s.heading, status: 'pending' })),
+  };
+  const options: Options = { topic: b.question, sources: docs.map((s) => s.id), language: b.language, thinking: b.thinking };
+  const used = docs.map((s) => ({ id: s.id, name: s.name, part: 'part' }));
+  run(
+    "INSERT INTO studio_outputs (id, notebook_id, kind, title, status, content, provider_id, model, options, sources, conversation_id, created_at, updated_at) VALUES (?, ?, 'research', ?, 'done', ?, ?, ?, ?, ?, ?, ?, ?)",
+    id, notebookId, content.title, JSON.stringify(content), provider.id, model, JSON.stringify(options), JSON.stringify(used), conversationId, now, now,
+  );
+  launch(id);
+  return id;
+}
+
+// Retry: the sections not written, then the opening, the conclusion and the note.
+export function retryResearch(id: string) {
+  const row = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', id);
+  if (!row || row.kind !== 'research' || !row.content) throw new HttpError(404, 'Not found');
+  if (running.has(id)) throw new HttpError(409, 'It is being made now');
+  if (row.status !== 'error') throw new HttpError(400, 'Only an item that failed can be tried again');
+  launch(id);
+}
+
+function launch(id: string) {
+  const row = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', id)!;
+  const provider = getProvider(row.provider_id); // gone: 404, and the report stays as it was
+  assertMayUse(provider, convOf(row.conversation_id));
+  checkPaidRequest(provider, { kind: 'studio', conversationId: row.conversation_id, isExplicit: true, peekBypass: true });
+  run("UPDATE studio_outputs SET status = 'running', error = NULL, progress = '', updated_at = ? WHERE id = ?", Date.now(), id);
+  const ac = new AbortController();
+  running.set(id, ac);
+  void work(id, row, provider, ac.signal).finally(() => running.delete(id));
+}
+
+const POINTS_EXAMPLE = '{"points": [{"text": "one point in one to three sentences", "source": "the file name", "quote": "words copied exactly from that source"}]}';
+const Points = z.object({
+  points: z
+    .array(z.object({ text: z.string().trim().min(1).max(MAX_POINT), source: z.string().trim().default(''), quote: z.string().trim().default('') }))
+    .min(1)
+    .max(12),
+});
+const ENDS_EXAMPLE = '{"title": "the report title", "intro": "the opening paragraph", "conclusion_heading": "Conclusion", "conclusion": "the conclusion"}';
+const Ends = z.object({
+  title: z.string().trim().min(1).max(200),
+  intro: z.string().trim().min(1).max(3000),
+  conclusion_heading: z.string().trim().min(1).max(100).default('Conclusion'),
+  conclusion: z.string().trim().min(1).max(3000),
+});
+
+async function work(id: string, row: StudioOutputRow, provider: ProviderRow, signal: AbortSignal) {
+  const o = JSON.parse(row.options) as Options;
+  const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true };
+  const onUsage = (u?: Parameters<typeof addUsage>[1]) => addUsage(id, u);
+  let params: object = {};
+  try {
+    params = await paramsFor(provider, row.model, o.thinking);
+  } catch {
+    // its settings could not be read: the defaults
+  }
+  const r = contentOf(id);
+  const docs = notebookSources(row.notebook_id).filter((s) => o.sources.includes(s.id) && s.text !== null);
+  const todo = r.sections.filter((s) => s.status !== 'done');
+  for (const [i, s] of todo.entries()) {
+    if (signal.aborted) return;
+    run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Writing ${s.heading} (${i + 1}/${todo.length})`, Date.now(), id);
+    Object.assign(s, { status: 'running', error: undefined });
+    save(id, r);
+    try {
+      if (!docs.length) throw new Error('None of its sources is in the notebook any more.');
+      const sample = await studioSample(docs, SECTION_ROOM, s.query);
+      if (!sample.text) throw new Error('Nothing in the sources matches this section.');
+      const others = r.sections.filter((x) => x.id !== s.id).map((x) => `- ${x.heading}`).join('\n');
+      const base: ChatCompletionMessageParam[] = [
+        { role: 'system', content: STUDIO_SYSTEM },
+        {
+          role: 'user',
+          content:
+            `${sample.text}\n\n---\n\n${kindAsk(r)}Write its section "${s.heading}" from these sources only: 2 to 8 points in the order they are read.` +
+            `${others ? ` The other sections cover the rest; do not repeat them:\n${others}\n` : ' '}` +
+            '"text": one point in one to three sentences, with its numbers and conditions, in Markdown ($…$ for maths, `backticks` for code); ' +
+            '"source": the source file name exactly as after "--- Source:"; "quote": 10 to 40 words copied exactly from that source that back the point. Never quote a summary written by AI. ' +
+            `Write the points in ${languageOf(o.language)}; the quotes stay in the source's own words. Reply with one JSON object and nothing else, in this shape:\n${POINTS_EXAMPLE}`,
+        },
+      ];
+      const v = await askJson(provider, row.model, params, base, Points, POINTS_EXAMPLE, signal, use, onUsage);
+      Object.assign(s, { status: 'done', points: await verifyCites(docs, v.points) });
+    } catch (err) {
+      if (signal.aborted) return;
+      Object.assign(s, { status: 'error', error: err instanceof Error ? err.message : String(err) });
+    }
+    save(id, r);
+  }
+  const failed = r.sections.filter((s) => s.status !== 'done').length;
+  if (failed) return fail(id, `${failed} of ${r.sections.length} sections could not be written: Retry writes only those.`);
+
+  // the opening and the conclusion, from the sections as written (no quotes, no sources)
+  try {
+    run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', 'Writing the opening and the conclusion', Date.now(), id);
+    const written = r.sections.map((s) => `## ${s.heading}\n${s.points!.map((p) => `- ${p.text}`).join('\n')}`).join('\n\n');
+    const base: ChatCompletionMessageParam[] = [
+      { role: 'system', content: STUDIO_SYSTEM },
+      {
+        role: 'user',
+        content:
+          `${kindAsk(r)}Its sections, as written:\n\n${written}\n\n---\n\n` +
+          'Write from these sections only, adding nothing they do not say: "title": the report title; "intro": one opening paragraph saying what the report answers and how it is laid out; ' +
+          '"conclusion_heading": the word for Conclusion; "conclusion": one or two paragraphs answering the research question, saying where the sections agree, disagree or leave it open. ' +
+          `Write in ${languageOf(o.language)}. Reply with one JSON object and nothing else, in this shape:\n${ENDS_EXAMPLE}`,
+      },
+    ];
+    const v = await askJson(provider, row.model, params, base, Ends, ENDS_EXAMPLE, signal, use, onUsage);
+    Object.assign(r, { title: v.title, intro: v.intro, conclusionHeading: v.conclusion_heading, conclusion: v.conclusion });
+    if (signal.aborted) return; // deleted meanwhile: no note left behind
+    r.noteId = addNote(row.notebook_id, r.title, researchMarkdown(r), false).id;
+    save(id, r);
+    run("UPDATE studio_outputs SET status = 'done', progress = '', updated_at = ? WHERE id = ?", Date.now(), id);
+  } catch (err) {
+    if (signal.aborted) return;
+    fail(id, err instanceof Error ? err.message : String(err));
+  }
+}
+const fail = (id: string, error: string) => run("UPDATE studio_outputs SET status = 'error', error = ?, progress = '', updated_at = ? WHERE id = ?", error, Date.now(), id);
+
+// The note: one ## per section (so a section can later be edited alone), [n] after each checked point.
+export function researchMarkdown(r: Research) {
+  const { ref, list } = citeRefs();
+  const point = (p: ResearchPoint) => p.text + (p.verified ? ref(p) : ' *(not verified)*');
+  const sections = r.sections.map((s) => `## ${s.heading}\n\n${(s.points ?? []).map(point).join('\n\n')}`);
+  return [`**Research question:** ${r.question}`, r.intro, ...sections, r.conclusion && `## ${r.conclusionHeading ?? 'Conclusion'}\n\n${r.conclusion}`].filter(Boolean).join('\n\n') + `\n${list()}`;
+}
+
+// A server stopped mid-way: studio.ts marked the report failed; the section being written then failed too (Retry).
+for (const x of all<{ id: string; content: string }>("SELECT id, content FROM studio_outputs WHERE kind = 'research' AND status = 'error' AND content IS NOT NULL")) {
+  const r = JSON.parse(x.content) as Research;
+  if (!r.sections.some((s) => s.status === 'running')) continue;
+  for (const s of r.sections) if (s.status === 'running') Object.assign(s, { status: 'error', error: 'Stopped: the app was restarted while this was being written.' });
+  run('UPDATE studio_outputs SET content = ? WHERE id = ?', JSON.stringify(r), x.id);
+}
