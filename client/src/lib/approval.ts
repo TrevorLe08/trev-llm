@@ -24,7 +24,7 @@ export const APPROVAL_MODES: readonly ApprovalMeta[] = [
     id: 'edits',
     short: 'Auto edits',
     title: 'Ask only for commands',
-    description: 'It changes files and notes without asking; you approve each command and Studio item.',
+    description: 'It changes files and notes and tries its pages in the browser without asking; you approve each command and Studio item.',
   },
   {
     id: 'all',

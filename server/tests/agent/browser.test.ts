@@ -156,7 +156,9 @@ test('browser: what it refuses, and when it asks', async () => {
   assert.equal(key('ask', 'browser_open'), `agent:${work}:browser-open`); // a browser opening in front of the user: asked
   assert.equal(key('all', 'browser_open'), null);
   assert.equal(key('ask', 'browser_click'), `agent:${work}:browser`);
-  assert.equal(key('edits', 'browser_type'), `agent:${work}:browser`);
+  assert.equal(key('edits', 'browser_type'), null); // Auto edits: the browser only reaches this computer
+  assert.equal(key('edits', 'browser_open'), null);
+  assert.equal(key('edits', 'browser_click', true), `plan-first:agent:${work}:browser`);
   assert.equal(key('all', 'browser_click'), null);
   assert.equal(key('all', 'browser_click', true), `plan-first:agent:${work}:browser`); // plan first: asked whatever the mode
   assert.equal(key('ask', 'browser_click', true), `plan-first:agent:${work}:browser`);

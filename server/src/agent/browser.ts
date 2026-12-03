@@ -684,7 +684,9 @@ async function resizeTo(key: string, s: Session, a: Record<string, unknown>) {
 // `key`: the chat whose browser it is (its live view: watchPage).
 export function browserTools(dir: string | string[] | null, approval: ApprovalSrc = 'ask', mustPlan = false, vision: () => boolean = () => false, key = (Array.isArray(dir) ? dir.join('|') : dir) ?? ''): [string, Entry][] {
   const scopeKey = Array.isArray(dir) ? dir.join('|') : (dir ?? '');
-  const actKey = () => (mustPlan ? `${PLAN_KEY}agent:${scopeKey}:browser` : approvalOf(approval) === 'all' ? null : `agent:${scopeKey}:browser`);
+  // Auto edits lets the browser through too: it only reaches this computer (pages of the web are refused), and a run that
+  // checks its page clicked many times, each one a card to confirm
+  const actKey = () => (mustPlan ? `${PLAN_KEY}agent:${scopeKey}:browser` : approvalOf(approval) !== 'ask' ? null : `agent:${scopeKey}:browser`);
   // Stop ends a call that waits on the page, not the page: the user takes it over as it is (a step under way, a page
   // loading, may still finish meanwhile)
   const during = async <T>(signal: AbortSignal, work: () => Promise<T>) => {
@@ -835,9 +837,9 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
           },
           [],
         ),
-        // the user is asked before a browser opens in front of them (unless the run may do anything); going to another
+        // the user is asked before a browser opens in front of them (in Ask mode only); going to another
         // page in an open one only looks, and only at this computer
-        approvalKey: () => (mustPlan ? `${PLAN_KEY}agent:${scopeKey}:browser-open` : approvalOf(approval) === 'all' || sessions.get(key)?.browser.connected ? null : `agent:${scopeKey}:browser-open`),
+        approvalKey: () => (mustPlan ? `${PLAN_KEY}agent:${scopeKey}:browser-open` : approvalOf(approval) !== 'ask' || sessions.get(key)?.browser.connected ? null : `agent:${scopeKey}:browser-open`),
         run: (a, signal) =>
           during(signal, async () => {
             const sized = !!(a.device || a.width || a.height);

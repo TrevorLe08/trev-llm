@@ -13,8 +13,8 @@ import { waitMinutes } from './waits.ts';
 import { z } from 'zod';
 import YAML from 'yaml';
 
-// What the user picks for a run on the Agent page. approval: 'ask' every change and command, 'edits' changes files
-// without asking (commands still ask), 'all' asks nothing in the folder. maxTokens counts tokens not read from the cache; 0 steps or tokens: no limit.
+// What the user picks for a run on the Agent page. approval: 'ask' every change and command, 'edits' changes files and
+// uses its browser on this computer without asking (commands still ask), 'all' asks nothing in the folder. maxTokens counts tokens not read from the cache; 0 steps or tokens: no limit.
 export const AgentOptions = z.object({
   approval: z.enum(['ask', 'edits', 'all']).default('ask'),
   maxSteps: z.number().int().min(0).max(100).default(0),
