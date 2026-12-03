@@ -143,7 +143,8 @@ const SEES = new Set(['project_view_image', 'source_view_page']);
 export const SUBAGENT_ASKED = /sub[\s_-]?agents?/i;
 // A task about pages, sites or a UI: only then does the agent get the browser_ tools (~1.5k tokens on every round).
 // shortcut: a task that needs a browser without saying so gets none; widen the words if runs miss it.
-export const BROWSER_ASKED = /\b(browser|website|web ?page|web ?site|web ?app|localhost|https?:\/\/|url|click|log ?in|sign ?in|form|ui|frontend|front-end|dev server)\b|trình duyệt|trang web|giao diện|đăng nhập|bấm|nhấn/i;
+// Kimi asked to "làm web game" got no browser_ tools: "web", "html" and "game" alone now count too.
+export const BROWSER_ASKED = /\b(browser|web|website|web ?page|web ?site|web ?app|html|css|game|localhost|https?:\/\/|url|click|log ?in|sign ?in|form|ui|frontend|front-end|dev server)\b|trình duyệt|trang web|giao diện|đăng nhập|trò chơi|bấm|nhấn/i;
 // A task about the app itself (its Trevs, notebooks, MCP, skills, Help): only then, or with no folder, does a run get
 // app_overview and app_help; a task about skills gets skill_create. Their defs go with every round of a run.
 export const APP_ASKED = /\b(trevs?|notebooks?|mcp|skills?|help|settings?|manage|app)\b|trev llm|ứng dụng|cài đặt|hướng dẫn|cách dùng|sổ tay/i;
@@ -433,7 +434,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             ...agentTools(folders, liveApproval, agent.planFirst && !planShown, check),
             screenshotTool(folders, () => info?.vision !== false), // to see the pages it made
             // and to click through them: when the task asks for it, or a browser was already used in this chat
-            ...(BROWSER_ASKED.test(lastUserText) || history.some((m) => m.steps_json?.includes('"browser_'))
+            // any message of the chat: after a plan, the user's "Proceed" names no page, though the task did
+            ...(history.some((m) => (m.role === 'user' && BROWSER_ASKED.test(m.content)) || m.steps_json?.includes('"browser_'))
               ? browserTools(folders, liveApproval, agent.planFirst && !planShown, () => info?.vision !== false, conv.id)
               : []),
             // a subagent reads the folder in a context of its own; a run in the app only has nothing for one to read.

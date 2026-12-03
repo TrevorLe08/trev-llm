@@ -742,7 +742,7 @@ test('AGENTS.md goes into the prompt; plan-first asks for every change until a p
   await turn1;
   const system = String(seen[0].messages[0].content);
   assert.match(system, /The user's rules for this folder \(AGENTS\.md\): follow them\.\nBuild with: make test/);
-  assert.match(system, /Plan first, for a task of several steps or files: .*ask_user .*A question, a check or a small change to one file needs no plan/);
+  assert.match(system, /Plan first \(the user turned it on\): .*todo_write .*ask_user .*without "plan" \(a plan document is only for \/plan\)/);
   const held = (await lastReply(conv.id)).steps[0].calls[0];
   assert.deepEqual([held.id, held.status, held.once], ['c1', 'denied', true]); // once: its card has no Always allow
   assert.ok(!existsSync(path.join(dir, 'main.cpp')));

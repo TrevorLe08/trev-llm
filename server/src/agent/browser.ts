@@ -1,6 +1,6 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import puppeteer, { type Browser, type CDPSession, type KeyInput, type MouseOptions, type Page } from 'puppeteer-core';
+import puppeteer, { type Browser, type KeyInput, type MouseOptions, type Page } from 'puppeteer-core';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { ZOOM_PARAM, zoomOf, zoomPicture, zoomText } from './zoom.ts';
 import { z } from 'zod';
@@ -10,6 +10,7 @@ import { headless, PAGE } from '../chat/video-render.ts';
 import { LOCAL, ownApp } from './screenshot.ts';
 import { approvalOf, inWorkspace, workspaceRoots, type ApprovalSrc } from './tools.ts';
 import { COOKIE } from '../core/auth.ts';
+import { activeJob } from '../core/jobs.ts';
 
 // The agent's hands on a page it made: a headless browser that stays open between calls, read as text with a number
 // on each thing to click or type in (Claude Code's read_page and click by ref), so a model that cannot see images uses
@@ -53,6 +54,7 @@ interface Session {
   fit: boolean; // the window takes the browser view's size; not once the agent asked for one (a phone's)
   refused?: string; // why a link the user clicked was not followed, for the view to say (pageState)
   pointed?: boolean; // the agent's pointer has been drawn, so the view may show it thinking beside it
+  thought?: Thought | null; // "Thinking" by the pointer now, drawn again on a page that loads
   native?: boolean; // the desktop app's own webview (setNative), not a headless browser: the user uses it directly
   wheel?: Wheel | null; // the view's scrolling: undefined idle, null a turn on its way, else the turns that came meanwhile
 }
@@ -116,7 +118,6 @@ const FORWARD_KEYS = `(() => {
     window.__trevKey?.({ key: e.key, code: e.code, ctrl: mod, shift: e.shiftKey, alt: e.altKey });
   }, true);
 })()`;
-const inputs = new WeakMap<Page, CDPSession>(); // each desktop tab's, to keep the user's hands off while a run goes on
 const holds = new Set<string>(); // chats whose run is going on: the user's hands are off their desktop browser
 const acting = new Set<string>(); // chats whose agent is doing a browser step now
 const viewSize = new Map<string, { width: number; height: number; deviceScaleFactor: number }>(); // each chat's browser view, for the window to fill it
@@ -124,7 +125,7 @@ const viewSize = new Map<string, { width: number; height: number; deviceScaleFac
 // phone or a tablet; none: the view's size. The view draws its frame at this size, so the desktop webview takes it.
 type Frame = { width: number; height: number };
 const frames = new Map<string, Frame | null>();
-export const DEVICES = { mobile: { width: 375, height: 812 }, tablet: { width: 768, height: 1024 }, desktop: { width: 1280, height: 800 } } as const;
+export const DEVICES = { mobile: { width: 375, height: 812 }, 'mobile-landscape': { width: 812, height: 375 }, tablet: { width: 768, height: 1024 }, desktop: { width: 1280, height: 800 } } as const;
 // A headless window takes it at once; the desktop webview once the view has laid itself out (waited for by the caller).
 async function setFrame(key: string, f: Frame | null) {
   frames.set(key, f);
@@ -238,90 +239,86 @@ export function watchPage(key: string, w: (frame: Buffer | null) => void) {
 
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const NAMES = 'globalThis.__name ??= (f) => f'; // see setUp
+// The drawn pointer: the user's banana-cat arrow, 30×52 shown (a 2x picture), its tip 9 px down the picture's left edge.
+const CURSOR = `data:image/png;base64,${readFileSync(new URL('./cursor.png', import.meta.url)).toString('base64')}`;
 // A pointer drawn on the page that follows the mouse, so the user watching sees where the agent moves and clicks:
-// a black arrow that pops in. Under <html>, not <body>: the page's text (look) does not change.
+// an arrow that pops in. Under <html>, not <body>: the page's text (look) does not change.
 const showCursor = (s: Session) => {
   s.pointed = true;
   return s.page
-    .evaluate((x, y) => {
+    .evaluate((x, y, src) => {
       if (document.querySelector('agent-cursor')) return;
       const c = document.createElement('agent-cursor');
       // a popover: in the top layer, as a <dialog> opened with showModal is, which covers any z-index (the pointer sank
       // under the page's dialogs); the popover's own look (inset, margin, border, background) undone
       c.popover = 'manual';
-      c.style.cssText = `position:fixed;inset:auto;left:-4px;top:-4px;margin:0;padding:0;border:0;background:none;overflow:visible;z-index:2147483647;pointer-events:none;display:block;transform:translate(${x}px,${y}px)`;
-      c.innerHTML =
-        '<svg width="24" height="24" viewBox="0 0 24 24" style="display:block;overflow:visible;transform-origin:4px 4px;filter:drop-shadow(0 2px 3px rgb(0 0 0 / .35))">' +
-        '<defs><linearGradient id="agent-cursor-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3f3f46"/><stop offset="1" stop-color="#09090b"/></linearGradient></defs>' +
-        '<path d="M4.04 4.69a.5.5 0 0 1 .65-.65l16 6.5a.5.5 0 0 1-.06.95l-6.13 1.58a2 2 0 0 0-1.43 1.43l-1.58 6.13a.5.5 0 0 1-.95.06z" fill="url(#agent-cursor-fill)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+      c.style.cssText = `position:fixed;inset:auto;left:0;top:0;margin:0;padding:0;border:0;background:none;overflow:visible;z-index:2147483647;pointer-events:none;display:block;transform:translate(${x}px,${y}px)`;
+      const img = document.createElement('img');
+      img.src = src;
+      img.alt = '';
+      img.style.cssText = 'display:block;width:30px;height:52px;max-width:none;margin:-9px 0 0;transform-origin:0 9px;filter:drop-shadow(0 2px 3px rgb(0 0 0 / .35))';
+      c.append(img);
       document.documentElement.append(c);
       c.showPopover();
       // a dialog or popover the page opens later goes over it: the pointer and "Thinking" are put back on top of each new one
       const seen = new WeakSet<Element>();
       const raise = () => {
-        const fresh = [...document.querySelectorAll('dialog[open], :popover-open')].filter((d) => !d.matches('agent-cursor, agent-status') && !seen.has(d));
+        const fresh = [...document.querySelectorAll('dialog[open], :popover-open')].filter((d) => !d.matches('agent-cursor, agent-status, agent-shield') && !seen.has(d));
         if (!fresh.length) return;
         fresh.forEach((d) => seen.add(d));
-        for (const e of document.querySelectorAll<HTMLElement>('agent-cursor, agent-status')) if (e.matches(':popover-open')) (e.hidePopover(), e.showPopover());
+        for (const e of document.querySelectorAll<HTMLElement>('agent-cursor, agent-status, agent-shield')) if (e.matches(':popover-open')) (e.hidePopover(), e.showPopover());
       };
       new MutationObserver(raise).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
       document.addEventListener('toggle', raise, true); // showPopover() changes no attribute
+      // a game gone full screen covers the top layer too: the pointer goes back over it
+      document.addEventListener('fullscreenchange', () => { for (const e of document.querySelectorAll<HTMLElement>('agent-cursor, agent-shield')) if (e.matches(':popover-open')) (e.hidePopover(), e.showPopover()); });
       // moved by glide, not by mousemove: the page gets those once a frame, so the pointer drawn would come late
       c.firstElementChild!.animate([{ opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1.15 }, { scale: 1 }], { duration: 320, easing: 'ease-out' });
-    }, ...s.cursor)
+    }, ...s.cursor, CURSOR)
     .catch(() => undefined);
 };
-// While the model thinks, drawn on the desktop webview (the app cannot draw over it), in the app's colours: its
-// thinking dots (PulsatingDots) beside the pointer drawn, and "Thinking" at the top (the word, not the thought), as
-// the headless view shows them over its picture. null: gone. Under <html>, as the pointer: the page's text stays.
+// While the model thinks, drawn on the page in the app's colours: a bubble with its thinking dots (PulsatingDots) and
+// "Thinking", beside the pointer and inside it, so it moves with the pointer (no box at the top, no lag behind it).
+// Drawn in the page for the desktop webview and the headless picture alike. null: gone.
 type Thought = { color: string; bg: string; fg: string };
-const think = (s: Session, t: Thought | null) =>
-  s.page
+const think = async (s: Session, t: Thought | null) => {
+  s.thought = t;
+  if (t) await showCursor(s); // the pointer shows while it thinks, even before its first move
+  return s.page
     .evaluate((t) => {
       const c = document.querySelector('agent-cursor');
-      let box = document.querySelector<HTMLElement>('agent-status');
-      if (!t) return void (c?.querySelector('agent-think')?.remove(), box?.remove());
-      const dots = (size: number) => {
-        const b = document.createElement('span');
-        b.style.cssText = 'display:flex;gap:4px;align-items:center';
+      document.querySelector('agent-status')?.remove(); // the old box at the top, from a page set up before
+      if (!t) return void c?.querySelector('agent-think')?.remove();
+      if (!c) return;
+      let b = c.querySelector<HTMLElement>('agent-think');
+      if (!b) {
+        b = document.createElement('agent-think');
+        b.style.cssText = 'position:absolute;left:28px;top:30px;display:flex;gap:8px;align-items:center;white-space:nowrap;padding:6px 12px 6px 10px;border-radius:4px 999px 999px 999px;box-shadow:0 4px 14px rgb(0 0 0 / .18);font:500 12px/1.2 system-ui,sans-serif';
+        const dots = document.createElement('span');
+        dots.style.cssText = 'display:flex;gap:4px;align-items:center';
         for (let i = 0; i < 3; i++) {
           const d = document.createElement('i');
-          d.style.cssText = `display:block;width:${size}px;height:${size}px;border-radius:50%;background:${t.color}`;
-          b.append(d);
+          d.style.cssText = 'display:block;width:5px;height:5px;border-radius:50%';
+          dots.append(d);
           d.animate([{ transform: 'scale(1)', opacity: 0.5 }, { transform: 'scale(1.5)', opacity: 1 }, { transform: 'scale(1)', opacity: 0.5 }], { duration: 1000, delay: i * 300, iterations: Infinity, easing: 'ease-in-out' });
         }
-        return b;
-      };
-      const pop = (e: Element) => e.animate([{ opacity: 0, scale: 0.75 }, { opacity: 1, scale: 1 }], { duration: 200, easing: 'ease-out' });
-      if (c && !c.querySelector('agent-think')) {
-        const b = document.createElement('agent-think');
-        b.style.cssText = 'position:absolute;left:20px;top:22px;display:flex;padding:8px 10px;border-radius:4px 999px 999px 999px;box-shadow:0 4px 14px rgb(0 0 0 / .18)';
-        b.append(dots(6));
-        c.append(b);
-        pop(b);
-      }
-      if (!box) {
-        box = document.createElement('agent-status');
-        box.style.cssText =
-          'position:fixed;inset:auto;top:12px;left:50%;margin:0;overflow:visible;transform:translateX(-50%);z-index:2147483647;pointer-events:none;display:flex;gap:8px;align-items:center;box-sizing:border-box;width:max-content;max-width:min(24rem,calc(100vw - 32px));padding:6px 10px;border-radius:8px;box-shadow:0 8px 24px rgb(0 0 0 / .2);font:12px/1.4 system-ui,sans-serif;text-align:left';
         const word = document.createElement('b');
         word.textContent = 'Thinking';
         word.style.cssText = 'display:block;font-weight:500;background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent';
         word.animate([{ backgroundPosition: '0 0' }, { backgroundPosition: '-200% 0' }], { duration: 1600, iterations: Infinity });
-        box.append(dots(4), word);
-        box.popover = 'manual'; // over the page's dialogs, as the pointer
-        document.documentElement.append(box);
-        box.showPopover();
-        pop(box);
+        b.append(dots, word);
+        c.append(b);
+        b.animate([{ opacity: 0, scale: 0.75 }, { opacity: 1, scale: 1 }], { duration: 200, easing: 'ease-out' });
       }
-      // the colours and the thought each time: the thought grows as it streams, the theme may change
-      box.style.background = t.bg;
-      box.style.color = t.fg;
-      box.style.border = `1px solid color-mix(in oklab, ${t.fg} 12%, transparent)`;
-      box.querySelector<HTMLElement>('b')!.style.backgroundImage = `linear-gradient(90deg, color-mix(in oklab, ${t.fg} 40%, transparent) 0%, ${t.fg} 45%, color-mix(in oklab, ${t.fg} 40%, transparent) 90%)`;
-      c?.querySelector<HTMLElement>('agent-think')?.style.setProperty('background', t.bg);
+      // the colours each time: the theme may change
+      b.style.background = t.bg;
+      b.style.color = t.fg;
+      b.style.border = `1px solid color-mix(in oklab, ${t.fg} 12%, transparent)`;
+      for (const d of b.querySelectorAll<HTMLElement>('i')) d.style.background = t.color;
+      b.querySelector<HTMLElement>('b')!.style.backgroundImage = `linear-gradient(90deg, color-mix(in oklab, ${t.fg} 40%, transparent) 0%, ${t.fg} 45%, color-mix(in oklab, ${t.fg} 40%, transparent) 90%)`;
     }, t)
     .catch(() => undefined);
+};
 // The agent's click on the pointer drawn: it dips and a ring spreads from its tip (the user's own clicks show none).
 const press = (s: Session) =>
   s.page
@@ -330,7 +327,7 @@ const press = (s: Session) =>
       if (!c) return;
       c.firstElementChild!.animate([{ scale: 1 }, { scale: 0.78 }, { scale: 1 }], { duration: 260, easing: 'ease-out' });
       const ring = document.createElement('i');
-      ring.style.cssText = 'position:absolute;left:4px;top:4px;width:32px;height:32px;margin:-16px;border-radius:50%;border:2px solid #18181b;background:rgb(24 24 27 / .12);box-sizing:border-box';
+      ring.style.cssText = 'position:absolute;left:0;top:0;width:32px;height:32px;margin:-16px;border-radius:50%;border:2px solid #18181b;background:rgb(24 24 27 / .12);box-sizing:border-box';
       c.append(ring);
       ring.animate([{ transform: 'scale(.2)', opacity: 0.9 }, { transform: 'scale(1.4)', opacity: 0 }], { duration: 520, easing: 'ease-out' }).onfinish = () => ring.remove();
     })
@@ -359,12 +356,35 @@ async function size(s: Session) {
 
 // The user's hands off (or on) the desktop webview: the agent's own steps lift it for as long as they take.
 async function hands(s: Session | undefined, off: boolean) {
-  if (!s?.native) return;
-  // the tab in use: each page has its own setting
-  let cdp = inputs.get(s.page);
-  if (!cdp) inputs.set(s.page, (cdp = await s.page.createCDPSession()));
-  await cdp.send('Input.setIgnoreInputEvents', { ignore: off }).catch(() => undefined);
+  if (s?.native) await shield(s.page, off);
 }
+// Not CDP's Input.setIgnoreInputEvents: it took the clicks of a Stop button too. A layer over the page takes the user's
+// clicks, wheel and keys, with Stop at the bottom centre, where the view draws it over the headless picture (the app
+// cannot draw over the desktop webview). It goes during the agent's steps, whose own clicks would land on it.
+const shield = (page: Page, off: boolean) =>
+  page
+    .evaluate((off) => {
+      const w = window as unknown as { __trevShield?: (e: Event) => void; __trevStop?: () => void };
+      document.querySelector('agent-shield')?.remove();
+      if (w.__trevShield) for (const t of ['keydown', 'keyup', 'keypress', 'wheel']) removeEventListener(t, w.__trevShield, true);
+      w.__trevShield = undefined;
+      if (!off) return;
+      const eat = (e: Event) => (e.preventDefault(), e.stopImmediatePropagation());
+      w.__trevShield = eat;
+      for (const t of ['keydown', 'keyup', 'keypress', 'wheel']) addEventListener(t, eat, { capture: true, passive: false });
+      const sh = document.createElement('agent-shield');
+      sh.style.cssText = 'position:fixed;inset:0;margin:0;padding:0;border:0;width:auto;height:auto;max-width:none;max-height:none;background:transparent;overflow:visible;z-index:2147483646';
+      const b = document.createElement('button');
+      b.textContent = '■  Stop';
+      b.title = 'Stop the agent run';
+      b.style.cssText = 'position:absolute;bottom:16px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:8px 16px;border:0;border-radius:999px;background:#dc2626;color:#fff;font:500 14px/1.2 system-ui,sans-serif;box-shadow:0 8px 24px rgb(0 0 0 / .25);cursor:pointer';
+      b.onclick = () => w.__trevStop?.();
+      sh.append(b);
+      sh.popover = 'manual'; // over the page's own dialogs
+      document.documentElement.append(sh);
+      sh.showPopover();
+    }, off)
+    .catch(() => undefined);
 
 // What the view shows: the latest picture of the tab in use.
 // The page at the window's size in CSS pixels. Taken at the screen's scale and made smaller here: a screenshot clipped
@@ -396,6 +416,9 @@ async function setUp(s: Session, page: Page, key: string, dir: string | string[]
     await page.exposeFunction('__trevKey', (k: Extract<NativeEvent, { type: 'key' }>) => emit({ ...k, type: 'key' })).catch(() => undefined);
     await page.evaluateOnNewDocument(FORWARD_KEYS).catch(() => undefined);
     await page.evaluate(FORWARD_KEYS).catch(() => undefined);
+    // the Stop drawn on the page (shield) stops the chat's run; a page loaded while it runs gets the layer again
+    await page.exposeFunction('__trevStop', () => activeJob(key)?.ac.abort()).catch(() => undefined);
+    page.on('load', () => void (holds.has(key) && !acting.has(key) && shield(page, true)));
     // the user browses it directly: where they go is told to the agent, as their clicks in the view are
     page.on('framenavigated', (f) => {
       if (f !== page.mainFrame() || acting.has(key) || f.url().startsWith('about:blank')) return;
@@ -403,6 +426,8 @@ async function setUp(s: Session, page: Page, key: string, dir: string | string[]
       if (s.byUser.at(-1) !== what && s.byUser.length < 20) s.byUser.push(what);
     });
   } else await page.setViewport(s.tabs.length ? s.page.viewport()! : (frames.get(key) ? { ...frames.get(key)!, deviceScaleFactor: viewSize.get(key)?.deviceScaleFactor ?? 1 } : (viewSize.get(key) ?? { width: 1280, height: 800, deviceScaleFactor: 1 })));
+  // a page that loads (a link the agent clicked) starts without the pointer drawn: it is drawn again, never gone mid-run
+  page.on('load', () => void (s.pointed && s.page === page && (s.thought ? think(s, s.thought) : showCursor(s))));
   // the page as it changes, for the user to watch live (watchPage); the desktop webview is seen as it is
   const cdp = s.native ? null : await page.createCDPSession();
   // The screencast's pictures are 1x even on a scaled screen (125%, 200%), so the view would blur them: once the page
@@ -674,7 +699,7 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
     await hands(sessions.get(key), false);
     // the step runs: no "Thinking" over the page, nor in the picture of it the agent gets
     const s = sessions.get(key);
-    if (s?.native) await think(s, null);
+    if (s) await think(s, null);
     try {
       const workPromise = work();
       workPromise.catch(() => undefined);
@@ -803,7 +828,7 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
           "LOCALHOST AND WORKSPACE FILES ONLY (never pass external https:// web URLs — use web_fetch or web_search for external websites). Open a page on this computer to try what you built: a dev server at http://localhost:… (start it first) or an .html file of the folder. Returns its text and a numbered list of what can be clicked or typed in, for the other browser_ tools (prefer browser_batch for multi-step form filling, short click sequences or scrolling). The page stays open. Without url: the open page, as it is, at another window size (device, or width and height), to check a responsive layout; the user's browser view shows the same size.",
           {
             url: { type: 'string', description: 'A local URL (e.g. http://localhost:5173/login) or a file path in the working folder; omit to resize the open page' },
-            device: { type: 'string', enum: ['mobile', 'tablet', 'desktop', 'fit'], description: 'mobile 375×812, tablet 768×1024, desktop 1280×800; fit: back to the view’s size' },
+            device: { type: 'string', enum: ['mobile', 'mobile-landscape', 'tablet', 'desktop', 'fit'], description: 'mobile 375×812, mobile-landscape 812×375 (a phone turned sideways, for games), tablet 768×1024, desktop 1280×800; fit: back to the view’s size' },
             width: { type: 'number', description: 'Window width in pixels (default 1280)' },
             height: { type: 'number', description: 'Window height in pixels (default 800)' },
             description,
@@ -1143,11 +1168,18 @@ export async function userInput(key: string, dir: string | string[] | null, i: z
   }
   if (i.kind === 'thinking') {
     const s = sessions.get(key);
-    return void (s?.native && (await think(s, i.on ? { color: i.color, bg: i.bg, fg: i.fg } : null)));
+    return void (s && (await think(s, i.on ? { color: i.color, bg: i.bg, fg: i.fg } : null)));
   }
   if (i.kind === 'hold' || i.kind === 'release') {
     if (i.kind === 'hold') holds.add(key);
     else holds.delete(key);
+    // the run is over: its drawn pointer goes (it stayed mid-page, like a stuck mouse over a game); the next step draws it again
+    const s = sessions.get(key);
+    if (i.kind === 'release' && s?.pointed) {
+      s.pointed = false;
+      s.thought = null;
+      await s.page.evaluate(() => document.querySelector('agent-cursor')?.remove()).catch(() => undefined);
+    }
     return hands(sessions.get(key), i.kind === 'hold');
   }
   if (i.kind === 'frame') {

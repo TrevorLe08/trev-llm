@@ -274,7 +274,7 @@ export default function AgentPage() {
             <DialogDescription>For the next runs from this page. Approval is on the chat box.</DialogDescription>
           </DialogHeader>
           <Panel icon={<ListChecks />} title="Plan first" action={<Switch checked={setup.planFirst} onCheckedChange={(v) => pick({ planFirst: v })} aria-label="Show me the plan before it changes anything" />}>
-            <p className="text-xs text-muted-foreground">{setup.planFirst ? 'It shows you its plan and waits for your go before it changes anything.' : 'Off: it starts changing files as soon as it knows how.'}</p>
+            <p className="text-xs text-muted-foreground">{setup.planFirst ? 'It writes its to-do list first and waits for your go before it changes anything (a plan document is /plan).' : 'Off: it starts changing files as soon as it knows how.'}</p>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background/60 px-3 py-2 text-xs text-muted-foreground">
               <div className="space-y-0.5">
                 <div>

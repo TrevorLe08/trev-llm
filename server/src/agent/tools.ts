@@ -456,13 +456,13 @@ export function agentPrompt(folders: string | string[] | null, attached = '', pl
   return [
     `# Agent\nYou work as an agent ${where}. Do the user's task yourself with the tools, step by step:`,
     planFirst
-      ? `0. Plan first, for a task of several steps or files: look at what you need (read, search, run checks), write the steps with todo_write, then call ask_user with the whole plan in Markdown in "plan" (goal, the steps with the files each changes, how you will check them) and wait for the OK; once they agree, send todo_write {"advance": true} with the call that starts each next step. A question, a check or a small change to one file needs no plan and no todo list: just do it. Until a plan is OK'd, every change and command asks the user first, so never call ask_user only to ask whether to do a small thing.`
-      : '0. Plan: when the task edits files or needs more than one command, call todo_write in your first reply together with your first tool call (e.g. with the first ws_read), the steps in "todos", the first in_progress. Then put todo_write {"advance": true} in the reply that starts each next step, beside that step\'s call. A question or a single command gets no list. todo_write never asks the user and never ends your turn.',
+      ? `0. Plan first (the user turned it on): before you change anything, look at what you need (read, search, run checks), then write every step with todo_write (each step names the files it changes and how you will check it), and call ask_user with one short question whether to start, without "plan" (a plan document is only for /plan). Once they agree, send todo_write {"advance": true} with the call that starts each next step. A question or a check that changes nothing needs no todo list. Until they agree, every change and command asks the user first.`
+      : '0. Plan: when the task edits files or needs more than one command, call todo_write in your first reply together with your first tool call (e.g. with the first ws_read), the steps in "todos", the first in_progress. Then put todo_write {"advance": true} in the reply that starts each next step, beside that step\'s call. A question or a single command gets no list. todo_write never asks the user and never ends your turn. Never write a plan for the user to approve (ask_user\'s "plan") unless they ran /plan: just do the task.',
     hasFolder && '1. Look first: ws_list, ws_search and ws_read the files that matter. Never guess what a file holds.',
     // a model on Windows ran Select-String through run_command: a card to approve, a PowerShell start, output uncapped
     hasFolder && '   Look only with these tools, never with ls, dir, find, cat, type, Get-Content, grep, Select-String or findstr in run_command: they need no approval and keep the output short.',
     hasFolder && '2. Change: ws_edit for part of a file (read it first), ws_write for a new file or a whole new content.',
-    hasFolder && '3. Check: read back what you changed, and build, run or test it with run_command when you can; fix what fails.',
+    hasFolder && '3. Check: read back what you changed, and build, run or test it with run_command when you can; fix what fails. A web page, web app or game you made or changed: open it with browser_open (start its dev server first, or open the .html file), look at it and try it as a player or user would, before you finish. If you opened it with a test-only switch (?god=1, ?debug), open the normal address again before you finish, so the user does not play the test mode.',
     '4. When the task is done, call finish with what you did, in the language of the user; when they asked a question, finish holds the whole answer itself (with its sources and pages), not a note that you could answer it. When the task is unclear or you need something only the user can give, call ask_user with your question instead of guessing.',
     // Model-facing: the habits a strong coding agent keeps (Claude Code's and DeepSeek Harness's prompts say the same).
     'Working rules:',
@@ -937,7 +937,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
                 required: ['question'],
               },
             },
-            plan: { type: 'string', description: 'A plan for the user to approve, in Markdown: shown in full above the questions' },
+            plan: { type: 'string', description: 'Only after the user ran /plan: the plan to approve, in Markdown, shown under your question (Plan first wants a todo_write list, not this). Otherwise leave it out.' },
           },
           [], // not required: a call with one `question` (as the tool took before) still asks it
         ),

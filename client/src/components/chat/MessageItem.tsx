@@ -127,6 +127,8 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
   const askCall = rounds?.flatMap((r) => r.calls).findLast((x) => x.name === 'ask_user' && x.status === 'done');
   const plan = planOf(askCall);
   const proceed = plan && askCall && isLast && !busy && m.stats?.finishReason === 'ask' ? () => void send(m.conversation_id, proceedText(askQuestions(askCall.args)), []) : undefined;
+  // a plan has no card above the chat box (AskCard.tsx), so its question stays in the chat as text, the plan under it
+  const planAsk = plan && askCall ? askQuestions(askCall.args).map((q) => q.question).join('\n\n') : '';
 
   const saveEdit = () => {
     setEditing(false);
@@ -245,6 +247,7 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
               {usedTools ? (
                 <div className="flex flex-col gap-2">
                   <StepsGroup rounds={steps} live={!!live} perRound={perRound} />
+                  {planAsk && <Markdown text={planAsk} />}
                   {plan && <PlanCard conversationId={m.conversation_id} plan={plan} proceed={proceed} />}
                   {answer &&<Markdown text={answer} cites={m.stats?.sources} live={!!live} />}
                   {rounds && <CreatedFiles conversationId={m.conversation_id} rounds={rounds} />}

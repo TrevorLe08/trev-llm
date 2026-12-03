@@ -55,6 +55,7 @@ const pageKey = (id: string) => ['browser', id];
 const DEVICES = [
   { id: 'responsive', label: 'Responsive' },
   { id: 'mobile', label: 'Mobile', size: [375, 812] },
+  { id: 'mobile-landscape', label: 'Mobile landscape', size: [812, 375] }, // a phone turned sideways, for games
   { id: 'tablet', label: 'Tablet', size: [768, 1024] },
   { id: 'desktop', label: 'Desktop', size: [1280, 800] },
 ] as const;
@@ -190,6 +191,7 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
   // the desktop webview: on the page's place while a page shows and nothing of the app covers it; meanwhile a still
   // picture of it stands there, so the place never flashes empty
   const native = !!live?.native;
+  const overlay = !native || blank(live?.url); // the app draws over the page: no desktop webview there
   const spot = useRef<HTMLDivElement>(null);
   const covered = useCovered(spot, native);
   const [still, setStill] = useState<{ src: string; ready: boolean } | null>(null);
@@ -204,37 +206,28 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
     useCallback(() => labelRef.current, []),
     useCallback(() => showRef.current, []),
   );
-  // "Thinking" over the desktop webview, drawn in it (the app cannot draw over it): the dots by the agent's pointer and
-  // the word at the top, in the app's colours
+  // "Thinking" drawn in the page, in a bubble that rides the agent's pointer, in the app's colours (server agent/browser.ts
+  // think): the desktop webview and the headless picture alike, so it never lags behind the pointer
+  const pageOpen = !!live && !blank(live.url);
   useEffect(() => {
-    if (!native) return;
+    if (!pageOpen) return;
     const css = (v: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
     send({ kind: 'thinking', on: thinking, color: css('--primary'), bg: css('--popover'), fg: css('--popover-foreground') });
-  }, [native, thinking]);
+  }, [pageOpen, thinking, live?.n]);
 
   // the page's window takes the view's size, as a browser's does (the server keeps it for a browser not open yet)
   const box = useRef<HTMLDivElement>(null);
-  const [boxSize, setBoxSize] = useState<[number, number]>([0, 0]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const ro = new ResizeObserver(([e]) => {
       clearTimeout(timer);
       const { width, height } = e.contentRect;
-      setBoxSize([width, height]);
       if (width >= 320 && height >= 240) timer = setTimeout(() => send({ kind: 'size', width: Math.round(width), height: Math.round(Math.min(2000, height)), scale: devicePixelRatio }), 200);
     });
     ro.observe(box.current!);
     return () => (clearTimeout(timer), ro.disconnect());
     // a new browser (n) gets the size again: one the agent opened before the view did
   }, [conversationId, live?.n]);
-
-  // the agent's pointer in the box, for what it thinks to show beside it: the picture sits in the box as object-contain
-  const tip = (() => {
-    if (!live?.pointer) return null;
-    const [[bw, bh], [w, h]] = [boxSize, live.size];
-    const k = Math.min(bw / w, bh / h);
-    return { left: (bw - w * k) / 2 + live.pointer[0] * w * k, top: (bh - h * k) / 2 + live.pointer[1] * h * k };
-  })();
 
   const img = useRef<HTMLImageElement>(null);
   const at = (e: { clientX: number; clientY: number }) => {
@@ -394,19 +387,6 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
         </form>
       </div>
 
-      {native && (working || thinking || busy) && (
-        // One height while a page shows, whatever is in it: each move of the page's place moved and sized the webview,
-        // which WebView2 paints white first, so the page flashed white as the agent went from a step to thinking
-        <div className={cn('flex shrink-0 items-center gap-2 border-b px-2', blank(live?.url) ? 'py-1.5' : 'h-10 overflow-hidden')}>
-          {/* "Thinking" is drawn on the page itself, unless no page shows (a new tab) */}
-          <div className="min-w-0 flex-1">{working ? <Pill className="max-w-none [&_.line-clamp-2]:line-clamp-1">{step && label(step)}</Pill> : thinking && blank(live?.url) && <Thinking className="max-w-none" />}</div>
-          {busy && (
-            <button className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-red-600 px-3 py-1 text-xs font-medium text-white hover:bg-red-700" onClick={() => void stop()} title="Stop the agent run">
-              <Square className="size-3 fill-current" /> Stop
-            </button>
-          )}
-        </div>
-      )}
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/30">
       {/* the page's frame: the view's whole place, or a device's size inside it (never bigger than the place) */}
       <div ref={box} className={cn('relative flex items-center justify-center overflow-hidden', frameSize ? 'rounded-lg border bg-background shadow-sm' : 'size-full')} style={frameSize ? { width: `min(${frameSize[0]}px, 100%)`, height: `min(${frameSize[1]}px, 100%)` } : undefined}>
@@ -478,19 +458,15 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
             {working ? 'Opening the page…' : 'No page is open. Type an address on this computer, or a file of the folder, above.'}
           </div>
         )}
-        {/* thinking: the app's thinking animation beside the agent's pointer, which pops in */}
-        {thinking && tip && live && !native && !blank(live.url) && (
-          <span className="pointer-events-none absolute z-10 flex animate-in items-center rounded-full rounded-tl-sm bg-background/95 px-2 py-1.5 shadow-lg ring-1 ring-foreground/10 duration-200 fade-in zoom-in-75" style={{ left: tip.left + 16, top: tip.top + 18 }} aria-hidden>
-            <Spinner kind="think" className="size-5" />
-          </span>
-        )}
         {/* what it does now, or thinks: at the top, wrapped, never cut by the edge */}
-        {(working || thinking) && !native && (
+        {/* the desktop webview gets "Thinking" and Stop drawn on the page itself (server agent/browser.ts): no bar above it */}
+        {/* "Thinking" at the top only with no page to draw it on (a new tab); a page has it by the pointer */}
+        {(working || (thinking && blank(live?.url))) && overlay && (
           <div className="pointer-events-none absolute inset-x-4 top-3 z-10 flex justify-center">
             {thinking ? <Thinking /> : <Pill>{step && label(step)}</Pill>}
           </div>
         )}
-        {busy && !native && (
+        {busy && overlay && (
           <button
             className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full bg-red-600 px-4 py-2 text-sm font-medium text-white shadow-lg hover:bg-red-700"
             onClick={() => void stop()}
