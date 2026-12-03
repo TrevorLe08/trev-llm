@@ -1,6 +1,7 @@
 import type { ChatCompletionContentPartImage, ChatCompletionTool } from 'openai/resources/chat/completions';
 import { get, run } from '../core/db.ts';
 import { connect, listServers, offTools, resultText } from './mcp.ts';
+import { hiddenSearchTools } from './search.ts';
 import { readSkillFile, runSkillScript, scanSkills, skillAllowedIn } from './skills.ts';
 import { argsProblem } from '../agent/repair.ts';
 
@@ -65,6 +66,8 @@ function fnName(raw: string, taken: Map<string, Entry>) {
 // tools are there even before the first skill, and a skill made during the run is found by name.
 // `only`: the skills this chat may use (a notebook chat: the ones the user named with /name); others are left out.
 // `mcp`: false leaves the MCP servers out (a notebook chat answers from its sources, not the web).
+// `search`: the run has web_search (tools/search.ts), so the MCP tools in its engine lists marked hide are left out: the
+// model searches through it, which moves on when one is out of credit.
 // An agent run's `approval` and `mustPlan` (agent/tools.ts) hold MCP tools and skill scripts as they hold run_command:
 // "Never ask" asks nothing, and until a plan-first run's plan is OK'd every one not marked read-only asks (PLAN_KEY).
 type ApprovalSrc = 'ask' | 'edits' | 'all' | (() => 'ask' | 'edits' | 'all');
@@ -86,7 +89,9 @@ export async function buildToolset(
   only?: Set<string>,
   mcp = true,
   invoked?: Set<string>,
+  search = false,
 ): Promise<Toolset> {
+  const hidden = search ? hiddenSearchTools() : new Set<string>();
   const asks = (key: string) => (agent && agent.mustPlan ? PLAN_KEY + key : agent && approvalOf(agent.approval) === 'all' ? null : key);
   const entries = new Map<string, Entry>();
   const errors: string[] = [];
@@ -100,7 +105,7 @@ export async function buildToolset(
           const { client, tools, instructions } = await connect(s);
           if (instructions) mcpInstructions.push({ name: s.name, text: `- ${s.name}: ${instructions}` });
           const off = offTools(s);
-          for (const t of tools.filter((x) => !off.has(x.name))) {
+          for (const t of tools.filter((x) => !off.has(x.name) && !hidden.has(`${s.id}:${x.name}`))) {
             const name = fnName(`mcp__${s.name}__${t.name}`, entries);
             entries.set(name, {
               def: { type: 'function', function: { name, description: `[MCP ${s.name}] ${t.description ?? ''}`.slice(0, 1024), parameters: t.inputSchema } },

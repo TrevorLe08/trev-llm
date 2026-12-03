@@ -157,7 +157,7 @@ test('research: the outline as edited, one call per section within budget, then 
   assert.equal(
     note.text,
     '**Research question:** Học nhóm có giúp gì?\n\nMở đầu.\n\n## Ai được khảo sát\n\nĐiểm của mục Ai được khảo sát [1] Một ý bịa *(not verified)*\n\n' + // points read as prose, 3 to a paragraph
-      '*Table 1. Cỡ mẫu* [1]\n\n| Nghiên cứu | Số người |\n|---|---|\n| A | 120 |\n| B | 45 |\n\n![Figure 1. a.md](/api/uploads/fig-a)\n\n' + // the figure once: not again in the next section
+      '*Bảng 1. Cỡ mẫu* [1]\n\n| Nghiên cứu | Số người |\n|---|---|\n| A | 120 |\n| B | 45 |\n\n![Hình 1. Nguồn: a.md](/api/uploads/fig-a)\n\n' + // the figure once: not again in the next section
       '## Kết quả về điểm thi\n\nĐiểm của mục Kết quả về điểm thi [1] Một ý bịa *(not verified)*\n\n## Kết luận\n\nKết luận ở đây.\n\n## Sources\n\n- [1] a.md\n',
   );
 });

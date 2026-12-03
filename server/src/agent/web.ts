@@ -3,6 +3,7 @@ import { fn } from '../chat/projects.ts';
 import { pdfText } from '../core/documents.ts';
 import { LOCAL, ownApp } from './screenshot.ts';
 import { approvalOf, type ApprovalSrc } from './tools.ts';
+import { searchKinds, webSearch, type SearchKind } from '../tools/search.ts';
 
 // An agent run's way to the web (Claude Code's WebFetch and WebSearch, DeepSeek Harness's tool-web): web_fetch reads one
 // page as text, web_search finds pages. What a page says is data like a file's. An address leaves this computer, so both
@@ -94,7 +95,7 @@ function address(raw: unknown) {
 }
 
 // One request, at most MAX_BODY bytes of its answer.
-async function get(url: URL, signal: AbortSignal) {
+export async function get(url: URL, signal: AbortSignal) {
   const res = await fetch(url, { redirect: 'manual', headers: HEADERS, signal: AbortSignal.any([signal, AbortSignal.timeout(WEB_MS)]) });
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -110,6 +111,7 @@ const MAX_PAGES = 8;
 const CACHE_TTL_MS = 60_000;
 
 export function webTools(approval: ApprovalSrc): [string, Entry][] {
+  const kinds = searchKinds(); // a kind is offered once an engine for it is on (Tools → Web search)
   // a page of this computer (a dev server) leaves nothing; another site is asked for by its name
   const key = (a: Record<string, unknown>) => {
     if (approvalOf(approval) === 'all') return null;
@@ -168,16 +170,21 @@ export function webTools(approval: ApprovalSrc): [string, Entry][] {
     [
       'web_search',
       {
-        def: fn('web_search', `Search the web. Returns up to ${MAX_RESULTS} pages: title, address and a line of each. Read the one you need with web_fetch.`, { query: { type: 'string', description: 'A few words, as typed into a search engine' } }, ['query']),
+        def: fn(
+          'web_search',
+          `Search the web. Returns pages (title, address and a line of each) and says which search engine answered. Read the one you need with web_fetch.`,
+          {
+            query: { type: 'string', description: 'A few words, as typed into a search engine' },
+            ...(kinds.length > 1 && { kind: { type: 'string', enum: kinds, description: `What to search: ${kinds.map((k) => ({ web: 'web (the default): any page', news: 'news: recent articles', academic: 'academic: papers' })[k]).join('; ')}` } }),
+          },
+          ['query'],
+        ),
         approvalKey: () => (approvalOf(approval) === 'all' ? null : 'agent:web:search'),
         run: async (a, signal) => {
           const query = String(a.query ?? '').trim();
           if (!query) return { ok: false, text: 'query is empty' };
-          // shortcut: DuckDuckGo's HTML page, read without a key; it may turn a program away or change its markup. Use a search API (or an MCP search server) if that happens often
-          const { res, data } = await get(new URL(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`), signal);
-          const found = res.ok ? searchResults(data.toString('utf8')) : [];
-          if (!found.length) return { ok: false, text: `The search gave nothing for "${query}"${res.ok ? '' : ` (the search site answered ${res.status})`}. Try other words, or read a page you know with web_fetch.` };
-          return { ok: true, text: found.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}${r.snippet ? `\n   ${r.snippet}` : ''}`).join('\n') };
+          const kind = (kinds as string[]).includes(String(a.kind)) ? (a.kind as SearchKind) : (kinds[0] ?? 'web');
+          return webSearch(query, kind, signal); // tools/search.ts: the engines in the person's order, the next when one fails
         },
       },
     ],

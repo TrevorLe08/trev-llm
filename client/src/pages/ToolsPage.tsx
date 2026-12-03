@@ -1,12 +1,14 @@
-import { Plug, Puzzle } from 'lucide-react';
+import { Globe, Plug, Puzzle } from 'lucide-react';
 import { Navigate, NavLink, useParams } from 'react-router';
 import SkillSettings from '@/pages/SkillsPage.tsx';
 import McpSettings from '@/pages/McpPage.tsx';
+import { SearchSettings } from '@/components/tools/SearchSettings.tsx';
 import { cn } from '@/lib/utils';
 
 const TABS = [
   ['skills', 'Skills', Puzzle],
   ['mcp', 'MCP', Plug],
+  ['search', 'Web search', Globe],
 ] as const;
 
 export default function ToolsPage() {
@@ -18,7 +20,7 @@ export default function ToolsPage() {
       <div className="mx-auto max-w-4xl space-y-5">
         <div>
           <h1 className="text-xl font-semibold">Tools</h1>
-          <p className="text-sm text-muted-foreground">Reusable skills and MCP servers available when Tools is on.</p>
+          <p className="text-sm text-muted-foreground">Reusable skills, MCP servers available when Tools is on, and the engines an agent searches the web with.</p>
         </div>
         <div role="tablist" className="inline-flex gap-1 rounded-lg bg-muted p-1">
           {TABS.map(([id, label, Icon]) => (
@@ -37,7 +39,7 @@ export default function ToolsPage() {
             </NavLink>
           ))}
         </div>
-        {tab === 'skills' ? <SkillSettings embedded /> : <McpSettings embedded />}
+        {tab === 'skills' ? <SkillSettings embedded /> : tab === 'search' ? <SearchSettings /> : <McpSettings embedded />}
       </div>
     </div>
   );

@@ -427,7 +427,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const invokedSkills = new Set(history.flatMap((m) => (m.role === 'user' ? [...m.content.matchAll(SKILL_TOKEN)].map((x) => x[1]) : [])));
     const toolset = withEntries(
       // a notebook chat answers from its sources: no MCP, and a skill only once the user names it with /name
-      withTools ? await (nbChat ? buildToolset(false, invokedSkills, false) : buildToolset(agent ? { approval: liveApproval, mustPlan: agent.planFirst && !planShown, workspaceDirs: dirs } : false, undefined, true, invokedSkills)) : null,
+      withTools ? await (nbChat ? buildToolset(false, invokedSkills, false) : buildToolset(agent ? { approval: liveApproval, mustPlan: agent.planFirst && !planShown, workspaceDirs: dirs } : false, undefined, true, invokedSkills, web)) : null,
       compact ? []
       : agent
         ? [

@@ -293,7 +293,7 @@ async function work(id: string, row: StudioOutputRow, provider: ProviderRow, sig
     const v = await askJson(provider, row.model, params, base, Ends, ENDS_EXAMPLE, signal, use, onUsage);
     Object.assign(r, { title: v.title, intro: v.intro, conclusionHeading: v.conclusion_heading, conclusion: v.conclusion });
     if (signal.aborted) return; // deleted meanwhile: no note left behind
-    r.noteId = addNote(row.notebook_id, r.title, researchMarkdown(r), false).id;
+    r.noteId = addNote(row.notebook_id, r.title, researchMarkdown(r, o.language), false).id;
     save(id, r);
     run("UPDATE studio_outputs SET status = 'done', progress = '', updated_at = ? WHERE id = ?", Date.now(), id);
   } catch (err) {
@@ -303,13 +303,20 @@ async function work(id: string, row: StudioOutputRow, provider: ProviderRow, sig
 }
 const fail = (id: string, error: string) => run("UPDATE studio_outputs SET status = 'error', error = ?, progress = '', updated_at = ? WHERE id = ?", error, Date.now(), id);
 
+// The words of the captions, in the report's language: Vietnamese when picked, or (no language picked) when the question
+// is written in it; else English (client Research.tsx captionWords).
+const VIETNAMESE = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i;
+export const captionWords = (language: string | undefined, question: string) =>
+  language === 'Vietnamese' || (!language && VIETNAMESE.test(question)) ? { figure: 'Hình', table: 'Bảng', from: 'Nguồn:', page: 'trang' } : { figure: 'Figure', table: 'Table', from: 'From', page: 'page' };
+
 // Points read as prose: this many to a paragraph (client Research.tsx PER_PARAGRAPH)
 const PER_PARAGRAPH = 3;
 const paragraphs = <T,>(points: T[]) => Array.from({ length: Math.ceil(points.length / PER_PARAGRAPH) }, (_, i) => points.slice(i * PER_PARAGRAPH, (i + 1) * PER_PARAGRAPH));
 
 // The note: one ## per section (so a section can later be edited alone), [n] after each checked point, then its table
 // and its figure, numbered through the report.
-export function researchMarkdown(r: Research) {
+export function researchMarkdown(r: Research, language?: string) {
+  const w = captionWords(language, r.question);
   const { ref, list } = citeRefs();
   const cite = (c: { verified: boolean; source: string; page: number | null }) => (c.verified ? ref(c) : ' *(not verified)*');
   const point = (p: ResearchPoint) => p.text + cite(p);
@@ -319,9 +326,9 @@ export function researchMarkdown(r: Research) {
     const parts = [`## ${s.heading}`, ...paragraphs(s.points ?? []).map((ps) => ps.map(point).join(' '))];
     if (s.table) {
       const t = s.table;
-      parts.push(`*Table ${++tables}. ${esc(t.caption)}*${cite(t)}\n\n| ${t.columns.map(esc).join(' | ')} |\n|${t.columns.map(() => '---').join('|')}|\n${t.rows.map((x) => `| ${x.map(esc).join(' | ')} |`).join('\n')}`);
+      parts.push(`*${w.table} ${++tables}. ${esc(t.caption)}*${cite(t)}\n\n| ${t.columns.map(esc).join(' | ')} |\n|${t.columns.map(() => '---').join('|')}|\n${t.rows.map((x) => `| ${x.map(esc).join(' | ')} |`).join('\n')}`);
     }
-    if (s.figure) parts.push(`![Figure ${++figures}. ${s.figure.source}${s.figure.page ? `, page ${s.figure.page}` : ''}](/api/uploads/${s.figure.id})`);
+    if (s.figure) parts.push(`![${w.figure} ${++figures}. ${w.from} ${s.figure.source}${s.figure.page ? `, ${w.page} ${s.figure.page}` : ''}](/api/uploads/${s.figure.id})`);
     return parts.join('\n\n');
   });
   return [`**Research question:** ${r.question}`, r.intro, ...sections, r.conclusion && `## ${r.conclusionHeading ?? 'Conclusion'}\n\n${r.conclusion}`].filter(Boolean).join('\n\n') + `\n${list()}`;

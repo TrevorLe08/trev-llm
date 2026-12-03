@@ -7,7 +7,7 @@ export interface ModelError {
   message: string;
 }
 
-const QUOTA = /quota|rate.?limit|too many requests|resource.?exhausted|insufficient.?(credit|balance|funds|quota)|out of credits|billing/i;
+export const QUOTA = /quota|rate.?limit|too many requests|resource.?exhausted|insufficient.?(credit|balance|funds|quota)|out of credits|billing/i;
 const CONTEXT = /context.?(length|window)|too many tokens|maximum context|prompt is too long|token limit/i;
 
 // What the model's answer means, or null when it says nothing about the model itself

@@ -6,6 +6,7 @@ import { all, get, run, tx } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { decide } from '../tools/index.ts';
 import { disconnect, finishAuth, getServer, listServers, offTools, status, type McpRow } from '../tools/mcp.ts';
+import { engineName, engineStatus, saveSearchConfig, SearchConfig, searchCandidates, searchConfig } from '../tools/search.ts';
 import { checkSkill, installFiles, installZip, listSkillFiles, readSkillText, removeSkill, scanSkills } from '../tools/skills.ts';
 
 export const tools = Router();
@@ -143,6 +144,18 @@ const findSkill = (name: string) => {
 };
 // busboy decodes filenames as latin1; browsers send utf8.
 const utf8Name = (n: string) => Buffer.from(n, 'latin1').toString('utf8');
+
+// ---------- Web search engines (tools/search.ts) ----------
+const searchView = async () => {
+  const config = searchConfig();
+  const engines = Object.fromEntries(Object.entries(config).map(([k, list]) => [k, list.map((e) => ({ ...e, name: engineName(e), status: engineStatus(e) }))]));
+  return { engines, candidates: await searchCandidates() };
+};
+tools.get('/search', async (_req, res) => void res.json(await searchView()));
+tools.put('/search', async (req, res) => {
+  saveSearchConfig(SearchConfig.parse(req.body));
+  res.json(await searchView());
+});
 
 tools.get('/skills', (_req, res) => {
   res.json({ skills: scanSkills().map((s) => ({ ...s, issues: checkSkill(s) })) });

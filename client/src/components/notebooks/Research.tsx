@@ -222,6 +222,11 @@ const chunks = <T,>(a: T[]) => Array.from({ length: Math.ceil(a.length / PER_PAR
 // The report laid out as a document: a title block, its contents, numbered sections with indented, justified paragraphs,
 // [n] after each checked point and table (numbered as in its note: one per source and page), the tables and the figures
 // of the sources numbered through it, and the sources at the end.
+// The words of the captions, in the report's language (server chat/research.ts captionWords)
+const VIETNAMESE = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i;
+const captionWords = (language: string | undefined, question: string) =>
+  language === 'Vietnamese' || (!language && VIETNAMESE.test(question)) ? { figure: 'Hình', table: 'Bảng', from: 'Nguồn:', page: 'trang' } : { figure: 'Figure', table: 'Table', from: 'From', page: 'page' };
+
 type Citable = { verified: boolean; source: string; page: number | null };
 function Cite({ c, n, open, onClick }: { c: Citable; n?: number; open: boolean; onClick: () => void }) {
   return (
@@ -240,12 +245,14 @@ function Cite({ c, n, open, onClick }: { c: Citable; n?: number; open: boolean; 
   );
 }
 
-function TableBlock({ t, num, n }: { t: NonNullable<ResearchSection['table']>; num: number; n?: number }) {
+function TableBlock({ t, num, n, word }: { t: NonNullable<ResearchSection['table']>; num: number; n?: number; word: string }) {
   const [open, setOpen] = useState(false);
   return (
     <figure className="my-6">
       <figcaption className="mb-2 text-center text-sm">
-        <span className="font-semibold">Table {num}.</span> {t.caption}
+        <span className="font-semibold">
+          {word} {num}.
+        </span> {t.caption}
         <Cite c={t} n={n} open={open} onClick={() => setOpen(!open)} />
       </figcaption>
       <div className="overflow-x-auto rounded-lg border">
@@ -294,6 +301,7 @@ export function ResearchView({ notebookId, o, onOpenNote }: { notebookId: string
   // in the note's order: a section's points, then its table
   const numbered = r.sections.map((s) => ({ points: (s.points ?? []).map(refOf), table: s.table && refOf(s.table) }));
   let [tables, figures] = [0, 0];
+  const w = captionWords(o.options.language, r.question);
   const anchor = (i: number) => `${o.id}-section-${i}`;
   const goTo = (i: number) => document.getElementById(anchor(i))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const contents = [...r.sections.map((s) => s.heading), ...(r.conclusion ? [r.conclusionHeading ?? 'Conclusion'] : [])];
@@ -355,13 +363,16 @@ export function ResearchView({ notebookId, o, onOpenNote }: { notebookId: string
                 <Paragraph key={k} points={ps} nums={numbered[i].points.slice(k * PER_PARAGRAPH, (k + 1) * PER_PARAGRAPH)} />
               ))}
             </div>
-            {s.table && <TableBlock t={s.table} num={++tables} n={numbered[i].table} />}
+            {s.table && <TableBlock t={s.table} num={++tables} n={numbered[i].table} word={w.table} />}
             {s.figure && (
               <figure className="my-6 text-center">
                 <ZoomImage src={`/api/uploads/${s.figure.id}`} alt={`Figure from ${s.figure.source}`} className="mx-auto max-h-80 max-w-full rounded-md border bg-white object-contain p-2" />
                 <figcaption className="mt-2 text-xs text-muted-foreground">
-                  <span className="font-semibold">Figure {++figures}.</span> From {s.figure.source}
-                  {s.figure.page ? `, page ${s.figure.page}` : ''}
+                  <span className="font-semibold">
+                    {w.figure} {++figures}.
+                  </span>{' '}
+                  {w.from} {s.figure.source}
+                  {s.figure.page ? `, ${w.page} ${s.figure.page}` : ''}
                 </figcaption>
               </figure>
             )}
