@@ -45,7 +45,7 @@ const RETRY_MS = Number(process.env.STUDIO_RETRY_MS ?? 1500); // wait before try
 const MIN_ROOM = 200; // tokens: less room left than this and a source is left out rather than sent as a scrap
 const STUDIO_ROOM = 12_000; // tokens of sources per call, whatever the model's window: more is paid on every try and does not make better cards
 const OVERVIEW_ROOM = 30_000; // for what has to cover whole books (Kind.room), while a big source has no summaries to read instead
-const STUDIO_SYSTEM = "You make study material from the user's documents. Use only what the sources say. Reply with one JSON object and nothing else.";
+export const STUDIO_SYSTEM = "You make study material from the user's documents. Use only what the sources say. Reply with one JSON object and nothing else.";
 const TOPIC_MIN_SCORE = 0.3; // of the best passage's score, for the passages that match the chosen topic
 
 // What the person chose in the Studio dialog; all optional (the dialog's defaults). count: how many cards or questions
@@ -875,7 +875,7 @@ export function parseShape<T>(raw: string, shape: z.ZodType<T>): { ok: true; val
   return { ok: false, error: `it does not have the right shape: ${r.error.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'the object'}: ${i.message}`).join('; ')}` };
 }
 
-const running = new Map<string, AbortController>();
+export const running = new Map<string, AbortController>(); // also compare.ts: deleting an item stops it (stopStudio)
 export const stopStudio = (id: string) => running.get(id)?.abort();
 
 // ---------- a podcast's voices: one clip per line in data/studio-audio/<output id>/<line>.<ext> ----------
@@ -901,7 +901,7 @@ export const dropAudio = (id: string) => {
 // clips of outputs that are gone (a deleted notebook takes its outputs with it in the database only)
 if (existsSync(AUDIO_DIR)) for (const d of readdirSync(AUDIO_DIR)) if (!get('SELECT 1 FROM studio_outputs WHERE id = ?', d)) dropAudio(d);
 
-const convOf = (conversationId: string | null | undefined) =>
+export const convOf = (conversationId: string | null | undefined) =>
   conversationId ? get<Pick<ConversationRow, 'id' | 'project_id'>>('SELECT id, project_id FROM conversations WHERE id = ?', conversationId) : undefined;
 
 // Reads every line aloud with the Voice tab's model, each speaker with their voice, and says how far it has got.

@@ -1,0 +1,314 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import express, { type ErrorRequestHandler } from 'express';
+
+// Isolated data dir; must be set before db.ts is loaded.
+const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
+process.env.DATA_DIR = dataDir;
+process.env.STUDIO_RETRY_MS = '10';
+process.env.STREAM_IDLE_MS = '100';
+const { db, all, get, run, UPLOAD_DIR } = await import('../../src/core/db.ts');
+
+// A table being read when the app stopped (written before the routes load, as the app finds it on start)
+run('INSERT INTO notebooks (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)', 'old', 'Old', 1, 1);
+const stopped = { title: 'T', question: '', columns: [{ id: 'c', name: 'Q' }], rows: [{ sourceId: 'x', name: 'x.md', status: 'done', cells: {} }, { sourceId: 'y', name: 'y.md', status: 'running', cells: {} }] };
+run("INSERT INTO studio_outputs (id, notebook_id, kind, title, status, content, provider_id, model, created_at, updated_at) VALUES ('was', 'old', 'compare', 'T', 'running', ?, 'lm', 'main', 1, 1)", JSON.stringify(stopped));
+
+const { HttpError } = await import('../../src/core/http.ts');
+const { notebooks } = await import('../../src/routes/notebooks.ts');
+const { setLocalOnlyMode } = await import('../../src/chat/privacy.ts');
+
+// OpenAI-compatible mock: the reply for each request comes from `answer`, which sees what was sent.
+type Msg = { role: string; content: string };
+let answer: (m: Msg[]) => { content?: string; status?: number } = () => ({ content: 'no reply set' });
+let gate: Promise<void> = Promise.resolve(); // answers wait for it
+const seen: Msg[][] = [];
+const mock = http.createServer((req, res) => {
+  if (req.url!.endsWith('/models')) return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'main', object: 'model' }] }));
+  let raw = '';
+  req.on('data', (d) => (raw += d));
+  req.on('end', () => {
+    const messages = (JSON.parse(raw) as { messages: Msg[] }).messages;
+    seen.push(messages);
+    void gate.then(() => {
+      const r = answer(messages);
+      if (r.status) return void res.writeHead(r.status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: 'Bad request' } }));
+      const chunk = (c: unknown) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: 'main', ...(c as object) })}\n\n`;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: r.content ?? '' } }] }));
+      res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }));
+      res.write(chunk({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 10 } }));
+      res.end('data: [DONE]\n\n');
+    });
+  });
+});
+await once(mock.listen(0, '127.0.0.1'), 'listening');
+run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'lm', 'LM', 'openai', `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`, '', 'local');
+run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'cloud', 'Cloud', 'openai', 'http://127.0.0.1:1/v1', '', 'cloud');
+
+const app = express().use(express.json()).use('/notebooks', notebooks);
+app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
+const server = app.listen(0, '127.0.0.1');
+await once(server, 'listening');
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+after(() => {
+  server.close();
+  mock.closeAllConnections();
+  mock.close();
+  db.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+const call = async (method: string, url: string, body?: unknown) => {
+  const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: r.status, data: await r.json() };
+};
+type Cell = { value: string; quote: string; verified: boolean; page: number | null };
+type Row = { sourceId: string; name: string; status: string; error?: string; cells: Record<string, Cell> };
+type Table = { id: string; kind: string; status: string; title: string; tokens: number | null; content: { question: string; columns: { id: string; name: string }[]; rows: Row[] } };
+const WHO = { providerId: 'lm', model: 'main' };
+
+// Five short sources; the model answers from the one source it was sent: its first sentence as the value and quote.
+const TEXTS: Record<string, string> = {
+  'a.md': 'Nghiên cứu A khảo sát 120 sinh viên năm nhất. Kết quả: học nhóm tăng điểm thi trung bình 12 phần trăm.',
+  'b.md': 'Nghiên cứu B khảo sát 45 giáo viên tiểu học ở miền Trung. Kết quả: học nhóm không đổi điểm thi.',
+  'c.md': 'Nghiên cứu C phỏng vấn 30 phụ huynh học sinh ở Hà Nội. Kết quả: con học nhóm tự tin hơn khi nói.',
+  'd.md': 'Nghiên cứu D theo dõi 200 học sinh trung học trong hai năm. Kết quả: học nhóm tăng điểm toán.',
+  'e.md': 'Nghiên cứu E thử nghiệm với 60 sinh viên ngành y. Kết quả: học nhóm giảm thời gian ôn thi.',
+};
+const sourceOf = (m: Msg[]) => /--- Source: (\S+) ---/.exec(m[1].content)?.[1] ?? '';
+const asked = (m: Msg[]) => [...m[1].content.matchAll(/^(\d+)\. (.+)$/gm)].map((x) => x[2]);
+const honest = (m: Msg[]) => {
+  const first = (TEXTS[sourceOf(m)] ?? 'chữ').split('. ')[0];
+  return { content: JSON.stringify({ cells: asked(m).map((_, i) => ({ col: i + 1, value: first, quote: first })) }) };
+};
+async function seed(name: string) {
+  const id = (await call('POST', '/notebooks', { name })).data.notebook.id as string;
+  for (const [file, text] of Object.entries(TEXTS)) {
+    const aid = `${name}-${file}`;
+    run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', aid, file, 'text/plain', text.length, text, Date.now());
+    writeFileSync(path.join(UPLOAD_DIR, aid), text);
+    await call('POST', `/notebooks/${id}/sources`, { files: [{ id: aid }] });
+  }
+  return id;
+}
+async function idle(nb: string, id: string) {
+  for (let i = 0; i < 200; i++) {
+    const t = ((await call('GET', `/notebooks/${nb}/studio`)).data as Table[]).find((x) => x.id === id)!;
+    if (t.status !== 'running') return t;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error('still running');
+}
+async function start(nb: string, body: object) {
+  seen.length = 0;
+  const r = await call('POST', `/notebooks/${nb}/studio/compare`, { ...WHO, ...body });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  return idle(nb, (r.data as Table[])[0].id);
+}
+async function act(nb: string, id: string, body: object) {
+  seen.length = 0;
+  const r = await call('POST', `/notebooks/${nb}/studio/${id}/compare`, body);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  return idle(nb, id);
+}
+const values = (t: Table, col: number) => t.content.rows.map((r) => r.cells[t.content.columns[col].id]?.value ?? null);
+
+test('compare: reads 3 sources first, one call each with only that source; Run all reads only the rest', async () => {
+  const nb = await seed('trial');
+  answer = honest;
+  let t = await start(nb, { question: 'Học nhóm có giúp gì?', columns: ['Đối tượng', 'Kết quả'] });
+  assert.equal(t.kind, 'compare');
+  assert.equal(seen.length, 3);
+  assert.deepEqual(seen.map(sourceOf), ['a.md', 'b.md', 'c.md']); // each call reads one source, never two
+  assert.ok(seen.every((m) => (m[1].content.match(/--- Source:/g) ?? []).length === 1));
+  assert.deepEqual(asked(seen[0]), ['Đối tượng', 'Kết quả']);
+  assert.match(seen[0][1].content, /The research question: Học nhóm có giúp gì\?/);
+  assert.deepEqual(t.content.rows.map((r) => r.status), ['done', 'done', 'done', 'pending', 'pending']);
+  assert.equal(values(t, 0)[0], 'Nghiên cứu A khảo sát 120 sinh viên năm nhất');
+  assert.ok(t.content.rows.slice(0, 3).every((r) => Object.values(r.cells).every((c) => c.verified)));
+  assert.equal(t.tokens, 3 * 110);
+
+  t = await act(nb, t.id, { action: 'all' });
+  assert.deepEqual(seen.map(sourceOf), ['d.md', 'e.md']);
+  assert.deepEqual(t.content.rows.map((r) => r.status), Array(5).fill('done'));
+  assert.equal((await call('POST', `/notebooks/${nb}/studio/${t.id}/compare`, { action: 'all' })).status, 400); // nothing left to read
+});
+
+test('compare: a made-up quote is kept but not verified; a value the source does not give stays empty', async () => {
+  const nb = await seed('fake');
+  answer = (m) => ({ content: JSON.stringify({ cells: [{ col: 1, value: 'Một ngàn người', quote: 'Câu này không hề có trong nguồn nào cả' }, { col: 2, value: '', quote: 'x' }, { col: 9, value: 'bịa', quote: 'bịa' }] }) });
+  const t = await start(nb, { columns: ['Cỡ mẫu', 'Hạn chế'], sources: [`fake-a.md`] });
+  const cells = t.content.rows[0].cells;
+  const [c1, c2] = t.content.columns.map((c) => cells[c.id]);
+  assert.deepEqual([c1.value, c1.verified], ['Một ngàn người', false]);
+  assert.deepEqual([c2.value, c2.quote], ['', '']);
+  assert.equal(Object.keys(cells).length, 2); // a column number the model made up is dropped
+  assert.equal(t.title, 'Compare table');
+});
+
+test('compare: a new or reworded column is asked only of the rows done; a removed one loses its cells', async () => {
+  const nb = await seed('cols');
+  answer = honest;
+  let t = await start(nb, { columns: ['Đối tượng', 'Kết quả'] });
+  const [keep, gone] = t.content.columns;
+  t = await act(nb, t.id, { action: 'columns', columns: [{ id: keep.id, name: keep.name }, { name: 'Ở đâu' }] });
+  assert.equal(seen.length, 3); // the 3 rows done, not the 2 pending
+  assert.ok(seen.every((m) => asked(m).join() === 'Ở đâu')); // only the new column is asked
+  assert.equal(t.content.columns[0].id, keep.id);
+  assert.ok(t.content.rows.every((r) => !(gone.id in r.cells)));
+  assert.ok(t.content.rows.slice(0, 3).every((r) => r.cells[keep.id].value && r.cells[t.content.columns[1].id].value));
+
+  // the same id with other words is a new question: asked again
+  t = await act(nb, t.id, { action: 'columns', columns: [{ id: keep.id, name: 'Ai được khảo sát' }, t.content.columns[1]] });
+  assert.equal(seen.length, 3);
+  assert.notEqual(t.content.columns[0].id, keep.id);
+  // only reordered or removed: nothing to ask
+  t = await act(nb, t.id, { action: 'columns', columns: [t.content.columns[1], t.content.columns[0]] });
+  assert.equal(seen.length, 0);
+  // a column list that is too short or too long is refused, and the table stays as it was
+  for (const columns of [[{ name: 'one' }], Array.from({ length: 9 }, (_, i) => ({ name: `c${i}` }))]) assert.equal((await call('POST', `/notebooks/${nb}/studio/${t.id}/compare`, { action: 'columns', columns })).status, 400);
+  assert.equal((await idle(nb, t.id)).content.columns.length, 2);
+});
+
+test('compare: a row that fails does not spoil the others, and is read again on its own', async () => {
+  const nb = await seed('fail');
+  answer = (m) => (sourceOf(m) === 'b.md' ? { status: 400 } : honest(m));
+  let t = await start(nb, { columns: ['Đối tượng', 'Kết quả'] });
+  assert.deepEqual(t.content.rows.slice(0, 3).map((r) => r.status), ['done', 'error', 'done']);
+  assert.match(t.content.rows[1].error!, /Bad request/);
+  assert.ok(values(t, 0)[0] && values(t, 0)[2]);
+
+  // answers that cannot be used: tried twice, told why, then that row fails
+  answer = (m) => (sourceOf(m) === 'b.md' ? { content: 'not JSON at all' } : honest(m));
+  t = await act(nb, t.id, { action: 'row', sourceId: 'fail-b.md' });
+  assert.equal(seen.length, 2);
+  assert.match(seen[1].at(-1)!.content, /cannot be used: there is no JSON object/);
+  assert.equal(t.content.rows[1].status, 'error');
+
+  answer = honest;
+  t = await act(nb, t.id, { action: 'row', sourceId: 'fail-b.md' });
+  assert.deepEqual([t.content.rows[1].status, t.content.rows[1].error], ['done', undefined]);
+  assert.equal((await call('POST', `/notebooks/${nb}/studio/${t.id}/compare`, { action: 'row', sourceId: 'nope' })).status, 404);
+});
+
+test('compare: a source taken out of the notebook marks its row; sources can be added, up to 20', async () => {
+  const nb = await seed('gone');
+  answer = honest;
+  let t = await start(nb, { columns: ['Đối tượng', 'Kết quả'], sources: ['gone-a.md', 'gone-b.md'] });
+  await call('DELETE', `/notebooks/${nb}/sources/gone-b.md`);
+  t = await act(nb, t.id, { action: 'row', sourceId: 'gone-b.md' });
+  assert.deepEqual([t.content.rows[1].status, t.content.rows[1].error], ['error', 'This source is no longer in the notebook.']);
+  assert.equal(seen.length, 0); // nothing sent for it
+
+  t = await act(nb, t.id, { action: 'add', sources: ['gone-c.md', 'gone-a.md'] });
+  assert.deepEqual(seen.map(sourceOf), ['c.md']); // only the new row; one there already is not added twice
+  assert.deepEqual(t.content.rows.map((r) => r.name), ['a.md', 'b.md', 'c.md']);
+  assert.equal((await call('POST', `/notebooks/${nb}/studio/${t.id}/compare`, { action: 'add', sources: ['gone-a.md'] })).status, 400);
+});
+
+test('compare: refused before anything is made or sent: Auto, local only, bad columns, too many sources, unknown items', async () => {
+  const nb = await seed('bad');
+  const count = () => get<{ n: number }>("SELECT COUNT(*) AS n FROM studio_outputs WHERE notebook_id = ? AND kind = 'compare'", nb)!.n;
+  seen.length = 0;
+  const post = (body: object) => call('POST', `/notebooks/${nb}/studio/compare`, { ...WHO, columns: ['a', 'b'], ...body });
+  assert.equal((await post({ model: 'auto' })).status, 400);
+  assert.equal((await post({ columns: ['only one'] })).status, 400);
+  assert.equal((await post({ columns: Array.from({ length: 9 }, (_, i) => `c${i}`) })).status, 400);
+  assert.equal((await post({ columns: ['a', ''] })).status, 400);
+  assert.equal((await post({ sources: ['not-in-this-notebook'] })).status, 400);
+  setLocalOnlyMode(true);
+  try {
+    const r = await post({ providerId: 'cloud' });
+    assert.deepEqual([r.status, /Local only mode is on/.test(r.data.error)], [400, true]);
+    assert.match((await call('POST', `/notebooks/${nb}/studio/columns`, { ...WHO, providerId: 'cloud' })).data.error, /Local only mode is on/);
+  } finally {
+    setLocalOnlyMode(false);
+  }
+  assert.equal(count(), 0);
+  assert.equal(seen.length, 0);
+
+  // more than 20 sources
+  const many = (await call('POST', '/notebooks', { name: 'many' })).data.notebook.id as string;
+  for (let i = 0; i < 21; i++) {
+    run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', `m${i}`, `m${i}.md`, 'text/plain', 5, 'chữ', Date.now());
+    writeFileSync(path.join(UPLOAD_DIR, `m${i}`), 'chữ');
+    await call('POST', `/notebooks/${many}/sources`, { files: [{ id: `m${i}` }] });
+  }
+  const r = await call('POST', `/notebooks/${many}/studio/compare`, { ...WHO, columns: ['a', 'b'] });
+  assert.deepEqual([r.status, r.data.error], [400, 'A compare table takes at most 20 sources: 21 are picked.']);
+
+  assert.equal((await call('POST', `/notebooks/${nb}/studio/nope/compare`, { action: 'all' })).status, 404);
+  assert.equal((await call('POST', `/notebooks/${nb}/studio/nope/note`)).status, 404);
+  // another notebook's table is not found from here
+  answer = honest;
+  const other = await start(many, { columns: ['a', 'b'], sources: ['m0'] });
+  assert.equal((await call('POST', `/notebooks/${nb}/studio/${other.id}/compare`, { action: 'all' })).status, 404);
+});
+
+test('compare: busy while its rows are read; deleting it stops it', async () => {
+  const nb = await seed('busy');
+  let release!: () => void;
+  gate = new Promise((r) => (release = r));
+  answer = honest;
+  seen.length = 0;
+  const id = ((await call('POST', `/notebooks/${nb}/studio/compare`, { ...WHO, columns: ['a', 'b'] })).data as Table[])[0].id;
+  try {
+    for (const body of [{ action: 'all' }, { action: 'row', sourceId: 'busy-a.md' }, { action: 'columns', columns: [{ name: 'x' }, { name: 'y' }] }]) {
+      assert.equal((await call('POST', `/notebooks/${nb}/studio/${id}/compare`, body)).status, 409);
+    }
+    assert.equal((await call('DELETE', `/notebooks/${nb}/studio/${id}`)).status, 200);
+  } finally {
+    release();
+    gate = Promise.resolve();
+  }
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(seen.length, 1); // stopped: the other trial rows are not read
+  assert.equal(get('SELECT 1 FROM studio_outputs WHERE id = ?', id), undefined);
+});
+
+test('compare: saved as a note that is not ticked, [n] after each checked value, its sources listed', async () => {
+  const nb = await seed('note');
+  answer = (m) => (sourceOf(m) === 'b.md' ? { content: JSON.stringify({ cells: [{ col: 1, value: 'Bịa | thêm', quote: 'Không có trong nguồn chút nào đâu' }] }) } : honest(m));
+  const t = await start(nb, { question: 'Học nhóm', columns: ['Đối tượng', 'Kết quả'] });
+  const r = await call('POST', `/notebooks/${nb}/studio/${t.id}/note`);
+  assert.equal(r.status, 200);
+  const note = get<{ name: string; text: string; selected: number }>('SELECT a.name, a.text, s.selected FROM attachments a JOIN notebook_sources s ON s.attachment_id = a.id WHERE a.id = ?', r.data.noteId)!;
+  assert.equal(note.selected, 0);
+  assert.equal(note.name, 'Học nhóm');
+  assert.match(note.text, /^\*\*Research question:\*\* Học nhóm\n\n\| Source \| Đối tượng \| Kết quả \|\n\|---\|---\|---\|\n/);
+  assert.match(note.text, /\| a\.md \| Nghiên cứu A khảo sát 120 sinh viên năm nhất \[1\] \| Nghiên cứu A khảo sát 120 sinh viên năm nhất \[1\] \|/);
+  assert.match(note.text, /\| b\.md \| Bịa \\\| thêm \(not verified\) \| — \|/); // a | in a value does not break the table
+  assert.match(note.text, /\| d\.md \|  \|  \|/); // not read yet: empty, not "—"
+  assert.match(note.text, /## Sources\n\n- \[1\] a\.md\n- \[2\] c\.md\n$/);
+});
+
+test('compare: suggests columns from the question and a look at each source', async () => {
+  const nb = await seed('suggest');
+  seen.length = 0;
+  answer = () => ({ content: '```json\n{"columns": ["Đối tượng khảo sát", "Cỡ mẫu", "Kết quả chính", "Hạn chế"]}\n```' });
+  const r = await call('POST', `/notebooks/${nb}/studio/columns`, { ...WHO, question: 'Học nhóm có giúp gì?', sources: ['suggest-a.md', 'suggest-b.md'] });
+  assert.deepEqual(r.data, { columns: ['Đối tượng khảo sát', 'Cỡ mẫu', 'Kết quả chính', 'Hạn chế'] });
+  assert.equal(seen.length, 1);
+  assert.deepEqual([...seen[0][1].content.matchAll(/--- Source: (\S+) ---/g)].map((m) => m[1]), ['a.md', 'b.md']);
+  assert.match(seen[0][1].content, /The research question: Học nhóm có giúp gì\?/);
+  // nothing usable: the error says so
+  answer = () => ({ content: '{"columns": []}' });
+  const bad = await call('POST', `/notebooks/${nb}/studio/columns`, { ...WHO, sources: ['suggest-a.md'] });
+  assert.equal(bad.status, 502);
+  assert.match(bad.data.error, /could not be used/);
+});
+
+test('compare: a table being read when the app stopped keeps its rows; the one being read is marked', async () => {
+  const row = get<{ status: string; content: string }>("SELECT status, content FROM studio_outputs WHERE id = 'was'")!;
+  assert.equal(row.status, 'done');
+  const c = JSON.parse(row.content) as { rows: Row[] };
+  assert.deepEqual(c.rows.map((r) => [r.status, r.error]), [['done', undefined], ['error', 'Stopped: the app was restarted while this was being read.']]);
+  assert.equal(all('SELECT 1 FROM studio_outputs WHERE status = ?', 'running').length, 0);
+});

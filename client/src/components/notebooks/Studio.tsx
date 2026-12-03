@@ -2,10 +2,10 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useMatch, useNavigate } from 'react-router';
-import { AlertTriangle, RotateCcw, ChartNoAxesCombined, ChevronDown, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, MessageSquare, Mic, MoreVertical, Network, Pencil, Podcast, Presentation, Table2, Trash2, Clapperboard } from 'lucide-react';
+import { AlertTriangle, RotateCcw, ChartNoAxesCombined, ChevronDown, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, MessageSquare, Mic, MoreVertical, Network, Pencil, Podcast, Presentation, Table2, Trash2, Clapperboard, Columns3 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { conversationsQuery, queryClient, studioQuery } from '@/api/queries.ts';
-import type { Cited, InfographicContent, NotebookView, Podcast as PodcastContent, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
+import type { Cited, CompareContent, InfographicContent, NotebookView, Podcast as PodcastContent, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
 import PodcastPlayer from '@/components/notebooks/PodcastPlayer.tsx';
 import VideoPlayer from '@/components/notebooks/VideoPlayer.tsx';
 import { send } from '@/state/chat.ts';
@@ -27,6 +27,7 @@ import { SlideDeck } from '@/components/notebooks/SlideDeck.tsx';
 import type { DeckView } from '@/components/notebooks/HtmlSlide.tsx';
 import { DataTable, Faq, Flashcards, KeyPoints, Quiz, StudyGuide, SummaryView, unverified } from '@/components/notebooks/StudyViews.tsx';
 import { CreateDialog, PromptDialog, type StudioKind } from '@/components/notebooks/StudioDialogs.tsx';
+import { CompareDialog, CompareTable, type Who } from '@/components/notebooks/Compare.tsx';
 import { onReply } from '@/components/ui-intelligent/compose.ts';
 
 // What Studio can make; the server has the request and JSON shape of each (server/src/chat/studio.ts).
@@ -109,6 +110,14 @@ const KINDS: StudioKind[] = [
     topic: { label: FOCUS, hints: ['Only chapter 3, for the exam next week', 'Explain it for a beginner, with everyday examples', 'Argue both sides of the main question'] },
   },
   {
+    kind: 'compare',
+    label: 'Compare table',
+    icon: Columns3,
+    bg: 'bg-lime-500/15',
+    text: 'text-lime-600',
+    topic: { label: 'Research question', hints: [] }, // its own dialog (Compare.tsx)
+  },
+  {
     kind: 'table',
     label: 'Data table',
     hidden: true,
@@ -153,14 +162,19 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
     return !!list;
   };
 
+  // the model in the top bar, once it may be used: made in the chat that is open (its tokens are counted there)
+  const ready = async (): Promise<Who | null> => {
+    const { providerId, model } = useStore.getState();
+    if (!model || model === AUTO) return void showError('Pick a model in the top bar first: Auto cannot choose one for Studio.'), null;
+    if (blocked) return void showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`), null;
+    if (!(await confirmCloudSend(provider, 0, undefined, notebookId))) return null;
+    return { providerId, model, conversationId: chatId };
+  };
   // true when it started (the dialog closes)
   const make = async (kind: string, options: StudioOptions) => {
-    const { providerId, model, intelligentUi } = useStore.getState();
-    if (!model || model === AUTO) return void showError('Pick a model in the top bar first: Auto cannot choose one for Studio.'), false;
-    if (blocked) return void showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`), false;
-    if (!(await confirmCloudSend(provider, 0, undefined, notebookId))) return false;
-    // made in the chat that is open (its tokens are counted there)
-    const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio`, 'POST', { kind, providerId, model, options: { ...options, ui: intelligentUi || undefined }, conversationId: chatId }));
+    const who = await ready();
+    if (!who) return false;
+    const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio`, 'POST', { kind, ...who, options: { ...options, ui: useStore.getState().intelligentUi || undefined } }));
     save(list);
     return !!list;
   };
@@ -229,8 +243,8 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
                         return <Icon className={cn('size-4 shrink-0', text)} />;
                       })()
                     )}
-                    {/* a podcast whose voices failed still opens: its script is there */}
-                    <button type="button" className="min-w-0 flex-1 truncate text-left text-sm disabled:cursor-default" disabled={o.status === 'running' || !o.content} onClick={() => setOpen(o)} title={o.title}>
+                    {/* a podcast whose voices failed still opens: its script is there; a compare table opens while its rows are read */}
+                    <button type="button" className="min-w-0 flex-1 truncate text-left text-sm disabled:cursor-default" disabled={(o.status === 'running' && o.kind !== 'compare') || !o.content} onClick={() => setOpen(o)} title={o.title}>
                       {o.title}
                     </button>
                     <DropdownMenu modal={false}>
@@ -263,6 +277,7 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
                       o.model,
                       o.tokens && `${fmtTokens(o.tokens)} tokens`,
                       cost && `${cost.estimated ? '~' : ''}${fmtUsd(cost.usd)}`,
+                      o.kind === 'compare' && o.content && `${(o.content as unknown as CompareContent).rows.filter((r) => r.status === 'done').length}/${(o.content as unknown as CompareContent).rows.length} rows`,
                       o.status === 'running' ? o.progress || (o.tries > 1 ? `trying again (${o.tries})…` : o.kind === 'podcast' ? 'writing the script…' : o.kind === 'video' ? 'making the slides…' : 'making…') : o.tries > 1 && `${o.tries} tries`,
                     ]
                       .filter(Boolean)
@@ -287,7 +302,11 @@ export default function Studio({ notebookId, sources }: { notebookId: string; so
         </>
       )}
       {open && <OutputDialog notebookId={notebookId} o={outputs.find((x) => x.id === open.id) ?? open} onClose={() => setOpen(null)} onSaveCards={(cards) => saveCards(open, cards)} onExplain={explain} />}
-      {creating && <CreateDialog k={creating} sources={sources} onCreate={(o) => make(creating.kind, o)} onClose={() => setCreating(null)} />}
+      {creating?.kind === 'compare' ? (
+        <CompareDialog notebookId={notebookId} sources={sources} ready={ready} onClose={() => setCreating(null)} />
+      ) : (
+        creating && <CreateDialog k={creating} sources={sources} onCreate={(o) => make(creating.kind, o)} onClose={() => setCreating(null)} />
+      )}
       {prompt && <PromptDialog o={outputs.find((x) => x.id === prompt.id) ?? prompt} k={kindOf(prompt.kind)} onClose={() => setPrompt(null)} />}
     </section>
   );
@@ -316,7 +335,11 @@ function Warnings({ o }: { o: StudioOutput }) {
   const left = o.sources.filter((s) => s.part !== 'all');
   const c = o.content;
   // a study guide's parts too
-  const items: Cited[] = [c?.cards, c?.questions, c?.sections, c?.rows, c?.points?.filter((p) => typeof p !== 'string'), c?.summary?.sections, c?.faq, c?.table?.rows].flatMap((x): Cited[] => x ?? []);
+  // a compare table: its answers (an empty one says the source does not say, so it has no passage to check)
+  const items: Cited[] =
+    o.kind === 'compare'
+      ? (c as unknown as CompareContent | null)?.rows.flatMap((r) => Object.values(r.cells).filter((x) => x.value)) ?? []
+      : [c?.cards, c?.questions, c?.sections, c?.rows, c?.points?.filter((p) => typeof p !== 'string'), c?.summary?.sections, c?.faq, c?.table?.rows].flatMap((x): Cited[] => x ?? []);
   const off = unverified(items);
   const short = [left.length > 0 && `${left.length}/${o.sources.length} sources partly read`, off > 0 && `${off} unchecked`].filter(Boolean);
   if (!short.length) return null;
@@ -331,7 +354,9 @@ function Warnings({ o }: { o: StudioOutput }) {
         <div className="basis-full space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
           {left.length > 0 && (
             <p>
-              {o.options.topic
+              {o.kind === 'compare'
+                ? `Too long to read whole, so each was read at the passages nearest each column: ${left.map((s) => s.name).join(', ')}.`
+                : o.options.topic
                 ? `Only the passages most about the focus were read: ${left.map((s) => `${s.name} (${s.part === 'part' ? 'some passages' : 'none on this focus'})`).join(', ')}.`
                 : `Too long to read whole, so passages spread over each were read: ${left.map((s) => `${s.name} (${s.part === 'part' ? 'excerpts' : 'not read'})`).join(', ')}.`}
             </p>
@@ -378,7 +403,9 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain }:
         {/* SPLIT: a summary or study guide fills this box, its two panes scrolling apart (StudyViews.tsx: Split) */}
         {/* its text can be selected, to copy or (data-studio, not in a quiz) to Reply on: layout/RightClickMenu.tsx */}
         <div data-selectable data-studio={o.kind} className={cn('relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto', SPLIT.has(o.kind) && '@container flex flex-col')}>
-          {o.kind === 'video' && o.content?.slides && o.content.narration ? (
+          {o.kind === 'compare' && o.content ? (
+            <CompareTable notebookId={notebookId} o={o} />
+          ) : o.kind === 'video' && o.content?.slides && o.content.narration ? (
             <VideoPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} deck={{ ...(o.content as DeckView), pictures: `/api/notebooks/${notebookId}/studio/${o.id}` }} narration={o.content.narration} />
           ) : o.kind === 'podcast' && o.content?.lines ? (
             <PodcastPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} title={o.title} p={o.content as unknown as PodcastContent} />

@@ -41,7 +41,7 @@ export interface StudioKind {
 }
 
 // The language names go to the model as they are ("Write in Vietnamese").
-const LANGUAGES = [
+export const LANGUAGES = [
   ['auto', 'Same as the sources'],
   ['Vietnamese', 'Tiếng Việt'],
   ['English', 'English'],
@@ -118,7 +118,7 @@ function Choice<T extends string>({ value, options, onChange, label, def }: { va
 }
 
 // The sources to make it from: the ticked ones at first; any of the notebook's can be added or left out here.
-function SourcePicker({ sources, picked, onChange }: { sources: NotebookView['sources']; picked: string[]; onChange: (ids: string[]) => void }) {
+export function SourcePicker({ sources, picked, onChange }: { sources: NotebookView['sources']; picked: string[]; onChange: (ids: string[]) => void }) {
   return (
     <Popover.Root>
       <Popover.Trigger asChild>

@@ -327,6 +327,25 @@ export interface StudioRow extends Cited {
   cells: string[];
 }
 
+// A compare table (server/src/chat/compare.ts): one row per source, one column per question, each value with the quote
+// it rests on. value '' = the source does not say.
+export interface CompareCell extends Cited {
+  value: string;
+}
+export interface CompareRow {
+  sourceId: string;
+  name: string;
+  status: 'pending' | 'running' | 'done' | 'error';
+  error?: string;
+  cells: Record<string, CompareCell>; // by column id
+}
+export interface CompareContent {
+  title: string;
+  question: string;
+  columns: { id: string; name: string }[];
+  rows: CompareRow[];
+}
+
 export type PosterStyle = 'dashboard' | 'report' | 'insights' | 'midnight' | 'pastel' | 'editorial' | 'pop' | 'forest' | 'ocean' | 'blueprint' | 'minimal';
 // What Studio makes for an infographic (server/src/chat/studio.ts): the app lays it out and draws it
 // (lib/infographic.ts). Every stat and point carries the passage it came from, checked like a flashcard's.

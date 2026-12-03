@@ -13,6 +13,7 @@ import { assertMayUse } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
 import { attachment, deckPptx, fileName, layoutDeck, LOOKS, slidePng, type Deck } from '../chat/slides.ts';
 import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, POSTER_STYLES, recordAgain, retryStudio, reviseSlide, undoRevise, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
+import { compareAction, CompareAction, compareNote, CompareStart, startCompare, suggestColumns } from '../chat/compare.ts';
 import { joinSounds } from '../chat/speech.ts';
 import multer from 'multer';
 import { AUTO } from '../models/auto.ts';
@@ -238,6 +239,50 @@ notebooks.post('/:id/studio', (req, res) => {
   if (conversationId && !get('SELECT 1 FROM conversations WHERE id = ? AND notebook_id = ?', conversationId, n.id)) throw new HttpError(400, 'That chat is not in this notebook');
   startStudio(n.id, kind, provider, model, options, conversationId);
   res.json(studioOutputs(n.id));
+});
+
+// A compare table (chat/compare.ts): its own start, as it takes columns rather than the Studio dialog's choices.
+const Who = z.object({ providerId: z.string(), model: z.string().min(1), conversationId: z.string().min(1).optional() });
+function whoFor(notebookId: string, b: z.infer<typeof Who>) {
+  if (b.model === AUTO) throw new HttpError(400, 'Pick a model in the top bar: Auto cannot choose one for Studio.');
+  const provider = getProvider(b.providerId);
+  assertMayUse(provider);
+  checkPaidRequest(provider, { kind: 'studio', conversationId: b.conversationId, isExplicit: true, peekBypass: true });
+  if (b.conversationId && !get('SELECT 1 FROM conversations WHERE id = ? AND notebook_id = ?', b.conversationId, notebookId)) throw new HttpError(400, 'That chat is not in this notebook');
+  return provider;
+}
+notebooks.post('/:id/studio/compare', (req, res) => {
+  const b = Who.and(CompareStart).parse(req.body);
+  const n = getNotebook(req.params.id);
+  startCompare(n.id, whoFor(n.id, b), b.model, b, b.conversationId);
+  res.json(studioOutputs(n.id));
+});
+
+// Columns to start a compare table from, suggested by the model; answered once written.
+notebooks.post('/:id/studio/columns', async (req, res) => {
+  const b = Who.extend({ question: z.string().trim().max(2000).default(''), sources: z.array(z.string().min(1)).max(500).optional() }).parse(req.body);
+  const n = getNotebook(req.params.id);
+  const provider = whoFor(n.id, b);
+  const ac = new AbortController();
+  res.on('close', () => !res.writableEnded && ac.abort());
+  res.json({ columns: await suggestColumns(n.id, provider, b.model, b.question, b.sources, ac.signal) });
+});
+
+// A compare table's Run all, one row again, its columns changed, or sources added: read in the background.
+notebooks.post('/:id/studio/:outputId/compare', (req, res) => {
+  const b = CompareAction.parse(req.body);
+  const n = getNotebook(req.params.id);
+  if (!studioOutputs(n.id).some((x) => x.id === req.params.outputId)) throw new HttpError(404, 'Not found');
+  compareAction(req.params.outputId, b);
+  res.json(studioOutputs(n.id));
+});
+
+// A compare table saved as a note, not ticked.
+notebooks.post('/:id/studio/:outputId/note', (req, res) => {
+  const n = getNotebook(req.params.id);
+  if (!studioOutputs(n.id).some((x) => x.id === req.params.outputId)) throw new HttpError(404, 'Not found');
+  const { id } = compareNote(req.params.outputId);
+  res.json({ ...view(n.id), noteId: id });
 });
 
 // A finished slide deck, for its downloads and previews. Its content cannot be edited, so what is served for an output id
