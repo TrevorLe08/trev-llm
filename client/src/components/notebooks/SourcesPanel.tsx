@@ -1,5 +1,5 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
-import { useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { AlertTriangle, BookText, CircleCheck, CircleDashed, Globe, NotebookPen, PanelLeftClose, Plus, ScanSearch, StickyNote, X } from 'lucide-react';
@@ -18,18 +18,20 @@ import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
 import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
-import { SOURCE_ACCEPT, sourceFilesOnly } from '@/components/notebooks/sources.ts';
+import { sourceFilesOnly } from '@/components/notebooks/sources.ts';
+import AddSources from '@/components/notebooks/AddSources.tsx';
 import StudioByChat, { SummaryTokens } from '@/components/notebooks/StudioTokens.tsx';
 import SummaryDialog from '@/components/notebooks/SummaryDialog.tsx';
-import WebSourcesDialog from '@/components/notebooks/WebSources.tsx';
+import SourceView from '@/components/notebooks/SourceView.tsx';
+import { Discover, SearchBox } from '@/components/notebooks/WebResearch.tsx';
 
 const busy = (job?: { status: string }) => job?.status === 'queued' || job?.status === 'running';
 
 // Left panel of a notebook: its sources and notes (tick what the chats read), and, in a chat, how full the context is
 // and which skills and tools it used. Documents can be dropped anywhere on it.
-export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, onHide }: { v: NotebookView; conversationId?: string; openNote: string | null; onOpenNote: (id: string) => void; onHide?: () => void }) {
+export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, onHide, onWide }: { v: NotebookView; conversationId?: string; openNote: string | null; onOpenNote: (id: string) => void; onHide?: () => void; onWide?: (wide: boolean) => void }) {
   const { notebook, sources } = v;
-  const input = useRef<HTMLInputElement>(null);
+  const [adding, setAdding] = useState(false); // the add-sources dialog
   const [progress, setProgress] = useState(''); // "45%" while sending, "Reading 3/8" while the server reads them
   const picked = sources.filter((s) => s.selected);
   const all = sources.length > 0 && picked.length === sources.length;
@@ -37,7 +39,8 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
   const model = useStore((s) => s.model);
   const { provider, blocked } = useDestination();
   const offline = useCloudBlock(); // local-only mode: nothing is searched on the web
-  const [finding, setFinding] = useState(false);
+  const [discover, setDiscover] = useState(false); // the web research in full, in the panel's place
+  const [viewing, setViewing] = useState<string | null>(null); // the source opened in the panel's place
   // sources above this are summarised (the server's MIN_SOURCE)
   const large = sources.filter((s) => !s.note && s.tokens > 8000);
   const ready = large.filter((s) => s.summary?.status === 'done' && !s.summary.stale);
@@ -54,6 +57,11 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
     setProgress('');
   };
   const { dragging, dropProps } = useFileDrop((list) => void add(list), true);
+  const opened = sources.find((s) => s.id === viewing);
+  const wide = (discover && !offline) || !!opened;
+  useEffect(() => onWide?.(wide), [wide, onWide]); // the panel grows while a source or the web research is read in it
+  if (discover && !offline) return <Discover notebookId={notebook.id} onBack={() => setDiscover(false)} />;
+  if (opened) return <SourceView notebookId={notebook.id} source={opened} onBack={() => setViewing(null)} />;
 
   return (
     <div className={cn('relative flex min-h-full flex-col gap-4 rounded-xl border border-transparent p-4 transition-[box-shadow,border-color]', dragging && DROP_RING)} {...dropProps}>
@@ -70,29 +78,15 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
         )}
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <Button variant="outline" onClick={() => input.current?.click()} disabled={!!progress}>
+        <Button variant="outline" onClick={() => setAdding(true)} disabled={!!progress}>
           {progress ? <Spinner kind="busy" /> : <Plus />} {progress || 'Add sources'}
         </Button>
         <Button variant="outline" onClick={async () => { const id = await createNote(notebook.id); if (id) onOpenNote(id); }}>
           <NotebookPen /> Create note
         </Button>
-        {!offline && (
-          <Button variant="outline" className="col-span-2" onClick={() => setFinding(true)}>
-            <Globe /> Find on the web
-          </Button>
-        )}
-        <input
-          ref={input}
-          type="file"
-          multiple
-          hidden
-          accept={SOURCE_ACCEPT}
-          onChange={(e) => {
-            void add([...(e.target.files ?? [])]);
-            e.target.value = '';
-          }}
-        />
       </div>
+      <AddSources notebookId={notebook.id} open={adding} onOpenChange={setAdding} onFiles={(list) => void add(list)} />
+      {!offline && <SearchBox notebookId={notebook.id} onDiscover={() => setDiscover(true)} />}
       {sources.length ? (
         <div>
           <MeaningSearch {...embedding} notebookId={notebook.id} />
@@ -125,10 +119,10 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
                       {s.name}
                     </button>
                   ) : (
-                    <span className={cn('min-w-0 flex-1 truncate text-sm', !s.selected && 'text-muted-foreground')} title={s.url ? `${s.name}
-${s.url}` : s.name}>
+                    <button type="button" onClick={() => setViewing(s.id)} className={cn('min-w-0 flex-1 truncate text-left text-sm hover:underline', !s.selected && 'text-muted-foreground')} title={s.url ? `Open "${s.name}"
+${s.url}` : `Open "${s.name}"`}>
                       {s.name}
-                    </span>
+                    </button>
                   )}
                   {s.abstractOnly && (
                     <span className="shrink-0 rounded bg-amber-500/10 px-1.5 text-[11px] text-amber-700 dark:text-amber-400" title="Only its abstract: the full text was not found openly">
@@ -218,7 +212,6 @@ ${s.url}` : s.name}>
         )}
       </div>
       <SummaryDialog notebookId={notebook.id} source={reading} onClose={() => setReading(null)} />
-      <WebSourcesDialog notebookId={notebook.id} open={finding} onClose={() => setFinding(false)} />
     </div>
   );
 }

@@ -101,19 +101,24 @@ async function semanticScholar(query: string, signal: AbortSignal, key?: string)
   );
 }
 
-// arXiv asks for at most one call every 3 seconds: calls of this process wait their turn.
-const GAP = Number(process.env.ARXIV_GAP_MS ?? 3000);
-let arxivAt = 0;
-let turn: Promise<unknown> = Promise.resolve();
-function spaced<T>(fn: () => Promise<T>) {
-  const run = turn.then(async () => {
-    const wait = arxivAt + GAP - Date.now();
-    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    arxivAt = Date.now();
-  }).then(fn);
-  turn = run.catch(() => {});
-  return run;
+// Calls of this process to one site, one at a time and at least `gap` ms apart, each waiting its turn.
+export function spacer(gap: number) {
+  let at = 0;
+  let turn: Promise<unknown> = Promise.resolve();
+  return <T,>(fn: () => Promise<T>) => {
+    const run = turn
+      .then(async () => {
+        const wait = at + gap - Date.now();
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+        at = Date.now();
+      })
+      .then(fn);
+    turn = run.catch(() => {});
+    return run;
+  };
 }
+// arXiv asks for at most one call every 3 seconds
+const spaced = spacer(Number(process.env.ARXIV_GAP_MS ?? 3000));
 const ENTITY: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const unxml = (s: string) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&(amp|lt|gt|quot|apos|#(\d+));/g, (_, e: string, n?: string) => (n ? String.fromCodePoint(+n) : ENTITY[e]));
 const tag = (xml: string, name: string) => unxml(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`).exec(xml)?.[1] ?? '');

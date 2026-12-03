@@ -373,6 +373,32 @@ export async function suggestColumns(notebookId: string, provider: ProviderRow, 
   }
 }
 
+// Research questions these sources can answer, for the research report dialog: a short look at each (QUESTIONS_ROOM
+// tokens in all, half what columns read: a question needs only what the sources are about).
+const QUESTIONS_ROOM = 3000;
+export async function suggestQuestions(notebookId: string, provider: ProviderRow, model: string, sources: string[] | undefined, signal: AbortSignal) {
+  const docs = pickDocs(notebookId, sources).slice(0, MAX_ROWS);
+  if (!docs.length) throw new HttpError(400, 'Pick at least one source with text.');
+  const example = '{"questions": ["a research question", "..."]}';
+  const base: ChatCompletionMessageParam[] = [
+    { role: 'system', content: STUDIO_SYSTEM },
+    {
+      role: 'user',
+      content:
+        `${lookAt(docs, QUESTIONS_ROOM).join('\n\n')}\n\n---\n\nSuggest 3 research questions a report could answer from these sources: each one sentence (at most 20 words), ` +
+        'each about a different side of them (what they explain, how they compare or disagree, what a learner must know first), answerable from what they say. ' +
+        `Write them in the language of the sources. Reply with one JSON object and nothing else, in this shape:\n${example}`,
+    },
+  ];
+  const shape = z.object({ questions: z.array(z.string().trim().min(1).max(300)).min(1).max(5) });
+  try {
+    const v = await askJson(provider, model, await paramsFor(provider, model, 'low'), base, shape, example, signal, { kind: 'studio', notebookId, explicit: true }, () => {});
+    return v.questions.slice(0, 3);
+  } catch (err) {
+    throw new HttpError(signal.aborted ? 499 : 502, signal.aborted ? 'Stopped' : (err as Error).message);
+  }
+}
+
 // The table as a note (not ticked, so chats do not read it as a source), with [n] after each checked value and the list
 // of Sources the note editor links (client lib/note-citations.ts): "- [1] file.pdf, page 3".
 // N2: one column's answers sorted into groups (agree, differ, differ in conditions or scope, said by one source only), in

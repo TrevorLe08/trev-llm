@@ -78,7 +78,11 @@ const site = createServer((req, res) => {
     const r = (href: string, title: string) => `<a class="result__a" href="${href}">${title}</a><a class="result__snippet">about ${title}</a>`;
     return void res.writeHead(200, { 'content-type': 'text/html' }).end(r(`${base()}/cache.html`, 'Cache memory') + r(`${base()}/ram.pdf`, 'RAM paper'));
   }
-  if (u === '/cache.html') return void res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<html><head><title>Bộ nhớ cache</title><script>evil()</script></head><body><h1>Cache</h1><p>Cache nhanh hơn RAM.</p></body></html>');
+  if (u === '/cache.html') {
+    // enough sentences not to be taken for a menu; ?v=2 another page that says something else
+    const more = req.url!.includes('v=2') ? 'Trang thứ hai nói về cách tổ chức cache theo tập hợp, ánh xạ trực tiếp và kết hợp toàn phần trong máy tính. ' : 'Bộ nhớ đệm nằm giữa bộ xử lý và bộ nhớ chính, giữ dữ liệu vừa dùng để lần sau đọc lại nhanh hơn nhiều. ';
+    return void res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<html><head><title>Bộ nhớ cache</title><script>evil()</script></head><body><h1>Cache</h1><p>Cache nhanh hơn RAM.</p><p>${more.repeat(6)}</p></body></html>`);
+  }
   if (u === '/att.pdf') return void res.writeHead(200, { 'content-type': 'application/pdf' }).end(tinyPdf(['Attention is all you need']));
   if (u === '/ram.pdf') return void res.writeHead(200, { 'content-type': 'application/pdf' }).end(tinyPdf(['RAM is volatile memory that loses its data']));
   if (u === '/big.html') return void res.writeHead(200, { 'content-type': 'text/html' }).end(`<p>${'word '.repeat(1_200_000)}</p>`);
@@ -94,6 +98,7 @@ const base = () => `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
 // Isolated data dir; must be set before db.ts is loaded.
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
+process.env.DDG_GAP_MS = '0';
 process.env.DDG_URL = `${base()}/html/`;
 for (const [k, p] of Object.entries({ S2_URL: 's2', ARXIV_URL: 'arxiv', OPENALEX_URL: 'openalex', CROSSREF_URL: 'crossref', PUBMED_URL: 'pubmed', UNPAYWALL_URL: 'unpaywall' })) process.env[k] = `${base()}/${p}`;
 process.env.ARXIV_GAP_MS = '300';
@@ -138,7 +143,8 @@ test('find on the web: the pages of the first engine, without a model; ticked pa
   const page = sources.find((s) => s.name === 'Cache memory.md')!;
   assert.equal(page.mime, 'text/plain');
   assert.equal(page.url, `${base()}/cache.html`);
-  assert.match(textOf(page.id), /^# Bộ nhớ cache\n\n# Cache\nCache nhanh hơn RAM\.$/); // its text, not its HTML or scripts
+  assert.match(textOf(page.id), /^# Bộ nhớ cache\n\n# Cache\nCache nhanh hơn RAM\.\s+Bộ nhớ đệm/); // its text, not its HTML or scripts
+  assert.doesNotMatch(textOf(page.id), /evil|<p>/);
   const pdf = sources.find((s) => s.name === 'RAM paper.pdf')!;
   assert.equal(pdf.mime, 'application/pdf'); // read by the upload path
   assert.match(textOf(pdf.id), /RAM is volatile memory/);

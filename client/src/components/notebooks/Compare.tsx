@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { Rich } from '@/components/ui-intelligent/Tex.tsx';
 import { Source } from '@/components/notebooks/StudyViews.tsx';
-import { LANGUAGES, SourcePicker } from '@/components/notebooks/StudioDialogs.tsx';
+import { LANGUAGES, MoreOptions, SourcePicker } from '@/components/notebooks/StudioDialogs.tsx';
 
 // Compare table (server chat/compare.ts): one row per source, one column per question. The dialog that starts one, and
 // the table with its Run all, columns, added sources, exports and Save as note.
@@ -88,9 +88,13 @@ export function CompareDialog({ notebookId, sources, ready, onClose }: { noteboo
         </DialogHeader>
         <p className="-mt-2 text-sm text-muted-foreground">One row per source, one column per question. Each source is read on its own, and every answer shows the passage it came from.</p>
         <div className="space-y-2">
-          <label htmlFor="compare-question" className="text-sm font-medium">
-            Research question <span className="font-normal text-muted-foreground">(optional)</span>
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="compare-question" className="text-sm font-medium">
+              Research question <span className="font-normal text-muted-foreground">(optional)</span>
+            </label>
+            <SourcePicker sources={sources} picked={picked} onChange={setPicked} />
+          </div>
+          {tooMany && <p className="text-xs text-destructive">At most {MAX_ROWS} sources in one table.</p>}
           <textarea
             id="compare-question"
             value={question}
@@ -110,12 +114,7 @@ export function CompareDialog({ notebookId, sources, ready, onClose }: { noteboo
           </div>
           <ColumnsEditor cols={cols} onChange={setCols} />
         </div>
-        <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
-          <div className="space-y-2">
-            <p className="text-sm font-medium">Sources</p>
-            <SourcePicker sources={sources} picked={picked} onChange={setPicked} />
-            {tooMany && <p className="text-xs text-destructive">At most {MAX_ROWS} sources in one table.</p>}
-          </div>
+        <MoreOptions summary={LANGUAGES.find(([v]) => v === language)?.[1] ?? ''}>
           <div className="space-y-2">
             <p className="text-sm font-medium">Language</p>
             <Select value={language} onValueChange={setLanguage}>
@@ -131,7 +130,7 @@ export function CompareDialog({ notebookId, sources, ready, onClose }: { noteboo
               </SelectContent>
             </Select>
           </div>
-        </div>
+        </MoreOptions>
         <DialogFooter className="items-center border-t pt-4 sm:justify-between">
           <p className="text-xs text-muted-foreground">
             {!picked.length ? 'Pick at least one source.' : names.length < MIN_COLS ? `Write at least ${MIN_COLS} columns.` : `Reads ${Math.min(TRIAL, picked.length)} of ${picked.length} sources first, so you can check the columns; then Run all.`}

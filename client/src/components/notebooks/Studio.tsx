@@ -2,7 +2,7 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useMatch, useNavigate } from 'react-router';
-import { AlertTriangle, RotateCcw, ChartNoAxesCombined, ChevronDown, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, MessageSquare, Mic, MoreVertical, Network, Pencil, Podcast, Presentation, Table2, Trash2, Clapperboard, Columns3, FileSearch } from 'lucide-react';
+import { AlertTriangle, Check, ListFilter, RotateCcw, ChartNoAxesCombined, ChevronDown, CircleHelp, FileText, GraduationCap, Info, Layers, ListChecks, MessageSquare, Mic, MoreVertical, Network, Pencil, Podcast, Presentation, Table2, Trash2, Clapperboard, Columns3, FileSearch } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { conversationsQuery, notebookQuery, queryClient, studioQuery } from '@/api/queries.ts';
 import type { Cited, CompareContent, ResearchContent, InfographicContent, NotebookView, Podcast as PodcastContent, StudioCard, StudioOptions, StudioOutput } from '@/types.ts';
@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { ask } from '@/components/layout/AskDialog.tsx';
+import { fmtDate } from '@/components/layout/OverviewCard.tsx';
 import { Infographic } from '@/components/notebooks/Infographic.tsx';
 import { MindMap } from '@/components/notebooks/MindMap.tsx';
 import { SlideDeck } from '@/components/notebooks/SlideDeck.tsx';
@@ -137,6 +138,12 @@ const KINDS: StudioKind[] = [
   },
 ];
 export const kindOf = (kind: string) => KINDS.find((k) => k.kind === kind) ?? KINDS[0];
+// The tiles in groups, so what to make is found by what it is for (every kind not hidden is in one).
+const GROUPS: [string, string[]][] = [
+  ['Study', ['flashcards', 'quiz', 'studyguide']],
+  ['Present', ['mindmap', 'infographic', 'slides', 'video', 'podcast']],
+  ['Analyse', ['compare', 'research']],
+];
 const SPLIT = new Set(['summary', 'studyguide']);
 
 // Studio on the notebook page: a tile opens the dialog of what to make (from which sources, how), made with the model
@@ -158,6 +165,9 @@ export default function Studio({ notebookId, sources, onOpenNote }: { notebookId
   const studioTotal = studioByChat(outputs, prices).total;
   const { provider, blocked } = useDestination();
   const [open, setOpen] = useState<StudioOutput | null>(null);
+  const [show, setShow] = useState<string[]>([]); // the kinds the list is narrowed to; none: all
+  const made = [...new Set(outputs.map((o) => o.kind))];
+  const only = show.filter((k) => made.includes(k)); // the last of a kind deleted: not asked for any more
   const [creating, setCreating] = useState<StudioKind | null>(null);
   const [prompt, setPrompt] = useState<StudioOutput | null>(null);
   const save = (list: StudioOutput[] | undefined) => list && queryClient.setQueryData(studioQuery(notebookId).queryKey, list);
@@ -215,8 +225,12 @@ export default function Studio({ notebookId, sources, onOpenNote }: { notebookId
     <section>
       <h2 className="font-medium">Studio</h2>
       <p className="mt-1 text-xs text-muted-foreground">Made from your sources with the model in the top bar.</p>
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        {KINDS.filter((k) => !k.hidden).map((k) => (
+      <div className="mt-3 space-y-3">
+        {GROUPS.map(([group, kinds]) => (
+          <div key={group}>
+            <h3 className="mb-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{group}</h3>
+            <div className="grid grid-cols-2 gap-2">
+              {kinds.map(kindOf).map((k) => (
           <button
             key={k.kind}
             type="button"
@@ -228,30 +242,63 @@ export default function Studio({ notebookId, sources, onOpenNote }: { notebookId
             <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-lg', k.bg, k.text)}>
               <k.icon className="size-4" />
             </span>
-            {k.label}
+            <span className="leading-tight">{k.label}</span>
           </button>
+              ))}
+            </div>
+          </div>
         ))}
       </div>
       {outputs.length > 0 && (
         <>
-          {studioTotal.tokens > 0 && (
-            <p className="mt-3 flex items-center justify-between text-xs text-muted-foreground tabular-nums">
-              <span>
-                {studioTotal.items} item{studioTotal.items === 1 ? '' : 's'} · {fmtTokens(studioTotal.tokens)} tokens
-              </span>
-              {studioTotal.cost !== undefined && (
-                <span className="font-medium text-foreground">
-                  {studioTotal.estimated ? '~' : ''}
-                  {fmtUsd(studioTotal.cost)}
+          <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+            {made.length > 1 && (
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm" className="h-7 rounded-full px-2.5 text-xs" aria-label="Show only some types">
+                    <ListFilter /> {only.length === 0 ? 'All types' : only.length === 1 ? kindOf(only[0]).label : `${only.length} types`} <ChevronDown className="opacity-60" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" onCloseAutoFocus={(e) => e.preventDefault()}>
+                  <DropdownMenuItem onSelect={() => setShow([])}>
+                    <Check className={cn(only.length && 'invisible')} /> All types <span className="ml-auto pl-4 text-xs text-muted-foreground tabular-nums">{outputs.length}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  {made.map((x) => {
+                    const { icon: Icon, text } = kindOf(x);
+                    return (
+                      // stays open: several types can be ticked one after the other
+                      <DropdownMenuItem key={x} onSelect={(e) => (e.preventDefault(), setShow(only.includes(x) ? only.filter((y) => y !== x) : [...only, x]))}>
+                        <Check className={cn(!only.includes(x) && 'invisible')} />
+                        <Icon className={text} /> {kindOf(x).label}
+                        <span className="ml-auto pl-4 text-xs text-muted-foreground tabular-nums">{outputs.filter((o) => o.kind === x).length}</span>
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            {studioTotal.tokens > 0 && (
+              <>
+                <span className="flex-1 truncate">
+                  {studioTotal.items} item{studioTotal.items === 1 ? '' : 's'} · {fmtTokens(studioTotal.tokens)} tokens
                 </span>
-              )}
-            </p>
-          )}
+                {studioTotal.cost !== undefined && (
+                  <span className="font-medium text-foreground">
+                    {studioTotal.estimated ? '~' : ''}
+                    {fmtUsd(studioTotal.cost)}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
           <ul className="mt-2 space-y-0.5">
-            {outputs.map((o) => {
+            {outputs.filter((o) => !only.length || only.includes(o.kind)).map((o) => {
               const cost = studioItemCost(o, prices);
+              // what it was made with and cost: on hover, so the line under the title stays short
+              const used = [o.model, o.tokens && `${fmtTokens(o.tokens)} tokens`, cost && `${cost.estimated ? '~' : ''}${fmtUsd(cost.usd)}`].filter(Boolean).join(' · ');
               return (
-                <li key={o.id} className="group rounded-md px-2 py-1.5 hover:bg-accent/50">
+                <li key={o.id} className="group rounded-md px-2 py-1.5 hover:bg-accent/50" title={`${o.title}\n${used}`}>
                   <div className="flex items-center gap-2">
                     {o.status === 'running' ? (
                       <Spinner kind="make" className="size-4 shrink-0 text-muted-foreground" />
@@ -264,7 +311,7 @@ export default function Studio({ notebookId, sources, onOpenNote }: { notebookId
                       })()
                     )}
                     {/* a podcast whose voices failed still opens: its script is there; a compare table opens while its rows are read */}
-                    <button type="button" className="min-w-0 flex-1 truncate text-left text-sm disabled:cursor-default" disabled={(o.status === 'running' && !LIVE.has(o.kind)) || !o.content} onClick={() => setOpen(o)} title={o.title}>
+                    <button type="button" className="line-clamp-2 min-w-0 flex-1 text-left text-sm leading-snug disabled:cursor-default" disabled={(o.status === 'running' && !LIVE.has(o.kind)) || !o.content} onClick={() => setOpen(o)}>
                       {o.title}
                     </button>
                     <DropdownMenu modal={false}>
@@ -294,9 +341,8 @@ export default function Studio({ notebookId, sources, onOpenNote }: { notebookId
                   </div>
                   <p className="ml-6 text-xs text-muted-foreground tabular-nums">
                     {[
-                      o.model,
-                      o.tokens && `${fmtTokens(o.tokens)} tokens`,
-                      cost && `${cost.estimated ? '~' : ''}${fmtUsd(cost.usd)}`,
+                      kindOf(o.kind).label,
+                      fmtDate(o.created_at),
                       o.kind === 'compare' && o.content && `${(o.content as unknown as CompareContent).rows.filter((r) => r.status === 'done').length}/${(o.content as unknown as CompareContent).rows.length} rows`,
                       o.kind === 'research' && o.content && o.status !== 'done' && `${(o.content as unknown as ResearchContent).sections.filter((r) => r.status === 'done').length}/${(o.content as unknown as ResearchContent).sections.length} sections`,
                       o.status === 'running' ? o.progress || (o.tries > 1 ? `trying again (${o.tries})…` : o.kind === 'podcast' ? 'writing the script…' : o.kind === 'video' ? 'making the slides…' : 'making…') : o.tries > 1 && `${o.tries} tries`,

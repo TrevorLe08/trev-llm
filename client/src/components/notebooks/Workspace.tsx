@@ -17,6 +17,8 @@ import NoteEditor from '@/components/notebooks/NoteEditor.tsx';
 import SourcesPanel from '@/components/notebooks/SourcesPanel.tsx';
 import Studio from '@/components/notebooks/Studio.tsx';
 
+const WIDE = 640; // the sources panel's width while a source or the web research is read in it
+
 // A notebook's own screen, in place of the app sidebar: sources and notes on the left (and, in a chat, its context),
 // the chat in the middle, Studio on the right (or the note being written). /notebooks/:id and /notebooks/:id/chat/:id.
 export function NotebookWorkspace() {
@@ -27,17 +29,19 @@ export function NotebookWorkspace() {
   const [note, setNote] = useState<string | null>(null);
   const { left, right, showLeft, showRight } = useStore((s) => s.notebookPanels);
   // Showing or hiding a panel slides it (its width animates for a moment); resizing does not, so it follows the mouse.
-  const [seen, setSeen] = useState([showLeft, showRight]);
+  // wide: a source or the web research's sources are open in the sources panel, which grows to read them
+  const [wide, setWide] = useState(false);
+  const [seen, setSeen] = useState([showLeft, showRight, wide]);
   const [sliding, setSliding] = useState(false);
-  if (seen[0] !== showLeft || seen[1] !== showRight) {
-    setSeen([showLeft, showRight]);
+  if (seen[0] !== showLeft || seen[1] !== showRight || seen[2] !== wide) {
+    setSeen([showLeft, showRight, wide]);
     setSliding(true);
   }
   useEffect(() => {
     if (!sliding) return;
     const t = setTimeout(() => setSliding(false), 260);
     return () => clearTimeout(t);
-  }, [sliding, showLeft, showRight]);
+  }, [sliding, showLeft, showRight, wide]);
   // narrow: a panel opens over the chat, one at a time; showLeft/showRight stay the wide layout's choice
   const narrow = useStore((s) => s.narrow);
   const drawer = useStore((s) => s.drawer);
@@ -48,7 +52,9 @@ export function NotebookWorkspace() {
   if (!data) return <Spinner className="m-auto size-5 text-muted-foreground" />;
   const { notebook, sources } = data;
   const openNote = sources.some((s) => s.id === note) ? note : null; // a deleted note closes
-  const sourcesBody = <SourcesPanel v={data} conversationId={conversationId} openNote={openNote} onOpenNote={setNote} onHide={narrow ? closeDrawer : undefined} />;
+  const sourcesBody = <SourcesPanel v={data} conversationId={conversationId} openNote={openNote} onOpenNote={setNote} onHide={narrow ? closeDrawer : undefined} onWide={setWide} />;
+  // at least WIDE, but never more than about half the window
+  const leftWidth = wide ? `max(${left}px, min(${WIDE}px, 48vw))` : left;
   const studioBody = openNote ? <NoteEditor notebookId={notebook.id} noteId={openNote} sources={sources} onClose={() => setNote(null)} /> : <Studio notebookId={notebook.id} sources={sources} onOpenNote={setNote} />;
 
   return (
@@ -135,7 +141,7 @@ export function NotebookWorkspace() {
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
             <Outlet />
           </div>
-          <Drawer side="left" open={openLeft} onClose={closeDrawer} width={left} label="Sources">
+          <Drawer side="left" open={openLeft} onClose={closeDrawer} width={wide ? Math.max(left, WIDE) : left} label="Sources">
             <aside className="h-full overflow-y-auto bg-sidebar/50" aria-label="Sources">
               {sourcesBody}
             </aside>
@@ -148,16 +154,16 @@ export function NotebookWorkspace() {
         </div>
       ) : (
         <div className="flex min-h-0 flex-1">
-          <div style={{ width: showLeft ? left : 0 }} className={cn('shrink-0 overflow-hidden', sliding && 'transition-[width] duration-200 ease-out motion-reduce:transition-none')} inert={!showLeft}>
+          <div style={{ width: showLeft ? leftWidth : 0 }} className={cn('shrink-0 overflow-hidden', sliding && 'transition-[width] duration-200 ease-out motion-reduce:transition-none')} inert={!showLeft}>
             <aside
-              style={{ width: left }}
+              style={{ width: leftWidth }}
               className={cn('h-full overflow-y-auto bg-sidebar/50', sliding && 'transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-none', !showLeft && '-translate-x-6 opacity-0')}
               aria-label="Sources"
             >
               {sourcesBody}
             </aside>
           </div>
-          {showLeft && (
+          {showLeft && !wide && (
             <div className="flex">
               <ResizeHandle label="Sources width" edge="right" value={left} onChange={(w) => setNotebookPanels({ left: w })} min={240} max={560} reset={320} />
             </div>

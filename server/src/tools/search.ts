@@ -4,7 +4,7 @@ import { QUOTA } from '../models/model-errors.ts';
 import { get as fetchPage, searchResults } from '../agent/web.ts';
 import { connect, getServer, listServers, resultText } from './mcp.ts';
 import type { ToolResult } from './index.ts';
-import { ACADEMIC, ACADEMIC_NAME, ADAPTERS, NEEDS, ON_FIRST, byline, merge, pirate, type AcademicId, type Paper } from './academic.ts';
+import { ACADEMIC, ACADEMIC_NAME, ADAPTERS, NEEDS, ON_FIRST, byline, merge, pirate, spacer, type AcademicId, type Paper } from './academic.ts';
 
 // Web search through several engines (plan N4). The model sees one web_search tool and picks the kind of search; the
 // server picks the engine: the first in the person's order that is on, not out of quota, not refused and under its daily
@@ -15,6 +15,10 @@ export const SEARCH_KINDS = ['web', 'news', 'academic'] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 const MAX_OUT = 12_000; // characters of one result, as web_fetch
 const DDG = process.env.DDG_URL ?? 'https://html.duckduckgo.com/html/'; // tests point it at a page of their own
+// DuckDuckGo turns a program away after a few searches at once: one at a time, 1.5 s apart, and left alone for 10
+// minutes once it does. shortcut: the gap and the wait are guesses from 12/2026; lengthen them if it still blocks
+const ddgTurn = spacer(Number(process.env.DDG_GAP_MS ?? 1500));
+const DDG_BLOCK_S = 600;
 
 export const Engine = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ddg'), id: z.literal('ddg'), enabled: z.boolean().default(true), daily: z.number().int().min(1).max(100_000).nullable().default(null) }),
@@ -121,7 +125,7 @@ function mark(e: Engine, err: Fail | Error) {
     const after = (err as Fail).retryAfter;
     Object.assign(s, { mark: 'quota', until: after ? Date.now() + after * 1000 : tomorrow(), why: msg });
     keep();
-    return after ? `out of quota for ${after}s` : 'out of quota until tomorrow';
+    return after ? `out of quota for ${after >= 120 ? `${Math.round(after / 60)} minutes` : `${after}s`}` : 'out of quota until tomorrow';
   }
   if (status === 401 || status === 403 || AUTH.test(msg)) {
     Object.assign(s, { mark: 'auth', until: undefined, why: msg });
@@ -178,7 +182,10 @@ async function ask(e: Engine, query: string, signal: AbortSignal): Promise<{ tex
     return { text: '', count: papers.length, items: [], papers };
   }
   if (e.type === 'ddg') {
-    const { res, data } = await fetchPage(new URL(`${DDG}?q=${encodeURIComponent(query)}`), signal);
+    const { res, data } = await ddgTurn(() => fetchPage(new URL(`${DDG}?q=${encodeURIComponent(query)}`), signal));
+    // its "anomaly" page (202): it turns this computer away for a while, after many searches at once; asking again keeps it so
+    if (res.status === 202 || /anomaly-modal/.test(data.toString('utf8', 0, 20_000)))
+      throw new Fail('DuckDuckGo is turning searches from this computer away for now (too many in a short time)', 429, DDG_BLOCK_S);
     // its 403 is a block of programs, not a key: only a 429 says to wait
     if (!res.ok) throw new Fail(`DuckDuckGo answered ${res.status}`, res.status === 429 ? 429 : undefined, Number(res.headers.get('retry-after')) || undefined, res.status !== 429);
     const found = searchResults(data.toString('utf8'));
@@ -201,7 +208,7 @@ export async function webSearch(query: string, kind: SearchKind, signal: AbortSi
   if (!r.ok) return { ok: false, text: r.why };
   return { ok: true, text: `Searched with ${r.engine}${r.notes.length ? ` (${r.notes.join('; ')})` : ''}.\n\n${r.text}` };
 }
-// A notebook's Find on the web (plan N5): the pages of the first engine that names some, without a model.
+// A notebook's web search (plans N5, N7): the pages of the first engine that names some, without a model.
 export async function searchLinks(query: string, kind: SearchKind, signal: AbortSignal) {
   const r = await route(query, kind, signal, true);
   return r.ok ? { engine: r.engine, notes: r.notes, items: r.items } : { engine: null, notes: [r.why], items: [] };

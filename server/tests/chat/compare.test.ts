@@ -306,6 +306,17 @@ test('compare: suggests columns from the question and a look at each source', as
   assert.match(bad.data.error, /could not be used/);
 });
 
+test('research report: suggests questions from a look at the picked sources', async () => {
+  const nb = await seed('questions');
+  seen.length = 0;
+  answer = () => ({ content: '{"questions": ["Học nhóm giúp ai?", "Hai nghiên cứu khác nhau ở đâu?", "Cần biết gì trước?", "Thừa"]}' });
+  const r = await call('POST', `/notebooks/${nb}/studio/questions`, { ...WHO, sources: ['questions-a.md', 'questions-b.md'] });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data, { questions: ['Học nhóm giúp ai?', 'Hai nghiên cứu khác nhau ở đâu?', 'Cần biết gì trước?'] }); // three at most
+  assert.deepEqual([...seen[0][1].content.matchAll(/--- Source: (\S+) ---/g)].map((m) => m[1]), ['a.md', 'b.md']);
+  assert.equal((await call('POST', `/notebooks/${nb}/studio/questions`, { ...WHO, model: 'auto' })).status, 400);
+});
+
 test('compare: a table being read when the app stopped keeps its rows; the one being read is marked', async () => {
   const row = get<{ status: string; content: string }>("SELECT status, content FROM studio_outputs WHERE id = 'was'")!;
   assert.equal(row.status, 'done');

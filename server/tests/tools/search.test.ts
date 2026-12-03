@@ -23,6 +23,7 @@ await once(ddgServer.listen(0, '127.0.0.1'), 'listening');
 // Isolated data dir; must be set before db.ts is loaded.
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
+process.env.DDG_GAP_MS = '0';
 process.env.DDG_URL = `http://127.0.0.1:${(ddgServer.address() as AddressInfo).port}/html/`;
 const { db, run } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
@@ -146,6 +147,13 @@ test('search: DuckDuckGo blocked moves on; nothing found tries one more and stop
   assert.match((await search('x')).text, /^Searched with fake \/ tavily_search \(DuckDuckGo: failed \(DuckDuckGo answered 403\)\)/);
   ddg = { status: 200, html: '<p>Are you a robot?</p>' };
   assert.match((await search('x')).text, /DuckDuckGo: failed \(no results could be read from its page/);
+  // its "anomaly" page: left alone for 10 minutes, not asked again meanwhile
+  ddg = { status: 202, html: '<div class="anomaly-modal__modal">Unfortunately, bots use DuckDuckGo too.</div>' };
+  assert.match((await search('x')).text, /DuckDuckGo: out of quota for 10 minutes\)/);
+  ddgCalls = 0;
+  ddg = { status: 200, html: RESULTS };
+  assert.match((await search('x')).text, /DuckDuckGo: out of quota until/);
+  assert.equal(ddgCalls, 0);
 
   // nothing found by two: the third is not asked
   await engines([mcp('tavily_search'), mcp('brave_search'), DDG_ENGINE]);

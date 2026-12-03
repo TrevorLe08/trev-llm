@@ -43,14 +43,18 @@ export function useFileDrop(onFiles: (files: File[]) => void, folders = false) {
     };
   }, []);
 
+  // each event stops here: a drop target inside another (a dialog over the page, which React passes events up from even
+  // through its portal) is the only one lit and the only one that gets the files
   const dropProps = {
     onDragEnter: (e: React.DragEvent) => {
       if (!hasFiles(e)) return;
+      e.stopPropagation();
       depth.current++;
       setDragging(true);
     },
     onDragLeave: (e: React.DragEvent) => {
       if (!hasFiles(e)) return;
+      e.stopPropagation();
       if (--depth.current <= 0) {
         depth.current = 0;
         setDragging(false);
@@ -59,12 +63,13 @@ export function useFileDrop(onFiles: (files: File[]) => void, folders = false) {
     onDragOver: (e: React.DragEvent) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
+      e.stopPropagation();
       e.dataTransfer.dropEffect = 'copy';
     },
     onDrop: (e: React.DragEvent) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
-      e.stopPropagation(); // a drop target inside another (e.g. a dialog over the page) handles it alone
+      e.stopPropagation();
       depth.current = 0;
       setDragging(false);
       // entries must be taken now: the DataTransfer is emptied once this handler returns

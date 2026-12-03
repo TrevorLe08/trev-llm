@@ -157,7 +157,7 @@ const searchView = async () => {
   return { engines, candidates: await searchCandidates(), academic };
 };
 tools.get('/search', async (_req, res) => void res.json(await searchView()));
-// the kinds a notebook's Find on the web offers: those with an engine on (no MCP server is connected for it)
+// the kinds a notebook's web search offers: those with an engine on (no MCP server is connected for it)
 tools.get('/search/kinds', (_req, res) => void res.json(searchKinds()));
 tools.put('/search', async (req, res) => {
   saveSearchConfig(SearchConfig.parse(req.body));

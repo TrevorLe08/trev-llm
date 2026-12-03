@@ -13,7 +13,7 @@ import { assertMayUse, localOnlyMode } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
 import { attachment, deckPptx, fileName, layoutDeck, LOOKS, slidePng, type Deck } from '../chat/slides.ts';
 import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, POSTER_STYLES, recordAgain, retryStudio, reviseSlide, undoRevise, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
-import { compareAction, CompareAction, compareNote, CompareStart, reconcileColumn, startCompare, suggestColumns } from '../chat/compare.ts';
+import { compareAction, CompareAction, compareNote, CompareStart, reconcileColumn, startCompare, suggestColumns, suggestQuestions } from '../chat/compare.ts';
 import { OutlineAsk, ResearchStart, retryResearch, setMade, startResearch, suggestOutline } from '../chat/research.ts';
 import { joinSounds } from '../chat/speech.ts';
 import multer from 'multer';
@@ -25,6 +25,7 @@ import { picturesIn, startImages } from '../rag/images.ts';
 import { attachmentIdsOf, dropUnusedAttachments, flushDeleted } from '../chat/store.ts';
 import { fetchSource, paperSource } from '../chat/web-sources.ts';
 import { academicEmail, SEARCH_KINDS, searchLinks } from '../tools/search.ts';
+import { dropWebResearch, normalUrl, runs, sameRuns, startWebResearch, suggestSearches, thin, webResearchOf } from '../chat/web-research.ts';
 import { ingest } from './uploads.ts';
 
 export const notebooks = Router();
@@ -125,8 +126,9 @@ notebooks.post('/:id/sources', (req, res) => {
   res.json(view(n.id));
 });
 
-// Find on the web (plan N5): the search engines of Tools → Web search, without a model; then the pages ticked, read and
-// added as sources. Nothing leaves this computer in local-only mode.
+// Search the web for sources (plans N5, N7): the search engines of Tools → Web search; a fast or deep research
+// (chat/web-research.ts) in the background, which the page asks after; then the pages ticked, read and added as sources,
+// with a deep research's report as a note. Nothing leaves this computer in local-only mode.
 const webAllowed = () => {
   if (localOnlyMode()) throw new HttpError(400, 'Local only mode is on: nothing is searched or read on the web. Turn it off in Settings → Privacy.');
 };
@@ -137,6 +139,32 @@ notebooks.post('/:id/web/search', async (req, res) => {
   const ac = new AbortController();
   res.on('close', () => !res.writableEnded && ac.abort());
   res.json(await searchLinks(query, kind, ac.signal));
+});
+notebooks.post('/:id/web/research', (req, res) => {
+  webAllowed();
+  const n = getNotebook(req.params.id);
+  const b = z
+    .object({ query: z.string().trim().min(1).max(1000), kind: z.enum(SEARCH_KINDS).default('web'), mode: z.enum(['fast', 'deep']).default('fast') })
+    .and(Who.partial({ providerId: true, model: true }))
+    .parse(req.body);
+  // a fast research without a model (Auto) searches the words typed as they are
+  const who = b.providerId && b.model && b.model !== AUTO ? { provider: whoFor(n.id, { ...b, providerId: b.providerId, model: b.model }), model: b.model } : null;
+  res.json(startWebResearch(n.id, who, b));
+});
+notebooks.get('/:id/web/research', (req, res) => void res.json(webResearchOf(getNotebook(req.params.id).id)));
+// A few searches the model suggests from the sources' names, for the add-sources dialog.
+notebooks.post('/:id/web/suggestions', async (req, res) => {
+  webAllowed();
+  const n = getNotebook(req.params.id);
+  const b = Who.parse(req.body);
+  const ac = new AbortController();
+  res.on('close', () => !res.writableEnded && ac.abort());
+  const names = notebookSources(n.id).map((s) => s.name.replace(/\.(md|pdf|docx?|pptx?|xlsx?|txt)$/i, ''));
+  res.json(await suggestSearches(n.id, { provider: whoFor(n.id, b), model: b.model }, n.name, names, ac.signal));
+});
+notebooks.delete('/:id/web/research', (req, res) => {
+  dropWebResearch(getNotebook(req.params.id).id);
+  res.json(null);
 });
 const Url = z.string().trim().url().max(2000);
 // a paper of an academic search (tools/academic.ts Paper), as the search gave it
@@ -156,20 +184,48 @@ const WebPick = z.object({ url: Url, title: z.string().trim().max(300).default('
 notebooks.post('/:id/web/import', async (req, res) => {
   webAllowed();
   const n = getNotebook(req.params.id);
-  const { items } = z.object({ items: z.array(WebPick).min(1).max(10) }).parse(req.body);
-  if (notebookSources(n.id).length + items.length > MAX_SOURCES) throw new HttpError(400, `A notebook holds up to ${MAX_SOURCES} sources`);
+  const { items, report } = z
+    .object({ items: z.array(WebPick).max(30), report: z.object({ title: z.string().trim().min(1).max(200), text: z.string().min(1).max(200_000) }).optional() })
+    .refine((b) => b.items.length || b.report, 'Nothing to add')
+    .parse(req.body);
+  if (notebookSources(n.id).length + items.length + (report ? 1 : 0) > MAX_SOURCES) throw new HttpError(400, `A notebook holds up to ${MAX_SOURCES} sources`);
   const ac = new AbortController();
   res.on('close', () => !res.writableEnded && ac.abort());
   const failed: { url: string; error: string }[] = [];
   let added = 0;
-  for (const it of items) {
-    const have = new Set(notebookSources(n.id).flatMap((s) => (s.meta_json ? [(JSON.parse(s.meta_json) as { url?: string }).url] : [])));
-    if (have.has(it.url)) {
-      failed.push({ url: it.url, error: 'already a source of this notebook' });
-      continue;
-    }
+  if (report) {
+    addNote(n.id, report.title, report.text, true);
+    added++;
+  }
+  const sources = notebookSources(n.id);
+  const have = new Set(sources.flatMap((s) => (s.meta_json ? [normalUrl((JSON.parse(s.meta_json) as { url?: string }).url ?? '')] : [])));
+  const todo = items.filter((it, i) => {
+    const again = have.has(normalUrl(it.url)) || items.findIndex((x) => normalUrl(x.url) === normalUrl(it.url)) < i;
+    if (again) failed.push({ url: it.url, error: 'already a source of this notebook' });
+    return !again;
+  });
+  // read four at a time; added one by one (names are checked against those taken)
+  const read = (it: (typeof items)[number]) =>
+    it.paper ? paperSource(it.paper, academicEmail(), ac.signal) : fetchSource(it.url, it.title, ac.signal).then((p) => ({ ...p, abstractOnly: false }));
+  const pages: PromiseSettledResult<Awaited<ReturnType<typeof read>>>[] = [];
+  for (let i = 0; i < todo.length; i += 4) pages.push(...(await Promise.allSettled(todo.slice(i, i + 4).map(read))));
+  // the notebook's files and pages, and those added now: a page with the text of one is not added again
+  const texts = sources.flatMap((s) => (!s.note && s.text ? [{ name: s.name, runs: runs(s.text) }] : []));
+  for (const [i, it] of todo.entries()) {
     try {
-      const page = it.paper ? await paperSource(it.paper, academicEmail(), ac.signal) : { ...(await fetchSource(it.url, it.title, ac.signal)), abstractOnly: false };
+      const got = pages[i];
+      if (got.status === 'rejected') throw got.reason;
+      const page = got.value;
+      // shortcut: a PDF's text is known only once ingested, so a PDF is not checked here; check after ingest if it matters.
+      // A paper's abstract is short but no menu: only its sameness is checked
+      if (page.mime !== 'application/pdf') {
+        const text = page.data.toString('utf8');
+        if (!it.paper && thin(text)) throw new Error('almost no text on this page: only its menu or a sign-in, or it is built by its scripts');
+        const mine = runs(text);
+        const twin = texts.find((s) => sameRuns(s.runs, mine));
+        if (twin) throw new Error(`the same text as ${twin.name}`);
+        texts.push({ name: page.name, runs: mine });
+      }
       const id = randomUUID();
       writeFileSync(path.join(UPLOAD_DIR, id), page.data);
       // the AI cites sources by name: one taken gets a number before its extension
@@ -342,6 +398,16 @@ notebooks.post('/:id/studio/columns', async (req, res) => {
   const ac = new AbortController();
   res.on('close', () => !res.writableEnded && ac.abort());
   res.json({ columns: await suggestColumns(n.id, provider, b.model, b.question, b.sources, ac.signal) });
+});
+
+// Research questions for the research report dialog, suggested by the model from the picked sources.
+notebooks.post('/:id/studio/questions', async (req, res) => {
+  const b = Who.extend({ sources: z.array(z.string().min(1)).max(500).optional() }).parse(req.body);
+  const n = getNotebook(req.params.id);
+  const provider = whoFor(n.id, b);
+  const ac = new AbortController();
+  res.on('close', () => !res.writableEnded && ac.abort());
+  res.json({ questions: await suggestQuestions(n.id, provider, b.model, b.sources, ac.signal) });
 });
 
 // A compare table's Run all, one row again, its columns changed, or sources added: read in the background.

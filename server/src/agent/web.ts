@@ -29,7 +29,7 @@ const decode = (s: string) =>
 const plain = (html: string) => decode(html.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
 
 // A page's HTML as the text a reader sees, with headings, list items and links kept as Markdown.
-// shortcut: regular expressions, not a parser: a page built by its scripts gives little, and tables come as lines; use a real HTML-to-Markdown library if pages read badly
+// shortcut: regular expressions, not a parser: a menu or banner built of plain <div>s outside <main> stays, a page built by its scripts gives little, and tables come as lines; use a real HTML-to-Markdown library if pages read badly
 export function htmlText(html: string, base: string) {
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];
   const abs = (href: string) => {
@@ -39,9 +39,11 @@ export function htmlText(html: string, base: string) {
       return href;
     }
   };
-  const body = html
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(script|style|noscript|svg|template|head|title|nav|footer|iframe)\b[\s\S]*?<\/\1>/gi, '')
+  const body = mainPart(html.replace(/<!--[\s\S]*?-->/g, ''))
+    .replace(/<(script|style|noscript|svg|template|head|title|nav|footer|iframe|header|aside|form|button|select)\b[\s\S]*?<\/\1>/gi, '')
+    // Wikipedia's "[edit | edit source]" by each heading, and its list of the other languages
+    .replace(/<span\b[^>]*\bclass="mw-editsection"[^>]*>[\s\S]*?\]<\/span>\s*<\/span>/gi, '')
+    .replace(/<li\b[^>]*\binterlanguage-link\b[^>]*>[\s\S]*?<\/li>/gi, '')
     .replace(/<h([1-6])\b[^>]*>/gi, (_, n: string) => `\n\n${'#'.repeat(+n)} `)
     // href with or without quotes (a minified page drops them); a link within the page or to a script stays plain words
     .replace(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi, (_, a?: string, b?: string, c?: string, text = '') => {
@@ -60,6 +62,19 @@ export function htmlText(html: string, base: string) {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   return `${title ? `# ${plain(title)}\n\n` : ''}${text}`;
+}
+
+// What a page is about without its menus, sidebars and lists of other pages: its one <main>, else its one <article>, when
+// that holds a fair part of the page's words; else the whole page.
+function mainPart(html: string) {
+  const words = (h: string) => h.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
+  const inner = (tag: string) => {
+    const opens = [...html.matchAll(new RegExp(`<${tag}\\b[^>]*>`, 'gi'))];
+    const end = html.toLowerCase().lastIndexOf(`</${tag}>`);
+    return opens.length === 1 && end > opens[0].index ? html.slice(opens[0].index + opens[0][0].length, end) : '';
+  };
+  const part = inner('main') || inner('article');
+  return part && words(part) >= Math.min(150, words(html) / 3) ? part : html;
 }
 
 // The results of DuckDuckGo's plain HTML page: title, address and the lines under it.

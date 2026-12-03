@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Popover } from 'radix-ui';
-import { Check, ChevronDown, Copy, FileText, FolderOpen, Info, ListChecks, MessageSquare, Sparkles, Table2, WandSparkles, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Copy, FileText, FolderOpen, Info, ListChecks, MessageSquare, Sparkles, Table2, WandSparkles, type LucideIcon } from 'lucide-react';
 import type { NotebookView, PosterStyle, StudioExtra, StudioOptions, StudioOutput } from '@/types.ts';
 import { STYLES as POSTERS } from '@/lib/infographic.ts';
 import { cn } from '@/lib/utils';
@@ -15,6 +15,7 @@ import { FileIcon } from '@/components/chat/FileChip.tsx';
 import { voiceLabel, voiceQuery, voicesQuery } from '@/components/models/VoicePanel.tsx';
 import { imageQuery } from '@/components/models/ImagePanel.tsx';
 import { LOOKS, THEMES, type Look } from '@/components/notebooks/HtmlSlide.tsx';
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 
 // One thing Studio makes, as its tile shows it, and what its dialog asks (components/notebooks/Studio.tsx).
 // count: the noun for "Number of …" when it can be fewer or more; difficulty: asks how hard; topic: the label of the
@@ -217,6 +218,23 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
             {k.label}
           </DialogTitle>
         </DialogHeader>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="studio-topic" className="text-sm font-medium">
+              {k.topic.label} <span className="font-normal text-muted-foreground">(optional)</span>
+            </label>
+            <SourcePicker sources={sources} picked={picked} onChange={setPicked} />
+          </div>
+          <textarea
+            id="studio-topic"
+            value={topic}
+            onChange={(e) => setTopic(e.target.value)}
+            maxLength={2000}
+            rows={4}
+            placeholder={['Things to try', ...k.topic.hints.map((h) => `   • ${h}`)].join('\n')}
+            className="w-full resize-none rounded-lg border bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          />
+        </div>
         <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
           {k.podcast && (
             <>
@@ -241,40 +259,9 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
                   ))}
                 </div>
               </div>
-              {FORMATS[style].speakers[0] !== FORMATS[style].speakers[1] && (
-                <div className="space-y-2 sm:col-span-2">
-                  <p className="text-sm font-medium">{style === 'lesson' ? 'Teachers' : 'People'}</p>
-                  <Choice label={style === 'lesson' ? 'Teachers' : 'People'} value={String(speakers)} options={speakerOptions(style)} onChange={(v) => setSpeakers(Number(v))} def={String(FORMATS[style].speakers[0])} />
-                </div>
-              )}
               <div className="space-y-2 sm:col-span-2">
                 <p className="text-sm font-medium">Length</p>
                 <Choice label="Length" value={three} options={LENGTHS} onChange={setCount} def="standard" />
-              </div>
-              <div className="space-y-2 sm:col-span-2">
-                <p className="text-sm font-medium">Voices</p>
-                {voice?.choice ? (
-                  <div className="flex flex-wrap gap-2">
-                    {Array.from({ length: speakers }, (_, i) => (
-                      <Select key={i} value={voices[i] || AUTO_VOICE} onValueChange={(v) => setVoices(Object.assign([...voices], { [i]: v === AUTO_VOICE ? '' : v }))}>
-                        <SelectTrigger className="w-52" aria-label={`Voice of speaker ${i + 1}`}>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={AUTO_VOICE}>Speaker {i + 1}: automatic</SelectItem>
-                          {voiceList.map((v) => (
-                            <SelectItem key={v.id} value={v.id}>
-                              Speaker {i + 1}: {voiceLabel(v)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-amber-600">No voice model yet: the script is written, and read aloud once you pick one on Models, Voice tab (then Record again).</p>
-                )}
-                <p className="text-xs text-muted-foreground">Automatic takes turns female and male, in the podcast&apos;s language. Read with {voice?.choice?.model ?? 'the Voice tab\'s model'}.</p>
               </div>
             </>
           )}
@@ -325,7 +312,6 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
             </div>
           )}
           {deck && (
-            <>
               <div className="space-y-2 sm:col-span-2">
                 <p className="text-sm font-medium">Visual style</p>
                 <div role="radiogroup" aria-label="Visual style" className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pt-1 pb-2">
@@ -367,46 +353,6 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
                   })}
                 </div>
               </div>
-              {k.kind === 'slides' && (
-                <div className="space-y-2 sm:col-span-2">
-                  <p className="text-sm font-medium">Format</p>
-                  <Choice label="Format" value={format} options={DECK_FORMATS} onChange={setFormat} def="standard" />
-                  <p className="text-xs text-muted-foreground">{format === 'presenter' ? 'Few words on the slides, the explanation in the speaker notes: for a talk.' : format === 'detailed' ? 'Full sentences on the slides, to read on your own or send to others.' : 'Short points on the slides, more in the speaker notes.'}</p>
-                </div>
-              )}
-              <div className="space-y-2 sm:col-span-2">
-                <p className="text-sm font-medium">Pictures</p>
-                <Choice label="Pictures" value={pictures} options={PICTURES} onChange={setPictures} def="default" />
-                <p className="text-xs text-muted-foreground">
-                  {image?.choice
-                    ? `Drawn by ${image.choice.model}: up to 6 slides by default, up to 12 with More (each picture may cost money).`
-                    : 'No image model yet: the slides come without pictures. Pick one on Models, Image tab.'}
-                </p>
-              </div>
-            </>
-          )}
-          {k.narrator && (
-            <div className="space-y-2 sm:col-span-2">
-              <p className="text-sm font-medium">Narrator</p>
-              {voice?.choice ? (
-                <Select value={voices[0] || AUTO_VOICE} onValueChange={(v) => setVoices([v === AUTO_VOICE ? '' : v])}>
-                  <SelectTrigger className="w-64" aria-label="Narrator voice">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={AUTO_VOICE}>Automatic</SelectItem>
-                    {voiceList.map((v) => (
-                      <SelectItem key={v.id} value={v.id}>
-                        {voiceLabel(v)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <p className="text-xs text-amber-600">No voice model yet: the slides are made, and read aloud once you pick one on Models, Voice tab (then Record again).</p>
-              )}
-              <p className="text-xs text-muted-foreground">Each slide shows while its notes are read aloud; Automatic picks a voice in the video&apos;s language. Read with {voice?.choice?.model ?? "the Voice tab's model"}.</p>
-            </div>
           )}
           {k.count && (
             <div className="space-y-2">
@@ -449,21 +395,6 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
               <Choice label="Difficulty" value={difficulty} options={LEVELS} onChange={setDifficulty} def="medium" />
             </div>
           )}
-          <div className="space-y-2">
-            <p className="text-sm font-medium">Language</p>
-            <Select value={language} onValueChange={setLanguage}>
-              <SelectTrigger className="w-56" aria-label="Language">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {LANGUAGES.map(([v, label]) => (
-                  <SelectItem key={v} value={v}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
           {k.extend && (
             <div className="space-y-2 sm:col-span-2">
               <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
@@ -492,6 +423,101 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
               <p className="text-xs text-muted-foreground">Made in the same call, so the sources are read once: each part adds about 2k tokens of writing instead of another ~16k-token item. Shown as tabs in the guide.</p>
             </div>
           )}
+        </div>
+        <MoreOptions summary={[LANGUAGES.find(([v]) => v === language)?.[1], `Thinking: ${THINKING[thinking]}`].join(' · ')}>
+          {k.podcast && (
+            <>
+              {FORMATS[style].speakers[0] !== FORMATS[style].speakers[1] && (
+                <div className="space-y-2 sm:col-span-2">
+                  <p className="text-sm font-medium">{style === 'lesson' ? 'Teachers' : 'People'}</p>
+                  <Choice label={style === 'lesson' ? 'Teachers' : 'People'} value={String(speakers)} options={speakerOptions(style)} onChange={(v) => setSpeakers(Number(v))} def={String(FORMATS[style].speakers[0])} />
+                </div>
+              )}
+              <div className="space-y-2 sm:col-span-2">
+                <p className="text-sm font-medium">Voices</p>
+                {voice?.choice ? (
+                  <div className="flex flex-wrap gap-2">
+                    {Array.from({ length: speakers }, (_, i) => (
+                      <Select key={i} value={voices[i] || AUTO_VOICE} onValueChange={(v) => setVoices(Object.assign([...voices], { [i]: v === AUTO_VOICE ? '' : v }))}>
+                        <SelectTrigger className="w-52" aria-label={`Voice of speaker ${i + 1}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={AUTO_VOICE}>Speaker {i + 1}: automatic</SelectItem>
+                          {voiceList.map((v) => (
+                            <SelectItem key={v.id} value={v.id}>
+                              Speaker {i + 1}: {voiceLabel(v)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-amber-600">No voice model yet: the script is written, and read aloud once you pick one on Models, Voice tab (then Record again).</p>
+                )}
+                <p className="text-xs text-muted-foreground">Automatic takes turns female and male, in the podcast&apos;s language. Read with {voice?.choice?.model ?? 'the Voice tab\'s model'}.</p>
+              </div>
+            </>
+          )}
+          {deck && (
+            <>
+              {k.kind === 'slides' && (
+                <div className="space-y-2 sm:col-span-2">
+                  <p className="text-sm font-medium">Format</p>
+                  <Choice label="Format" value={format} options={DECK_FORMATS} onChange={setFormat} def="standard" />
+                  <p className="text-xs text-muted-foreground">{format === 'presenter' ? 'Few words on the slides, the explanation in the speaker notes: for a talk.' : format === 'detailed' ? 'Full sentences on the slides, to read on your own or send to others.' : 'Short points on the slides, more in the speaker notes.'}</p>
+                </div>
+              )}
+              <div className="space-y-2 sm:col-span-2">
+                <p className="text-sm font-medium">Pictures</p>
+                <Choice label="Pictures" value={pictures} options={PICTURES} onChange={setPictures} def="default" />
+                <p className="text-xs text-muted-foreground">
+                  {image?.choice
+                    ? `Drawn by ${image.choice.model}: up to 6 slides by default, up to 12 with More (each picture may cost money).`
+                    : 'No image model yet: the slides come without pictures. Pick one on Models, Image tab.'}
+                </p>
+              </div>
+            </>
+          )}
+          {k.narrator && (
+            <div className="space-y-2 sm:col-span-2">
+              <p className="text-sm font-medium">Narrator</p>
+              {voice?.choice ? (
+                <Select value={voices[0] || AUTO_VOICE} onValueChange={(v) => setVoices([v === AUTO_VOICE ? '' : v])}>
+                  <SelectTrigger className="w-64" aria-label="Narrator voice">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={AUTO_VOICE}>Automatic</SelectItem>
+                    {voiceList.map((v) => (
+                      <SelectItem key={v.id} value={v.id}>
+                        {voiceLabel(v)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <p className="text-xs text-amber-600">No voice model yet: the slides are made, and read aloud once you pick one on Models, Voice tab (then Record again).</p>
+              )}
+              <p className="text-xs text-muted-foreground">Each slide shows while its notes are read aloud; Automatic picks a voice in the video&apos;s language. Read with {voice?.choice?.model ?? "the Voice tab's model"}.</p>
+            </div>
+          )}
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Language</p>
+            <Select value={language} onValueChange={setLanguage}>
+              <SelectTrigger className="w-56" aria-label="Language">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {LANGUAGES.map(([v, label]) => (
+                  <SelectItem key={v} value={v}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <div className="space-y-2 sm:col-span-2">
             <p className="text-sm font-medium">Thinking</p>
             <Choice label="Thinking" value={thinking} options={THINKING} onChange={setThinking} def="low" />
@@ -500,25 +526,7 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
               tokens. Models on this computer (llama.cpp) only switch it off.
             </p>
           </div>
-          <div className="space-y-2">
-            <p className="text-sm font-medium">Sources</p>
-            <SourcePicker sources={sources} picked={picked} onChange={setPicked} />
-          </div>
-        </div>
-        <div className="space-y-2">
-          <label htmlFor="studio-topic" className="text-sm font-medium">
-            {k.topic.label}
-          </label>
-          <textarea
-            id="studio-topic"
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            maxLength={2000}
-            rows={5}
-            placeholder={['Things to try', ...k.topic.hints.map((h) => `   • ${h}`)].join('\n')}
-            className="w-full resize-none rounded-lg border bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          />
-        </div>
+        </MoreOptions>
         <DialogFooter className="items-center border-t pt-4 sm:justify-between">
           <p className="text-xs text-muted-foreground">
             {!picked.length
@@ -607,5 +615,43 @@ export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// A "Suggest …" button: nothing is asked of the model until it is clicked (`get` checks the model and asks before a
+// cloud send, and answers null when it may not go); then what it suggests, each a chip that `onPick` puts to use.
+export function Suggest({ label, title, get, onPick }: { label: string; title: string; get: () => Promise<string[] | null | undefined>; onPick: (s: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [list, setList] = useState<string[]>([]);
+  const run = async () => {
+    setBusy(true);
+    const got = await get();
+    setBusy(false);
+    if (got) setList(got);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" aria-label={label}>
+      <Button variant="outline" size="sm" className="h-7 rounded-full px-2.5 text-xs" disabled={busy} onClick={() => void run()} title={title}>
+        {busy ? <Spinner kind="make" className="size-3.5" /> : <Sparkles className="size-3.5 text-violet-500" />} {list.length ? 'Suggest again' : label}
+      </Button>
+      {list.map((x) => (
+        <button key={x} type="button" onClick={() => onPick(x)} className="cursor-pointer rounded-full border px-2.5 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+          {x}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// The choices most people leave as they are, folded under the main ones; the line beside it says what they are set to.
+export function MoreOptions({ summary, children }: { summary: string; children: React.ReactNode }) {
+  return (
+    <details className="group rounded-xl border px-3 py-2.5">
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-4 shrink-0 transition-transform group-open:rotate-90" /> More options
+        <span className="ml-auto truncate text-xs font-normal text-muted-foreground">{summary}</span>
+      </summary>
+      <div className="grid gap-x-8 gap-y-5 pt-4 sm:grid-cols-2">{children}</div>
+    </details>
   );
 }

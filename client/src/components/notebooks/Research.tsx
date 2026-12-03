@@ -14,7 +14,7 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { Rich } from '@/components/ui-intelligent/Tex.tsx';
 import { Source } from '@/components/notebooks/StudyViews.tsx';
 import ZoomImage from '@/components/chat/ZoomImage.tsx';
-import { CreateDialog, LANGUAGES, SourcePicker } from '@/components/notebooks/StudioDialogs.tsx';
+import { CreateDialog, LANGUAGES, MoreOptions, SourcePicker, Suggest } from '@/components/notebooks/StudioDialogs.tsx';
 import { kindOf } from '@/components/notebooks/Studio.tsx';
 import { StudioItem } from '@/components/chat/StudioInChat.tsx';
 import UiBlock from '@/components/ui-intelligent/UiBlock.tsx';
@@ -39,7 +39,6 @@ const DEPTHS = {
 type Depth = keyof typeof DEPTHS;
 const [MIN_SECTIONS, MAX_SECTIONS] = [2, 10];
 type Item = { heading: string; query: string };
-const QUESTION_HINTS = ['Does studying in groups raise exam scores, and for whom?', 'What do these sources say about how memory is organised, and where do they disagree?', 'What must a beginner know first about this topic?'];
 const AREA = 'w-full resize-none rounded-lg border bg-transparent px-3 py-2 text-sm leading-relaxed outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
 function OutlineEditor({ items, onChange }: { items: Item[]; onChange: (items: Item[]) => void }) {
@@ -89,6 +88,11 @@ export function ResearchDialog({ notebookId, sources, ready, onClose }: { notebo
     setBusy(null);
     if (r) setOutline(r.sections);
   };
+  const suggestQuestions = async () => {
+    const who = await ready();
+    if (!who) return null;
+    return (await guard(() => api<{ questions: string[] }>(`/notebooks/${notebookId}/studio/questions`, 'POST', { ...who, sources: picked })))?.questions;
+  };
   const create = async () => {
     const who = await ready();
     if (!who) return;
@@ -111,9 +115,12 @@ export function ResearchDialog({ notebookId, sources, ready, onClose }: { notebo
         </DialogHeader>
         <p className="-mt-2 text-sm text-muted-foreground">Suggest an outline, change it, then each section is written from the passages nearest it, every point with the passage it rests on. It is saved as a note you can edit.</p>
         <div className="space-y-2">
-          <label htmlFor="research-question" className="text-sm font-medium">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="research-question" className="text-sm font-medium">
             Research question
           </label>
+            <SourcePicker sources={sources} picked={picked} onChange={setPicked} />
+          </div>
           <textarea
             id="research-question"
             value={question}
@@ -123,16 +130,7 @@ export function ResearchDialog({ notebookId, sources, ready, onClose }: { notebo
             placeholder="What should the report answer?"
             className={cn(AREA, 'min-h-24 px-4 py-3 text-[0.9375rem]')}
           />
-          {!question.trim() && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">Try:</span>
-              {QUESTION_HINTS.map((h) => (
-                <button key={h} type="button" onClick={() => setQuestion(h)} className="cursor-pointer rounded-full border px-2.5 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
-                  {h}
-                </button>
-              ))}
-            </div>
-          )}
+          {picked.length > 0 && <Suggest label="Suggest questions" title="The model in the top bar takes a short look at the picked sources and suggests questions a report could answer" get={suggestQuestions} onPick={setQuestion} />}
         </div>
         <div className="space-y-2">
           <p id="research-depth" className="text-sm font-medium">
@@ -174,6 +172,9 @@ export function ResearchDialog({ notebookId, sources, ready, onClose }: { notebo
             </Select>
             <p className="text-xs text-muted-foreground">{TEMPLATES[template][1]}</p>
           </div>
+        </div>
+        {template === 'custom' && <textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} maxLength={2000} rows={2} placeholder="What the report should be, e.g. a one-page memo for my supervisor" aria-label="What the report should be" className={AREA} />}
+        <MoreOptions summary={[LANGUAGES.find(([v]) => v === language)?.[1], table !== 'none' && `Table: ${tables.find((t) => t.id === table)?.title}`].filter(Boolean).join(' · ')}>
           <div className="space-y-2">
             <p className="text-sm font-medium">Language</p>
             <Select value={language} onValueChange={setLanguage}>
@@ -188,13 +189,6 @@ export function ResearchDialog({ notebookId, sources, ready, onClose }: { notebo
                 ))}
               </SelectContent>
             </Select>
-          </div>
-        </div>
-        {template === 'custom' && <textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} maxLength={2000} rows={2} placeholder="What the report should be, e.g. a one-page memo for my supervisor" aria-label="What the report should be" className={AREA} />}
-        <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
-          <div className="space-y-2">
-            <p className="text-sm font-medium">Sources</p>
-            <SourcePicker sources={sources} picked={picked} onChange={setPicked} />
           </div>
           {tables.length > 0 && (
             <div className="space-y-2">
@@ -216,7 +210,7 @@ export function ResearchDialog({ notebookId, sources, ready, onClose }: { notebo
               </Select>
             </div>
           )}
-        </div>
+        </MoreOptions>
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-medium">Outline</p>
