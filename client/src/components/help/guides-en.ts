@@ -935,7 +935,27 @@ Go to **Manage → Tools → MCP**. Tools are only given to the AI while **Tools
 
 ## Adding a server
 
-The page lists over a hundred servers in groups, like the Providers page: **Search**, **Research & study** (arXiv, Semantic Scholar, OpenAlex, PubMed, Crossref, Wikipedia, Consensus…), **Browser**, **Apps** (Notion, GitHub, Todoist, Make, meeting notes…), **Design & web** (Canva, Miro, Figma, Gamma…), **Developer**, **Data & analytics**, **Sales & marketing**, **Finance**, **Video & media**, **Travel, jobs & more**, and **On this computer** (a folder, memory). Most are servers on the web: sign in after adding them; a few need nothing at all (draw.io, Excalidraw, Microsoft Learn…). Click a server not added yet (the **+**): its command or URL is filled in, so you only paste its API key (**Get one** links to where) or pick a folder, then **Add**. A server you added shows its number of tools: click it to turn tools on or off, edit or delete it. Servers outside the list are under **Custom**. Click a group's heading to fold it away; the page remembers it.
+The page lists dozens of ready-made servers, grouped like the Providers page:
+
+- **Search:** Tavily, Exa, Brave Search, Serper, You.com, Jina AI…
+- **Research & study:** arXiv, Semantic Scholar, OpenAlex, PubMed, Crossref, Wikipedia, Consensus, Microsoft Learn…
+- **Browser:** Playwright, TinyFish.
+- **Apps:** Notion, GitHub, Todoist, Airtable, Dropbox, Make, meeting notes (Fathom, Fireflies, Otter.ai…)…
+- **Design & web:** Canva, Miro, Figma, Gamma, draw.io, Excalidraw…
+- **Developer:** Supabase, Vercel, Sentry, Netlify, Stripe…
+- **Data & analytics:** Amplitude, Mixpanel, PostHog…
+- **Sales & marketing:** Mailchimp, Semrush, Ahrefs, Intercom…
+- **Finance:** Alpha Vantage, TradingView, Ramp…
+- **Video & media:** Runway, Descript, OpusClip…
+- **Travel, jobs & more:** Kiwi.com, Indeed, Upwork, Strava…
+- **On this computer:** a folder (Files), Memory, Sequential thinking.
+
+Most are servers on the web: sign in after adding them; a few need nothing at all (draw.io, Excalidraw, Microsoft Learn…).
+
+- Click a server not added yet (the **+**): its command or URL is filled in, so you only paste its API key (**Get one** links to where) or pick a folder, then **Add**.
+- A server you added shows its number of tools: click it to turn tools on or off, edit or delete it.
+- Servers outside the list are under **Custom**.
+- Click a group's heading to fold it away; the page remembers it. The **Groups** filter shows only the groups you tick.
 
 ## Searching the MCP Registry
 
@@ -988,6 +1008,9 @@ Go to **Manage → Tools → Skills** (the filter box finds one by name or descr
 
 - **Create with the Agent:** opens the Agent with "Make a skill that …" in the box; finish the sentence and send.
 - **Write it yourself:** a form with **Name**, **Description** and **Instructions**, so there is no front matter to type. **Add file** makes a reference, a script or an asset in its folder (\`references/\`, \`scripts/\`, \`assets/\`) and opens it to write, or uploads files from your computer into one. **Create** opens the new skill's page.
+
+  ![The Write it yourself form](help:skill-form)
+
 - **Upload a .zip:** one or several skills (up to 50 MB).
 - **Upload a folder:** one skill folder, or a folder of several (up to 100 MB).
 - **Drag and drop:** drop a \`.zip\` or a skill folder anywhere on the Skills tab to install it.

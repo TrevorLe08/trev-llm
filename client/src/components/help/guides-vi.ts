@@ -935,7 +935,27 @@ Vào **Manage → Tools → MCP**. Công cụ chỉ được đưa cho AI khi n�
 
 ## Thêm máy chủ
 
-Trang có hơn trăm máy chủ, chia nhóm như trang Providers: **Search**, **Research & study** (arXiv, Semantic Scholar, OpenAlex, PubMed, Crossref, Wikipedia, Consensus…), **Browser**, **Apps** (Notion, GitHub, Todoist, Make, ghi chú cuộc họp…), **Design & web** (Canva, Miro, Figma, Gamma…), **Developer**, **Data & analytics**, **Sales & marketing**, **Finance**, **Video & media**, **Travel, jobs & more**, và **On this computer** (thư mục, bộ nhớ). Phần lớn là máy chủ trên web: đăng nhập sau khi thêm; vài cái không cần gì (draw.io, Excalidraw, Microsoft Learn…). Bấm một máy chủ chưa thêm (dấu **+**): lệnh hoặc URL đã điền sẵn, bạn chỉ dán API key (có link **Get one** để lấy) hoặc chọn thư mục, rồi **Add**. Máy chủ đã thêm hiện số công cụ; bấm vào để bật tắt từng công cụ, sửa hay xoá. Máy chủ ngoài danh sách nằm ở nhóm **Custom**. Bấm tiêu đề một nhóm để gập nó lại; trang nhớ lần sau.
+Trang có sẵn hơn chục máy chủ, chia nhóm như trang Providers:
+
+- **Search:** Tavily, Exa, Brave Search, Serper, You.com, Jina AI…
+- **Research & study:** arXiv, Semantic Scholar, OpenAlex, PubMed, Crossref, Wikipedia, Consensus, Microsoft Learn…
+- **Browser:** Playwright, TinyFish.
+- **Apps:** Notion, GitHub, Todoist, Airtable, Dropbox, Make, ghi chú cuộc họp (Fathom, Fireflies, Otter.ai…)…
+- **Design & web:** Canva, Miro, Figma, Gamma, draw.io, Excalidraw…
+- **Developer:** Supabase, Vercel, Sentry, Netlify, Stripe…
+- **Data & analytics:** Amplitude, Mixpanel, PostHog…
+- **Sales & marketing:** Mailchimp, Semrush, Ahrefs, Intercom…
+- **Finance:** Alpha Vantage, TradingView, Ramp…
+- **Video & media:** Runway, Descript, OpusClip…
+- **Travel, jobs & more:** Kiwi.com, Indeed, Upwork, Strava…
+- **On this computer:** thư mục (Files), Memory, Sequential thinking.
+
+Phần lớn là máy chủ trên web: đăng nhập sau khi thêm; vài cái không cần gì (draw.io, Excalidraw, Microsoft Learn…).
+
+- Bấm một máy chủ chưa thêm (dấu **+**): lệnh hoặc URL đã điền sẵn, bạn chỉ dán API key (có link **Get one** để lấy) hoặc chọn thư mục, rồi **Add**.
+- Máy chủ đã thêm hiện số công cụ; bấm vào để bật tắt từng công cụ, sửa hay xoá.
+- Máy chủ ngoài danh sách nằm ở nhóm **Custom**.
+- Bấm tiêu đề một nhóm để gập nó lại; trang nhớ lần sau. Bộ lọc **Groups** chỉ hiện những nhóm bạn tick.
 
 ## Tìm trong MCP Registry
 
@@ -988,6 +1008,9 @@ Nút **Create** (góc trên bên phải) gom mọi cách thêm:
 
 - **Create with the Agent:** mở Agent với câu "Make a skill that …" sẵn trong ô; viết nốt rồi gửi.
 - **Write it yourself:** một form gồm **Name**, **Description** và **Instructions**, không phải tự gõ front matter. **Add file** tạo file reference, script hoặc asset trong đúng thư mục (\`references/\`, \`scripts/\`, \`assets/\`) rồi mở ra để viết, hoặc tải file từ máy vào một thư mục. **Create** mở trang của skill mới.
+
+  ![Form Write it yourself](help:skill-form)
+
 - **Upload a .zip:** một hay nhiều skill (tối đa 50 MB).
 - **Upload a folder:** một thư mục skill, hoặc thư mục chứa nhiều skill (tối đa 100 MB).
 - **Kéo thả:** thả một file \`.zip\` hay thư mục skill vào bất kỳ chỗ nào trên tab Skills để cài.
