@@ -19,7 +19,8 @@ export type McpPreset = {
   secret?: McpSecret;
   secrets?: McpSecret[]; // a registry server's (several keys); a preset has one at most, `secret`
   match: string[]; // a saved server is this one when its command, arguments or URL hold one of these
-  icon?: string; by?: string; link?: string; // a registry server's picture, maker and page
+  icon?: string; by?: string; link?: string; // a picture (client/public/mcp-logos, or a registry server's), maker and page
+  mono?: boolean; // the picture is black: inverted in dark mode
 };
 
 export const MCP_GROUPS: [McpGroup, string, string][] = [
@@ -39,6 +40,7 @@ export const MCP_PRESETS: McpPreset[] = [
     id: 'you',
     name: 'You.com',
     group: 'search',
+    icon: '/mcp-logos/you.svg',
     about: 'Web search with no key and no sign-up.',
     free: 'Free: 100 searches a day',
     run: { transport: 'http', url: 'https://api.you.com/mcp/free' },
@@ -84,17 +86,18 @@ export const MCP_PRESETS: McpPreset[] = [
     about: 'An index of its own, with news search (brave_news_search).',
     free: '$5 of searches a month (card needed)',
     run: npx('@brave/brave-search-mcp-server', '--transport', 'stdio'),
-    secret: { label: 'Brave Search API key', env: 'BRAVE_API_KEY', placeholder: 'BSA…', link: 'https://api-dashboard.search.brave.com' },
+    secret: { label: 'Brave Search API key', env: 'BRAVE_API_KEY', placeholder: 'BSA…', link: 'https://api-dashboard.search.brave.com/app/keys' },
     match: ['brave-search'],
   },
   {
     id: 'serper',
     name: 'Serper',
     group: 'search',
+    icon: '/mcp-logos/serper.png',
     about: 'Google results, with news and Scholar search. A community server; needs uv.',
     free: '2,500 free searches',
     run: uvx('serper-mcp-server'),
-    secret: { label: 'Serper API key', env: 'SERPER_API_KEY', placeholder: 'Your Serper key', link: 'https://serper.dev/api-key' },
+    secret: { label: 'Serper API key', env: 'SERPER_API_KEY', placeholder: 'Your Serper key', link: 'https://serper.dev/api-keys' },
     match: ['serper'],
   },
   {
@@ -112,6 +115,7 @@ export const MCP_PRESETS: McpPreset[] = [
     id: 'linkup',
     name: 'Linkup',
     group: 'search',
+    icon: '/mcp-logos/linkup.png',
     about: 'Web search with sourced answers.',
     free: 'Free searches each month',
     run: { transport: 'http', url: 'https://mcp.linkup.so/mcp' },
@@ -133,6 +137,7 @@ export const MCP_PRESETS: McpPreset[] = [
     id: 'duckduckgo',
     name: 'DuckDuckGo',
     group: 'search',
+    icon: '/mcp-logos/duckduckgo.svg',
     about: 'Free, no key; often turns programs away. Needs uv.',
     free: 'Free',
     run: uvx('duckduckgo-mcp-server'),
@@ -153,6 +158,7 @@ export const MCP_PRESETS: McpPreset[] = [
     id: 'arxiv',
     name: 'arXiv',
     group: 'research',
+    icon: '/mcp-logos/arxiv.svg',
     about: 'Search arXiv papers, download them and read them in full. Needs uv.',
     free: 'Free',
     run: uvx('arxiv-mcp-server'),
@@ -162,6 +168,8 @@ export const MCP_PRESETS: McpPreset[] = [
     id: 'wikipedia',
     name: 'Wikipedia',
     group: 'research',
+    icon: '/mcp-logos/wikipedia.svg', // black: inverted in dark mode
+    mono: true,
     about: 'Search Wikipedia and read its articles, in any language. A community server.',
     free: 'Free',
     run: npx('@cyanheads/wikipedia-mcp-server'),
@@ -171,6 +179,7 @@ export const MCP_PRESETS: McpPreset[] = [
     id: 'context7',
     name: 'Context7',
     group: 'research',
+    icon: '/mcp-logos/context7.png',
     about: 'Up-to-date documentation and examples of programming libraries.',
     free: 'Free; a key gives more',
     run: { transport: 'http', url: 'https://mcp.context7.com/mcp' },
@@ -181,6 +190,7 @@ export const MCP_PRESETS: McpPreset[] = [
     id: 'playwright',
     name: 'Playwright',
     group: 'browser',
+    icon: '/mcp-logos/playwright.svg',
     about: 'A browser the AI drives: opens pages, clicks, fills forms.',
     free: 'Free',
     run: npx('@playwright/mcp@latest'),
@@ -211,6 +221,7 @@ export const MCP_PRESETS: McpPreset[] = [
     id: 'linear',
     name: 'Linear',
     group: 'apps',
+    icon: '/mcp-logos/linear.svg',
     about: 'Your Linear issues, projects and comments.',
     free: 'Free',
     run: { transport: 'http', url: 'https://mcp.linear.app/mcp' },
@@ -220,6 +231,7 @@ export const MCP_PRESETS: McpPreset[] = [
     id: 'atlassian',
     name: 'Atlassian',
     group: 'apps',
+    icon: '/mcp-logos/atlassian.svg',
     about: 'Jira issues and Confluence pages.',
     free: 'Free',
     run: { transport: 'http', url: 'https://mcp.atlassian.com/v1/mcp' },

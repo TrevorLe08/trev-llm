@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { existsSync } from 'node:fs';
 import { isAdded, MCP_GROUPS, MCP_PRESETS, presetOf, registryPreset } from '../../src/lib/mcp-presets.ts';
 
 const s = (command: string, args: string[] = [], url = '') => ({ command, args, url });
@@ -33,4 +34,11 @@ test('a registry server becomes a preset for the add form, and is known once add
   assert.equal(isAdded(run, [s('npx', ['-y', '@brave/brave-search-mcp-server'])]), true);
   assert.equal(isAdded(run, [s('npx', ['-y', 'other'])]), false);
   assert.equal(isAdded({ transport: 'http', url: 'https://mcp.linear.app/mcp' }, [s('', [], 'https://mcp.linear.app/mcp')]), true);
+});
+
+test('every preset picture is a file the app serves', () => {
+  for (const p of MCP_PRESETS.filter((p) => p.icon)) {
+    assert.match(p.icon!, /^\/mcp-logos\/[a-z0-9-]+\.(svg|png)$/, p.id);
+    assert.ok(existsSync(new URL(`../../public${p.icon}`, import.meta.url)), `${p.id}: ${p.icon}`);
+  }
 });
