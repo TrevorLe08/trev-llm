@@ -77,6 +77,8 @@ export const presetsQuery = queryOptions({ queryKey: ['presets'], queryFn: () =>
 export const mcpQuery = queryOptions({ queryKey: ['mcp'], queryFn: () => api<McpServer[]>('/mcp'), staleTime: 60_000 });
 
 export const skillsQuery = queryOptions({ queryKey: ['skills'], queryFn: async () => (await api<{ skills: Skill[] }>('/skills')).skills });
+// the app's own skills not installed now; under ['skills'], so whatever refreshes the skills refreshes these too
+export const suggestedSkillsQuery = queryOptions({ queryKey: ['skills', 'suggested'], queryFn: async () => (await api<{ skills: { folder: string; name: string; description: string }[] }>('/skills/suggested')).skills });
 
 export const toolAllowQuery = queryOptions({ queryKey: ['tool-allow'], queryFn: () => api<string[]>('/tool-allow') });
 

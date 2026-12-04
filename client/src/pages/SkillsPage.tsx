@@ -2,9 +2,11 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { ChevronDown, FileArchive, FolderUp, Pencil, Plus, Puzzle, Search, Sparkles } from 'lucide-react';
+import { ChevronDown, FileArchive, FolderUp, Lightbulb, Pencil, Plus, Puzzle, Search, Sparkles } from 'lucide-react';
+import { toast } from 'sonner';
+import { api } from '@/api/client.ts';
 import { composeAway } from '@/components/ui-intelligent/compose.ts';
-import { skillsQuery } from '@/api/queries.ts';
+import { queryClient, skillsQuery, suggestedSkillsQuery } from '@/api/queries.ts';
 import { showError } from '@/state/store.ts';
 import type { Skill } from '@/types.ts';
 import { Badge } from '@/components/ui/badge';
@@ -54,8 +56,40 @@ function Card({ s }: { s: Skill }) {
   );
 }
 
+// A skill that comes with the app and is not installed now: + puts it in.
+function Suggestion({ s }: { s: { folder: string; name: string; description: string } }) {
+  const [adding, setAdding] = useState(false);
+  const add = async () => {
+    setAdding(true);
+    try {
+      await api(`/skills/suggested/${encodeURIComponent(s.folder)}`, 'POST');
+      toast.success(`Added ${s.name}: it is on`);
+    } catch (e) {
+      showError((e as Error).message);
+    } finally {
+      setAdding(false);
+      void queryClient.invalidateQueries({ queryKey: skillsQuery.queryKey });
+    }
+  };
+  return (
+    <li className="flex items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-accent/60">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted">
+        <Lightbulb className="size-4 text-amber-500" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">{s.name}</span>
+        <span className="mt-0.5 block truncate text-xs text-muted-foreground">{s.description}</span>
+      </span>
+      <Button variant="ghost" size="icon-sm" className="shrink-0" disabled={adding} onClick={() => void add()} aria-label={`Add skill ${s.name}`} title="Add">
+        {adding ? <Spinner kind="busy" /> : <Plus />}
+      </Button>
+    </li>
+  );
+}
+
 export default function SkillSettings({ embedded = false }: { embedded?: boolean }) {
   const { data: skills = null } = useQuery(skillsQuery);
+  const { data: suggested = [] } = useQuery(suggestedSkillsQuery);
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState('');
@@ -100,7 +134,9 @@ export default function SkillSettings({ embedded = false }: { embedded?: boolean
 
   const { dragging, dropProps } = useFileDrop(onDropFiles, true);
   const q = query.trim().toLowerCase();
-  const shown = (skills ?? []).filter((s) => !q || s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q));
+  const hit = (s: { name: string; description: string }) => !q || s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
+  const shown = (skills ?? []).filter(hit);
+  const offered = suggested.filter(hit);
   const groups: [string, Skill[]][] = [
     ['On', shown.filter((s) => s.enabled)],
     ['Off', shown.filter((s) => !s.enabled)],
@@ -189,6 +225,16 @@ export default function SkillSettings({ embedded = false }: { embedded?: boolean
               </div>
             ),
         )
+      )}
+      {offered.length > 0 && (
+        <div className="space-y-1.5">
+          <h2 className="px-2.5 text-sm font-medium text-muted-foreground">Suggested ({offered.length})</h2>
+          <ul className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
+            {offered.map((s) => (
+              <Suggestion key={s.folder} s={s} />
+            ))}
+          </ul>
+        </div>
       )}
     </section>
   );

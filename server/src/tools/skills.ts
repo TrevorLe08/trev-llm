@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import YAML from 'yaml';
@@ -465,6 +465,46 @@ export function zipSkill(skill: Pick<Skill, 'dir'>): Uint8Array {
     files[`${top}/${rel.replaceAll('\\', '/')}`] = readFileSync(full);
   }
   return zipSync(files);
+}
+
+// The skills that come with the app (tools/builtin-skills). Each goes into data/skills once, on the first start that
+// sees it; one the user deletes is not put back, and the Skills page offers it under Suggested to add again.
+export const BUILTIN_DIR = path.join(import.meta.dirname, 'builtin-skills');
+const OFFERED = () => path.join(SKILLS_DIR, '.builtin-offered.json'); // the built-in folders already put in once
+
+export const builtinSkills = () =>
+  readdirSync(BUILTIN_DIR, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .flatMap((d) => {
+      const meta = readMeta(path.join(BUILTIN_DIR, d.name));
+      return meta ? [{ folder: d.name, name: meta.name, description: meta.description }] : [];
+    });
+
+// The built-in skills not in data/skills now (never put in, or deleted since).
+export const suggestedSkills = () => builtinSkills().filter((b) => !existsSync(path.join(SKILLS_DIR, b.folder)));
+
+export function addBuiltinSkill(folder: string) {
+  if (!builtinSkills().some((b) => b.folder === folder)) throw new HttpError(404, `No built-in skill "${folder}"`);
+  const dest = path.join(SKILLS_DIR, folder);
+  if (existsSync(dest)) throw new HttpError(409, `A skill folder "${folder}" is already installed`);
+  cpSync(path.join(BUILTIN_DIR, folder), dest, { recursive: true });
+}
+
+// The built-in skills put in on start; the others are only listed under Suggested, to add with +.
+const SEEDED = ['trev-search-lite'];
+
+// At start: put in each seeded skill not offered before, unless a folder of that name is already there (the user's own).
+export function seedBuiltinSkills() {
+  let offered: string[] = [];
+  try {
+    offered = JSON.parse(readFileSync(OFFERED(), 'utf8'));
+  } catch {
+    // first start with built-in skills
+  }
+  const fresh = builtinSkills().filter((b) => SEEDED.includes(b.folder) && !offered.includes(b.folder));
+  if (!fresh.length) return;
+  for (const b of fresh) if (!existsSync(path.join(SKILLS_DIR, b.folder))) cpSync(path.join(BUILTIN_DIR, b.folder), path.join(SKILLS_DIR, b.folder), { recursive: true });
+  writeFileSync(OFFERED(), JSON.stringify([...offered, ...fresh.map((b) => b.folder)]));
 }
 
 export function removeSkill(dir: string) {

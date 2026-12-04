@@ -11,7 +11,7 @@ import { academicEmail, academicKeys, engineName, engineStatus, saveAcademic, sa
 import { ACADEMIC, openAlexLeft } from '../tools/academic.ts';
 import { searchRegistry } from '../tools/mcp-registry.ts';
 import { localOnlyMode } from '../chat/privacy.ts';
-import { checkSkill, installFiles, installZip, listSkillFiles, readSkillText, removeSkill, saveSkillForm, scanSkills, writeSkillFile, zipSkill } from '../tools/skills.ts';
+import { addBuiltinSkill, checkSkill, installFiles, installZip, listSkillFiles, readSkillText, removeSkill, saveSkillForm, scanSkills, suggestedSkills, writeSkillFile, zipSkill } from '../tools/skills.ts';
 
 export const tools = Router();
 
@@ -187,6 +187,13 @@ const findSkill = (name: string) => {
 };
 // busboy decodes filenames as latin1; browsers send utf8.
 const utf8Name = (n: string) => Buffer.from(n, 'latin1').toString('utf8');
+// The app's own skills not installed now, and adding one back
+tools.get('/skills/suggested', (_req, res) => void res.json({ skills: suggestedSkills() }));
+tools.post('/skills/suggested/:folder', (req, res) => {
+  addBuiltinSkill(req.params.folder);
+  res.json({ name: scanSkills().find((s) => path.basename(s.dir) === req.params.folder)?.name ?? req.params.folder });
+});
+
 // ?into=<name>: the upload replaces that installed skill, in its folder
 const replaceInto = (into: unknown) => (typeof into === 'string' && into ? path.basename(findSkill(into).dir) : undefined);
 
