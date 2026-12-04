@@ -118,7 +118,12 @@ test('notebook tools: read, write notes (the old text kept), tick, add a source,
   assert.equal(notebookOf('Learning Cpp 🥶').name, 'Learning Cpp'); // an emoji the model added
 
   assert.match((await call('nb_note', { notebook: 'Learning Cpp', name: 'Roadmap', content: 'Next: templates' })).text, /Added the note "Roadmap" .* unticked/);
-  assert.match((await call('nb_note', { notebook: 'Learning Cpp', name: 'Study plan', content: 'All new' })).text, /Replaced the text/);
+  // a note of that name: never written over unless replace says so (a model "adding more" wiped a note)
+  const kept = await call('nb_note', { notebook: 'Learning Cpp', name: 'Study plan', content: 'Only the new part' });
+  assert.equal(kept.ok, false);
+  assert.match(kept.text, /already has a note "Study plan". To add to its end: nb_note with append: true/);
+  assert.match((await call('nb_read', { notebook: 'Learning Cpp', source: 'Study plan' })).text, /Week 2: classes/);
+  assert.match((await call('nb_note', { notebook: 'Learning Cpp', name: 'Study plan', content: 'All new', replace: true })).text, /Replaced the text/);
   assert.match((await call('nb_note_edit', { notebook: 'Learning Cpp', note: 'Roadmap', old_str: 'templates', new_str: 'STL' })).text, /Edited the note "Roadmap"/);
   // append: more at the end of a note (the Mistakes note grows quiz by quiz), or a new note
   assert.match((await call('nb_note', { notebook: 'Learning Cpp', name: 'Mistakes', content: '- Q1', append: true })).text, /Added the note "Mistakes"/);
@@ -140,6 +145,10 @@ test('notebook tools: read, write notes (the old text kept), tick, add a source,
   assert.match((await call('nb_add_source', { notebook: 'Learning Cpp', path: 'chapter1.md' })).text, /Added chapter1\.md to Learning Cpp/);
   assert.equal(notebookSources('nb1aaaaa-0000').find((s) => s.name === 'chapter1.md')?.text, '# Pointers\nA pointer holds an address.\n');
   await assert.rejects(call('nb_add_source', { notebook: 'Learning Cpp', path: '../x.md' }), /outside the working folder/);
+  // a web page by its url (read as the Sources panel's import does: routes web-research.test.ts); a bad one is refused
+  assert.match((await call('nb_add_source', { notebook: 'Learning Cpp', url: 'file:///etc/passwd' })).text, /Not a web address/);
+  assert.match((await call('nb_add_source', { notebook: 'Learning Cpp', url: 'http://127.0.0.1:1/x' })).text, /Could not add/); // a private address is not read
+  assert.match((await call('nb_add_source', { notebook: 'Learning Cpp' })).text, /Give path .* or url/);
   assert.match((await call('nb_create', { name: 'learning cpp' })).text, /already exists/);
 
   // ask mode asks before every change, edits mode only before a Studio item, all mode never; plan first asks for every change

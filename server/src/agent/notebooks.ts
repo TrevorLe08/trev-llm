@@ -18,6 +18,8 @@ import { ensureIndexed, listPassages } from '../rag/chunks.ts';
 import { hybridSearch } from '../rag/embed.ts';
 import { startImages } from '../rag/images.ts';
 import { pageStarts, uploadFile } from '../routes/uploads.ts';
+import { importWebPages } from '../routes/notebooks.ts';
+import { localOnlyMode } from '../chat/privacy.ts';
 import { freshSummaries, pagesLabel } from '../chat/summaries.ts';
 import { pageAt } from '../core/documents.ts';
 import { editText, inWorkspace, lineChange, workspaceRoots, type AgentOptions } from './tools.ts';
@@ -60,7 +62,7 @@ const WRITE_PROMPT = [
   'A note you write is added unticked: the notebook chats do not read it until the user ticks it (nb_tick, when they ask). What you change in notebooks cannot be undone with Undo.',
   // a study plan the agent keeps up to date, and quizzes whose mistakes feed it
   'A study plan is a note titled "Study plan" in the notebook: a Markdown checklist by date, one line a day, e.g. "- [ ] Thu 13/11 · Chapter 2.1–2.3, then the flashcards (Computer Architecture.pdf)", sized to the time the user has. Ask them first (ask_user) what you cannot see: the goal and its date, the time per day, the days off.',
-  'To follow a plan up: read it with nb_read, see what the user did since (nb_overview: chats, Studio items and their dates; the "Mistakes" note), tick what is done with nb_note_edit ("- [ ]" to "- [x]"), move what was missed to the next days (when several lines change, write the whole plan again with nb_note: one step, and the old text is kept), add a review of the parts they got wrong, and tell them in short where they stand.',
+  'To follow a plan up: read it with nb_read, see what the user did since (nb_overview: chats, Studio items and their dates; the "Mistakes" note), tick what is done with nb_note_edit ("- [ ]" to "- [x]"), move what was missed to the next days (when several lines change, write the whole plan again with nb_note and replace: true: one step, and the old text is kept), add a review of the parts they got wrong, and tell them in short where they stand.',
   'To check what the user understood (after a part of the plan, or when they ask): make a quiz with nb_studio (kind quiz, topic: that part, count fewer; questionTypes with cloze for fill-in-the-blank and match for matching questions, when the user asks for them); it shows in this chat for them to take, so finish and tell them to send their results with the button at its end. ask_user is only for asking them, never for a quiz. When the results come back, add each question they got wrong to the note "Mistakes" with nb_note and append: true (the question, their answer, the right one), then give their score and what to go over again.',
 ];
 
@@ -386,13 +388,14 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
       {
         def: fn(
           'nb_note',
-          'Write a note in a notebook, in Markdown: a new one, the whole new text of the note with that name, or (append) more at its end. To change part of a note use nb_note_edit.',
+          'Write a note in a notebook, in Markdown: a new one, more at the end of the note with that name (append), or its whole text again (replace: the old text goes). To change part of a note use nb_note_edit.',
           {
             notebook: nbArg,
             // not `title`: 9Router's Gemini translation drops a property of that name
             name: { type: 'string', description: 'Its title, short, e.g. Study plan' },
             content: { type: 'string', description: 'The whole note, or with append what to add' },
             append: { type: 'boolean', description: 'Add content at the end of the note with that name (made if there is none)' },
+            replace: { type: 'boolean', description: 'content is the whole new text of the note with that name, its old text included where it stays' },
           },
           ['notebook', 'name', 'content'],
         ),
@@ -410,6 +413,8 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
             touch(nb.id);
             return ok(`Added to the end of the note "${old.name}" in ${nb.name}.`);
           }
+          // a note of that name, neither append nor replace: the model meant to add, or did not know it was there
+          if (old && a.replace !== true) return { ok: false, text: `${nb.name} already has a note "${old.name}". To add to its end: nb_note with append: true. To write its whole text again (the old text goes): replace: true, with all of it you keep. To change a part: nb_note_edit. For another note: another name.` };
           if (old) {
             keepOld(old);
             saveNote(old.id, old.name, content);
@@ -452,14 +457,28 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
       {
         def: fn(
           'nb_add_source',
-          'Add a file of the working folder to a notebook as a source, ticked: PDF, Word, Excel, PowerPoint, images, text and code. Scans are read by OCR in the background.',
-          { notebook: nbArg, path: { type: 'string', description: 'File path in the working folder, e.g. docs/chapter1.pdf' } },
-          ['notebook', 'path'],
+          'Add a source to a notebook, ticked: a file of the working folder (PDF, Word, Excel, PowerPoint, images, text and code; scans are read by OCR in the background), or a web page or online PDF by its url, as one found with web_search, read and kept as the Sources panel of a notebook does.',
+          {
+            notebook: nbArg,
+            path: { type: 'string', description: 'File path in the working folder, e.g. docs/chapter1.pdf' },
+            url: { type: 'string', description: 'Instead of path: the address of a web page or a PDF, http or https' },
+          },
+          ['notebook'],
         ),
         approvalKey: writeKey,
-        run: async (a) => {
+        run: async (a, signal) => {
           const nb = notebookOf(a.notebook);
           if (notebookSources(nb.id).length >= MAX_SOURCES) return { ok: false, text: `${nb.name} already holds ${MAX_SOURCES} sources, the most a notebook can.` };
+          if (a.url) {
+            if (localOnlyMode()) return { ok: false, text: 'Local only mode is on: nothing is read from the web. The user can turn it off in Settings → Privacy.' };
+            const url = String(a.url).trim();
+            if (!/^https?:\/\/\S+$/i.test(url) || url.length > 2000) return { ok: false, text: `Not a web address: ${url}` };
+            const r = await importWebPages(nb.id, [{ url, title: '', engine: '' }], signal);
+            if (!r.added) return { ok: false, text: `Could not add ${url}: ${r.failed[0]?.error ?? 'unreadable'}` };
+            touch(nb.id);
+            return ok(`Added ${r.names[0]} to ${nb.name} as a source, ticked.`);
+          }
+          if (!a.path) return { ok: false, text: 'Give path (a file of the working folder) or url (a web page).' };
           const up = await uploadFile(inWorkspace(roots, a.path).full);
           run('INSERT OR IGNORE INTO notebook_sources (notebook_id, attachment_id, added_at) VALUES (?, ?, ?)', nb.id, up.id, Date.now());
           startImages();

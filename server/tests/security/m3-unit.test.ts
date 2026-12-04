@@ -188,9 +188,9 @@ test('M3.7: agent/notebooks handles cyclic parent_id, escapes LIKE wildcards, su
   // Case-insensitive nb_note update + unique rapid backup files
   const c1 = await tools.nb_note.run({ notebook: 'M3NB', name: 'Study Plan', content: 'v1' }, sig);
   assert.equal(c1.ok, true);
-  const c2 = await tools.nb_note.run({ notebook: 'M3NB', name: 'study plan', content: 'v2' }, sig);
+  const c2 = await tools.nb_note.run({ notebook: 'M3NB', name: 'study plan', content: 'v2', replace: true }, sig);
   assert.equal(c2.ok, true);
-  const c3 = await tools.nb_note.run({ notebook: 'M3NB', name: 'STUDY PLAN', content: 'v3' }, sig);
+  const c3 = await tools.nb_note.run({ notebook: 'M3NB', name: 'STUDY PLAN', content: 'v3', replace: true }, sig);
   assert.equal(c3.ok, true);
   assert.match(c3.text, /Replaced the text of the note "Study Plan"/);
   const histRoot = path.join(DATA_DIR, 'note-history');

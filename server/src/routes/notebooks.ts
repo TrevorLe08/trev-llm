@@ -197,7 +197,20 @@ notebooks.post('/:id/web/import', async (req, res) => {
     addNote(n.id, report.title, report.text, true);
     added++;
   }
-  const sources = notebookSources(n.id);
+  const r = await importWebPages(n.id, items, ac.signal);
+  failed.push(...r.failed);
+  added += r.added;
+  if (added) touch(n.id);
+  res.json({ view: view(n.id), failed });
+});
+
+// Web pages (or papers) read and added to a notebook as sources, ticked: also an agent's nb_add_source with a url.
+// Not one already there, nor a page that is only a menu or the text of another source; why each failed is answered.
+type WebItem = z.infer<typeof WebPick>;
+export async function importWebPages(notebookId: string, items: WebItem[], signal: AbortSignal) {
+  const failed: { url: string; error: string }[] = [];
+  const names: string[] = []; // as added
+  const sources = notebookSources(notebookId);
   const have = new Set(sources.flatMap((s) => (s.meta_json ? [normalUrl((JSON.parse(s.meta_json) as { url?: string }).url ?? '')] : [])));
   const todo = items.filter((it, i) => {
     const again = have.has(normalUrl(it.url)) || items.findIndex((x) => normalUrl(x.url) === normalUrl(it.url)) < i;
@@ -206,7 +219,7 @@ notebooks.post('/:id/web/import', async (req, res) => {
   });
   // read four at a time; added one by one (names are checked against those taken)
   const read = (it: (typeof items)[number]) =>
-    it.paper ? paperSource(it.paper, academicEmail(), ac.signal) : fetchSource(it.url, it.title, ac.signal).then((p) => ({ ...p, abstractOnly: false }));
+    it.paper ? paperSource(it.paper, academicEmail(), signal) : fetchSource(it.url, it.title, signal).then((p) => ({ ...p, abstractOnly: false }));
   const pages: PromiseSettledResult<Awaited<ReturnType<typeof read>>>[] = [];
   for (let i = 0; i < todo.length; i += 4) pages.push(...(await Promise.allSettled(todo.slice(i, i + 4).map(read))));
   // the notebook's files and pages, and those added now: a page with the text of one is not added again
@@ -229,24 +242,21 @@ notebooks.post('/:id/web/import', async (req, res) => {
       const id = randomUUID();
       writeFileSync(path.join(UPLOAD_DIR, id), page.data);
       // the AI cites sources by name: one taken gets a number before its extension
-      const taken = new Set(notebookSources(n.id).map((s) => s.name));
+      const taken = new Set(notebookSources(notebookId).map((s) => s.name));
       const dot = page.name.lastIndexOf('.');
       let name = page.name;
       for (let k = 2; taken.has(name); k++) name = `${page.name.slice(0, dot)} (${k})${page.name.slice(dot)}`;
       await ingest(id, name, page.mime, page.data.length, true); // deletes the file when it cannot be read
-      run('INSERT INTO notebook_sources (notebook_id, attachment_id, added_at, meta_json) VALUES (?, ?, ?, ?)', n.id, id, Date.now(), JSON.stringify({ url: it.paper ? it.paper.url : page.url, title: it.title, engine: it.engine, fetched_at: Date.now(), ...(it.paper && { doi: it.paper.doi, authors: it.paper.authors, year: it.paper.year, venue: it.paper.venue, pdf_url: page.mime === 'application/pdf' ? page.url : undefined, abstract_only: page.abstractOnly || undefined }) }));
-      added++;
+      run('INSERT INTO notebook_sources (notebook_id, attachment_id, added_at, meta_json) VALUES (?, ?, ?, ?)', notebookId, id, Date.now(), JSON.stringify({ url: it.paper ? it.paper.url : page.url, title: it.title, engine: it.engine, fetched_at: Date.now(), ...(it.paper && { doi: it.paper.doi, authors: it.paper.authors, year: it.paper.year, venue: it.paper.venue, pdf_url: page.mime === 'application/pdf' ? page.url : undefined, abstract_only: page.abstractOnly || undefined }) }));
+      names.push(name);
     } catch (err) {
-      if (ac.signal.aborted) throw err;
+      if (signal.aborted) throw err;
       failed.push({ url: it.url, error: (err as Error).message });
     }
   }
-  if (added) {
-    startImages();
-    touch(n.id);
-  }
-  res.json({ view: view(n.id), failed });
-});
+  if (names.length) startImages();
+  return { added: names.length, names, failed };
+}
 
 // Selects all the sources for the chats, or leaves them all out.
 notebooks.patch('/:id/sources', (req, res) => {
