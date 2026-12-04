@@ -920,7 +920,7 @@ Vào **Manage → Tools → MCP**. Công cụ chỉ được đưa cho AI khi n�
 
 ## Thêm máy chủ
 
-Trang chia thành nhóm như trang Providers: **Search**, **Research & study** (Hugging Face, arXiv, Wikipedia, Context7), **Browser**, **Apps** (Notion, GitHub, Linear, Atlassian: đăng nhập sau khi thêm) và **On this computer** (thư mục, bộ nhớ). Bấm một máy chủ chưa thêm (dấu **+**): lệnh hoặc URL đã điền sẵn, bạn chỉ dán API key (có link **Get one** để lấy) hoặc chọn thư mục, rồi **Add**. Máy chủ đã thêm hiện số công cụ; bấm vào để bật tắt từng công cụ, sửa hay xoá. Máy chủ ngoài danh sách nằm ở nhóm **Custom**.
+Trang chia thành nhóm như trang Providers: **Search**, **Research & study** (Hugging Face, arXiv, Wikipedia, Context7), **Browser**, **Apps** (Notion, GitHub, Linear, Atlassian, Todoist, Any.do, Granola, Airtable, ClickUp, monday.com, Dropbox, Zapier), **Design & web** (Canva, Miro, Figma, Picsart, Webflow, Wix) — hai nhóm này đăng nhập sau khi thêm — và **On this computer** (thư mục, bộ nhớ). Bấm một máy chủ chưa thêm (dấu **+**): lệnh hoặc URL đã điền sẵn, bạn chỉ dán API key (có link **Get one** để lấy) hoặc chọn thư mục, rồi **Add**. Máy chủ đã thêm hiện số công cụ; bấm vào để bật tắt từng công cụ, sửa hay xoá. Máy chủ ngoài danh sách nằm ở nhóm **Custom**.
 
 ## Tìm trong MCP Registry
 
@@ -930,13 +930,13 @@ Máy chủ khác, bấm **Custom server**:
 
 ![Hộp thoại Add MCP server](help:mcp-add)
 
-- **Name:** tên bạn đặt.
-- **Transport:** **stdio (local command)** chạy một lệnh trên máy (**Command** như \`npx\`, **Arguments** mỗi dòng một tham số); **HTTP** nối tới một URL (Streamable HTTP), kèm header nếu cần. Server cần đăng nhập (như Notion, \`https://mcp.notion.com/mcp\`) hiện nút **Sign in** trên thẻ: đăng nhập ở trang mở ra rồi quay lại; app giữ phiên đăng nhập.
-- **Environment variables:** mỗi dòng \`KEY=value\`. Để trống khi sửa là giữ giá trị đã lưu.
+- **Name and icon:** tên bạn đặt (để trống thì lấy theo tên gói hoặc tên miền). Bấm ô icon để chọn logo hoặc emoji, cho dễ phân biệt hai máy chủ, như hai key Tavily. Máy chủ đã thêm cũng đổi icon được: bấm icon ở đầu hộp chi tiết của nó.
+- **On this computer:** dán nguyên dòng lệnh như trang của máy chủ ghi, ví dụ \`uvx arxiv-mcp-server\`; đường dẫn có dấu cách thì đặt trong ngoặc kép. **On the web (URL):** dán URL (Streamable HTTP), thêm header nếu cần. Dán URL vào ô lệnh thì app tự chuyển sang URL. Server cần đăng nhập (như Notion, \`https://mcp.notion.com/mcp\`) hiện nút **Sign in** trên thẻ: đăng nhập ở trang mở ra rồi quay lại; app giữ phiên đăng nhập.
+- **Environment variables / Headers:** bấm **Add a variable** (hoặc **Add a header**), điền tên và giá trị. Khi sửa, giá trị đã lưu không hiện ra; để trống là giữ nguyên.
 
 Có cấu hình kiểu Claude Desktop? **Import JSON** rồi dán khối \`mcpServers\`. **Recheck** kiểm tra lại kết nối.
 
-> Ví dụ: cho AI đọc một thư mục bằng \`@modelcontextprotocol/server-filesystem\`, Command là \`npx\`, Arguments là \`-y\`, tên gói, rồi đường dẫn thư mục.
+> Ví dụ: cho AI đọc một thư mục, Command là \`npx -y @modelcontextprotocol/server-filesystem "C:\\Tài liệu\\Học"\`. (Máy chủ **Files** trong nhóm On this computer làm sẵn việc này.)
 
 ## Quyền
 

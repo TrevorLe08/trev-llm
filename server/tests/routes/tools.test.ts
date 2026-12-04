@@ -56,6 +56,19 @@ test('MCP servers: added, listed without their secrets, changed keeping a secret
   assert.equal(saved(id), undefined);
 });
 
+test('MCP servers: an icon is kept with the server, picked again on its own, and dropped with null', async () => {
+  const { id } = (await call('POST', '/mcp', { transport: 'stdio', name: 'Notes', command: 'node', icon: '📚', enabled: false })).data;
+  const icon = async () => ((await call('GET', '/mcp')).data as (Server & { icon: string })[]).find((s) => s.id === id)!.icon;
+  assert.equal(await icon(), '📚');
+  assert.equal((await call('PUT', `/mcp/${id}/icon`, { icon: 'lobe:notion' })).status, 200);
+  assert.equal(await icon(), 'lobe:notion');
+  await call('PUT', `/mcp/${id}/icon`, { icon: null });
+  assert.equal(await icon(), '');
+  assert.equal((await call('PUT', '/mcp/no-such-id/icon', { icon: '📚' })).status, 404);
+  assert.equal((await call('PUT', `/mcp/${id}/icon`, { icon: 'x'.repeat(65) })).status, 400);
+  await call('DELETE', `/mcp/${id}`);
+});
+
 test('MCP servers: a bad one is refused and nothing is saved', async () => {
   const before = (await call('GET', '/mcp')).data.length;
   for (const bad of [

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Popover } from 'radix-ui';
 import { Search } from 'lucide-react';
 import { LOGOS, LOGO_PREFIX, pickedIcon, type Icon } from '@/lib/model-icons.ts';
@@ -17,8 +17,8 @@ const GROUPS = [
 ] as const;
 
 // The icon button beside a model or provider; it opens a picker of company logos and emoji. `guess` is what shows when
-// nothing is picked, `onPick(null)` goes back to it.
-export default function IconPicker({ name, icon, guess, onPick, size = 'size-4', modal }: { name: string; icon?: string; guess: Icon | null; onPick: (icon: string | null) => void; size?: string; modal?: boolean }) {
+// nothing is picked, `onPick(null)` goes back to it; `fallback` is drawn instead of the robot when there is no guess.
+export default function IconPicker({ name, icon, guess, onPick, size = 'size-4', modal, fallback }: { name: string; icon?: string; guess: Icon | null; onPick: (icon: string | null) => void; size?: string; modal?: boolean; fallback?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<'logos' | 'emoji'>(icon && !icon.startsWith(LOGO_PREFIX) ? 'emoji' : 'logos');
   const [group, setGroup] = useState<(typeof GROUPS)[number][0]>('popular');
@@ -44,7 +44,7 @@ export default function IconPicker({ name, icon, guess, onPick, size = 'size-4',
         title="Change the icon"
         className="cursor-pointer rounded p-0.5 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
-        <IconView icon={pickedIcon(icon) ?? guess} className={size} />
+        {pickedIcon(icon) ?? guess ?? !fallback ? <IconView icon={pickedIcon(icon) ?? guess} className={size} /> : fallback}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content

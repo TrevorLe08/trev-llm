@@ -179,6 +179,7 @@ export interface McpServer {
   url: string;
   headerKeys: string[];
   enabled: boolean;
+  icon: string; // picked: "lobe:<logo>" or an emoji; '' = the catalog's logo
   status: { state: 'ok' | 'error' | 'off' | 'needs_auth'; error?: string; authUrl?: string; tools: { name: string; description: string; enabled: boolean }[] };
 }
 

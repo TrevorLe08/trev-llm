@@ -217,6 +217,8 @@ if (userVersion < 1) {
   if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('mcp_servers', 'oauth_json')) db.exec("ALTER TABLE mcp_servers ADD COLUMN oauth_json TEXT NOT NULL DEFAULT '{}'");
   // Tools of an MCP server the user switched off (names): not offered to the model, so they cost no context.
   if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('mcp_servers', 'disabled_tools_json')) db.exec("ALTER TABLE mcp_servers ADD COLUMN disabled_tools_json TEXT NOT NULL DEFAULT '[]'");
+  // The icon the user picked for an MCP server ("lobe:<logo>" or an emoji); '' = its logo from the catalog, else a plug.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('mcp_servers', 'icon')) db.exec("ALTER TABLE mcp_servers ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
   // The icon the user picked for a provider ("lobe:<logo>" or an emoji); '' = guessed from its name in the browser.
   if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('providers', 'icon')) db.exec("ALTER TABLE providers ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
   // Provider grouping in Settings: 'local', 'cloud' (gateways/Colab/tunnels), or 'paid' (commercial API keys).

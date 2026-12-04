@@ -15,6 +15,7 @@ import { checkSkill, installFiles, installZip, listSkillFiles, readSkillText, re
 export const tools = Router();
 
 // ---------- MCP servers ----------
+const Icon = z.string().trim().max(64).default(''); // "lobe:<logo>" or an emoji; '' = the catalog's logo
 const McpBody = z.discriminatedUnion('transport', [
   z.object({
     transport: z.literal('stdio'),
@@ -23,6 +24,7 @@ const McpBody = z.discriminatedUnion('transport', [
     args: z.array(z.string()).default([]),
     env: z.record(z.string(), z.string()).default({}),
     enabled: z.boolean().default(true),
+    icon: Icon,
   }),
   z.object({
     transport: z.literal('http'),
@@ -30,6 +32,7 @@ const McpBody = z.discriminatedUnion('transport', [
     url: z.url({ protocol: /^https?$/ }),
     headers: z.record(z.string(), z.string()).default({}),
     enabled: z.boolean().default(true),
+    icon: Icon,
   }),
 ]);
 type McpBody = z.infer<typeof McpBody>;
@@ -45,6 +48,7 @@ const publicServer = (r: McpRow) => ({
   url: r.url,
   headerKeys: Object.keys(JSON.parse(r.headers_json)),
   enabled: !!r.enabled,
+  icon: r.icon,
 });
 
 const sameOrigin = (a: string, b: string) => {
@@ -64,13 +68,13 @@ function save(id: string, b: McpBody, prev?: McpRow) {
   const stdio = b.transport === 'stdio';
   const prevHeaders = !stdio && prev && prev.transport === 'http' && sameOrigin(b.url, prev.url) ? prev.headers_json : undefined;
   run(
-    `INSERT INTO mcp_servers (id, name, transport, command, args_json, env_json, url, headers_json, enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET name = excluded.name, transport = excluded.transport, command = excluded.command, args_json = excluded.args_json,
+    `INSERT INTO mcp_servers (id, name, transport, command, args_json, env_json, url, headers_json, enabled, icon) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET name = excluded.name, icon = excluded.icon, transport = excluded.transport, command = excluded.command, args_json = excluded.args_json,
        env_json = excluded.env_json, url = excluded.url, headers_json = excluded.headers_json, enabled = excluded.enabled,
        oauth_json = CASE WHEN url = excluded.url THEN oauth_json ELSE '{}' END`,
     id, b.name, b.transport,
     stdio ? b.command : '', JSON.stringify(stdio ? b.args : []), stdio ? merge(prev?.env_json, b.env) : '{}',
-    stdio ? '' : b.url, stdio ? '{}' : merge(prevHeaders, b.headers), b.enabled ? 1 : 0,
+    stdio ? '' : b.url, stdio ? '{}' : merge(prevHeaders, b.headers), b.enabled ? 1 : 0, b.icon,
   );
 }
 
@@ -122,6 +126,15 @@ tools.put('/mcp/:id/tools', async (req, res) => {
   else if (enabled) off.clear();
   else for (const t of (await status(r)).tools) off.add(t.name);
   run('UPDATE mcp_servers SET disabled_tools_json = ? WHERE id = ?', JSON.stringify([...off]), r.id);
+  res.json({ ok: true });
+});
+
+// Just the icon, picked on an added server: null goes back to the catalog's logo.
+tools.put('/mcp/:id/icon', (req, res) => {
+  const r = getServer(req.params.id);
+  if (!r) throw new HttpError(404, 'MCP server not found');
+  const { icon } = z.object({ icon: z.string().trim().min(1).max(64).nullable() }).parse(req.body);
+  run('UPDATE mcp_servers SET icon = ? WHERE id = ?', icon ?? '', r.id);
   res.json({ ok: true });
 });
 

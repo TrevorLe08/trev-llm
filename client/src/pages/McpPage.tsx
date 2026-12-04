@@ -15,6 +15,8 @@ import ServerCard from '@/components/mcp/ServerCard.tsx';
 import ServerDialog from '@/components/mcp/ServerDialog.tsx';
 import ImportDialog from '@/components/mcp/ImportDialog.tsx';
 import { GROUP_ICON, McpLogo } from '@/components/mcp/McpLogo.tsx';
+import IconPicker from '@/components/models/IconPicker.tsx';
+import { showError } from '@/state/store.ts';
 
 type Filter = 'all' | McpGroup | 'custom';
 
@@ -40,7 +42,7 @@ function Row({ title, about, note, preset, server, added, onClick }: { title: st
       )}
     >
       <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border bg-muted/40">
-        <McpLogo preset={preset} className="size-5" />
+        <McpLogo preset={preset} icon={server?.icon} className="size-5" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
@@ -212,7 +214,25 @@ export default function McpSettings({ embedded = false }: { embedded?: boolean }
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2.5">
-              {shown && <McpLogo preset={presetOf(shown)} className="size-5" />} {shown?.name}
+              {shown && (
+                <IconPicker
+                  modal
+                  name={shown.name}
+                  icon={shown.icon}
+                  guess={null}
+                  size="size-5"
+                  fallback={<McpLogo preset={presetOf(shown)} className="size-5" />}
+                  onPick={async (icon) => {
+                    try {
+                      await api(`/mcp/${shown.id}/icon`, 'PUT', { icon });
+                      load();
+                    } catch (e) {
+                      showError((e as Error).message);
+                    }
+                  }}
+                />
+              )}{' '}
+              {shown?.name}
             </DialogTitle>
             <DialogDescription>{shown && presetOf(shown)?.about}</DialogDescription>
           </DialogHeader>

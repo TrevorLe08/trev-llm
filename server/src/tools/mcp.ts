@@ -19,6 +19,7 @@ export interface McpRow {
   enabled: number;
   oauth_json: string;
   disabled_tools_json: string;
+  icon: string;
 }
 
 interface Conn {

@@ -920,7 +920,7 @@ Go to **Manage → Tools → MCP**. Tools are only given to the AI while **Tools
 
 ## Adding a server
 
-The page is laid out in groups like the Providers page: **Search**, **Research & study** (Hugging Face, arXiv, Wikipedia, Context7), **Browser**, **Apps** (Notion, GitHub, Linear, Atlassian: sign in after adding) and **On this computer** (a folder, memory). Click a server not added yet (the **+**): its command or URL is filled in, so you only paste its API key (**Get one** links to where) or pick a folder, then **Add**. A server you added shows its number of tools: click it to turn tools on or off, edit or delete it. Servers outside the list are under **Custom**.
+The page is laid out in groups like the Providers page: **Search**, **Research & study** (Hugging Face, arXiv, Wikipedia, Context7), **Browser**, **Apps** (Notion, GitHub, Linear, Atlassian, Todoist, Any.do, Granola, Airtable, ClickUp, monday.com, Dropbox, Zapier), **Design & web** (Canva, Miro, Figma, Picsart, Webflow, Wix) — for these two, sign in after adding — and **On this computer** (a folder, memory). Click a server not added yet (the **+**): its command or URL is filled in, so you only paste its API key (**Get one** links to where) or pick a folder, then **Add**. A server you added shows its number of tools: click it to turn tools on or off, edit or delete it. Servers outside the list are under **Custom**.
 
 ## Searching the MCP Registry
 
@@ -930,13 +930,13 @@ For any other server, click **Custom server**:
 
 ![The Add MCP server dialog](help:mcp-add)
 
-- **Name:** your name for it.
-- **Transport:** **stdio (local command)** runs a command on the computer (**Command** like \`npx\`, **Arguments** one per line); **HTTP** connects to a URL (Streamable HTTP), with headers if needed. A server that needs a sign-in (such as Notion, \`https://mcp.notion.com/mcp\`) shows **Sign in** on its card: sign in on the page that opens, then come back; the app keeps the sign-in.
-- **Environment variables:** one \`KEY=value\` per line. Left empty when editing, the saved values stay.
+- **Name and icon:** your name for it (left empty, it is named after its package or host). Click the icon box to pick a logo or an emoji, so two servers, say two Tavily keys, are told apart. An added server's icon changes too: click the icon at the top of its details.
+- **On this computer:** paste the whole command line as the server's page gives it, such as \`uvx arxiv-mcp-server\`; put a path with spaces in quotes. **On the web (URL):** paste its URL (Streamable HTTP), with headers if needed. A URL pasted in the command box switches to URL by itself. A server that needs a sign-in (such as Notion, \`https://mcp.notion.com/mcp\`) shows **Sign in** on its card: sign in on the page that opens, then come back; the app keeps the sign-in.
+- **Environment variables / Headers:** click **Add a variable** (or **Add a header**), then fill in its name and value. When editing, saved values are not shown; left empty, they stay.
 
 Have a Claude Desktop-style config? **Import JSON** and paste the \`mcpServers\` block. **Recheck** tests the connections again.
 
-> Example: let the AI read a folder with \`@modelcontextprotocol/server-filesystem\`: Command \`npx\`, Arguments \`-y\`, the package name, then the folder path.
+> Example: let the AI read a folder: Command \`npx -y @modelcontextprotocol/server-filesystem "C:\\Docs\\Study"\`. (The **Files** server under On this computer does this ready-made.)
 
 ## Permissions
 
