@@ -10,6 +10,7 @@ import { StorageSettings } from '@/components/profile/StorageSettings.tsx';
 import { PrivacySettings } from '@/components/privacy/PrivacySettings.tsx';
 import { ProvidersSettings } from '@/components/models/ProvidersSettings.tsx';
 import { cn } from '@/lib/utils';
+import { APP_VERSION } from '@/lib/version.ts';
 
 const TABS = [
   ['providers', 'Providers'],
@@ -32,7 +33,7 @@ export default function SettingsPage() {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-xl font-semibold">Settings</h1>
-            <p className="text-sm text-muted-foreground">Model connections, tool permissions, appearance and where your data is kept.</p>
+            <p className="text-sm text-muted-foreground">Model connections, tool permissions, appearance and where your data is kept. Version: {APP_VERSION}</p>
           </div>
           <Button variant="outline" onClick={() => setTheme(dark ? 'light' : 'dark')}>
             {dark ? <Sun /> : <Moon />} {dark ? 'Light mode' : 'Dark mode'}

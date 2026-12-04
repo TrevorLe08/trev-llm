@@ -30,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { APP_VERSION } from '@/lib/version.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { UserAvatar } from '@/components/profile/Profile.tsx';
 
@@ -117,6 +118,8 @@ function ManageMenu({ rail }: { rail?: boolean }) {
             <Lock /> Lock app
           </DropdownMenuItem>
         )}
+        <DropdownMenuSeparator />
+        <p className="px-2 py-1 text-xs text-muted-foreground tabular-nums">Version: {APP_VERSION}</p>
       </DropdownMenuContent>
     </DropdownMenu>
   );
