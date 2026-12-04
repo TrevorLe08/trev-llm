@@ -232,9 +232,9 @@ const Points = z.object({
   suggest: z.object({ kind: z.enum(SUGGEST_KINDS), title: z.string().trim().min(1).max(120), topic: z.string().trim().min(1).max(500) }).nullish().catch(undefined),
 });
 // A ```ui block the model gave as an object or as its JSON text: kept only if the client can draw it, and never a form
-// (its answers would go nowhere in a report) or a study block, also inside tabs or a section (flashcards and a quiz are
-// Studio items, suggested instead).
-const LEFT_OUT = /"type"\s*:\s*"(form|study)"/;
+// (its answers would go nowhere in a report), a study block or a mind map, also inside tabs or a section (flashcards, a
+// quiz and a mind map are Studio items, suggested instead: a second map beside one made in Studio said it twice).
+const LEFT_OUT = /"type"\s*:\s*"(form|study|mindmap)"/;
 export function uiOf(v: unknown): string | undefined {
   const json = typeof v === 'string' ? v.trim() : v && typeof v === 'object' ? JSON.stringify(v) : '';
   if (!json) return undefined;
@@ -255,7 +255,7 @@ const POINT_ASK = {
 } as const;
 // used: what the sections before it suggested, so the report does not suggest flashcards five times
 const interactiveAsk = (used: string[]) =>
-  'This report is interactive. Where a view shows this section better than prose (numbers to compare, a trend, steps, events in time, alternatives, items with traits, a formula to try), also give "ui": one object in the format below, built only from what the sources say, not the values of its "table" again; no "form" or "study" blocks (flashcards and quizzes go in "suggest"); otherwise leave "ui" out. ' +
+  'This report is interactive. Where a view shows this section better than prose (numbers to compare, a trend, steps, events in time, alternatives, items with traits, a formula to try), also give "ui": one object in the format below, built only from what the sources say, not the values of its "table" again; no "form", "study" or "mindmap" blocks (flashcards, quizzes and mind maps go in "suggest"); otherwise leave "ui" out. ' +
   `Where making something would help to learn this section, also give "suggest": {"kind": one of ${Object.entries(SUGGEST).map(([k, v]) => `"${k}" (${v})`).join(', ')}, "title": "a short title", "topic": "one or two sentences: what it should be about"}; at most one, the kind that fits this section best, otherwise leave "suggest" out.` +
   (used.length ? ` Earlier sections already suggest: ${used.join(', ')}; pick another kind unless that one fits far better.` : '') +
   '\nThe "ui" format:\n' +

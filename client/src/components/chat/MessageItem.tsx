@@ -21,6 +21,7 @@ import { UserAvatar } from '@/components/profile/Profile.tsx';
 import StepsGroup from '@/components/chat/StepsGroup.tsx';
 import SummaryItem from '@/components/chat/SummaryItem.tsx';
 import StudioInChat from '@/components/chat/StudioInChat.tsx';
+import { FoundInChat } from '@/components/notebooks/WebResearch.tsx';
 import { UiOld } from '@/components/ui-intelligent/compose.ts';
 import { fmtUsd, replyCost } from '@/lib/cost.ts';
 import CreatedFiles, { ReplyFiles } from '@/components/projects/CreatedFiles.tsx';
@@ -252,6 +253,7 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
                   {answer &&<Markdown text={answer} cites={m.stats?.sources} live={!!live} />}
                   {rounds && <CreatedFiles conversationId={m.conversation_id} rounds={rounds} />}
                   {rounds && <StudioInChat rounds={rounds} />}
+                  {rounds && <FoundInChat rounds={rounds} />}
                   {m.attachments.length > 0 && <ReplyFiles files={m.attachments} />}
                 </div>
               ) : content ? (

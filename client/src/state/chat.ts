@@ -240,6 +240,8 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         if (call.name === 'studio_create' && call.status === 'done') void queryClient.invalidateQueries({ queryKey: ['studio'] });
         // …or saved a note: it shows in Sources at once
         if (call.name === 'notebook_create_note' && call.status === 'done') void queryClient.invalidateQueries({ queryKey: ['notebook'] });
+        // the AI searches the web for sources: the Sources panel's card and the list under the reply show it
+        if (call.name === 'notebook_find_sources') void queryClient.invalidateQueries({ queryKey: ['web-research'] });
         // an agent changed a notebook (a note, a source, a new notebook, a Studio item): its pages show it at once
         if (/^nb_(note|note_edit|add_source|tick|create|studio)$/.test(call.name) && call.status === 'done') for (const key of ['notebook', 'notebooks', 'studio']) void queryClient.invalidateQueries({ queryKey: [key] });
         const run = get().streaming?.conversationId;

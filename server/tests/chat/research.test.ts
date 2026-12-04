@@ -245,6 +245,7 @@ test('research: detailed reads more and asks for more; interactive keeps a view 
   assert.equal(uiOf(STUDY), undefined);
   assert.equal(uiOf({ type: 'tabs', tabs: [{ label: 'x', blocks: [CHART] }, { label: 'y', blocks: [STUDY] }] }), undefined);
   assert.ok(uiOf({ type: 'tabs', tabs: [{ label: 'x', blocks: [CHART] }] }));
+  assert.equal(uiOf({ type: 'mindmap', title: 't', root: { label: 'AI', children: [{ label: 'ML' }] } }), undefined); // a mind map is Studio's too
 
   // the item made from the suggestion is recorded in its section; another kind, another notebook's or no suggestion is refused
   run("INSERT INTO studio_outputs (id, notebook_id, kind, title, status, provider_id, model, options, sources, created_at, updated_at) VALUES ('map1', ?, 'mindmap', 'm', 'done', 'lm', 'main', '{}', '[]', 0, 0)", nb);

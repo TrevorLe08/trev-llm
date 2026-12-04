@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useParams } from 'react-router';
 import { toast } from 'sonner';
 import { AlertTriangle, ArrowRight, ChevronDown, ChevronRight, ExternalLink, FileText, Globe, GraduationCap, Newspaper, Square, Telescope, Zap, type LucideIcon } from 'lucide-react';
 import { api } from '@/api/client.ts';
@@ -7,7 +8,7 @@ import { notebookQuery, queryClient } from '@/api/queries.ts';
 import { AUTO } from '@/state/models.ts';
 import { guard, showError, useStore } from '@/state/store.ts';
 import { useDestination } from '@/state/privacy.ts';
-import type { NotebookView } from '@/types.ts';
+import type { NotebookView, Round } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -68,9 +69,10 @@ const host = (url: string) => {
 
 const researchKey = (notebookId: string) => ['web-research', notebookId];
 // The notebook's research, asked again every second while it runs.
-export function useWebResearch(notebookId: string) {
+export function useWebResearch(notebookId: string, enabled = true) {
   return useQuery({
     queryKey: researchKey(notebookId),
+    enabled,
     queryFn: () => api<Job | null>(`/notebooks/${notebookId}/web/research`),
     refetchInterval: (q) => (q.state.data?.status === 'running' ? 1000 : false),
   }).data;
@@ -376,31 +378,9 @@ export function Discover({ notebookId, onBack }: { notebookId: string; onBack: (
         <Checkbox checked={allShown} onCheckedChange={(v) => toggle(shown.map((i) => i.url), v === true)} aria-label="Select all" />
       </label>
       <ul className="min-h-0 flex-1 space-y-0.5">
-        {shown.map((i) => {
-          const why = failed.find((f) => f.url === i.url)?.error;
-          return (
-            <li key={i.url}>
-              <label className={cn('flex cursor-pointer gap-2 rounded-md px-2 py-1.5 hover:bg-accent/50', why && 'bg-destructive/10')}>
-                <ItemIcon item={i} className="mt-0.5" />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1 text-sm">
-                    <span className="truncate">{i.title}</span>
-                    <a href={i.url} target="_blank" rel="noreferrer" className="shrink-0 text-muted-foreground hover:text-foreground" onClick={(e) => e.stopPropagation()} aria-label={`Open ${i.title} in the browser`}>
-                      <ExternalLink className="size-3" />
-                    </a>
-                  </span>
-                  <span className="line-clamp-2 text-xs text-muted-foreground">
-                    {host(i.url)}
-                    {i.about || i.snippet ? ` · ${i.about ?? i.snippet}` : ''}
-                  </span>
-                  {i.paper && <span className="text-[11px] text-muted-foreground">{i.paper.pdfUrl ? 'Open PDF' : 'No open PDF known'}</span>}
-                  {why && <span className="block text-xs text-destructive">{why}</span>}
-                </span>
-                <Checkbox className="mt-0.5" checked={ticked.has(i.url)} onCheckedChange={(v) => toggle([i.url], v === true)} aria-label={`Import ${i.title}`} />
-              </label>
-            </li>
-          );
-        })}
+        {shown.map((i) => (
+          <PageRow key={i.url} item={i} ticked={ticked.has(i.url)} why={failed.find((f) => f.url === i.url)?.error} onTick={(on) => toggle([i.url], on)} />
+        ))}
       </ul>
       {job.notes.length > 0 && <p className="text-xs text-muted-foreground">{job.notes.join('; ')}</p>}
       <Searched job={job} />
@@ -410,6 +390,88 @@ export function Discover({ notebookId, onBack }: { notebookId: string; onBack: (
           {ticked.size} source{ticked.size === 1 ? '' : 's'} selected
         </span>
         <Button size="sm" disabled={importing || (!ticked.size && !report)} onClick={() => void take()}>
+          {importing && <Spinner kind="busy" />} Import
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// One page found, to tick for import; why: it could not be read.
+function PageRow({ item: i, ticked, why, onTick }: { item: Item; ticked: boolean; why?: string; onTick: (on: boolean) => void }) {
+  return (
+    <li>
+      <label className={cn('flex cursor-pointer gap-2 rounded-md px-2 py-1.5 hover:bg-accent/50', why && 'bg-destructive/10')}>
+        <ItemIcon item={i} className="mt-0.5" />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1 text-sm">
+            <span className="truncate">{i.title}</span>
+            <a href={i.url} target="_blank" rel="noreferrer" className="shrink-0 text-muted-foreground hover:text-foreground" onClick={(e) => e.stopPropagation()} aria-label={`Open ${i.title} in the browser`}>
+              <ExternalLink className="size-3" />
+            </a>
+          </span>
+          <span className="line-clamp-2 text-xs text-muted-foreground">
+            {host(i.url)}
+            {i.about || i.snippet ? ` · ${i.about ?? i.snippet}` : ''}
+          </span>
+          {i.paper && <span className="text-[11px] text-muted-foreground">{i.paper.pdfUrl ? 'Open PDF' : 'No open PDF known'}</span>}
+          {why && <span className="block text-xs text-destructive">{why}</span>}
+        </span>
+        <Checkbox className="mt-0.5" checked={ticked} onCheckedChange={(v) => onTick(v === true)} aria-label={`Import ${i.title}`} />
+      </label>
+    </li>
+  );
+}
+
+const queryOf = (args: string) => {
+  try {
+    return String(JSON.parse(args).query ?? '').trim();
+  } catch {
+    return '';
+  }
+};
+// The pages a notebook chat's search found (server web-research.ts findSourcesTool), under its reply, to tick and import
+// as in Discover sources. Only while that search is still the notebook's (one at a time: a newer one, Delete or Import
+// puts it away), and only once it is done.
+export function FoundInChat({ rounds }: { rounds: Round[] }) {
+  const notebookId = useParams().notebookId ?? '';
+  const call = rounds.flatMap((r) => r.calls).findLast((c) => c.name === 'notebook_find_sources' && c.status === 'done');
+  const job = useWebResearch(notebookId, !!notebookId && !!call);
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [failed, setFailed] = useState<{ url: string; error: string }[]>([]);
+  const [importing, setImporting] = useState(false);
+  if (!call || job?.status !== 'done' || job.query !== queryOf(call.args) || !job.items.length) return null;
+  const ticked = picked ?? new Set(job.items.map((i) => i.url));
+  const toggle = (url: string, on: boolean) => setPicked(new Set(on ? [...ticked, url] : [...ticked].filter((u) => u !== url)));
+  const take = async () => {
+    setImporting(true);
+    const f = await importResearch(notebookId, job.items.filter((i) => ticked.has(i.url)));
+    setImporting(false);
+    if (f?.length) {
+      setFailed(f);
+      setPicked(new Set(f.map((x) => x.url)));
+    }
+  };
+  return (
+    <div className="rounded-xl border bg-card/40 text-sm">
+      <p className="flex items-center gap-2 px-4 py-2.5">
+        <Globe className="size-4 shrink-0 text-primary" />
+        <span className="flex-1 font-medium">Sources found on the web</span>
+        <span className="text-xs text-muted-foreground">Not added yet</span>
+      </p>
+      <ul className="space-y-0.5 border-t px-2 py-2">
+        {job.items.map((i) => (
+          <PageRow key={i.url} item={i} ticked={ticked.has(i.url)} why={failed.find((f) => f.url === i.url)?.error} onTick={(on) => toggle(i.url, on)} />
+        ))}
+      </ul>
+      <div className="flex items-center gap-2 border-t px-4 py-2">
+        <span className="flex-1 text-xs text-muted-foreground">
+          {ticked.size} of {job.items.length} selected
+        </span>
+        <Button variant="ghost" size="sm" disabled={importing} onClick={() => void dropResearch(notebookId)}>
+          Delete
+        </Button>
+        <Button size="sm" disabled={importing || !ticked.size} onClick={() => void take()}>
           {importing && <Spinner kind="busy" />} Import
         </Button>
       </div>

@@ -1,11 +1,12 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Maximize2, Sparkles } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Maximize2, Sparkles } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { queryClient, studioQuery } from '@/api/queries.ts';
 import { guard } from '@/state/store.ts';
 import type { Podcast, Round, StudioCard, StudioOutput } from '@/types.ts';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { compose } from '@/components/ui-intelligent/compose.ts';
 import { OutputDialog } from '@/components/notebooks/Studio.tsx';
@@ -37,6 +38,7 @@ export default function StudioInChat({ rounds }: { rounds: Round[] }) {
 export function StudioItem({ id, notebookId, map = false }: { id: string; notebookId: string; map?: boolean }) {
   const o = useQuery(studioQuery(notebookId)).data?.find((x) => x.id === id);
   const [open, setOpen] = useState(false);
+  const [shut, setShut] = useState(false); // folded away: only its title row shows
   if (!o) return null; // deleted from the Studio panel
   const saveCards = async (cards: StudioCard[]) => {
     const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}`, 'PATCH', { cards }));
@@ -61,10 +63,17 @@ export function StudioItem({ id, notebookId, map = false }: { id: string; notebo
             <Maximize2 /> {inline ? 'Full size' : 'Open'}
           </Button>
         )}
+        {inline && (
+          <Button variant="ghost" size="icon-sm" onClick={() => setShut(!shut)} aria-expanded={!shut} aria-label={shut ? 'Show it' : 'Fold it away'} title={shut ? 'Show it' : 'Fold it away'}>
+            <ChevronDown className={shut ? '-rotate-90 transition-transform' : 'transition-transform'} />
+          </Button>
+        )}
       </div>
       {o.status === 'error' && o.error && <p className="px-4 pb-3 text-sm text-destructive">{o.error}</p>}
       {inline && (
-        <div className="h-[30rem] border-t px-4 py-3">
+        // a mind map sizes its own frame (MindMap.tsx MAX_H): a fixed height let it spill over the text below.
+        // Folded: hidden, not unmounted, so a quiz half done keeps its answers.
+        <div className={cn('border-t px-4 py-3', !mindMap && 'h-[30rem]', shut && 'hidden')}>
           {mindMap ? (
             <MindMap title={o.title} root={mindMap} onAsk={compose} />
           ) : podcast ? (

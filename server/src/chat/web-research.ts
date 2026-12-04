@@ -4,8 +4,11 @@ import { z } from 'zod';
 import type { ProviderRow } from '../core/db.ts';
 import { pdfText } from '../core/documents.ts';
 import { HttpError } from '../core/http.ts';
-import { searchLinks, type Found, type SearchKind } from '../tools/search.ts';
+import type { Entry } from '../tools/index.ts';
+import { SEARCH_KINDS, searchLinks, type Found, type SearchKind } from '../tools/search.ts';
 import { askJson, paramsFor } from './compare.ts';
+import { localOnlyMode } from './privacy.ts';
+import { fn } from './projects.ts';
 import { STUDIO_SYSTEM } from './studio.ts';
 import { MATH_STYLE, PLAIN_WORDS } from './ui-blocks.ts';
 import { fetchSource } from './web-sources.ts';
@@ -317,4 +320,49 @@ export async function suggestSearches(notebookId: string, who: Who, name: string
   const searches = [...new Set(v.searches)].slice(0, 4);
   suggested.set(notebookId, { key, searches });
   return searches;
+}
+
+// ---------- From a notebook chat ----------
+
+const WAIT_MS = 500;
+// A notebook chat's way to the same fast search: the user asks in the chat for sources, the model searches, and the
+// pages found show under its reply (client WebResearch.tsx FoundInChat) and in the Sources panel. Nothing is added
+// until the user ticks and imports them, as with the search box: a web page is not trusted until they pick it.
+export function findSourcesTool(notebookId: string, who: () => Who): [string, Entry] {
+  return [
+    'notebook_find_sources',
+    {
+      def: fn(
+        'notebook_find_sources',
+        "Search the web for new sources for this notebook, when the user asks to find or add sources, or asks about something the notebook's sources do not cover and wants more. Returns up to ten pages, each with what it gives. They are not added: they show under your reply, where the user ticks the ones to import. Tell them that in a line and say briefly what was found; do not answer from these pages, only from the notebook's sources.",
+        {
+          query: { type: 'string', description: "What to find sources about, in the user's words and language" },
+          kind: { type: 'string', enum: [...SEARCH_KINDS], description: 'web (default), news for recent events, academic for papers' },
+        },
+        ['query'],
+      ),
+      approvalKey: () => null, // only searches; nothing reaches the notebook until the user imports it
+      run: async (a, signal) => {
+        if (localOnlyMode()) return { ok: false, text: 'Local only mode is on: nothing is searched on the web. The user can turn it off in Settings → Privacy.' };
+        const query = String(a.query ?? '').trim().slice(0, 1000);
+        if (!query) return { ok: false, text: 'Empty query' };
+        const kind = (SEARCH_KINDS as readonly string[]).includes(String(a.kind)) ? (a.kind as SearchKind) : 'web';
+        let job: WebResearch;
+        try {
+          job = startWebResearch(notebookId, who(), { query, kind, mode: 'fast' });
+        } catch (err) {
+          return { ok: false, text: err instanceof Error ? err.message : String(err) };
+        }
+        // the reply stopped: so is its search
+        const stop = () => jobs.get(notebookId)?.job === job && dropWebResearch(notebookId);
+        signal.addEventListener('abort', stop, { once: true });
+        while (job.status === 'running' && !signal.aborted) await new Promise((r) => setTimeout(r, WAIT_MS));
+        signal.removeEventListener('abort', stop);
+        if (signal.aborted) return { ok: false, text: 'Stopped' };
+        if (job.status === 'error') return { ok: false, text: job.error ?? 'The search failed' };
+        const lines = job.items.map((p, i) => `${i + 1}. ${p.title} (${hostOf(p.url)})${p.about ? `: ${p.about}` : ''}`);
+        return { ok: true, text: `${job.summary ? `${job.summary}\n` : ''}${lines.join('\n')}\n\nNot added yet: they show under your reply for the user to tick and import.` };
+      },
+    },
+  ];
 }

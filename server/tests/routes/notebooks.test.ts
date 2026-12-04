@@ -151,7 +151,7 @@ test("a notebook chat reads only the selected sources: the passages matching the
   assert.match(String(seen[0].messages[0].content), /```ui code block/);
   assert.match(String(seen[0].messages[0].content), /In this notebook, draw a ```ui block/);
   assert.match(String(seen[0].messages[0].content), /call it with a real tool call/); // tools are offered: the rule that keeps small models from writing the call as text
-  assert.deepEqual(seen[0].tools?.map((t) => t.function.name).sort(), ['notebook_create_note', 'source_read', 'source_search', 'source_view_page', 'studio_create']);
+  assert.deepEqual(seen[0].tools?.map((t) => t.function.name).sort(), ['notebook_create_note', 'notebook_find_sources', 'source_read', 'source_search', 'source_view_page', 'studio_create']);
   assert.equal(seen[0].tool_choice, undefined);
 
   // Search first: no passages with the message, and the first round must call a tool

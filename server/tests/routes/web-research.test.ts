@@ -228,3 +228,29 @@ test("suggested searches: from the sources' names, kept until they change; need 
   assert.deepEqual((await call('POST', `/notebooks/${nb}/web/suggestions`, { providerId: 'lm', model: 'main' })).data, first.data);
   assert.equal(suggestAsks, asked); // not asked again
 });
+
+test('from a notebook chat: the same fast search, its pages listed to the model and kept for the user to import, never added', async () => {
+  const { findSourcesTool, webResearchOf } = await import('../../src/chat/web-research.ts');
+  const { getProvider } = await import('../../src/models/providers.ts');
+  const { notebookSources } = await import('../../src/chat/notebooks.ts');
+  await call('DELETE', `/notebooks/${nb}/web/research`);
+  const [name, tool] = findSourcesTool(nb, () => ({ provider: getProvider('lm'), model: 'main' }));
+  assert.equal(name, 'notebook_find_sources');
+  assert.equal(tool.approvalKey({}), null);
+  const before = notebookSources(nb).length;
+  const r = await tool.run({ query: 'Machine learning', kind: 'nonsense' }, new AbortController().signal);
+  assert.ok(r.ok, r.text);
+  assert.match(r.text, /^Các trang nói về học máy\.\n1\. .+: the second\n2\. .+: the first\n/);
+  assert.match(r.text, /Not added yet/);
+  assert.equal(webResearchOf(nb)?.kind, 'web'); // an unknown kind: the web
+  assert.equal(webResearchOf(nb)?.status, 'done'); // kept for the list under the reply
+  assert.equal(notebookSources(nb).length, before);
+  // the reply stopped: its search is put away
+  await call('DELETE', `/notebooks/${nb}/web/research`);
+  const ac = new AbortController();
+  const stopped = tool.run({ query: 'Deep learning' }, ac.signal);
+  ac.abort();
+  assert.equal((await stopped).text, 'Stopped');
+  assert.equal(webResearchOf(nb), null);
+  assert.equal((await tool.run({ query: '  ' }, ac.signal)).ok, false);
+});

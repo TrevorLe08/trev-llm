@@ -462,7 +462,8 @@ export function ResearchView({ notebookId, o, onOpenNote }: { notebookId: string
                 </figcaption>
               </figure>
             )}
-            {s.ui && (
+            {/* a mind map view from before reports left them to Studio (server research.ts uiOf): hidden, it repeated the Studio map */}
+            {s.ui && !/"type"\s*:\s*"mindmap"/.test(s.ui) && (
               <div className="my-6">
                 <UiBlock text={s.ui} fallback={null} />
               </div>
