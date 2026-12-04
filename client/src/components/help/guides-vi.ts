@@ -920,7 +920,13 @@ Vào **Manage → Tools → MCP**. Công cụ chỉ được đưa cho AI khi n�
 
 ## Thêm máy chủ
 
-Bấm **Add server**:
+Trang chia thành nhóm như trang Providers: **Search**, **Research & study** (Hugging Face, arXiv, Wikipedia, Context7), **Browser**, **Apps** (Notion, GitHub, Linear, Atlassian: đăng nhập sau khi thêm) và **On this computer** (thư mục, bộ nhớ). Bấm một máy chủ chưa thêm (dấu **+**): lệnh hoặc URL đã điền sẵn, bạn chỉ dán API key (có link **Get one** để lấy) hoặc chọn thư mục, rồi **Add**. Máy chủ đã thêm hiện số công cụ; bấm vào để bật tắt từng công cụ, sửa hay xoá. Máy chủ ngoài danh sách nằm ở nhóm **Custom**.
+
+## Tìm trong MCP Registry
+
+Gõ vào ô tìm kiếm: danh sách trên được lọc, và bên dưới hiện mục **MCP Registry**, danh bạ máy chủ MCP công khai chính thức. Bấm một kết quả để thêm như máy chủ có sẵn: chỉ cần điền khoá nó cần. Registry chỉ tìm theo tên, nên gõ một từ ("notion", "zotero"). Ai cũng đăng máy chủ lên đó được: xem dòng **By …** và trang của nó trước khi thêm. Ở chế độ Local only, registry không được tìm.
+
+Máy chủ khác, bấm **Custom server**:
 
 ![Hộp thoại Add MCP server](help:mcp-add)
 

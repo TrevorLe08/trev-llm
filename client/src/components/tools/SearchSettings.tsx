@@ -5,6 +5,7 @@ import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
 import { guard } from '@/state/store.ts';
 import { cn } from '@/lib/utils';
+import { searchPicks, type Candidate } from '@/lib/search-picks.ts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -21,7 +22,6 @@ type Engine = ({ type: 'ddg'; id: 'ddg' } | { type: 'mcp'; id: string; server: s
   name: string;
   status: { level: 'ok' | 'bad' | 'off'; label: string; why?: string };
 };
-type Candidate = { server: string; serverName: string; tool: string; description: string; param: string };
 type Academic = { email: string; keys: Record<AcademicId, boolean>; budget: string | null };
 type View = { engines: Record<Kind, Engine[]>; candidates: Candidate[]; academic: Academic };
 const ICON: Record<Kind, LucideIcon> = { web: Globe, news: Newspaper, academic: GraduationCap };
@@ -126,7 +126,7 @@ export function SearchSettings() {
       {KINDS.map(([kind, label, about]) => {
         const list = data.engines[kind];
         const Icon = ICON[kind];
-        const free = data.candidates.filter((c) => !list.some((e) => e.id === `${c.server}:${c.tool}`));
+        const free = searchPicks(data.candidates, new Set(list.map((e) => e.id)), kind === 'academic');
         return (
           <div key={kind} className="rounded-xl border bg-card shadow-xs">
             <div className="flex items-center gap-2 border-b px-4 py-3">
@@ -189,12 +189,12 @@ export function SearchSettings() {
             <div className="flex flex-wrap items-center gap-2 border-t px-4 py-2.5">
               <Select value={adding[kind]} onValueChange={(v) => setAdding({ ...adding, [kind]: v })} disabled={!free.length}>
                 <SelectTrigger className="h-8 w-80 text-xs" aria-label={`MCP tool to add to ${label}`}>
-                  <SelectValue placeholder={free.length ? 'Pick an MCP tool…' : 'No MCP tool to add: connect a server in the MCP tab'} />
+                  <SelectValue placeholder={free.length ? 'Add a search engine from an MCP server…' : data.candidates.length ? 'Every MCP server is here already' : 'No MCP server to add: connect one in the MCP tab'} />
                 </SelectTrigger>
                 <SelectContent>
                   {free.map((c) => (
                     <SelectItem key={`${c.server}:${c.tool}`} value={`${c.server}:${c.tool}`}>
-                      {c.serverName} / {c.tool}
+                      {c.serverName} <span className="font-mono text-[11px] text-muted-foreground">{c.tool}</span>
                     </SelectItem>
                   ))}
                 </SelectContent>

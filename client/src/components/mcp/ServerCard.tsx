@@ -17,8 +17,8 @@ const bodyOf = (s: McpServer, enabled = s.enabled) =>
     ? { transport: 'stdio', name: s.name, command: s.command, args: s.args, env: keepSecrets(s.envKeys), enabled }
     : { transport: 'http', name: s.name, url: s.url, headers: keepSecrets(s.headerKeys), enabled };
 
-export default function ServerCard({ s, onChanged, onEdit }: { s: McpServer; onChanged: () => void; onEdit: () => void }) {
-  const [open, setOpen] = useState(false);
+export default function ServerCard({ s, onChanged, onEdit, expanded = false }: { s: McpServer; onChanged: () => void; onEdit: () => void; expanded?: boolean }) {
+  const [open, setOpen] = useState(expanded);
   const st = s.status;
   const toggle = async (enabled: boolean) => {
     await api(`/mcp/${s.id}`, 'PUT', bodyOf(s, enabled)).catch((e: Error) => showError(e.message));

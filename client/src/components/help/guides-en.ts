@@ -920,7 +920,13 @@ Go to **Manage → Tools → MCP**. Tools are only given to the AI while **Tools
 
 ## Adding a server
 
-Click **Add server**:
+The page is laid out in groups like the Providers page: **Search**, **Research & study** (Hugging Face, arXiv, Wikipedia, Context7), **Browser**, **Apps** (Notion, GitHub, Linear, Atlassian: sign in after adding) and **On this computer** (a folder, memory). Click a server not added yet (the **+**): its command or URL is filled in, so you only paste its API key (**Get one** links to where) or pick a folder, then **Add**. A server you added shows its number of tools: click it to turn tools on or off, edit or delete it. Servers outside the list are under **Custom**.
+
+## Searching the MCP Registry
+
+Type in the search box: the list above is filtered, and an **MCP Registry** section below shows the official directory of public MCP servers. Click a result to add it like a listed server: fill in only the keys it needs. The registry searches names only, so type one word ("notion", "zotero"). Anyone can list a server there: check its **By …** line and its page before adding it. In Local only mode the registry is not searched.
+
+For any other server, click **Custom server**:
 
 ![The Add MCP server dialog](help:mcp-add)
 

@@ -8,6 +8,8 @@ import { decide } from '../tools/index.ts';
 import { disconnect, finishAuth, getServer, listServers, offTools, status, type McpRow } from '../tools/mcp.ts';
 import { academicEmail, academicKeys, engineName, engineStatus, saveAcademic, saveSearchConfig, SearchConfig, searchCandidates, searchConfig, searchKinds } from '../tools/search.ts';
 import { ACADEMIC, openAlexLeft } from '../tools/academic.ts';
+import { searchRegistry } from '../tools/mcp-registry.ts';
+import { localOnlyMode } from '../chat/privacy.ts';
 import { checkSkill, installFiles, installZip, listSkillFiles, readSkillText, removeSkill, scanSkills } from '../tools/skills.ts';
 
 export const tools = Router();
@@ -81,6 +83,15 @@ tools.post('/mcp', (req, res) => {
   const id = randomUUID();
   save(id, McpBody.parse(req.body));
   res.json({ id });
+});
+
+// The official MCP Registry, searched by name (tools/mcp-registry.ts); "+" on a result opens the add form.
+tools.get('/mcp/registry', async (req, res) => {
+  if (localOnlyMode()) throw new HttpError(400, 'Local only mode is on: the MCP Registry is on the web. Turn the mode off in Settings → Privacy.');
+  const { q } = z.object({ q: z.string().trim().min(1).max(100) }).parse(req.query);
+  const ac = new AbortController();
+  res.on('close', () => ac.abort());
+  res.json({ servers: await searchRegistry(q, ac.signal) });
 });
 
 // Claude Desktop / LM Studio style: { "mcpServers": { "name": { "command", "args", "env" } | { "url", "headers" } } }
