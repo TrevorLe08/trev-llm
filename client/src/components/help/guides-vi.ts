@@ -326,6 +326,17 @@ Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định)
 - **Create note** mở trình soạn ghi chú ở cột phải. Ghi chú cũng là một nguồn: tick thì chat đọc được.
 - Nhờ AI "lưu thành ghi chú" thì nó tạo **ghi chú chưa tick** (để chat không đọc lại lời AI như tài liệu), cuối ghi chú có mục **Sources** liệt kê trích dẫn. Đọc thấy ổn thì tick.
 
+## Tìm nguồn trên web
+
+Ô ở đầu cột **Sources** (*Search the web for new sources*) tìm trang web và bài báo khoa học để thêm vào, bằng các engine trong **Manage → Tools → Web search** (xem [MCP](/help/mcp)):
+
+- Chọn tìm gì: **Web**, **News** hay **Academic** (bài báo từ Semantic Scholar, arXiv, OpenAlex, Crossref và PubMed, kèm PDF mở nếu có; bài không có PDF mở thì chỉ lấy phần tóm tắt). Chọn cách tìm: **Search** tìm khoảng mười nguồn trong chưa tới một phút, dùng được với **Auto**; **Deep research** lên kế hoạch, tìm, đọc các trang rồi viết báo cáo, mất vài phút, dùng model chọn ở thanh trên.
+- Việc tìm chạy ở nền. Xong thì hiện thẻ **Search complete!**: **Import** thêm những gì tìm được, hoặc bấm vào thẻ để mở **Discover sources** và tick những nguồn muốn thêm (cả báo cáo của Deep research, thành một ghi chú). Các lượt tìm đã gửi được liệt kê ở đó.
+- Trang chỉ có menu hay trang đăng nhập, trang trùng nội dung với trang khác hoặc với nguồn đã có đều bị bỏ qua. PDF được thêm dưới dạng file, trang web dưới dạng văn bản.
+- Hộp **Add sources** cũng có ô này, kèm **Suggest searches** (model đọc tên các nguồn rồi gợi ý tìm phần còn thiếu; hỏi trước khi gửi lên cloud), cùng file, link website và văn bản dán vào.
+- Hoặc hỏi trong chat: "tìm thêm nguồn về cache coherence". Các trang hiện dưới câu trả lời để tick và import; chưa tick thì chưa thêm gì.
+- Ở chế độ Local only thì không tìm trên web.
+
 ## Ghi chú
 
 ![Ghi chú mở cạnh chat](help:note)
@@ -379,6 +390,10 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 | **Infographic** | Một poster dài kết hợp bố cục riêng và thẻ AntV bằng chính font của app (nhúng sẵn trong file SVG/PNG tải về), theo 11 style hoặc Auto (Dashboard, Report, Key insights, Midnight, Pastel, Editorial, Pop, Forest, Ocean, Blueprint, Minimal), đổi được sau khi tạo trên thanh công cụ; **Detail level** Concise / Standard / Detailed (gọn / vừa / chi tiết). Rê chuột vào dấu **!** màu vàng để xem đoạn trích chưa đối chiếu được |
 | **Podcast** | 6 định dạng: **Deep Dive** (2–4 người), **Brief** (1 người), **Critique** (2–3), **Debate** (2–4), **Talk Show** (2–4), **Lesson** (1–2 giáo viên); chọn **Voices** cho từng người hoặc Automatic; ngắn ~3 phút, vừa ~6, dài ~11. Sóng âm để tua, tốc độ 0,5×–2×, kịch bản tô sáng câu đang đọc |
 | **Video** | Slide có thuyết minh thành file **MP4** kết thúc bằng cảnh logo. Chọn **Visual style** (10 kiểu hoặc Auto), **Pictures** (Default / More, cần model **Image**), giọng **Narrator** và **Length** (Brief ~1 phút, ngắn ~3–4 phút, vừa ~5 phút, dài ~8–9 phút); các slide chuyển cảnh mờ dần sang nhau. Phím Space/K, ←/→ (±10 giây), F, C (phụ đề) |
+| **Compare table** | Mỗi nguồn một hàng (tối đa 20), mỗi câu hỏi một cột (2–8 cột, hoặc **Suggest columns**). Đọc trước 3 nguồn để bạn xem các cột có ổn không, rồi **Run all**. Bấm một ô để xem đoạn nguồn mà câu trả lời dựa vào. Nút sắp xếp của mỗi cột chia các câu trả lời thành **Agree**, **May conflict**, **Different conditions** và **Only one source**, các đoạn nguồn đặt cạnh nhau. **Columns** sửa cột, **Add** thêm nguồn; xuất **CSV**, **Markdown** hoặc **Save as note** |
+| **Research report** | Một câu hỏi nghiên cứu (**Suggest questions** đọc các nguồn đã chọn), một kiểu (**Briefing**, **Literature review**, **Compare the sources**, **Custom**) và mức **Detail**: **Standard**, **Detailed** hoặc **Interactive** (biểu đồ, bảng ngay trong bài, kèm gợi ý sơ đồ tư duy, quiz hay flashcard ở chỗ cần). **Suggest outline** đưa ra 2–10 mục để sửa, rồi **Write the report**: mỗi mục viết từ các đoạn nguồn gần nhất, trích dẫn được đối chiếu, trình bày như một tài liệu có mục lục, đề mục đánh số và danh sách nguồn. Báo cáo lưu thành ghi chú chưa tick (**Open note**); mục nào lỗi thì viết lại được |
+
+Các ô được chia nhóm **Study**, **Present** và **Analyse**; danh sách những gì đã tạo có bộ lọc theo loại, và thẻ Studio trong chat hay báo cáo thu gọn được.
 
 Bấm một loại để mở hộp tuỳ chọn: số lượng (**Fewer / Standard / More**) hoặc **Length** (podcast và video), **Format / Voices**, **Visual style / Poster style / Pictures**, độ khó, ngôn ngữ, **Thinking** (Off / Low / Medium / High; mặc định Low, bật Extend mode tự chuyển sang Medium), nguồn dùng, ô **Focus** ("chỉ chương về bộ nhớ"), **Also add** (chỉ Study guide). Kết quả chạy nền.
 
@@ -508,7 +523,7 @@ Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, n
 - **Lệnh chạy nền:** chương trình chạy mãi (\`npm run dev\`, trình theo dõi file) được khởi động ở nền rồi agent làm tiếp: đọc output mới, chụp trang đang chạy để kiểm, tắt khi xong. Tối đa 5 lệnh nền mỗi folder. Lệnh nền tắt khi agent tắt nó, khi bạn bấm **Stop** trong lượt đã khởi động nó, hoặc khi đóng app. Câu trả lời cuối ghi lệnh nào còn chạy.
 - **Trình duyệt trực tiếp dùng chung:** agent mở một trang trên máy này (dev server ở \`localhost\`, hoặc file \`.html\` / \`.svg\` trong folder) trong trình duyệt dùng chung với bạn, đọc trang dưới dạng chữ có đánh số từng nút, link, ô nhập, rồi bấm và gõ theo số, nhấn phím (phím tắt, Escape, hay giữ W trong game), kéo chuột (xoay cảnh 3D, kéo thanh trượt), bấm một điểm trên canvas, cuộn trang và đổi cỡ cửa sổ để thử thứ nó vừa làm; nhiều bước như vậy (điền rồi gửi một form) gộp được vào một lần gọi, nên lượt chạy tốn ít vòng hơn. Model xem được ảnh còn có thể nhìn trang dưới dạng ảnh (canvas, cảnh 3D); model chỉ có chữ cũng dùng được. Mở và đọc thì không hỏi; mỗi lần bấm và gõ đều hỏi trước, trừ **Never ask**. Link dẫn ra ngoài máy này bị chặn, và không mở được trang của chính app. Bấm nút **Browser** trên dải trên khung chat (hoặc nút quả cầu ở file \`.html\` / \`.svg\` trong tab **Files**) để mở khung trình duyệt cạnh chat — khung không tự bật lên; khi agent đang dùng trình duyệt lúc khung đóng, nút **Browser** có chấm đỏ nhấp nháy. Khung có **nhiều tab** (**+** mở tab mới; đóng tab cuối sẽ tắt trình duyệt), **Back / Forward / Reload** và **thanh địa chỉ** (gõ \`localhost:5173\` không cần \`http://\`, hoặc file trong folder như \`index.html\`). Giữa các lượt chạy bạn có thể bấm, gõ, dán, cuộn và đi lại trực tiếp trên trang, và lượt kế tiếp của agent sẽ biết bạn vừa thao tác gì; trong lúc agent đang chạy thì bạn không chạm vào trang được, chỉ theo dõi nhãn **Live**, con trỏ lướt, vòng bấm chuột, bước hiện tại hoặc dòng **Thinking** và nút **Stop**. Ở **app desktop**, mỗi tab là một webview thật của hệ thống; ở bản web và \`pnpm dev\`, trang được phát trực tiếp khớp cỡ khung. Kéo mép để đổi độ rộng; nút ẩn chỉ giấu khung đi còn trình duyệt vẫn mở ngầm. Thu gọn sidebar trái ở chế độ Agent sẽ ẩn hẳn nó để lấy chỗ (mở lại từ góc trên bên trái hoặc Ctrl + B).
 - **Lượt chạy dài và lúc kết thúc:** khi lượt chạy dài, kết quả tool cũ bị bỏ khỏi phần model đọc; khi cần, agent gọi lại tool đó (đọc lại file). Trước khi được kết thúc, agent bị trả về một lần nếu plan còn bước chưa tick, nếu code nó sửa chưa từng được chạy, hoặc (sau 3 lần gọi tool lỗi) để ghi điều đã học vào file rules của folder, dưới mục "Lessons". File JSON hay YAML không còn parse được thì được báo ngay khi ghi.
-- **Web:** \`web_search\` tìm trên DuckDuckGo, \`web_fetch\` đọc một trang (HTML, text, JSON, PDF). Trừ **Never ask**, mỗi lần tìm và mỗi trang đều hỏi trước; **Always allow** nhớ việc tìm kiếm, hoặc riêng **tên miền** đó. Chuyển hướng sang tên miền khác thì phải xin lại. Trang \`localhost\` không hỏi. **Local only mode** hoặc Trev local only thì không có web.
+- **Web:** \`web_search\` tìm bằng các engine trong **Manage → Tools → Web search**, theo thứ tự đã xếp (DuckDuckGo nếu bạn chưa thêm engine nào), \`web_fetch\` đọc một trang (HTML, text, JSON, PDF). Trừ **Never ask**, mỗi lần tìm và mỗi trang đều hỏi trước; **Always allow** nhớ việc tìm kiếm, hoặc riêng **tên miền** đó. Chuyển hướng sang tên miền khác thì phải xin lại. Trang \`localhost\` không hỏi. **Local only mode** hoặc Trev local only thì không có web.
 - **Tài liệu trong folder:** agent đọc được chữ của **PDF, Word, PowerPoint, Excel** (tối đa 50 MB), từng đoạn; file scan thì thêm vào notebook để OCR.
 - **Tìm kèm ngữ cảnh:** khi tìm trong file, agent lấy được vài dòng trước và sau mỗi kết quả.
 
@@ -947,6 +962,18 @@ Mỗi lần AI gọi một công cụ MCP, thẻ hỏi hiện trên ô chat (b�
 - Máy chủ stdio chạy **với quyền của bạn**. Chỉ thêm máy chủ tin được, cấp thư mục tối thiểu.
 - Nội dung công cụ trả về có thể chứa chỉ dẫn nhằm lừa AI. Đọc kỹ thẻ hỏi trước khi bấm Always allow.
 - Danh sách công cụ gửi kèm mỗi tin nên **tốn context** (dòng *MCP tools*). Tắt **Tools** khi không cần, hoặc mở danh sách tool trên thẻ server và tắt những tool không dùng (**All on** / **All off** cho cả server): tool đã tắt không còn được gửi.
+
+## Engine tìm kiếm web
+
+Tab **Web search** chọn các engine mà \`web_search\` của Agent và ô tìm nguồn của notebook dùng, cho từng loại: **Web**, **News** và **Academic**.
+
+![Tab Web search](help:web-search)
+
+- Các engine được thử **theo thứ tự** (mũi tên để đổi chỗ): engine nào hết lượt, bị từ chối key, lỗi hoặc chạm **Daily limit** thì hỏi engine kế tiếp. Câu trả lời ghi rõ engine nào trả lời, và mỗi dòng đếm số lần tìm trong ngày.
+- **DuckDuckGo** miễn phí, không cần key, nhưng hay chặn chương trình: nên để cuối.
+- Muốn thêm engine có key (Tavily, Exa, Brave…), thêm server của nó ở tab **MCP**, rồi chọn tool tìm kiếm của nó ở ô dưới danh sách. **Hide from direct calls** buộc model chỉ tìm qua \`web_search\`, để thứ tự và giới hạn được giữ.
+- **Academic** có Semantic Scholar, arXiv, OpenAlex (cần key miễn phí của nó), Crossref và PubMed; các engine đang bật đều được hỏi rồi gộp bài lại. Email (nếu bạn nhập) chỉ gửi cho Crossref và Unpaywall (để tìm PDF mở). Key nằm trên máy này và không hiện lại.
+- **News** chỉ được đưa cho model khi danh sách của nó có ít nhất một engine.
 `,
 
   skills: `**Skill** là một quy trình bạn dạy AI: một thư mục có \`SKILL.md\` mô tả cách làm một loại việc (ví dụ tóm tắt biên bản họp theo mẫu của bạn), kèm script hay tài liệu nếu cần.
@@ -1046,7 +1073,7 @@ Khung vàng dưới câu trả lời cho biết lý do:
 - Có thẻ **Allow / Deny** đang chờ? AI chờ tới khi bạn chọn.
 - Agent dừng sớm: xem tab **Cost** (có thể chạm **Limits**), rồi **Continue**.
 - Agent không Undo được: cần **Git** trên máy (trang Agent, mục Undo báo); folder quá 20.000 file hoặc 500 MB thì không chụp được.
-- \`web_search\` báo không có kết quả: DuckDuckGo có thể chặn khi gọi dồn dập; thử lại sau ít phút.
+- \`web_search\` báo không có kết quả: DuckDuckGo có thể chặn khi gọi dồn dập; thử lại sau ít phút, hoặc thêm một engine có key (Tavily, Exa, Brave…) ở **Manage → Tools → Web search** (xem [MCP](/help/mcp)).
 - Gõ \`/\` không thấy skill: skill có thể đặt **Chat only** hay **Agent only** cho chế độ kia, hoặc đang tắt (Manage → Tools → Skills).
 
 ## Provider cloud bị từ chối

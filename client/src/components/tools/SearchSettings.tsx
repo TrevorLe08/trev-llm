@@ -22,8 +22,8 @@ type Engine = ({ type: 'ddg'; id: 'ddg' } | { type: 'mcp'; id: string; server: s
   name: string;
   status: { level: 'ok' | 'bad' | 'off'; label: string; why?: string };
 };
-type Academic = { email: string; keys: Record<AcademicId, boolean>; budget: string | null };
-type View = { engines: Record<Kind, Engine[]>; candidates: Candidate[]; academic: Academic };
+type Academic = { email: string; keys: Record<AcademicId, boolean> };
+type View = { engines: Record<Kind, Engine[]>; academic: Academic };
 const ICON: Record<Kind, LucideIcon> = { web: Globe, news: Newspaper, academic: GraduationCap };
 const KINDS: [Kind, string, string][] = [
   ['web', 'Web', 'Any page. The default.'],
@@ -39,6 +39,8 @@ const ABOUT: Record<AcademicId, { about: string; key?: 'optional' | 'required' }
   pubmed: { about: 'Medicine and biology. Turn it on for a notebook on drugs or health.' },
 };
 const searchQuery = queryOptions({ queryKey: ['search-engines'], queryFn: () => api<View>('/search') });
+// slow: connects to each MCP server, so it loads on its own and the engines show at once
+const liveQuery = queryOptions({ queryKey: ['search-engines', 'live'], queryFn: () => api<{ candidates: Candidate[]; budget: string | null }>('/search/live') });
 // what is saved: the server adds each engine's name and status
 const bare = ({ name: _n, status: _s, ...e }: Engine) => e;
 
@@ -84,11 +86,13 @@ function DailyLimit({ value, onSave }: { value: number | null; onSave: (v: numbe
 
 export function SearchSettings() {
   const { data, isLoading } = useQuery(searchQuery);
+  const { data: live } = useQuery(liveQuery);
+  const candidates = live?.candidates ?? [];
   const [adding, setAdding] = useState<Record<Kind, string>>({ web: '', news: '', academic: '' });
   if (isLoading || !data)
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner className="size-4" /> Connecting to MCP servers…
+        <Spinner className="size-4" /> Loading…
       </p>
     );
   const save = async (kind: Kind, list: Engine[]) => {
@@ -108,7 +112,7 @@ export function SearchSettings() {
   };
   // a new MCP engine goes before DuckDuckGo (keyed engines first, the free one last), else at the end
   const add = (kind: Kind) => {
-    const c = data.candidates.find((x) => `${x.server}:${x.tool}` === adding[kind]);
+    const c = candidates.find((x) => `${x.server}:${x.tool}` === adding[kind]);
     if (!c) return;
     const list = [...data.engines[kind]];
     const ddg = list.findIndex((e) => e.type === 'ddg');
@@ -126,7 +130,7 @@ export function SearchSettings() {
       {KINDS.map(([kind, label, about]) => {
         const list = data.engines[kind];
         const Icon = ICON[kind];
-        const free = searchPicks(data.candidates, new Set(list.map((e) => e.id)), kind === 'academic');
+        const free = searchPicks(candidates, new Set(list.map((e) => e.id)), kind === 'academic');
         return (
           <div key={kind} className="rounded-xl border bg-card shadow-xs">
             <div className="flex items-center gap-2 border-b px-4 py-3">
@@ -150,7 +154,7 @@ export function SearchSettings() {
                     <div className="min-w-40 flex-1">
                       <p className="text-sm font-medium">{e.name}</p>
                       <p className="text-xs text-muted-foreground">{e.type === 'ddg' ? 'Free, no key. Often turns programs away: best kept last.' : e.type === 'academic' ? ABOUT[e.id].about : `Query goes in "${e.param}"`}</p>
-                      {e.id === 'openalex' && data.academic.budget && <p className="text-xs text-muted-foreground">Left today, as OpenAlex says: {data.academic.budget}</p>}
+                      {e.id === 'openalex' && live?.budget && <p className="text-xs text-muted-foreground">Left today, as OpenAlex says: {live.budget}</p>}
                     </div>
                     {e.type === 'academic' && ABOUT[e.id].key && <KeyField key={String(data.academic.keys[e.id])} id={e.id} set={data.academic.keys[e.id]} required={ABOUT[e.id].key === 'required'} onSave={(value) => void academic({ key: { id: e.id as AcademicId, value } })} />}
                     <span title={e.status.why} className={cn('rounded-full px-2 py-0.5 text-xs tabular-nums', e.status.level === 'bad' ? 'bg-destructive/10 text-destructive' : e.status.level === 'off' ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400' : 'bg-muted text-muted-foreground')}>
@@ -188,8 +192,8 @@ export function SearchSettings() {
             )}
             <div className="flex flex-wrap items-center gap-2 border-t px-4 py-2.5">
               <Select value={adding[kind]} onValueChange={(v) => setAdding({ ...adding, [kind]: v })} disabled={!free.length}>
-                <SelectTrigger className="h-8 w-80 text-xs" aria-label={`MCP tool to add to ${label}`}>
-                  <SelectValue placeholder={free.length ? 'Add a search engine from an MCP server…' : data.candidates.length ? 'Every MCP server is here already' : 'No MCP server to add: connect one in the MCP tab'} />
+                <SelectTrigger className="h-8 w-96 max-w-full text-xs" aria-label={`MCP tool to add to ${label}`}>
+                  <SelectValue placeholder={!live ? 'Connecting to MCP servers…' : free.length ? 'Add a search engine from an MCP server…' : candidates.length ? 'Every MCP server is here already' : 'No MCP server to add: connect one in the MCP tab'} />
                 </SelectTrigger>
                 <SelectContent>
                   {free.map((c) => (

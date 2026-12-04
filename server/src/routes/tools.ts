@@ -211,30 +211,34 @@ tools.get('/skills/:name/download', (req, res) => {
 });
 
 // ---------- Web search engines (tools/search.ts) ----------
-const searchView = async () => {
+// what is saved, at once; what needs the network (MCP servers, OpenAlex) is /search/live, so the page does not wait for it
+const searchView = () => {
   const config = searchConfig();
   const engines = Object.fromEntries(Object.entries(config).map(([k, list]) => [k, list.map((e) => ({ ...e, name: engineName(e), status: engineStatus(e) }))]));
   const keys = academicKeys();
-  // what OpenAlex says is left of today's allowance; not known when it does not answer
-  const budget = keys.openalex ? await openAlexLeft(keys.openalex, AbortSignal.timeout(5000)).catch(() => undefined) : undefined;
-  const academic = { email: academicEmail(), keys: Object.fromEntries(ACADEMIC.map((id) => [id, !!keys[id]])), budget: budget ?? null };
-  return { engines, candidates: await searchCandidates(), academic };
+  return { engines, academic: { email: academicEmail(), keys: Object.fromEntries(ACADEMIC.map((id) => [id, !!keys[id]])) } };
 };
-tools.get('/search', async (_req, res) => void res.json(await searchView()));
+tools.get('/search', (_req, res) => void res.json(searchView()));
+// the search tools of the connected MCP servers, to add as engines, and what OpenAlex says is left today (null when it does not answer)
+tools.get('/search/live', async (_req, res) => {
+  const key = academicKeys().openalex;
+  const [candidates, budget] = await Promise.all([searchCandidates(), key ? openAlexLeft(key, AbortSignal.timeout(5000)).catch(() => undefined) : undefined]);
+  res.json({ candidates, budget: budget ?? null });
+});
 // the kinds a notebook's web search offers: those with an engine on (no MCP server is connected for it)
 tools.get('/search/kinds', (_req, res) => void res.json(searchKinds()));
-tools.put('/search', async (req, res) => {
+tools.put('/search', (req, res) => {
   saveSearchConfig(SearchConfig.parse(req.body));
-  res.json(await searchView());
+  res.json(searchView());
 });
 // the key of an academic engine ('' clears it) or the email Crossref and Unpaywall are asked with ('' clears it)
 const AcademicBody = z.object({
   email: z.union([z.literal(''), z.string().trim().email().max(200)]).optional(),
   key: z.object({ id: z.enum(ACADEMIC), value: z.string().trim().max(200) }).optional(),
 });
-tools.put('/search/academic', async (req, res) => {
+tools.put('/search/academic', (req, res) => {
   saveAcademic(AcademicBody.parse(req.body));
-  res.json(await searchView());
+  res.json(searchView());
 });
 
 tools.get('/skills', (_req, res) => {

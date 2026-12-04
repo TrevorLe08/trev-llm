@@ -74,9 +74,9 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 
 | | |
 |---|---|
-| 📚 **Notebooks** | Không gian học kiểu NotebookLM: tối đa 300 nguồn (PDF, Word, PowerPoint, Excel, text, ảnh), trả lời có trích dẫn số trang được đối chiếu với đoạn nguồn, tìm theo từ khóa và theo nghĩa, tóm tắt cả cuốn sách |
+| 📚 **Notebooks** | Không gian học kiểu NotebookLM: tối đa 300 nguồn (PDF, Word, PowerPoint, Excel, text, ảnh), trả lời có trích dẫn số trang được đối chiếu với đoạn nguồn, tìm theo từ khóa và theo nghĩa, tóm tắt cả cuốn sách, tìm nguồn mới trên web hoặc trong cơ sở dữ liệu học thuật |
 | 🔎 **Sách scan** | PDF scan được đọc bằng OCR ngay trên máy (Tesseract), nhiều trang cùng lúc, không tốn token |
-| 🧠 **Studio** | Study guide (kèm tóm tắt, ý chính, FAQ và bảng), flashcard, quiz (có chế độ Extend viết bài tập mới), sơ đồ tư duy, infographic (11 style, từ gọn tới chi tiết), slide (10 kiểu, Presenter hoặc Detailed, trình chiếu toàn màn hình, sửa riêng từng slide) và podcast |
+| 🧠 **Studio** | Study guide (kèm tóm tắt, ý chính, FAQ và bảng), flashcard, quiz (có chế độ Extend viết bài tập mới), sơ đồ tư duy, infographic (11 style, từ gọn tới chi tiết), slide (10 kiểu, Presenter hoặc Detailed, trình chiếu toàn màn hình, sửa riêng từng slide), podcast, cùng bảng so sánh và báo cáo nghiên cứu trên nhiều nguồn |
 | 🎬 **Video** | Video giảng giải có thuyết minh, xuất MP4: slide theo 10 kiểu kèm ảnh minh hoạ, một người đọc, từ Brief (~1 phút) tới Long (~9 phút), các slide chuyển cảnh mờ dần sang nhau; ffmpeg ghép ngay trên máy trong vài giây |
 | 🎧 **Podcast** | Sáu dạng (deep dive, tóm tắt nhanh, phê bình, tranh luận, talk show, bài giảng) với 1–4 giọng, từ ngắn tới dài, đọc bằng giọng Edge miễn phí hoặc giọng Gemini, OpenAI; trình phát có sóng âm và kịch bản bên cạnh |
 | 🤖 **Agent** | Làm việc nhiều bước trong các project cục bộ nhiều thư mục (đọc, sửa file, chạy lệnh và dev server ở nền, đọc web, xem lại mọi thay đổi dạng diff, Undo cả lượt hay từng file), trên các notebook (ghi chú, kế hoạch học, mục Studio) hoặc ngay trong app, có mức duyệt, trình duyệt xem trực tiếp, trích dẫn notebook bấm được, subagent chạy bằng model của lượt hoặc model bạn chỉ định, và **Ultracode** dùng worker subagent song song |
@@ -90,7 +90,22 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; **Lite mode** cho máy yếu |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
 
-## Có gì mới ở 1.2.4
+## Có gì mới ở 1.3.0
+
+1.3.0 gồm luôn mọi thứ dự định cho 1.2.4, bản không phát hành riêng (liệt kê sau các mục mới).
+
+- **Tìm nguồn trên web:** ô tìm ở đầu cột **Sources** của notebook tìm nguồn **Web**, **News** hoặc **Academic**. **Search** tìm khoảng mười nguồn trong chưa tới một phút; **Deep research** lên kế hoạch, đọc các trang rồi viết báo cáo. Cả hai chạy ở nền, rồi **Discover sources** cho bạn tick nguồn muốn thêm (PDF thêm thành file, trang web thành văn bản). **Add sources** gợi ý từ khóa tìm dựa trên tên các nguồn, và chat notebook cũng tìm nguồn khi bạn nhờ ("tìm thêm nguồn về…").
+- **Tìm bài báo khoa học:** Semantic Scholar, arXiv, OpenAlex, Crossref và PubMed, gộp lại để mỗi bài chỉ hiện một lần, kèm PDF mở tìm qua Unpaywall. Bài chỉ được đọc từ nhà xuất bản hoặc kho mở.
+- **Engine tìm kiếm web:** **Manage → Tools → Web search** chọn các engine mà `web_search` của Agent và ô tìm của notebook dùng, cho Web, News và Academic. Engine được thử theo thứ tự bạn xếp; engine nào hết lượt, bị từ chối, lỗi hoặc chạm giới hạn ngày thì engine sau làm thay. Tool tìm kiếm của server MCP (Tavily, Exa, Brave…) cũng thêm được làm engine.
+- **Compare table** (Studio): mỗi nguồn một hàng, mỗi câu hỏi một cột, câu trả lời nào cũng dựa trên một đoạn nguồn đã đối chiếu. Câu trả lời trong một cột sắp được thành đồng ý / có thể mâu thuẫn / khác điều kiện / chỉ một nguồn. Xuất CSV, Markdown hoặc lưu thành ghi chú.
+- **Research report** (Studio): dàn ý gợi ý từ các nguồn để bạn sửa, rồi mỗi mục được viết từ đoạn nguồn của nó với trích dẫn đã đối chiếu. Báo cáo trình bày như một tài liệu có mục lục, bảng và hình, ở mức **Standard**, **Detailed** hoặc **Interactive** (biểu đồ, kèm sơ đồ tư duy, quiz hay flashcard ở chỗ cần), và lưu thành ghi chú.
+- **Studio:** các ô chia nhóm Study, Present, Analyse; bộ lọc theo loại cho những gì đã tạo; thẻ Studio trong chat và báo cáo thu gọn được.
+- **MCP:** danh mục chọn lọc hơn một trăm server theo nhóm (Search, Research & study, Browser, Apps, Design & web, On this computer…), mỗi server có logo. Bộ lọc nhóm chọn nhiều, tìm trong **MCP Registry** chính thức, và hộp thêm server nhận cả lệnh trên một dòng.
+- **Skill:** lưới chia On và Off, menu **Create** (nhờ Agent, điền form, file .zip hoặc thư mục) và menu **⋯** cho từng skill: Use now, Edit with the Agent, Edit manually, Download, Replace with a .zip, Available in, Turn off, Delete. Agent sửa từng file của skill (`skill_write`).
+- **Skill có sẵn:** **trev-search-lite** được cài sẵn; **trev-brainstorming**, **trev-perspective** và **trev-prompt** nằm ở mục **Suggested**, bấm **+** để thêm.
+- **Agent:** khung trình duyệt có nút Stop ngay trên trang và hiện con trỏ; tool notebook thêm nguồn bằng URL và không còn ghi đè ghi chú nếu bạn không yêu cầu.
+
+### Cũng có trong 1.3.0 (dự định cho 1.2.4)
 
 - **Provider:** **Settings → Providers** giờ là một danh mục chia ba nhóm (Cloud, Local, API Key Providers) với các tab **All / Cloud / Local / Paid**; bấm một thẻ để nối, hoặc thêm bất kỳ server **OpenAI**, **Anthropic** hay **Google Compatible** nào. Mỗi provider có trang riêng với các tab **Connection**, **Models** và **Guardrails**, và **Test All** kiểm tra mọi kết nối một lượt.
 - **Giới hạn cho API key trả phí:** provider đánh dấu **Paid** không bao giờ được **Auto** chọn hay dùng để đặt tiêu đề, tóm tắt (**Manual pick only**), dừng ở **hạn mức token mỗi ngày** (mặc định 500.000, có **Allow once**), cho lượt agent giới hạn bước và token riêng, hỏi trước khi gửi prompt trên 80.000 token, và chặn vòng lặp gọi dồn dập hay lỗi liên tiếp. **Unrestricted** tắt hết; **Reset defaults** bật lại.
@@ -245,6 +260,8 @@ Một notebook gồm các **nguồn** (tối đa 300, tính cả ghi chú) và c
 - **Infographic:** một poster dài gồm số liệu, biểu đồ và ý chính do app tự vẽ (chữ luôn đúng chính tả, công thức toán thành chữ thường), 11 style và ba mức chi tiết; đoạn trích chưa đối chiếu được có dấu **!** màu vàng. Tải SVG hoặc PNG đã nhúng font.
 - **Video:** các slide với một người đọc ghi chú của từng slide, từ Brief (~1 phút, 4–5 slide) tới Long (8–9 phút); các slide mờ dần sang nhau và kết thúc bằng cảnh logo. File MP4 do ffmpeg ghép ngay trên máy.
 - **Podcast:** sáu dạng (deep dive, tóm tắt nhanh, phê bình, tranh luận, talk show, bài giảng) với 1–4 giọng, ngắn, vừa hay dài. AI viết kịch bản trước, rồi đọc từng câu bằng model **Voice**. Trình phát có sóng âm, tốc độ, âm lượng, và kịch bản tô sáng câu đang đọc. Âm thanh nằm ở `server/data/studio-audio/`.
+- **Tìm nguồn:** ô ở đầu cột **Sources** tìm trên web, tin tức hoặc cơ sở dữ liệu học thuật (**Search**, khoảng mười nguồn trong chưa tới một phút, hoặc **Deep research** kèm báo cáo); tick nguồn muốn thêm trong **Discover sources**.
+- **Compare table** và **Research report** (Studio, nhóm **Analyse**): mỗi nguồn một hàng, mỗi câu hỏi một cột, hoặc báo cáo viết từng mục theo dàn ý bạn sửa, câu trả lời nào cũng dựa trên đoạn nguồn đã đối chiếu.
 - Xóa nguồn hay xóa notebook không xóa tệp mà Trev, chat hoặc notebook khác còn dùng.
 
 ### Agent
@@ -266,7 +283,7 @@ Trang trông như một chat mới: ô nhập ở dưới cùng (có **Approval*
 
 - **Lệnh chạy nền:** dev server hay trình theo dõi file chạy với `background: true`; agent đọc output mới (`command_output`), chụp trang để kiểm, rồi tắt (`command_stop`). Tối đa 5 lệnh mỗi folder; tắt khi bấm **Stop** hoặc đóng app.
 - **Bấm thử trên trang:** `browser_open` mở một trang trên máy (dev server, hoặc file .html trong folder) bằng trình duyệt ẩn và trả về chữ của trang, với một con số trên mỗi nút, link và ô nhập; `browser_click`, `browser_type`, `browser_press` (phím, giữ hoặc tổ hợp), `browser_drag` (kéo chuột) và `browser_batch` (nhiều bước, kể cả cuộn, trong một lần gọi) thao tác trên đó, còn `browser_open` với device hoặc kích thước mà không có địa chỉ thì thử trang đang mở ở cỡ cửa sổ khác, nên model không xem được ảnh cũng dùng được; `browser_snapshot` với `look` gửi ảnh trang cho model xem được ảnh. Khung trình duyệt cạnh chat hiện trang trực tiếp, với con trỏ của agent di chuyển, cuộn và gõ trên đó. Bấm và gõ đều hỏi trước, trừ **Never ask**; link dẫn ra ngoài máy này không được mở.
-- **Web:** `web_search` (DuckDuckGo, không cần key) và `web_fetch` (HTML, text, JSON, PDF). Mỗi lần tìm và mỗi tên miền mới đều hỏi trước, trừ **Never ask**; Local only mode bỏ hẳn hai công cụ này.
+- **Web:** `web_search` (các engine trong **Manage → Tools → Web search** theo thứ tự bạn xếp: DuckDuckGo không cần key, tool tìm kiếm MCP như Tavily hay Exa, cơ sở dữ liệu học thuật) và `web_fetch` (HTML, text, JSON, PDF). Mỗi lần tìm và mỗi tên miền mới đều hỏi trước, trừ **Never ask**; Local only mode bỏ hẳn hai công cụ này.
 - **Tài liệu:** `ws_read` đọc chữ của PDF, Word, PowerPoint, Excel trong folder; `ws_search` lấy được vài dòng quanh mỗi kết quả.
 - **Review và Undo:** trước mỗi lượt, folder được chụp bằng Git trong kho riêng của app (không đụng `.git` của bạn). Tab **Files** của lượt chạy liệt kê mọi file đã đổi (U/M/D, số dòng thêm bớt), mở diff từng file, hiện cây folder, và Undo một lượt hay một file. Xoá một tin nhắn có thể đưa folder về như trước tin đó; file bạn tự sửa được giữ.
 - **AGENTS.md** (hoặc `AGENT.md`, `CLAUDE.md`) ở gốc folder chứa luật của folder, và agent ghi thêm vào khi bạn bảo "nhớ là…".
@@ -291,10 +308,11 @@ Một **Trev** (project) có **Instructions** và **Sources**: từng file hoặ
 
 ### MCP, skill và /compact
 
-Cả hai nằm ở **Manage → Tools** (`/tools/skills`, `/tools/mcp`).
+Cả ba nằm ở **Manage → Tools** (`/tools/skills`, `/tools/mcp`, `/tools/search`).
 
-- **MCP:** server stdio (lệnh như `npx -y @modelcontextprotocol/server-filesystem <thư mục>`) hoặc HTTP (URL và header, hoặc nút **Sign in** OAuth cho server như Notion). Dán được JSON `mcpServers` giống Claude Desktop.
-- **Skill:** thư mục có `SKILL.md` (front matter `name`, `description`) kèm tùy ý `scripts/`, `references/`, `assets/`, thêm bằng file `.zip` hoặc thư mục (chọn, hoặc thả vào tab Skills). Gõ `/tên-skill` ở bất kỳ đâu trong tin nhắn để dùng. **Availability** của mỗi skill là Chat & Agent, Chat only hoặc Agent only (front matter `scope`; skill có `scripts/` mặc định là Agent only), còn **Manual only** (`manual: true`) giữ skill ngoài prompt cho tới khi bạn gọi. Chỉ Agent chạy được script của skill. Agent cũng tạo skill giúp bạn được (`skill_create`): viết `SKILL.md` và script, rồi chạy thử bằng `skill_run`.
+- **MCP:** danh mục server theo nhóm (thêm bằng key, hoặc đăng nhập), tìm trong MCP Registry chính thức, hoặc server của bạn: server stdio (lệnh như `npx -y @modelcontextprotocol/server-filesystem <thư mục>`) hoặc HTTP (URL và header, hoặc nút **Sign in** OAuth cho server như Notion). Dán được JSON `mcpServers` giống Claude Desktop.
+- **Skill:** thư mục có `SKILL.md` (front matter `name`, `description`) kèm tùy ý `scripts/`, `references/`, `assets/`, thêm bằng file `.zip` hoặc thư mục (chọn, hoặc thả vào tab Skills). Gõ `/tên-skill` ở bất kỳ đâu trong tin nhắn để dùng. **Availability** của mỗi skill là Chat & Agent, Chat only hoặc Agent only (front matter `scope`; skill có `scripts/` mặc định là Agent only), còn **Manual only** (`manual: true`) giữ skill ngoài prompt cho tới khi bạn gọi. Chỉ Agent chạy được script của skill. **Create** tạo skill bằng Agent hoặc form; menu **⋯** của mỗi skill để sửa, tải về, thay hoặc xóa. Agent tạo skill giúp bạn được (`skill_create`): viết `SKILL.md` và script, chạy thử bằng `skill_run`; và sửa từng file (`skill_write`). **trev-search-lite** được cài sẵn; ba skill có sẵn khác nằm ở mục **Suggested**.
+- **Web search:** các engine mà `web_search` thử, theo từng loại (Web, News, Academic), theo thứ tự, mỗi engine có giới hạn ngày; tool tìm kiếm MCP được thêm làm engine ở đây.
 - Mỗi lần AI gọi tool MCP hoặc chạy script đều hỏi trước (Allow / Always allow / Deny).
 - **/compact** tóm tắt chat dài để các tin sau tốn ít token hơn nhiều.
 

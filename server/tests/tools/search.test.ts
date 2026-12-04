@@ -192,7 +192,7 @@ test('search: the kinds offered are those with an engine on; MCP tools in a list
 });
 
 test('search settings: the MCP tools offered, search-like first, with the query argument guessed; bad lists refused', async () => {
-  const { candidates } = (await call('GET', '/search')).data as { candidates: { tool: string; param: string }[] };
+  const { candidates } = (await call('GET', '/search/live')).data as { candidates: { tool: string; param: string }[] };
   assert.deepEqual(candidates.map((c) => [c.tool, c.param]), [['tavily_search', 'query'], ['brave_search', 'query'], ['exa_search', 'query'], ['make_slides', 'topic']]);
   for (const web of [[DDG_ENGINE, DDG_ENGINE], [mcp('x', { server: 'gone' })], [{ type: 'mcp', id: 'm1:y', server: 'm1', tool: 'y' }], Array.from({ length: 21 }, (_, i) => mcp(`t${i}`))])
     assert.equal((await call('PUT', '/search', { web, news: [], academic: [] })).status, 400, JSON.stringify(web).slice(0, 80));

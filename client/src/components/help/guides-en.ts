@@ -326,6 +326,17 @@ Drag a column's edge to resize it (double-click to reset); the top bar's buttons
 - **Create note** opens the note editor in the right column. A note is a source too: tick it for the chat to read it.
 - Asked to "save this as a note", the AI makes an **unticked note** (so the chat doesn't read the AI's words back as a document), ending with a **Sources** list of its citations. Tick it once you've read it.
 
+## Finding sources on the web
+
+The box at the top of **Sources** (*Search the web for new sources*) finds pages and papers to add, using the engines of **Manage → Tools → Web search** (see [MCP](/help/mcp)):
+
+- Pick what to search, **Web**, **News** or **Academic** (papers from Semantic Scholar, arXiv, OpenAlex, Crossref and PubMed, with an open PDF found when there is one; a paper with none comes as its abstract), and how: **Search** finds about ten sources in under a minute and works with **Auto**; **Deep research** plans, searches, reads the pages and writes a report, in a few minutes, with the model picked in the top bar.
+- It runs in the background. When it ends, a card says **Search complete!**: **Import** adds what it found, or click the card for **Discover sources**, where you tick the ones to import (and the report of a deep research, as a note). The searches it sent are listed there.
+- Pages that are only a menu or a sign-in, and pages with the same text as another or as a source you have, are left out. A PDF comes in as a file, a page as its text.
+- **Add sources** has the same box, with **Suggest searches** (the model reads your sources' names and suggests what they leave out; it asks before a cloud send), plus files, website links and copied text.
+- Or ask in the chat: "find more sources on cache coherence". The pages show under the reply to tick and import; nothing is added until you do.
+- In Local only mode the web is not searched.
+
 ## Notes
 
 ![A note open beside the chat](help:note)
@@ -379,6 +390,10 @@ Studio makes study material from the ticked sources, with the model picked in th
 | **Infographic** | One long poster mixing custom layouts and AntV cards in the app's font (embedded in downloaded SVG/PNG), in 11 styles or Auto (Dashboard, Report, Key insights, Midnight, Pastel, Editorial, Pop, Forest, Ocean, Blueprint, Minimal), changed afterwards from the toolbar; **Detail level** Concise / Standard / Detailed. Hover an amber **!** mark to see an unverified quote |
 | **Podcast** | 6 formats: **Deep Dive** (2–4 people), **Brief** (1 host), **Critique** (2–3), **Debate** (2–4), **Talk Show** (2–4), **Lesson** (1–2 teachers); pick **Voices** per speaker or Automatic; short ~3 min, medium ~6, long ~11. Waveform to seek, speed 0.5×–2×, script highlighting the line being read |
 | **Video** | Narrated slides as an **MP4** ending on the logo scene. Pick a **Visual style** (10 styles or Auto), **Pictures** (Default / More, needs an **Image** model), **Narrator** voice, and **Length** (Brief ~1 min, Short ~3–4 min, Standard ~5 min, Long ~8–9 min); each slide fades into the next. Keys Space/K, ←/→ (±10 s), F, C (subtitles) |
+| **Compare table** | One row per source (up to 20), one column per question (2–8, or **Suggest columns**). It reads 3 sources first so you can check the columns, then **Run all**. Click a cell for the passage its answer rests on. A column's sort button groups its answers into **Agree**, **May conflict**, **Different conditions** and **Only one source**, passages side by side. **Columns** edits them, **Add** brings more sources; **CSV**, **Markdown** or **Save as note** |
+| **Research report** | A research question (**Suggest questions** reads the picked sources), a kind (**Briefing**, **Literature review**, **Compare the sources**, **Custom**) and a **Detail**: **Standard**, **Detailed**, or **Interactive** (charts and tables in the text, and a mind map, quiz or flashcards suggested where they help). **Suggest outline** gives 2–10 sections to edit, then **Write the report**: each section is written from its nearest passages with checked quotes, laid out as a document with contents, numbered headings and a Sources list. It is saved as an unticked note (**Open note**); a failed section can be written again |
+
+The tiles are grouped as **Study**, **Present** and **Analyse**; the list of what was made has a type filter, and a Studio card in a chat or report folds away.
 
 Click a kind for its options: amount (**Fewer / Standard / More**) or **Length** (podcast and video), **Format / Voices**, **Visual style / Poster style / Pictures**, difficulty, language, **Thinking** (Off / Low / Medium / High; default Low, Extend mode switches to Medium), sources, a **Focus** box ("only the memory chapter"), **Also add** (Study guide only). It runs in the background.
 
@@ -508,7 +523,7 @@ The strip over the run's chat box shows its folder, **Browser**, **Undo last run
 - **Background commands:** programs that keep running (\`npm run dev\`, file watchers) start in the background while the agent goes on: it reads new output, screenshots the running page to check it, and stops it when done. Up to 5 per folder. They stop when the agent stops them, when you click **Stop** in the run that started them, or when the app closes. The final answer lists any still running.
 - **Shared live browser:** the agent opens a page on this computer (a dev server on \`localhost\`, or an \`.html\` / \`.svg\` file of the folder) in a browser shared with you, reads it as text with a number on every button, link and field, then clicks and types by number, presses keys (shortcuts, Escape, or a game's W held down), drags the mouse (turn a 3D view, move a slider), clicks a point of a canvas, scrolls, and sets the window size to try what it built; several of these steps (a form filled and sent) go in one call, so a run takes fewer rounds. A model that can see images may also look at the page as a picture (a canvas, a 3D scene); text-only models can use it too. Opening and reading don't ask; each click and each typing asks first, except under **Never ask**. Links that leave this computer are blocked, and the app's own page cannot be opened. Click **Browser** over the chat box (or the globe button on an \`.html\` / \`.svg\` file in **Files**) to open the browser view beside the chat — it never pops open by itself, and when the agent uses it unseen the **Browser** button shows a pulsing red dot. The view has **tabs** (**+** for a new tab; closing the last tab shuts the browser), **Back / Forward / Reload**, and an **address bar** (\`localhost:5173\` works without \`http://\`, or a folder file like \`index.html\`). Between runs you can click, type, paste, scroll and navigate right in the live page, and the agent's next step is told what you did meanwhile; while a run is going your hands are off it and you watch **Live**, the gliding pointer, click ring, current step or **Thinking** banner, and **Stop**. In the **desktop app** each tab is a real native webview; in the web app and \`pnpm dev\` it streams live frames fitted to the panel. Drag its edge to resize; the hide button keeps the browser open in the background. Collapsing the left sidebar in Agent mode hides it completely (reopen from the top-left corner or with Ctrl + B).
 - **Long runs and finishing:** when a run gets long, old tool results are removed from what the model reads; the agent runs the tool again (reads the file again) when it needs one. Before it may finish, the agent is sent back once if steps of its plan are not ticked, if code it changed was never run, or (after 3 failed calls) to write what it learned into the folder's rules file under "Lessons". A JSON or YAML file that no longer parses is said at once with the write.
-- **Web:** \`web_search\` searches DuckDuckGo, \`web_fetch\` reads a page (HTML, text, JSON, PDF). Except under **Never ask**, each search and each page asks first; **Always allow** remembers searching, or that one **domain**. A redirect to another domain must be asked again. \`localhost\` pages don't ask. **Local only mode** or a local-only Trev means no web.
+- **Web:** \`web_search\` searches with the engines of **Manage → Tools → Web search**, in their order (DuckDuckGo when you have added none), \`web_fetch\` reads a page (HTML, text, JSON, PDF). Except under **Never ask**, each search and each page asks first; **Always allow** remembers searching, or that one **domain**. A redirect to another domain must be asked again. \`localhost\` pages don't ask. **Local only mode** or a local-only Trev means no web.
 - **Documents in the folder:** the agent reads the text of **PDF, Word, PowerPoint, Excel** files (up to 50 MB), part by part; for scans, add them to a notebook for OCR.
 - **Search with context:** searching files, the agent can take a few lines before and after each hit.
 
@@ -947,6 +962,18 @@ Each time the AI calls an MCP tool, a card appears above the message box (click 
 - stdio servers run **with your rights**. Only add servers you trust, with the smallest folder access needed.
 - What a tool returns can hold instructions meant to trick the AI. Read the card before choosing Always allow.
 - The tool list is sent with every message, so it **takes context** (the *MCP tools* row). Turn **Tools** off when not needed, or open a server's tool list on its card and switch off the tools you don't use (**All on** / **All off** for the whole server): they are no longer sent.
+
+## Web search engines
+
+The **Web search** tab picks the engines that an Agent's \`web_search\` and a notebook's source search use, for each kind: **Web**, **News** and **Academic**.
+
+![The Web search tab](help:web-search)
+
+- They are tried **in order** (the arrows move one): when one is out of credit, its key is refused, it fails or it reaches its **Daily limit**, the next is asked. The answer says which engine gave it, and each row counts its searches today.
+- **DuckDuckGo** is free and needs no key, but often turns programs away: keep it last.
+- To add an engine with a key (Tavily, Exa, Brave…), add its server in the **MCP** tab, then pick its search tool under the list. **Hide from direct calls** keeps the model searching only through \`web_search\`, so the order and limits hold.
+- **Academic** has Semantic Scholar, arXiv, OpenAlex (needs its free key), Crossref and PubMed; the ones that are on are all asked and their papers merged. Your email, if you give it, is sent only to Crossref and Unpaywall (to find open PDFs). Keys stay on this computer and are never shown again.
+- **News** is offered to the model only once an engine is in its list.
 `,
 
   skills: `A **skill** is a routine you teach the AI: a folder with a \`SKILL.md\` describing how to do one kind of job (e.g. summarising meeting minutes in your template), with scripts or documents if needed.
@@ -1046,7 +1073,7 @@ The yellow box under it gives the reason:
 - An **Allow / Deny** card waiting? The AI waits until you choose.
 - The agent stopped early: check the **Cost** tab (it may have hit **Limits**), then **Continue**.
 - No Undo for the agent: it needs **Git** (the Agent page's Undo section says so); folders over 20,000 files or 500 MB can't be snapshotted.
-- \`web_search\` finds nothing: DuckDuckGo may block bursts of searches; try again in a few minutes.
+- \`web_search\` finds nothing: DuckDuckGo may block bursts of searches; try again in a few minutes, or add a search engine with a key (Tavily, Exa, Brave…) in **Manage → Tools → Web search** (see [MCP](/help/mcp)).
 - A skill doesn't show after \`/\`: it may be **Chat only** or **Agent only** for the other mode, or switched off (Manage → Tools → Skills).
 
 ## Cloud providers refused

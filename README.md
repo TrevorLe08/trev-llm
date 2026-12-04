@@ -75,9 +75,9 @@ It is a web app served from your own computer (a Node.js server and a React page
 
 | | |
 |---|---|
-| 📚 **Notebooks** | NotebookLM-style study spaces: up to 300 sources (PDF, Word, PowerPoint, Excel, text, pictures), answers with page citations that are checked against the passages, search by keyword and by meaning, summaries of whole books |
+| 📚 **Notebooks** | NotebookLM-style study spaces: up to 300 sources (PDF, Word, PowerPoint, Excel, text, pictures), answers with page citations that are checked against the passages, search by keyword and by meaning, summaries of whole books, new sources found on the web or in academic databases |
 | 🔎 **Scanned books** | Scanned PDFs are read with OCR on your computer (Tesseract), several pages at a time, at no token cost |
-| 🧠 **Studio** | Study guide (with summary, key points, FAQ and tables), flashcards, quiz (with an Extend mode that writes new problems), mind map, infographic (11 styles, Concise to Detailed), slides (10 looks, Presenter or Detailed, full-screen Present, revise one slide) and podcast |
+| 🧠 **Studio** | Study guide (with summary, key points, FAQ and tables), flashcards, quiz (with an Extend mode that writes new problems), mind map, infographic (11 styles, Concise to Detailed), slides (10 looks, Presenter or Detailed, full-screen Present, revise one slide), podcast, and a compare table and research report across sources |
 | 🎬 **Videos** | Narrated explainer videos as MP4: slides in 10 looks with drawn pictures, one narrator, from Brief (~1 min) to Long (~9 min), each slide fading into the next; encoded on your computer by ffmpeg in seconds |
 | 🎧 **Podcasts** | Six formats (deep dive, brief, critique, debate, talk show, lesson) by 1 to 4 voices, short to long, read aloud with free Edge voices or Gemini and OpenAI voices, with a waveform player and the script beside it |
 | 🤖 **Agent** | Multi-step work in local multi-folder projects (read and edit files, run commands and dev servers in the background, read the web, review every change as a diff, undo a run or one file), on your notebooks (notes, study plans, Studio items) or inside the app, with approval levels, a live browser view, notebook citations you can click, subagents on the run's model or one you name, and **Ultracode** with parallel worker subagents |
@@ -91,7 +91,22 @@ It is a web app served from your own computer (a Node.js server and a React page
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark, frosted side panels; your own palette, font and background picture or looping video; **Lite mode** for slower computers |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides in Vietnamese and English |
 
-## What's new in 1.2.4
+## What's new in 1.3.0
+
+1.3.0 also carries everything planned for 1.2.4, which was not released on its own (listed after the new items).
+
+- **Find sources on the web:** a search box at the top of a notebook's **Sources** looks for **Web**, **News** or **Academic** sources. **Search** finds about ten in under a minute; **Deep research** plans, reads the pages and writes a report. Both run in the background, then **Discover sources** lets you tick what to import (a PDF as a file, a page as its text). **Add sources** suggests searches from your sources' names, and a notebook chat can find sources when you ask ("find more sources on…").
+- **Academic search:** Semantic Scholar, arXiv, OpenAlex, Crossref and PubMed, merged so each paper shows once, with open PDFs found through Unpaywall. Papers are only read from their publisher or an open archive.
+- **Web search engines:** **Manage → Tools → Web search** sets the engines that the Agent's `web_search` and a notebook's search try, for Web, News and Academic. They go in your order, the next one taking over when one is out of credit, refused, failing or at its daily limit. Add the search tool of an MCP server (Tavily, Exa, Brave…) as an engine.
+- **Compare table** (Studio): one row per source, one column per question, every answer resting on a checked passage. A column's answers can be sorted into agree / may conflict / different conditions / only one source. Export to CSV or Markdown, or save as a note.
+- **Research report** (Studio): an outline suggested from the sources for you to edit, then each section written from its passages with checked quotes. It is laid out as a document with contents, tables and figures, at **Standard**, **Detailed** or **Interactive** depth (charts, plus a mind map, quiz or flashcards where they help), and saved as a note.
+- **Studio:** tiles grouped as Study, Present and Analyse; a type filter on what was made; Studio cards in chats and reports fold away.
+- **MCP:** a curated catalog of over a hundred servers in groups (Search, Research & study, Browser, Apps, Design & web, On this computer…), with a logo each. A multi-choice group filter, a search of the official **MCP Registry**, and an add form that takes the command as one line.
+- **Skills:** a grid split into On and Off, a **Create** menu (with the Agent, a form you fill in, a .zip or a folder) and a **⋯** menu per skill: Use now, Edit with the Agent, Edit manually, Download, Replace with a .zip, Available in, Turn off, Delete. The Agent edits one file of a skill at a time (`skill_write`).
+- **Built-in skills:** **trev-search-lite** comes installed; **trev-brainstorming**, **trev-perspective** and **trev-prompt** wait under **Suggested** with a **+**.
+- **Agent:** the browser view has an in-page Stop and shows the pointer; notebook tools add a source by its URL and no longer overwrite a note unless asked.
+
+### Also in 1.3.0 (planned for 1.2.4)
 
 - **Providers:** **Settings → Providers** is now a catalog in three groups (Cloud, Local, API Key Providers) with **All / Cloud / Local / Paid** tabs; click a card to connect it, or add any **OpenAI**, **Anthropic** or **Google Compatible** server. Each provider has its own page with **Connection**, **Models** and **Guardrails** tabs, and **Test All** checks every connection at once.
 - **Guardrails for paid API keys:** a provider marked **Paid** is never picked by **Auto** or used for titles and summaries (**Manual pick only**), stops at a **daily token limit** (500,000 by default, with **Allow once**), gives agent runs their own step and token limits, asks before a prompt over 80,000 tokens, and halts a loop of fast requests or repeated errors. **Unrestricted** turns them off; **Reset defaults** brings them back.
@@ -246,6 +261,8 @@ A notebook holds **sources** (up to 300, notes included) and the chats about the
 - **Infographic:** one long poster of numbers, charts and ideas, drawn by the app (its text is always spelled right, maths as plain text), in 11 styles and three detail levels; quotes that could not be checked carry an amber **!**. Download SVG or PNG with the font inside.
 - **Video:** the slides with one narrator reading each slide's notes, from Brief (~1 min, 4 to 5 slides) to Long (8 to 9 min); each slide fades into the next and it ends on the logo scene. The MP4 is made by ffmpeg on your computer.
 - **Podcast:** six formats (deep dive, brief, critique, debate, talk show, lesson) by 1 to 4 voices, short, medium or long. The script is written first, then each line is read with the **Voice** model. The player has a waveform, speed, volume, and the script with the current line lit up. The audio is kept in `server/data/studio-audio/`.
+- **Find sources:** the box at the top of **Sources** searches the web, news or academic databases (**Search**, about ten sources in under a minute, or **Deep research** with a report); tick what to import in **Discover sources**.
+- **Compare table** and **Research report** (Studio, **Analyse**): one row per source and one column per question, or a report written section by section from an outline you edit, each answer resting on a checked passage.
 - Deleting a source or a notebook never deletes a file that a Trev, a chat or another notebook still uses.
 
 ### Agent
@@ -267,7 +284,7 @@ The page looks like a new chat: the message box at the bottom (with **Approval**
 
 - **Background commands:** a dev server or a watcher starts with `background: true`; the agent reads its new output (`command_output`), screenshots the page, and stops it (`command_stop`). Up to 5 per folder; they stop with **Stop** or when the app closes.
 - **Clicking through a page:** `browser_open` opens a local page (a dev server, or an .html file of the folder) in a headless browser and returns its text with a number on every button, link and field; `browser_click`, `browser_type`, `browser_press` (keys, held or combined), `browser_drag` (the mouse) and `browser_batch` (several steps, scrolling included, in one call) act on it, and `browser_open` with a device or size and no address tries the open page at another window size, so models without vision can use it; `browser_snapshot` with `look` shows the page as a picture to one that can see. A browser view beside the chat shows the page live, with the agent's pointer moving, scrolling and typing on it. Clicks and typing ask first, except under **Never ask**; links that leave this computer are not followed.
-- **Web:** `web_search` (DuckDuckGo, no key) and `web_fetch` (HTML, text, JSON, PDF). Each search and each new domain asks first, except under **Never ask**; Local only mode removes both tools.
+- **Web:** `web_search` (the engines of **Manage → Tools → Web search** in your order: DuckDuckGo with no key, MCP search tools such as Tavily or Exa, academic databases) and `web_fetch` (HTML, text, JSON, PDF). Each search and each new domain asks first, except under **Never ask**; Local only mode removes both tools.
 - **Documents:** `ws_read` reads the text of PDF, Word, PowerPoint and Excel files in the folder; `ws_search` can return lines around each hit.
 - **Review and Undo:** before each run the folder is snapshotted with Git in the app's own repository (your `.git` is untouched). The run's **Files** tab lists every file changed since a run (U/M/D, lines added and removed), opens a diff of each, shows the folder tree, and undoes a run or a single file. Deleting a message can put the folder back as it was before it; files you edited yourself are kept.
 - **AGENTS.md** (or `AGENT.md`, `CLAUDE.md`) at the folder's root holds its rules, and the agent adds to it when you say "remember…".
@@ -292,10 +309,11 @@ A **Trev** (a project) has **instructions** and **sources**: single files or who
 
 ### MCP, skills and /compact
 
-Both live under **Manage → Tools** (`/tools/skills`, `/tools/mcp`).
+All three live under **Manage → Tools** (`/tools/skills`, `/tools/mcp`, `/tools/search`).
 
-- **MCP:** stdio servers (a command such as `npx -y @modelcontextprotocol/server-filesystem <folder>`) or HTTP servers (URL and headers, or OAuth **Sign in** for servers such as Notion). A Claude Desktop `mcpServers` JSON can be pasted in.
-- **Skills:** folders with a `SKILL.md` (front matter `name`, `description`) and optional `scripts/`, `references/`, `assets/`, added as a `.zip` or a folder (picked, or dropped onto the Skills tab). Type `/skill-name` anywhere in a message to use one. Each skill's **Availability** is Chat & Agent, Chat only or Agent only (front matter `scope`; skills with `scripts/` default to Agent only), and **Manual only** (`manual: true`) keeps it out of the prompt until you call it. Only the Agent runs skill scripts. The Agent can also make a skill for you (`skill_create`): it writes `SKILL.md` and any scripts, then tests them with `skill_run`.
+- **MCP:** a catalog of servers in groups (add one with its key, or sign in), a search of the official MCP Registry, or your own: stdio servers (a command such as `npx -y @modelcontextprotocol/server-filesystem <folder>`) or HTTP servers (URL and headers, or OAuth **Sign in** for servers such as Notion). A Claude Desktop `mcpServers` JSON can be pasted in.
+- **Skills:** folders with a `SKILL.md` (front matter `name`, `description`) and optional `scripts/`, `references/`, `assets/`, added as a `.zip` or a folder (picked, or dropped onto the Skills tab). Type `/skill-name` anywhere in a message to use one. Each skill's **Availability** is Chat & Agent, Chat only or Agent only (front matter `scope`; skills with `scripts/` default to Agent only), and **Manual only** (`manual: true`) keeps it out of the prompt until you call it. Only the Agent runs skill scripts. **Create** makes one with the Agent or a form; each skill's **⋯** menu edits, downloads, replaces or deletes it. The Agent can make a skill for you (`skill_create`), writing `SKILL.md` and any scripts and testing them with `skill_run`, and edit one file at a time (`skill_write`). **trev-search-lite** comes installed; three more built-in skills wait under **Suggested**.
+- **Web search:** the engines `web_search` tries, per kind (Web, News, Academic), in order, each with a daily limit; MCP search tools are added here as engines.
 - Every MCP tool call and script run asks first (Allow / Always allow / Deny).
 - **/compact** summarises a long chat so the next messages send far fewer tokens.
 
