@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { Popover } from 'radix-ui';
-import { Search } from 'lucide-react';
-import { LOGOS, LOGO_PREFIX, pickedIcon, type Icon } from '@/lib/model-icons.ts';
+import { ImageUp, Search } from 'lucide-react';
+import { isImage, LOGOS, LOGO_PREFIX, pickedIcon, type Icon } from '@/lib/model-icons.ts';
+import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { EmojiPicker } from '@/components/layout/EmojiPicker.tsx';
 import { cn } from '@/lib/utils';
@@ -18,9 +19,10 @@ const GROUPS = [
 
 // The icon button beside a model or provider; it opens a picker of company logos and emoji. `guess` is what shows when
 // nothing is picked, `onPick(null)` goes back to it; `fallback` is drawn instead of the robot when there is no guess.
-export default function IconPicker({ name, icon, guess, onPick, size = 'size-4', modal, fallback }: { name: string; icon?: string; guess: Icon | null; onPick: (icon: string | null) => void; size?: string; modal?: boolean; fallback?: ReactNode }) {
+// `images`: a picture of one's own may be picked too (uploaded, or by its address).
+export default function IconPicker({ name, icon, guess, onPick, size = 'size-4', modal, fallback, images }: { name: string; icon?: string; guess: Icon | null; onPick: (icon: string | null) => void; size?: string; modal?: boolean; fallback?: ReactNode; images?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<'logos' | 'emoji'>(icon && !icon.startsWith(LOGO_PREFIX) ? 'emoji' : 'logos');
+  const [tab, setTab] = useState<'logos' | 'emoji' | 'image'>(icon && isImage(icon) ? 'image' : icon && !icon.startsWith(LOGO_PREFIX) ? 'emoji' : 'logos');
   const [group, setGroup] = useState<(typeof GROUPS)[number][0]>('popular');
   const [q, setQ] = useState('');
   const query = q.trim().toLowerCase();
@@ -53,7 +55,7 @@ export default function IconPicker({ name, icon, guess, onPick, size = 'size-4',
           className="z-50 w-[392px] max-w-[calc(100vw-1rem)] rounded-lg border bg-popover p-2 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
           <div className="mb-2 flex items-center gap-1" role="tablist">
-            {(['logos', 'emoji'] as const).map((t) => (
+            {(images ? (['logos', 'emoji', 'image'] as const) : (['logos', 'emoji'] as const)).map((t) => (
               <button
                 key={t}
                 role="tab"
@@ -61,7 +63,7 @@ export default function IconPicker({ name, icon, guess, onPick, size = 'size-4',
                 onClick={() => setTab(t)}
                 className={cn('cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground', tab === t && 'bg-accent text-foreground')}
               >
-                {t === 'logos' ? 'Logos' : 'Emoji'}
+                {t === 'logos' ? 'Logos' : t === 'emoji' ? 'Emoji' : 'Image'}
               </button>
             ))}
             <Button size="sm" variant="ghost" className="ml-auto h-7 text-xs" disabled={!icon} onClick={() => pick(null)} title="Back to the icon guessed from the name">
@@ -98,11 +100,73 @@ export default function IconPicker({ name, icon, guess, onPick, size = 'size-4',
                 {!shown.length && <p className="col-span-8 py-8 text-center text-sm text-muted-foreground">No logo matches.</p>}
               </div>
             </>
-          ) : (
+          ) : tab === 'emoji' ? (
             <EmojiPicker onPick={pick} height={360} />
+          ) : (
+            <ImageTab current={icon && isImage(icon) ? icon : undefined} onPick={pick} />
           )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+// A picture made small (64 px, PNG) in the browser, so it is stored with the server and shown without going online.
+async function shrink(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const k = 64 / Math.max(img.naturalWidth || 64, img.naturalHeight || 64);
+    const w = Math.max(1, Math.round((img.naturalWidth || 64) * k));
+    const h = Math.max(1, Math.round((img.naturalHeight || 64) * k));
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    c.getContext('2d')!.drawImage(img, (64 - w) / 2, (64 - h) / 2, w, h);
+    return c.toDataURL('image/png');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// The Image tab: upload a picture, or give the address of one (it is then loaded from there each time it is shown).
+function ImageTab({ current, onPick }: { current?: string; onPick: (icon: string) => void }) {
+  const [address, setAddress] = useState(current?.startsWith('https://') ? current : '');
+  const [error, setError] = useState('');
+  const ok = /^https:\/\/\S+$/i.test(address.trim()) && address.trim().length <= 2000;
+  return (
+    <div className="grid gap-3 p-1 text-sm">
+      <label className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed p-5 text-center text-muted-foreground hover:bg-accent/50 focus-within:ring-[3px] focus-within:ring-ring/50">
+        {current ? <img src={current} alt="" referrerPolicy="no-referrer" className="size-10 rounded object-contain" /> : <ImageUp className="size-6" />}
+        <span>Upload a picture (PNG, JPG, SVG, WebP)</span>
+        <input
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+          className="sr-only"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (!f) return;
+            if (f.size > 5 * 1024 * 1024) return setError('That picture is over 5 MB.');
+            try {
+              onPick(await shrink(f));
+            } catch {
+              setError('That file could not be read as a picture.');
+            }
+          }}
+        />
+      </label>
+      <div className="grid gap-1.5">
+        <span className="text-xs text-muted-foreground">Or the address of a picture (https):</span>
+        <div className="flex gap-1.5">
+          <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="https://example.com/logo.png" className="h-8 text-xs" aria-label="Address of a picture" />
+          <Button size="sm" className="h-8" disabled={!ok} onClick={() => onPick(address.trim())}>
+            Use
+          </Button>
+        </div>
+      </div>
+      {error && <p className="text-xs text-destructive">{error}</p>}
+    </div>
   );
 }

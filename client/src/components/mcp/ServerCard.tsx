@@ -47,6 +47,7 @@ export default function ServerCard({ s, onChanged, onEdit, expanded = false }: {
             {st.state === 'error' && <Badge variant="destructive">Connection error</Badge>}
             {st.state === 'off' && <Badge variant="outline">Off</Badge>}
             {st.state === 'needs_auth' && <Badge variant="outline">Needs sign-in</Badge>}
+            {st.state === 'connecting' && <Badge variant="outline">Connecting…</Badge>}
           </div>
           <code className="block truncate text-xs text-muted-foreground" title={s.transport === 'stdio' ? [s.command, ...s.args].join(' ') : s.url}>
             {s.transport === 'stdio' ? [s.command, ...s.args].join(' ') : s.url}

@@ -5,6 +5,7 @@ import { RouteError } from '@/pages/RouteError.tsx';
 import { conversationQuery, mcpQuery, modelsQuery, notebooksQuery, projectsQuery, providersQuery, queryClient, skillsQuery } from '@/api/queries.ts';
 import { useStore } from '@/state/store.ts';
 import SkillDetail from '@/pages/SkillDetailPage.tsx';
+import SkillFormPage from '@/pages/SkillFormPage.tsx';
 import ToolsPage from '@/pages/ToolsPage.tsx';
 import ModelsPage from '@/pages/ModelsPage.tsx';
 import UsagePage from '@/pages/UsagePage.tsx';
@@ -93,6 +94,8 @@ export const router = createBrowserRouter([
       { path: 'mcp', element: <Navigate to="/tools/mcp" replace /> },
       { path: 'skills', element: <Navigate to="/tools/skills" replace /> },
       { path: 'skills/:name', element: <SkillDetail />, loader: () => (void queryClient.prefetchQuery(skillsQuery), null) },
+      { path: 'skills/:name/edit', element: <SkillFormPage />, loader: () => (void queryClient.prefetchQuery(skillsQuery), null) },
+      { path: 'new-skill', element: <SkillFormPage /> },
       { path: 'settings', element: <Navigate to="/settings/providers" replace /> },
       { path: 'settings/providers/:providerId', element: <ProviderDetailPage />, loader: () => (void queryClient.prefetchQuery(providersQuery), null) },
       { path: 'settings/:tab', element: <SettingsPage />, loader: () => (void queryClient.prefetchQuery(providersQuery), null) },

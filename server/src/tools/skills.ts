@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { unzipSync } from 'fflate';
+import { unzipSync, zipSync } from 'fflate';
 import YAML from 'yaml';
 import { all, run, SKILLS_DIR } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
@@ -65,10 +65,12 @@ function parseManual(meta: Record<string, unknown>): boolean | undefined {
   return undefined;
 }
 
+const FRONT_MATTER = /^---\r?\n([\s\S]*?)\r?\n---/;
+
 function readMeta(dir: string) {
   const file = path.join(dir, 'SKILL.md');
   if (!existsSync(file)) return null;
-  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(file, 'utf8'))?.[1];
+  const fm = FRONT_MATTER.exec(readFileSync(file, 'utf8'))?.[1];
   let meta: Record<string, unknown> = {};
   try {
     meta = ((fm && YAML.parse(fm)) || {}) as Record<string, unknown>;
@@ -327,7 +329,7 @@ const safeName = (s: string) => s.replace(/[^\w.-]+/g, '-').replace(/^[.-]+/, ''
 const MAX_ZIP_FILES = 2000;
 const MAX_ZIP_UNPACKED = 100 * 1024 * 1024;
 
-export function installZip(buf: Uint8Array, zipName: string) {
+export function installZip(buf: Uint8Array, zipName: string, into?: string) {
   let count = 0;
   let seenBytes = 0;
   let files: Record<string, Uint8Array>;
@@ -349,12 +351,13 @@ export function installZip(buf: Uint8Array, zipName: string) {
     actualBytes += data.byteLength;
     if (actualBytes > MAX_ZIP_UNPACKED) throw new HttpError(413, 'The zip is larger than 100 MB once unpacked');
   }
-  return installFiles(files, zipName.replace(/\.zip$/i, ''));
+  return installFiles(files, zipName.replace(/\.zip$/i, ''), into);
 }
 
 // Installs every skill (folder holding SKILL.md) found in files keyed by relative path ("my-skill/scripts/a.py"),
-// coming from a .zip or an uploaded folder, into data/skills/<folder>. Returns the folder names.
-export function installFiles(files: Record<string, Uint8Array>, fallbackName: string): string[] {
+// coming from a .zip or an uploaded folder, into data/skills/<folder>. Returns the folder names. `into`: the folder of an
+// installed skill the upload replaces (Replace in the skill's menu), whatever the upload's own folder is called.
+export function installFiles(files: Record<string, Uint8Array>, fallbackName: string, into?: string): string[] {
   const paths = Object.keys(files).filter((p) => !p.endsWith('/') && !p.startsWith('__MACOSX/'));
   if (paths.length > 2000) throw new HttpError(400, 'Too many files (max 2000)');
   // Outermost SKILL.md folders only; a SKILL.md nested inside another skill belongs to that skill.
@@ -364,9 +367,10 @@ export function installFiles(files: Record<string, Uint8Array>, fallbackName: st
     .sort((a, b) => a.length - b.length)
     .filter((r, i, arr) => !arr.slice(0, i).some((o) => r.startsWith(o)));
   if (!roots.length) throw new HttpError(400, 'SKILL.md not found');
+  if (into !== undefined && roots.length !== 1) throw new HttpError(400, `Replace takes one skill, and this upload holds ${roots.length}`);
   // Plan every write first so a bad entry rejects the whole zip before anything touches disk.
   const plan = roots.map((prefix) => {
-    const folder = safeName(prefix ? path.basename(prefix) : fallbackName);
+    const folder = into ?? safeName(prefix ? path.basename(prefix) : fallbackName);
     const dest = path.join(SKILLS_DIR, folder);
     const writes = paths
       .filter((x) => x.startsWith(prefix))
@@ -389,6 +393,78 @@ export function installFiles(files: Record<string, Uint8Array>, fallbackName: st
     }
   }
   return plan.map((p) => p.folder);
+}
+
+const MAX_EDIT = 1024 * 1024;
+
+// A text file of the skill saved from the app's editor (files already there only) or by the Agent's skill_write
+// (`create`: a new file too, its folders made). Never over a binary file.
+export function writeSkillFile(skill: Pick<Skill, 'dir'>, rel: string, text: string, create = false) {
+  if (Buffer.byteLength(text) > MAX_EDIT) throw new HttpError(413, 'The file is larger than 1 MB');
+  const base = realpathSync(skill.dir);
+  const fresh = path.resolve(base, rel);
+  if (create && !existsSync(fresh)) {
+    if (!fresh.startsWith(base + path.sep)) throw new HttpError(400, `Path is outside the skill: ${rel}`);
+    mkdirSync(path.dirname(fresh), { recursive: true });
+    // a folder on the way that links out of the skill
+    if (!(realpathSync(path.dirname(fresh)) + path.sep).startsWith(base + path.sep)) throw new HttpError(400, `Path is outside the skill: ${rel}`);
+    return writeFileSync(fresh, text);
+  }
+  const target = inside(skill.dir, rel);
+  if (statSync(target).isDirectory()) throw new HttpError(400, `${rel} is a folder`);
+  if (readFileSync(target).subarray(0, 8000).includes(0)) throw new HttpError(400, `${rel} is not a text file`);
+  writeFileSync(target, text);
+}
+
+// SKILL.md from its front matter and instructions, as the form and the Agent's skill_create write it.
+export const skillMd = (meta: Record<string, unknown>, instructions: string) => `---\n${YAML.stringify(meta)}---\n\n${instructions.trim()}\n`;
+
+const FORM_NAME = /^[^\s/\\]{1,64}$/; // typed after "/": no spaces or slashes
+
+// A skill saved from the app's form: SKILL.md from its fields (an edit keeps the other front matter keys: scope,
+// manual…), files added, keyed by their path in the skill, and files removed. `dir`: the skill edited; none makes a
+// new one, in a folder named after it, never over one already there. Every path is checked before anything is written.
+export function saveSkillForm(f: { name: string; description: string; instructions: string; files: Record<string, Uint8Array>; remove: string[] }, dir?: string): string {
+  const name = f.name.trim();
+  if (!FORM_NAME.test(name)) throw new HttpError(400, 'The name must be one word of up to 64 characters, with dashes instead of spaces (e.g. meeting-notes)');
+  if (!f.instructions.trim()) throw new HttpError(400, 'Write the instructions: what the AI should do with this skill');
+  const dest = dir ?? path.join(SKILLS_DIR, safeName(name));
+  if (!dir && existsSync(dest)) throw new HttpError(409, `A skill folder "${path.basename(dest)}" already exists: pick another name`);
+  const writes = Object.entries(f.files).map(([rel, data]) => {
+    const clean = rel.replaceAll('\\', '/').replace(/^\.?\//, '');
+    const out = path.resolve(dest, clean);
+    if (!out.startsWith(dest + path.sep) || clean === 'SKILL.md') throw new HttpError(400, `Invalid file path: ${rel}`);
+    return [out, data] as const;
+  });
+  const removes = dir ? f.remove.filter((r) => r !== 'SKILL.md').map((r) => inside(dest, r)) : [];
+  let meta: Record<string, unknown> = {};
+  if (dir) {
+    try {
+      meta = (YAML.parse(FRONT_MATTER.exec(readFileSync(path.join(dir, 'SKILL.md'), 'utf8'))?.[1] ?? '') as Record<string, unknown> | null) ?? {};
+    } catch {
+      // broken front matter: written anew from the form
+    }
+  }
+  for (const r of removes) rmSync(r, { recursive: true, force: true });
+  mkdirSync(dest, { recursive: true });
+  for (const [out, data] of writes) {
+    mkdirSync(path.dirname(out), { recursive: true });
+    writeFileSync(out, data);
+  }
+  writeFileSync(path.join(dest, 'SKILL.md'), skillMd({ ...meta, name, description: f.description.trim() }, f.instructions));
+  return dest;
+}
+
+// The whole skill folder as a .zip whose top folder is the skill's, as an upload expects it.
+export function zipSkill(skill: Pick<Skill, 'dir'>): Uint8Array {
+  const top = path.basename(skill.dir);
+  const files: Record<string, Uint8Array> = {};
+  for (const rel of readdirSync(skill.dir, { recursive: true }) as string[]) {
+    const full = path.join(skill.dir, rel);
+    if (/(^|[\\/])(node_modules|\.git|__pycache__|\.venv)([\\/]|$)/.test(rel) || !statSync(full).isFile()) continue;
+    files[`${top}/${rel.replaceAll('\\', '/')}`] = readFileSync(full);
+  }
+  return zipSync(files);
 }
 
 export function removeSkill(dir: string) {

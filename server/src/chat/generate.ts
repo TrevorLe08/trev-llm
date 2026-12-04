@@ -147,7 +147,7 @@ export const SUBAGENT_ASKED = /sub[\s_-]?agents?/i;
 // Kimi asked to "làm web game" got no browser_ tools: "web", "html" and "game" alone now count too.
 export const BROWSER_ASKED = /\b(browser|web|website|web ?page|web ?site|web ?app|html|css|game|localhost|https?:\/\/|url|click|log ?in|sign ?in|form|ui|frontend|front-end|dev server)\b|trình duyệt|trang web|giao diện|đăng nhập|trò chơi|bấm|nhấn/i;
 // A task about the app itself (its Trevs, notebooks, MCP, skills, Help): only then, or with no folder, does a run get
-// app_overview and app_help; a task about skills gets skill_create. Their defs go with every round of a run.
+// app_overview and app_help; a task about skills gets skill_create and skill_write. Their defs go with every round of a run.
 export const APP_ASKED = /\b(trevs?|notebooks?|mcp|skills?|help|settings?|manage|app)\b|trev llm|ứng dụng|cài đặt|hướng dẫn|cách dùng|sổ tay/i;
 export const SKILL_ASKED = /\bskills?\b|skill\.md|kỹ năng/i;
 
@@ -408,7 +408,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const nbTools = !!agent && (agent.notebooks || !!conv.notebook_id || ((!hasFolders || mentionsNb) && hasAnyNb));
     // like the browser's: on when the task asks, or once a run of this chat used them
     const usedBefore = (re: RegExp) => history.some((m) => !!m.steps_json && re.test(m.steps_json));
-    const appUse = { app: !hasFolders || APP_ASKED.test(lastUserText) || usedBefore(/"app_(overview|help)"/), skill: SKILL_ASKED.test(lastUserText) || usedBefore(/"skill_create"/) };
+    const appUse = { app: !hasFolders || APP_ASKED.test(lastUserText) || usedBefore(/"app_(overview|help)"/), skill: SKILL_ASKED.test(lastUserText) || usedBefore(/"skill_(create|write)"/) };
     const check: SelfCheck = { note: '', todo, todoLeft: todo.filter((i) => i.status !== 'completed').length }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
     let trackNbUsage: ((usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void) | undefined;
     let subRound!: SubRound; // a helper's model request (agent/sub.ts): set below, once the model and its price are known

@@ -526,7 +526,7 @@ Ba dòng của thẻ **Study** (bấm là bật **Notebooks** và điền sẵn 
 
 ## Làm trong app
 
-Lượt nào cũng làm được: xem Trev, notebook, MCP server, skill (bật, tắt, lỗi gì); **tra Help** (đúng các bài này) khi bạn hỏi cách dùng app (hai việc này có khi task nói về app, hoặc lượt chạy không có folder); **tạo skill** khi task nhắc đến skill (\`skill_create\`, xem [Skills](/help/skills)). Agent không thêm MCP server, không bật tắt MCP hay skill. Muốn agent dùng tool MCP hay skill thì bật **Tools**.
+Lượt nào cũng làm được: xem Trev, notebook, MCP server, skill (bật, tắt, lỗi gì); **tra Help** (đúng các bài này) khi bạn hỏi cách dùng app (hai việc này có khi task nói về app, hoặc lượt chạy không có folder); **tạo hoặc sửa skill** khi task nhắc đến skill (\`skill_create\`, \`skill_write\`, xem [Skills](/help/skills)). Agent không thêm MCP server, không bật tắt MCP hay skill. Muốn agent dùng tool MCP hay skill thì bật **Tools**.
 
 ## AGENTS.md: luật và trí nhớ của folder
 
@@ -920,7 +920,7 @@ Vào **Manage → Tools → MCP**. Công cụ chỉ được đưa cho AI khi n�
 
 ## Thêm máy chủ
 
-Trang chia thành nhóm như trang Providers: **Search**, **Research & study** (Hugging Face, arXiv, Wikipedia, Context7), **Browser**, **Apps** (Notion, GitHub, Linear, Atlassian, Todoist, Any.do, Granola, Airtable, ClickUp, monday.com, Dropbox, Zapier), **Design & web** (Canva, Miro, Figma, Picsart, Webflow, Wix) — hai nhóm này đăng nhập sau khi thêm — và **On this computer** (thư mục, bộ nhớ). Bấm một máy chủ chưa thêm (dấu **+**): lệnh hoặc URL đã điền sẵn, bạn chỉ dán API key (có link **Get one** để lấy) hoặc chọn thư mục, rồi **Add**. Máy chủ đã thêm hiện số công cụ; bấm vào để bật tắt từng công cụ, sửa hay xoá. Máy chủ ngoài danh sách nằm ở nhóm **Custom**.
+Trang có hơn trăm máy chủ, chia nhóm như trang Providers: **Search**, **Research & study** (arXiv, Semantic Scholar, OpenAlex, PubMed, Crossref, Wikipedia, Consensus…), **Browser**, **Apps** (Notion, GitHub, Todoist, Make, ghi chú cuộc họp…), **Design & web** (Canva, Miro, Figma, Gamma…), **Developer**, **Data & analytics**, **Sales & marketing**, **Finance**, **Video & media**, **Travel, jobs & more**, và **On this computer** (thư mục, bộ nhớ). Phần lớn là máy chủ trên web: đăng nhập sau khi thêm; vài cái không cần gì (draw.io, Excalidraw, Microsoft Learn…). Bấm một máy chủ chưa thêm (dấu **+**): lệnh hoặc URL đã điền sẵn, bạn chỉ dán API key (có link **Get one** để lấy) hoặc chọn thư mục, rồi **Add**. Máy chủ đã thêm hiện số công cụ; bấm vào để bật tắt từng công cụ, sửa hay xoá. Máy chủ ngoài danh sách nằm ở nhóm **Custom**. Bấm tiêu đề một nhóm để gập nó lại; trang nhớ lần sau.
 
 ## Tìm trong MCP Registry
 
@@ -930,7 +930,7 @@ Máy chủ khác, bấm **Custom server**:
 
 ![Hộp thoại Add MCP server](help:mcp-add)
 
-- **Name and icon:** tên bạn đặt (để trống thì lấy theo tên gói hoặc tên miền). Bấm ô icon để chọn logo hoặc emoji, cho dễ phân biệt hai máy chủ, như hai key Tavily. Máy chủ đã thêm cũng đổi icon được: bấm icon ở đầu hộp chi tiết của nó.
+- **Name and icon:** tên bạn đặt (để trống thì lấy theo tên gói hoặc tên miền). Máy chủ có sẵn trong danh sách giữ logo của nó. Máy chủ ở nhóm **Custom** thì bấm ô icon để chọn logo, emoji hoặc ảnh của bạn (**Image**: tải ảnh lên, hoặc dán link https của ảnh); đã thêm rồi thì bấm icon ở đầu hộp chi tiết.
 - **On this computer:** dán nguyên dòng lệnh như trang của máy chủ ghi, ví dụ \`uvx arxiv-mcp-server\`; đường dẫn có dấu cách thì đặt trong ngoặc kép. **On the web (URL):** dán URL (Streamable HTTP), thêm header nếu cần. Dán URL vào ô lệnh thì app tự chuyển sang URL. Server cần đăng nhập (như Notion, \`https://mcp.notion.com/mcp\`) hiện nút **Sign in** trên thẻ: đăng nhập ở trang mở ra rồi quay lại; app giữ phiên đăng nhập.
 - **Environment variables / Headers:** bấm **Add a variable** (hoặc **Add a header**), điền tên và giá trị. Khi sửa, giá trị đã lưu không hiện ra; để trống là giữ nguyên.
 
@@ -957,11 +957,15 @@ Vào **Manage → Tools → Skills** (ô lọc tìm skill theo tên hoặc mô t
 
 ## Thêm skill
 
-- **Upload file .zip:** một hay nhiều skill (tối đa 50 MB).
-- **Upload folder:** một thư mục skill, hoặc thư mục chứa nhiều skill (tối đa 100 MB).
+Nút **Create** (góc trên bên phải) gom mọi cách thêm:
+
+- **Create with the Agent:** mở Agent với câu "Make a skill that …" sẵn trong ô; viết nốt rồi gửi.
+- **Write it yourself:** một form gồm **Name**, **Description** và **Instructions**, không phải tự gõ front matter. **Add file** tạo file reference, script hoặc asset trong đúng thư mục (\`references/\`, \`scripts/\`, \`assets/\`) rồi mở ra để viết, hoặc tải file từ máy vào một thư mục. **Create** mở trang của skill mới.
+- **Upload a .zip:** một hay nhiều skill (tối đa 50 MB).
+- **Upload a folder:** một thư mục skill, hoặc thư mục chứa nhiều skill (tối đa 100 MB).
 - **Kéo thả:** thả một file \`.zip\` hay thư mục skill vào bất kỳ chỗ nào trên tab Skills để cài.
 - **Nhờ Agent:** "tạo skill biến biên bản họp thành báo cáo". Agent viết \`SKILL.md\` (kèm script nếu cần) vào Manage → Tools → Skills, bật nó, rồi chạy thử script bằng \`skill_run\` tới khi chạy được. Chế độ duyệt **Ask** thì hỏi trước; không ghi đè skill trùng tên trừ khi bạn bảo.
-- Trùng tên thư mục thì **thay** skill cũ. \`node_modules\`, \`.git\`, \`__pycache__\`, \`.venv\` bị bỏ qua.
+- Trùng tên thư mục thì **thay** skill cũ (thông báo ghi **Updated**). \`node_modules\`, \`.git\`, \`__pycache__\`, \`.venv\` bị bỏ qua.
 
 ## Cấu trúc
 
@@ -992,13 +996,13 @@ Hai dòng tuỳ chọn quyết định skill được dùng ở đâu và thế 
 
 ## Nơi dùng
 
-Trong trang của skill, **Availability** chọn **Chat & Agent**, **Chat only** hoặc **Agent only**, cùng công tắc **Manual only**. Danh sách ghi phạm vi của từng skill, nhãn **Manual** và nhãn **Scripts**. Gõ \`/\` chỉ hiện skill được phép ở chỗ bạn đang đứng (chat hay lượt agent). Trong chat, AI đọc \`SKILL.md\` và tài liệu tham khảo của skill; script chỉ chạy trong lượt Agent.
+Trong trang của skill, hoặc mục **Available in** ở menu **⋯** của nó, **Availability** chọn **Chat & Agent**, **Chat only** hoặc **Agent only**, cùng công tắc **Manual only**. Danh sách ghi phạm vi của từng skill, nhãn **Manual** và nhãn **Scripts**. Gõ \`/\` chỉ hiện skill được phép ở chỗ bạn đang đứng (chat hay lượt agent). Trong chat, AI đọc \`SKILL.md\` và tài liệu tham khảo của skill; script chỉ chạy trong lượt Agent.
 
 ## Dùng skill
 
 - Gõ \`/\` rồi chọn, hoặc gõ thẳng \`/meeting-notes\`. Nút **Tools** cần bật (trong chat notebook, chỉ skill bạn gọi rõ bằng \`/tên-skill\` mới được nạp, và bật **Tools** cho phép skill đó đọc thêm file đi kèm).
 - AI đọc skill bằng \`skill_read\`. Chỉ **Agent** chạy được script, bằng \`skill_run\` (python, node, powershell, bash, cmd; thư mục làm việc là thư mục skill); chat thường làm phần làm được rồi bảo bạn dùng Agent.
-- **Công tắc** bật tắt skill; **thùng rác** xoá.
+- Skill chia thành hai nhóm **On** và **Off**. Menu **⋯** của skill có: **Use now** (mở chat mới, hoặc Agent với skill chỉ dùng trong Agent, có sẵn \`/tên\` trong ô), **Edit with the Agent** (mở Agent với câu \`Edit the skill \"tên\": \` trong ô: nói cần đổi gì; nó chỉ ghi lại những file nó sửa, bằng \`skill_write\`), **Edit manually** (cùng form với Write it yourself, liệt kê các file để thêm, thay hoặc xoá; file văn bản nào cũng sửa được bằng nút bút chì ở tab **Contents**), **Download** (tải về file .zip để giữ hoặc chia sẻ), **Replace with a .zip** (bản mới vào đúng skill đó, dù thư mục tên gì), **Available in**, **Turn off** / **Turn on** và **Delete**.
 
 ## Quyền
 

@@ -4,9 +4,8 @@ import { fn } from '../chat/projects.ts';
 import { listServers, status } from '../tools/mcp.ts';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import YAML from 'yaml';
 import { SKILLS_DIR } from '../core/db.ts';
-import { checkSkill, installFiles, scanSkills } from '../tools/skills.ts';
+import { checkSkill, installFiles, scanSkills, skillMd, writeSkillFile } from '../tools/skills.ts';
 import { approvalOf, type ApprovalSrc } from './tools.ts';
 // The Help page's own text, so the agent explains the app as the user reads it there (the server and the client ship together).
 import { GUIDES } from '../../../client/src/components/help/guides.ts';
@@ -24,7 +23,7 @@ export const appPrompt = (o: { app: boolean; skill: boolean }) =>
     'You run inside the app Trev LLM.',
     o.app && 'app_overview lists what the user has in it: Trevs (projects), notebooks, MCP servers and skills.',
     o.app && "app_help reads the app's Help guides: read the matching one before you explain how the app works or where to click, and say what it says rather than guess.",
-    o.skill && 'skill_create makes a skill (SKILL.md with optional scripts/ and references/) in Manage → Skills, or rewrites one of yours with replace. Make one when the user asks, or offer it for a task they will repeat. Then test its scripts with skill_run and fix them until they work.',
+    o.skill && 'skill_create makes a skill (SKILL.md with optional scripts/ and references/) in Manage → Skills. Make one when the user asks, or offer it for a task they will repeat. Then test its scripts with skill_run and fix them until they work. To change a skill, read it with skill_read and save each file you change with skill_write; its other files stay.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -137,9 +136,7 @@ export function appAgentTools(o: { approval: ApprovalSrc; mustPlan: boolean; app
           const frontmatter: Record<string, unknown> = { name, description: String(a.description ?? '').trim() };
           if (a.scope === 'both' || a.scope === 'agent' || a.scope === 'chat') frontmatter.scope = a.scope;
           if (typeof a.manual === 'boolean') frontmatter.manual = a.manual;
-          const files: Record<string, Uint8Array> = {
-            'SKILL.md': new TextEncoder().encode(`---\n${YAML.stringify(frontmatter)}---\n\n${String(a.instructions ?? '').trim()}\n`),
-          };
+          const files: Record<string, Uint8Array> = { 'SKILL.md': new TextEncoder().encode(skillMd(frontmatter, String(a.instructions ?? ''))) };
           for (const f of extra) {
             const rel = String(f.path ?? '').replaceAll('\\', '/').replace(/^\.?\//, '');
             if (!rel || rel === 'SKILL.md') continue;
@@ -152,6 +149,37 @@ export function appAgentTools(o: { approval: ApprovalSrc; mustPlan: boolean; app
         },
       },
     ],
+    [
+      'skill_write',
+      {
+        def: fn(
+          'skill_write',
+          "Change one file of a skill already in the app (Manage → Skills), or add one: the file's whole new text. The skill's other files stay as they are. Read the skill with skill_read first.",
+          {
+            name: { type: 'string', description: 'The skill, by the name the user calls it with (/name)' },
+            path: { type: 'string', description: 'The file in the skill: SKILL.md (with its front matter between the --- lines kept), or e.g. references/style.md, scripts/convert.py' },
+            content: { type: 'string', description: "The file's whole new text" },
+          },
+          ['name', 'path', 'content'],
+        ),
+        approvalKey: writeKey,
+        run: async (a) => {
+          const skill = scanSkills().find((s) => s.name === String(a.name ?? ''));
+          if (!skill) return { ok: false, text: `No skill named "${String(a.name)}". app_overview lists the skills.` };
+          const rel = String(a.path ?? '').replaceAll('\\', '/').replace(/^\.?\//, '');
+          if (!rel) return { ok: false, text: 'Give the file path, e.g. SKILL.md' };
+          if (rel === 'SKILL.md' && !/^---\r?\n[\s\S]*?\r?\n---/.test(String(a.content ?? ''))) return { ok: false, text: 'SKILL.md must start with its front matter (---, name:, description:, ---): keep it from the file you read.' };
+          try {
+            writeSkillFile(skill, rel, String(a.content ?? ''), true);
+          } catch (e) {
+            return { ok: false, text: (e as Error).message };
+          }
+          const now = scanSkills().find((s) => s.dir === skill.dir);
+          const issues = now ? checkSkill(now).map((i) => `- ${i.level}: ${i.text}`) : [];
+          return ok([`Saved ${rel} in the skill ${now?.name ?? skill.name}.`, ...(issues.length ? ['Issues to fix:', ...issues] : [])].join('\n'));
+        },
+      },
+    ],
   ];
-  return list.filter(([n]) => (n === 'skill_create' ? o.skill !== false : o.app !== false));
+  return list.filter(([n]) => (n.startsWith('skill_') ? o.skill !== false : o.app !== false));
 }

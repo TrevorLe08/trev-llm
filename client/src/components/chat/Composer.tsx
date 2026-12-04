@@ -12,7 +12,7 @@ import { conversationQuery, notebookQuery, projectQuery, skillsQuery } from '@/a
 import { confirmCloudSend, confirmLargePaidPrompt, confirmSecretSend, useDestination } from '@/state/privacy.ts';
 import { estTokens } from '@/lib/tokens.ts';
 import { formatTokenCount, guardDisabledReasons, paidGuardStatus } from '@/lib/paid-guard.ts';
-import { onCompose, onReply, takeReply } from '@/components/ui-intelligent/compose.ts';
+import { onCompose, onReply, takeCompose, takeReply } from '@/components/ui-intelligent/compose.ts';
 import { addProjectFiles } from '@/state/projects.ts';
 import { addSources } from '@/state/notebooks.ts';
 import type { AgentOptions, Attachment } from '@/types.ts';
@@ -137,6 +137,11 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
     if (t) {
       setQuote(t);
       area.current?.focus();
+    }
+    const d = takeCompose(); // a skill's Use now that opened this chat
+    if (d) {
+      setText(d);
+      requestAnimationFrame(() => (area.current?.focus(), area.current?.setSelectionRange(d.length, d.length)));
     }
   }, []);
   // Typing after Esc brings the menu back; Esc only hides it for the current text.

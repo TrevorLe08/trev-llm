@@ -1,7 +1,7 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FileJson, Library, Plug, Plus, RefreshCw, Search } from 'lucide-react';
+import { type LucideIcon, Check, ChevronDown, FileJson, Library, ListFilter, Plug, Plus, RefreshCw, Search } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { mcpQuery } from '@/api/queries.ts';
 import type { McpServer } from '@/types.ts';
@@ -10,15 +10,16 @@ import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import ServerCard from '@/components/mcp/ServerCard.tsx';
 import ServerDialog from '@/components/mcp/ServerDialog.tsx';
 import ImportDialog from '@/components/mcp/ImportDialog.tsx';
-import { GROUP_ICON, McpLogo } from '@/components/mcp/McpLogo.tsx';
+import { GROUP_COLOR, GROUP_ICON, McpLogo } from '@/components/mcp/McpLogo.tsx';
 import IconPicker from '@/components/models/IconPicker.tsx';
 import { showError } from '@/state/store.ts';
 
-type Filter = 'all' | McpGroup | 'custom';
+type Filter = McpGroup | 'custom';
 
 // A server's state in a word or two, as Settings → Providers shows a provider's.
 function StatusPill({ s }: { s: McpServer }) {
@@ -26,6 +27,7 @@ function StatusPill({ s }: { s: McpServer }) {
   if (st.state === 'ok') return <Badge variant="success">{st.tools.filter((t) => t.enabled).length} tools</Badge>;
   if (st.state === 'error') return <Badge variant="destructive">Connection error</Badge>;
   if (st.state === 'needs_auth') return <Badge variant="warning">Needs sign-in</Badge>;
+  if (st.state === 'connecting') return <Badge variant="outline">Connecting…</Badge>;
   return <Badge variant="outline">Off</Badge>;
 }
 
@@ -42,7 +44,7 @@ function Row({ title, about, note, preset, server, added, onClick }: { title: st
       )}
     >
       <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border bg-muted/40">
-        <McpLogo preset={preset} icon={server?.icon} className="size-5" />
+        <McpLogo preset={preset} icon={preset ? undefined : server?.icon} className="size-5" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
@@ -58,15 +60,17 @@ function Row({ title, about, note, preset, server, added, onClick }: { title: st
   );
 }
 
-function Section({ icon, title, hint, children }: { icon: ReactNode; title: string; hint: string; children: ReactNode }) {
+// A group's heading folds it away (no frame around it); a search shows every group open.
+function Section({ icon, title, hint, open = true, onToggle, children }: { icon: ReactNode; title: string; hint: string; open?: boolean; onToggle?: () => void; children: ReactNode }) {
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-2">
+      <button type="button" onClick={onToggle} disabled={!onToggle} aria-expanded={open} className="group/fold flex w-full cursor-pointer items-center gap-2 rounded-md text-left focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default">
         {icon}
         <h3 className="text-base font-semibold tracking-tight">{title}</h3>
         <span className="truncate text-xs text-muted-foreground">· {hint}</span>
-      </div>
-      {children}
+        {onToggle && <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform group-hover/fold:text-foreground', !open && '-rotate-90')} />}
+      </button>
+      {open && children}
     </div>
   );
 }
@@ -77,12 +81,22 @@ const LIST = 'grid gap-x-4 gap-y-0.5 sm:grid-cols-2';
 // once added, opens it (tools, on/off, edit, delete); servers added by hand under Custom. The search box filters the
 // catalog and searches the official MCP Registry for any other server.
 export default function McpSettings({ embedded = false }: { embedded?: boolean }) {
-  const { data: servers = null, error, refetch, isFetching } = useQuery(mcpQuery);
+  // a server still starting comes back as "connecting": ask again until none is
+  const { data: servers = null, error, refetch, isFetching } = useQuery({ ...mcpQuery, refetchInterval: (q) => (q.state.data?.some((s) => s.status.state === 'connecting') ? 1500 : false) });
   const [editing, setEditing] = useState<McpServer | 'new' | null>(null);
   const [adding, setAdding] = useState<McpPreset | null>(null);
   const [opened, setOpened] = useState<string | null>(null); // a server's id
   const [importing, setImporting] = useState(false);
-  const [filter, setFilter] = useState<Filter>('all');
+  const [only, setOnly] = useState<Filter[]>([]); // groups to show; none ticked = all
+  // groups folded away, kept for the next visit
+  const [folded, setFolded] = useState(() => new Set<string>(JSON.parse(localStorage.getItem('mcp-folded') ?? '[]')));
+  const fold = (g: string) =>
+    setFolded((was) => {
+      const next = new Set(was);
+      if (!next.delete(g)) next.add(g);
+      localStorage.setItem('mcp-folded', JSON.stringify([...next]));
+      return next;
+    });
   const [q, setQ] = useState('');
   const [asked, setAsked] = useState(''); // q, once typing pauses: what the registry is asked
   useEffect(() => {
@@ -109,7 +123,8 @@ export default function McpSettings({ embedded = false }: { embedded?: boolean }
   }
   const count = (g: McpGroup) => MCP_PRESETS.filter((p) => p.group === g && byPreset.has(p.id)).reduce((n, p) => n + byPreset.get(p.id)!.length, 0);
   const shown = opened ? list.find((s) => s.id === opened) : undefined;
-  const filters: [Filter, string][] = [['all', `All (${list.length})`], ...MCP_GROUPS.map(([g, label]) => [g, `${label} (${count(g)})`] as [Filter, string]), ['custom', `Custom (${custom.length})`]];
+  const filters: [Filter, string, LucideIcon, number][] = [...MCP_GROUPS.map(([g, label]) => [g, label, GROUP_ICON[g], count(g)] as [Filter, string, LucideIcon, number]), ['custom', 'Custom', Plug, custom.length]];
+  const showing = (f: Filter) => !only.length || only.includes(f);
   const needle = q.trim().toLowerCase();
   const hit = (...text: (string | undefined)[]) => !needle || text.some((t) => t?.toLowerCase().includes(needle));
   const searching = asked.length >= 2;
@@ -136,20 +151,27 @@ export default function McpSettings({ embedded = false }: { embedded?: boolean }
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search servers and the MCP Registry…" aria-label="Search MCP servers" className="h-8 pl-8" />
         </div>
-        <div role="tablist" aria-label="Filter MCP servers" className="inline-flex flex-wrap rounded-lg bg-muted p-0.5 text-xs">
-          {filters.map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={filter === key}
-              onClick={() => setFilter(key)}
-              className={cn('cursor-pointer rounded-md px-2.5 py-1 font-medium text-muted-foreground transition-colors', filter === key && 'bg-background text-foreground shadow-xs')}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="rounded-full" aria-label="Show only some groups">
+              <ListFilter /> {only.length === 0 ? 'All groups' : only.length === 1 ? filters.find(([f]) => f === only[0])?.[1] : `${only.length} groups`} <ChevronDown className="opacity-60" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-h-[70vh]" onCloseAutoFocus={(e) => e.preventDefault()}>
+            <DropdownMenuItem onSelect={() => setOnly([])}>
+              <Check className={cn(only.length && 'invisible')} /> All groups <span className="ml-auto pl-4 text-xs text-muted-foreground tabular-nums">{list.length || ''}</span>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            {filters.map(([f, label, Icon, n]) => (
+              // stays open so several groups can be ticked; the count is the servers added
+              <DropdownMenuItem key={f} onSelect={(e) => (e.preventDefault(), setOnly(only.includes(f) ? only.filter((x) => x !== f) : [...only, f]))}>
+                <Check className={cn(!only.includes(f) && 'invisible')} />
+                <Icon className={GROUP_COLOR[f]} /> {label}
+                <span className="ml-auto pl-4 text-xs text-muted-foreground tabular-nums">{n || ''}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       {error && <p className="text-sm text-destructive">{error.message}</p>}
       {servers === null && (
@@ -158,7 +180,7 @@ export default function McpSettings({ embedded = false }: { embedded?: boolean }
         </p>
       )}
       <div className="space-y-6">
-        {MCP_GROUPS.filter(([g]) => filter === 'all' || filter === g).map(([g, label, hint]) => {
+        {MCP_GROUPS.filter(([g]) => showing(g)).map(([g, label, hint]) => {
           const Icon = GROUP_ICON[g];
           const rows = MCP_PRESETS.filter((p) => p.group === g).flatMap((p) => {
             const added = byPreset.get(p.id);
@@ -171,13 +193,13 @@ export default function McpSettings({ embedded = false }: { embedded?: boolean }
           });
           if (!rows.length && needle) return null;
           return (
-            <Section key={g} icon={<Icon className="size-4 text-muted-foreground" />} title={label} hint={hint}>
+            <Section key={g} icon={<Icon className={cn('size-4', GROUP_COLOR[g])} />} title={label} hint={hint} open={!folded.has(g) || !!needle} onToggle={needle ? undefined : () => fold(g)}>
               <div className={LIST}>{rows}</div>
             </Section>
           );
         })}
-        {(filter === 'all' || filter === 'custom') && (!needle || custom.some((s) => hit(s.name))) && (
-          <Section icon={<Plug className="size-4 text-muted-foreground" />} title="Custom" hint="Servers you added by hand, from JSON or from the registry">
+        {showing('custom') && (!needle || custom.some((s) => hit(s.name))) && (
+          <Section icon={<Plug className={cn('size-4', GROUP_COLOR.custom)} />} title="Custom" hint="Servers you added by hand, from JSON or from the registry" open={!folded.has('custom') || !!needle} onToggle={needle ? undefined : () => fold('custom')}>
             {custom.length ? (
               <div className={LIST}>
                 {custom.filter((s) => hit(s.name)).map((s) => (
@@ -214,9 +236,12 @@ export default function McpSettings({ embedded = false }: { embedded?: boolean }
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2.5">
-              {shown && (
+              {shown && presetOf(shown) ? (
+                <McpLogo preset={presetOf(shown)} className="size-5" />
+              ) : shown && (
                 <IconPicker
                   modal
+                  images
                   name={shown.name}
                   icon={shown.icon}
                   guess={null}

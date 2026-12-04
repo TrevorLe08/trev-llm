@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { iconFor, providerIconFor } from '../../src/lib/model-icons.ts';
+import { iconFor, pickedIcon, providerIconFor } from '../../src/lib/model-icons.ts';
+
+test('a picked icon is a logo, a picture (data: or https:) or else an emoji', () => {
+  assert.deepEqual(pickedIcon('lobe:notion'), { logo: 'notion' });
+  assert.deepEqual(pickedIcon('data:image/png;base64,AAAA'), { image: 'data:image/png;base64,AAAA' });
+  assert.deepEqual(pickedIcon('https://example.com/a.png'), { image: 'https://example.com/a.png' });
+  assert.deepEqual(pickedIcon('📚'), { emoji: '📚' });
+  assert.deepEqual(pickedIcon('data:image/svg+xml;base64,AAAA'), { emoji: 'data:image/svg+xml;base64,AAAA' }); // not a picture we make
+});
 
 const logo = (model: string) => {
   const i = iconFor(model);
@@ -37,7 +45,7 @@ test("the user's pick wins over the guess; an unknown logo key falls back to the
 test('a provider gets its host or company logo from its name and address; its own pick wins', () => {
   const logo = (name: string, base_url: string, kind = 'openai', picked?: string) => {
     const i = providerIconFor({ name, base_url, kind }, picked);
-    return i && ('logo' in i ? i.logo : i.emoji);
+    return i && ('logo' in i ? i.logo : 'emoji' in i ? i.emoji : i.image);
   };
   assert.equal(logo('Google Gemini', 'https://generativelanguage.googleapis.com/v1beta/openai'), 'gemini');
   assert.equal(logo('My key', 'https://generativelanguage.googleapis.com/v1beta/openai'), 'gemini');

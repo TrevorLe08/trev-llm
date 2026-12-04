@@ -47,13 +47,16 @@ export const LOGOS: Logo[] = LOBE.map(([key, label, group, colour]) => ({ key, l
 );
 const isLogo = (k: string): k is LogoKey => LOGOS.some((l) => l.key === k);
 
-// How a picked icon is stored on the server: "lobe:gemini" for a logo, anything else is an emoji.
+// How a picked icon is stored on the server: "lobe:gemini" for a logo, a picture (a data: URL of an uploaded image, or
+// an https: address; MCP servers only), anything else is an emoji.
 export const LOGO_PREFIX = 'lobe:';
-export type Icon = { logo: LogoKey } | { emoji: string };
+export type Icon = { logo: LogoKey } | { emoji: string } | { image: string };
+export const isImage = (picked: string) => /^(data:image\/(png|jpeg|webp|gif);base64,|https:\/\/)/.test(picked);
 
 // What the user picked: a logo, an emoji, or null for nothing (or a logo key this version no longer has).
 export function pickedIcon(picked?: string | null): Icon | null {
   if (!picked) return null;
+  if (isImage(picked)) return { image: picked };
   if (!picked.startsWith(LOGO_PREFIX)) return { emoji: picked };
   const key = picked.slice(LOGO_PREFIX.length);
   return isLogo(key) ? { logo: key } : null;

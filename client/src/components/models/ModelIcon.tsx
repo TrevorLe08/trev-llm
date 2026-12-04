@@ -14,6 +14,7 @@ const COLOUR = new Set<string>(LOGOS.filter((l) => l.colour).map((l) => l.key));
 // An icon already worked out (iconFor / providerIconFor): the logo, the emoji, or a robot for null. Sized by className.
 export function IconView({ icon: i, className }: { icon: Icon | null; className?: string }) {
   if (!i) return <Bot className={cn('shrink-0 text-muted-foreground', className)} aria-hidden />;
+  if ('image' in i) return <img src={i.image} alt="" draggable={false} referrerPolicy="no-referrer" className={cn('shrink-0 rounded-sm object-contain', className)} />;
   if ('emoji' in i)
     // drawn in an SVG so it scales with the box like the logos do
     return (

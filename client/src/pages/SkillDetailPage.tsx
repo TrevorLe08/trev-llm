@@ -3,18 +3,19 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { skillsQuery } from '@/api/queries.ts';
-import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ChevronDown, Code2, Copy, Eye, Folder, Info, MoreVertical, Puzzle, Trash2, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ChevronDown, Code2, Copy, Eye, Folder, Info, Pencil, Puzzle, X, XCircle } from 'lucide-react';
 import { api } from '@/api/client.ts';
+import { queryClient } from '@/api/queries.ts';
 import type { Skill, SkillScope } from '@/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
+import { SkillEditor, SkillMenu } from '@/components/skills/SkillMenu.tsx';
 import { cn, formatBytes } from '@/lib/utils';
 import { treeOrder } from '@/lib/tree-order';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
 import Markdown from '@/components/chat/Markdown.tsx';
-import { removeSkill, toggleSkill, updateSkillSettings } from '@/components/skills/ToolPermissions.tsx';
+import { toggleSkill, updateSkillSettings } from '@/components/skills/ToolPermissions.tsx';
 
 const SCOPE_OPTIONS: [SkillScope, string][] = [
   ['both', 'Chat & Agent'],
@@ -84,18 +85,7 @@ function SkillPage({ skill }: { skill: Skill }) {
           </p>
         </div>
         <Switch checked={skill.enabled} onCheckedChange={(v) => void toggleSkill(skill, v)} aria-label={`Enable skill ${skill.name}`} />
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="Skill options">
-              <MoreVertical />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-            <DropdownMenuItem variant="destructive" onSelect={async () => (await removeSkill(skill)) && navigate('/tools/skills')}>
-              <Trash2 /> Delete skill
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <SkillMenu skill={skill} onDeleted={() => navigate('/tools/skills')} />
       </div>
 
       <div role="tablist" className="inline-flex gap-1 rounded-lg bg-muted p-1">
@@ -212,15 +202,22 @@ function SkillPage({ skill }: { skill: Skill }) {
           </section>
         </div>
       ) : (
-        <SkillContents base={base} files={files} error={error} />
+        <SkillContents base={base} files={files} error={error} onRenamed={(n) => navigate(`/skills/${encodeURIComponent(n)}?tab=contents`, { replace: true })} />
       )}
     </div>
   );
 }
 
-function SkillContents({ base, files, error }: { base: string; files: string[] | null; error: string | null }) {
+function SkillContents({ base, files, error, onRenamed }: { base: string; files: string[] | null; error: string | null; onRenamed: (name: string) => void }) {
   const [path, setPath] = useState<string | null>(null); // nothing opens until the user clicks a file
   const [view, setView] = useState<FileView | null>(null);
+  const [editing, setEditing] = useState(false);
+  const save = async (text: string) => {
+    const r = await api<{ name: string }>(`${base}/file`, 'PUT', { path, text });
+    setView((v) => v && { ...v, text, size: new Blob([text]).size });
+    await queryClient.invalidateQueries({ queryKey: skillsQuery.queryKey }); // its checks, and a new name
+    if (`/skills/${encodeURIComponent(r.name)}` !== base) onRenamed(r.name);
+  };
   const [fileError, setFileError] = useState<string | null>(null);
   const [raw, setRaw] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -293,6 +290,11 @@ function SkillContents({ base, files, error }: { base: string; files: string[] |
             {view && <span className="shrink-0 text-xs">{view.size < 1024 * 1024 ? `${(view.size / 1024).toFixed(1)} KB` : formatBytes(view.size)}</span>}
             <div className="ml-auto flex shrink-0 items-center gap-0.5">
               {view && !view.binary && (
+                <Button variant="ghost" size="icon-xs" onClick={() => setEditing(true)} aria-label="Edit file" title="Edit file">
+                  <Pencil />
+                </Button>
+              )}
+              {view && !view.binary && (
                 <Button variant="ghost" size="icon-xs" onClick={copyFile} aria-label={copied ? 'Copied' : 'Copy file contents'} title={copied ? 'Copied' : 'Copy file contents'}>
                   {copied ? <Check className="text-emerald-600" /> : <Copy />}
                 </Button>
@@ -327,6 +329,7 @@ function SkillContents({ base, files, error }: { base: string; files: string[] |
       ) : (
         <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">Select a file on the left to view it.</div>
       )}
+      {editing && view && path && <SkillEditor title={`Edit ${path}`} text={view.text} onSave={save} onClose={() => setEditing(false)} />}
     </div>
   );
 }

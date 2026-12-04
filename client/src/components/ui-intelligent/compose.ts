@@ -13,6 +13,15 @@ export const UiOld = createContext(false);
 export const OLD_TITLE = "Only the latest answer's buttons write into the chat box";
 export const useCompose = () => (useContext(UiOld) ? null : compose);
 
+// A page with no chat box that opens one (a skill's Use now): the text waits for that box to take it when it mounts.
+let waiting = '';
+export const composeAway = (text: string) => void (waiting = text);
+export const takeCompose = () => {
+  const t = waiting;
+  waiting = '';
+  return t;
+};
+
 export function onCompose(f: (text: string) => void) {
   const h = (e: Event) => f((e as CustomEvent<string>).detail);
   window.addEventListener(EVENT, h);

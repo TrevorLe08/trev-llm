@@ -36,6 +36,8 @@ export default function ServerDialog({ server, preset, onClose, onSaved }: { ser
   const guessed = transport === 'stdio' ? nameFrom(parts) : nameFrom([], url);
   // the logo shown until one is picked: the preset's, or the catalog's when the command or URL is one of its servers
   const known = preset ?? presetOf({ command: parts[0] ?? '', args: parts.slice(1), url: transport === 'http' ? url : '' });
+  // a catalog server keeps its brand's logo; one from the registry or added by hand gets the user's pick
+  const fixed = !!known && !known.id.startsWith('registry:');
 
   // A URL put where the command goes (checked on leaving the field, not while it is typed): a server on the web.
   const urlInLine = () => {
@@ -57,7 +59,7 @@ export default function ServerDialog({ server, preset, onClose, onSaved }: { ser
       if (transport === 'stdio' && sec.arg) addArgs.push(k);
       if (transport === 'http' && sec.header) addHeader[sec.header] = `${sec.prefix ?? ''}${k}`;
     });
-    const common = { name: name.trim() || guessed, icon, enabled: server?.enabled ?? true };
+    const common = { name: name.trim() || guessed, icon: fixed ? '' : icon, enabled: server?.enabled ?? true };
     const body =
       transport === 'stdio'
         ? { ...common, transport, command: parts[0], args: [...parts.slice(1), ...addArgs], env: { ...toObject(env), ...addEnv } }
@@ -93,14 +95,18 @@ export default function ServerDialog({ server, preset, onClose, onSaved }: { ser
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-1.5">
-          <Label htmlFor="mcp-name">Name and icon</Label>
+          <Label htmlFor="mcp-name">{fixed ? 'Name' : 'Name and icon'}</Label>
           <div className="flex items-center gap-2">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-md border">
-              <IconPicker modal name={name || guessed || 'this server'} icon={icon} guess={null} onPick={(v) => setIcon(v ?? '')} size="size-5" fallback={<McpLogo preset={known} className="size-5" />} />
+              {fixed ? (
+                <McpLogo preset={known} className="size-5" />
+              ) : (
+                <IconPicker modal images name={name || guessed || 'this server'} icon={icon} guess={null} onPick={(v) => setIcon(v ?? '')} size="size-5" fallback={<McpLogo preset={known} className="size-5" />} />
+              )}
             </span>
             <Input id="mcp-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={guessed || 'Notes, Study files…'} maxLength={60} />
           </div>
-          <p className="text-xs text-muted-foreground">Click the icon to pick a logo or an emoji, so two servers are told apart.</p>
+          {!fixed && <p className="text-xs text-muted-foreground">Click the icon to pick a logo, an emoji or a picture, so two servers are told apart.</p>}
         </div>
         {secrets.map((sec, i) => (
           <div key={i} className="grid gap-1.5">

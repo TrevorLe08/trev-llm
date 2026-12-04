@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { z } from 'zod';
 import { all, get, run, tx } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
@@ -10,12 +11,25 @@ import { academicEmail, academicKeys, engineName, engineStatus, saveAcademic, sa
 import { ACADEMIC, openAlexLeft } from '../tools/academic.ts';
 import { searchRegistry } from '../tools/mcp-registry.ts';
 import { localOnlyMode } from '../chat/privacy.ts';
-import { checkSkill, installFiles, installZip, listSkillFiles, readSkillText, removeSkill, scanSkills } from '../tools/skills.ts';
+import { checkSkill, installFiles, installZip, listSkillFiles, readSkillText, removeSkill, saveSkillForm, scanSkills, writeSkillFile, zipSkill } from '../tools/skills.ts';
 
 export const tools = Router();
 
 // ---------- MCP servers ----------
-const Icon = z.string().trim().max(64).default(''); // "lobe:<logo>" or an emoji; '' = the catalog's logo
+// "lobe:<logo>", an emoji, a picture made small in the browser (a data: URL) or a picture's https address
+const IconText = z
+  .string()
+  .trim()
+  .max(60_000)
+  .refine(
+    (v) =>
+      /^lobe:[a-z0-9-]+$/.test(v) ||
+      /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v) ||
+      (/^https:\/\/\S+$/.test(v) && v.length <= 2000) ||
+      ([...v].length <= 16 && !/[<>:/\\]/.test(v)),
+    'Not an icon: pick a logo, an emoji or a picture',
+  );
+const Icon = z.literal('').or(IconText).default(''); // '' = the catalog's logo
 const McpBody = z.discriminatedUnion('transport', [
   z.object({
     transport: z.literal('stdio'),
@@ -78,9 +92,13 @@ function save(id: string, b: McpBody, prev?: McpRow) {
   );
 }
 
+// A server still starting (a first `npx -y` can take a minute) is listed as connecting, not waited for: it keeps
+// connecting in the background and the page asks again.
 tools.get('/mcp', async (_req, res) => {
   const rows = listServers();
-  res.json(await Promise.all(rows.map(async (r) => ({ ...publicServer(r), status: await status(r) }))));
+  const connecting = { state: 'connecting' as const, tools: [] };
+  const soon = () => new Promise<typeof connecting>((done) => setTimeout(done, 300, connecting));
+  res.json(await Promise.all(rows.map(async (r) => ({ ...publicServer(r), status: await Promise.race([status(r), soon()]) }))));
 });
 
 tools.post('/mcp', (req, res) => {
@@ -133,7 +151,7 @@ tools.put('/mcp/:id/tools', async (req, res) => {
 tools.put('/mcp/:id/icon', (req, res) => {
   const r = getServer(req.params.id);
   if (!r) throw new HttpError(404, 'MCP server not found');
-  const { icon } = z.object({ icon: z.string().trim().min(1).max(64).nullable() }).parse(req.body);
+  const { icon } = z.object({ icon: IconText.nullable() }).parse(req.body);
   run('UPDATE mcp_servers SET icon = ? WHERE id = ?', icon ?? '', r.id);
   res.json({ ok: true });
 });
@@ -169,6 +187,21 @@ const findSkill = (name: string) => {
 };
 // busboy decodes filenames as latin1; browsers send utf8.
 const utf8Name = (n: string) => Buffer.from(n, 'latin1').toString('utf8');
+// ?into=<name>: the upload replaces that installed skill, in its folder
+const replaceInto = (into: unknown) => (typeof into === 'string' && into ? path.basename(findSkill(into).dir) : undefined);
+
+tools.put('/skills/:name/file', (req, res) => {
+  const { path: rel, text } = z.object({ path: z.string().min(1), text: z.string() }).parse(req.body);
+  const skill = findSkill(req.params.name);
+  writeSkillFile(skill, rel, text);
+  // a new name in the front matter moves the skill's page
+  res.json({ name: scanSkills().find((s) => s.dir === skill.dir)?.name ?? skill.name });
+});
+
+tools.get('/skills/:name/download', (req, res) => {
+  const skill = findSkill(req.params.name);
+  res.attachment(`${path.basename(skill.dir)}.zip`).type('application/zip').send(Buffer.from(zipSkill(skill)));
+});
 
 // ---------- Web search engines (tools/search.ts) ----------
 const searchView = async () => {
@@ -204,7 +237,7 @@ tools.get('/skills', (_req, res) => {
 const zip = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024, files: 1 } });
 tools.post('/skills/upload', zip.single('file'), (req, res) => {
   if (!req.file) throw new HttpError(400, 'No .zip file selected');
-  res.json({ installed: installZip(new Uint8Array(req.file.buffer), utf8Name(req.file.originalname)) });
+  res.json({ installed: installZip(new Uint8Array(req.file.buffer), utf8Name(req.file.originalname), replaceInto(req.query.into)) });
 });
 
 // A folder picked in the browser: each part's filename is its relative path ("my-skill/scripts/a.py").
@@ -250,7 +283,29 @@ tools.post(
     const parts = (req.files as Express.Multer.File[] | undefined) ?? [];
     if (!parts.length) throw new HttpError(400, 'The folder is empty');
     const files = Object.fromEntries(parts.map((f) => [utf8Name(f.originalname).replaceAll('\\', '/'), new Uint8Array(f.buffer)]));
-    res.json({ installed: installFiles(files, 'skill') });
+    res.json({ installed: installFiles(files, 'skill', replaceInto(req.query.into)) });
+  },
+);
+
+// The skill form (new, or ?edit=<name>): its fields, the files added (each part's filename is its path in the skill)
+// and `remove`, a JSON list of paths to delete. Answers the skill's name, for its page.
+tools.post(
+  '/skills/save',
+  (req, _res, next) => next(Number(req.headers['content-length'] ?? 0) > MAX_FOLDER ? new HttpError(413, 'The files are larger than 100 MB') : undefined),
+  folder.array('files'),
+  (req, res) => {
+    const f = z.object({ name: z.string(), description: z.string().default(''), instructions: z.string(), remove: z.string().default('[]') }).parse(req.body);
+    let remove: unknown = null;
+    try {
+      remove = JSON.parse(f.remove);
+    } catch {
+      // not JSON: refused just below
+    }
+    const parts = (req.files as Express.Multer.File[] | undefined) ?? [];
+    const files = Object.fromEntries(parts.map((p) => [utf8Name(p.originalname), new Uint8Array(p.buffer)]));
+    const editing = typeof req.query.edit === 'string' ? findSkill(req.query.edit) : undefined;
+    const dir = saveSkillForm({ ...f, files, remove: z.array(z.string(), { message: '`remove` must be a JSON list of paths' }).parse(remove) }, editing?.dir);
+    res.json({ name: scanSkills().find((s) => s.dir === dir)?.name ?? f.name });
   },
 );
 

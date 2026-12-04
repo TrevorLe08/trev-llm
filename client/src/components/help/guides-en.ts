@@ -526,7 +526,7 @@ The three rows of the **Study** card (each turns **Notebooks** on and fills in t
 
 ## In the app
 
-Any run can: look at Trevs, notebooks, MCP servers and skills (on, off, failing); **read Help** (these guides) when you ask how the app works (these two come when the task is about the app, or the run has no folder); **make a skill** when the task mentions skills (\`skill_create\`, see [Skills](/help/skills)). It doesn't add MCP servers or switch MCP and skills on or off. For it to use MCP tools or skills, turn **Tools** on.
+Any run can: look at Trevs, notebooks, MCP servers and skills (on, off, failing); **read Help** (these guides) when you ask how the app works (these two come when the task is about the app, or the run has no folder); **make or change a skill** when the task mentions skills (\`skill_create\`, \`skill_write\`, see [Skills](/help/skills)). It doesn't add MCP servers or switch MCP and skills on or off. For it to use MCP tools or skills, turn **Tools** on.
 
 ## AGENTS.md: a folder's rules and memory
 
@@ -920,7 +920,7 @@ Go to **Manage → Tools → MCP**. Tools are only given to the AI while **Tools
 
 ## Adding a server
 
-The page is laid out in groups like the Providers page: **Search**, **Research & study** (Hugging Face, arXiv, Wikipedia, Context7), **Browser**, **Apps** (Notion, GitHub, Linear, Atlassian, Todoist, Any.do, Granola, Airtable, ClickUp, monday.com, Dropbox, Zapier), **Design & web** (Canva, Miro, Figma, Picsart, Webflow, Wix) — for these two, sign in after adding — and **On this computer** (a folder, memory). Click a server not added yet (the **+**): its command or URL is filled in, so you only paste its API key (**Get one** links to where) or pick a folder, then **Add**. A server you added shows its number of tools: click it to turn tools on or off, edit or delete it. Servers outside the list are under **Custom**.
+The page lists over a hundred servers in groups, like the Providers page: **Search**, **Research & study** (arXiv, Semantic Scholar, OpenAlex, PubMed, Crossref, Wikipedia, Consensus…), **Browser**, **Apps** (Notion, GitHub, Todoist, Make, meeting notes…), **Design & web** (Canva, Miro, Figma, Gamma…), **Developer**, **Data & analytics**, **Sales & marketing**, **Finance**, **Video & media**, **Travel, jobs & more**, and **On this computer** (a folder, memory). Most are servers on the web: sign in after adding them; a few need nothing at all (draw.io, Excalidraw, Microsoft Learn…). Click a server not added yet (the **+**): its command or URL is filled in, so you only paste its API key (**Get one** links to where) or pick a folder, then **Add**. A server you added shows its number of tools: click it to turn tools on or off, edit or delete it. Servers outside the list are under **Custom**. Click a group's heading to fold it away; the page remembers it.
 
 ## Searching the MCP Registry
 
@@ -930,7 +930,7 @@ For any other server, click **Custom server**:
 
 ![The Add MCP server dialog](help:mcp-add)
 
-- **Name and icon:** your name for it (left empty, it is named after its package or host). Click the icon box to pick a logo or an emoji, so two servers, say two Tavily keys, are told apart. An added server's icon changes too: click the icon at the top of its details.
+- **Name and icon:** your name for it (left empty, it is named after its package or host). A server from the list keeps its own logo. One under **Custom**: click the icon box to pick a logo, an emoji or a picture of your own (**Image**: upload one, or paste its https address); after adding, click the icon at the top of its details.
 - **On this computer:** paste the whole command line as the server's page gives it, such as \`uvx arxiv-mcp-server\`; put a path with spaces in quotes. **On the web (URL):** paste its URL (Streamable HTTP), with headers if needed. A URL pasted in the command box switches to URL by itself. A server that needs a sign-in (such as Notion, \`https://mcp.notion.com/mcp\`) shows **Sign in** on its card: sign in on the page that opens, then come back; the app keeps the sign-in.
 - **Environment variables / Headers:** click **Add a variable** (or **Add a header**), then fill in its name and value. When editing, saved values are not shown; left empty, they stay.
 
@@ -957,11 +957,15 @@ Go to **Manage → Tools → Skills** (the filter box finds one by name or descr
 
 ## Adding skills
 
-- **Upload file .zip:** one or several skills (up to 50 MB).
-- **Upload folder:** one skill folder, or a folder of several (up to 100 MB).
+**Create** (top right) holds every way in:
+
+- **Create with the Agent:** opens the Agent with "Make a skill that …" in the box; finish the sentence and send.
+- **Write it yourself:** a form with **Name**, **Description** and **Instructions**, so there is no front matter to type. **Add file** makes a reference, a script or an asset in its folder (\`references/\`, \`scripts/\`, \`assets/\`) and opens it to write, or uploads files from your computer into one. **Create** opens the new skill's page.
+- **Upload a .zip:** one or several skills (up to 50 MB).
+- **Upload a folder:** one skill folder, or a folder of several (up to 100 MB).
 - **Drag and drop:** drop a \`.zip\` or a skill folder anywhere on the Skills tab to install it.
 - **Ask the Agent:** "make a skill that turns my meeting notes into a report". It writes \`SKILL.md\` (and scripts if needed) into Manage → Tools → Skills, turns it on, and tests the scripts with \`skill_run\` until they work. It asks first when approval is **Ask**, and won't overwrite a skill of the same name unless you tell it to.
-- A skill with the same folder name **replaces** the old one. \`node_modules\`, \`.git\`, \`__pycache__\`, \`.venv\` are skipped.
+- A skill with the same folder name **replaces** the old one (the message then says **Updated**). \`node_modules\`, \`.git\`, \`__pycache__\`, \`.venv\` are skipped.
 
 ## Layout
 
@@ -992,13 +996,13 @@ Two optional lines set where and how it is used (the skill's page changes them t
 
 ## Availability
 
-On a skill's page, **Availability** picks **Chat & Agent**, **Chat only** or **Agent only**, and the **Manual only** switch. The list shows each skill's scope, a **Manual** label and a **Scripts** label. Typing \`/\` lists only the skills allowed where you are (a chat or an agent run). In a chat the skill's \`SKILL.md\` and references are read; its scripts run only in Agent runs.
+On a skill's page, or under **Available in** in its **⋯** menu, **Availability** picks **Chat & Agent**, **Chat only** or **Agent only**, and the **Manual only** switch. The list shows each skill's scope, a **Manual** label and a **Scripts** label. Typing \`/\` lists only the skills allowed where you are (a chat or an agent run). In a chat the skill's \`SKILL.md\` and references are read; its scripts run only in Agent runs.
 
 ## Using skills
 
 - Type \`/\` and pick one, or type \`/meeting-notes\` directly. **Tools** must be on (in a notebook chat, only skills you explicitly name with \`/skill-name\` are loaded, and **Tools** lets them read their extra files).
 - The AI reads the skill with \`skill_read\`. Only the **Agent** runs its scripts, with \`skill_run\` (python, node, powershell, bash, cmd; the working folder is the skill's); a plain chat does what it can without them and tells you to use the Agent.
-- **The switch** turns a skill on or off; **the bin** deletes it.
+- Skills are listed under **On** and **Off**. A skill's **⋯** menu: **Use now** (a new chat, or the Agent for an Agent-only skill, with \`/name\` in the box), **Edit with the Agent** (opens the Agent with \`Edit the skill \"name\": \` in the box: say what to change; it rewrites only the files it changes, with \`skill_write\`), **Edit manually** (the same form as Write it yourself, its files listed to add, replace or remove; any text file can also be edited from the **Contents** tab's pencil), **Download** (a .zip to keep or share), **Replace with a .zip** (a new version goes in the same skill, whatever its folder is called), **Available in**, **Turn off** / **Turn on** and **Delete**.
 
 ## Permissions
 
