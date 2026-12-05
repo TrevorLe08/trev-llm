@@ -449,3 +449,41 @@ test('an emoji icon can be set on a notebook and on a project, listed with them,
   assert.equal((await call('GET', '/projects')).data.find((x: { id: string }) => x.id === p).icon, '🚀');
   assert.equal((await call('PATCH', `/projects/${p}`, { description: 'd' })).data.project.icon, '🚀');
 });
+
+test('check citations: each sentence that cites a passage is judged by the model, and the result is kept with the answer', async () => {
+  const { citedSentences } = await import('../../src/chat/cite-check.ts');
+  const nb = ((await call('POST', '/notebooks', { name: 'Cites' })).data as View).notebook.id;
+  file('cc1', 'history.md', 'The bridge opened in 2019 and is 2 km long.');
+  await call('POST', `/notebooks/${nb}/sources`, { files: [{ id: 'cc1' }] });
+  const now = Date.now();
+  run('INSERT INTO conversations (id, title, created_at, updated_at, notebook_id) VALUES (?, ?, ?, ?, ?)', 'cc-conv', 'Chat', now, now, nb);
+  const cite = { attachment_id: 'cc1', name: 'history.md', page: null, heading: '', start: 0, length: 44 };
+  const content = 'The bridge opened in 2019 [1]. It is 5 km long [1]. Nobody cites this. Code `a[1]` is not a citation.\n\n- **It is busy** [1, 9].';
+  run(
+    'INSERT INTO messages (id, conversation_id, role, content, attachments_json, created_at, stats_json) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'cc-msg', 'cc-conv', 'assistant', content, '[]', now, JSON.stringify({ sources: { tokens: 10, passages: 1, cites: { 1: cite }, bad: [9] } }),
+  );
+  const sentences = citedSentences(content, { 1: cite } as never);
+  assert.deepEqual(sentences.map((s) => [s.text, s.cites]), [
+    ['The bridge opened in 2019 [1].', [1]],
+    ['It is 5 km long [1].', [1]],
+    ['It is busy [1, 9].', [1]], // [9] was not a passage it was given
+  ]);
+
+  answer = '{"results": [{"s": 1, "supported": true}, {"s": 2, "supported": false, "why": "the passage says 2 km"}]}';
+  seen.length = 0;
+  const r = await call('POST', `/notebooks/${nb}/messages/cc-msg/check-cites`, { providerId: 'lm', model: 'main' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.sentences.map((s: { ok: boolean; why?: string }) => [s.ok, s.why]), [[true, undefined], [false, 'the passage says 2 km'], [true, undefined]]); // no result: not labelled
+  const sent = String(seen[0].messages.at(-1)!.content);
+  assert.match(sent, /\[1\] history\.md\nThe bridge opened in 2019 and is 2 km long\./);
+  assert.match(sent, /S2 \(cites \[1\]\): It is 5 km long \[1\]\./);
+  const kept = JSON.parse(get<{ stats_json: string }>('SELECT stats_json FROM messages WHERE id = ?', 'cc-msg')!.stats_json);
+  assert.equal(kept.sources.checked.sentences[1].ok, false);
+  assert.deepEqual(kept.sources.bad, [9]); // the rest of what was kept stays
+
+  assert.equal((await call('POST', `/notebooks/${nb}/messages/nope/check-cites`, { providerId: 'lm', model: 'main' })).status, 404);
+  const other = ((await call('POST', '/notebooks', { name: 'Other' })).data as View).notebook.id;
+  assert.equal((await call('POST', `/notebooks/${other}/messages/cc-msg/check-cites`, { providerId: 'lm', model: 'main' })).status, 404); // another notebook's answer
+  answer = 'ok';
+});

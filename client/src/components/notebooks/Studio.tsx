@@ -30,6 +30,7 @@ import { DataTable, Faq, Flashcards, KeyPoints, Quiz, StudyGuide, SummaryView, u
 import { CreateDialog, PromptDialog, type StudioKind } from '@/components/notebooks/StudioDialogs.tsx';
 import { CompareDialog, CompareTable, type Who } from '@/components/notebooks/Compare.tsx';
 import { ResearchDialog, ResearchView } from '@/components/notebooks/Research.tsx';
+import OutlineReview from '@/components/notebooks/OutlineReview.tsx';
 import { onReply } from '@/components/ui-intelligent/compose.ts';
 
 // What Studio can make; the server has the request and JSON shape of each (server/src/chat/studio.ts).
@@ -170,6 +171,7 @@ export default function Studio({ notebookId, sources, onOpenNote }: { notebookId
   const only = show.filter((k) => made.includes(k)); // the last of a kind deleted: not asked for any more
   const [creating, setCreating] = useState<StudioKind | null>(null);
   const [prompt, setPrompt] = useState<StudioOutput | null>(null);
+  const [reviewing, setReviewing] = useState<StudioOutput | null>(null); // slides waiting for review (status outline)
   const save = (list: StudioOutput[] | undefined) => list && queryClient.setQueryData(studioQuery(notebookId).queryKey, list);
   const navigate = useNavigate();
   const chatId = useMatch('/notebooks/:notebookId/chat/:conversationId')?.params.conversationId;
@@ -304,6 +306,8 @@ export default function Studio({ notebookId, sources, onOpenNote }: { notebookId
                       <Spinner kind="make" className="size-4 shrink-0 text-muted-foreground" />
                     ) : o.status === 'error' ? (
                       <AlertTriangle className="size-4 shrink-0 text-destructive" />
+                    ) : o.status === 'outline' ? (
+                      <ListChecks className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
                     ) : (
                       (() => {
                         const { icon: Icon, text } = kindOf(o.kind);
@@ -311,7 +315,7 @@ export default function Studio({ notebookId, sources, onOpenNote }: { notebookId
                       })()
                     )}
                     {/* a podcast whose voices failed still opens: its script is there; a compare table opens while its rows are read */}
-                    <button type="button" className="line-clamp-2 min-w-0 flex-1 text-left text-sm leading-snug disabled:cursor-default" disabled={(o.status === 'running' && !LIVE.has(o.kind)) || !o.content} onClick={() => setOpen(o)}>
+                    <button type="button" className="line-clamp-2 min-w-0 flex-1 text-left text-sm leading-snug disabled:cursor-default" disabled={(o.status === 'running' && !LIVE.has(o.kind)) || !o.content} onClick={() => (o.status === 'outline' ? setReviewing(o) : setOpen(o))}>
                       {o.title}
                     </button>
                     <DropdownMenu modal={false}>
@@ -345,12 +349,18 @@ export default function Studio({ notebookId, sources, onOpenNote }: { notebookId
                       fmtDate(o.created_at),
                       o.kind === 'compare' && o.content && `${(o.content as unknown as CompareContent).rows.filter((r) => r.status === 'done').length}/${(o.content as unknown as CompareContent).rows.length} rows`,
                       o.kind === 'research' && o.content && o.status !== 'done' && `${(o.content as unknown as ResearchContent).sections.filter((r) => r.status === 'done').length}/${(o.content as unknown as ResearchContent).sections.length} sections`,
+                      o.status === 'outline' && 'written, waiting for your review',
                       o.status === 'running' ? o.progress || (o.tries > 1 ? `trying again (${o.tries})…` : o.kind === 'podcast' ? 'writing the script…' : o.kind === 'video' ? 'making the slides…' : 'making…') : o.tries > 1 && `${o.tries} tries`,
                     ]
                       .filter(Boolean)
                       .join(' · ')}
                   </p>
                   {o.error && <p className="ml-6 text-xs text-destructive">{o.error}</p>}
+                  {o.status === 'outline' && (
+                    <Button variant="outline" size="sm" className="mt-1.5 ml-6 h-7 text-xs" onClick={() => setReviewing(o)} title="Read and change the slides, then make the pictures and voice">
+                      <ListChecks /> Review
+                    </Button>
+                  )}
                   {o.status === 'error' && (
                     <Button
                       variant="outline"
@@ -376,6 +386,7 @@ export default function Studio({ notebookId, sources, onOpenNote }: { notebookId
       ) : (
         creating && <CreateDialog k={creating} sources={sources} onCreate={(o) => make(creating.kind, o)} onClose={() => setCreating(null)} />
       )}
+      {reviewing && <OutlineReview notebookId={notebookId} o={outputs.find((x) => x.id === reviewing.id) ?? reviewing} onMade={save} onClose={() => setReviewing(null)} />}
       {prompt && <PromptDialog o={outputs.find((x) => x.id === prompt.id) ?? prompt} k={kindOf(prompt.kind)} onClose={() => setPrompt(null)} />}
     </section>
   );

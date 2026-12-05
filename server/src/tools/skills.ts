@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, type ChildProcess } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
@@ -289,7 +289,14 @@ export const noAnsi = (s: string) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\]
 // Runs a program and gives back its exit code and output (the start and the end when longer than `max`). Stop
 // (`signal`) or the time limit ends it with every process it started: cmd and powershell run theirs as grandchildren,
 // which killing the child alone leaves running.
-export function runProcess(cmd: string, args: string[], o: { cwd: string; env?: NodeJS.ProcessEnv; timeout: number; max: number; signal?: AbortSignal }): Promise<{ ok: boolean; text: string }> {
+// `slow`: at the time limit, hand the still running program and what it printed so far to this (agent/background.ts
+// adoptBackground) instead of ending it; the result is then its text. When it throws, the program is ended as before.
+// shortcut: execFile still holds the output, so a moved program that prints over 10 MB is ended; spawn it if that bites
+export function runProcess(
+  cmd: string,
+  args: string[],
+  o: { cwd: string; env?: NodeJS.ProcessEnv; timeout: number; max: number; signal?: AbortSignal; slow?: (child: ChildProcess, soFar: string) => string },
+): Promise<{ ok: boolean; text: string; moved?: boolean }> {
   if (o.signal?.aborted) return Promise.resolve({ ok: false, text: 'Stopped by the user before it ran' });
   return new Promise((resolve) => {
     let timedOut = false;
@@ -302,10 +309,13 @@ export function runProcess(cmd: string, args: string[], o: { cwd: string; env?: 
       o.signal?.removeEventListener('abort', stop);
       const code = err ? ((err as { code?: number | string }).code ?? 1) : 0;
       const why = stopped ? 'stopped by the user' : timedOut ? `timeout sau ${o.timeout / 1000}s` : code;
-      const text = [`exit code: ${why}`, stdout && `stdout:\n${noAnsi(stdout)}`, stderr && `stderr:\n${noAnsi(stderr)}`].filter(Boolean).join('\n');
+      const text = [`exit code: ${why}`, refused && `(not moved to the background: ${refused})`, stdout && `stdout:\n${noAnsi(stdout)}`, stderr && `stderr:\n${noAnsi(stderr)}`].filter(Boolean).join('\n');
       resolve({ ok: !err, text: text.length > o.max ? `${text.slice(0, o.max / 2)}\n…[cut]…\n${text.slice(-o.max / 2)}` : text });
     });
     child.stdin?.end(); // a program that reads input gets end-of-file instead of waiting until the time limit
+    let soFar = '';
+    let refused = ''; // why it could not move to the background
+    if (o.slow) for (const s of [child.stdout, child.stderr]) s?.on('data', (d: string | Buffer) => void (soFar = (soFar + d).slice(-o.max)));
     const stop = () => {
       if (child.exitCode !== null || child.signalCode !== null) return; // already over: its pid may belong to another program now
       if (!timedOut) stopped = true;
@@ -317,6 +327,12 @@ export function runProcess(cmd: string, args: string[], o: { cwd: string; env?: 
       }
     };
     const timer = setTimeout(() => {
+      if (o.slow)
+        try {
+          return resolve({ ok: true, text: o.slow(child, noAnsi(soFar)), moved: true }); // its later end is the job's
+        } catch (err) {
+          refused = (err as Error).message;
+        }
       timedOut = true;
       stop();
     }, o.timeout);

@@ -90,6 +90,23 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; **Lite mode** cho máy yếu |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
 
+## Có gì mới ở 1.4.0
+
+- **Check citations:** nút dưới câu trả lời trong notebook nhờ model đang chọn ở thanh trên đọc từng câu có trích **[n]** cùng các đoạn nguồn nó trích, rồi liệt kê những câu mà nguồn không chứng minh được, kèm lý do. Câu trả lời giữ nguyên.
+- **Review the slides first:** slide và video có thể dừng lại khi vừa viết xong chữ. Đọc và sửa slide (và lời đọc của video) trong Studio, rồi **Make it** mới vẽ ảnh và thu giọng cho phần bạn giữ lại.
+- **/guide** trong chat notebook: tự làm một bài tập hay câu hỏi từng bước, có gợi ý lấy từ nguồn.
+- **Lịch sử ghi chú:** các bản cũ của một ghi chú, lưu lại trước khi agent sửa, nằm trong **History** và khôi phục được.
+- **Agent:**
+  - **/debug** tìm lỗi từ cách chương trình chạy thật: vài giả thuyết, dòng log để kiểm từng cái, chạy lại, chỉ sửa điều mà log chứng minh, rồi gỡ dòng log.
+  - Lệnh chạy quá 2 phút chuyển sang chạy nền thay vì bị dừng, agent đọc output sau.
+  - Lệnh Git chỉ đọc (`git status`, `diff`, `log`, `show`, `blame`…) không còn phải duyệt, trừ khi config của repo có thể chạy chương trình.
+  - Bước kiểm lệnh nguy hiểm coi thay đổi chưa commit và lịch sử Git là dữ liệu, và hiểu test, build, dev server của project là việc bình thường.
+  - `browser_snapshot` đọc được trang dài quá 4.000 ký tự đầu (`from`).
+  - Agent tìm nguồn cho notebook và thêm trang web mà không cần folder làm việc.
+  - Prompt được chỉnh qua một lượt thử với model thật: câu hỏi thì trả lời, chỉ sửa khi được nhờ, không đụng vào phần chưa commit và chương trình đang chạy của bạn, và chỉ coi là đã kiểm khi một lần build, chạy hay test đã qua.
+- **Settings** và menu **Manage** hiện phiên bản app.
+- **OCR** đọc trang ở dạng xám, chữ màu không còn bị bỏ sót.
+
 ## Có gì mới ở 1.3.0
 
 1.3.0 gồm luôn mọi thứ dự định cho 1.2.4, bản không phát hành riêng (liệt kê sau các mục mới).
@@ -250,13 +267,13 @@ Trang **Models** có hai chế độ xem. **Chat models** liệt kê model chat 
 Một notebook gồm các **nguồn** (tối đa 300, tính cả ghi chú) và các chat hỏi đáp về chúng, tách riêng khỏi Trev.
 
 - **Tìm đoạn:** mỗi câu hỏi chỉ gửi các đoạn nguồn khớp với nó (BM25 bỏ dấu, cộng embedding nếu bật, có số trang), ít token hơn nhiều so với gửi nguyên tài liệu. AI tìm thêm bằng `source_search` và đọc bằng `source_read`. Bật **Search first** thì không gửi kèm đoạn nào, AI tự tìm.
-- **Trích dẫn:** mỗi ý lấy từ nguồn có **[n]**, bấm để mở đoạn đó (PDF mở đúng trang). Số không khớp đoạn nào bị gạch; **[n]? màu hổ phách** là trích dẫn gần như không khớp đoạn nó chỉ tới, kèm gợi ý đoạn khớp hơn.
+- **Trích dẫn:** mỗi ý lấy từ nguồn có **[n]**, bấm để mở đoạn đó (PDF mở đúng trang). Số không khớp đoạn nào bị gạch; **[n]? màu hổ phách** là trích dẫn gần như không khớp đoạn nó chỉ tới, kèm gợi ý đoạn khớp hơn. **Check citations** dưới câu trả lời nhờ một model đọc từng câu có trích dẫn cùng đoạn nguồn và liệt kê câu nào nguồn không chứng minh được.
 - **PDF scan** được đọc bằng OCR trên máy, tối đa 8 trang cùng lúc: khoảng 0,4–0,5 giây một trang trên CPU 16 luồng.
-- **Ghi chú:** **Create note** mở trình soạn: `/` để chèn khối, phím tắt Markdown (`#`, `-`, `>`), thanh công cụ khi bôi đen, trích dẫn **[n]** thành nhãn bấm mở đoạn nguồn, **Source** để xem Markdown gốc, và tự lưu. Chat đọc ghi chú được tick như một nguồn.
+- **Ghi chú:** **Create note** mở trình soạn: `/` để chèn khối, phím tắt Markdown (`#`, `-`, `>`), thanh công cụ khi bôi đen, trích dẫn **[n]** thành nhãn bấm mở đoạn nguồn, **Source** để xem Markdown gốc, và tự lưu. Chat đọc ghi chú được tick như một nguồn. **History** liệt kê các bản cũ của ghi chú (lưu trước khi agent sửa) để khôi phục.
 - **Prepare summaries** tóm tắt mỗi nguồn lớn một lần, dùng cho chế độ **Overview** và cho Studio.
-- **/tutor** ở đầu một chat notebook dạy một chủ đề từ nguồn theo kiểu hỏi từng câu: kiểm tra đầu vào ngắn, bản đồ kỹ năng cập nhật liên tục và bài kiểm tra cuối.
+- **/tutor** ở đầu một chat notebook dạy một chủ đề từ nguồn theo kiểu hỏi từng câu: kiểm tra đầu vào ngắn, bản đồ kỹ năng cập nhật liên tục và bài kiểm tra cuối. **/guide** giúp bạn tự làm một bài tập từng bước, có gợi ý.
 - **Studio** làm study guide, flashcard, quiz, sơ đồ tư duy, infographic, slide, video và podcast. Nhờ trong chat ("tạo 20 flashcard về chương 2") thì AI gửi sang Studio bằng `studio_create`; kết quả hiện ngay trong chat và ở cột Studio. Mỗi mục hiện chi phí, và menu **⋮** dừng được mục đang tạo.
-- **Slide:** 10 kiểu (Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass), **Format** (Presenter: ít chữ, giải thích nằm trong ghi chú; Detailed: câu đầy đủ để tự đọc), ảnh minh hoạ do model **Image** vẽ. Đổi kiểu sau khi tạo không tốn token, **Present** trình chiếu toàn màn hình (F), hoặc **Revise slide** để viết lại riêng slide đang xem, có **Undo**. Tải PDF, ảnh PNG hoặc file .zip chứa các ảnh.
+- **Slide:** 10 kiểu (Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass), **Format** (Presenter: ít chữ, giải thích nằm trong ghi chú; Detailed: câu đầy đủ để tự đọc), ảnh minh hoạ do model **Image** vẽ. Đổi kiểu sau khi tạo không tốn token, **Present** trình chiếu toàn màn hình (F), hoặc **Revise slide** để viết lại riêng slide đang xem, có **Undo**. Tải PDF, ảnh PNG hoặc file .zip chứa các ảnh. **Review the slides first** (slide và video) dừng lại khi chữ vừa viết xong để bạn sửa trước khi vẽ ảnh và thu giọng.
 - **Infographic:** một poster dài gồm số liệu, biểu đồ và ý chính do app tự vẽ (chữ luôn đúng chính tả, công thức toán thành chữ thường), 11 style và ba mức chi tiết; đoạn trích chưa đối chiếu được có dấu **!** màu vàng. Tải SVG hoặc PNG đã nhúng font.
 - **Video:** các slide với một người đọc ghi chú của từng slide, từ Brief (~1 phút, 4–5 slide) tới Long (8–9 phút); các slide mờ dần sang nhau và kết thúc bằng cảnh logo. File MP4 do ffmpeg ghép ngay trên máy.
 - **Podcast:** sáu dạng (deep dive, tóm tắt nhanh, phê bình, tranh luận, talk show, bài giảng) với 1–4 giọng, ngắn, vừa hay dài. AI viết kịch bản trước, rồi đọc từng câu bằng model **Voice**. Trình phát có sóng âm, tốc độ, âm lượng, và kịch bản tô sáng câu đang đọc. Âm thanh nằm ở `server/data/studio-audio/`.
@@ -279,9 +296,9 @@ Mục **Agent** ở thanh bên nhận một việc nhiều bước:
 
 Trang trông như một chat mới: ô nhập ở dưới cùng (có **Approval** bên trong, project ở dải phía trên), thẻ **Where it works** và thẻ **Study** với ba việc học. **Settings** trên thẻ mở **Run settings**: Plan first, Limits và Progress notes.
 
-**Approval** hỏi trước mọi thay đổi, chỉ hỏi trước lệnh và mục Studio, hoặc không hỏi gì. **Limits** (bước, token, tiền) mặc định không giới hạn, trừ khi bạn đặt. Model **Plan** (bước đầu và khi sửa lỗi gọi tool) đặt ở **Models → Roles → Agent**; subagent chạy bằng model của lượt chạy, subagent đọc thấp hơn một mức effort, hoặc bằng model bạn ghi trong việc giao, ở bất kỳ provider nào bạn được dùng. **Effort** cho lượt agent đi từ Low tới **Max**; **Ultracode** cho model suy nghĩ ở mức cao nhất, gấp đôi giới hạn bước và token bạn đặt, giao việc song song cho **worker subagent** (`mode: "write"`) sửa file và chạy lệnh theo phạm vi tách biệt kèm khoá ghi theo file dưới cùng mức duyệt, và luôn được dặn kiểm chứng mọi thứ.
+**Approval** hỏi trước mọi thay đổi, chỉ hỏi trước lệnh và mục Studio, hoặc không hỏi gì; lệnh Git chỉ đọc (`git status`, `diff`, `log`…) không bao giờ phải duyệt. **/plan**, **/review**, **/debug**, **/browser**, **/init** và **/learn** trong ô nhập bắt đầu các việc hay gặp. **Limits** (bước, token, tiền) mặc định không giới hạn, trừ khi bạn đặt. Model **Plan** (bước đầu và khi sửa lỗi gọi tool) đặt ở **Models → Roles → Agent**; subagent chạy bằng model của lượt chạy, subagent đọc thấp hơn một mức effort, hoặc bằng model bạn ghi trong việc giao, ở bất kỳ provider nào bạn được dùng. **Effort** cho lượt agent đi từ Low tới **Max**; **Ultracode** cho model suy nghĩ ở mức cao nhất, gấp đôi giới hạn bước và token bạn đặt, giao việc song song cho **worker subagent** (`mode: "write"`) sửa file và chạy lệnh theo phạm vi tách biệt kèm khoá ghi theo file dưới cùng mức duyệt, và luôn được dặn kiểm chứng mọi thứ.
 
-- **Lệnh chạy nền:** dev server hay trình theo dõi file chạy với `background: true`; agent đọc output mới (`command_output`), chụp trang để kiểm, rồi tắt (`command_stop`). Tối đa 5 lệnh mỗi folder; tắt khi bấm **Stop** hoặc đóng app.
+- **Lệnh chạy nền:** dev server hay trình theo dõi file chạy với `background: true`, và lệnh nào chạy quá 2 phút cũng chuyển sang nền; agent đọc output mới (`command_output`), chụp trang để kiểm, rồi tắt (`command_stop`). Tối đa 5 lệnh mỗi folder; tắt khi bấm **Stop** hoặc đóng app.
 - **Bấm thử trên trang:** `browser_open` mở một trang trên máy (dev server, hoặc file .html trong folder) bằng trình duyệt ẩn và trả về chữ của trang, với một con số trên mỗi nút, link và ô nhập; `browser_click`, `browser_type`, `browser_press` (phím, giữ hoặc tổ hợp), `browser_drag` (kéo chuột) và `browser_batch` (nhiều bước, kể cả cuộn, trong một lần gọi) thao tác trên đó, còn `browser_open` với device hoặc kích thước mà không có địa chỉ thì thử trang đang mở ở cỡ cửa sổ khác, nên model không xem được ảnh cũng dùng được; `browser_snapshot` với `look` gửi ảnh trang cho model xem được ảnh. Khung trình duyệt cạnh chat hiện trang trực tiếp, với con trỏ của agent di chuyển, cuộn và gõ trên đó. Bấm và gõ đều hỏi trước, trừ **Never ask**; link dẫn ra ngoài máy này không được mở.
 - **Web:** `web_search` (các engine trong **Manage → Tools → Web search** theo thứ tự bạn xếp: DuckDuckGo không cần key, tool tìm kiếm MCP như Tavily hay Exa, cơ sở dữ liệu học thuật) và `web_fetch` (HTML, text, JSON, PDF). Mỗi lần tìm và mỗi tên miền mới đều hỏi trước, trừ **Never ask**; Local only mode bỏ hẳn hai công cụ này.
 - **Tài liệu:** `ws_read` đọc chữ của PDF, Word, PowerPoint, Excel trong folder; `ws_search` lấy được vài dòng quanh mỗi kết quả.

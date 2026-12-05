@@ -8,7 +8,8 @@ import { fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
 import { runProcess } from '../tools/skills.ts';
 import { officeText, pdfText } from '../core/documents.ts';
-import { listBackground, readBackground, runningIn, startBackground, stopBackground, untilOf } from './background.ts';
+import { adoptBackground, listBackground, readBackground, runningIn, startBackground, stopBackground, untilOf } from './background.ts';
+import type { ChildProcess } from 'node:child_process';
 import { ownApp } from './screenshot.ts';
 import { waitMinutes } from './waits.ts';
 import { z } from 'zod';
@@ -53,7 +54,7 @@ const READ_LINES = 300; // lines ws_read returns by default
 const MAX_OUT = 12_000; // characters of one result: a small model's context fills fast
 const MAX_HITS = 100;
 const MAX_FILE = 5 * 1024 * 1024; // bigger files are not read or searched
-const RUN_MS = 120_000; // a command's time limit
+const RUN_MS = Number(process.env.AGENT_RUN_MS ?? 120_000); // a command's time limit (then it moves to the background)
 const MAX_RUN_S = 600; // the longest one a model may ask for (run_command's timeout_s)
 const MAX_WALK = 5000; // files a search or a pattern looks through
 // "*.ts" means any .ts file to a model, wherever it is: the pattern is tried on the path and on the name.
@@ -135,6 +136,32 @@ export const runKey = (command: string) => {
   if (SCRIPT_RUNNERS.has(program) && first) return `${program} ${first}`;
   return first && !/[./\\:]/.test(first) ? `${program} ${first}` : program; // a file or path argument: the program alone
 };
+
+// A git command that only reads (status, diff, log…) runs with no approval card in every mode. It must be one plain
+// statement with no global options (-c sets config that runs programs, -C leaves the folder) and no option that writes
+// a file or reads outside the repository. A repository config can make even git status run a program (core.fsmonitor,
+// diff.external, a textconv or filter driver, a pager), and the agent may write that config in "edits" mode: such a
+// repository, or one whose .git is not a plain folder, is asked as before.
+const GIT_READS = new Set(['status', 'diff', 'log', 'show', 'blame', 'ls-files', 'rev-parse', 'shortlog', 'describe']);
+const GIT_BRANCH_READS = /^(-a|-r|-v|-vv|--list|--all|--show-current|--no-color)$/;
+const GIT_BAD_ARG = /^(--output|-o$|--no-index|--ext-diff|--textconv|--open-files-in-pager|-O)/i;
+const GIT_RUNS = /fsmonitor|external|textconv|pager|include|filter|hookspath|sshcommand|askpass|editor|program|command|cmd\b|alias/i;
+export function readOnlyGit(command: string, cwd: string) {
+  const c = command.trim();
+  if (/[;&|<>`\r\n(){}$%@]/.test(c)) return false;
+  const [program, sub, ...args] = c.split(/\s+/);
+  if (!/^git(\.exe)?$/i.test(program) || !sub) return false;
+  if (sub === 'branch' ? !args.every((x) => GIT_BRANCH_READS.test(x)) : !GIT_READS.has(sub)) return false;
+  if (args.some((x) => GIT_BAD_ARG.test(x))) return false;
+  for (let dir = cwd; ; dir = path.dirname(dir)) {
+    const git = path.join(dir, '.git');
+    if (there(git)) {
+      if (!lstatSync(git).isDirectory()) return false;
+      return ['config', 'config.worktree'].every((f) => !existsSync(path.join(git, f)) || !GIT_RUNS.test(readFileSync(path.join(git, f), 'utf8')));
+    }
+    if (path.dirname(dir) === dir) return false;
+  }
+}
 
 // Whether a command can show that changed code works, for finish's self-check: a build, a run, a test, a request to a
 // server. One that only looks (git, a listing, a file printed), installs, moves files or prints a version shows nothing
@@ -810,12 +837,12 @@ export function agentTools(folders: string | string[] | null, approval: Approval
       {
         def: fn(
           'run_command',
-          `Run a command in the working folder (${process.platform === 'win32' ? 'Windows PowerShell; "a && b" runs b only if a worked' : 'sh'}), e.g. "g++ main.cpp -o main.exe && ./main.exe" or "python test.py". Returns the exit code and output. Use it to build, run and test what you changed. A command gets no keyboard input and is stopped after ${RUN_MS / 1000} s (timeout_s gives a long build or test run more). A program that keeps running (a dev server, a watcher) needs background: it starts and you go on, reading it with command_output and ending it with command_stop.`,
+          `Run a command in the working folder (${process.platform === 'win32' ? 'Windows PowerShell; "a && b" runs b only if a worked' : 'sh'}), e.g. "g++ main.cpp -o main.exe && ./main.exe" or "python test.py". Returns the exit code and output. Use it to build, run and test what you changed. A command gets no keyboard input. One still running after ${RUN_MS / 1000} s goes on in the background (read it with command_output); with timeout_s it is stopped at that limit instead (up to ${MAX_RUN_S} s). A program that keeps running (a dev server, a watcher) needs background: it starts and you go on, reading it with command_output and ending it with command_stop.`,
           {
             command: { type: 'string' },
             folder: { type: 'string', description: 'Which project folder to run in (optional; default: primary folder)' },
             description: { type: 'string', description: 'What it does in 3 to 8 words, shown to the user, e.g. "Build the client" or "Start the dev server"' },
-            timeout_s: { type: 'number', description: `Time limit in seconds (default ${RUN_MS / 1000}, at most ${MAX_RUN_S})` },
+            timeout_s: { type: 'number', description: `Stop it after this many seconds (at most ${MAX_RUN_S}); without it, a command still running after ${RUN_MS / 1000} s moves to the background` },
             background: { type: 'boolean', description: 'Start it and return at once, with no time limit: for a program that keeps running, e.g. "npm run dev" (default false)' },
           },
           ['command'],
@@ -824,6 +851,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
         // to it: a command that runs others (;, &&, |, >, $(…), a second line) is asked as a whole
         approvalKey: (a) => {
           const k = `agent:${scopeKey}:run:${runKey(String(a.command ?? ''))}`;
+          if (readOnlyGit(String(a.command ?? ''), resolveCommandCwd(roots, a.folder))) return null;
           return mustPlan ? PLAN_KEY + k : approvalOf(approval) === 'all' ? null : k;
         },
         run: async (a, signal) => {
@@ -836,8 +864,16 @@ export function agentTools(folders: string | string[] | null, approval: Approval
             return ok(`Started in the background as ${id}. Read what it prints with command_output, end it with command_stop.\n${await readBackground(dirs, id, START_MS, signal)}`);
           }
           const timeout = Math.min(MAX_RUN_S, Math.max(1, Number(a.timeout_s) || RUN_MS / 1000)) * 1000;
-          const res = await runProcess(cmd, args, { cwd, env: RUN_ENV(), timeout, max: MAX_OUT, signal });
-          if (res.ok && isCheck(command)) unchecked = ''; // a failed build or test, or a git status, leaves it for finish to catch
+          // past the default limit it goes on in the background (Claude Code, Cursor) rather than losing a long build or
+          // test run; a limit the model set is one it wants kept, so that one still ends it
+          const slow = a.timeout_s
+            ? undefined
+            : (child: ChildProcess, soFar: string) => {
+                const id = adoptBackground(cwd, command, child, soFar, Date.now() - timeout, signal);
+                return `Still running after ${timeout / 1000} s, so it goes on in the background as ${id}: read it with command_output (wait_s to wait for more), wait for its end with command_wait, or end it with command_stop.\n${soFar.trim() ? `So far:\n${soFar.trim()}` : '(nothing printed yet)'}`;
+              };
+          const res = await runProcess(cmd, args, { cwd, env: RUN_ENV(), timeout, max: MAX_OUT, signal, slow });
+          if (res.ok && !res.moved && isCheck(command)) unchecked = ''; // a failed build or test, or a git status, leaves it for finish to catch
           return res;
         },
       },

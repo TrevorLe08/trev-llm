@@ -234,7 +234,7 @@ export async function riskyCommand(command: string, conv: ConversationRow, signa
       risky: {
         type: 'noul',
         instructions:
-          "Could this command delete or overwrite data outside what the project rebuilds, change the system outside the project folder, or send data out? Running the project's own tests, build or dev server, or a script file of the project, is normal work and not a risk by itself: judge what it runs.",
+          "Could this command delete or overwrite data outside what the project rebuilds (uncommitted changes and git history are data), change the system outside the project folder, or send data out? Running the project's own tests, build or dev server, or a script file of the project, is normal work and not a risk by itself: judge what it runs.",
       },
     },
     useOf(conv),

@@ -93,6 +93,13 @@ export interface Attachment {
   mime: string;
 }
 
+// "Check citations" under a notebook answer (server/src/chat/cite-check.ts): each sentence that cites [n], and whether its passages back it.
+export interface CiteCheckResult {
+  at: number;
+  model: string;
+  sentences: { text: string; cites: number[]; ok: boolean; why?: string }[];
+}
+
 // A passage of a notebook source that an answer cites as [n] (server/src/chat/notebooks.ts).
 export interface Cite {
   attachment_id: string;
@@ -136,7 +143,7 @@ export interface Stats {
   ttftMs?: number;
   thinkMs?: number; // total thinking time
   totalMs?: number;
-  sources?: { tokens: number; passages: number; cites?: Record<number, Cite>; bad?: number[]; suspect?: Record<number, { better?: number; label?: string }>; queries?: string[] }; // a notebook chat: what went from its sources, what the answer cited
+  sources?: { tokens: number; passages: number; cites?: Record<number, Cite>; bad?: number[]; suspect?: Record<number, { better?: number; label?: string }>; queries?: string[]; checked?: CiteCheckResult }; // a notebook chat: what went from its sources, what the answer cited
   finishReason?: string;
   auto?: boolean; // a summary the agent made by itself between runs; the messages before it are kept
   effort?: Effort; // the level the reply was made at, as its model takes it; none: no reasoning control, or an older reply
@@ -426,8 +433,8 @@ export interface StudioOutput {
   id: string;
   kind: string;
   title: string;
-  status: 'running' | 'done' | 'error';
-  content: { title: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[]; undo?: { index: number; slide: StudioSlide }; narration?: number[]; summary?: { sections: StudioSection[] }; faq?: StudioSection[]; table?: { columns: string[]; rows: StudioRow[] } } & Partial<Podcast> | null; // by kind; a study guide may also have points, summary, faq, table (StudioOptions.extras)
+  status: 'running' | 'done' | 'error' | 'outline'; // outline: slides waiting for review, content { title, markdown }
+  content: { title: string; markdown?: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[]; undo?: { index: number; slide: StudioSlide }; narration?: number[]; summary?: { sections: StudioSection[] }; faq?: StudioSection[]; table?: { columns: string[]; rows: StudioRow[] } } & Partial<Podcast> | null; // by kind; a study guide may also have points, summary, faq, table (StudioOptions.extras)
   error: string | null;
   progress: string; // how far a long job has got ("Recording 12/40"); '' = nothing to say
   provider_id?: string;
@@ -460,6 +467,7 @@ export interface StudioOptions {
   poster?: 'auto' | PosterStyle; // infographic: its style
   pictures?: 'default' | 'more'; // slides, video: how many drawn pictures
   deckFormat?: 'presenter' | 'detailed'; // slides: for a talk, or to read on their own
+  review?: boolean; // slides, video: stop once written (status 'outline') for the person to read and change them first
   speakers?: number; // podcast: how many voices
   voices?: string[]; // podcast: each speaker's voice; none = taking turns female and male
 }

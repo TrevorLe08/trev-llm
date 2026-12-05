@@ -250,3 +250,14 @@ test('browser_open with a size and no url tries the open page at a device size, 
   assert.match((await run('browser_snapshot')).text, /Window 768×1024 px/);
   await userInput(work, work, { kind: 'frame' });
 });
+
+test('browser: a page longer than one result is read on with from', { skip: !browser && 'no Edge or Chrome here' }, async () => {
+  writeFileSync(path.join(work, 'long.html'), `<title>Long</title><p>${'word '.repeat(1500)}</p><p>THE END</p>`);
+  const opened = await run('browser_open', { url: 'long.html' });
+  assert.doesNotMatch(opened.text, /THE END/);
+  const at = Number(/browser_snapshot with from (\d+) reads on/.exec(opened.text)?.[1]);
+  assert.equal(at, 4000, opened.text);
+  const rest = (await run('browser_snapshot', { from: at })).text;
+  assert.match(rest, /Text of the page from character 4000 of \d+:\n[\s\S]*THE END/);
+  assert.doesNotMatch(rest, /reads on/); // nothing after it
+});

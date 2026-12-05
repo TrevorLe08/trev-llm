@@ -14,6 +14,9 @@ test('/plan, /browser and /learn become their instructions, and /browser turns t
   assert.match(expandAgentCommand('/plan')!, /No task given/);
   assert.match(expandAgentCommand('/browser check the login')!, /browser_open[\s\S]*The task: check the login$/);
   assert.match(expandAgentCommand('/learn')!, /"Lessons" heading/);
+  assert.match(expandAgentCommand('/debug the total is wrong')!, /3 to 5 hypotheses[\s\S]*\[debug H<n>\][\s\S]*CONFIRMED, REJECTED or INCONCLUSIVE[\s\S]*Fix only what a log line proved[\s\S]*remove every debug-log line[\s\S]*The bug: the total is wrong$/);
+  assert.match(expandAgentCommand('/debug')!, /No bug given/);
+  assert.equal(expandAgentCommand('/debugger'), null);
   const { BROWSER_ASKED } = await import('../../src/chat/generate.ts');
   assert.match('/browser kiểm tra trang chủ', BROWSER_ASKED);
 });

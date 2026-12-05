@@ -12,10 +12,11 @@ import { checkPaidRequest } from '../chat/paid-guard.ts';
 import { assertMayUse, localOnlyMode } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
 import { attachment, deckPptx, fileName, layoutDeck, LOOKS, slidePng, type Deck } from '../chat/slides.ts';
-import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, POSTER_STYLES, recordAgain, retryStudio, reviseSlide, undoRevise, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
+import { audioDir, continueStudio, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, POSTER_STYLES, recordAgain, retryStudio, reviseSlide, undoRevise, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
 import { compareAction, CompareAction, compareNote, CompareStart, reconcileColumn, startCompare, suggestColumns, suggestQuestions } from '../chat/compare.ts';
 import { OutlineAsk, ResearchStart, retryResearch, setMade, startResearch, suggestOutline } from '../chat/research.ts';
 import { joinSounds } from '../chat/speech.ts';
+import { checkCitations } from '../chat/cite-check.ts';
 import multer from 'multer';
 import { AUTO } from '../models/auto.ts';
 import { choiceProvider } from '../models/endpoint.ts';
@@ -426,6 +427,16 @@ notebooks.post('/:id/studio/columns', async (req, res) => {
   res.json({ columns: await suggestColumns(n.id, provider, b.model, b.question, b.sources, ac.signal) });
 });
 
+// "Check citations" under an answer of this notebook's chat (chat/cite-check.ts): answered once checked, and kept.
+notebooks.post('/:id/messages/:messageId/check-cites', async (req, res) => {
+  const b = Who.parse(req.body);
+  const n = getNotebook(req.params.id);
+  const provider = whoFor(n.id, b);
+  const ac = new AbortController();
+  res.on('close', () => !res.writableEnded && ac.abort());
+  res.json(await checkCitations(n.id, req.params.messageId, provider, b.model, ac.signal));
+});
+
 // Research questions for the research report dialog, suggested by the model from the picked sources.
 notebooks.post('/:id/studio/questions', async (req, res) => {
   const b = Who.extend({ sources: z.array(z.string().min(1)).max(500).optional() }).parse(req.body);
@@ -611,6 +622,14 @@ notebooks.get('/:id/studio/:outputId/video.mp4', (req, res) => {
 });
 
 // Makes a failed output again, in its place, with the same model and choices.
+// Slides or a video waiting for review, made from the Markdown as the person left it (chat/studio.ts continueStudio).
+notebooks.post('/:id/studio/:outputId/continue', (req, res) => {
+  const n = getNotebook(req.params.id);
+  if (!studioOutputs(n.id).some((x) => x.id === req.params.outputId)) throw new HttpError(404, 'Not found');
+  continueStudio(req.params.outputId, z.object({ title: z.string(), markdown: z.string() }).parse(req.body));
+  res.json(studioOutputs(n.id));
+});
+
 notebooks.post('/:id/studio/:outputId/retry', (req, res) => {
   const n = getNotebook(req.params.id);
   if (!studioOutputs(n.id).some((x) => x.id === req.params.outputId)) throw new HttpError(404, 'Not found');
