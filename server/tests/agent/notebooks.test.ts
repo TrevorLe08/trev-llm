@@ -101,7 +101,8 @@ test('a run with no folder works on the notebooks: its tools, its prompt, and no
   await post(`/conversations/${conv.id}/messages`, { providerId: 'lm', model: 'small', content: 'Tôi đang học tới đâu?' });
   const names = seen[0].tools!.map((t) => t.function.name);
   assert.ok(names.includes('nb_overview') && names.includes('finish') && names.includes('app_help'));
-  assert.ok(!names.includes('ws_read') && !names.includes('nb_add_source')); // no folder: no file tools
+  assert.ok(!names.includes('ws_read')); // no folder: no file tools
+  assert.ok(names.includes('nb_add_source') && names.includes('nb_find_sources')); // web pages need no folder
   assert.match(String(seen[0].messages[0].content), /in this app \(there is no folder/);
   const overview = String(seen[1].messages.find((m) => m.role === 'tool')!.content);
   assert.match(overview, /## Learning Cpp \(id nb1aaaaa\)/);
@@ -147,8 +148,9 @@ test('notebook tools: read, write notes (the old text kept), tick, add a source,
   await assert.rejects(call('nb_add_source', { notebook: 'Learning Cpp', path: '../x.md' }), /outside the working folder/);
   // a web page by its url (read as the Sources panel's import does: routes web-research.test.ts); a bad one is refused
   assert.match((await call('nb_add_source', { notebook: 'Learning Cpp', url: 'file:///etc/passwd' })).text, /Not a web address/);
-  assert.match((await call('nb_add_source', { notebook: 'Learning Cpp', url: 'http://127.0.0.1:1/x' })).text, /Could not add/); // a private address is not read
-  assert.match((await call('nb_add_source', { notebook: 'Learning Cpp' })).text, /Give path .* or url/);
+  assert.match((await call('nb_add_source', { notebook: 'Learning Cpp', url: 'http://127.0.0.1:1/x' })).text, /Nothing added\.\nhttp:\/\/127\.0\.0\.1:1\/x: /); // a private address is not read
+  assert.match((await call('nb_add_source', { notebook: 'Learning Cpp', urls: ['https://a.example/1', 'ftp://b'] })).text, /Not a web address: ftp:\/\/b/);
+  assert.match((await call('nb_add_source', { notebook: 'Learning Cpp' })).text, /Give urls .* or path/);
   assert.match((await call('nb_create', { name: 'learning cpp' })).text, /already exists/);
 
   // ask mode asks before every change, edits mode only before a Studio item, all mode never; plan first asks for every change

@@ -343,26 +343,34 @@ export function findSourcesTool(notebookId: string, who: () => Who): [string, En
       ),
       approvalKey: () => null, // only searches; nothing reaches the notebook until the user imports it
       run: async (a, signal) => {
-        if (localOnlyMode()) return { ok: false, text: 'Local only mode is on: nothing is searched on the web. The user can turn it off in Settings → Privacy.' };
-        const query = String(a.query ?? '').trim().slice(0, 1000);
-        if (!query) return { ok: false, text: 'Empty query' };
-        const kind = (SEARCH_KINDS as readonly string[]).includes(String(a.kind)) ? (a.kind as SearchKind) : 'web';
-        let job: WebResearch;
-        try {
-          job = startWebResearch(notebookId, who(), { query, kind, mode: 'fast' });
-        } catch (err) {
-          return { ok: false, text: err instanceof Error ? err.message : String(err) };
-        }
-        // the reply stopped: so is its search
-        const stop = () => jobs.get(notebookId)?.job === job && dropWebResearch(notebookId);
-        signal.addEventListener('abort', stop, { once: true });
-        while (job.status === 'running' && !signal.aborted) await new Promise((r) => setTimeout(r, WAIT_MS));
-        signal.removeEventListener('abort', stop);
-        if (signal.aborted) return { ok: false, text: 'Stopped' };
-        if (job.status === 'error') return { ok: false, text: job.error ?? 'The search failed' };
-        const lines = job.items.map((p, i) => `${i + 1}. ${p.title} (${hostOf(p.url)})${p.about ? `: ${p.about}` : ''}`);
-        return { ok: true, text: `${job.summary ? `${job.summary}\n` : ''}${lines.join('\n')}\n\nNot added yet: they show under your reply for the user to tick and import.` };
+        const r = await findSources(notebookId, who(), a, signal);
+        if (typeof r === 'string') return { ok: false, text: r };
+        const lines = r.items.map((p, i) => `${i + 1}. ${p.title} (${hostOf(p.url)})${p.about ? `: ${p.about}` : ''}`);
+        return { ok: true, text: `${r.summary ? `${r.summary}\n` : ''}${lines.join('\n')}\n\nNot added yet: they show under your reply for the user to tick and import.` };
       },
     },
   ];
+}
+
+// The fast search run for a tool call, waited for: the finished job, or why there is none. Shared with the agent's
+// nb_find_sources (agent/notebooks.ts); either way the pages also show in the notebook's Sources panel.
+export async function findSources(notebookId: string, who: Who, a: Record<string, unknown>, signal: AbortSignal): Promise<WebResearch | string> {
+  if (localOnlyMode()) return 'Local only mode is on: nothing is searched on the web. The user can turn it off in Settings → Privacy.';
+  const query = String(a.query ?? '').trim().slice(0, 1000);
+  if (!query) return 'Empty query';
+  const kind = (SEARCH_KINDS as readonly string[]).includes(String(a.kind)) ? (a.kind as SearchKind) : 'web';
+  let job: WebResearch;
+  try {
+    job = startWebResearch(notebookId, who, { query, kind, mode: 'fast' });
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+  // the reply stopped: so is its search
+  const stop = () => jobs.get(notebookId)?.job === job && dropWebResearch(notebookId);
+  signal.addEventListener('abort', stop, { once: true });
+  while (job.status === 'running' && !signal.aborted) await new Promise((r) => setTimeout(r, WAIT_MS));
+  signal.removeEventListener('abort', stop);
+  if (signal.aborted) return 'Stopped';
+  if (job.status === 'error') return job.error ?? 'The search failed';
+  return job;
 }
