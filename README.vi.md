@@ -107,6 +107,17 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 - **Settings** và menu **Manage** hiện phiên bản app.
 - **OCR** đọc trang ở dạng xám, chữ màu không còn bị bỏ sót.
 
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/cite-check-dark.png">
+  <img alt="Check citations dưới câu trả lời trong notebook" src="client/public/help-img/cite-check-light.png" width="340">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/outline-review-dark.png">
+  <img alt="Duyệt slide trước khi vẽ ảnh" src="client/public/help-img/outline-review-light.png" width="460">
+</picture>
+</p>
+
 ## Có gì mới ở 1.3.0
 
 1.3.0 gồm luôn mọi thứ dự định cho 1.2.4, bản không phát hành riêng (liệt kê sau các mục mới).

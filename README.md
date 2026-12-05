@@ -108,6 +108,17 @@ It is a web app served from your own computer (a Node.js server and a React page
 - **Settings** and the **Manage** menu show the app's version.
 - **OCR** reads pages in grey, so coloured text is no longer dropped.
 
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/cite-check-dark.png">
+  <img alt="Check citations under a notebook answer" src="client/public/help-img/cite-check-light.png" width="340">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/outline-review-dark.png">
+  <img alt="Reviewing the slides before the pictures are made" src="client/public/help-img/outline-review-light.png" width="460">
+</picture>
+</p>
+
 ## What's new in 1.3.0
 
 1.3.0 also carries everything planned for 1.2.4, which was not released on its own (listed after the new items).

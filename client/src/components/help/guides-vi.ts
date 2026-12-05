@@ -360,6 +360,8 @@ Trình soạn ghi chú viết như một tài liệu, bên dưới vẫn lưu gh
 - **Search first on:** app không gửi kèm đoạn nào, AI phải tự tìm trước. Ít token hơn nhưng thêm một bước; hỏi đúng tên ("bài 3.16", "định lý Bayes") là tìm tốt nhất.
 - Chat notebook chỉ bám sát tài liệu nguồn: không dùng máy chủ MCP, và chỉ nạp skill khi bạn gọi rõ bằng \`/tên-skill\` (bật **Tools** cho phép skill đó đọc thêm file đi kèm).
 
+![Check citations tìm ra một câu mà đoạn nguồn không chứng minh được](help:cite-check)
+
 ## /tutor: gia sư vấn đáp theo tài liệu
 
 Gõ **/tutor** (có thể kèm chủ đề, ví dụ \`/tutor chương 2 bộ nhớ đệm\`) ở đầu tin nhắn trong chat notebook để học từng bước thay vì đọc bài giảng dài:
@@ -406,6 +408,10 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 Các ô được chia nhóm **Study**, **Present** và **Analyse**; danh sách những gì đã tạo có bộ lọc theo loại, và thẻ Studio trong chat hay báo cáo thu gọn được.
 
 Bấm một loại để mở hộp tuỳ chọn: số lượng (**Fewer / Standard / More**) hoặc **Length** (podcast và video), **Format / Voices**, **Visual style / Poster style / Pictures**, độ khó, ngôn ngữ, **Thinking** (Off / Low / Medium / High; mặc định Low, bật Extend mode tự chuyển sang Medium), nguồn dùng, ô **Focus** ("chỉ chương về bộ nhớ"), **Also add** (chỉ Study guide). Kết quả chạy nền.
+
+**Review the slides first** (slide và video, trong More options) dừng lại khi chữ vừa viết xong. Bấm **Review** trên mục đó, sửa slide và ghi chú, rồi **Make it**: lúc đó mới vẽ ảnh và thu giọng.
+
+![Duyệt slide trước khi vẽ ảnh](help:outline-review)
 
 **Nhờ trong chat cũng được:** "tạo 20 flashcard khó về chương 2", "quiz extend mode chương 3". AI gửi yêu cầu sang Studio với đủ các tuỳ chọn trên; kết quả hiện **ngay trong chat** (quiz và flashcard làm tại chỗ, podcast nghe tại chỗ) và trong cột Studio.
 

@@ -360,6 +360,8 @@ The note editor writes like a document, and keeps the note as Markdown underneat
 - **Search first on:** no passages are sent; the AI must search first. Fewer tokens, one more step; exact names ("exercise 3.16", "Bayes' theorem") search best.
 - Notebook chats answer strictly from their sources: they never use MCP servers, and only load a skill when you explicitly call it with \`/skill-name\` (**Tools on** lets that skill read its extra files).
 
+![Check citations found one sentence its passage does not back](help:cite-check)
+
 ## /tutor: Socratic tutoring
 
 Type **/tutor** (optionally with a topic, e.g. \`/tutor chapter 2 cache\`) at the start of a notebook chat to learn step by step instead of reading a lecture:
@@ -406,6 +408,10 @@ Studio makes study material from the ticked sources, with the model picked in th
 The tiles are grouped as **Study**, **Present** and **Analyse**; the list of what was made has a type filter, and a Studio card in a chat or report folds away.
 
 Click a kind for its options: amount (**Fewer / Standard / More**) or **Length** (podcast and video), **Format / Voices**, **Visual style / Poster style / Pictures**, difficulty, language, **Thinking** (Off / Low / Medium / High; default Low, Extend mode switches to Medium), sources, a **Focus** box ("only the memory chapter"), **Also add** (Study guide only). It runs in the background.
+
+**Review the slides first** (slides and video, under More options) stops once the text is written. Click **Review** on the item, change the slides and the notes, then **Make it**: only then are the pictures drawn and the voice recorded.
+
+![Reviewing the slides before the pictures are made](help:outline-review)
 
 **Or ask in the chat:** "make 20 hard flashcards on chapter 2", "an extend-mode quiz on chapter 3". The AI sends the request to Studio with all those options; the result appears **in the chat** (quizzes and flashcards work in place, podcasts play in place) and in the Studio column.
 
