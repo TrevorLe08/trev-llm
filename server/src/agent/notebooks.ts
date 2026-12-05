@@ -1,11 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { all, DATA_DIR, get, run, type ConversationRow, type NotebookRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
+import { all, get, run, type ConversationRow, type NotebookRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import { PLAN_KEY, type Entry } from '../tools/index.ts';
 import { fileBudget, fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
-import { CITE, MAX_SOURCES, addNote, checkCites, notebookContext, notebookSources, readable, saveNote, splitReadParts, withSources, type Cite, type Source } from '../chat/notebooks.ts';
+import { CITE, MAX_SOURCES, addNote, keepNoteVersion, checkCites, notebookContext, notebookSources, readable, saveNote, splitReadParts, withSources, type Cite, type Source } from '../chat/notebooks.ts';
 import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions';
 import { streamRound } from '../chat/stream.ts';
 import { Params, apiParams } from '../chat/schema.ts';
@@ -28,7 +26,7 @@ import { editText, inWorkspace, lineChange, workspaceRoots, type AgentOptions } 
 // An agent run's way into the user's notebooks (the Agent page's "Notebooks" switch): an overview of all of them, so it
 // sees what the user studies and how far they are, reading their sources, notes and chats, and changing them as asked
 // (notes, sources, Studio items, new notebooks). Changes here are not in the folder's snapshots, so Undo cannot take
-// them back; a note's text before the agent changes it is kept in DATA_DIR/note-history.
+// them back; a note's text before the agent changes it is kept (chat/notebooks.ts keepNoteVersion), restored from its History.
 
 const MAX_OUT = 12_000; // characters of one result
 const READ_CHUNK = 12_000; // characters nb_read returns
@@ -149,12 +147,7 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
   const writeKey = () => (o.mustPlan ? `${PLAN_KEY}agent:notebooks:write` : approvalOf(o.approval) === 'ask' ? 'agent:notebooks:write' : null);
   const costKey = () => (o.mustPlan ? `${PLAN_KEY}agent:notebooks:studio` : approvalOf(o.approval) === 'all' ? null : 'agent:notebooks:studio');
   const ok = (text: string) => ({ ok: true, text: cap(text) });
-  // shortcut: the old text is kept as a file with no way back in the app; add a restore button if notes get lost this way
-  const keepOld = (s: Source) => {
-    const dir = path.join(DATA_DIR, 'note-history', s.id);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, `${Date.now()}-${randomUUID().slice(0, 8)}.md`), s.text ?? '');
-  };
+  const keepOld = (s: Source) => keepNoteVersion(s.id, s.text ?? ''); // restored from the note's History in the app
   const kinds = Object.keys(KINDS);
   // a note written whole or edited is checked against the sources before finish (tools.ts); not the plan, nor an append
   // (the mistakes of a quiz, whose answers the app already checked)
@@ -458,7 +451,7 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
       {
         def: fn(
           'nb_find_sources',
-          "Search the web for new sources for a notebook, as its Sources panel does: up to ten pages, ranked, each with its url and what it gives. Use it rather than web_search when the user asks to find sources for a notebook. Nothing is added: add the ones worth keeping with nb_add_source and urls (the user can also tick them in the notebook's Sources panel).",
+          "Search the web for new sources for a notebook, as its Sources panel does: up to ten pages, ranked, each with its url and what it gives. Use it rather than web_search when the user asks to find sources for a notebook. Nothing is added: add the ones worth keeping with nb_add_source and urls. They also show under your reply, where the user can tick and import others.",
           {
             notebook: nbArg,
             query: { type: 'string', description: "What to find sources about, in the language of the notebook's sources" },
@@ -472,7 +465,8 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
           const r = await findSources(nb.id, o.who(), a, signal);
           if (typeof r === 'string') return { ok: false, text: r };
           if (!r.items.length) return ok(`Nothing found for "${r.query}". Searched: ${r.searched.join('; ')}${r.notes.length ? `\n${r.notes.join('\n')}` : ''}`);
-          return ok(`${r.summary ? `${r.summary}\n` : ''}${r.items.map((p, i) => `${i + 1}. ${p.title} ${p.url}${p.about ? `\n   ${p.about}` : ''}`).join('\n')}`);
+          // the id: the list under the reply (client WebResearch.tsx FoundInChat) reads it to find the notebook
+          return ok(`Found for ${nb.name} (notebook id ${nb.id}):\n${r.summary ? `${r.summary}\n` : ''}${r.items.map((p, i) => `${i + 1}. ${p.title} ${p.url}${p.about ? `\n   ${p.about}` : ''}`).join('\n')}`);
         },
       },
     ],

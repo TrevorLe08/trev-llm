@@ -1,19 +1,25 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Code2, Eye, Trash2 } from 'lucide-react';
+import { ChevronRight, Code2, Eye, History, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
 import { removeSource, saveNote } from '@/state/notebooks.ts';
+import { guard } from '@/state/store.ts';
 import type { NotebookView } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { enter, inline, link, type Edit } from '@/lib/note-format.ts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import NoteDraft from '@/components/notebooks/NoteDraft.tsx';
 
 const textKey = (notebookId: string, noteId: string) => ['notebook-source-text', notebookId, noteId];
+// the note's older texts (server chat/notebooks.ts noteVersions): kept before the agent changed it, or before a restore
+const historyKey = (noteId: string) => ['note-history', noteId];
+type Version = { id: string; at: number; text: string };
 const SAVE_MS = 700; // after the last keystroke
 
 // A note is a Markdown text source of the notebook: the chats read it like any other source. By default it edits live
@@ -34,6 +40,7 @@ export default function NoteEditor({
     queryFn: () => api<{ name: string; text: string | null }>(`/notebooks/${notebookId}/sources/${noteId}/text`),
     staleTime: Infinity,
   });
+  const [rev, setRev] = useState(0); // a restore loads the editor again with the old text
   return (
     <div className="flex h-full min-h-0 flex-col">
       {error ? (
@@ -48,7 +55,7 @@ export default function NoteEditor({
           <p className="text-sm text-muted-foreground">This note no longer exists.</p>
         </>
       ) : data ? (
-        <Editor key={noteId} notebookId={notebookId} noteId={noteId} sources={sources} first={{ title: data.name, text: data.text ?? '' }} onClose={onClose} />
+        <Editor key={`${noteId}:${rev}`} notebookId={notebookId} noteId={noteId} sources={sources} first={{ title: data.name, text: data.text ?? '' }} onClose={onClose} onRestored={() => setRev((r) => r + 1)} />
       ) : (
         <Spinner className="m-auto size-5 text-muted-foreground" />
       )}
@@ -62,12 +69,14 @@ function Editor({
   sources,
   first,
   onClose,
+  onRestored,
 }: {
   notebookId: string;
   noteId: string;
   sources: NotebookView['sources'];
   first: { title: string; text: string };
   onClose: () => void;
+  onRestored: () => void;
 }) {
   const [title, setTitle] = useState(first.title);
   const [text, setText] = useState(first.text);
@@ -110,6 +119,17 @@ function Editor({
     return () => clearTimeout(t);
   }, [title, text]);
   useEffect(() => () => void flush(), []); // closing or switching notes saves what is pending
+
+  const history = useQuery({ queryKey: historyKey(noteId), queryFn: () => api<Version[]>(`/notebooks/${notebookId}/notes/${noteId}/history`) });
+  const restore = async (v: Version) => {
+    await flush();
+    const r = await guard(() => api<{ text: string }>(`/notebooks/${notebookId}/notes/${noteId}/history/${v.id}/restore`, 'POST'));
+    if (!r) return;
+    queryClient.setQueryData(textKey(notebookId, noteId), { name: latest.current.title, text: r.text });
+    for (const key of [historyKey(noteId), ['notebook', notebookId]]) void queryClient.invalidateQueries({ queryKey: key });
+    toast.success('Restored. The text it replaced is in History.');
+    onRestored();
+  };
 
   // Raw Markdown textarea shortcuts (Ctrl+B/I/K, Enter list continuation)
   const put = (from: number, to: number, s: string, select?: [number, number]) => {
@@ -164,6 +184,24 @@ function Editor({
           {sourceMode ? <Eye /> : <Code2 />}
           {sourceMode ? 'Draft' : 'Source'}
         </Button>
+        {!!history.data?.length && (
+          <DropdownMenu onOpenChange={(open) => open && void history.refetch()}>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" size="icon-xs" aria-label="History" title="History: older texts of this note">
+                <History />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-80">
+              <p className="px-2 py-1.5 text-xs text-muted-foreground">Kept before the agent changed this note, or before a restore. Click one to bring it back.</p>
+              {history.data.map((v) => (
+                <DropdownMenuItem key={v.id} className="flex-col items-start gap-0.5" onSelect={() => void restore(v)}>
+                  <span className="text-xs font-medium">{new Date(v.at).toLocaleString()}</span>
+                  <span className="line-clamp-2 text-xs text-muted-foreground">{v.text.replace(/\s+/g, ' ').trim().slice(0, 160) || 'Empty'}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <Button
           type="button"
           variant="ghost"

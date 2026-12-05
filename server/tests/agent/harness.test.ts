@@ -89,6 +89,21 @@ test('the agent prompt names the computer, the branch, and where to keep what it
   assert.doesNotMatch(agentPrompt(null), /This computer|AGENTS\.md|do not draft full file contents/); // a run in the app only
 });
 
+test("the agent prompt says what each kind of request allows, guards the user's work and programs, and checks every part of the request", () => {
+  const p = agentPrompt(work);
+  assert.match(p, /a question, an explanation or a review gets an answer, with no edits; "why does X fail" gets the cause, and a fix only when they asked for one/);
+  assert.match(p, /Changes in the folder that you did not make .* are the user's work: never delete, revert or overwrite them/);
+  assert.match(p, /After a command that installs packages or generates files, see what it changed \(git status/);
+  assert.match(p, /Never stop or restart a program you did not start.*start yours on another port/);
+  assert.match(p, /Before you finish, read the user's request again and check each thing it asks for/);
+  assert.match(p, /\("fix that", "it broke"\), it most likely is about what you changed last/);
+  // a run in the app only: no folder, so no git or dev servers; what holds for any run stays
+  const app = agentPrompt(null);
+  assert.doesNotMatch(app, /git status|dev server the user runs|user's work: never delete/);
+  assert.match(app, /a question, an explanation or a review gets an answer/);
+  assert.match(app, /Before you finish, read the user's request again/);
+});
+
 test('agentTools approval callback takes effect immediately across approval modes', () => {
   let mode: 'ask' | 'edits' | 'all' = 'ask';
   const live = Object.fromEntries(agentTools(work, () => mode));

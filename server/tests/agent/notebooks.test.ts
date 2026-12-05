@@ -140,7 +140,7 @@ test('notebook tools: read, write notes (the old text kept), tick, add a source,
     ],
   );
   const plan = notes.find((s) => s.name === 'Study plan')!;
-  assert.equal(readdirSync(path.join(dataDir, 'note-history', plan.id)).length, 1); // its old text is kept
+  assert.equal(readdirSync(path.join(dataDir, 'note-history', plan.id)).length, 1); // its old text is kept, for its History
 
   assert.match((await call('nb_tick', { notebook: 'Learning Cpp', sources: ['Roadmap'], ticked: true })).text, /Ticked in Learning Cpp: Roadmap/);
   assert.match((await call('nb_add_source', { notebook: 'Learning Cpp', path: 'chapter1.md' })).text, /Added chapter1\.md to Learning Cpp/);

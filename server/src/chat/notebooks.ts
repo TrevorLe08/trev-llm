@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
-import { all, get, run, UPLOAD_DIR, type AttachmentRow, type ConversationRow, type NotebookRow } from '../core/db.ts';
+import { all, DATA_DIR, get, run, UPLOAD_DIR, type AttachmentRow, type ConversationRow, type NotebookRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { OFFICE_EXT, officeImages, pageAt } from '../core/documents.ts';
 import { dropIndex, ensureIndexed, listPassages, type Passage } from '../rag/chunks.ts';
@@ -50,6 +50,23 @@ export const saveNote = (id: string, name: string, text: string) => {
   writeFileSync(path.join(UPLOAD_DIR, id), text);
   dropIndex(id);
 };
+// A note's text before the agent changed it, or before an old version was restored: one file each, in
+// DATA_DIR/note-history/<note id>/<time>-<random>.md (core/cleanup.ts drops those of deleted notes).
+const historyDir = (id: string) => path.join(DATA_DIR, 'note-history', id);
+export const VERSION_ID = /^\d+-[0-9a-f]{8}$/;
+export function keepNoteVersion(id: string, text: string) {
+  mkdirSync(historyDir(id), { recursive: true });
+  writeFileSync(path.join(historyDir(id), `${Date.now()}-${randomUUID().slice(0, 8)}.md`), text);
+}
+// Newest first.
+export function noteVersions(id: string) {
+  if (!existsSync(historyDir(id))) return [];
+  return readdirSync(historyDir(id))
+    .map((f) => f.replace(/\.md$/, ''))
+    .filter((v) => VERSION_ID.test(v))
+    .map((v) => ({ id: v, at: Number(v.split('-')[0]), text: readFileSync(path.join(historyDir(id), `${v}.md`), 'utf8') }))
+    .sort((a, b) => b.at - a.at);
+}
 // The passages a note cites as [n], listed at its end: the numbers only mean something in the reply that wrote it.
 export function withSources(content: string, cites: Cite[]) {
   const used = [...new Set([...content.matchAll(/\[(\d+)\]/g)].map((m) => +m[1]))].filter((n) => cites[n - 1]).sort((a, b) => a - b);
@@ -175,6 +192,11 @@ export async function notebookContext(
     "The passages given are search results: some may not be about the question at all. Use only what actually answers it.",
     "When the sources do not cover the question, or cover only part of it, begin your answer with one short line that says so, in the user's language (for example: \"⚠️ Tài liệu trong notebook không đề cập đến …\"). After that line you may answer from general knowledge, saying that it does not come from the sources and without citation numbers.",
     'When the user asks for new exercises or practice problems, you may write ones that are not in the sources, on the same content and level, in other forms and situations, not an exercise of theirs with other numbers. Say in one line that they are new and not from the sources (no ⚠️ line for this) and put no citation number on the problem itself. Solve them only with the definitions, rules and notation the sources teach, citing [n] where you use one, and work out each answer before giving it.',
+    // how an answer reads, unless the user or their response style asks for another form: ideas taken from how study
+    // assistants that answer from documents are told to write
+    'Unless the user asks for another form: begin with the answer itself in one or two sentences (after the ⚠️ line when there is one), never with a preamble such as "Based on the sources". Then help the user understand rather than only restating: the key ideas, why they hold, and an example from the sources where one helps.',
+    'When sources disagree or give different figures, say so and cite each side instead of picking one.',
+    'Keep the layout light: short headings only in a long answer, a table to compare things on several points, flat lists (never a list inside a list), no closing summary that repeats the answer, and no closing offer such as "Do you want to know more?".',
   ].join(' ');
   const docs = readable(id);
   if (!docs.length) return { text: `${head}\nNo source is selected yet: answer from what you know, and say that sources can be added or selected on the notebook page.`, images: [] };
@@ -292,7 +314,7 @@ export function notebookTools(
       {
         def: fn(
           'source_search',
-          "Search the notebook's selected sources. Returns the passages that match best (ranked by the words, any of which may match, case and accents ignored, and by meaning when an embedding model is set) with source, page and the offset to read from.",
+          "Search the notebook's selected sources. Returns the passages that match best (ranked by the words, any of which may match, case and accents ignored, and by meaning when an embedding model is set) with source, page and the offset to read from. When they miss, search again with other words before saying the sources do not cover it: a synonym, a narrower term, or the term in the sources' own language (an English book does not match a Vietnamese query by its words).",
           { query: { type: 'string' } },
           ['query'],
         ),

@@ -423,6 +423,8 @@ function PageRow({ item: i, ticked, why, onTick }: { item: Item; ticked: boolean
   );
 }
 
+// One page however it was linked, as the server's normalUrl (web-research.ts) without its tracking parameters.
+const samePage = (url: string) => url.replace(/^https?:\/\/(www\.)?/i, '').replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase();
 const queryOf = (args: string) => {
   try {
     return String(JSON.parse(args).query ?? '').trim();
@@ -430,22 +432,28 @@ const queryOf = (args: string) => {
     return '';
   }
 };
-// The pages a notebook chat's search found (server web-research.ts findSourcesTool), under its reply, to tick and import
-// as in Discover sources. Only while that search is still the notebook's (one at a time: a newer one, Delete or Import
-// puts it away), and only once it is done.
+// The pages a notebook chat's search found (server web-research.ts findSourcesTool), or an agent's nb_find_sources in
+// any chat, under its reply, to tick and import as in Discover sources. Only while that search is still the notebook's
+// (one at a time: a newer one, Delete or Import puts it away), and only once it is done.
 export function FoundInChat({ rounds }: { rounds: Round[] }) {
-  const notebookId = useParams().notebookId ?? '';
-  const call = rounds.flatMap((r) => r.calls).findLast((c) => c.name === 'notebook_find_sources' && c.status === 'done');
+  const call = rounds.flatMap((r) => r.calls).findLast((c) => (c.name === 'notebook_find_sources' || c.name === 'nb_find_sources') && c.status === 'done');
+  // an agent's search names its notebook in its result (server agent/notebooks.ts)
+  const notebookId = useParams().notebookId ?? call?.result?.match(/\(notebook id (\S+)\)/)?.[1] ?? '';
   const job = useWebResearch(notebookId, !!notebookId && !!call);
+  const view = useQuery({ ...notebookQuery(notebookId), enabled: !!notebookId && !!call }).data;
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const [failed, setFailed] = useState<{ url: string; error: string }[]>([]);
   const [importing, setImporting] = useState(false);
   if (!call || job?.status !== 'done' || job.query !== queryOf(call.args) || !job.items.length) return null;
-  const ticked = picked ?? new Set(job.items.map((i) => i.url));
+  // what the agent already added is not offered again (kept under the address it was read from: "…/cpu-cache/")
+  const have = new Set(view?.sources.flatMap((s) => (s.url ? [samePage(s.url)] : [])));
+  const items = job.items.filter((i) => !have.has(samePage(i.url)));
+  if (!items.length) return null;
+  const ticked = picked ?? new Set(items.map((i) => i.url));
   const toggle = (url: string, on: boolean) => setPicked(new Set(on ? [...ticked, url] : [...ticked].filter((u) => u !== url)));
   const take = async () => {
     setImporting(true);
-    const f = await importResearch(notebookId, job.items.filter((i) => ticked.has(i.url)));
+    const f = await importResearch(notebookId, items.filter((i) => ticked.has(i.url)));
     setImporting(false);
     if (f?.length) {
       setFailed(f);
@@ -456,17 +464,19 @@ export function FoundInChat({ rounds }: { rounds: Round[] }) {
     <div className="rounded-xl border bg-card/40 text-sm">
       <p className="flex items-center gap-2 px-4 py-2.5">
         <Globe className="size-4 shrink-0 text-primary" />
-        <span className="flex-1 font-medium">Sources found on the web</span>
+        <span className="flex-1 font-medium">
+          Sources found on the web{call.name === 'nb_find_sources' && view ? ` for ${view.notebook.name}` : ''}
+        </span>
         <span className="text-xs text-muted-foreground">Not added yet</span>
       </p>
       <ul className="space-y-0.5 border-t px-2 py-2">
-        {job.items.map((i) => (
+        {items.map((i) => (
           <PageRow key={i.url} item={i} ticked={ticked.has(i.url)} why={failed.find((f) => f.url === i.url)?.error} onTick={(on) => toggle(i.url, on)} />
         ))}
       </ul>
       <div className="flex items-center gap-2 border-t px-4 py-2">
         <span className="flex-1 text-xs text-muted-foreground">
-          {ticked.size} of {job.items.length} selected
+          {ticked.size} of {items.length} selected
         </span>
         <Button variant="ghost" size="sm" disabled={importing} onClick={() => void dropResearch(notebookId)}>
           Delete

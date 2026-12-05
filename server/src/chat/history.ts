@@ -19,8 +19,11 @@ export const NOT_RUN = 'Not run: the user stopped the reply before this call fin
 export const oldResult = (s = '') =>
   s.length > OLD_RESULT ? `${s.slice(0, OLD_RESULT)}\n…[${s.length - OLD_RESULT} more characters left out of this earlier result: call the tool again if you need them]` : s;
 
-// Model-facing: what the user said to an agent run while it worked (generate.ts), before the turn that came next.
-export const MIDRUN = 'The user says, while you work (take it into account from now on):';
+// Model-facing: what the user said to an agent run while it worked (generate.ts), before the turn that came next. What
+// to do with it, as Codex and Muse Code are told: a "stop" or "not like that" ends the work at once, a new task replaces
+// the old, more to do is added to it.
+export const MIDRUN =
+  'The user says, while you work. If it tells you to stop, or that what you are doing is not wanted, stop now: no more changes or commands for it; call finish with a short reply, or ask_user if you cannot tell what they want instead. If it asks for something else in place of the task, drop the task and do that. If it adds to the task, do both. Otherwise take it into account from now on:';
 export const midRun = (said: string[] = []) => said.map((t): ChatCompletionMessageParam => ({ role: 'user', content: `${MIDRUN}\n${t}` }));
 
 // A past tool-using reply is replayed as real tool messages when tools are on; otherwise (other model, tools off)
@@ -58,7 +61,7 @@ export const imagePart = (f: AttachmentRow): ChatCompletionContentPartImage => (
   image_url: { url: `data:${f.mime};base64,${readFileSync(path.join(UPLOAD_DIR, f.id)).toString('base64')}` },
 });
 
-// notebook: a notebook chat, where "/tutor" starts a tutoring session (chat/tutor.ts); agent: an agent chat, where
+// notebook: a notebook chat, where "/tutor" or "/guide" starts a tutoring session (chat/tutor.ts); agent: an agent chat, where
 // "/init" and "/review" are sent as their instructions (agent/commands.ts)
 export function toApiMessages(history: MessageRow[], systemPrompt: string, nativeTools: boolean, notebook = false, thoughts = false, agent = false): ChatCompletionMessageParam[] {
   const out: ChatCompletionMessageParam[] = systemPrompt.trim() ? [{ role: 'system', content: systemPrompt }] : [];

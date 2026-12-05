@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { createCanvas } from '@napi-rs/canvas';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import express, { type ErrorRequestHandler } from 'express';
 
 // Isolated data dir; must be set before db.ts is loaded.
@@ -148,6 +148,23 @@ test('an image added as a source is read by OCR; without ocr=1 it stays an image
   assert.equal(text(chat.body[0].id), null);
 });
 
+test('Tesseract gets each picture in grey on white; a picture the canvas cannot open goes as it is', async () => {
+  const { grey } = await import('../../src/rag/grey.ts');
+  const c = createCanvas(4, 2); // see-through, like a drawn PDF page, with an orange dot
+  c.getContext('2d').fillStyle = '#f0b020';
+  c.getContext('2d').fillRect(0, 0, 1, 1);
+  const out = await loadImage(await grey(c.toBuffer('image/png')));
+  const g = createCanvas(4, 2).getContext('2d');
+  g.drawImage(out, 0, 0);
+  const px = (x: number, y: number) => [...g.getImageData(x, y, 1, 1).data];
+  const [r, gr, b, a] = px(0, 0);
+  assert.ok(r === gr && gr === b && Math.abs(r - (0.3 * 0xf0 + 0.59 * 0xb0 + 0.11 * 0x20)) <= 1, `${px(0, 0)}`);
+  assert.equal(a, 255);
+  assert.deepEqual(px(3, 1), [255, 255, 255, 255]);
+  const junk = Buffer.from('not a picture');
+  assert.equal(await grey(junk), junk);
+});
+
 test('garbled pages are read by OCR, at upload and once for a source added earlier; a page OCR cannot read keeps its text', async () => {
   const junk = ''.repeat(10);
   const uploaded = await upload(pdf([`Good text on this page ${'word '.repeat(9)}`, junk.replace(/./g, 'x')]), 'fine.pdf', 'application/pdf', true);
@@ -190,6 +207,8 @@ test('an image with no text stays a picture the chat is told to look at; the cha
   const plan = await notebookContext('pics', 4000, ['bộ nhớ']);
   assert.match(plan.text, /photo\.jpg \(a picture with no text: source_view_page shows it\)/);
   assert.match(plan.text, /new exercises or practice problems/);
+  assert.match(plan.text, /never with a preamble/); // how an answer reads
+  assert.match(plan.text, /sources disagree .* cite each side/);
   const seen = await new Map(notebookTools('pics')).get('source_view_page')!.run({ name: 'photo.jpg' }, new AbortController().signal);
   assert.match(seen.image!.image_url.url, /^data:image\/jpeg;base64,/);
 });

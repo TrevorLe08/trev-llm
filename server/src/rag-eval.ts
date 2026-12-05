@@ -1,4 +1,4 @@
-// Scores notebook search on questions with known answers (.agent/notebooklm-rag.md): for each question, were the
+// Scores notebook search on questions with known answers (local notes): for each question, were the
 // passages a chat reply would be sent the right ones, how high, and how many tokens. Searches the notebook's ticked
 // sources the way a reply does (keywords, meaning and a reranker when picked; without the model's rewrite of the
 // question). Reads the app's data; may index or embed sources that were not yet.

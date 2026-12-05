@@ -234,8 +234,13 @@ export function toolAction(c: ToolCall): ToolAction {
       return { kind: 'edit', verb: 'Wrote note', target: str(a.name ?? a.title), noun: 'note', ...written(c, a) };
     case 'nb_note_edit':
       return { kind: 'edit', verb: 'Edited note', target: str(a.note), noun: 'note', ...lineDiff(str(a.old_str), str(a.new_str)) };
-    case 'nb_add_source':
+    case 'nb_find_sources':
+      return { kind: 'search', verb: 'Found sources for', target: `${str(a.notebook)}: "${str(a.query)}"` };
+    case 'nb_add_source': {
+      const urls = [a.urls, a.url].flat().filter(Boolean).map(str);
+      if (!a.path && urls.length) return { kind: 'edit', verb: `Added to ${str(a.notebook)}`, target: urls.length === 1 ? urls[0] : `${urls.length} web pages` };
       return { kind: 'edit', verb: `Added to ${str(a.notebook)}`, target: str(a.path), file: true };
+    }
     case 'nb_tick':
       return { kind: 'other', verb: a.ticked ? 'Ticked' : 'Unticked', target: (Array.isArray(a.sources) ? a.sources : [a.sources]).map(str).join(', ') };
     case 'nb_create':

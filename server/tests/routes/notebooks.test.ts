@@ -17,7 +17,7 @@ const { notebooks } = await import('../../src/routes/notebooks.ts');
 const { projects } = await import('../../src/routes/projects.ts');
 const { conversations } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { checkCites, flagSuspectCites, notebookContext, notebookTools, passageBudget, splitReadParts } = await import('../../src/chat/notebooks.ts');
+const { checkCites, flagSuspectCites, keepNoteVersion, notebookContext, notebookTools, passageBudget, splitReadParts } = await import('../../src/chat/notebooks.ts');
 const { stopStudio, studioTool } = await import('../../src/chat/studio.ts');
 type ProviderRow = import('../../src/core/db.ts').ProviderRow;
 type StudioOutputRow = import('../../src/core/db.ts').StudioOutputRow;
@@ -149,7 +149,9 @@ test("a notebook chat reads only the selected sources: the passages matching the
   assert.match(String(seen[0].messages.at(-1)!.content), /^\[Found in the notebook's sources[\s\S]*\[1\] integrals\.md\nTích phân[\s\S]*\[The user's message\]\nTích phân là gì\?$/);
   assert.doesNotMatch(String(seen[0].messages[0].content), /left out/);
   assert.match(String(seen[0].messages[0].content), /```ui code block/);
-  assert.match(String(seen[0].messages[0].content), /In this notebook, draw a ```ui block/);
+  assert.match(String(seen[0].messages[0].content), /In this notebook, draw a ```ui block only by the rules above/);
+  // teaching and solving stay prose: models put whole lectures in text blocks and tabs
+  assert.match(String(seen[0].messages[0].content), /Explaining stays prose[\s\S]*never just wraps your text/);
   assert.match(String(seen[0].messages[0].content), /call it with a real tool call/); // tools are offered: the rule that keeps small models from writing the call as text
   assert.deepEqual(seen[0].tools?.map((t) => t.function.name).sort(), ['notebook_create_note', 'notebook_find_sources', 'source_read', 'source_search', 'source_view_page', 'studio_create']);
   assert.equal(seen[0].tool_choice, undefined);
@@ -412,6 +414,19 @@ test('notes: written in the app, ticked, read by the chats, re-indexed when edit
   await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'plain' }] });
   assert.equal((await call('PATCH', `/notebooks/${id}/notes/plain`, { text: 'x' })).status, 404);
   assert.equal((await call('POST', `/notebooks/${id}/notes`, { title: ' ' })).status, 400);
+
+  // History: the text kept before the agent changed it comes back, and the text it replaces is kept in its turn
+  const hist = `/notebooks/${id}/notes/${made.noteId}/history`;
+  assert.deepEqual((await call('GET', hist)).data, []);
+  keepNoteVersion(made.noteId, 'Bộ nhớ đệm giảm thời gian chờ.');
+  const [v] = (await call('GET', hist)).data as { id: string; text: string }[];
+  assert.equal(v.text, 'Bộ nhớ đệm giảm thời gian chờ.');
+  assert.equal((await call('POST', `${hist}/${v.id}/restore`)).data.text, 'Bộ nhớ đệm giảm thời gian chờ.');
+  assert.equal((await call('GET', `/notebooks/${id}/sources/${made.noteId}/text`)).data.text, 'Bộ nhớ đệm giảm thời gian chờ.');
+  assert.match(await found('bộ nhớ đệm'), /New note \(2\)/); // re-indexed
+  assert.deepEqual(((await call('GET', hist)).data as { text: string }[]).map((x) => x.text).sort(), ['Bộ nhớ đệm giảm thời gian chờ.', 'Ổ cứng SSD nhanh hơn HDD.'].sort());
+  assert.equal((await call('POST', `${hist}/123-zzzzzzzz/restore`)).status, 404);
+  assert.equal((await call('GET', `/notebooks/${other}/notes/${made.noteId}/history`)).status, 404);
 
   // removing it deletes the note for good
   await call('DELETE', `/notebooks/${id}/sources/${made.noteId}`);

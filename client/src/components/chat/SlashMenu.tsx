@@ -1,6 +1,6 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useNavigate } from 'react-router';
-import { FilePen, Globe, GraduationCap, Lightbulb, ListChecks, Minimize2, Puzzle, ScanSearch } from 'lucide-react';
+import { FilePen, Footprints, Globe, GraduationCap, Lightbulb, ListChecks, Minimize2, Puzzle, ScanSearch } from 'lucide-react';
 import type { Skill } from '@/types.ts';
 import { cn } from '@/lib/utils';
 
@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 export const COMMANDS: { name: string; description: string; icon: typeof Minimize2; notebook?: boolean; agent?: boolean }[] = [
   { name: 'compact', description: 'Summarize the chat so far and delete the messages it replaces (add instructions after it)', icon: Minimize2 },
   { name: 'tutor', description: "Be taught a topic from this notebook's sources, one question at a time (add the topic after it)", icon: GraduationCap, notebook: true },
+  { name: 'guide', description: 'Work through one exercise or question yourself, step by step, with hints from the sources (add it after it)', icon: Footprints, notebook: true },
   { name: 'init', description: 'Write AGENTS.md for this folder: how to build, test and run it, for later runs', icon: FilePen, agent: true },
   { name: 'review', description: 'Review code changes and report problems (uncommitted by default; or a commit, branch or PR after it)', icon: ScanSearch, agent: true },
   { name: 'plan', description: 'Ask what is unclear, plan the steps and wait for your OK before changing anything (add the task after it)', icon: ListChecks, agent: true },

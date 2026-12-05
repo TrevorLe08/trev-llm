@@ -3,6 +3,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { createWorker, type Worker } from 'tesseract.js';
 import { getDocumentProxy, renderPageAsImage } from 'unpdf';
 import { pdfPages } from '../core/documents.ts';
+import { grey } from './grey.ts';
 
 // One OCR lane, run as a thread by ocr.ts so that drawing a page (heavy, and on this thread) never stalls the server.
 // It opens the PDF once, then answers one request at a time: read a page (render it, Tesseract it), give the text layer,
@@ -55,7 +56,7 @@ port.on('message', async (m: { type: 'page' | 'render'; page: number } | { type:
     return port.postMessage({ type: 'fatal', message: `OCR could not start: ${(err as Error)?.message ?? err}` });
   }
   try {
-    const picture = image ? readFileSync(file) : await draw(m.page, DPI, MAX_WIDTH);
+    const picture = await grey(image ? readFileSync(file) : await draw(m.page, DPI, MAX_WIDTH));
     const { data } = await tesseract.recognize(picture);
     // an image with no text worth keeping (a photo, a diagram) stays a picture, for a model to look at
     const none = image && (data.confidence < MIN_CONFIDENCE || data.text.replace(/\s/g, '').length < MIN_LETTERS);

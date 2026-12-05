@@ -362,7 +362,7 @@ Test nằm ở `server/tests/` và `client/tests/`, cùng cấu trúc với `src
 | `pnpm build` | Kiểm kiểu server, build client |
 | `pnpm --filter server rag-eval data/rag-eval/<bộ>.json [--show]` | Chấm việc tìm đoạn của một notebook trên bộ câu hỏi có đáp án |
 
-Không đưa lên git: `server/data/` (dữ liệu của app, có cả API key: đừng bao giờ commit), và ghi chú riêng trong `.agent/` và `.claude/`.
+Không đưa lên git: `server/data/` (dữ liệu của app, có cả API key: đừng bao giờ commit), và ghi chú riêng trong `.agent/`, `.claude/` và `docs/`.
 
 ## Lộ trình
 

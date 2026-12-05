@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
 // Isolated data dir; must be set before db.ts is loaded.
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
-const { NEED_ASK, NEEDS, choose, decideAuto, decisionAnswers, decisionRequest, effortOfScore, passagesAnswer, riskyCommand, secretIn, setDecisionChoice } = await import('../../src/models/decision.ts');
+const { NEED_ASK, NEEDS, choose, decideAuto, decisionAnswers, decisionRequest, effortOfScore, passagesAnswer, riskyCommand, scriptsRun, secretIn, setDecisionChoice } = await import('../../src/models/decision.ts');
 const { db, run } = await import('../../src/core/db.ts');
 after(() => {
   db.close();
@@ -116,6 +116,28 @@ test('decision: with a model, Auto, notebooks and commands ask it; a cloud one n
   assert.equal(f.mock.callCount(), calls); // not sent
   run("UPDATE providers SET location = 'local' WHERE id = '9router'");
   assert.equal(await secretIn('the code is 1234', AbortSignal.timeout(1000)), 'model');
+});
+
+test('decision: a command that runs package scripts is sent with what they run, and told tests and servers are normal', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-pkg-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'node test.js', dev: 'node server.js', clean: 'rimraf dist' } }));
+  assert.equal(scriptsRun('npm test', dir), '"test": node test.js');
+  assert.equal(scriptsRun('pnpm run dev; npm.cmd test && yarn clean', dir), '"dev": node server.js\n"test": node test.js\n"clean": rimraf dist');
+  for (const none of ['npm install', 'pnpm add left-pad', 'git status', 'node test.js', 'npm run missing']) assert.equal(scriptsRun(none, dir), '', none);
+  assert.equal(scriptsRun('npm test', null), '');
+  assert.equal(scriptsRun('npm test', path.join(dir, 'none')), '');
+
+  setDecisionChoice(c);
+  t.after(() => setDecisionChoice(null));
+  let sent = '';
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    sent = String(init.body);
+    return new Response(JSON.stringify({ answers: { risky: { noul: 0.2 } } }));
+  });
+  assert.equal(await riskyCommand('npm test', { id: 'x', notebook_id: null, agent_dir: dir } as never, AbortSignal.timeout(1000)), false);
+  assert.match(sent, /The package.json scripts it runs:\\n\\"test\\": node test.js/);
+  assert.match(sent, /Running the project's own tests, build or dev server/);
 });
 
 test('sub providers: decision APIs on the Decision tab only, HeyGen on Voice only', () => {

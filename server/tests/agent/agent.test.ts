@@ -18,10 +18,11 @@ const { endJob, startJob } = await import('../../src/core/jobs.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { conversations, messages } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { agentOptions, agentTools, ultraOptions, dropOldResults, agentBudget, todoNudge, TODO_NUDGE, editText, inDir, pruneOldImages, psAnd, syntaxNote } = await import('../../src/agent/tools.ts');
+const { agentOptions, agentTools, ultraOptions, dropOldResults, agentBudget, todoNudge, TODO_NUDGE, editText, inDir, pruneOldImages, psAnd, syntaxNote, isCheck, RUN_ENV } = await import('../../src/agent/tools.ts');
 const { browserTools } = await import('../../src/agent/browser.ts');
 const { webTools } = await import('../../src/agent/web.ts');
 const { canonicalCall, normalizeToolResult } = await import('../../src/agent/repair.ts');
+const { MIDRUN } = await import('../../src/chat/history.ts');
 const { appAgentTools } = await import('../../src/agent/app.ts');
 const { notebookAgentTools } = await import('../../src/agent/notebooks.ts');
 
@@ -493,7 +494,8 @@ test('finish asks again after each new change, goes on with the plan of the task
   const t = new Map(agentTools(work, 'all', false, check));
   const sig = new AbortController().signal;
   const call = (name: string, a: Record<string, unknown>) => t.get(name)!.run(a, sig).catch((e: Error) => ({ ok: false, text: e.message }));
-  assert.match((await call('finish', { summary: 'x' })).text, /2 of the steps in your plan are not done/);
+  // a step the user stopped is not ticked as done: DeepSeek V4.1 Flash, told to stop, marked every dropped step completed
+  assert.match((await call('finish', { summary: 'x' })).text, /2 of the steps in your plan are not done\. .*never mark a step done that was not done: when the user stopped the task or a step was dropped, call finish again and say which steps were not done and why/);
   await call('ws_write', { path: 'src/two.cpp', content: 'int a;' });
   assert.match((await call('finish', { summary: 'x' })).text, /you changed src\/two\.cpp/);
   await call('run_command', { command: 'node -e 0' });
@@ -803,7 +805,9 @@ test('a message sent while a run works goes in before its next step, and stays i
   decide(`${replyId}/c1`, 'deny');
   await running;
   assert.equal(seen.length, 2);
-  assert.deepEqual(seen[1].messages.slice(-1), [{ role: 'user', content: 'The user says, while you work (take it into account from now on):\nCall it y.txt instead' }]);
+  assert.deepEqual(seen[1].messages.slice(-1), [{ role: 'user', content: `${MIDRUN}\nCall it y.txt instead` }]);
+  // what to do with it: a stop ends the work, a new task replaces it, more is added to it
+  assert.match(MIDRUN, /^The user says, while you work\. If it tells you to stop.*stop now: no more changes or commands.*call finish.*drop the task.*do both.*take it into account from now on:$/);
   const steps = (await lastReply(conv.id)).steps;
   assert.deepEqual(steps[1].said, ['Call it y.txt instead']);
   assert.equal((await post(`/messages/${replyId}/say`, { content: 'late' })).status, 409); // the run has ended
@@ -830,9 +834,12 @@ test('planning rounds use the planning model; a run still too long is summarized
     ['big', 'small', 'small'],
   ); // plan, summary, then the step after it
   assert.match(String(seen[1].messages.at(-1)!.content), /^This conversation is too long/);
+  // a summary in sections, so the user's corrections and the tries that failed are not lost
+  const heads = ['Task', "User's rules and corrections", 'Done', 'Facts still needed', 'Decisions', 'Failed tries', 'Left to do', "User's messages"];
+  assert.deepEqual([...String(seen[1].messages.at(-1)!.content).matchAll(/^## (.+)$/gm)].map((m) => m[1]), heads);
   const after = seen[2].messages.filter((m) => m.role !== 'system');
   assert.equal(after.length, 1); // the run so far is replaced by the task and its summary
-  assert.match(String(after[0].content), /^List the folder\n\nThe work so far, summarized.*\nSUMMARY: listed the folder once\.$/s);
+  assert.match(String(after[0].content), /^List the folder\n\nThe work so far, summarized.*do not redo what it says is done.*\nSUMMARY: listed the folder once\.$/s);
   assert.equal((await lastReply(conv.id)).content, 'Done.');
 
   const setup = await (await fetch(`${base}/conversations/agent-setup`)).json();
@@ -1057,6 +1064,55 @@ test('unchecked code stays flagged when run_command fails and clears only on exi
   rmSync(path.join(work, 'src', 'check.cpp'));
 });
 
+test('a command that only looks, installs or prints a version is not a check; a build, run or test is', () => {
+  for (const c of ['git status', 'git diff && git log -3', 'ls src', 'Get-Content a.txt | Select-String x', 'npm install', 'pnpm add zod', 'yarn', 'pip install -r requirements.txt', 'python -m pip install requests', 'node --version', 'python -V', 'mkdir out', 'echo done', 'cd client', '', '   '])
+    assert.equal(isCheck(c), false, c);
+  // the exit code is the last statement's or the pipe's last program's, so a test there proves nothing: DeepSeek ran
+  // "node test.js; git status --short", the test failed and the command still gave exit code 0
+  for (const c of ['node test.js; git status --short', 'npm test\ngit diff', 'npm test || echo failed', 'npm test 2>&1 | Select-Object -Last 20', 'python test.py | tail -5'])
+    assert.equal(isCheck(c), false, c);
+  for (const c of ['npm test', 'pnpm --filter server test', 'g++ main.cpp -o main.exe && ./main.exe', 'python test.py', 'npx tsc --noEmit', 'cd client && npm run build', 'curl http://localhost:3000/api', '.\\main.exe', 'git status; npm test', 'node -e "process.exit(0)"', 'cargo test', 'go build ./...'])
+    assert.equal(isCheck(c), true, c);
+});
+
+test('finish counts as checked only a build, run or test that passed, or a page opened since the change, not git, a version or a server start', async () => {
+  const check: SelfCheck = { note: '' };
+  const t = new Map(agentTools(work, 'all', false, check));
+  const call = (name: string, a: Record<string, unknown>) => t.get(name)!.run(a, none);
+  const change = (n: number) => call('ws_write', { path: 'src/look.cpp', content: `int y = ${n};` }); // a change asks again
+  const blocked = async () => {
+    const r = await call('finish', { summary: 'Done.' });
+    if (r.ok) return false;
+    assert.match(r.text, /you changed src\/look\.cpp/);
+    return true;
+  };
+  await change(1);
+  await call('run_command', { command: 'git --version' });
+  assert.equal(await blocked(), true, 'git --version is no check');
+  await change(2);
+  await call('run_command', { command: 'node --version' });
+  assert.equal(await blocked(), true, 'a version is no check');
+  await change(3);
+  const bg = await call('run_command', { command: 'node -e "setTimeout(() => {}, 20000)"', background: true });
+  const id = /as (bg\d+)/.exec(bg.text)![1];
+  assert.equal(await blocked(), true, 'starting a program is no check');
+  await call('command_stop', { id });
+  // a page opened after the change (generate.ts counts browser calls that worked in check.tried)
+  await change(4);
+  check.tried = (check.tried ?? 0) + 1;
+  assert.equal(await blocked(), false, 'a page opened since the change is a check');
+  // a page opened before the change is not
+  await change(5);
+  assert.equal(await blocked(), true, 'a page opened before the change is no check');
+  // a background test that ended with exit code 0, read with command_output
+  await change(6);
+  const ran = await call('run_command', { command: 'node -e "process.exit(0)"', background: true });
+  const done = /as (bg\d+)/.exec(ran.text)![1];
+  for (let i = 0; i < 100 && !/exit code: 0/.test((await call('command_output', { id: done })).text); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(await blocked(), false, 'a background run that ended with 0 is a check');
+  rmSync(path.join(work, 'src', 'look.cpp'));
+});
+
 test('coding agent run omits nb_* tools when notebooks switch is off and prompt does not mention notebooks', async () => {
   run("INSERT OR IGNORE INTO notebooks (id, name, created_at, updated_at) VALUES ('nb-omit', 'Algorithms', 1, 1)");
   const conv = await newRun({ agent: { notebooks: false } });
@@ -1168,4 +1224,16 @@ test('command_wait parks a run; it goes on by itself when the command prints wha
   const cancelled = await (await fetch(`${base}/conversations/${conv.id}/wait`, { method: 'DELETE' })).json();
   assert.equal(cancelled.waiting, null);
   await post(`/conversations/${conv.id}/background/${job}/stop`, {});
+});
+
+test("agent commands do not get the app's own PORT, but keep one the user set", async (t) => {
+  const { PAGE } = await import('../../src/chat/video-render.ts');
+  const was = process.env.PORT;
+  t.after(() => (was === undefined ? delete process.env.PORT : (process.env.PORT = was)));
+  process.env.PORT = new URL(PAGE).port;
+  assert.equal(RUN_ENV().PORT, undefined);
+  assert.equal(process.env.PORT, new URL(PAGE).port); // the app's own env is left as it was
+  process.env.PORT = '5199';
+  assert.equal(RUN_ENV().PORT, '5199');
+  assert.equal(RUN_ENV().NO_COLOR, '1');
 });

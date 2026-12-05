@@ -364,7 +364,7 @@ Tests live in `server/tests/` and `client/tests/`, mirroring `src/`.
 | `pnpm build` | Type-checks the server, builds the client |
 | `pnpm --filter server rag-eval data/rag-eval/<set>.json [--show]` | Scores a notebook's passage search on a set of questions with known answers |
 
-Kept off git: `server/data/` (the app's data, API keys included: never commit it), and local notes in `.agent/` and `.claude/`.
+Kept off git: `server/data/` (the app's data, API keys included: never commit it), and local notes in `.agent/`, `.claude/` and `docs/`.
 
 ## Roadmap
 

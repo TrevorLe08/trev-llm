@@ -111,6 +111,7 @@ Type \`/\` at the start of the box for commands and skills (or after a space for
 
 - **/compact** summarises the chat to free context, optionally with a request: \`/compact keep the code decisions\`. See [Tokens and context](/help/context).
 - **/tutor** *(notebook chats only)* teaches a topic from the notebook's sources one question at a time, with a diagnostic, a live skill map and a final test: \`/tutor chapter 2 cache\`. See [Notebooks](/help/notebooks).
+- **/guide** *(notebook chats only)* walks you through solving one exercise or question yourself, step by step, with hints from the sources: \`/guide exercise 2.3\`.
 - **/init**, **/review**, **/plan**, **/browser**, **/learn** *(agent runs only)*: write AGENTS.md, review changes, plan before changing anything, do a task in the browser, keep what the chat taught. See [Agent](/help/agent).
 - **/skill-name** calls a skill, see [Skills](/help/skills).
 
@@ -366,6 +367,14 @@ Type **/tutor** (optionally with a topic, e.g. \`/tutor chapter 2 cache\`) at th
 - It asks **one question at a time** strictly from the ticked sources, citing **[n]**. Wrong answers get narrower questions first; it explains directly only after 2–3 failed tries, mixes in spaced review, and finishes with a mixed final test.
 - You can say anytime: \`show progress\`, \`harder\` / \`easier\`, \`just tell me\`, \`save state\` (saves a note you can later resume with \`resume from: …\`), or \`stop tutoring\`.
 
+## /guide: solve one exercise step by step
+
+When you need one exercise solved rather than a whole session, type **/guide** with the exercise or question (e.g. \`/guide exercise 2.3\`):
+
+- An exercise with one answer: the AI gives the definition or rule that applies (cited **[n]**) and asks about the first step, without giving the answer away. A broad topic: a short overview and 2–3 ways in to choose from. A plain definition or formula: answered at once.
+- It asks **one question** about the next step at a time. After 2–3 failed tries at the same step, or when you say you are stuck, it gives that step's answer with the reason.
+- Once solved, it sums up the method and offers a similar exercise to try alone. Say \`just tell me\` for the full worked solution, \`stop guiding\` to go back to normal answers.
+
 ## Summaries and Overview
 
 Questions about a whole book are hard to answer from a few passages. For large sources:
@@ -531,7 +540,7 @@ The strip over the run's chat box shows its folder, **Browser**, **Undo last run
 
 Always (no switch needed): an overview of every notebook (sources, notes, Studio, your recent questions), reading old chats, sources and notes, and searching sources. For long books the agent looks at the file's **map** (from **Prepare summaries**), searches by meaning within that file, then reads only the pages needed. Its answer cites them with **[n]** as a notebook chat does: click one to open the passage in its source.
 
-With **Notebooks** on, also: writing or editing notes, adding folder files as sources, ticking sources, making Studio items, making notebooks. Notes the agent writes start **unticked**. Studio items cost tokens, so "Ask only for commands" still asks. Undo does **not** cover notebooks; old versions of notes are kept in \`data/note-history\`.
+With **Notebooks** on, also: writing or editing notes, adding web pages (it can search for them) or folder files as sources, ticking sources, making Studio items, making notebooks. Notes the agent writes start **unticked**. Studio items cost tokens, so "Ask only for commands" still asks. Undo does **not** cover notebooks; the text of a note before the agent changed it is kept: bring it back with **History** (the clock) at the top of the note.
 
 The three rows of the **Study** card (each turns **Notebooks** on and fills in the job):
 

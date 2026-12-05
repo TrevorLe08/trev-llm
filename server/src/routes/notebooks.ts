@@ -7,7 +7,7 @@ import { all, get, run, tx, UPLOAD_DIR, type AttachmentRow, type NotebookRow } f
 import { HttpError, isSafeId } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
-import { MAX_SOURCES, addNote, getNotebook, notebookSources, readable, saveNote, uniqueName } from '../chat/notebooks.ts';
+import { MAX_SOURCES, addNote, getNotebook, keepNoteVersion, notebookSources, noteVersions, readable, saveNote, uniqueName, VERSION_ID } from '../chat/notebooks.ts';
 import { checkPaidRequest } from '../chat/paid-guard.ts';
 import { assertMayUse, localOnlyMode } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
@@ -296,6 +296,22 @@ notebooks.patch('/:id/notes/:attachmentId', (req, res) => {
   saveNote(note.id, title ? uniqueName(n.id, title, note.id) : note.name, text ?? note.text ?? '');
   touch(n.id);
   res.json(view(n.id));
+});
+
+// A note's older texts (kept before the agent changed it, or before a restore), newest first.
+notebooks.get('/:id/notes/:attachmentId/history', (req, res) => {
+  res.json(noteVersions(noteOf(getNotebook(req.params.id).id, req.params.attachmentId).id));
+});
+// One of them back as the note's text; the text it replaces is kept, so a restore can be undone the same way.
+notebooks.post('/:id/notes/:attachmentId/history/:version/restore', (req, res) => {
+  const n = getNotebook(req.params.id);
+  const note = noteOf(n.id, req.params.attachmentId);
+  const old = VERSION_ID.test(req.params.version) && noteVersions(note.id).find((v) => v.id === req.params.version);
+  if (!old) throw new HttpError(404, 'That version is gone');
+  keepNoteVersion(note.id, note.text ?? '');
+  saveNote(note.id, note.name, old.text);
+  touch(n.id);
+  res.json({ text: old.text });
 });
 
 // Removes a source; its file goes too unless a chat, a project or another notebook still uses it.

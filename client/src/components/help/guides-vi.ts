@@ -111,6 +111,7 @@ Gõ \`/\` ở đầu ô cho lệnh và skill (hoặc sau dấu cách cho skill);
 
 - **/compact** tóm tắt chat để giải phóng context, có thể thêm yêu cầu: \`/compact giữ lại các quyết định về code\`. Xem [Token và context](/help/context).
 - **/tutor** *(chỉ trong chat notebook)* dạy một chủ đề từ nguồn của notebook theo kiểu vấn đáp từng câu, có đánh giá đầu vào, bản đồ kỹ năng và bài kiểm tra cuối: \`/tutor chương 2 bộ nhớ đệm\`. Xem [Notebooks](/help/notebooks).
+- **/guide** *(chỉ trong chat notebook)* dẫn bạn tự giải một bài tập hay một câu hỏi, từng bước một, có gợi ý từ nguồn: \`/guide bài 2.3\`.
 - **/init**, **/review**, **/plan**, **/browser**, **/learn** *(chỉ trong lượt agent)*: viết AGENTS.md, review thay đổi, lên kế hoạch trước khi sửa, làm việc trên trình duyệt, ghi lại điều chat đã dạy. Xem [Agent](/help/agent).
 - **/tên-skill** gọi một skill, xem [Skills](/help/skills).
 
@@ -366,6 +367,14 @@ Gõ **/tutor** (có thể kèm chủ đề, ví dụ \`/tutor chương 2 bộ nh
 - Mỗi lượt chỉ hỏi **một câu** bám chặt các nguồn đã tick, có trích dẫn **[n]**. Trả lời sai thì AI hỏi gợi mở hẹp hơn trước; chỉ giải thích thẳng sau 2–3 lần thử sai, xen kẽ ôn lại kiến thức cũ và chốt bằng bài kiểm tra tổng hợp cuối buổi.
 - Lúc nào cũng có thể nhắn: \`show progress\`, \`harder\` / \`easier\`, \`just tell me\`, \`save state\` (lưu ghi chú để buổi sau học tiếp bằng \`resume from: …\`), hoặc \`stop tutoring\`.
 
+## /guide: tự giải từng bước một bài
+
+Khi chỉ cần giải một bài, không cần cả buổi học, gõ **/guide** kèm bài hoặc câu hỏi (ví dụ \`/guide bài 2.3\`):
+
+- Bài có một đáp án: AI đưa định nghĩa hay quy tắc cần dùng (có **[n]**) rồi hỏi bước đầu tiên, không lộ đáp án. Chủ đề rộng: AI tóm tắt ngắn và cho chọn 2–3 hướng. Hỏi một định nghĩa hay công thức: AI trả lời luôn.
+- Mỗi lượt chỉ hỏi **một câu** về bước tiếp theo. Sai 2–3 lần ở cùng một bước, hoặc khi bạn nói mình bí, AI đưa đáp án bước đó kèm lý do.
+- Giải xong, AI tóm tắt cách làm và cho một bài tương tự để tự làm. Nhắn \`just tell me\` để xem lời giải đầy đủ, \`stop guiding\` để quay lại hỏi đáp thường.
+
 ## Tóm tắt sẵn và Overview
 
 Câu hỏi bao quát cả cuốn khó trả lời từ vài đoạn trích. Với nguồn lớn:
@@ -531,7 +540,7 @@ Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, n
 
 Luôn có (không cần bật **Notebooks**): xem tổng quan mọi notebook (nguồn, ghi chú, Studio, câu bạn hỏi gần đây), đọc chat cũ, nguồn, ghi chú, và tìm trong nguồn. Với sách dài, agent xem **bản đồ** của file (từ **Prepare summaries**), tìm theo nghĩa trong riêng file đó, rồi chỉ đọc trang cần. Câu trả lời trích bằng **[n]** như chat notebook: bấm để mở đoạn đó trong nguồn.
 
-Bật **Notebooks** thì thêm: viết hay sửa ghi chú, thêm file trong folder làm nguồn, tick nguồn, tạo mục Studio, tạo notebook. Ghi chú agent viết ở trạng thái **chưa tick**. Mục Studio tốn token nên "Ask only for commands" vẫn hỏi trước. Undo **không** hoàn tác notebook; bản cũ của ghi chú được giữ trong \`data/note-history\`.
+Bật **Notebooks** thì thêm: viết hay sửa ghi chú, thêm trang web (agent tự tìm được) hay file trong folder làm nguồn, tick nguồn, tạo mục Studio, tạo notebook. Ghi chú agent viết ở trạng thái **chưa tick**. Mục Studio tốn token nên "Ask only for commands" vẫn hỏi trước. Undo **không** hoàn tác notebook; nội dung ghi chú trước khi agent sửa vẫn được giữ: lấy lại bằng **History** (biểu tượng đồng hồ) ở đầu ghi chú.
 
 Ba dòng của thẻ **Study** (bấm là bật **Notebooks** và điền sẵn câu giao việc):
 
