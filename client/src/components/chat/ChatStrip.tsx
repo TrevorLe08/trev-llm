@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useShallow } from 'zustand/react/shallow';
-import { Cpu, Lock, RefreshCw, WifiOff } from 'lucide-react';
+import { Cpu, Lock, WifiOff } from 'lucide-react';
 import { useStore } from '@/state/store.ts';
-import { loadModel, loadModels, setProvider, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
+import { loadModel, setProvider, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
 import { providersQuery } from '@/api/queries.ts';
 import { useLlamaProgress } from '@/api/llama.ts';
 import { isLocal, networkQuery, useOnline } from '@/api/network.ts';
@@ -16,15 +16,15 @@ import { ProviderIcon } from '@/components/models/ModelIcon.tsx';
 import { cn } from '@/lib/utils';
 
 // The strip over the chat box, as Antigravity has its folder and branch there; the app has no top bar, so the chat
-// keeps the height. The provider (with its reload and whether it can be reached), a llama.cpp model's loading, then
-// what the page adds (`children`: an agent run's folder and buttons).
+// keeps the height. The provider (a dot on it when online; its model list reloads from the model picker), a llama.cpp
+// model's loading, then what the page adds (`children`: an agent run's folder and buttons).
 // lockedProviderId: the chat's provider, which cannot change mid-chat. projectId: a Trev whose "local only" rules out
 // cloud providers.
 export default function ChatStrip({ lockedProviderId, projectId, children }: { lockedProviderId?: string | null; projectId?: string | null; children?: React.ReactNode }) {
   // only the fields shown here: the stream itself changes every frame and must not re-render the strip
   const s = useStore(useShallow((st) => ({ providerId: st.providerId, model: st.model, busy: !!st.streaming })));
   const { data: providers = [] } = useQuery(providersQuery);
-  const { models, error: modelsError, loading: modelsLoading } = useModels();
+  const { models, error: modelsError } = useModels();
   const provider = useCurrentProvider();
   const model = models.find((m) => m.id === s.model);
   const isLlama = provider?.kind === 'llamacpp';
@@ -43,11 +43,12 @@ export default function ChatStrip({ lockedProviderId, projectId, children }: { l
       <Select value={s.providerId} onValueChange={(v) => void setProvider(v)} disabled={s.busy || !!locked}>
         <SelectTrigger
           aria-label="Provider"
-          title={locked ? `This chat uses ${locked.name}. Start a new chat to switch providers.` : 'The provider of the models'}
+          title={`${locked ? `This chat uses ${locked.name}. Start a new chat to switch providers.` : 'The provider of the models'}${checked && online ? ' · online' : ''}`}
           className="h-7 w-auto max-w-56 gap-1.5 rounded-full border-0 bg-transparent px-2.5 text-sm font-medium shadow-none hover:bg-foreground/5 dark:bg-transparent dark:hover:bg-foreground/5"
         >
           {locked && <Lock className="size-3.5" />}
           <SelectValue />
+          {checked && online && <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />}
         </SelectTrigger>
         <SelectContent>
           {providers.map((p) => (
@@ -64,10 +65,6 @@ export default function ChatStrip({ lockedProviderId, projectId, children }: { l
           ))}
         </SelectContent>
       </Select>
-      <Button variant="ghost" size="icon-sm" className={icon} onClick={() => void loadModels()} aria-label="Reload model list" title="Reload the provider's model list">
-        <RefreshCw className={cn('size-3.5', modelsLoading && 'animate-spin')} />
-      </Button>
-      {checked && online && <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" role="status" aria-label="Online" title="Connected to the internet" />}
       {!online && (
         <span
           role="status"

@@ -115,10 +115,12 @@ export function ChatPage() {
   const agentNotebooks = !!data && agentSettings(data.conversation.agent_json).notebooks;
   const agentBar = conversationId && data && data.conversation.agent_dir !== null && (
     <div className="ml-2.5 flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+      {/* one chip: the project (its page), the run's branch (the Git tab), and the pencil to edit the project, shown on
+          hover or focus where there is a mouse */}
+      <div className="group flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
         <Link
           to={data.conversation.agent_project_id ? `/agent?project=${encodeURIComponent(data.conversation.agent_project_id)}` : '/agent'}
-          className="flex min-w-0 items-center gap-1.5 overflow-hidden hover:text-foreground"
+          className="flex min-w-0 shrink items-center gap-1.5 overflow-hidden hover:text-foreground"
           title={agentDirs.length ? agentDirs.join('\n') : agentNotebooks ? 'Agent run with notebooks' : 'Agent conversation with no folder'}
         >
           {agentDirs.length ? (
@@ -144,7 +146,7 @@ export function ChatPage() {
           <Button
             variant="ghost"
             size="icon-xs"
-            className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
+            className="order-last size-6 shrink-0 text-muted-foreground group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground [@media(hover:hover)]:opacity-0"
             onClick={() => setEditingAgentProject(true)}
             aria-label="Edit project folders"
             title="Edit project folders and name"
@@ -157,11 +159,13 @@ export function ChatPage() {
           <Link
             to="?tab=git"
             replace
-            className="flex min-w-0 shrink items-center gap-1 rounded-full px-1.5 py-0.5 font-mono hover:bg-accent hover:text-foreground"
-            title={data.conversation.agent_worktrees.map((w) => `${w.branch} (from ${w.base})\n${w.path}`).join('\n')}
+            className="flex min-w-0 shrink-[2] items-center gap-1 rounded-full px-1.5 py-0.5 font-mono hover:bg-accent hover:text-foreground"
+            title={`${data.conversation.agent_worktrees.map((w) => `${w.branch} (from ${w.base})\n${w.path}`).join('\n')}\nOpen the Git tab`}
+            aria-label={`Branch ${data.conversation.agent_worktrees[0].branch}: open the Git tab`}
           >
             <GitBranch className="size-3.5 shrink-0" />
-            <span className="truncate">{data.conversation.agent_worktrees[0].branch}</span>
+            {/* the name without its prefix (trev/): the tooltip has it whole */}
+            <span className="truncate">{data.conversation.agent_worktrees[0].branch.split('/').at(-1)}</span>
           </Link>
         )}
       </div>
@@ -191,9 +195,17 @@ export function ChatPage() {
           ))}
         </div>
       )}
-      <Button variant="ghost" size="sm" className={cn('h-7 text-xs', browserShown && 'bg-muted text-foreground')} onClick={() => showBrowser(browserShown ? null : 'live')} title={browserShown ? 'Close the browser view' : browsing ? 'The agent is using the browser: see it' : 'A browser you and the agent both use'} aria-pressed={browserShown}>
-        <Globe /> Browser
-        {browsing && !browserShown && <span className="size-1.5 animate-pulse rounded-full bg-red-500" aria-label="in use" />}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className={cn('relative size-7', browserShown && 'bg-muted text-foreground')}
+        onClick={() => showBrowser(browserShown ? null : 'live')}
+        title={browserShown ? 'Close the browser view' : browsing ? 'The agent is using the browser: see it' : 'A browser you and the agent both use'}
+        aria-label={browsing && !browserShown ? 'Browser (the agent is using it)' : 'Browser'}
+        aria-pressed={browserShown}
+      >
+        <Globe />
+        {browsing && !browserShown && <span className="absolute top-1 right-1 size-1.5 animate-pulse rounded-full bg-red-500" />}
       </Button>
       {!busy && ['interrupted', 'stopped'].includes(last?.stats?.finishReason ?? '') && (
         <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => void send(conversationId, CONTINUE, [])} title={last?.stats?.finishReason === 'interrupted' ? 'The app restarted during this run: carry on from its last step' : 'Carry on from where you stopped it'}>
@@ -201,8 +213,8 @@ export function ChatPage() {
         </Button>
       )}
       {lastReply && agentDirs.length > 0 && (
-        <Button variant="ghost" size="sm" className="h-7 text-xs" disabled={busy} onClick={() => void undoRun(conversationId, lastReply)} title="Put back what the last run changed (the Files tab undoes older runs and single files)">
-          <Undo2 /> Undo last run
+        <Button variant="ghost" size="icon-sm" className="size-7" disabled={busy} onClick={() => void undoRun(conversationId, lastReply)} title="Undo last run: put back what it changed (the Files tab undoes older runs and single files)" aria-label="Undo last run">
+          <Undo2 />
         </Button>
       )}
     </div>
