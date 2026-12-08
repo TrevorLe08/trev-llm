@@ -26,3 +26,9 @@ test('the commands anywhere else, or a longer word, are left alone', () => {
   assert.equal(expandAgentCommand('/initial plan'), null);
   assert.equal(expandAgentCommand('/reviews'), null);
 });
+
+test('/verify runs the change and reports a verdict, fixing nothing', () => {
+  assert.match(expandAgentCommand('/verify')!, /Fix nothing: report[\s\S]*off the happy path[\s\S]*Verdict: PASS[\s\S]*What to verify: the uncommitted changes$/);
+  assert.match(expandAgentCommand('/verify the refund flow')!, /What to verify: the refund flow$/);
+  assert.equal(expandAgentCommand('/verifying'), null);
+});

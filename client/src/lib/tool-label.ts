@@ -186,6 +186,8 @@ export function toolAction(c: ToolCall): ToolAction {
       return browserStep(c, { kind: 'read', verb: 'Opened page', target: str(a.url), noun: 'page' });
     case 'browser_snapshot':
       return browserStep(c, { kind: 'read', verb: a.zoom ? 'Zoomed into' : a.look === true ? 'Looked at' : 'Read', target: a.zoom ? `the open page ${zoomAt(a.zoom)}` : 'the open page', noun: 'page' });
+    case 'browser_inspect':
+      return browserStep(c, { kind: 'read', verb: a.kind === 'network' ? 'Checked the requests of' : 'Checked the console of', target: 'the open page', noun: 'page' });
     case 'screenshot': // zoom: a part up close (server agent/zoom.ts)
       return { kind: 'read', verb: a.zoom ? 'Zoomed into' : 'Took a picture of', target: `${str(a.target)}${a.zoom ? ` ${zoomAt(a.zoom)}` : ''}` };
     case 'browser_click':

@@ -42,6 +42,8 @@ interface Session {
   tabs: Tab[];
   lastTab: number; // the id of the newest tab
   problems: string[]; // script errors, failed loads and boxes since the last result
+  logs: string[]; // the pages' console lines, newest last (browser_inspect)
+  net: string[]; // the pages' loads, fetches and XHRs with their status, newest last (browser_inspect)
   blocked: string; // an address a click led to, not followed
   seen?: { url: string; lines: string[]; items: string }; // the page as the last result gave it, so the next one says only what changed
   timer?: NodeJS.Timeout;
@@ -66,6 +68,13 @@ const pushProblem = (s: Session, msg: string) => {
   s.problems.push(msg);
   if (s.problems.length > MAX_PROBLEMS) s.problems.splice(0, s.problems.length - MAX_PROBLEMS);
 };
+const LOG_LINES = 100; // console and network lines kept per chat
+const keep = (list: string[], line: string) => {
+  list.push(line.length > 500 ? `${line.slice(0, 500)}…` : line);
+  if (list.length > LOG_LINES) list.splice(0, list.length - LOG_LINES);
+};
+// an address as the model may see it: what a query parameter named like a secret holds is left out
+export const redactUrl = (url: string) => url.replace(/([?&][^=&#]*(token|key|auth|secret|password|passwd|session|sig|code)[^=&#]*=)[^&#]*/gi, '$1REDACTED');
 const unshiftProblem = (s: Session, msg: string) => {
   s.problems.unshift(msg);
   if (s.problems.length > MAX_PROBLEMS) s.problems.length = MAX_PROBLEMS;
@@ -458,8 +467,22 @@ async function setUp(s: Session, page: Page, key: string, dir: string | string[]
   });
   await cdp?.send('Page.startScreencast', { format: 'jpeg', quality: 80 });
   page.on('pageerror', (e) => pushProblem(s, `script error: ${(e as Error).message}`));
-  page.on('console', (m) => m.type() === 'error' && pushProblem(s, `console: ${m.text()}`));
-  page.on('requestfailed', (r) => r.url() !== s.blocked && pushProblem(s, `failed to load ${r.url()}: ${r.failure()?.errorText ?? ''}`));
+  page.on('console', (m) => {
+    keep(s.logs, `[${m.type()}] ${m.text()}`);
+    if (m.type() === 'error') pushProblem(s, `console: ${m.text()}`);
+  });
+  page.on('requestfailed', (r) => {
+    if (r.url() === s.blocked) return;
+    keep(s.net, `failed ${r.method()} ${redactUrl(r.url())}: ${r.failure()?.errorText ?? ''}`);
+    pushProblem(s, `failed to load ${redactUrl(r.url())}: ${r.failure()?.errorText ?? ''}`);
+  });
+  // an API answering 4xx/5xx loads fine as far as requestfailed knows: said here, so a broken call is seen at once
+  page.on('response', (r) => {
+    const req = r.request();
+    if (!['document', 'fetch', 'xhr'].includes(req.resourceType())) return; // pictures, fonts and styles are noise here
+    keep(s.net, `${r.status()} ${req.method()} ${redactUrl(r.url())}`);
+    if (r.status() >= 400) pushProblem(s, `HTTP ${r.status()} from ${req.method()} ${redactUrl(r.url())}`);
+  });
   // alert and confirm hold the page until answered
   page.on('dialog', (d) => {
     pushProblem(s, `the page showed a ${d.type()} box: "${d.message()}" (answered OK)`);
@@ -524,6 +547,8 @@ async function session(key: string, dir: string | string[] | null, open: boolean
           tabs: [],
           lastTab: 0,
           problems: [],
+          logs: [],
+          net: [],
           blocked: '',
           watchers: new Set(),
           cleanups: new Set(),
@@ -897,6 +922,33 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
             }
             return r.picture ? { ...r, text: `${r.text}\n\nThe page as a picture is in the next message.`, image: { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${Buffer.from(r.picture).toString('base64')}` } } } : r;
           }),
+      },
+    ],
+    [
+      // one tool for both lists, so the definitions sent every round stay short
+      'browser_inspect',
+      {
+        def: fn(
+          'browser_inspect',
+          `What the open pages wrote to the console, or what they loaded (pages, fetches and XHRs, with their HTTP status), newest last, up to the last ${LOG_LINES} lines. For debugging a page: errors and failed requests are also reported in every browser result.`,
+          {
+            kind: { type: 'string', enum: ['console', 'network'] },
+            only_errors: { type: 'boolean', description: 'console: errors and warnings only; network: failed loads and status 400 or more only' },
+            filter: { type: 'string', description: 'Only lines containing this text (case ignored)' },
+            description,
+          },
+          ['kind'],
+        ),
+        approvalKey: () => null,
+        parallel: true,
+        run: async (a) => {
+          const s = await session(key, dir, false);
+          const net = a.kind === 'network';
+          const bad = net ? (l: string) => /^(failed|[45]\d\d) /.test(l) : (l: string) => /^\[(error|warn)/.test(l);
+          const f = String(a.filter ?? '').toLowerCase();
+          const lines = (net ? s.net : s.logs).filter((l) => (a.only_errors !== true && a.only_errors !== 'true') || bad(l)).filter((l) => !f || l.toLowerCase().includes(f));
+          return { ok: true, text: lines.length ? lines.join('\n') : `No ${net ? 'network' : 'console'} lines${f || a.only_errors ? ' match' : ' yet'}.` };
+        },
       },
     ],
     [

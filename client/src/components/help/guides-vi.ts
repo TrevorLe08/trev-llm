@@ -112,7 +112,7 @@ Gõ \`/\` ở đầu ô cho lệnh và skill (hoặc sau dấu cách cho skill);
 - **/compact** tóm tắt chat để giải phóng context, có thể thêm yêu cầu: \`/compact giữ lại các quyết định về code\`. Xem [Token và context](/help/context).
 - **/tutor** *(chỉ trong chat notebook)* dạy một chủ đề từ nguồn của notebook theo kiểu vấn đáp từng câu, có đánh giá đầu vào, bản đồ kỹ năng và bài kiểm tra cuối: \`/tutor chương 2 bộ nhớ đệm\`. Xem [Notebooks](/help/notebooks).
 - **/guide** *(chỉ trong chat notebook)* dẫn bạn tự giải một bài tập hay một câu hỏi, từng bước một, có gợi ý từ nguồn: \`/guide bài 2.3\`.
-- **/init**, **/review**, **/plan**, **/debug**, **/browser**, **/learn** *(chỉ trong lượt agent)*: viết AGENTS.md, review thay đổi, lên kế hoạch trước khi sửa, tìm lỗi bằng dòng log, làm việc trên trình duyệt, ghi lại điều chat đã dạy. Xem [Agent](/help/agent).
+- **/init**, **/review**, **/plan**, **/debug**, **/verify**, **/browser**, **/learn** *(chỉ trong lượt agent)*: viết AGENTS.md, review thay đổi, lên kế hoạch trước khi sửa, tìm lỗi bằng dòng log, chạy thử để chứng minh thay đổi chạy đúng, làm việc trên trình duyệt, ghi lại điều chat đã dạy. Xem [Agent](/help/agent).
 - **/tên-skill** gọi một skill, xem [Skills](/help/skills).
 
 ## Sửa, nhánh, trả lời lại, xoá
@@ -576,6 +576,7 @@ Gõ **/review** trong chat agent: agent đọc các thay đổi chưa commit (gi
 - **/plan** kèm việc cần làm: agent xem trước, hỏi điều chưa rõ (thẻ có lựa chọn), viết các bước rồi chờ bạn OK mới sửa. Công tắc **Plan first** làm việc này cho mỗi task mới nhiều bước.
 - **/browser** kèm việc cần làm: agent mở trang trong trình duyệt (bật dev server trước nếu cần), dùng thử và kể lại những gì thấy: \`/browser kiểm tra form đăng nhập\`. Không có lệnh này thì tool trình duyệt chỉ bật khi tin nhắn nói tới trang web, localhost hay giao diện.
 - **/debug** kèm mô tả lỗi: agent làm lỗi xảy ra, viết 3 tới 5 giả thuyết về nguyên nhân, thêm vài dòng log để kiểm, chạy lại và chỉ sửa điều mà dòng log chứng minh. Xong thì gỡ dòng log và chạy kiểm lại: \`/debug tổng tiền sai sau khi hoàn tiền\`.
+- **/verify**: agent chạy phần đã đổi (các thay đổi chưa commit, hoặc phần bạn ghi sau lệnh) đúng như cách nó chạy thật, thử thêm với dữ liệu sai hoặc rỗng, rồi kết luận **PASS**, **FAIL** hoặc **BLOCKED** kèm bảng những gì đã kiểm. Agent không sửa gì: \`/verify luồng hoàn tiền\`.
 - **/learn**: agent xem lại cuộc chat (chỗ bạn sửa nó, lệnh hỏng rồi mới được) và ghi thành bài học ngắn trong AGENTS.md để các lượt sau không lặp lại.
 
 ## Chọn model

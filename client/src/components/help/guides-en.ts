@@ -112,7 +112,7 @@ Type \`/\` at the start of the box for commands and skills (or after a space for
 - **/compact** summarises the chat to free context, optionally with a request: \`/compact keep the code decisions\`. See [Tokens and context](/help/context).
 - **/tutor** *(notebook chats only)* teaches a topic from the notebook's sources one question at a time, with a diagnostic, a live skill map and a final test: \`/tutor chapter 2 cache\`. See [Notebooks](/help/notebooks).
 - **/guide** *(notebook chats only)* walks you through solving one exercise or question yourself, step by step, with hints from the sources: \`/guide exercise 2.3\`.
-- **/init**, **/review**, **/plan**, **/debug**, **/browser**, **/learn** *(agent runs only)*: write AGENTS.md, review changes, plan before changing anything, find a bug with log lines, do a task in the browser, keep what the chat taught. See [Agent](/help/agent).
+- **/init**, **/review**, **/plan**, **/debug**, **/verify**, **/browser**, **/learn** *(agent runs only)*: write AGENTS.md, review changes, plan before changing anything, find a bug with log lines, prove a change works by running it, do a task in the browser, keep what the chat taught. See [Agent](/help/agent).
 - **/skill-name** calls a skill, see [Skills](/help/skills).
 
 ## Edit, branch, regenerate, delete
@@ -576,6 +576,7 @@ Type **/review** in an agent chat: the agent reads the uncommitted changes (git 
 - **/plan** with a task: the agent looks first, asks what is unclear (a card with choices), writes the steps and waits for your OK before it changes anything. The **Plan first** switch does the same for each new task of several steps.
 - **/browser** with a task: the agent opens the page in the browser (starting the dev server first), uses it and says what it saw: \`/browser check the login form\`. Without it, the browser tools come only when your message talks about a page, localhost or the UI.
 - **/debug** with the bug: the agent makes it happen, writes 3 to 5 guesses at the cause, adds a few log lines that test them, runs it again and fixes only what a log line proved. Then it removes the log lines and runs the checks again: \`/debug the total is wrong after a refund\`.
+- **/verify**: the agent runs what changed (the uncommitted changes, or what you name after it) the way it really runs, tries it with wrong or empty input too, and ends with **PASS**, **FAIL** or **BLOCKED** and a table of what it checked. It fixes nothing: \`/verify the refund flow\`.
 - **/learn**: the agent looks back over the chat (what you corrected, what failed before it worked) and writes it as short lessons in AGENTS.md, so later runs do not repeat it.
 
 ## Picking a model

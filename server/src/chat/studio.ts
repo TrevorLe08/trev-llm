@@ -1258,26 +1258,28 @@ export function startStudio(notebookId: string, kind: string, provider: Provider
 // chat's studio_create and an agent's nb_studio alike, so asking the AI can do all the dialog does.
 export const STUDIO_PARAMS = {
   topic: { type: 'string', description: "What to focus on, in the user's words (e.g. only chapter 2, for a beginner). Leave out for the whole sources" },
-  count: { type: 'string', enum: ['brief', 'fewer', 'standard', 'more'], description: 'How many cards, questions, parts, points, branches or slides; for a podcast or a video its length: brief = a video of about 1 minute (video only), fewer = short (video 3 to 4 minutes), standard (video about 5), more = long (video 8 to 9); for an infographic how detailed: fewer = concise, more = detailed' },
-  difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'For flashcards and quiz' },
-  extend: { type: 'boolean', description: 'quiz only, Extend mode: new problems developed from the sources and linking them, instead of questions on what they say. True when the user asks for extend / extended / harder applied problems' },
-  questionTypes: { type: 'array', items: { type: 'string', enum: ['single', 'multi', 'cloze', 'match'] }, description: 'quiz only, the kinds of question mixed in it: single = one right option, multi = choose two or more, cloze = fill the blanks of a sentence with given pieces (điền vào chỗ trống), match = join each item of one column to its partner in the other (nối). Leave out for the Studio dialog\'s default, single and multi; add cloze or match when the user asks for them or for a varied quiz' },
-  extras: { type: 'array', items: { type: 'string', enum: ['summary', 'keypoints', 'faq', 'table'] }, description: 'studyguide only: parts to add to it, made in the same call (a summary, key points, a FAQ, a data table). Only those the user asks for' },
-  language: { type: 'string', description: "A language name, e.g. Vietnamese. Leave out for the sources' language" },
-  sources: { type: 'array', items: { type: 'string' }, description: 'The sources to make it from, by name as listed, ticked or not. Leave out for the ticked ones' },
-  thinking: { type: 'string', enum: ['none', 'low', 'medium', 'high'], description: 'How long the model making it may think first. Leave out for low (medium for an extend quiz); medium or high only when the user asks' },
+  // shortcut: these descriptions go with every notebook chat round; cut to what a name does not say. If a small model
+  // starts picking the wrong option, give that one its longer wording back.
+  count: { type: 'string', enum: ['brief', 'fewer', 'standard', 'more'], description: 'How many items; for podcast/video its length (video: brief ~1 min, fewer 3-4, standard ~5, more 8-9); for infographic how detailed' },
+  difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'flashcards and quiz' },
+  extend: { type: 'boolean', description: 'quiz only: new applied problems built from the sources instead of questions on them, when the user asks for extend or harder problems' },
+  questionTypes: { type: 'array', items: { type: 'string', enum: ['single', 'multi', 'cloze', 'match'] }, description: 'quiz only: cloze = fill the blanks (điền vào chỗ trống), match = join pairs of two columns (nối). Default single and multi; add cloze or match when asked or for a varied quiz' },
+  extras: { type: 'array', items: { type: 'string', enum: ['summary', 'keypoints', 'faq', 'table'] }, description: 'studyguide only: parts to add, only those asked for' },
+  language: { type: 'string', description: "e.g. Vietnamese. Default: the sources' language" },
+  sources: { type: 'array', items: { type: 'string' }, description: 'Source names as listed, ticked or not. Default: the ticked ones' },
+  thinking: { type: 'string', enum: ['none', 'low', 'medium', 'high'], description: 'Default low (medium for an extend quiz); higher only when asked' },
   style: {
     type: 'string',
     enum: Object.keys(PODCAST_FORMATS),
-    description: 'podcast only, its format: talk = a deep dive by 2 to 4 people (default), brief = one host, a quick overview, critique = an expert review of the sources with how to improve them, debate = 2 to 4 people arguing different sides, talkshow = a lively show for a wide audience, lesson = 1 or 2 teachers teaching it. count sets its length: fewer about 3 minutes, standard about 6, more about 11',
+    description: 'podcast only: talk = deep dive, 2-4 people (default); brief = one host, quick; critique = expert review of the sources; debate = sides argued; talkshow = lively, wide audience; lesson = 1-2 teachers. Length by count: fewer ~3 min, standard ~6, more ~11',
   },
-  speakers: { type: 'number', description: 'podcast only: how many voices: brief 1, lesson 1 or 2, critique 2 or 3, the others 2 to 4' },
-  look: { type: 'string', enum: ['auto', ...LOOKS], description: 'slides and video only: how the slides look. Leave out (auto) for the model to pick what fits; only when the user asks for one' },
-  pictures: { type: 'string', enum: ['default', 'more'], description: 'slides and video only: more = a drawn picture on most slides (when an Image model is picked). Leave out for the default few' },
-  poster: { type: 'string', enum: ['auto', ...POSTER_STYLES], description: 'infographic only: its style: dashboard (cards of charts on a light page), report (outlined cards with pill headings on cream), insights (bold title, numbered sections on squared paper), midnight (dark navy), pastel (soft colours), editorial (black, white and red), pop (bright and bold), forest (greens), ocean (blues, outlined cards), blueprint (white on blue, squared paper) or minimal (black and white with one blue). Leave out (auto) for the model to pick; only when the user asks for one' },
-  review: { type: 'boolean', description: 'slides and video only: true stops once the slides are written, for the user to read and change them in Studio before the pictures and voice are made. Only when the user asks to see or check the slides or outline first' },
-  deckFormat: { type: 'string', enum: ['presenter', 'detailed'], description: 'slides only: presenter = few words on the slides, the explanation in the speaker notes (for a talk); detailed = full sentences on the slides, to be read without a speaker. Leave out unless the user asks' },
-  voices: { type: 'array', items: { type: 'string' }, description: "podcast: each speaker's voice in order; video: one voice, the narrator's. Given by the id or name of a voice of the Voice tab's model, '' for that speaker's default; only when the user names voices (a wrong one gets the list back). Leave out for the defaults, taking turns female and male" },
+  speakers: { type: 'number', description: 'podcast only: brief 1, lesson 1-2, critique 2-3, others 2-4' },
+  look: { type: 'string', enum: ['auto', ...LOOKS], description: 'slides and video: only when the user asks for a look' },
+  pictures: { type: 'string', enum: ['default', 'more'], description: 'slides and video: more = a drawn picture on most slides' },
+  poster: { type: 'string', enum: ['auto', ...POSTER_STYLES], description: 'infographic only, when the user asks for a style: midnight dark navy, editorial black/white/red, forest greens, ocean and blueprint blues, minimal black and white, pop bright, pastel soft; dashboard, report and insights are light layouts' },
+  review: { type: 'boolean', description: 'slides and video: stop after writing the slides so the user checks them before pictures and voice; only when asked' },
+  deckFormat: { type: 'string', enum: ['presenter', 'detailed'], description: 'slides only: presenter = few words, explanation in speaker notes; detailed = full sentences to read alone. Only when asked' },
+  voices: { type: 'array', items: { type: 'string' }, description: "Only when the user names voices: podcast one per speaker in order, video the narrator; a voice id or name of the Voice tab's model, '' for a default" },
 };
 
 export function studioTool(

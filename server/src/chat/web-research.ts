@@ -93,6 +93,25 @@ export const junk = (url: string) => JUNK.test(hostOf(url));
 const GOOD = /(\.edu|\.gov|\.ac\.[a-z]{2}|\.edu\.[a-z]{2}|\.gov\.[a-z]{2}|(^|\.)(wikipedia\.org|arxiv\.org|nih\.gov|who\.int|readthedocs\.io|mozilla\.org|w3\.org))$|^(docs|developer|developers|learn)\./i;
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 
+// What a page holds for the questions, in about `max` characters: its start, then its sentences that share the most
+// words with them, in page order. Its first 400 characters alone missed what the middle or end of a page answered, so
+// the gap check searched again for what was already read.
+export function gist(text: string, questions: string, max = 900) {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= max) return flat;
+  const terms = new Set(fold(questions).match(/\p{L}{4,}/gu) ?? []);
+  const sentences = flat.split(/(?<=[.!?])\s+/);
+  const scored = sentences.map((s, i) => ({ i, s, n: (fold(s).match(/\p{L}{4,}/gu) ?? []).filter((w) => terms.has(w)).length }));
+  const picked = new Set([0]);
+  let size = sentences[0].length;
+  for (const x of [...scored].sort((a, b) => b.n - a.n)) {
+    if (!x.n || size + x.s.length > max) continue;
+    picked.add(x.i);
+    size += x.s.length;
+  }
+  return [...picked].sort((a, b) => a - b).map((i, k, all) => (k && i !== all[k - 1] + 1 ? '… ' : '') + sentences[i]).join(' ').slice(0, max);
+}
+
 // The results of several searches as one list: each page once (as first found), none of the junk sites.
 export function collect(answers: { engine: string; items: Found[] }[]) {
   const seen = new Set<string>();
@@ -260,7 +279,7 @@ async function deep(notebookId: string, job: WebResearch, who: Who, signal: Abor
   const gaps = await ask(
     who,
     notebookId,
-    `A report on "${job.query}" answers:\n${plan.questions.map((q) => `- ${q.question}`).join('\n')}\n\nWhat was read so far:\n${pages.map((p) => `- ${p.title}: ${p.text.slice(0, 400).replace(/\s+/g, ' ')}`).join('\n')}\n\n` +
+    `A report on "${job.query}" answers:\n${plan.questions.map((q) => `- ${q.question}`).join('\n')}\n\nWhat was read so far:\n${pages.map((p) => `- ${p.title}: ${gist(p.text, plan.questions.map((q) => q.question).join(' '))}`).join('\n')}\n\n` +
       'Which of the questions do these pages leave unanswered or thin? Give up to 3 searches that would find what is missing; none if nothing is.',
     Missing,
     MISSING_EXAMPLE,

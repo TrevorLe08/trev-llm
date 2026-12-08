@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
-const { browserTools, closeBrowser, keyName, pageState, userInput } = await import('../../src/agent/browser.ts');
+const { browserTools, closeBrowser, keyName, pageState, redactUrl, userInput } = await import('../../src/agent/browser.ts');
 const { db } = await import('../../src/core/db.ts'); // loaded by the module above: closed so its folder can go
 
 const work = realpathSync(mkdtempSync(path.join(tmpdir(), 'webgenai-browser-')));
@@ -260,4 +260,29 @@ test('browser: a page longer than one result is read on with from', { skip: !bro
   const rest = (await run('browser_snapshot', { from: at })).text;
   assert.match(rest, /Text of the page from character 4000 of \d+:\n[\s\S]*THE END/);
   assert.doesNotMatch(rest, /reads on/); // nothing after it
+});
+
+test('browser: an API answering 500 is reported with the page, and browser_inspect lists the console and the requests', { skip: !browser && 'no Edge or Chrome here' }, async () => {
+  assert.equal(redactUrl('http://x/a?token=abc&page=2&api_key=k'), 'http://x/a?token=REDACTED&page=2&api_key=REDACTED');
+  const http = await import('node:http');
+  const server = http.createServer((q, res) => {
+    if (q.url?.startsWith('/api')) return res.writeHead(500).end('boom');
+    res.end(`<p>App</p><script>console.log('starting'); console.warn('slow'); fetch('/api/items?token=secret1').then((r) => console.log('got ' + r.status));</script>`);
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  try {
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+    const opened = await run('browser_open', { url });
+    const snap = opened.text.includes('HTTP 500') ? opened : await run('browser_snapshot'); // the fetch may end after the load
+    assert.match(snap.text, /HTTP 500 from GET http:\/\/127\.0\.0\.1:\d+\/api\/items\?token=REDACTED/);
+    assert.doesNotMatch(snap.text, /secret1/);
+    const net = (await run('browser_inspect', { kind: 'network', only_errors: true })).text;
+    assert.match(net, /^500 GET .*\/api\/items\?token=REDACTED$/m);
+    assert.doesNotMatch(net, /^200 /m); // only the errors
+    const logs = (await run('browser_inspect', { kind: 'console' })).text;
+    assert.match(logs, /\[log\] starting\n\[warn\] slow/);
+    assert.equal((await run('browser_inspect', { kind: 'console', only_errors: true, filter: 'SLOW' })).text, '[warn] slow');
+  } finally {
+    server.close();
+  }
 });

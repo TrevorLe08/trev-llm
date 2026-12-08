@@ -148,11 +148,13 @@ export function webTools(approval: ApprovalSrc): [string, Entry][] {
           ['url'],
         ),
         approvalKey: key,
+        parallel: true, // several pages at once; one that still needs an OK is asked first (generate.ts isRead)
         run: async (a, signal) => {
           const asked = address(a.url);
+          const page = asked.href.replace(/#.*$/, ''); // the same page, whichever part of it the address points to
           const from = Math.max(0, Math.floor(Number(a.from) || 0));
           let url = asked;
-          const cached = from > 0 ? pages.get(asked.href) : undefined;
+          const cached = from > 0 ? pages.get(page) : undefined;
           let text = cached && Date.now() - cached.at < CACHE_TTL_MS ? cached.text : undefined;
           for (let hop = 0; text === undefined; hop++) {
             if (hop > MAX_HOPS) return { ok: false, text: `${String(a.url)} sends the reader on too many times.` };
@@ -173,8 +175,8 @@ export function webTools(approval: ApprovalSrc): [string, Entry][] {
             else if (!type || type.startsWith('text/') || /(json|xml|javascript)$/.test(type)) text = data.toString('utf8');
             else return { ok: false, text: `${url.href} is not text (${type}): it cannot be read here.` };
             if (data.length >= MAX_BODY) text += '\n…[the page is longer: only its first 5 MB were read]';
-            if (pages.size >= MAX_PAGES && !pages.has(asked.href)) pages.delete(pages.keys().next().value!);
-            pages.set(asked.href, { text, at: Date.now() });
+            if (pages.size >= MAX_PAGES && !pages.has(page)) pages.delete(pages.keys().next().value!);
+            pages.set(page, { text, at: Date.now() });
           }
           if (!text.trim()) return { ok: false, text: `${url.href} has no text to read (a page built by its scripts, or a scan).` };
           const end = Math.min(text.length, from + MAX_OUT);
@@ -195,6 +197,7 @@ export function webTools(approval: ApprovalSrc): [string, Entry][] {
           ['query'],
         ),
         approvalKey: () => (approvalOf(approval) === 'all' ? null : 'agent:web:search'),
+        parallel: true,
         run: async (a, signal) => {
           const query = String(a.query ?? '').trim();
           if (!query) return { ok: false, text: 'query is empty' };
