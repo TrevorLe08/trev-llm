@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useMatch, useParams, useSearchParams } from 'react-router';
-import { BookOpen, Bot, FolderOpen, Globe, MessageSquare, PanelLeftOpen, PanelRightOpen, Pencil, Play, Undo2, X } from 'lucide-react';
+import { BookOpen, Bot, FolderOpen, GitBranch, Globe, MessageSquare, PanelLeftOpen, PanelRightOpen, Pencil, Play, Undo2, X } from 'lucide-react';
 import AgentProjectDialog from '@/components/agent/AgentProjectDialog.tsx';
 import { cn } from '@/lib/utils';
 import { agentSettings } from '@/lib/approval.ts';
@@ -151,6 +151,18 @@ export function ChatPage() {
           >
             <Pencil className="size-3.5" />
           </Button>
+        )}
+        {/* a run in worktrees: its branch, which opens the Git tab */}
+        {!!data.conversation.agent_worktrees?.length && (
+          <Link
+            to="?tab=git"
+            replace
+            className="flex min-w-0 shrink items-center gap-1 rounded-full px-1.5 py-0.5 font-mono hover:bg-accent hover:text-foreground"
+            title={data.conversation.agent_worktrees.map((w) => `${w.branch} (from ${w.base})\n${w.path}`).join('\n')}
+          >
+            <GitBranch className="size-3.5 shrink-0" />
+            <span className="truncate">{data.conversation.agent_worktrees[0].branch}</span>
+          </Link>
         )}
       </div>
       {/* a helper's page was opened (the Helpers tab of the run panel): the agent's chat and each opened helper are tabs */}

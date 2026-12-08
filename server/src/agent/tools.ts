@@ -29,6 +29,9 @@ export const AgentOptions = z.object({
   notebooks: z.boolean().default(false), // it may change the user's notebooks; every run may read them (agent/notebooks.ts)
   notes: z.boolean().default(true), // a line to the user before its tool calls; never with a local model (chat/generate.ts)
   unlimited: z.boolean().optional(), // explicit opt-out from Paid provider default agent caps
+  worktree: z.boolean().default(false), // work in a git worktree on a branch of its own (agent/worktree.ts), made at the first task
+  worktreeBases: z.record(z.string(), z.string().max(250)).optional(), // folder → the branch its worktree starts from; default: the one checked out
+  worktreePrefix: z.string().max(30).optional(), // what the worktree's branch name starts with; default trev/
 });
 export type AgentOptions = z.infer<typeof AgentOptions>;
 export type ApprovalSrc = AgentOptions['approval'] | (() => AgentOptions['approval']);
@@ -157,15 +160,28 @@ export function readOnlyGit(command: string, cwd: string) {
   if (!/^git(\.exe)?$/i.test(program) || !sub) return false;
   if (sub === 'branch' ? !args.every((x) => GIT_BRANCH_READS.test(x)) : !GIT_READS.has(sub)) return false;
   if (args.some((x) => GIT_BAD_ARG.test(x))) return false;
+  const safe = (file: string) => !existsSync(file) || !GIT_RUNS.test(readFileSync(file, 'utf8'));
   for (let dir = cwd; ; dir = path.dirname(dir)) {
     const git = path.join(dir, '.git');
     if (there(git)) {
-      if (!lstatSync(git).isDirectory()) return false;
-      return ['config', 'config.worktree'].every((f) => !existsSync(path.join(git, f)) || !GIT_RUNS.test(readFileSync(path.join(git, f), 'utf8')));
+      if (lstatSync(git).isDirectory()) return ['config', 'config.worktree'].every((f) => safe(path.join(git, f)));
+      // a worktree's .git is a file, "gitdir: <repo>/.git/worktrees/<name>", whose commondir leads to the repository's
+      // own .git: the config of both counts
+      const own = readFileSync(git, 'utf8').match(/^gitdir:\s*(.+?)\s*$/m)?.[1];
+      const gd = own && path.resolve(dir, own);
+      if (!gd || !there(gd) || !lstatSync(gd).isDirectory()) return false;
+      const common = there(path.join(gd, 'commondir')) ? path.resolve(gd, readFileSync(path.join(gd, 'commondir'), 'utf8').trim()) : gd;
+      return safe(path.join(gd, 'config.worktree')) && ['config', 'config.worktree'].every((f) => safe(path.join(common, f)));
     }
     if (path.dirname(dir) === dir) return false;
   }
 }
+
+// What leaves this computer or cannot be taken back by Undo: a push, a pull request, a hard reset, a clean, a branch
+// forced away. Asked every time in every approval mode, with no "Always" (agent/worktree.ts lets the user do it from the
+// Git tab instead). Anywhere in the command: one chained after another still runs.
+const OUTWARD_GIT = /\bgit(?:\.exe)?\b[^;&|\r\n]*?\s(?:push|clean|reset\s+--hard|branch\s+-[a-z]*D|worktree\s+(?:remove|prune))\b|\bgh(?:\.exe)?\s+(?:pr|repo|release|api)\b/i;
+export const outwardGit = (command: string) => OUTWARD_GIT.test(command);
 
 // Whether a command can show that changed code works, for finish's self-check: a build, a run, a test, a request to a
 // server. One that only looks (git, a listing, a file printed), installs, moves files or prints a version shows nothing
@@ -969,6 +985,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
         // to it: a command that runs others (;, &&, |, >, $(…), a second line) is asked as a whole
         approvalKey: (a) => {
           const k = `agent:${scopeKey}:run:${runKey(String(a.command ?? ''))}`;
+          if (outwardGit(String(a.command ?? ''))) return `${PLAN_KEY}git:${k}`;
           if (readOnlyGit(String(a.command ?? ''), resolveCommandCwd(roots, a.folder))) return null;
           return mustPlan ? PLAN_KEY + k : approvalOf(approval) === 'all' ? null : k;
         },

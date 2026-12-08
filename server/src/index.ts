@@ -30,6 +30,7 @@ import { markInterruptedRuns } from './chat/generate.ts';
 import { closeAllMcp } from './tools/mcp.ts';
 import { seedBuiltinSkills } from './tools/skills.ts';
 import { closeAllBrowsers } from './agent/browser.ts';
+import { sweepWorktrees } from './agent/worktree.ts';
 
 const PORT = Number(process.env.API_PORT ?? 7332); // not PORT: dev tools set that for the Vite side
 
@@ -82,6 +83,7 @@ app.use(onError);
 
 sweepUnsentUploads();
 markInterruptedRuns(); // agent runs the last stop cut short
+void sweepWorktrees().catch((err: Error) => console.error(`Worktree sweep: ${err.message}`)); // worktrees of chats deleted meanwhile
 backfillUsage(); // a database from before the usage log: what its chats, Studio and summaries still hold
 resumeOcr(); // scans left unread when the app stopped, and sources with garbled pages
 startImages(); // pictures of the sources not looked through yet

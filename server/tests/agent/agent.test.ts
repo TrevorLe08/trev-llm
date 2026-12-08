@@ -389,7 +389,8 @@ test('run_command runs in the working folder, asks per program, and gives the ex
     assert.equal(runCmd.approvalKey({ command: c }), `agent:${work}:run:${c.toLowerCase()}`, c);
   // nor another subcommand or flag of the same program
   assert.equal(runCmd.approvalKey({ command: 'git status --short' }), `agent:${work}:run:git status`);
-  assert.equal(runCmd.approvalKey({ command: 'git reset --hard' }), `agent:${work}:run:git reset`);
+  // what Undo cannot take back is asked every time, with no "Always" (outwardGit)
+  assert.equal(runCmd.approvalKey({ command: 'git reset --hard' }), `plan-first:git:agent:${work}:run:git reset`);
   assert.equal(runCmd.approvalKey({ command: 'python tests/run.py' }), `agent:${work}:run:python tests/run.py`);
   assert.equal(runCmd.approvalKey({ command: 'python -c "print(1)"' }), `agent:${work}:run:python -c "print(1)"`);
   assert.equal(runCmd.approvalKey({ command: 'python -c "import os"' }), `agent:${work}:run:python -c "import os"`);

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { parseWorktrees, withWorktrees } from '../agent/worktree.ts';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { UPLOAD_DIR, all, db, get, run, type AgentProjectRow, type AttachmentRow, type ConversationRow, type MessageRow } from '../core/db.ts';
@@ -34,7 +35,8 @@ const toConversation = (c: ConversationRow) => {
     }
   }
   if (!dirs.length && c.agent_dir) dirs = [c.agent_dir];
-  return { ...c, params: JSON.parse(c.params_json), params_json: undefined, agent_dirs: dirs, agent_project_name: proj?.name ?? null };
+  // the folders as the run works in them: its worktrees, when it has them
+  return { ...c, params: JSON.parse(c.params_json), params_json: undefined, agent_dirs: withWorktrees(dirs, c.agent_worktrees), agent_worktrees: parseWorktrees(c.agent_worktrees), agent_project_name: proj?.name ?? null };
 };
 
 // The visible branch, each message carrying its sibling ids for the "< 2/3 >" switcher.

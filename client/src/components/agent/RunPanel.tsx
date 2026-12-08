@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { noAnsi } from '@/lib/tool-view.ts';
-import { Bot, ChevronRight, Circle, CircleCheck, CirclePause, CircleDollarSign, FileDiff, FileText, Globe, Info, ListChecks, SquareTerminal } from 'lucide-react';
+import { Bot, ChevronRight, GitBranch, Circle, CircleCheck, CirclePause, CircleDollarSign, FileDiff, FileText, Globe, Info, ListChecks, SquareTerminal } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
 import { folderKey, undoneText, type Undone } from '@/state/chat.ts';
 import FilesTab from '@/components/agent/FilesTab.tsx';
+import GitTab from '@/components/agent/GitTab.tsx';
 import BrowserView, { ServerList, useBackground, useBrowserSteps } from '@/components/agent/BrowserView.tsx';
 import { useSearchParams } from 'react-router';
 import { closeDrawer, guard, useStore } from '@/state/store.ts';
@@ -54,6 +55,7 @@ export async function undoRun(conversationId: string, messageId: string, paths?:
 const TABS = [
   ['plan', 'Plan', ListChecks],
   ['files', 'Files', FileDiff],
+  ['git', 'Git', GitBranch],
   ['commands', 'Commands', SquareTerminal],
   ['browser', 'Browser', Globe],
   ['helpers', 'Subagents', Bot],
@@ -220,7 +222,7 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
     <div className="flex h-full flex-col bg-sidebar/50">
       <PanelHeader
         label="Run"
-        tabs={TABS}
+        tabs={data.conversation.agent_worktrees?.length ? TABS : TABS.filter(([id]) => id !== 'git')}
         tab={tab}
         onTab={(id) => setTab(id)}
         onClose={onClose}
@@ -292,6 +294,8 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
         )}
 
         {tab === 'files' && <FilesTab conversationId={conversationId} replies={replies.map((r) => r.id)} busy={busy} touched={touched} onUndo={(id, paths, alone) => void undoRun(conversationId, id, paths, { alone })} show={showFile} onShown={fileShown} />}
+
+        {tab === 'git' && <GitTab conversationId={conversationId} busy={busy} multi={(data.conversation.agent_dirs?.length ?? 0) > 1} />}
 
         {tab === 'commands' && jobs.some((j) => j.code === null && j.url) && (
           <section className="space-y-2" aria-label="Servers">

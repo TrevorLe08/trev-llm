@@ -233,7 +233,32 @@ export interface Conversation {
   agent_dirs?: string[];
   agent_project_name?: string | null;
   agent_json?: string | null; // its AgentOptions as JSON; null = the defaults
+  agent_worktrees?: Worktree[]; // the git worktrees it works in (Run settings → Worktree); none: the folders themselves
 }
+
+// A run's git worktree (server agent/worktree.ts)
+export interface Worktree {
+  dir: string; // the project folder
+  repo: string; // the user's checkout
+  path: string; // the worktree's top
+  work: string; // where the run works: the folder inside the worktree
+  branch: string;
+  base: string;
+  pr?: string;
+}
+// The Git tab's view of one (GET /conversations/:id/git)
+export type WorktreeStatus = Worktree & {
+  missing?: true;
+  files: { path: string; added: number; removed: number; binary?: boolean }[];
+  added: number;
+  removed: number;
+  uncommitted: number;
+  commits: number; // since the base
+  unpushed: number | null; // null: never pushed
+  github: string | null;
+  gh: boolean; // GitHub CLI installed and signed in
+  local: boolean; // the base is a branch of this computer: Squash can go into it
+};
 
 export interface ConvView {
   conversation: Conversation;
@@ -278,6 +303,9 @@ export interface AgentOptions {
   notebooks?: boolean; // it may read and change the user's notebooks
   notes?: boolean; // a line to the user before its tool calls; cloud models only (default on)
   unlimited?: boolean; // explicit opt-out from Paid provider default Agent caps
+  worktree?: boolean; // its own git worktree on a new branch, made at the first task
+  worktreeBases?: Record<string, string>; // folder → the branch its worktree starts from (or origin/<default>)
+  worktreePrefix?: string; // what the branch name starts with; none: trev/
 }
 
 // A set of sources to study from; its chats answer from the sources that are selected.

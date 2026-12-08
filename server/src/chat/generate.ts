@@ -44,7 +44,8 @@ import { savePlan } from '../agent/plans.ts';
 import { subAgentTool, type SubRound } from '../agent/sub.ts';
 import { WEB_PROMPT, webTools } from '../agent/web.ts';
 import { planChoice, resolveAgentModel, resolveRequestedSubModel, subChoice } from '../agent/models.ts';
-import { conversationDirs } from '../routes/agent-projects.ts';
+import { conversationDirs, projectDirs } from '../routes/agent-projects.ts';
+import { branchSlug, createWorktrees, worktreeNote } from '../agent/worktree.ts';
 import { localOnlyMode } from './privacy.ts';
 
 // run_command's command, '' when its arguments are not JSON (runTool then refuses it)
@@ -344,6 +345,17 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
   }
 
   async function reply() {
+    // Run settings → Worktree: the first task makes the run's worktrees, on a branch named after it; with none made
+    // (no folder in a git repository) it works in the folders as before
+    const wtOpts = conv.agent_dir && !compact && !conv.agent_worktrees ? agentOptions(conv.agent_json) : null;
+    if (wtOpts?.worktree) {
+      send('phase', { label: 'Making a git worktree for this run…' });
+      const task = history.findLast((m) => m.role === 'user')?.content ?? '';
+      const made = await createWorktrees(conv.id, projectDirs(conv), branchSlug(task, conv.id.slice(0, 8), wtOpts.worktreePrefix), wtOpts.worktreeBases);
+      conv.agent_worktrees = JSON.stringify(made);
+      run('UPDATE conversations SET agent_worktrees = ? WHERE id = ?', conv.agent_worktrees, conv.id);
+      if (made.length) send('start', view(conv.id));
+    }
     const dirs = conversationDirs(conv);
     const hasFolders = dirs.length > 0;
     const folders = hasFolders ? dirs : null;
@@ -537,7 +549,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const notes = !!agent?.notes && provider.location !== 'local' && provider.kind !== 'llamacpp';
     const nbNote = nbTools ? notebooksPrompt(agent.notebooks) : hasAnyNb ? 'Turn on "My notebooks" on the Agent page if a task needs your notebooks.' : NO_NOTEBOOKS;
     const { core: agentText, context: agentContext } = agent
-      ? agentParts(folders, [attached(), appPrompt(appUse), web && WEB_PROMPT, nbNote, effort === 'ultra' && ULTRA_PROMPT + (hasFolders ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), agent.planFirst, notes)
+      ? agentParts(folders, [attached(), worktreeNote(conv.agent_worktrees), appPrompt(appUse), web && WEB_PROMPT, nbNote, effort === 'ultra' && ULTRA_PROMPT + (hasFolders ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), agent.planFirst, notes)
       : { core: '', context: '' };
     const uiGuideText = [ui ? (uiLazy ? UI_PROMPT_LAZY : UI_PROMPT) : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : ''].filter(Boolean).join('\n\n');
     const userProfileText = aboutUser(s.user);
@@ -1220,8 +1232,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
 // A server restart ends every reply that was running. An agent run keeps its steps as it goes: it is marked
 // 'interrupted', so its page offers to continue it.
 export function markInterruptedRuns() {
-  const cut = all<{ id: string; conversation_id: string; agent_dir: string | null; agent_project_id: string | null; steps_json: string }>(
-    `SELECT m.id, m.conversation_id, c.agent_dir, c.agent_project_id, m.steps_json FROM messages m JOIN conversations c ON c.id = m.conversation_id
+  const cut = all<{ id: string; conversation_id: string; agent_dir: string | null; agent_project_id: string | null; agent_worktrees: string | null; steps_json: string }>(
+    `SELECT m.id, m.conversation_id, c.agent_dir, c.agent_project_id, c.agent_worktrees, m.steps_json FROM messages m JOIN conversations c ON c.id = m.conversation_id
      WHERE c.agent_dir IS NOT NULL AND m.role = 'assistant' AND m.stats_json IS NULL AND m.steps_json IS NOT NULL`,
   );
   for (const m of cut) {
