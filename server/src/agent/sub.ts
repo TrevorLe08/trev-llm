@@ -6,7 +6,7 @@ import { fn } from '../chat/projects.ts';
 import type { PendingCall } from '../chat/stream.ts';
 import { PLAN_KEY, approvalKey, isAlwaysAllowed, runTool, type Decision, type Entry, type ToolCall, type ToolResult, type Toolset } from '../tools/index.ts';
 import { estTokens } from '../chat/context.ts';
-import { AFTER_DROP, dropOldResults, helperBudget, inWorkspace, workspaceRoots, type WorkspaceRoot } from './tools.ts';
+import { AFTER_DROP, dropOldResults, helperBudget, inWorkspace, reminder, workspaceRoots, type WorkspaceRoot } from './tools.ts';
 
 // A helper the agent gives a job to (Claude Code's Task tool, DeepSeek Harness's subagent): it works in a context of
 // its own and only its report comes back. In normal runs it is read-only; in Ultracode it can also run as a scoped
@@ -161,6 +161,7 @@ export function subAgentTool(o: {
   note: (label: string) => void;
   allowWrite?: boolean;
   approve?: (call: ToolCall, key: string) => Promise<Decision>;
+  risky?: (command: string) => Promise<boolean>; // the run's decision-model check (models/decision.ts riskyCommand)
   resolveTarget?: (req: { model?: string; effort: SubEffortChoice; writeMode: boolean }) => Promise<SubTarget | { error: string }>;
 }): [string, Entry] {
   const props: Record<string, unknown> = {
@@ -243,8 +244,8 @@ export function subAgentTool(o: {
         for (let step = 1; !signal.aborted; step++) {
           if (step > maxSteps) last = 'Step limit reached';
           else if (!writeMode && estTokens(JSON.stringify(messages)) > helperBudget(activeContext)) last = 'Your context is nearly full';
-          else if (writeMode && dropOldResults(messages, activeContext)) messages.push({ role: 'user', content: AFTER_DROP });
-          if (last) messages.push({ role: 'user', content: `${last}: call report now with everything you found or did (file paths, line numbers, the lines that matter), and say what you did not get to.` });
+          else if (writeMode && dropOldResults(messages, activeContext)) messages.push({ role: 'user', content: reminder(AFTER_DROP) });
+          if (last) messages.push({ role: 'user', content: reminder(`${last}: call report now with everything you found or did (file paths, line numbers, the lines that matter), and say what you did not get to.`) });
           const r = await o.round(messages, last ? [REPORT] : defs, target);
           const done = r.calls.find((c) => c.name === 'report');
           if (done || !r.calls.length) {
@@ -293,7 +294,19 @@ export function subAgentTool(o: {
               show();
               continue;
             }
-            const key = approvalKey(subTs, c);
+            let key = approvalKey(subTs, c);
+            // as for the run's own commands (generate.ts): a worker's command an approval mode or "Always" lets through
+            // is still asked, this once, when rated risky, so a worker never gets past a check the run would not
+            if (c.name === 'run_command' && o.risky && (!key || isAlwaysAllowed(key))) {
+              let command = '';
+              try {
+                command = String(JSON.parse(c.args || '{}').command ?? '');
+              } catch {} // bad arguments: runTool reports them
+              if (command.trim() && (await o.risky(command))) {
+                key = `${PLAN_KEY}risky:${c.args}`;
+                sCall.risky = true;
+              }
+            }
             let denied = false;
             if (key && !isAlwaysAllowed(key) && o.approve) {
               sCall.status = 'pending';

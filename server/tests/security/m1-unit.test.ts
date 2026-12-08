@@ -141,6 +141,37 @@ test('M1.4: worker subagent fails closed on bad scope and refuses run_command ou
   assert.ok(seenResults.every((t) => /outside your assigned scope/.test(t)), seenResults.join('\n'));
 });
 
+test('M1.6: a worker command the approval mode lets through is still asked when rated risky, and a no stops it', async () => {
+  const entries = new Map(agentTools(work, 'all'));
+  const toolset = { defs: [...entries.values()].map((e) => e.def), prompt: '', entries, errors: [], skillLines: [] };
+  const asked: string[] = [];
+  const results: string[] = [];
+  const worker = subAgentTool({
+    dir: work,
+    toolset: () => toolset,
+    model: () => 'm',
+    context: () => 32_000,
+    note: () => {},
+    allowWrite: true,
+    risky: async (command) => command.includes('Remove-Item'),
+    approve: async (call, key) => {
+      asked.push(key);
+      assert.equal(call.risky, true);
+      return 'deny';
+    },
+    round: async (msgs) => {
+      const toolMsgs = msgs.filter((m) => m.role === 'tool').map((m) => String(m.content));
+      if (!toolMsgs.length) return { calls: [{ id: 'c1', name: 'run_command', args: JSON.stringify({ command: 'Remove-Item -Recurse ..' }) }], text: '' };
+      results.push(...toolMsgs);
+      return { calls: [{ id: 'rep', name: 'report', args: JSON.stringify({ findings: 'done' }) }], text: '' };
+    },
+  })[1];
+  await worker.run({ mode: 'write', task: 'clean up' }, new AbortController().signal);
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /^plan-first:risky:/);
+  assert.match(results[0], /từ chối/); // denied, never run
+});
+
 test('M1.5: ownApp blocks alternate loopback forms and Custom blocks non-http/ownApp/metadata SSRF', () => {
   for (const u of [
     'http://0.0.0.0:7332/api/settings',

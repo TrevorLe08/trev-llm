@@ -5,14 +5,14 @@
 const INIT = `The user ran /init: write the folder's rules file so later runs start out knowing this project. It is the rules file your instructions name (AGENTS.md when there is none yet). If this run has no folder, say so with finish and stop.
 1. Look: ws_list the folder, then ws_read what tells how it works: README, package.json / pyproject / Cargo.toml / Makefile / *.csproj and the like, CI config, an existing rules file.
 2. Find the real commands to install, build, run, test and lint: only ones these files define. When one is unclear, run it once with run_command to check.
-3. Write the file short (under 60 lines), with these headings: Commands, Layout (the main folders and what each holds), Conventions (what you saw in the code: language, style, libraries), Notes (traps, files not to touch). Facts about this project only, no general advice.
+3. Write the file short (under 60 lines), with these headings: Commands, Layout (the main folders whose names do not say what they hold), Conventions (what you saw in the code: language, style, libraries), Notes (traps, files not to touch). Facts about this project only, no general advice. The file goes with every run, so keep a line only if a later run would get something wrong without it: not a command anyone would guess (npm test in a package.json that has it), not what ws_list shows.
 4. If the file exists, keep what the user wrote and only add or fix lines, with ws_edit.
 Then finish with what you wrote, in short.`;
 
 const REVIEW = `The user ran /review: review code changes and report problems. Change nothing: no ws_write, no ws_edit, and only git commands that read (status, diff, show, log).
 1. Get the changes with run_command: uncommitted ones with git status and git diff HEAD (and ws_read new untracked files); a commit with git show <hash>; a branch with git diff <main branch>...<branch>; a pull request with gh pr diff <number> when gh is installed.
 2. Read the code around each change with ws_read and ws_search (callers, what the change relies on) before you judge it.
-3. Look for, most serious first: wrong logic and broken callers, security holes, lost or damaged data, errors not handled, missing tests for risky code; then smaller issues worth fixing.
+3. Look for, most serious first: wrong logic and broken callers, security holes, lost or damaged data, errors not handled, a check or guard the change deletes with nothing in its place, missing tests for risky code; then smaller issues worth fixing.
 4. Finish with the findings, most serious first, each as: file:line, what goes wrong and when, how to fix it. Report only problems you can point to in the code; if there are none, say so in one line.`;
 
 // The word "browser" also turns the browser_ tools on for the run (chat/generate.ts BROWSER_ASKED).
@@ -72,8 +72,8 @@ const DEBUG = `The user ran /debug: find the cause of a bug from what the progra
 1. Reproduce it: find or write the shortest way to make the bug happen (a command, a test, a request, a page with the browser_ tools) and run it; note what it shows. When you cannot make it happen, ask_user for the steps, with what you tried.
 2. Read the code on the bug's path, then write 3 to 5 hypotheses about why it happens, each one a specific place and reason, labelled H1, H2… Put them in your notes to the user.
 3. Add 3 to 8 small log lines that tell the hypotheses apart (values before and after a suspect step, which branch ran, what a function got and returned). Each prints one line starting with [debug H<n>] and the file:line, with the values. Use the language's normal print to the console or stderr; in code that runs in a browser page use console.error, which the browser_ tools report. Never log a secret (key, token, password). Mark every line you add so you can find it again: a comment "debug-log" on it or around it.
-4. Run the reproduction again and read the [debug …] lines. Mark each hypothesis CONFIRMED, REJECTED or INCONCLUSIVE, quoting the line that shows it. None confirmed: new hypotheses from another part of the code, more logs, run again.
-5. Fix only what a log line proved, at its cause. Keep the logs, run the reproduction again, and compare the lines before and after the fix. A fix the logs do not show working is not done: go back to step 2.
+4. Run the reproduction again and read the [debug …] lines of this run only (clear a log file first, or tell runs apart, so an earlier run's lines do not mislead you). Mark each hypothesis CONFIRMED, REJECTED or INCONCLUSIVE, quoting the line that shows it. None confirmed: new hypotheses from another part of the code, more logs, run again.
+5. Fix only what a log line proved, at its cause: a sleep, a longer timeout or a retry that hides a timing bug is not a fix. Keep the logs, run the reproduction again, and compare the lines before and after the fix. A fix the logs do not show working is not done: go back to step 2.
 6. Proven fixed: remove every debug-log line (ws_search for "debug-log" and "[debug H"), run the reproduction and the project's tests once more, and finish with the cause in one or two lines, the log line that proved it, the fix, and the checks you ran.`;
 
 export function expandAgentCommand(text: string): string | null {

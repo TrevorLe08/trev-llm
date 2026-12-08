@@ -24,6 +24,7 @@ test('styleGuide turns the personalization settings into prompt rules; defaults 
   const g = styleGuide({ tone: 'friendly', emoji: 'less', headers: 'more' });
   assert.match(g, /^Response style the user chose:\n- Be warm and chatty/);
   assert.match(g, /\n- Do not use emoji\.\n- Organise answers with headings/);
+  assert.match(g, /\nKeep this style in your replies .* takes the tone its purpose needs\.$/);
 });
 
 test("the user's system prompt is labelled as winning over the style options; none adds nothing", () => {
@@ -34,7 +35,7 @@ test("the user's system prompt is labelled as winning over the style options; no
 test('aboutUser puts the profile into the system prompt, empty when there is none', () => {
   assert.equal(aboutUser(undefined), '');
   assert.equal(aboutUser({ name: '  ', bio: '' }), '');
-  assert.equal(aboutUser({ name: ' Trevor ', bio: 'Sinh viên CNTT' }), 'About the user:\nName: Trevor\nAbout: Sinh viên CNTT');
+  assert.equal(aboutUser({ name: ' Trevor ', bio: 'Sinh viên CNTT' }), 'About the user (use it where it matters to the question; never bring it into one it does not):\nName: Trevor\nAbout: Sinh viên CNTT');
 });
 
 test('shouldAutoCompact triggers at >= 90% of known context for both chats and agents, and guards tiny chat history', () => {

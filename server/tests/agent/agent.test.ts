@@ -612,7 +612,7 @@ test('a call written as text runs, a round without a call gets a reminder, and t
   );
 
   seen.length = 0;
-  reply = (b) => (String(b.messages.at(-1)?.content).startsWith('You called no tool') ? { call: { name: 'finish', args: { summary: 'Done.' } } } : { content: 'I will do it.' });
+  reply = (b) => (String(b.messages.at(-1)?.content).includes('You called no tool') ? { call: { name: 'finish', args: { summary: 'Done.' } } } : { content: 'I will do it.' });
   await ask(conv.id);
   assert.equal(seen.length, 2); // answered, reminded, then it called finish
   assert.equal((await lastReply(conv.id)).stats.finishReason, 'stop');
@@ -620,7 +620,7 @@ test('a call written as text runs, a round without a call gets a reminder, and t
 
   // an answer written as text, then finish with one line: the text is the answer, not folded into the steps
   const lecture = 'Chapter 2 explained. '.repeat(40);
-  reply = (b) => (String(b.messages.at(-1)?.content).startsWith('You called no tool') ? { call: { name: 'finish', args: { summary: 'Explained chapter 2.' } } } : { content: lecture });
+  reply = (b) => (String(b.messages.at(-1)?.content).includes('You called no tool') ? { call: { name: 'finish', args: { summary: 'Explained chapter 2.' } } } : { content: lecture });
   await ask(conv.id);
   const taught = await lastReply(conv.id);
   assert.equal(taught.content, `${lecture.trim()}\n\nExplained chapter 2.`);
@@ -665,7 +665,7 @@ test('approval modes, the step limit, ask_user, a notebook to read, and a run cu
   reply = (b) => (b.tool_choice === 'none' ? { content: 'Out of steps: listed the folder.' } : { call: { name: 'ws_list', args: {} } });
   await ask(limited.id);
   assert.equal(seen.length, 3);
-  assert.match(String(seen[2].messages.at(-1)!.content), /^Tool limit \(1 rounds\) reached/);
+  assert.match(String(seen[2].messages.at(-1)!.content), /^<system-reminder>\nTool limit \(1 rounds\) reached/);
   assert.equal((await lastReply(limited.id)).content, 'Out of steps: listed the folder.');
 
   // ask_user ends the run with a question, and the run shows as waiting for the user
@@ -784,7 +784,7 @@ test('the money limit stops a run at the model price, and says when no price is 
   seen.length = 0;
   await ask(conv.id);
   assert.equal(seen.length, 2); // the first round already cost $0.02: its calls are not run, and it answers
-  assert.match(String(seen[1].messages.at(-1)!.content), /^Money limit \(\$0\.01\) reached/);
+  assert.match(String(seen[1].messages.at(-1)!.content), /^<system-reminder>\nMoney limit \(\$0\.01\) reached/);
   assert.equal((await lastReply(conv.id)).content, 'Stopped for money.');
   run("DELETE FROM model_prices WHERE provider_id = 'lm'");
 });

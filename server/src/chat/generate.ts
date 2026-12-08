@@ -33,7 +33,7 @@ import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 import { screenshotTool } from '../agent/screenshot.ts';
 import { browserTools } from '../agent/browser.ts';
-import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, folderRuleItems, pruneOldImages, today, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
+import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentParts, agentTools, dropOldResults, folderRuleItems, pruneOldImages, reminder, today, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { findSourcesTool } from './web-research.ts';
 import { appAgentTools, appPrompt } from '../agent/app.ts';
@@ -481,6 +481,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                       if (d === 'always') allowAlways(key);
                       return d;
                     },
+                    risky: (command) => riskyCommand(command, conv, ac.signal),
                   }),
                 ]
               : []),
@@ -523,7 +524,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // the run's notes to the user (AgentOptions.notes): cloud models only, never one on this computer (Ollama, llama.cpp)
     const notes = !!agent?.notes && provider.location !== 'local' && provider.kind !== 'llamacpp';
     const nbNote = nbTools ? notebooksPrompt(agent.notebooks) : hasAnyNb ? 'Turn on "My notebooks" on the Agent page if a task needs your notebooks.' : NO_NOTEBOOKS;
-    const agentText = agent ? agentPrompt(folders, [attached(), appPrompt(appUse), web && WEB_PROMPT, nbNote, effort === 'ultra' && ULTRA_PROMPT + (hasFolders ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), agent.planFirst, notes) : '';
+    const { core: agentText, context: agentContext } = agent
+      ? agentParts(folders, [attached(), appPrompt(appUse), web && WEB_PROMPT, nbNote, effort === 'ultra' && ULTRA_PROMPT + (hasFolders ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), agent.planFirst, notes)
+      : { core: '', context: '' };
     const uiGuideText = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : ''].filter(Boolean).join('\n\n');
     const userProfileText = aboutUser(s.user);
     const responseStyleText = styleGuide(s.style);
@@ -551,15 +554,16 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const systemMessages = (): ChatCompletionMessageParam[] => {
       // The app's guidance first, then the user's own (which wins where they disagree), then what changes with the files,
       // sources or summary, so the start stays the same and providers can cache it.
-      // the date (an agent's prompt has it): after what stays the same, so a new day keeps that cached
-      const date = agent ? '' : `Today is ${today()}.`;
+      // the date (an agent's context has it, with its rules files and top level): after what stays the same, so a new
+      // day, an edited AGENTS.md or a new file keeps that cached
+      const date = agent ? agentContext : `Today is ${today()}.`;
       const text = [useTools ? TOOL_RULE : '', agentText, useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), date, project.lead ?? project.text, earlier].filter(Boolean).join('\n\n');
       return text ? [{ role: 'system', content: text }] : [];
     };
     const tp = toolParts(useTools ? toolset : null);
     const memoryItems = agent ? folderRuleItems(folders).map((r) => ({ name: r.name, tokens: estTokens(r.text) })) : [];
     const agentCoreTokens = agent
-      ? Math.max(0, estTokens(agentText) - sum(memoryItems) - (trevInstructions ? estTokens(`\nIts instructions:\n${trevInstructions}`) : 0))
+      ? Math.max(0, estTokens(agentText) + estTokens(agentContext) - sum(memoryItems) - (trevInstructions ? estTokens(`\nIts instructions:\n${trevInstructions}`) : 0))
       : 0;
     const systemItems = [
       { name: 'Agent system prompt', tokens: agentCoreTokens },
@@ -793,7 +797,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           if (agent && rounds.length - todoNudgedAt > TODO_NUDGE && toolset?.defs.some((d) => 'function' in d && d.function.name === 'todo_write')) {
             const nudge = todoNudge(rounds, check.todo);
             if (nudge) {
-              apiMessages.push({ role: 'user', content: nudge });
+              apiMessages.push({ role: 'user', content: reminder(nudge) });
               todoNudgedAt = rounds.length;
             }
           }
@@ -801,7 +805,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             // a long run: old tool results go first; when that is not enough (nothing left to drop), the run so far is summarized, once
             const context = info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined;
             if (dropOldResults(apiMessages, context, 3, usage?.prompt_tokens)) {
-              apiMessages.push({ role: 'user', content: AFTER_DROP });
+              apiMessages.push({ role: 'user', content: reminder(AFTER_DROP) });
               check.known?.clear(); // a file read before may have gone with them: it is read again before being replaced whole
               reshaped = true;
               known = undefined;
@@ -955,7 +959,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               rounds.at(-1)!.content = '';
             } else if (nudges < MAX_NUDGES) {
               nudges++;
-              apiMessages.push(...(said ? [{ role: 'assistant' as const, content: said, ...thoughtOf(rounds.at(-1)!, thoughts && stepProvider.id === provider.id) }] : []), { role: 'user', content: NUDGE });
+              apiMessages.push(...(said ? [{ role: 'assistant' as const, content: said, ...thoughtOf(rounds.at(-1)!, thoughts && stepProvider.id === provider.id) }] : []), { role: 'user', content: reminder(NUDGE) });
               rounds.push({ content: '', calls: [] });
               send('round', {});
               continue;
@@ -977,7 +981,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             // These last calls are not run; the model answers from the results it already has.
             wrapUp = true;
             limit = overMoney ? `Money limit ($${agent!.maxUsd})` : overBudget ? `Token limit (${effectiveMaxTokens.toLocaleString('en')})` : `Tool limit (${maxRounds} rounds)`;
-            apiMessages.push({ role: 'user', content: `${limit} reached. Do not call any more tools: answer now from the results so far (what is done, what is left), in the language of my earlier messages.` });
+            apiMessages.push({ role: 'user', content: reminder(`${limit} reached. Do not call any more tools: answer now from the results so far (what is done, what is left), in the language of the user's earlier messages.`) });
             rounds.push({ content: '', calls: [] });
             send('round', {});
             continue;
