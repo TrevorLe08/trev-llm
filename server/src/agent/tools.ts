@@ -477,7 +477,7 @@ export const today = () => new Date().toLocaleDateString('en-GB', { weekday: 'lo
 // Model-facing: the computer the commands run on, and each folder's git branch (read from .git/HEAD, no process).
 function computer(roots: WorkspaceRoot[]) {
   const os = process.platform === 'win32'
-    ? 'Windows; run_command is Windows PowerShell 5.1, not cmd or bash (avoid bash-only syntax like rm -rf, export, or < redirect; curl invokes curl.exe)'
+    ? 'Windows; run_command is Windows PowerShell 5.1, not cmd or bash ("a && b" and "a || b" work; avoid bash-only syntax like rm -rf, export, or < redirect; curl invokes curl.exe)'
     : `${process.platform === 'darwin' ? 'macOS' : 'Linux'}; run_command is sh`;
   const branches = roots
     .map((r) => {

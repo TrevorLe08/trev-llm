@@ -6,7 +6,7 @@ import { fn } from '../chat/projects.ts';
 import type { PendingCall } from '../chat/stream.ts';
 import { PLAN_KEY, approvalKey, isAlwaysAllowed, runTool, type Decision, type Entry, type ToolCall, type ToolResult, type Toolset } from '../tools/index.ts';
 import { estTokens } from '../chat/context.ts';
-import { AFTER_DROP, dropOldResults, helperBudget, inWorkspace, reminder, workspaceRoots, type WorkspaceRoot } from './tools.ts';
+import { AFTER_DROP, dropOldResults, helperBudget, inWorkspace, reminder, resolveCommandCwd, workspaceRoots, type WorkspaceRoot } from './tools.ts';
 
 // A helper the agent gives a job to (Claude Code's Task tool, DeepSeek Harness's subagent): it works in a context of
 // its own and only its report comes back. In normal runs it is read-only; in Ultracode it can also run as a scoped
@@ -161,7 +161,7 @@ export function subAgentTool(o: {
   note: (label: string) => void;
   allowWrite?: boolean;
   approve?: (call: ToolCall, key: string) => Promise<Decision>;
-  risky?: (command: string) => Promise<boolean>; // the run's decision-model check (models/decision.ts riskyCommand)
+  risky?: (command: string, cwd?: string) => Promise<boolean>; // the run's decision-model check (models/decision.ts riskyCommand)
   resolveTarget?: (req: { model?: string; effort: SubEffortChoice; writeMode: boolean }) => Promise<SubTarget | { error: string }>;
 }): [string, Entry] {
   const props: Record<string, unknown> = {
@@ -266,8 +266,20 @@ export function subAgentTool(o: {
           show();
           o.note(`${writeMode ? 'Worker' : 'Helper'} (step ${step}): ${calls.map((c) => c.name).join(', ')}…`);
           messages.push({ role: 'assistant', content: r.text || null, tool_calls: toolCallParams(calls), ...r.thought });
+          // a read that asks nothing (as in generate.ts): one that needs an OK is never started early, and a helper, which
+          // cannot ask, never runs it
+          const isRead = (x: ToolCall) => {
+            const k = subTs.entries.get(x.name)?.parallel ? approvalKey(subTs, x) : 'no';
+            return !k || isAlwaysAllowed(k);
+          };
           if (!writeMode) {
-            const results = await Promise.all(calls.map((c) => (names.has(c.name) ? runTool(subTs, c, signal) : { ok: false, text: `No tool named ${c.name} here: you have ${[...names].join(', ')} and report.` })));
+            const results = await Promise.all(
+              calls.map((c) =>
+                !names.has(c.name) ? { ok: false, text: `No tool named ${c.name} here: you have ${[...names].join(', ')} and report.` }
+                : !isRead(c) ? { ok: false, text: `${c.name} needs the user's OK here, which a helper cannot ask: say in your report what you would have used it for.` }
+                : runTool(subTs, c, signal),
+              ),
+            );
             calls.forEach((c, i) => {
               messages.push({ role: 'tool', tool_call_id: c.id, content: results[i].text });
               Object.assign(shown[i], { status: results[i].ok ? 'done' : 'error', result: clip(results[i].text), ms: Date.now() - shown[i].startedAt! });
@@ -275,7 +287,6 @@ export function subAgentTool(o: {
             show();
             continue;
           }
-          const isRead = (name: string) => !!subTs.entries.get(name)?.parallel;
           const early = new Map<string, Promise<ToolResult>>();
           for (let i = 0; i < calls.length; i++) {
             const c = calls[i];
@@ -299,10 +310,13 @@ export function subAgentTool(o: {
             // is still asked, this once, when rated risky, so a worker never gets past a check the run would not
             if (c.name === 'run_command' && o.risky && (!key || isAlwaysAllowed(key))) {
               let command = '';
+              let cwd: string | undefined;
               try {
-                command = String(JSON.parse(c.args || '{}').command ?? '');
-              } catch {} // bad arguments: runTool reports them
-              if (command.trim() && (await o.risky(command))) {
+                const a = JSON.parse(c.args || '{}');
+                command = String(a.command ?? '');
+                cwd = resolveCommandCwd(roots, a.folder);
+              } catch {} // bad arguments or folder: runTool reports them
+              if (command.trim() && (await o.risky(command, cwd))) {
                 key = `${PLAN_KEY}risky:${c.args}`;
                 sCall.risky = true;
               }
@@ -315,12 +329,12 @@ export function subAgentTool(o: {
               const d = await o.approve(sCall, key);
               if (d === 'deny' || signal.aborted) {
                 denied = true;
-                Object.assign(sCall, { status: 'denied', result: 'Người dùng từ chối chạy tool này.' });
+                Object.assign(sCall, { status: 'denied', result: 'The user denied this tool call.' });
               }
             }
             if (!denied) {
               if (!early.has(c.id)) {
-                const end = isRead(c.name) ? calls.findIndex((x, j) => j > i && !isRead(x.name)) : i + 1;
+                const end = isRead(c) ? calls.findIndex((x, j) => j > i && !isRead(x)) : i + 1;
                 for (const [j, x] of calls.slice(i, end < 0 ? undefined : end).entries()) {
                   if (checkScope(x.name, x.args, scope, allowedScopes, roots)) break; // never pre-start an out-of-scope call
                   const xShown = shown[i + j];

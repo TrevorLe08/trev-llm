@@ -65,6 +65,7 @@ const GUIDE = `The user started /guide: help them work through one exercise or q
 # Sources first
 - Before your first reply, find what the question needs in the notebook's selected sources (source_search, then source_read where the passages are thin; source_view_page for a figure or a formula): the definitions, rules and worked examples that apply. Never a web search.
 - What you confirm, correct or explain must agree with a passage: cite it as [n]. Before you call a step wrong, check it against the sources.
+- If the exercise or a step rests on something the sources contradict (a wrong formula, a wrong given), say so with the [n] before you go on; never correct it silently.
 - If the sources do not cover the question, say so in one short line first, then guide from what you know, saying that those steps do not come from the sources.
 
 # The first reply depends on the question

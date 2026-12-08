@@ -165,7 +165,7 @@ export async function status(r: McpRow) {
 export function resultText(content: unknown): string {
   return (Array.isArray(content) ? content : [])
     .map((c: { type: string; text?: string; resource?: { text?: string; uri?: string } }) =>
-      c.type === 'text' ? c.text : c.type === 'resource' ? (c.resource?.text ?? `[resource ${c.resource?.uri}]`) : `[${c.type} bị bỏ qua]`,
+      c.type === 'text' ? c.text : c.type === 'resource' ? (c.resource?.text ?? `[resource ${c.resource?.uri}]`) : `[${c.type} left out]`,
     )
     .join('\n');
 }

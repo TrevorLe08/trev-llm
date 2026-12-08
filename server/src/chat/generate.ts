@@ -33,7 +33,7 @@ import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
 import { screenshotTool } from '../agent/screenshot.ts';
 import { browserTools } from '../agent/browser.ts';
-import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentParts, agentTools, dropOldResults, folderRuleItems, pruneOldImages, reminder, today, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
+import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentParts, agentTools, dropOldResults, folderRuleItems, pruneOldImages, reminder, resolveCommandCwd, today, workspaceRoots, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { findSourcesTool } from './web-research.ts';
 import { appAgentTools, appPrompt } from '../agent/app.ts';
@@ -53,6 +53,14 @@ const commandOf = (c: ToolCall) => {
     return String(JSON.parse(c.args || '{}').command ?? '');
   } catch {
     return '';
+  }
+};
+// the folder run_command runs in (its "folder" in a run over several), whose package.json its scripts come from
+const commandCwd = (c: ToolCall, folders: string[] | null) => {
+  try {
+    return resolveCommandCwd(workspaceRoots(folders), JSON.parse(c.args || '{}').folder);
+  } catch {
+    return undefined; // no folder, or a bad one: runTool reports it
   }
 };
 const AUTO_COMPACT = 0.5; // an agent task compacts the runs before it once they fill this share of its context budget
@@ -481,7 +489,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                       if (d === 'always') allowAlways(key);
                       return d;
                     },
-                    risky: (command) => riskyCommand(command, conv, ac.signal),
+                    risky: (command, cwd) => riskyCommand(command, conv, ac.signal, cwd),
                   }),
                 ]
               : []),
@@ -1005,14 +1013,18 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           });
           apiMessages.push({ role: 'assistant', content: round.content || null, tool_calls: toolCallParams(round.calls), ...thoughtOf(round, thoughts && stepProvider.id === provider.id) });
           const shown: ChatCompletionContentPart[] = []; // images tools opened, for a message after the results
-          const isRead = (x: ToolCall) => !!toolset!.entries.get(x.name)?.parallel;
+          // a read that asks nothing: one that needs an OK is never started early with the reads before it
+          const isRead = (x: ToolCall) => {
+            const k = toolset!.entries.get(x.name)?.parallel ? approvalKey(toolset!, x) : 'no';
+            return !k || isAlwaysAllowed(k);
+          };
           const early = new Map<string, ReturnType<typeof runTool>>(); // calls already started, by id
           for (const [i, c] of round.calls.entries()) {
             if (ac.signal.aborted) break;
             let key = approvalKey(toolset!, c);
             // a command the approval mode or an "Always" lets through is still asked, this once, when the decision model
             // rates it risky (models/decision.ts); never the other way round
-            if (agent && c.name === 'run_command' && commandOf(c).trim() && (!key || isAlwaysAllowed(key)) && (await riskyCommand(commandOf(c), conv, ac.signal))) {
+            if (agent && c.name === 'run_command' && commandOf(c).trim() && (!key || isAlwaysAllowed(key)) && (await riskyCommand(commandOf(c), conv, ac.signal, commandCwd(c, folders)))) {
               key = `${PLAN_KEY}risky:${c.args}`;
               c.risky = true;
             }
@@ -1023,7 +1035,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               const d = await waitDecision(`${assistantId}/${c.id}`, ac.signal);
               if (ac.signal.aborted) break; // Stop, not a No: the call stays as it was, unrun
               if (d === 'always') allowAlways(key);
-              if (d === 'deny') Object.assign(c, { status: 'denied', result: 'Người dùng từ chối chạy tool này.' });
+              if (d === 'deny') Object.assign(c, { status: 'denied', result: 'The user denied this tool call.' });
             }
             if (c.status !== 'denied') {
               if (!early.has(c.id)) {

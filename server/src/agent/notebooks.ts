@@ -225,6 +225,7 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
           [],
         ),
         approvalKey: () => null,
+        parallel: true,
         run: async (a) => {
           if (a.notebook) return ok(describe(notebookOf(a.notebook), true));
           const list = notebooks();

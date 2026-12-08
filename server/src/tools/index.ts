@@ -134,7 +134,7 @@ export async function buildToolset(
     const names = callable.map((s) => s.name);
     const pick = (a: Args) => {
       const s = callable.find((x) => x.name === a.skill) ?? (agent ? scanSkills().find((x) => skillAllowedIn(x, 'agent') && x.name === a.skill) : undefined);
-      if (!s) throw new Error(`Không có skill "${String(a.skill)}". Các skill: ${names.join(', ')}`);
+      if (!s) throw new Error(`No skill named "${String(a.skill)}". Skills: ${names.join(', ')}`);
       return s;
     };
     // an agent may name a skill it made after this list was taken
@@ -257,14 +257,14 @@ export function approvalKey(ts: Toolset, c: ToolCall): string | null {
 
 export async function runTool(ts: Toolset, c: ToolCall, signal: AbortSignal, update?: (patch: Partial<ToolCall>) => void): Promise<ToolResult> {
   const e = ts.entries.get(c.name);
-  if (!e) return { ok: false, text: `Không có tool tên ${c.name}` };
+  if (!e) return { ok: false, text: `No tool named ${c.name}` };
   const args = parseArgs(c.args);
-  if (!args) return { ok: false, text: `Tham số không phải JSON object hợp lệ: ${c.args}` };
+  if (!args) return { ok: false, text: `The arguments are not a valid JSON object: ${c.args}` };
   const problem = argsProblem(e.def, args);
   if (problem) return { ok: false, text: problem };
   try {
     const r = await e.run(args, signal, update);
-    return { ...r, text: r.text.length > MAX_RESULT ? `${r.text.slice(0, MAX_RESULT)}\n…[đã cắt]` : r.text };
+    return { ...r, text: r.text.length > MAX_RESULT ? `${r.text.slice(0, MAX_RESULT)}\n…[cut]` : r.text };
   } catch (err) {
     return { ok: false, text: (err as Error).message };
   }

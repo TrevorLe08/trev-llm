@@ -169,7 +169,40 @@ test('M1.6: a worker command the approval mode lets through is still asked when 
   await worker.run({ mode: 'write', task: 'clean up' }, new AbortController().signal);
   assert.equal(asked.length, 1);
   assert.match(asked[0], /^plan-first:risky:/);
-  assert.match(results[0], /từ chối/); // denied, never run
+  assert.match(results[0], /denied this tool call/); // denied, never run
+});
+
+test('M1.7: a parallel read that needs an OK is not started with the reads before it, only after its approval', async () => {
+  const log: string[] = [];
+  const entry = (name: string, key: string | null) =>
+    [name, { def: { type: 'function' as const, function: { name, description: name, parameters: { type: 'object', properties: {} } } }, parallel: true, approvalKey: () => key, run: async () => (log.push(`run ${name}`), { ok: true, text: name }) }] as const;
+  const entries = new Map([entry('free_read', null), entry('asked_read', 'asked_read')]);
+  const toolset = { defs: [...entries.values()].map((e) => e.def), prompt: '', entries, errors: [], skillLines: [] };
+  const results: string[] = [];
+  const sub = () => {
+    let step = 0;
+    return subAgentTool({
+      dir: work,
+      toolset: () => toolset as never,
+      model: () => 'm',
+      context: () => 32_000,
+      note: () => {},
+      allowWrite: true,
+      approve: async () => (log.push('approve asked_read'), 'allow'),
+      round: async (msgs) => {
+        if (step++ === 0) return { calls: [{ id: 'a', name: 'free_read', args: '{}' }, { id: 'b', name: 'asked_read', args: '{}' }], text: '' };
+        results.push(...msgs.filter((m) => m.role === 'tool').map((m) => String(m.content)));
+        return { calls: [{ id: 'rep', name: 'report', args: JSON.stringify({ findings: 'done' }) }], text: '' };
+      },
+    })[1];
+  };
+  await sub().run({ mode: 'write', task: 'read' }, new AbortController().signal);
+  assert.deepEqual(log, ['run free_read', 'approve asked_read', 'run asked_read']);
+  // a read-only helper cannot ask, so it never runs the call that needs an OK
+  log.length = 0;
+  await sub().run({ task: 'read' }, new AbortController().signal);
+  assert.deepEqual(log, ['run free_read']);
+  assert.match(results.at(-1)!, /needs the user's OK here, which a helper cannot ask/);
 });
 
 test('M1.5: ownApp blocks alternate loopback forms and Custom blocks non-http/ownApp/metadata SSRF', () => {

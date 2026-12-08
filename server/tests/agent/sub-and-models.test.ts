@@ -291,7 +291,7 @@ test('Ultracode worker subagent honors approval (deny blocks write, allow writes
         return { call: { name: 'ws_write', args: { path: 'src/denied.txt', content: 'nope\n' } } };
       }
       if (toolMsgs.length === 1) {
-        assert.match(String(toolMsgs[0].content), /từ chối/);
+        assert.match(String(toolMsgs[0].content), /denied this tool call/);
         return { call: { name: 'ws_write', args: { path: 'src/allowed.txt', content: 'yes\n' } } };
       }
       return { call: { name: 'report', args: { findings: 'wrote allowed.txt, denied.txt was rejected' } } };

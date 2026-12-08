@@ -278,7 +278,8 @@ async function deep(notebookId: string, job: WebResearch, who: Who, signal: Abor
     notebookId,
     `${pages.map((p, i) => `[${i + 1}] ${p.title} (${p.url})\n${p.text}`).join('\n\n')}\n\n---\n\n` +
       `Write a research report titled "${plan.title}" on: ${job.query}\nAnswer, in this order:\n${plan.questions.map((q) => `- ${q.question}`).join('\n')}\n` +
-      'Use only what the pages above say. After each sentence that uses a page, cite it by its number in brackets, like [2] or [1][4]. ' +
+      'Use only what the pages above say, in your own words rather than long passages copied from a page. After each sentence that uses a page, cite it by its number in brackets, like [2] or [1][4]. ' +
+      'When pages disagree, give each side with its number instead of picking one. ' +
       'Markdown: a short opening paragraph, then a ## heading for each question, then ## Conclusion; tables or lists where they help. ' +
       `${PLAIN_WORDS} ${MATH_STYLE} Write in the language of the question. Do not repeat the title and do not list the sources at the end.`,
     Report,

@@ -190,14 +190,14 @@ export function readSkillText(skill: Skill, rel: string): { text: string; binary
   const buf = readFileSync(target);
   const binary = buf.subarray(0, 8000).includes(0);
   const text = binary ? '' : buf.toString('utf8');
-  return { text: text.length > MAX_READ ? `${text.slice(0, MAX_READ)}\n…[đã cắt, file dài ${text.length} ký tự]` : text, binary, size: buf.length };
+  return { text: text.length > MAX_READ ? `${text.slice(0, MAX_READ)}\n…[cut: the file is ${text.length} characters long]` : text, binary, size: buf.length };
 }
 
 export function readSkillFile(skill: Skill, rel?: string): string {
   const target = inside(skill.dir, rel || 'SKILL.md');
-  if (statSync(target).isDirectory()) return `Thư mục ${rel}:\n${listTree(target, skill.dir).join('\n')}`;
+  if (statSync(target).isDirectory()) return `Folder ${rel}:\n${listTree(target, skill.dir).join('\n')}`;
   const { text, binary, size } = readSkillText(skill, rel || 'SKILL.md');
-  if (binary) return `${rel} là file nhị phân (${size} byte), không đọc dạng chữ được.`;
+  if (binary) return `${rel} is a binary file (${size} bytes): it cannot be read as text.`;
   const head = rel && rel !== 'SKILL.md' ? '' : `Skill folder files:\n${listTree(skill.dir).join('\n')}\n\n--- SKILL.md ---\n`;
   return head + text;
 }
@@ -225,17 +225,17 @@ export function expandSkillCommand(text: string, skills: Skill[], opts?: { mode?
   const names = [...used.keys()].map((n) => `"${n}"`).join(', ');
   const leadNote =
     opts?.mode === 'chat'
-      ? `Người dùng gọi skill ${names}. SKILL.md đầy đủ nằm ngay bên dưới: đọc hết rồi làm đúng các bước theo thứ tự, tuân thủ mọi quy tắc trong đó. ` +
-        'File khác trong skill (references/…, template) đọc bằng skill_read khi SKILL.md bảo cần. ' +
-        'Chat này không chạy được script của skill: hãy làm các phần còn lại và hướng dẫn người dùng chạy trong Agent hoặc đưa lệnh cụ thể. ' +
-        'Nếu không có tool, hãy nói rõ người dùng cần làm gì.'
-      : `Người dùng gọi skill ${names}. SKILL.md đầy đủ nằm ngay bên dưới: đọc hết rồi làm đúng các bước theo thứ tự, tuân thủ mọi quy tắc trong đó. ` +
-        'File khác trong skill (references/…, template) đọc bằng skill_read khi SKILL.md bảo cần; script chạy bằng skill_run đúng như SKILL.md ghi, không tự đoán tham số, và kiểm tra kết quả trước khi báo xong. ' +
-        'Nếu không có tool, hãy nói rõ người dùng cần chạy gì.';
+      ? `The user called the skill ${names}. Its whole SKILL.md is below: read all of it, then do its steps in order and keep every rule in it. ` +
+        'Read the skill\'s other files (references/…, templates) with skill_read when SKILL.md says to. ' +
+        'This chat cannot run the skill\'s scripts: do the other parts, and tell the user to run them in the Agent, or give them the exact command. ' +
+        'Without tools, say plainly what the user needs to do.'
+      : `The user called the skill ${names}. Its whole SKILL.md is below: read all of it, then do its steps in order and keep every rule in it. ` +
+        'Read the skill\'s other files (references/…, templates) with skill_read when SKILL.md says to; run its scripts with skill_run exactly as SKILL.md writes them, without guessing arguments, and check the result before you say it is done. ' +
+        'Without tools, say plainly what the user needs to run.';
   return [
     leadNote,
     ...[...used].map(([name, body]) => `<skill name="${name}">\n${body}\n</skill>`),
-    rest || '(Người dùng chưa ghi thêm yêu cầu — hãy hỏi họ cần gì với skill này.)',
+    rest || '(The user wrote nothing else: ask what they want done with this skill.)',
   ].join('\n\n');
 }
 
@@ -262,7 +262,7 @@ export function runSkillScript(
   const file = inside(skill.dir, script);
   const ext = path.extname(file).toLowerCase();
   const interp = INTERPRETERS[ext];
-  if (!interp) return Promise.resolve({ ok: false, text: `Không biết cách chạy file ${script}. Hỗ trợ: ${Object.keys(INTERPRETERS).join(' ')}` });
+  if (!interp) return Promise.resolve({ ok: false, text: `No way to run ${script} is known. Supported: ${Object.keys(INTERPRETERS).join(' ')}` });
   if ((ext === '.bat' || ext === '.cmd') && args.some((a) => /[&|<>^%\r\n"`!]/.test(a))) {
     return Promise.resolve({ ok: false, text: 'Refused: .bat/.cmd skill arguments cannot contain shell metacharacters (& | < > ^ % " ` !)' });
   }

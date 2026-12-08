@@ -37,7 +37,7 @@ function assistantHistory(m: MessageRow, nativeTools: boolean, thoughts: boolean
   if (!rounds) return [{ role: 'assistant', content: m.content }];
   if (!nativeTools) {
     const text = rounds
-      .flatMap((r) => [...(r.said ?? []).map((t) => `[Người dùng nhắn giữa chừng: ${t}]`), r.content, ...r.calls.map((c) => `[Đã gọi tool ${c.name}(${c.args}) → ${oldResult(c.result)}]`)])
+      .flatMap((r) => [...(r.said ?? []).map((t) => `[The user said mid-run: ${t}]`), r.content, ...r.calls.map((c) => `[Called tool ${c.name}(${c.args}) → ${oldResult(c.result)}]`)])
       .filter(Boolean)
       .join('\n\n');
     return [{ role: 'assistant', content: text }];

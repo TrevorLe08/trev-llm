@@ -226,13 +226,15 @@ export function scriptsRun(command: string, dir: string | null) {
 
 // true when the decision model thinks the command may delete, overwrite or reach beyond the project: it is then asked
 // even when the approval mode or an "Always" would let it run. Never the other way: a safe one still asks if it would.
-// A command that hides what it runs (encoded PowerShell, base64 decoded and run, a string run as code) cannot be judged
-// from its text: always asked, decision model or not.
-export const HIDDEN_CODE = /\b(powershell|pwsh)(\.exe)?\b[^|;&\n]*\s[-/]e(c|n|nc|ncodedcommand)?\b|FromBase64String|\biex\b|Invoke-Expression|\bbase64\s+(-d|--decode)\b/i;
+// A command that hides what it runs (encoded PowerShell under any prefix of -EncodedCommand, base64 decoded and run, a
+// string run as code, a download piped into a shell) cannot be judged from its text: always asked, decision model or not.
+export const HIDDEN_CODE =
+  /\b(powershell|pwsh)(\.exe)?\b[^|;&\n]*\s[-/]e(c|n[a-z]*)?\b|FromBase64String|\biex\b|Invoke-Expression|\bbase64\s+(-d|--decode)\b|\|\s*(sh|bash|zsh|pwsh|powershell)(\.exe)?\b/i;
 
-export async function riskyCommand(command: string, conv: ConversationRow, signal: AbortSignal) {
+// `cwd`: the folder the command runs in (a run over several folders), for the package.json whose scripts it runs.
+export async function riskyCommand(command: string, conv: ConversationRow, signal: AbortSignal, cwd?: string) {
   if (HIDDEN_CODE.test(command)) return true;
-  const scripts = scriptsRun(command, conv.agent_dir);
+  const scripts = scriptsRun(command, cwd ?? conv.agent_dir);
   const a = await tryAsk(
     `${process.platform === 'win32' ? 'PowerShell' : 'Shell'} command an AI agent wants to run in a project folder:\n${command.slice(0, CLIP)}${scripts ? `\n\nThe package.json scripts it runs:\n${scripts.slice(0, CLIP)}` : ''}`,
     {

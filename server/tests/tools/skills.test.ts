@@ -47,9 +47,9 @@ test('/skill-name inlines that skill; other text is untouched', () => {
   withPack();
   const skills = scanSkills();
   const out = expandSkillCommand('/dup-2 tóm tắt file này', skills);
-  assert.match(out, /^Người dùng gọi skill "dup-2"/);
+  assert.match(out, /^The user called the skill "dup-2"/);
   assert.match(out, /<skill name="dup-2">[\s\S]*description: B[\s\S]*<\/skill>\n\ntóm tắt file này$/);
-  assert.match(expandSkillCommand('/dup-2', skills), /chưa ghi thêm yêu cầu/);
+  assert.match(expandSkillCommand('/dup-2', skills), /The user wrote nothing else/);
   assert.equal(expandSkillCommand('/khong-co tóm tắt', skills), '/khong-co tóm tắt');
   // anywhere as its own word; the text stays as written
   assert.match(expandSkillCommand('dùng /dup-2 ở giữa câu', skills), /<skill name="dup-2">[\s\S]*<\/skill>\n\ndùng \/dup-2 ở giữa câu$/);
@@ -73,7 +73,7 @@ test('folder upload installs under its folder name; binary files are flagged, no
   assert.deepEqual(listSkillFiles(skill).sort(), ['SKILL.md', 'assets/', 'assets/logo.png']);
   assert.deepEqual(readSkillText(skill, 'assets/logo.png'), { text: '', binary: true, size: 7 });
   assert.match(readSkillText(skill, 'SKILL.md').text, /từ thư mục/);
-  assert.match(readSkillFile(skill, 'assets/logo.png'), /nhị phân/);
+  assert.match(readSkillFile(skill, 'assets/logo.png'), /is a binary file/);
 });
 
 test('checkSkill flags what makes a skill hard for the AI to pick or follow', () => {
@@ -194,7 +194,7 @@ test('scope defaults to agent when scripts/ exists, respects frontmatter, and fi
   assert.equal(expandSkillCommand('/auto-script run it', all, { mode: 'chat' }), '/auto-script run it');
   const chatExpanded = expandSkillCommand('/chat-only hi', all, { mode: 'chat' });
   assert.doesNotMatch(chatExpanded, /skill_run/);
-  assert.match(chatExpanded, /Chat này không chạy được script/);
+  assert.match(chatExpanded, /This chat cannot run the skill.s scripts/);
 });
 
 test('runSkillScript sets WORKSPACE_DIR/WORKSPACE_DIRS and supports cwd="workspace"', async () => {

@@ -196,6 +196,7 @@ export async function notebookContext(
     // assistants that answer from documents are told to write
     'Unless the user asks for another form: begin with the answer itself in one or two sentences (after the ⚠️ line when there is one), never with a preamble such as "Based on the sources". Then help the user understand rather than only restating: the key ideas, why they hold, and an example from the sources where one helps.',
     'When sources disagree or give different figures, say so and cite each side instead of picking one.',
+    "When the question takes for granted something the sources contradict, say so first with its [n] instead of answering as if it held. Keep the sources' own terms and notation; a response style never loosens what you cite.",
     'Keep the layout light: short headings only in a long answer, a table to compare things on several points, flat lists (never a list inside a list), no closing summary that repeats the answer, and no closing offer such as "Do you want to know more?".',
   ].join(' ');
   const docs = readable(id);
@@ -288,6 +289,7 @@ export function notebookTools(
           ['name'],
         ),
         approvalKey: () => null,
+        parallel: true,
         run: async (a) => {
           const docs = readable(id);
           const s = docs.find((x) => x.name === String(a.name));

@@ -184,6 +184,7 @@ export function projectTools(projectId: string, vision: () => boolean): [string,
       {
         def: fn('project_list', 'List the project files, or those under one folder, with their size in tokens.', { folder: { type: 'string', description: 'Folder path, e.g. src/utils; omit for all files' } }, []),
         approvalKey: () => null,
+        parallel: true,
         run: async (a) => {
           const pre = a.folder ? `${String(a.folder).replace(/^\/+|\/+$/g, '')}/` : '';
           return ok(now().filter((f) => f.path.startsWith(pre)).map(line).join('\n') || `No files under ${pre}`);
@@ -200,6 +201,7 @@ export function projectTools(projectId: string, vision: () => boolean): [string,
           ['path'],
         ),
         approvalKey: () => null,
+        parallel: true,
         run: async (a) => {
           const f = find(a.path);
           if (f.text === null) return ok(`${f.path} is an image: call project_view_image to look at it.`);
@@ -220,6 +222,7 @@ export function projectTools(projectId: string, vision: () => boolean): [string,
           ['query'],
         ),
         approvalKey: () => null,
+        parallel: true,
         run: async (a) => {
           const q = String(a.query ?? '').toLowerCase();
           if (!q.trim()) return { ok: false, text: 'Empty query' };
