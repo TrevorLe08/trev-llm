@@ -174,3 +174,16 @@ test('a viewer that goes away (the page closed) does not stop the reply; it is s
   await until(() => !activeJob(conv), 'the reply should end on its own');
   assert.equal(rows(conv).find((m) => m.role === 'assistant')?.content, 'All of it');
 });
+
+test('search finds a chat by its title or a message in any case, accents included; % and _ are plain letters', async () => {
+  const a = await newChat();
+  const b = await newChat();
+  run("UPDATE conversations SET title = 'Ảnh ĐẸP' WHERE id = ?", a);
+  run("UPDATE conversations SET title = '100% done' WHERE id = ?", b);
+  run("INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('sm1', ?, 'user', 'Học Tiếng Việt', 0)", b);
+  const find = async (q: string) => ((await (await fetch(`${base}/conversations?q=${encodeURIComponent(q)}`)).json()) as { id: string }[]).map((c) => c.id);
+  assert.deepEqual(await find('ảnh đẹp'), [a]);
+  assert.deepEqual(await find('tiếng việt'), [b]);
+  assert.deepEqual(await find('100%'), [b]);
+  assert.ok(!(await find('1_0')).includes(b)); // _ is not "any letter"
+});

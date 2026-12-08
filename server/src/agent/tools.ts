@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { DATA_DIR } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { PLAN_KEY, type Entry } from '../tools/index.ts';
@@ -53,6 +54,8 @@ const TOP_ENTRIES = 50; // entries of the folder's top level in the agent prompt
 const READ_LINES = 300; // lines ws_read returns by default
 const MAX_OUT = 12_000; // characters of one result: a small model's context fills fast
 const MAX_HITS = 100;
+const REGEX_BUDGET = 3000; // ms for one ws_search's regex over every file
+const REGEX_LINES = new vm.Script('lines.flatMap((l, i) => (re.test(l) ? [i] : []))');
 const MAX_FILE = 5 * 1024 * 1024; // bigger files are not read or searched
 const RUN_MS = Number(process.env.AGENT_RUN_MS ?? 120_000); // a command's time limit (then it moves to the background)
 const MAX_RUN_S = 600; // the longest one a model may ask for (run_command's timeout_s)
@@ -760,9 +763,20 @@ export function agentTools(folders: string | string[] | null, approval: Approval
         run: async (a) => {
           const q = String(a.query ?? '').toLowerCase();
           if (!q.trim()) return { ok: false, text: 'Empty query' };
-          // shortcut: a model's regex runs unchecked on every line, and a catastrophic one hangs the server; run it in a worker with a time limit if that ever happens
           const re = a.regex === true || a.regex === 'true' ? new RegExp(String(a.query), 'i') : null; // a bad one throws: the model sees why
-          const has = (l: string) => (re ? re.test(l) : l.toLowerCase().includes(q));
+          // a model's regex runs in a vm with a time limit for the whole search: one like (a+)+$ would otherwise hang the server
+          const regexCtx = re && vm.createContext({ re, lines: [] as string[] });
+          const deadline = Date.now() + REGEX_BUDGET;
+          const matching = (lines: string[]): Set<number> => {
+            if (!regexCtx) return new Set(lines.flatMap((l, i) => (l.toLowerCase().includes(q) ? [i] : [])));
+            regexCtx.lines = lines;
+            try {
+              return new Set(REGEX_LINES.runInContext(regexCtx, { timeout: Math.max(1, deadline - Date.now()) }) as number[]);
+            } catch (e) {
+              if ((e as { code?: string }).code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw e;
+              throw new Error(`The regular expression took over ${REGEX_BUDGET / 1000} s: nested repeats such as (a+)+ or (.*)* backtrack without end. Simplify it, or search for plain text.`);
+            }
+          };
           const glob = String(a.glob ?? '').trim();
           const around = Math.min(5, Math.max(0, Math.floor(Number(a.context) || 0)));
           const hits: string[] = [];
@@ -785,15 +799,17 @@ export function agentTools(folders: string | string[] | null, approval: Approval
                 continue; // binary or too big
               }
               const lines = text.split(/\r?\n/);
+              const hit = matching(lines);
+              const has = (i: number) => hit.has(i);
               let shown = -1; // the last line of this file already given
               lines.forEach((l, i) => {
-                if (found >= MAX_HITS || !has(l)) return;
+                if (found >= MAX_HITS || !has(i)) return;
                 found++;
                 if (!around) return void hits.push(`${shownPath}:${i + 1}: ${l.trim().slice(0, 200)}`);
                 if (hits.length && (shown < 0 || i - around > shown + 1)) hits.push('--');
                 const to = Math.min(lines.length - 1, i + around);
                 for (let j = Math.max(shown + 1, i - around); j <= to; j++) {
-                  const mark = has(lines[j]) ? ':' : '-';
+                  const mark = has(j) ? ':' : '-';
                   hits.push(`${shownPath}${mark}${j + 1}${mark} ${lines[j].trimEnd().slice(0, 200)}`);
                 }
                 shown = Math.max(shown, to); // a match among the lines after another one adds only what follows

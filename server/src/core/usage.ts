@@ -92,10 +92,9 @@ function filterSql(from: number, f: UsageFilter) {
       args.push(...drop);
     }
   }
-  // shortcut: SQLite's lower() folds ASCII only, so "Ả" in a title does not match "ả"; use a JS-side match if that matters
   const q = f.q?.trim().toLowerCase();
   if (q) {
-    sql.push(`(instr(lower(u.model), ?) OR instr(lower(COALESCE(u.provider_name, '')), ?) OR u.provider_id IN (SELECT id FROM providers WHERE instr(lower(name), ?)) OR u.conversation_id IN (SELECT id FROM conversations WHERE instr(lower(title), ?)))`);
+    sql.push(`(instr(fold(u.model), ?) OR instr(fold(u.provider_name), ?) OR u.provider_id IN (SELECT id FROM providers WHERE instr(fold(name), ?)) OR u.conversation_id IN (SELECT id FROM conversations WHERE instr(fold(title), ?)))`);
     args.push(q, q, q, q);
   }
   return { where: sql.join(' AND '), args };

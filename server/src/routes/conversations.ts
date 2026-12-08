@@ -25,12 +25,15 @@ export const messages = Router();
 
 conversations.get('/', (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  // LIKE folds ASCII only, so a query with other letters (an accented capital) goes through fold(), about 9x slower over every message
+  const wide = /[^\x00-\x7f]/.test(q);
+  const has = (col: string) => (wide ? `instr(fold(${col}), ?1)` : `${col} LIKE ?1 ESCAPE '\\'`);
   const rows = q
     ? all<ConversationRow>(
-        `SELECT * FROM conversations c WHERE title LIKE ?1
-         OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.content LIKE ?1)
+        `SELECT * FROM conversations c WHERE ${has('title')}
+         OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND ${has('m.content')})
          ORDER BY updated_at DESC`,
-        `%${q}%`,
+        wide ? q.toLowerCase() : `%${q.replace(/[\\%_]/g, '\\$&')}%`,
       )
     : all<ConversationRow>('SELECT * FROM conversations ORDER BY updated_at DESC');
   const apMap = new Map(all<AgentProjectRow>('SELECT * FROM agent_projects').map((r) => [r.id, parseAgentProject(r)]));

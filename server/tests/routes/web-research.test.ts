@@ -43,12 +43,14 @@ const base = () => `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
 // OpenAI-compatible mock: the answer depends on what is asked.
 type Msg = { role: string; content: string };
 let suggestAsks = 0;
+const planAsks: string[] = [];
 let plan = { title: 'Học máy', questions: [1, 2, 3].map((i) => ({ question: `Câu ${i}?`, searches: [`q${i}a`, `q${i}b`] })) };
 const reply = (m: Msg[]) => {
   const ask = m.at(-1)!.content;
   if (ask.includes('Choose up to')) return { summary: 'Các trang nói về học máy.', picks: [{ n: 2, about: 'the second' }, { n: 1, about: 'the first' }, { n: 99 }] };
   if (ask.includes('Suggest 4 web searches')) return (suggestAsks++, { searches: ['cache coherence', 'cache coherence', 'TLB'] });
-  if (ask.includes('Plan a research report')) return plan;
+  if (ask.includes('Plan a research report on: Apple\n') && ask.includes('{"ask"')) return { ask: ['The fruit or the company?'] };
+  if (ask.includes('Plan a research report')) return (planAsks.push(ask), plan);
   if (ask.includes('short searches for a search engine')) return { queries: ['machine learning basics', 'hoc may co ban'] };
   if (ask.includes('Which of the questions')) return { searches: ['gap one', 'gap two', 'gap three'] };
   if (ask.includes('Write a research report')) return { report: `Học máy giúp máy học từ dữ liệu [1].\n\n## Câu 1?\n\n${'Một câu dài về học máy. '.repeat(10)}[3]\n\n## Conclusion\n\nHết.` };
@@ -263,4 +265,21 @@ test('gist: a long page gives its start and the sentences about the questions, w
   assert.match(g, /… Photosynthesis needs chlorophyll to absorb light\./);
   assert.ok(g.length <= 300);
   assert.equal(gist('Short page.', 'anything'), 'Short page.');
+});
+
+test('deep research on a request too vague to plan asks once; the answer, or none, plans it and it never asks again', async () => {
+  const model = { mode: 'deep', providerId: 'lm', model: 'main' };
+  const asking = (await research({ query: 'Apple', ...model })) as Job & { asks?: string[] };
+  assert.equal(asking.status, 'asking');
+  assert.deepEqual(asking.asks, ['The fruit or the company?']);
+  assert.equal(asking.searched.length, 0); // nothing searched on a guess
+  planAsks.length = 0;
+  const answered = await research({ query: 'Apple', answers: 'the company', ...model });
+  assert.equal(answered.status, 'done', answered.error ?? '');
+  assert.match(planAsks[0], /the person said: the company/);
+  assert.doesNotMatch(planAsks[0], /\{"ask"/);
+  planAsks.length = 0;
+  assert.equal((await research({ query: 'Apple', answers: '', ...model })).status, 'done'); // "Research anyway"
+  assert.doesNotMatch(planAsks[0], /\{"ask"|the person said/);
+  await call('DELETE', `/notebooks/${nb}/web/research`);
 });

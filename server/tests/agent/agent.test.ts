@@ -178,6 +178,12 @@ test('ws_list takes a pattern, ws_search a regex and a glob, ws_write keeps a fi
   assert.equal(await go('ws_list', { pattern: '*.py' }), 'No file matches *.py.');
   assert.equal(await go('ws_search', { query: 'class \\w+Service', regex: true, glob: '*.ts' }), 'src/a.ts:1: class UserService {}');
   assert.equal(await go('ws_search', { query: 'class \\w+Service' }), 'No matches.'); // plain text unless regex is set
+  // a regex that backtracks without end is stopped, with why, instead of hanging the server
+  writeFileSync(path.join(dir, 'src', 'slow.txt'), `${'a'.repeat(40)}!\n`);
+  const started = Date.now();
+  await assert.rejects(tools.ws_search.run({ query: '(a+)+$', regex: true, glob: '*.txt' }, new AbortController().signal), /took over 3 s: nested repeats/);
+  assert.ok(Date.now() - started < 6000);
+  assert.equal(await go('ws_search', { query: 'a+!$', regex: true, glob: '*.txt' }), `src/slow.txt:1: ${'a'.repeat(40)}!`);
   // an existing file is replaced whole only once the run has read it, and the refusal shows no approval card
   assert.equal(tools.ws_write.approvalKey({ path: 'src/a.ts' }), null);
   assert.match(await go('ws_write', { path: 'src/a.ts', content: 'x' }), /already exists and you have not read it/);

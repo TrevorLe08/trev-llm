@@ -86,6 +86,8 @@ test('filters keep any of the tags of a group, leave out the "!" ones, and searc
   assert.equal(count({ model: ['bge'] }), 1);
   assert.equal(count({ q: 'EMBEDDER' }), 1); // provider name, any case
   assert.equal(count({ q: 'cha' }), 3); // chat title "Chat": the backfilled reply and the two calls of conversation c
+  run("UPDATE conversations SET title = 'Ảnh Chat' WHERE id = 'c'");
+  assert.equal(count({ q: 'ảnh' }), 3); // a capital with an accent, folded too
   assert.equal(usageReport('all', now, 0, { kind: ['embed'] }).tags.length, 3); // the tags to pick from are never filtered
 });
 

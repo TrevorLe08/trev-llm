@@ -13,6 +13,8 @@ mkdirSync(UPLOAD_DIR, { recursive: true });
 mkdirSync(SKILLS_DIR, { recursive: true });
 
 export const db = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
+// fold(x): lower case for every script. SQLite's own lower() and LIKE fold ASCII only, so "Ả" never matches "ả".
+db.function('fold', { deterministic: true }, (s) => (s == null ? '' : String(s).toLowerCase()));
 // A chat's mode, from its row as `c`: an agent run, a notebook's chat, a Trev's chat or an ordinary one
 export const CHAT_MODE = "CASE WHEN c.agent_dir IS NOT NULL THEN 'agent' WHEN c.notebook_id IS NOT NULL THEN 'notebook' WHEN c.project_id IS NOT NULL THEN 'trev' ELSE 'chat' END";
 db.exec(`

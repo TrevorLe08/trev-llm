@@ -29,7 +29,8 @@ export type Job = {
   query: string;
   kind: Kind;
   mode: Mode;
-  status: 'running' | 'done' | 'error';
+  status: 'running' | 'done' | 'error' | 'asking';
+  asks?: string[];
   step: number;
   steps: number;
   label: string;
@@ -232,8 +233,52 @@ function ItemIcon({ item, className }: { item: Item; className?: string }) {
   return <Icon className={cn('size-4 shrink-0 text-muted-foreground', className)} />;
 }
 
+// A deep research too vague to plan asks first, once: the answers (or none, to search the words as typed) start it again.
+function Asking({ notebookId, job }: { notebookId: string; job: Job }) {
+  const [answers, setAnswers] = useState('');
+  const [busy, setBusy] = useState(false);
+  const go = async (text: string) => {
+    const { providerId, model } = useStore.getState();
+    if (!model || model === AUTO) return showError('Pick a model in the top bar first: Deep research needs one to plan, read and write.');
+    setBusy(true);
+    const j = await guard(() => api<Job>(`/notebooks/${notebookId}/web/research`, 'POST', { query: job.query, kind: job.kind, mode: 'deep', answers: text, providerId, model }));
+    setBusy(false);
+    if (j) setJob(notebookId, j);
+  };
+  return (
+    <div className="space-y-2 rounded-xl border px-3 py-2.5 text-sm">
+      <p className="font-medium">Before the deep research on “{job.query}”:</p>
+      <ul className="list-disc space-y-0.5 pl-5">
+        {job.asks?.map((q, i) => (
+          <li key={i}>{q}</li>
+        ))}
+      </ul>
+      <textarea
+        value={answers}
+        onChange={(e) => setAnswers(e.target.value)}
+        rows={2}
+        placeholder="Your answer"
+        aria-label="Your answer to the questions"
+        className="w-full resize-none rounded-md border bg-transparent px-2 py-1 text-sm outline-none focus:border-ring"
+      />
+      <div className="flex justify-end gap-1">
+        <Button variant="ghost" size="sm" disabled={busy} onClick={() => void dropResearch(notebookId)}>
+          Cancel
+        </Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void go('')} title="Plan the research from the words typed, without answering">
+          Research anyway
+        </Button>
+        <Button size="sm" disabled={busy || !answers.trim()} onClick={() => void go(answers)}>
+          {busy && <Spinner kind="busy" />} Continue
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function ResultCard({ notebookId, job, onDiscover }: { notebookId: string; job: Job; onDiscover: () => void }) {
   const [importing, setImporting] = useState(false);
+  if (job.status === 'asking') return <Asking notebookId={notebookId} job={job} />;
   if (job.status === 'running')
     return (
       <div className="flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm" role="status">
