@@ -177,6 +177,12 @@ const LOOKS = new Set([
 ]);
 const INSTALLS = /^(?:(?:npm|pnpm|yarn|bun)(?:\.cmd|\.exe)?(?:\s+(?:i|install|add|ci|remove|rm|uninstall|un|update|up|upgrade|outdated|ls|list|view|info|init|config|link|dedupe|prune|audit)\b.*)?|(?:pip|pip3|uv|poetry|pipenv|conda)\s+(?:install|uninstall|add|remove|list|show|freeze|lock|sync|create|env)\b.*|(?:python|python3|py)(?:\.exe)?\s+-m\s+(?:pip|venv)\b.*|cargo\s+(?:add|install|new|init|fetch|update)\b.*|go\s+(?:get|mod|install)\b.*|dotnet\s+(?:add|new|restore|tool)\b.*|composer\s+(?:require|install|update)\b.*|(?:gem|bundle)\s+install\b.*)$/;
 const VERSION_ONLY = /^\S+(?:\s+(?:--version|-version|-V|version|--help|-h|help|\/\?))+$/i;
+// Statements that only set or say something: `exit 0`, a bare string PowerShell prints
+const NO_OP = /^(?:exit(?:\s+0)?|true|:|rem\b.*|printf\b.*|print\b.*|\$true|\$null|(["'])[^"'\\/]*\1)$/i;
+// Code given inline (node -e, python -c…) checks the project only when it loads or calls something of it: a module, a
+// file, a server. `node -e "console.log('ok')"` only prints what it was told, and a model can pass finish with it.
+const INLINE = /^(?:node|deno|bun|python3?|py|ruby|perl|php)(?:\.exe)?\s+(?:-e|-c|-p|-r|--eval|--print|eval)\b/i;
+const TOUCHES = /require\s*\(|\bimport\b|\bopen\s*\(|fetch\s*\(|https?:\/\/|\.\.?[\\/]|\.(?:m?js|cjs|ts|py|rb|php|json)\b/i;
 export function isCheck(command: string) {
   const last = command.split(/[;\r\n]/).map((s) => s.trim()).filter(Boolean).at(-1) ?? '';
   if (last.replace(/&&/g, '').includes('|')) return false; // a pipe or ||: the exit code is not the check's own
@@ -184,7 +190,7 @@ export function isCheck(command: string) {
     .split('&&')
     .map((s) => s.trim().replace(/^&\s*/, ''))
     .some((s) => {
-      if (!s) return false;
+      if (!s || NO_OP.test(s) || (INLINE.test(s) && !TOUCHES.test(s))) return false;
       const program = s.split(/\s+/)[0].toLowerCase().replace(/^["']|["']$/g, '');
       return !LOOKS.has(program) && !INSTALLS.test(s.toLowerCase()) && !VERSION_ONLY.test(s);
     });

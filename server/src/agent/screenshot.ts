@@ -6,7 +6,7 @@ import { fn } from '../chat/projects.ts';
 import { PAGE, pagePicture } from '../chat/video-render.ts';
 import { inWorkspace, workspaceRoots } from './tools.ts';
 import { stopped } from './browser.ts';
-import { ZOOM_PARAM, zoomOf, zoomPicture, zoomText } from './zoom.ts';
+import { SCALE_PARAM, ZOOM_PARAM, scaleOf, scaledPicture, scaledText, zoomOf, zoomPicture, zoomText } from './zoom.ts';
 
 const PICTURES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 const PAGES = new Set(['.html', '.htm', '.svg']);
@@ -62,6 +62,7 @@ export function screenshotTool(dirs: string | string[] | null, vision: () => boo
           height: { type: 'number', description: 'Window height in pixels (default 800)' },
           whole_page: { type: 'boolean', description: 'The whole page down to 4000 px, not only the window (default false)' },
           zoom: ZOOM_PARAM,
+          scale: SCALE_PARAM,
         },
         ['target'],
       ),
@@ -74,6 +75,11 @@ export function screenshotTool(dirs: string | string[] | null, vision: () => boo
         const closer = async (picture: Uint8Array, text: string) => {
           const z = await zoomPicture(picture, zoom!);
           return { ok: true, text: `${target}: ${zoomText(z)}${text}`, image: { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${Buffer.from(z.jpeg).toString('base64')}` } } };
+        };
+        const scale = scaleOf(a.scale);
+        const smaller = async (picture: Uint8Array, text: string, after = '') => {
+          const p = await scaledPicture(picture, scale);
+          return { ok: true, text: `${text}${scaledText(p, scale)}${after}`, image: { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${Buffer.from(p.jpeg).toString('base64')}` } } };
         };
         let url: string;
         if (/^https?:\/\//i.test(target)) {
@@ -88,6 +94,7 @@ export function screenshotTool(dirs: string | string[] | null, vision: () => boo
           if (PICTURES[ext]) {
             if (statSync(file).size > MAX_PICTURE) return { ok: false, text: `${target} is over 5 MB: too big to show.` };
             if (zoom) return closer(readFileSync(file), '');
+            if (scale < 1) return smaller(readFileSync(file), `${target} is shown in the next message.`);
             return { ok: true, text: `${target} is shown in the next message.`, image: { type: 'image_url', image_url: { url: `data:${PICTURES[ext]};base64,${readFileSync(file).toString('base64')}` } } };
           }
           if (!PAGES.has(ext)) return { ok: false, text: `${target} is not a page (.html, .svg) or a picture: read it with ws_read.` };
@@ -99,6 +106,7 @@ export function screenshotTool(dirs: string | string[] | null, vision: () => boo
         const shot = await pagePicture(url, { width, height, whole: a.whole_page === true || a.whole_page === 'true' }, signal, (u, main) => stopped(u, main, dirs));
         const problems = shot.problems.length ? `\nWhat went wrong on the page:\n${shot.problems.map((p) => `- ${p}`).join('\n')}` : '\nNo script errors or failed loads.';
         if (zoom) return closer(shot.jpeg, problems);
+        if (scale < 1) return smaller(shot.jpeg, `${target} at ${width}×${shot.height} is shown in the next message.`, problems);
         return {
           ok: true,
           text: `${target} at ${width}×${shot.height} is shown in the next message.${problems}`,

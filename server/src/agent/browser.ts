@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer, { type Browser, type KeyInput, type MouseOptions, type Page } from 'puppeteer-core';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { ZOOM_PARAM, zoomOf, zoomPicture, zoomText } from './zoom.ts';
+import { SCALE_PARAM, ZOOM_PARAM, scaleOf, scaledPicture, scaledText, zoomOf, zoomPicture, zoomText } from './zoom.ts';
 import { z } from 'zod';
 import { PLAN_KEY, type Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
@@ -904,6 +904,7 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
           {
             look: { type: 'boolean', description: 'Also see it as a picture: for a canvas, a 3D scene, a game or a layout' },
             zoom: ZOOM_PARAM,
+            scale: SCALE_PARAM,
             from: { type: 'number', description: 'Where in the text to start, as the cut note says (default 0)' },
             description,
           },
@@ -920,7 +921,11 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
               const z = await zoomPicture(r.picture, zoom);
               return { ...r, text: `${r.text}\n\n${zoomText(z)}`, image: { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${Buffer.from(z.jpeg).toString('base64')}` } } };
             }
-            return r.picture ? { ...r, text: `${r.text}\n\nThe page as a picture is in the next message.`, image: { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${Buffer.from(r.picture).toString('base64')}` } } } : r;
+            if (!r.picture) return r;
+            const scale = scaleOf(a.scale);
+            const small = scale < 1 ? await scaledPicture(r.picture, scale) : null;
+            const jpeg = small?.jpeg ?? r.picture;
+            return { ...r, text: `${r.text}\n\nThe page as a picture is in the next message.${small ? scaledText(small, scale) : ''}`, image: { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${Buffer.from(jpeg).toString('base64')}` } } };
           }),
       },
     ],

@@ -79,7 +79,9 @@ test('every chat is taught the interactive format; a project chat is also nudged
   seen.length = 0;
   assert.equal((await say(conv, 'hi')).status, 200);
   assert.equal(seen.length, 1);
-  assert.deepEqual(seen[0].tools?.map((t) => t.function.name), ['create_file']);
+  assert.deepEqual(seen[0].tools?.map((t) => t.function.name), ['create_file', 'ui_format']); // the provider is local: ui shapes come from ui_format
+  assert.match(String(seen[0].messages[0].content), /call ui_format with the types/);
+  assert.doesNotMatch(String(seen[0].messages[0].content), /- calculator: \{/);
   const [system, ...rest] = seen[0].messages;
   assert.equal(system.role, 'system');
   assert.match(String(system.content), /```ui code block/); // interactive answers are offered in every chat

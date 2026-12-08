@@ -1,3 +1,6 @@
+import type { Entry } from '../tools/index.ts';
+import { fn } from './projects.ts';
+
 // How to write maths, in interface blocks and in Studio's texts alike (studio.ts).
 // Not code and not maths: models put a drug's name in `backticks` and "500 mg" in $…$, drawn as code and as a formula.
 export const PLAIN_WORDS = 'Backticks are for code only (a function, variable, command, file name or line of code), never for the names of drugs, diseases, people, places or other things, which stay plain words. A number with its unit stays plain text (500 mg, 4 g/ngày, 12–24 giờ); $…$ is for formulas and symbols.';
@@ -28,7 +31,7 @@ ${MATH_STYLE} ${PLAIN_WORDS} Inside JSON every backslash is doubled: "Tính $\\\
 // Interactive answers: the AI writes a ```ui block of JSON and the client draws it with its own components
 // (client/src/components/ui-intelligent, whose parse.ts checks the same shapes). Sent in every chat: ordinary,
 // project and notebook.
-export const UI_PROMPT = `Interactive answers are turned on: you may add a \`\`\`ui code block holding one JSON object, which the app draws. Draw one only where it shows something better than prose can:
+const UI_WHEN = `Interactive answers are turned on: you may add a \`\`\`ui code block holding one JSON object, which the app draws. Draw one only where it shows something better than prose can:
 - numbers to compare, a trend or a share (table, chart, stats);
 - a result worked out from numbers the user may want to change, such as a loan, a budget, a price or a conversion: give the result in your text and add a calculator to try other values (not for an exercise, an equation or an example being solved: its numbers are given);
 - a plan, a schedule or events in time (timeline; a checklist for what the user will do and tick off);
@@ -37,8 +40,34 @@ export const UI_PROMPT = `Interactive answers are turned on: you may add a \`\`\
 - new practice problems with hints and answers (exercises); flashcards or a quiz the user asked for (study);
 - an overview of how the parts of a broad topic or a document connect, when the user asks what it covers (mindmap).
 Explaining stays prose with no block: teaching a topic, a concept or a definition, why something holds, a worked example or the solution of an exercise, a derivation step by step, a follow-up question, a tutoring question. Markdown already gives them headings, lists, formulas and small tables. Nor add a block after an explanation as an extra: no closing mind map, checklist of key points, or calculator for the formula just used. A block never just wraps your text: no text block, and no tabs or section made only of text blocks, around an explanation or a solution; put an answer in a tab of its own only when the user asks for it to be hidden.
-Usually one block, two only when they show different things, and only for the part that gains from it: a lecture in prose with one table that compares the cases, not the lecture in boxes. Skip it for a greeting, a short answer or code the user asked for. Use only data you know or were given; say in "note" when numbers are examples.
-${UI_FORMAT}`;
+Usually one block, two only when they show different things, and only for the part that gains from it: a lecture in prose with one table that compares the cases, not the lecture in boxes. Skip it for a greeting, a short answer or code the user asked for. Use only data you know or were given; say in "note" when numbers are examples.`;
+export const UI_PROMPT = `${UI_WHEN}\n${UI_FORMAT}`;
+
+// UI_FORMAT by its lines: the one every block shares, one per block type, and the rules after them, so a model on this
+// computer gets only the types it is about to draw (ui_format) instead of ~1.7k tokens of shapes on every turn.
+const formatLines = UI_FORMAT.split('\n');
+const isType = (l: string) => /^- \w+: /.test(l);
+export const UI_TYPES: Record<string, string> = Object.fromEntries(formatLines.filter(isType).map((l) => [/^- (\w+):/.exec(l)![1], l]));
+const UI_RULES = formatLines.slice(1).filter((l) => !isType(l)).join('\n');
+export const UI_PROMPT_LAZY = `${UI_WHEN}\nBefore you write a \`\`\`ui block, call ui_format with the types it will use (${Object.keys(UI_TYPES).join(', ')}) and write the block in the shape it gives, never from memory.`;
+
+export function uiFormatTool(): [string, Entry] {
+  const names = Object.keys(UI_TYPES);
+  return [
+    'ui_format',
+    {
+      def: fn('ui_format', 'The exact JSON shape of the ```ui block types you are about to draw, and the rules every block follows.', { types: { type: 'array', items: { type: 'string', enum: names } } }, ['types']),
+      approvalKey: () => null,
+      parallel: true,
+      run: async (a) => {
+        const types = (Array.isArray(a.types) ? a.types : [a.types]).map(String).filter((t) => t in UI_TYPES);
+        if (!types.length) return { ok: false, text: `Name one or more types: ${names.join(', ')}.` };
+        const nested = types.some((t) => t === 'tabs' || t === 'section') ? '\n(tabs and section hold other blocks: call ui_format for those types too.)' : '';
+        return { ok: true, text: `${formatLines[0]}\n${types.map((t) => UI_TYPES[t]).join('\n')}\n${UI_RULES}${nested}` };
+      },
+    },
+  ];
+}
 
 // Added in a notebook chat: its "answer from the sources, cite [n]" prompt otherwise keeps every answer to prose.
 export const UI_NOTEBOOK = `In this notebook, draw a \`\`\`ui block only by the rules above, built only from what the passages say: their figures to compare (table, chart, stats), their events in time (timeline), the alternatives they weigh (compare), what a source covers when the user asks (mindmap). Teaching from the sources, explaining a passage or an example of theirs and solving an exercise from them stay prose with their citations. Cite inside a block too, where each fact is (a table cell, a timeline item), as [n] like in your text; never in chart labels, ids or values. New practice problems the user asked for go in an exercises block, the one thing here not built from the passages. Flashcards and quizzes go to studio_create.`;

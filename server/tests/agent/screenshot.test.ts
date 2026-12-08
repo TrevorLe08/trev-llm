@@ -87,3 +87,22 @@ test('zoom: part of a picture enlarged, cut to its edges; a bad zoom is refused'
   assert.deepEqual([...edge.region], [380, 290, 20, 10]);
   assert.match((await run({ target: 'board.png', zoom: 'nope' }).catch((e: Error) => ({ text: e.message }))).text, /zoom is \[x, y, width, height\]/);
 });
+
+test('scale: a picture sent smaller says how to turn its pixels back; out-of-range scales fall back', async () => {
+  const { createCanvas, loadImage } = await import('@napi-rs/canvas');
+  const { scaleOf } = await import('../../src/agent/zoom.ts');
+  assert.equal(scaleOf(0.5), 0.5);
+  assert.equal(scaleOf(0.1), 0.25);
+  for (const v of [undefined, 0, -1, 1, 2, 'nope']) assert.equal(scaleOf(v), 1, String(v));
+  const c = createCanvas(400, 300);
+  c.getContext('2d').fillRect(0, 0, 400, 300);
+  writeFileSync(path.join(work, 'wide.png'), await c.encode('png'));
+  const r = await run({ target: 'wide.png', scale: 0.5 });
+  assert.equal(r.ok, true, r.text);
+  assert.match(r.text, /shown at 50% \(200×150 of 400×300\): multiply the pixel positions you see in it by 2 /);
+  const img = await loadImage(Buffer.from(String(r.image!.image_url.url).split(',')[1], 'base64'));
+  assert.deepEqual([img.width, img.height], [200, 150]);
+  // zoom wins over scale: the part comes back enlarged, not shrunk
+  const z = await run({ target: 'wide.png', zoom: [0, 0, 100, 50], scale: 0.5 });
+  assert.match(z.text, /enlarged/);
+});

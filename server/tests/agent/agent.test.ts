@@ -1058,20 +1058,24 @@ test('unchecked code stays flagged when run_command fails and clears only on exi
   const blocked = await call('finish', { summary: 'Done.' });
   assert.equal(blocked.ok, false);
   assert.match(blocked.text, /you changed src\/check\.cpp/);
-  const okCmd = await call('run_command', { command: 'node -e "process.exit(0)"' });
+  writeFileSync(path.join(work, 'src', 'check.js'), 'process.exit(0);');
+  const okCmd = await call('run_command', { command: 'node src/check.js' });
   assert.equal(okCmd.ok, true);
   assert.equal((await call('finish', { summary: 'Done.' })).ok, true);
   rmSync(path.join(work, 'src', 'check.cpp'));
+  rmSync(path.join(work, 'src', 'check.js'));
 });
 
 test('a command that only looks, installs or prints a version is not a check; a build, run or test is', () => {
-  for (const c of ['git status', 'git diff && git log -3', 'ls src', 'Get-Content a.txt | Select-String x', 'npm install', 'pnpm add zod', 'yarn', 'pip install -r requirements.txt', 'python -m pip install requests', 'node --version', 'python -V', 'mkdir out', 'echo done', 'cd client', '', '   '])
+  for (const c of ['git status', 'git diff && git log -3', 'ls src', 'Get-Content a.txt | Select-String x', 'npm install', 'pnpm add zod', 'yarn', 'pip install -r requirements.txt', 'python -m pip install requests', 'node --version', 'python -V', 'mkdir out', 'echo done', 'cd client', '', '   ',
+    // prints only what it was told: a model could pass finish with it
+    `node -e "console.log('ok')"`, 'python -c "print(1)"', 'npm test; exit 0', '"done"', 'exit'])
     assert.equal(isCheck(c), false, c);
   // the exit code is the last statement's or the pipe's last program's, so a test there proves nothing: DeepSeek ran
   // "node test.js; git status --short", the test failed and the command still gave exit code 0
   for (const c of ['node test.js; git status --short', 'npm test\ngit diff', 'npm test || echo failed', 'npm test 2>&1 | Select-Object -Last 20', 'python test.py | tail -5'])
     assert.equal(isCheck(c), false, c);
-  for (const c of ['npm test', 'pnpm --filter server test', 'g++ main.cpp -o main.exe && ./main.exe', 'python test.py', 'npx tsc --noEmit', 'cd client && npm run build', 'curl http://localhost:3000/api', '.\\main.exe', 'git status; npm test', 'node -e "process.exit(0)"', 'cargo test', 'go build ./...'])
+  for (const c of ['npm test', 'pnpm --filter server test', 'g++ main.cpp -o main.exe && ./main.exe', 'python test.py', 'npx tsc --noEmit', 'cd client && npm run build', 'curl http://localhost:3000/api', '.\\main.exe', 'git status; npm test', `node -e "require('./src/app.js').run()"`, 'python -c "import app; app.main()"', '"C:\\tools\\app.exe" --check', 'cargo test', 'go build ./...'])
     assert.equal(isCheck(c), true, c);
 });
 
@@ -1106,11 +1110,13 @@ test('finish counts as checked only a build, run or test that passed, or a page 
   assert.equal(await blocked(), true, 'a page opened before the change is no check');
   // a background test that ended with exit code 0, read with command_output
   await change(6);
-  const ran = await call('run_command', { command: 'node -e "process.exit(0)"', background: true });
+  writeFileSync(path.join(work, 'src', 'bg-check.js'), 'process.exit(0);');
+  const ran = await call('run_command', { command: 'node src/bg-check.js', background: true });
   const done = /as (bg\d+)/.exec(ran.text)![1];
   for (let i = 0; i < 100 && !/exit code: 0/.test((await call('command_output', { id: done })).text); i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal(await blocked(), false, 'a background run that ended with 0 is a check');
   rmSync(path.join(work, 'src', 'look.cpp'));
+  rmSync(path.join(work, 'src', 'bg-check.js'));
 });
 
 test('coding agent run omits nb_* tools when notebooks switch is off and prompt does not mention notebooks', async () => {

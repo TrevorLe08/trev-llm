@@ -186,6 +186,8 @@ export function toolAction(c: ToolCall): ToolAction {
       return browserStep(c, { kind: 'read', verb: 'Opened page', target: str(a.url), noun: 'page' });
     case 'browser_snapshot':
       return browserStep(c, { kind: 'read', verb: a.zoom ? 'Zoomed into' : a.look === true ? 'Looked at' : 'Read', target: a.zoom ? `the open page ${zoomAt(a.zoom)}` : 'the open page', noun: 'page' });
+    case 'ui_format': // a model on this computer reads the shapes of the blocks it is about to draw (server chat/ui-blocks.ts)
+      return { kind: 'read', verb: 'Read the layout of', target: Array.isArray(a.types) ? a.types.map(str).join(', ') : 'a block' };
     case 'browser_inspect':
       return browserStep(c, { kind: 'read', verb: a.kind === 'network' ? 'Checked the requests of' : 'Checked the console of', target: 'the open page', noun: 'page' });
     case 'screenshot': // zoom: a part up close (server agent/zoom.ts)

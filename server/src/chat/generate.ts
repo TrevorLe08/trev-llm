@@ -30,7 +30,7 @@ import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
 import { nameChat } from './titles.ts';
 import { searchQueries } from '../rag/queries.ts';
-import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
+import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT, UI_PROMPT_LAZY, uiFormatTool } from './ui-blocks.ts';
 import { screenshotTool } from '../agent/screenshot.ts';
 import { browserTools } from '../agent/browser.ts';
 import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentParts, agentTools, dropOldResults, folderRuleItems, pruneOldImages, reminder, resolveCommandCwd, today, workspaceRoots, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
@@ -434,6 +434,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     let subInfos: ModelInfo[] | undefined;
     let subInfo: ModelInfo | undefined;
     const invokedSkills = new Set(history.flatMap((m) => (m.role === 'user' ? [...m.content.matchAll(SKILL_TOKEN)].map((x) => x[1]) : [])));
+    // A model on this computer gets the ```ui shapes from ui_format when it draws: its context is small and nothing is
+    // billed for the extra round; a cloud model keeps them in its cached prompt, which costs it little.
+    const uiLazy = !!s.ui && !compact && !agent && conv.agent_dir === null && (provider.location === 'local' || provider.kind === 'llamacpp');
     const toolset = withEntries(
       // a notebook chat answers from its sources: no MCP, and a skill only once the user names it with /name
       withTools ? await (nbChat ? buildToolset(false, invokedSkills, false) : buildToolset(agent ? { approval: liveApproval, mustPlan: agent.planFirst && !planShown, workspaceDirs: dirs } : false, undefined, true, invokedSkills, web)) : null,
@@ -503,8 +506,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               approval: () => (agent.planFirst && !planShown ? `${PLAN_KEY}image_create` : liveApproval() === 'ask' ? 'image_create' : null),
             }),
           ]
-      : conv.project_id || conv.notebook_id ? attachedTools()
-      : [createFileTool(), ...imageTool(chatPictures(conv.id), conv)],
+      : [...(conv.project_id || conv.notebook_id ? attachedTools() : [createFileTool(), ...imageTool(chatPictures(conv.id), conv)]), ...(uiLazy ? [uiFormatTool()] : [])],
     );
     const useTools = !!toolset?.defs.length;
     // tools that only show a picture, left out for a model that cannot see one: known only once the model is (Auto picks
@@ -535,7 +537,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const { core: agentText, context: agentContext } = agent
       ? agentParts(folders, [attached(), appPrompt(appUse), web && WEB_PROMPT, nbNote, effort === 'ultra' && ULTRA_PROMPT + (hasFolders ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), agent.planFirst, notes)
       : { core: '', context: '' };
-    const uiGuideText = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : ''].filter(Boolean).join('\n\n');
+    const uiGuideText = [ui ? (uiLazy ? UI_PROMPT_LAZY : UI_PROMPT) : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : ''].filter(Boolean).join('\n\n');
     const userProfileText = aboutUser(s.user);
     const responseStyleText = styleGuide(s.style);
     const about = [uiGuideText, userProfileText, responseStyleText].filter(Boolean).join('\n\n');
