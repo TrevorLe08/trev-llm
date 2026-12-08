@@ -51,8 +51,8 @@ export interface ContextSplit {
 
 // The user's profile as a system-prompt section, so the model knows who it is talking to.
 export function aboutUser(u?: { name?: string; bio?: string }) {
-  const lines = [u?.name?.trim() && `Tên: ${u.name.trim()}`, u?.bio?.trim() && `Giới thiệu: ${u.bio.trim()}`].filter(Boolean);
-  return lines.length ? `Thông tin về người dùng:\n${lines.join('\n')}` : '';
+  const lines = [u?.name?.trim() && `Name: ${u.name.trim()}`, u?.bio?.trim() && `About: ${u.bio.trim()}`].filter(Boolean);
+  return lines.length ? `About the user:\n${lines.join('\n')}` : '';
 }
 
 // Model-facing: the Personalization settings as a system-prompt section. 'default' adds nothing.
