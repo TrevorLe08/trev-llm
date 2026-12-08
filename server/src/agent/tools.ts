@@ -7,7 +7,7 @@ import { PLAN_KEY, type Entry } from '../tools/index.ts';
 import type { ChatCompletionContentPart, ChatCompletionMessageParam, ChatCompletionToolMessageParam } from 'openai/resources/chat/completions';
 import { fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
-import { runProcess } from '../tools/skills.ts';
+import { runProcess, withoutSecrets } from '../tools/skills.ts';
 import { officeText, pdfText } from '../core/documents.ts';
 import { adoptBackground, listBackground, readBackground, runningIn, startBackground, stopBackground, untilOf } from './background.ts';
 import type { ChildProcess } from 'node:child_process';
@@ -208,7 +208,7 @@ const shell = (command: string): [string, string[]] =>
 // Without the app's own PORT: dev tools set it for Trev's page, and a project that listens on process.env.PORT then took
 // that port (a test's server came up on 7331, beside the app). A PORT the user set for themselves stays.
 export const RUN_ENV = () => {
-  const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', NO_COLOR: '1' }; // most tools then print no colour codes
+  const env: NodeJS.ProcessEnv = { ...withoutSecrets(process.env), PYTHONIOENCODING: 'utf-8', NO_COLOR: '1' }; // most tools then print no colour codes
   if (env.PORT && ownApp(`http://localhost:${env.PORT}`)) delete env.PORT;
   return env;
 };
@@ -887,7 +887,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
       {
         def: fn(
           'run_command',
-          `Run a command in the working folder (${process.platform === 'win32' ? 'Windows PowerShell; "a && b" runs b only if a worked' : 'sh'}), e.g. "g++ main.cpp -o main.exe && ./main.exe" or "python test.py". Returns the exit code and output. Use it to build, run and test what you changed. A command gets no keyboard input. One still running after ${RUN_MS / 1000} s goes on in the background (read it with command_output); with timeout_s it is stopped at that limit instead (up to ${MAX_RUN_S} s). A program that keeps running (a dev server, a watcher) needs background: it starts and you go on, reading it with command_output and ending it with command_stop.`,
+          `Run a command in the working folder (${process.platform === 'win32' ? 'Windows PowerShell; "a && b" runs b only if a worked' : 'sh'}), e.g. "g++ main.cpp -o main.exe && ./main.exe" or "python test.py". Returns the exit code and output. Use it to build, run and test what you changed. A command gets no keyboard input. One still running after ${RUN_MS / 1000} s goes on in the background (read it with command_output); with timeout_s it is stopped at that limit instead (up to ${MAX_RUN_S} s). A program that keeps running (a dev server, a watcher) needs background: it starts and you go on, reading it with command_output and ending it with command_stop. Environment variables named like keys, tokens or passwords are not passed on: a project reads those from its own .env file.`,
           {
             command: { type: 'string' },
             folder: { type: 'string', description: 'Which project folder to run in (optional; default: primary folder)' },

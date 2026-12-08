@@ -273,7 +273,7 @@ export function runSkillScript(
     }
     cwd = opts.workspaceDirs[0];
   }
-  const env: NodeJS.ProcessEnv = { ...process.env, SKILL_DIR: skill.dir, PYTHONIOENCODING: 'utf-8' };
+  const env: NodeJS.ProcessEnv = { ...withoutSecrets(process.env), SKILL_DIR: skill.dir, PYTHONIOENCODING: 'utf-8' };
   if (opts?.workspaceDirs?.length) {
     env.WORKSPACE_DIR = opts.workspaceDirs[0];
     env.WORKSPACE_DIRS = opts.workspaceDirs.join(path.delimiter);
@@ -292,6 +292,13 @@ export const noAnsi = (s: string) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\]
 // `slow`: at the time limit, hand the still running program and what it printed so far to this (agent/background.ts
 // adoptBackground) instead of ending it; the result is then its text. When it throws, the program is ended as before.
 // shortcut: execFile still holds the output, so a moved program that prints over 10 MB is ended; spawn it if that bites
+// The server's environment without the variables named like keys, tokens or passwords, for what a model runs (agent
+// commands, skill scripts): their output goes to the model, a cloud one too, and `env` or a debug print would show
+// them. A project that needs one reads it from its own .env file. The app's own programs (llama-server, the file
+// picker) still get the whole environment.
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|COOKIE|SESSION_?ID/i;
+export const withoutSecrets = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(env).filter(([k]) => !SECRET_NAME.test(k)));
+
 export function runProcess(
   cmd: string,
   args: string[],

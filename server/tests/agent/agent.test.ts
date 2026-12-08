@@ -1299,3 +1299,17 @@ test("agent commands do not get the app's own PORT, but keep one the user set", 
   assert.equal(RUN_ENV().PORT, '5199');
   assert.equal(RUN_ENV().NO_COLOR, '1');
 });
+
+test('agent commands and skill scripts do not get variables named like keys, tokens or passwords', async (t) => {
+  const { withoutSecrets } = await import('../../src/tools/skills.ts');
+  const names = ['OPENAI_API_KEY', 'GITHUB_TOKEN', 'DB_PASSWORD', 'AWS_SECRET_ACCESS_KEY', 'TREV_PLAIN'];
+  const was = names.map((n) => process.env[n]);
+  t.after(() => names.forEach((n, i) => (was[i] === undefined ? delete process.env[n] : (process.env[n] = was[i]))));
+  for (const n of names) process.env[n] = 'x';
+  const env = RUN_ENV();
+  for (const n of names.slice(0, 4)) assert.equal(env[n], undefined, n);
+  assert.equal(env.TREV_PLAIN, 'x');
+  assert.ok(env.PATH ?? env.Path); // what commands need to run stays
+  assert.equal(process.env.GITHUB_TOKEN, 'x'); // the app's own env is left as it was
+  assert.deepEqual(withoutSecrets({ API_KEY: 'a', HOME: 'h', session_id: 's' }), { HOME: 'h' });
+});
