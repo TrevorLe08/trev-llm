@@ -49,10 +49,13 @@ const formatLines = UI_FORMAT.split('\n');
 const isType = (l: string) => /^- \w+: /.test(l);
 export const UI_TYPES: Record<string, string> = Object.fromEntries(formatLines.filter(isType).map((l) => [/^- (\w+):/.exec(l)![1], l]));
 const UI_RULES = formatLines.slice(1).filter((l) => !isType(l)).join('\n');
-export const UI_PROMPT_LAZY = `${UI_WHEN}\nBefore you write a \`\`\`ui block, call ui_format with the types it will use (${Object.keys(UI_TYPES).join(', ')}) and write the block in the shape it gives, never from memory.`;
+export const UI_PROMPT_LAZY = `${UI_WHEN}\nBefore you write a \`\`\`ui block, call ui_format once with the types it will use (${Object.keys(UI_TYPES).join(', ')}) and write the block in the shape it gives, never from memory.`;
 
+// One per reply: a type it gave once is not given again. GPT-6 Luna and DeepSeek V4.1 Flash called it two or three
+// times with the same types before writing anything.
 export function uiFormatTool(): [string, Entry] {
   const names = Object.keys(UI_TYPES);
+  const given = new Set<string>();
   return [
     'ui_format',
     {
@@ -62,8 +65,11 @@ export function uiFormatTool(): [string, Entry] {
       run: async (a) => {
         const types = (Array.isArray(a.types) ? a.types : [a.types]).map(String).filter((t) => t in UI_TYPES);
         if (!types.length) return { ok: false, text: `Name one or more types: ${names.join(', ')}.` };
-        const nested = types.some((t) => t === 'tabs' || t === 'section') ? '\n(tabs and section hold other blocks: call ui_format for those types too.)' : '';
-        return { ok: true, text: `${formatLines[0]}\n${types.map((t) => UI_TYPES[t]).join('\n')}\n${UI_RULES}${nested}` };
+        const fresh = types.filter((t) => !given.has(t));
+        if (!fresh.length) return { ok: true, text: `The shape of ${types.join(', ')} is in an earlier ui_format result of this reply. Write the \`\`\`ui block now, in your answer.` };
+        for (const t of fresh) given.add(t);
+        const nested = fresh.some((t) => t === 'tabs' || t === 'section') ? '\n(tabs and section hold other blocks: call ui_format for those types too.)' : '';
+        return { ok: true, text: `${formatLines[0]}\n${fresh.map((t) => UI_TYPES[t]).join('\n')}\n${UI_RULES}${nested}\nNow write the \`\`\`ui block in your answer.` };
       },
     },
   ];

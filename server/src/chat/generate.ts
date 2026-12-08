@@ -109,7 +109,8 @@ const RETRY_MS = Number(process.env.AGENT_RETRY_MS ?? 2000);
 const REPEATS = 3; // the same call with the same result this many times: the model is told it goes in circles (DeepSeek Harness's repeat-tool-reminder)
 const RESUMMARIZE = 5; // steps before a long run may be summarized again: a summary that did not make it short enough is not written on every step
 // Model-facing: a tool call whose arguments stopped mid-JSON because the reply hit max_tokens.
-const CUT_CALL = 'Your reply hit the output limit, so this call arrived cut off and was not run. Send less in one call: write the first part of a long file with ws_write, then add the rest with ws_edit.';
+const PLAN_EVERY = 12; // steps between the planning rounds of a long run
+const CUT_CALL = 'Your reply hit the output limit, so this call arrived cut off and was not run. Send less in one call: write the first part of a long file with ws_write, then add the rest with ws_write append: true.';
 const parses = (json: string) => {
   try {
     JSON.parse(json || '{}');
@@ -799,7 +800,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         }
         for (let step = 1; ; step++) {
           // what the user said while the run works: given before this step, and kept with it for the page and the history
-          if (agent && job.inbox.length) {
+          const heard = !!agent && job.inbox.length > 0;
+          if (heard) {
             const said = job.inbox.splice(0);
             apiMessages.push(...midRun(said));
             rounds.at(-1)!.said = said;
@@ -859,10 +861,18 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               }
             }
           }
-          // An agent's planning rounds (the first, and after a tool failed) may use another model (planModel: a stronger one
-          // plans, a cheaper or local one does the steps). Layer 5: a run without thinking still thinks on them; Gemma 4 E4B
-          // thinking on every round is several times slower.
-          const planRound = !!agent && !wrapUp && (step === 1 || !!rounds.at(-2)?.calls.some((c) => c.status === 'error' && !ENDS_RUN.includes(c.name)));
+          // An agent's planning rounds may use another model (planModel: a stronger one plans, a cheaper or local one does the
+          // steps): the first; after a tool failed; after finish was sent back, to look the work over before trying again;
+          // when the user said something meanwhile; and every PLAN_EVERY steps of a long run, to see it still heads the right
+          // way. Layer 5: a run without thinking still thinks on them; Gemma 4 E4B thinking on every round is several times slower.
+          const before = rounds.at(-2)?.calls ?? [];
+          const planRound =
+            !!agent &&
+            !wrapUp &&
+            (step === 1 ||
+              heard ||
+              (step - 1) % PLAN_EVERY === 0 ||
+              before.some((c) => c.status === 'error' && (!ENDS_RUN.includes(c.name) || c.name === 'finish')));
           const planning = planRound && effort === 'none';
           const stepProvider = planRound && planTarget ? planTarget.provider : provider;
           const stepModel = planRound && planTarget ? planTarget.model : model;

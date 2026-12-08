@@ -184,6 +184,11 @@ test('ws_list takes a pattern, ws_search a regex and a glob, ws_write keeps a fi
   await assert.rejects(tools.ws_search.run({ query: '(a+)+$', regex: true, glob: '*.txt' }, new AbortController().signal), /took over 3 s: nested repeats/);
   assert.ok(Date.now() - started < 6000);
   assert.equal(await go('ws_search', { query: 'a+!$', regex: true, glob: '*.txt' }), `src/slow.txt:1: ${'a'.repeat(40)}!`);
+  // a long file in parts: append adds to the end, the parts joined on a line break; an unread file is still refused
+  assert.equal(await go('ws_write', { path: 'src/long.md', content: '# A\nline 1', append: true }), 'Created src/long.md: 2 lines, 2 in all.');
+  assert.equal(await go('ws_write', { path: 'src/long.md', content: 'line 2\nline 3\n', append: true }), 'Added to src/long.md: 3 lines, 5 in all.');
+  assert.equal(readFileSync(path.join(dir, 'src', 'long.md'), 'utf8'), '# A\nline 1\nline 2\nline 3\n');
+  assert.match(await go('ws_write', { path: 'src/b.md', content: 'more', append: true }), /already exists and you have not read it/);
   // an existing file is replaced whole only once the run has read it, and the refusal shows no approval card
   assert.equal(tools.ws_write.approvalKey({ path: 'src/a.ts' }), null);
   assert.match(await go('ws_write', { path: 'src/a.ts', content: 'x' }), /already exists and you have not read it/);
@@ -797,7 +802,7 @@ test('the money limit stops a run at the model price, and says when no price is 
 
 test('a message sent while a run works goes in before its next step, and stays in the history', async () => {
   const { decide } = await import('../../src/tools/index.ts');
-  const conv = await newRun(); // asks before writing: the run waits there, and the message is sent meanwhile
+  const conv = await newRun({ agent: { approval: 'ask', planModel: 'big' } }); // asks before writing: the run waits there, and the message is sent meanwhile
   seen.length = 0;
   reply = (b) => (b.messages.some((m) => m.role === 'tool') ? { call: { name: 'finish', args: { summary: 'Wrote y.txt.' } } } : { call: { name: 'ws_write', args: { path: 'x.txt', content: 'x' } } });
   const running = ask(conv.id, 'Write x.txt');
@@ -812,6 +817,7 @@ test('a message sent while a run works goes in before its next step, and stays i
   await running;
   assert.equal(seen.length, 2);
   assert.deepEqual(seen[1].messages.slice(-1), [{ role: 'user', content: `${MIDRUN}\nCall it y.txt instead` }]);
+  assert.deepEqual(seen.map((s) => s.model), ['big', 'big']); // the step that takes the message in is a planning one
   // what to do with it: a stop ends the work, a new task replaces it, more is added to it
   assert.match(MIDRUN, /^The user says, while you work\. If it tells you to stop.*stop now: no more changes or commands.*call finish.*drop the task.*do both.*take it into account from now on:$/);
   const steps = (await lastReply(conv.id)).steps;
@@ -844,6 +850,28 @@ test('what the user types with a No goes to the model in that call\'s result, no
   const steps = (await lastReply(conv.id)).steps;
   assert.equal(steps[0].calls[0].result, 'The user denied this tool call and said: Call it y.txt instead');
   assert.equal(steps[1].said, undefined);
+});
+
+test('the planning model also takes the step after finish was sent back, and every 12th step of a long run', async () => {
+  const conv = await newRun({ agent: { approval: 'all', planModel: 'big' } });
+  seen.length = 0;
+  // 13 reads, then finish twice: the first is sent back (a todo step is still open), the second is taken
+  reply = (b) => {
+    const n = b.messages.filter((m) => m.role === 'tool').length;
+    if (n === 0) return { call: { name: 'todo_write', args: { todos: [{ text: 'List', status: 'in_progress' }] } } };
+    if (n <= 13) return { call: { name: 'ws_list', args: { pattern: `*${n}*` } } }; // never the same call twice
+    if (n === 14) return { call: { name: 'finish', args: { summary: 'Done.' } } };
+    if (n === 15) return { call: { name: 'todo_write', args: { todos: [{ text: 'List', status: 'completed' }] } } };
+    return { call: { name: 'finish', args: { summary: 'Done.' } } };
+  };
+  await ask(conv.id, 'List the folder');
+  const models = seen.map((b) => b.model);
+  assert.match(String(seen[15].messages.at(-1)?.content), /^Not finished: /); // the first finish was sent back
+  assert.equal(models[0], 'big'); // step 1
+  assert.equal(models[12], 'big'); // step 13: 12 steps on
+  assert.deepEqual(models.slice(1, 12), Array(11).fill('small'));
+  assert.equal(models[15], 'big'); // the step after finish was sent back
+  assert.equal((await lastReply(conv.id)).content, 'Done.');
 });
 
 test('planning rounds use the planning model; a run still too long is summarized once; big files stay out of Undo', async (t) => {

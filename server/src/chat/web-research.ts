@@ -256,7 +256,7 @@ const Plan = z.object({
 // Asked once, before minutes of searching and reading go to a guess; a plan given with it wins.
 const PlanOrAsk = z.union([Plan, z.object({ ask: z.array(z.string().trim().min(1).max(200)).min(1).max(3) })]);
 const ASK_RULE =
-  'Only if the request is so vague that reports on it could be about quite different things (it names no subject, or a word with several meanings and nothing to tell which), reply instead {"ask": ["1 to 3 short questions to the person"]} in the language of the request. A broad but clear subject is planned, not asked about.';
+  'Only if the request is so vague that reports on it could be about quite different things (it names no subject, or a word with several meanings and nothing to tell which), reply instead {"ask": ["1 to 3 short questions to the person"]} in the language of the request, asking only what tells those meanings apart: the focus, depth and period of the report are yours to choose. A broad but clear subject is planned, not asked about.';
 const MISSING_EXAMPLE = '{"searches": ["a search for what is missing"]}';
 const Missing = z.object({ searches: z.array(z.string().trim().min(1).max(200)).max(4) });
 const REPORT_EXAMPLE = '{"report": "the report in Markdown"}';

@@ -54,6 +54,7 @@ const TOP_ENTRIES = 50; // entries of the folder's top level in the agent prompt
 const READ_LINES = 300; // lines ws_read returns by default
 const MAX_OUT = 12_000; // characters of one result: a small model's context fills fast
 const MAX_HITS = 100;
+const PART_LINES = 300; // a new file longer than this is written in parts (ws_write append)
 const REGEX_BUDGET = 3000; // ms for one ws_search's regex over every file
 const REGEX_LINES = new vm.Script('lines.flatMap((l, i) => (re.test(l) ? [i] : []))');
 const MAX_FILE = 5 * 1024 * 1024; // bigger files are not read or searched
@@ -825,8 +826,12 @@ export function agentTools(folders: string | string[] | null, approval: Approval
       {
         def: fn(
           'ws_write',
-          'Write a whole file: creates it (and its folders) or replaces all its content. To change part of a file use ws_edit.',
-          { path: { type: 'string', description: 'File path, e.g. notes/summary.md' }, content: { type: 'string', description: 'The whole file' } },
+          `Write a whole file: creates it (and its folders) or replaces all its content. To change part of a file use ws_edit. A new file over about ${PART_LINES} lines: write the first ${PART_LINES} or so, then add the rest in more calls with append: true, so a reply cut off loses one part, not the whole file.`,
+          {
+            path: { type: 'string', description: 'File path, e.g. notes/summary.md' },
+            content: { type: 'string', description: 'The whole file, or with append the part that comes next' },
+            append: { type: 'boolean', description: 'Add content to the end of the file instead of replacing it (default false)' },
+          },
           ['path', 'content'],
         ),
         approvalKey: (a) => (unseen(a) ? null : writeKey()), // no card for a refusal
@@ -835,6 +840,15 @@ export function agentTools(folders: string | string[] | null, approval: Approval
           if (unseen(a)) return { ok: false, text: `${display} already exists and you have not read it in this run. ws_read it first; then ws_edit changes a part of it, or ws_write replaces it all.` };
           const before = existsSync(file) ? readFileSync(file, 'utf8') : null;
           mkdirSync(path.dirname(file), { recursive: true });
+          if (a.append === true || a.append === 'true') {
+            const part = String(a.content ?? '');
+            // the parts meet on a line break, whether or not the model ended the last one with one
+            const whole = before === null || before === '' || before.endsWith('\n') ? `${before ?? ''}${part}` : `${before}\n${part}`;
+            writeFileSync(file, whole);
+            wrote(root.dir, file, display);
+            // no syntax check: the file is likely half written; the build or test after the last part checks it
+            return ok(`${before === null ? 'Created' : 'Added to'} ${display}: ${part.split('\n').length} lines, ${whole.split('\n').length} in all.`);
+          }
           writeFileSync(file, String(a.content ?? ''));
           wrote(root.dir, file, display);
           return ok((before === null ? `Created ${display}` : `Replaced ${display} ${lineChange(before, String(a.content ?? ''))}`) + syntaxNote(file, String(a.content ?? '')));
