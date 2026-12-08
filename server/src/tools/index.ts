@@ -53,6 +53,9 @@ export interface Toolset {
 }
 
 const MAX_RESULT = 50_000;
+// Past this many characters of argument schemas, MCP tools go to the model as a name and a line, and mcp_schema gives a
+// tool's arguments when it is about to be used: their schemas otherwise ride along with every step of every run.
+export const MCP_LAZY = { chars: 4000 }; // an object so a test can lower it
 
 // OpenAI function names: ^[a-zA-Z0-9_-]{1,64}$, and they must be unique.
 function fnName(raw: string, taken: Map<string, Entry>) {
@@ -96,6 +99,7 @@ export async function buildToolset(
   const entries = new Map<string, Entry>();
   const errors: string[] = [];
   const mcpInstructions: { name: string; text: string }[] = [];
+  const mcpNames = new Set<string>();
 
   await Promise.all(
     listServers()
@@ -107,6 +111,7 @@ export async function buildToolset(
           const off = offTools(s);
           for (const t of tools.filter((x) => !off.has(x.name) && !hidden.has(`${s.id}:${x.name}`))) {
             const name = fnName(`mcp__${s.name}__${t.name}`, entries);
+            mcpNames.add(name);
             entries.set(name, {
               def: { type: 'function', function: { name, description: `[MCP ${s.name}] ${t.description ?? ''}`.slice(0, 1024), parameters: t.inputSchema } },
               approvalKey: () => asks(name),
@@ -220,7 +225,41 @@ export async function buildToolset(
     prompt = [prompt, mcpBlock].filter(Boolean).join('\n\n');
   }
 
-  return { defs: [...entries.values()].map((e) => e.def), prompt, entries, errors, skillLines, mcpInstructions };
+  const fnOf = (e: Entry) => ('function' in e.def ? e.def.function : null);
+  const lazy = JSON.stringify([...mcpNames].map((n) => fnOf(entries.get(n)!)?.parameters)).length > MCP_LAZY.chars;
+  if (lazy) entries.set('mcp_schema', mcpSchemaTool(entries, mcpNames));
+  // the full schema stays on the entry: argsProblem checks a call against it, and refuses one sent without reading it
+  const slim = (n: string, e: Entry): ChatCompletionTool => ({
+    type: 'function',
+    function: { name: n, description: `${chatLine(fnOf(e)?.description ?? '')} Arguments: call mcp_schema first.`, parameters: { type: 'object', properties: {} } },
+  });
+  return { defs: [...entries].map(([n, e]) => (lazy && mcpNames.has(n) ? slim(n, e) : e.def)), prompt, entries, errors, skillLines, mcpInstructions };
+}
+
+function mcpSchemaTool(entries: Map<string, Entry>, names: Set<string>): Entry {
+  return {
+    def: {
+      type: 'function',
+      function: {
+        name: 'mcp_schema',
+        description: 'The arguments of MCP tools (named mcp__…), which are listed without them. Call it with the tools you are about to use, then call them as it says.',
+        parameters: { type: 'object', properties: { tools: { type: 'array', items: { type: 'string' }, description: 'Tool names, e.g. ["mcp__github__create_issue"]' } }, required: ['tools'] },
+      },
+    },
+    approvalKey: () => null,
+    parallel: true,
+    run: async (a) => {
+      const asked = (Array.isArray(a.tools) ? a.tools : [a.tools]).map(String);
+      const known = asked.filter((n) => names.has(n));
+      const unknown = asked.filter((n) => !names.has(n));
+      if (!known.length) return { ok: false, text: `No MCP tool named ${unknown.join(', ') || '(none)'}. Tools: ${[...names].join(', ')}` };
+      const shown = known.map((n) => {
+        const f = 'function' in entries.get(n)!.def ? (entries.get(n)!.def as { function: { description?: string; parameters?: unknown } }).function : null;
+        return `${n}: ${f?.description ?? ''}\nArguments (JSON schema): ${JSON.stringify(f?.parameters ?? {})}`;
+      });
+      return { ok: true, text: `${shown.join('\n\n')}${unknown.length ? `\n\nNo MCP tool named ${unknown.join(', ')}.` : ''}` };
+    },
+  };
 }
 
 // Adds tools that are not MCP or skills (e.g. the project's) to a toolset, or makes one from them.
@@ -291,10 +330,18 @@ export function waitDecision(key: string, signal: AbortSignal): Promise<Decision
 // Whether a reply (its assistant message id) has a tool call waiting for Allow / Deny.
 export const awaitsDecision = (replyId: string) => [...waiting.keys()].some((k) => k.startsWith(`${replyId}/`));
 
-export function decide(key: string, d: Decision): boolean {
+// `note`: what the user typed with a No. It goes to the model in the call's result (deniedText), not into the chat.
+const denyNotes = new Map<string, string>();
+export function decide(key: string, d: Decision, note = ''): boolean {
   const r = waiting.get(key);
+  if (r && d === 'deny' && note.trim()) denyNotes.set(key, note.trim());
   r?.(d);
   return !!r;
+}
+export function deniedText(key: string) {
+  const note = denyNotes.get(key);
+  denyNotes.delete(key);
+  return note ? `The user denied this tool call and said: ${note}` : 'The user denied this tool call.';
 }
 
 export const isAlwaysAllowed = (key: string) => !!get('SELECT 1 FROM tool_allow WHERE key = ?', key);

@@ -10,7 +10,7 @@ import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { EFFORTS, capEffort, effortParams, getProvider, oneLower, listModels, listModelsWithState, type Effort, type ModelInfo } from '../models/providers.ts';
 import { ThinkSplitter, isMisroutedProgressNote } from '../models/reasoning.ts';
-import { PLAN_KEY, allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
+import { PLAN_KEY, allowAlways, approvalKey, buildToolset, deniedText, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
 import { SKILL_TOKEN } from '../tools/skills.ts';
 import { AUTO_COMPACT_RATIO, aboutUser, estMessages, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
@@ -490,6 +490,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                     approve: async (subCall, key) => {
                       const d = await waitDecision(`${assistantId}/${subCall.id}`, ac.signal);
                       if (d === 'always') allowAlways(key);
+                      if (d === 'deny') subCall.result = deniedText(`${assistantId}/${subCall.id}`); // sub.ts keeps it
                       return d;
                     },
                     risky: (command, cwd) => riskyCommand(command, conv, ac.signal, cwd),
@@ -1037,7 +1038,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               const d = await waitDecision(`${assistantId}/${c.id}`, ac.signal);
               if (ac.signal.aborted) break; // Stop, not a No: the call stays as it was, unrun
               if (d === 'always') allowAlways(key);
-              if (d === 'deny') Object.assign(c, { status: 'denied', result: 'The user denied this tool call.' });
+              if (d === 'deny') Object.assign(c, { status: 'denied', result: deniedText(`${assistantId}/${c.id}`) });
             }
             if (c.status !== 'denied') {
               if (!early.has(c.id)) {

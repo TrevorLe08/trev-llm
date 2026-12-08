@@ -378,9 +378,10 @@ export async function say(content: string) {
   if (st) await guard(() => api(`/messages/${st.id}/say`, 'POST', { content }));
 }
 
-// Answers a pending tool call; the server is waiting on it inside the open stream.
-export async function decideTool(messageId: string, callId: string, decision: 'allow' | 'always' | 'deny') {
-  await guard(() => api('/tool-calls/decide', 'POST', { messageId, callId, decision }));
+// Answers a pending tool call; the server is waiting on it inside the open stream. `note`: what the user typed with a
+// No, which the model gets in that call's result (not a message in the chat).
+export async function decideTool(messageId: string, callId: string, decision: 'allow' | 'always' | 'deny', note = '') {
+  await guard(() => api('/tool-calls/decide', 'POST', { messageId, callId, decision, note }));
 }
 
 // Without a conversation, creates one first (inside `projectId` if given) and reports its id (the caller moves the URL there).

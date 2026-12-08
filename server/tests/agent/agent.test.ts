@@ -824,6 +824,28 @@ test('a message sent while a run works goes in before its next step, and stays i
   assert.ok(seen[0].messages.some((m) => m.role === 'user' && String(m.content).endsWith('Call it y.txt instead')));
 });
 
+test('what the user types with a No goes to the model in that call\'s result, not into the chat', async () => {
+  const { decide } = await import('../../src/tools/index.ts');
+  const conv = await newRun();
+  seen.length = 0;
+  reply = (b) => (b.messages.some((m) => m.role === 'tool') ? { call: { name: 'finish', args: { summary: 'ok' } } } : { call: { name: 'ws_write', args: { path: 'x.txt', content: 'x' } } });
+  const running = ask(conv.id, 'Write x.txt');
+  let replyId = '';
+  for (let i = 0; i < 50 && !replyId; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    replyId = (await (await fetch(`${base}/conversations/${conv.id}`)).json()).active ?? '';
+  }
+  await untilAsked(replyId);
+  decide(`${replyId}/c1`, 'deny', '  Call it y.txt instead  ');
+  await running;
+  const tool = seen[1].messages.find((m) => m.role === 'tool');
+  assert.equal(tool?.content, 'The user denied this tool call and said: Call it y.txt instead');
+  assert.ok(!seen[1].messages.some((m) => m.role === 'user' && String(m.content).includes('Call it y.txt'))); // not a message in the chat
+  const steps = (await lastReply(conv.id)).steps;
+  assert.equal(steps[0].calls[0].result, 'The user denied this tool call and said: Call it y.txt instead');
+  assert.equal(steps[1].said, undefined);
+});
+
 test('planning rounds use the planning model; a run still too long is summarized once; big files stay out of Undo', async (t) => {
   const conv = await newRun({ agent: { approval: 'all', planModel: 'big' } });
   seen.length = 0;

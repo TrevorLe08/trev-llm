@@ -331,7 +331,7 @@ export function subAgentTool(o: {
               const d = await o.approve(sCall, key);
               if (d === 'deny' || signal.aborted) {
                 denied = true;
-                Object.assign(sCall, { status: 'denied', result: 'The user denied this tool call.' });
+                Object.assign(sCall, { status: 'denied', result: sCall.result ?? 'The user denied this tool call.' }); // approve may have put the user's words there
               }
             }
             if (!denied) {

@@ -364,8 +364,8 @@ tools.delete('/skills', (req, res) => {
 
 // ---------- approvals ----------
 tools.post('/tool-calls/decide', (req, res) => {
-  const { messageId, callId, decision } = z.object({ messageId: z.string(), callId: z.string(), decision: z.enum(['allow', 'always', 'deny']) }).parse(req.body);
-  if (!decide(`${messageId}/${callId}`, decision)) throw new HttpError(404, 'This tool call is no longer awaiting approval');
+  const { messageId, callId, decision, note } = z.object({ messageId: z.string(), callId: z.string(), decision: z.enum(['allow', 'always', 'deny']), note: z.string().max(4000).default('') }).parse(req.body);
+  if (!decide(`${messageId}/${callId}`, decision, note)) throw new HttpError(404, 'This tool call is no longer awaiting approval');
   res.json({ ok: true });
 });
 
