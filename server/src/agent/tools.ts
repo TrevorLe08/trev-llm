@@ -187,20 +187,79 @@ const NO_OP = /^(?:exit(?:\s+0)?|true|:|rem\b.*|printf\b.*|print\b.*|\$true|\$nu
 // file, a server. `node -e "console.log('ok')"` only prints what it was told, and a model can pass finish with it.
 const INLINE = /^(?:node|deno|bun|python3?|py|ruby|perl|php)(?:\.exe)?\s+(?:-e|-c|-p|-r|--eval|--print|eval)\b/i;
 const TOUCHES = /require\s*\(|\bimport\b|\bopen\s*\(|fetch\s*\(|https?:\/\/|\.\.?[\\/]|\.(?:m?js|cjs|ts|py|rb|php|json)\b/i;
-export function isCheck(command: string) {
+// The && parts of the statement whose exit code the command gives; none behind a pipe or ||.
+function checkParts(command: string) {
   const last = command.split(/[;\r\n]/).map((s) => s.trim()).filter(Boolean).at(-1) ?? '';
-  if (last.replace(/&&/g, '').includes('|')) return false; // a pipe or ||: the exit code is not the check's own
-  return last
-    .split('&&')
-    .map((s) => s.trim().replace(/^&\s*/, ''))
-    .some((s) => {
-      if (!s || NO_OP.test(s) || (INLINE.test(s) && !TOUCHES.test(s))) return false;
-      const program = s.split(/\s+/)[0].toLowerCase().replace(/^["']|["']$/g, '');
-      return !LOOKS.has(program) && !INSTALLS.test(s.toLowerCase()) && !VERSION_ONLY.test(s);
-    });
+  if (last.replace(/&&/g, '').includes('|')) return []; // a pipe or ||: the exit code is not the check's own
+  return last.split('&&').map((s) => s.trim().replace(/^&\s*/, '')).filter(Boolean);
 }
-// A background command that ended with exit code 0, as readBackground's first line says it: the command it ran.
-const passedInBackground = (out: string) => /^\[\w+\] ended after [^\n]*, exit code: 0 · (.+)$/m.exec(out)?.[1];
+export function isCheck(command: string) {
+  return checkParts(command).some((s) => {
+    if (NO_OP.test(s) || (INLINE.test(s) && !TOUCHES.test(s))) return false;
+    const program = s.split(/\s+/)[0].toLowerCase().replace(/^["']|["']$/g, '');
+    return !LOOKS.has(program) && !INSTALLS.test(s.toLowerCase()) && !VERSION_ONLY.test(s);
+  });
+}
+
+// The project's own checks (test, build, typecheck, lint), from the files that name them, in each folder and the
+// folders right under it (a server/ and a client/). A project that has them must pass one of them after a change before
+// finish: running one file, or opening the page, does not show the rest still builds. A folder with none of them keeps
+// isCheck's looser rule. `scripts`: package.json script names that are checks; `names`: the commands, to suggest.
+const CHECK_SCRIPT = /^(?:test|tests|build|typecheck|type-check|types|tsc|check|lint|verify|ci)(?::[\w:-]+)?$/i;
+const CHECK_TOOL =
+  /^(?:tsc|vue-tsc|vitest|jest|mocha|ava|playwright\s+test|eslint|biome\s+(?:check|ci|lint)|pytest|py\.test|mypy|pyright|ruff\s+check|tox|nox|(?:python3?|py)(?:\.exe)?\s+-m\s+(?:pytest|unittest|mypy)|(?:node|tsx|bun|deno)(?:\.exe)?\s+(?:--test|test|check)|cargo\s+(?:test|build|check|clippy)|go\s+(?:test|build|vet)|dotnet\s+(?:build|test)|(?:\.[\\/])?(?:mvnw?|gradlew?)(?:\.cmd|\.bat)?\s+.*\b(?:test|build|verify|package|check)|make\s+(?:test|check|build))(?:\s|$)/i;
+const RUNNER = /^(?:npx|pnpx|bunx|(?:npm|pnpm|yarn)\s+exec)(?:\.cmd)?\s+(?:-\S+\s+)*/i; // npx tsc → tsc
+const SCRIPT_RUN = /^(?:npm|pnpm|yarn|bun)(?:\.cmd|\.exe)?\s+(?:run(?:-script)?\s+)?([\w:.-]+)/i;
+export function projectChecks(dirs: string[]) {
+  const scripts = new Set<string>();
+  const names: string[] = [];
+  const look = (dir: string, label: string) => {
+    const has = (f: string) => existsSync(path.join(dir, f));
+    const at = label ? ` (in ${label})` : '';
+    const pkg = has('package.json') ? (JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')) as { scripts?: Record<string, unknown> }) : null;
+    const pm = has('pnpm-lock.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : has('bun.lock') || has('bun.lockb') ? 'bun' : 'npm';
+    for (const [k, v] of Object.entries(pkg?.scripts ?? {}))
+      if (CHECK_SCRIPT.test(k) && typeof v === 'string' && !/no test specified/.test(v)) (scripts.add(k), names.push(`${pm} ${pm === 'npm' && k === 'test' ? 'test' : `run ${k}`}${at}`));
+    const python = has('pyproject.toml') || has('setup.py');
+    if (has('pytest.ini') || has('tox.ini') || (python && (has('tests') || has('test') || (has('pyproject.toml') && /\[tool\.pytest/.test(readFileSync(path.join(dir, 'pyproject.toml'), 'utf8'))))))
+      names.push(`pytest${at}`);
+    if (has('Cargo.toml')) names.push(`cargo test${at}`);
+    if (has('go.mod')) names.push(`go test ./...${at}`);
+    if (has('deno.json') || has('deno.jsonc')) names.push(`deno test${at}`);
+    if (has('pom.xml')) names.push(`mvn test${at}`);
+    if (has('build.gradle') || has('build.gradle.kts')) names.push(`gradle test${at}`);
+    if (has('Makefile') && /^(?:test|check)\s*:/m.test(readFileSync(path.join(dir, 'Makefile'), 'utf8'))) names.push(`make test${at}`);
+    if (readdirSync(dir).some((f) => /\.(?:sln|csproj|fsproj)$/i.test(f))) names.push(`dotnet build${at}`);
+  };
+  const tryLook = (dir: string, label: string) => {
+    try {
+      look(dir, label);
+    } catch {
+      // a package.json being written, a folder it may not read: no checks from there
+    }
+  };
+  for (const dir of dirs) {
+    if (!existsSync(dir)) continue;
+    tryLook(dir, '');
+    for (const e of readdirSync(dir, { withFileTypes: true }))
+      if (e.isDirectory() && !/^(?:\.|node_modules$|dist$|build$|target$|venv$|__pycache__$)/.test(e.name)) tryLook(path.join(dir, e.name), e.name);
+  }
+  return { scripts, names };
+}
+// Whether `command` runs one of the project's checks: a check script of its package.json, or a test, build or type
+// tool (tsc, pytest, cargo test…) however it is started.
+export function isProjectCheck(command: string, scripts: Set<string>) {
+  return checkParts(command).some((s) => {
+    const script = SCRIPT_RUN.exec(s)?.[1];
+    if (script && scripts.has(script === 't' ? 'test' : script)) return true;
+    return CHECK_TOOL.test(s.replace(RUNNER, ''));
+  });
+}
+// A background command that ended, as readBackground's first line says it: its exit code and the command it ran.
+const endedInBackground = (out: string) => {
+  const m = /^\[\w+\] ended after [^\n]*, exit code: (-?\d+) · (.+)$/m.exec(out);
+  return m ? { passed: m[1] === '0', command: m[2] } : null;
+};
 
 // A command as this computer's shell runs it.
 const shell = (command: string): [string, string[]] =>
@@ -648,7 +707,16 @@ export function agentTools(folders: string | string[] | null, approval: Approval
   // Self-check: code changed since the last command must be built or run before finish, once per change (the model may
   // then say why it cannot). Per reply, as this list is made per reply.
   let unchecked = '';
+  let failedCheck = ''; // the project's check that last ran after the change and failed
   let reminded = false;
+  // A command that ended (`passed`: with exit code 0): with the project's own checks only one of them counts
+  const ran = (command: string, passed: boolean) => {
+    if (!unchecked) return;
+    const { names, scripts } = projectChecks(dirs);
+    if (!(names.length ? isProjectCheck(command, scripts) : isCheck(command))) return; // a failed build or test, or a git status, leaves it for finish to catch
+    if (passed) unchecked = failedCheck = '';
+    else if (names.length) failedCheck = command;
+  };
   let triedAtChange = check.tried ?? 0; // pages opened when code last changed: one opened since is a check of it
   let noteReminded = ''; // the note finish last sent the model back for: a new one is asked about again
   let todoLeft = check.todoLeft ?? 0; // steps of the plan not ticked, as todo_write last had them
@@ -923,7 +991,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
                 return `Still running after ${timeout / 1000} s, so it goes on in the background as ${id}: read it with command_output (wait_s to wait for more), wait for its end with command_wait, or end it with command_stop.\n${soFar.trim() ? `So far:\n${soFar.trim()}` : '(nothing printed yet)'}`;
               };
           const res = await runProcess(cmd, args, { cwd, env: RUN_ENV(), timeout, max: MAX_OUT, signal, slow });
-          if (res.ok && !res.moved && isCheck(command)) unchecked = ''; // a failed build or test, or a git status, leaves it for finish to catch
+          if (!res.moved) ran(command, res.ok && !signal.aborted);
           return res;
         },
       },
@@ -945,8 +1013,8 @@ export function agentTools(folders: string | string[] | null, approval: Approval
         run: async (a, signal) => {
           if (!a.id) return ok(listBackground(dirs));
           const out = await readBackground(dirs, a.id, Math.min(MAX_WAIT_S, Math.max(0, Number(a.wait_s) || 0)) * 1000, signal, untilOf(a.until));
-          const passed = passedInBackground(out);
-          if (passed && isCheck(passed)) unchecked = ''; // a build or a test run in the background that ended well
+          const ended = endedInBackground(out); // a build or a test run in the background
+          if (ended) ran(ended.command, ended.passed);
           return ok(out);
         },
       },
@@ -1026,11 +1094,21 @@ export function agentTools(folders: string | string[] | null, approval: Approval
         run: async (a) => {
           // Each of these sends the model back once, all that apply in one answer; a second finish goes through.
           const why: string[] = [];
-          if ((check.tried ?? 0) > triedAtChange) unchecked = ''; // opened in the browser since the change
+          const checks = unchecked ? projectChecks(dirs).names : [];
+          if (!checks.length && (check.tried ?? 0) > triedAtChange) unchecked = ''; // opened in the browser since the change
+          const list = checks.slice(0, 6).join(', ');
           if (unchecked && !reminded) {
             reminded = true;
-            why.push(`you changed ${unchecked} and have not built, run or tested it since. Check it with run_command first. If it cannot be run here, call finish again and say why.`);
+            why.push(
+              !checks.length
+                ? `you changed ${unchecked} and have not built, run or tested it since. Check it with run_command first. If it cannot be run here, call finish again and say why.`
+                : failedCheck
+                  ? `you changed ${unchecked}, and the project's check \`${failedCheck}\` failed since. Fix what fails (the code, not the test) and run it again until it passes. If it failed before your change too, or cannot pass here, call finish again and say why.`
+                  : `you changed ${unchecked} and have not run the project's checks since. Run them with run_command and fix what fails: ${list}. Running one file or opening the page does not count. If they cannot run here, call finish again and say why.`,
+            );
           }
+          // sent back once already: it goes through, and the user reads that it was not checked
+          const notChecked = !unchecked || !reminded ? '' : failedCheck ? `\n\nNot checked: \`${failedCheck}\` failed after the last change.` : checks.length ? `\n\nNot checked: the project's checks (${list}) were not run after the last change.` : '';
           if (check.note && check.note !== noteReminded) {
             noteReminded = check.note;
             why.push(`you wrote the note "${check.note}" and have not checked it against the sources since. Check each answer, fact and figure in it with nb_search or nb_read on the sources (not the note), fix what is wrong with nb_note_edit, then finish. If it holds nothing taken from the sources, call finish again.`);
@@ -1049,7 +1127,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
           }
           if (why.length) return { ok: false, text: `Not finished: ${why.join('\nAlso: ')}` };
           const left = hasFolder ? runningIn(dirs) : [];
-          return { ok: true, text: String(a.summary ?? '') + (left.length ? `\n\nStill running in the background: ${left.join(', ')}.` : '') };
+          return { ok: true, text: String(a.summary ?? '') + notChecked + (left.length ? `\n\nStill running in the background: ${left.join(', ')}.` : '') };
         },
       },
     ],

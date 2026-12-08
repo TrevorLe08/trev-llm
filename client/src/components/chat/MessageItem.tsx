@@ -4,7 +4,9 @@ import { askQuestions, planOf, proceedText, splitAnswers, type AskPlan, type Ask
 import { PlanCard, PlanChip } from '@/components/chat/PlanCard.tsx';
 import { WAIT_LEAD, WaitLine, WaitNote } from '@/components/chat/WaitLine.tsx';
 import { useStore } from '@/state/store.ts';
-import { deleteMessage, editAndSend, editInPlace, regenerate, send, switchBranch, roundsText } from '@/state/chat.ts';
+import { deleteMessage, editAndSend, editInPlace, folderKey, regenerate, send, switchBranch, roundsText } from '@/state/chat.ts';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/api/client.ts';
 import { AUTO, useModels, usePrices } from '@/state/models.ts';
 import ModelIcon from '@/components/models/ModelIcon.tsx';
 import { EffortTag, useReplyEffort } from '@/components/chat/ModelSwitch.tsx';
@@ -19,6 +21,7 @@ import Markdown from '@/components/chat/Markdown.tsx';
 import Thinking, { Elapsed } from '@/components/chat/Thinking.tsx';
 import { UserAvatar } from '@/components/profile/Profile.tsx';
 import StepsGroup from '@/components/chat/StepsGroup.tsx';
+import { undoRun } from '@/components/agent/RunPanel.tsx';
 import SummaryItem from '@/components/chat/SummaryItem.tsx';
 import StudioInChat from '@/components/chat/StudioInChat.tsx';
 import { FoundInChat } from '@/components/notebooks/WebResearch.tsx';
@@ -92,6 +95,13 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
   const quoted = m.role === 'user' ? /^((?:>.*(?:\n|$))+)\n?/.exec(content) : null;
   const rounds = live?.rounds ?? m.steps;
   const usedTools = !!rounds?.some((r) => r.calls.length);
+  // the steps of a finished agent reply that Go back can return to (in the folder's queries: an undo asks again)
+  const back = useQuery({
+    queryKey: [...folderKey(m.conversation_id), 'steps', m.id],
+    queryFn: () => api<number[]>(`/conversations/${m.conversation_id}/steps?reply=${encodeURIComponent(m.id)}`),
+    enabled: agent && !live && m.role === 'assistant' && usedTools,
+    staleTime: Infinity,
+  });
   // it started a Studio item or made a file: an answer about that has nothing to cite
   const madeSomething = !!rounds?.some((r) => r.calls.some((c) => c.name === 'studio_create' || c.name === 'nb_studio' || c.name === 'create_file' || c.name === 'notebook_create_note'));
   const reasoning = live?.reasoning ?? m.reasoning;
@@ -248,7 +258,7 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
             <div className="w-full min-w-0">
               {usedTools ? (
                 <div className="flex flex-col gap-2">
-                  <StepsGroup rounds={steps} live={!!live} perRound={perRound} />
+                  <StepsGroup rounds={steps} live={!!live} perRound={perRound} onBack={agent && !live ? (step) => void undoRun(m.conversation_id, m.id, undefined, { step }) : undefined} back={back.data} />
                   {planAsk && <Markdown text={planAsk} />}
                   {plan && <PlanCard conversationId={m.conversation_id} plan={plan} proceed={proceed} />}
                   {answer &&<Markdown text={answer} cites={m.stats?.sources} live={!!live} />}

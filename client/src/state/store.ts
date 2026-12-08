@@ -48,6 +48,7 @@ interface State {
   streaming: Streaming | null;
   narrow: boolean; // a window of half a PC screen or an iPad: side panels open over the page instead of beside it
   drawer: DrawerId | null; // narrow: the one panel open over the page (not kept; showSidebar & co. stay the wide choices)
+  taskTemplates: { name: string; text: string }[]; // agent tasks kept to give again (the chat box's + menu)
   tests: Record<string, TestResult>; // key: `${providerId}:${model}`, kept for this session only
 }
 
@@ -131,13 +132,14 @@ export const useStore = create<State>()(
       streaming: null,
       narrow: NARROW.matches,
       drawer: null,
+      taskTemplates: [],
       tests: {},
     }),
     {
       name: 'web-genai',
       version: 3,
-      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }) =>
-        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }),
+      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates }) =>
+        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
       // Before v2 a light/dark choice was stored as `dark`. Before v3 Personalization had its own custom instructions:
       // they join the default system prompt too.
@@ -175,6 +177,9 @@ export const toggleParams = () => (get().narrow ? toggleDrawer('info') : set((s)
 export const saveProfile = (profile: Profile) => set({ profile });
 export const setStyle = (patch: Partial<Style>) => set((s) => ({ style: { ...s.style, ...patch } }));
 export const setIntelligentUi = (intelligentUi: boolean) => set({ intelligentUi });
+// a template of the same name is replaced
+export const saveTaskTemplate = (name: string, text: string) => set((s) => ({ taskTemplates: [...s.taskTemplates.filter((t) => t.name !== name), { name, text }].sort((a, b) => a.name.localeCompare(b.name)) }));
+export const dropTaskTemplate = (name: string) => set((s) => ({ taskTemplates: s.taskTemplates.filter((t) => t.name !== name) }));
 export const toggleFold = (key: string) => set((s) => ({ folded: s.folded.includes(key) ? s.folded.filter((k) => k !== key) : [...s.folded, key] }));
 export const toggleSidebar = () => (get().narrow ? toggleDrawer('sidebar') : set((s) => ({ showSidebar: !s.showSidebar })));
 export const setSidebarWidth = (sidebarWidth: number) => set({ sidebarWidth });

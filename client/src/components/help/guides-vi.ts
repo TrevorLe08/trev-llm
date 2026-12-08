@@ -502,10 +502,10 @@ Trang nhớ project và lựa chọn của lần trước.
 - Đang chờ bạn thì nút **Code** có **chấm vàng**, lượt đó ở thanh bên có vòng xoay tới khi bạn trả lời; lượt đang chạy trong folder gập hoặc ở chế độ kia sẽ hiện biểu tượng đang chạy.
 - **Gõ thêm trong lúc chạy:** agent đọc tin của bạn trước bước kế tiếp.
 - **Stop** dừng lượt. **Continue** (trên khung chat) chạy tiếp, cả khi app khởi động lại giữa lượt.
-- Agent tự kiểm: sửa code thì phải chạy thử trước khi báo xong; viết ghi chú notebook thì phải đối chiếu lại với nguồn.
+- Agent tự kiểm: sửa code thì phải chạy thử trước khi báo xong; dự án có lệnh kiểm riêng (script \`test\`, \`build\`, \`typecheck\`, \`lint\`, pytest, cargo, go…) thì phải có một lệnh trong đó chạy qua, báo xong mà chưa qua thì câu trả lời có dòng **Not checked: …**. Viết ghi chú notebook thì phải đối chiếu lại với nguồn.
 - **Tự compact:** lượt dài thì bỏ bớt kết quả cũ, rồi tóm tắt nếu vẫn quá dài; chat hiện mốc **Agent compacted the conversation**. Tin cũ chỉ mờ đi, không bị xoá.
 
-Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, nút **Undo last run** và **Continue** khi cần. Panel bên phải có sáu tab, hiện thành một hàng icon (tab đang mở hiện tên):
+Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, nút **Undo last run** và **Continue** khi cần. Menu **+** của khung chat giữ **mẫu task**: **Save as a task template** lưu chữ đang có trong khung, chọn một mẫu thì chữ của nó được điền lại (dấu × bên cạnh để xoá mẫu). Panel bên phải có sáu tab, hiện thành một hàng icon (tab đang mở hiện tên):
 
 | Tab | Nội dung |
 |---|---|
@@ -513,21 +513,22 @@ Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, n
 | **Files** | File đã đổi, diff, Undo, cây folder |
 | **Commands** | Lệnh đang chạy ngầm (dev server, watcher) với output trực tiếp và nút **Stop**, rồi các lệnh đã chạy, mã thoát, output |
 | **Subagents** | Subagent chỉ đọc khi bạn yêu cầu tìm kiếm song song; ở **Ultracode**, ngoài subagent chỉ đọc còn có **Worker** subagent có thể sửa file và chạy lệnh theo từng vùng/thư mục tách biệt, có khoá ghi theo file và đi qua cùng thẻ duyệt (gắn nhãn \`[tên helper]\`). Chúng dùng model của lượt chạy (hoặc **Subagent model** đặt ở Models → Agent), subagent đọc thấp hơn một mức effort, worker giữ nguyên; ghi tên model trong tin nhắn ("dùng gemini flash cho subagent") thì agent chạy chúng bằng model đó, ở bất kỳ provider nào bạn được dùng. Mỗi subagent mở thành một tab ở dải trên khung chat |
-| **Cost** | Token và tiền của từng lượt, cùng giới hạn |
+| **Cost** | Token và tiền của từng lượt, giới hạn, và **Export report (Markdown)**: các task, bước đã làm, câu trả lời và file đã đổi trong một file |
 | **Info** | Như panel của chat thường |
 
 ## Xem lại thay đổi: tab Files
 
 - Danh sách file khác với lúc trước một lượt: **U** (mới), **M** (đã sửa), **D** (đã xoá), kèm số dòng thêm, bớt. Dòng đầu ghi tổng, ví dụ "4 files changed +8 −4".
-- Ô chọn đổi mốc so sánh: **All runs**, **Since run 2**… Danh sách đang hiện là những gì **Undo all** sẽ hoàn tác, trừ file bạn tự sửa (Undo giữ lại các file đó).
+- Ô chọn đổi mốc so sánh: **All runs**, **Since run 2**… Danh sách đang hiện là những gì **Undo all** sẽ hoàn tác, trừ file bạn tự sửa (Undo giữ lại các file đó). **Only run 2** (khi còn lượt sau) chỉ hoàn tác riêng lượt đó: file mà lượt sau hoặc bạn đã sửa lại thì được giữ.
 - Lấy từ ảnh chụp Git nên có cả file do **lệnh** tạo, sửa, xoá. Tự làm mới mỗi 5 giây khi lượt đang chạy.
 - **Bấm một file** để mở hộp review: đường dẫn theo thư mục, tab **Changes** (diff đỏ/xanh có số dòng), tab **File** (file như hiện giờ; Markdown được trình bày, ảnh hiện đúng ảnh), nút **Undo this file**.
-- **Cây folder** bên dưới có ô lọc theo tên: file đã đổi được tô màu kèm U/M/D, file đã xoá bị gạch, folder chứa file đã đổi có chấm. Rê chuột vào file \`.html\` hay \`.svg\` sẽ hiện nút quả cầu để mở thẳng trong trình duyệt của lượt chạy. Folder như \`node_modules\` hiện tên nhưng không mở.
+- **Cây folder** bên dưới có ô lọc: lọc theo tên file, và từ 2 chữ trở lên thì tìm cả các dòng trong file (**In files**, tối đa 100 dòng; bấm một dòng để mở file đó). Trong cây, file đã đổi được tô màu kèm U/M/D, file đã xoá bị gạch, folder chứa file đã đổi có chấm. Rê chuột vào file \`.html\` hay \`.svg\` sẽ hiện nút quả cầu để mở thẳng trong trình duyệt của lượt chạy. Folder như \`node_modules\` hiện tên nhưng không mở.
 
 ## Undo
 
 - Trước mỗi lượt, app chụp folder bằng Git trong **kho riêng của app**; kho \`.git\` của bạn không bị đụng.
-- **Undo last run** hoàn tác lượt cuối. Tab **Files** hoàn tác từ một lượt cũ (và các lượt sau nó) hoặc **từng file**.
+- **Undo last run** hoàn tác lượt cuối. Tab **Files** hoàn tác từ một lượt cũ (và các lượt sau nó), riêng một lượt, hoặc **từng file**.
+- **Quay lại một bước:** mở các bước của lượt chạy trong chat; bước có thể đã đổi file có nút **Go back to here**, đưa folder về đúng như sau bước đó (những gì làm sau nó, trong lượt đó và các lượt sau, bị hoàn tác). Các lượt chạy từ trước khi có tính năng này thì không có nút.
 - **Xoá tin nhắn cũng đưa folder về:** xoá một tin trong lượt agent thì tin đó và mọi thứ sau nó bị xoá. Hộp xác nhận có ba nút: **Cancel**, **Delete, keep files** (chỉ xoá tin), **Delete and restore files** (folder về như trước tin đó: file bị sửa, xoá được đưa lại; file mới tạo bị xoá). Lượt đang chạy thì phải **Stop** trước.
 - **File bạn tự sửa sau lượt chạy được giữ**, và app báo tên các file đó.
 - Chat có nhánh khác còn giữ một lượt chạy **sau** tin bị xoá thì app không đụng file và báo lý do; khi đó dùng tab Files.

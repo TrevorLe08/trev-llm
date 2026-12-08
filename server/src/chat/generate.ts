@@ -38,7 +38,7 @@ import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/note
 import { findSourcesTool } from './web-research.ts';
 import { appAgentTools, appPrompt } from '../agent/app.ts';
 import { callFromText, canonicalCall, normalizeToolResult } from '../agent/repair.ts';
-import { gitDir, markEnd, snapshot } from '../agent/snapshot.ts';
+import { gitDir, markEnd, READ_ONLY_TOOL, snapshot, stepTag } from '../agent/snapshot.ts';
 import { existsSync } from 'node:fs';
 import { savePlan } from '../agent/plans.ts';
 import { subAgentTool, type SubRound } from '../agent/sub.ts';
@@ -225,7 +225,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
   if (first) await nameChat(conv, first, assistantId, AbortSignal.any([ac.signal, AbortSignal.timeout(30_000)]));
   // without it Undo treats later changes as the run's (snapshot.ts); a chat deleted while it ran has none to keep
   if (snapped && get('SELECT 1 FROM conversations WHERE id = ?', conv.id))
-    await markEnd(conv.id, conversationDirs(conv)).catch((err: Error) => send('error', { message: `The end of this run could not be saved for Undo (${err.message}): Undo will keep the files changed since it started.` }));
+    await markEnd(conv.id, conversationDirs(conv), assistantId).catch((err: Error) => send('error', { message: `The end of this run could not be saved for Undo (${err.message}): Undo will keep the files changed since it started.` }));
   // said too late for any step (no await from here to endJob, after which /say answers 409)
   for (const text of job.inbox.splice(0)) send('error', { message: `The run ended before it read your message "${text.slice(0, 80)}": send it again as a new message.` });
   if (parked && !ac.signal.aborted) park(parked); // before `done`, so the view it sends says the run waits
@@ -1123,6 +1123,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           if (shown.length) apiMessages.push({ role: 'user', content: shown });
           if (agent) pruneOldImages(apiMessages, 2);
           if (ac.signal.aborted || error) break;
+          // the folder as this step left it, for Go back to it (a step that only read has nothing to go back to)
+          if (snapped && round.calls.some((c) => !READ_ONLY_TOOL.test(c.name)))
+            await snapshot(conv.id, dirs, stepTag(assistantId, rounds.filter((r) => r.calls.length).length)).catch(() => undefined);
           rounds.push({ content: '', calls: [] });
           send('round', {});
           // An agent's finish or ask_user: its text is the answer, and the run ends here ('ask': it waits for the user).

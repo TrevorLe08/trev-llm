@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, Link } from 'react-router';
 import { toast } from 'sonner';
-import { AlertTriangle, ArrowUp, BookOpenText, Cloud, Paperclip, Plus, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, ArrowUp, BookOpenText, BookmarkPlus, Cloud, FileText, Paperclip, Plus, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X, type LucideIcon } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { showError, toggleOverview, toggleSearchFirst, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
+import { dropTaskTemplate, saveTaskTemplate, showError, toggleOverview, toggleSearchFirst, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
+import { ask } from '@/components/layout/AskDialog.tsx';
 import { compact, say, send, setConversationApproval, stop } from '@/state/chat.ts';
 import { selectedModel } from '@/state/models.ts';
 import { conversationQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
@@ -66,6 +67,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   // an agent run working here takes messages without being stopped: they go in before its next step
   const runBusy = useStore((s) => chat?.agent_dir != null && !!conversationId && s.streaming?.conversationId === conversationId);
   const [text, setText] = useState('');
+  const templates = useStore((s) => s.taskTemplates);
   const [quote, setQuote] = useState(''); // Reply in the chat's right-click menu: sent as a Markdown quote before the text
   const [files, setFiles] = useState<Attachment[]>([]);
   const fileBytes = useRef(new Map<string, number>());
@@ -530,6 +532,38 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
                   <Switch checked={w.on} tabIndex={-1} aria-hidden className="pointer-events-none" />
                 </DropdownMenuItem>
               ))}
+              {isAgent && (
+                <>
+                  <DropdownMenuSeparator />
+                  {templates.map((t) => (
+                    <DropdownMenuItem key={t.name} onSelect={() => setText(t.text)} className="group gap-3 rounded-lg px-2.5 py-2" title={t.text.slice(0, 300)}>
+                      <FileText />
+                      <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                      <button
+                        type="button"
+                        className="rounded p-0.5 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus:opacity-100 hover:text-destructive"
+                        onClick={(e) => (e.stopPropagation(), e.preventDefault(), dropTaskTemplate(t.name))}
+                        aria-label={`Delete the template ${t.name}`}
+                        title="Delete this template"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuItem
+                    disabled={!text.trim()}
+                    onSelect={() =>
+                      void ask({ title: 'Save this task as a template', description: 'It shows in this menu in every agent run; picking it puts the text in the chat box.', input: text.trim().split('\n')[0].slice(0, 40), confirm: 'Save' }).then(
+                        (name) => name?.trim() && saveTaskTemplate(name.trim(), text),
+                      )
+                    }
+                    className="gap-3 rounded-lg px-2.5 py-2"
+                    title={text.trim() ? 'Keep what is in the chat box, to give it again later' : 'Write the task in the chat box first'}
+                  >
+                    <BookmarkPlus /> Save as a task template
+                  </DropdownMenuItem>
+                </>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
           <input

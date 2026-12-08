@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Undo2 } from 'lucide-react';
 import type { Round } from '@/types.ts';
 import { cn, fmtDuration } from '@/lib/utils';
 import Markdown from '@/components/chat/Markdown.tsx';
@@ -78,10 +78,18 @@ function LiveWorkBlock({ seg, lastRoundIdx, active }: { seg: Extract<LiveSegment
 // fold into one consolidated group.
 // A reply with a checklist (todo_write) shows it as a block of its own (TodoBlock), not as steps: while it runs, the
 // rounds done are above it and the round going on (its thinking, note and calls) below, as Claude Code pins its list.
-export default function StepsGroup({ rounds, live, perRound }: { rounds: Round[]; live: boolean; perRound: boolean }) {
+// onBack, back: an agent run with a folder, done: Go back to its steps in `back`, those the server saved a snapshot after
+// (server snapshot.ts: n counts the reply's steps that called tools).
+export default function StepsGroup({ rounds, live, perRound, onBack, back }: { rounds: Round[]; live: boolean; perRound: boolean; onBack?: (step: number) => void; back?: number[] }) {
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
   const todo = latestTodo(rounds.flatMap((r) => r.calls));
   const steps = todo ? rounds.map((r) => ({ ...r, calls: r.calls.filter((c) => c.name !== 'todo_write') })) : rounds;
+  const backTo = new Map<Round, number>(); // a step shown -> its number, when there is a snapshot to go back to
+  let called = 0;
+  rounds.forEach((r, i) => {
+    if (r.calls.length) called++;
+    if (r.calls.length && back?.includes(called)) backTo.set(steps[i], called);
+  });
 
   if (live) {
     const lastRoundIdx = rounds.length - 1;
@@ -159,6 +167,16 @@ export default function StepsGroup({ rounds, live, perRound }: { rounds: Round[]
               {r.calls.map((c) => (
                 <ToolCallCard key={c.id} call={c} live={false} />
               ))}
+              {onBack && backTo.has(r) && (
+                <button
+                  type="button"
+                  className="flex items-center gap-1 self-end text-xs text-muted-foreground hover:text-foreground"
+                  onClick={() => onBack(backTo.get(r)!)}
+                  title="Put the folder back as it was right after this step: what came after it, in this run and later ones, is undone"
+                >
+                  <Undo2 className="size-3.5" /> Go back to here
+                </button>
+              )}
             </div>
           ))}
         </div>

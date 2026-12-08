@@ -502,10 +502,10 @@ The page remembers the last project and choices.
 - While a run waits for you, the **Code** switch has a **yellow dot** and the run in the sidebar shows a spinner until you answer; runs working in folded folders or the other mode show a working animation.
 - **Type while it runs:** the agent reads your message before its next step.
 - **Stop** ends the run. **Continue** (over the chat box) carries on, also after the app restarted mid-run.
-- The agent checks itself: after changing code it must run something before it says it's done; after writing a notebook note it must check it against the sources.
+- The agent checks itself: after changing code it must run something before it says it's done; when the project has its own checks (a \`test\`, \`build\`, \`typecheck\` or \`lint\` script, pytest, cargo, go…) one of them must pass, and if it finishes without that, its answer ends with **Not checked: …**. After writing a notebook note it must check it against the sources.
 - **Auto-compact:** a long run drops old results, then summarises if still too long; the chat shows **Agent compacted the conversation**. Old messages only fade, they are not deleted.
 
-The strip over the run's chat box shows its folder, **Browser**, **Undo last run**, and **Continue** when needed. The right panel has six tabs, shown as a row of icons (the open one shows its name):
+The strip over the run's chat box shows its folder, **Browser**, **Undo last run**, and **Continue** when needed. The **+** menu of the chat box keeps **task templates**: **Save as a task template** keeps what is in the box, and picking a template puts its text back (the × beside it deletes it). The right panel has six tabs, shown as a row of icons (the open one shows its name):
 
 | Tab | Content |
 |---|---|
@@ -513,21 +513,22 @@ The strip over the run's chat box shows its folder, **Browser**, **Undo last run
 | **Files** | Changed files, diffs, Undo, the folder tree |
 | **Commands** | Commands still running in the background (dev servers, watchers) with their live output and **Stop**, then the commands run, exit codes, output |
 | **Subagents** | Read-only subagents when you ask for parallel searches; in **Ultracode**, also scoped **Worker** subagents that edit files and run commands in non-overlapping modules or folders with per-file locks and the same approval card (\`[helperName]\` prefix). They use the run's model (or the **Subagent model** set on Models → Agent), a readers one effort level lower, workers the same; name a model in your message ("use gemini flash for the subagents") and the agent runs them on it, from any provider you may use. Each opens as a tab in the strip over the chat box |
-| **Cost** | Tokens and money per run, and the limits |
+| **Cost** | Tokens and money per run, the limits, and **Export report (Markdown)**: the tasks, their steps, answers and changed files as one file |
 | **Info** | Like an ordinary chat's panel |
 
 ## Reviewing changes: the Files tab
 
 - The files that differ from before a run: **U** (new), **M** (changed), **D** (deleted), with lines added and removed. The first line sums up, e.g. "4 files changed +8 −4".
-- The menu picks what to compare with: **All runs**, **Since run 2**… The list shown is what **Undo all** undoes, except files you changed yourself, which Undo keeps.
+- The menu picks what to compare with: **All runs**, **Since run 2**… The list shown is what **Undo all** undoes, except files you changed yourself, which Undo keeps. **Only run 2** (when later runs exist) undoes that run alone: a file a later run or you changed again is kept.
 - It comes from Git snapshots, so it includes files that **commands** created, changed or deleted. It refreshes every 5 seconds while a run is going.
 - **Click a file** for the review box: its path folder by folder, a **Changes** tab (red/green diff with line numbers), a **File** tab (the file as it is now; Markdown rendered, pictures shown), and **Undo this file**.
-- **The folder tree** below has a name filter: changed files are coloured with U/M/D, deleted ones struck through, folders holding changes get a dot. Hovering an \`.html\` or \`.svg\` file shows a globe button to open it straight in the run's browser. Folders like \`node_modules\` show but don't open.
+- **The folder tree** below has a filter: it matches file names, and from 2 letters also the lines inside the files (**In files**, up to 100 lines; click one to open its file). In the tree, changed files are coloured with U/M/D, deleted ones struck through, folders holding changes get a dot. Hovering an \`.html\` or \`.svg\` file shows a globe button to open it straight in the run's browser. Folders like \`node_modules\` show but don't open.
 
 ## Undo
 
 - Before each run the app snapshots the folder with Git, in **the app's own repository**; your \`.git\` is never touched.
-- **Undo last run** undoes the last run. The **Files** tab undoes from an older run (and every run after it) or **one file**.
+- **Undo last run** undoes the last run. The **Files** tab undoes from an older run (and every run after it), one run alone, or **one file**.
+- **Go back to a step:** open a run's steps in the chat; a step that may have changed files has **Go back to here**, which puts the folder back as that step left it (what came after it, in that run and later ones, is undone). Runs from before this existed don't have it.
 - **Deleting a message puts the folder back too:** deleting a message in an agent run removes it and everything after it. The dialog has three buttons: **Cancel**, **Delete, keep files** (messages only), **Delete and restore files** (the folder returns to how it was before that message: changed and deleted files come back, new files are removed). Stop a running run first.
 - **Files you changed yourself after a run are kept**, and the app names them.
 - If another branch of the chat still holds a run **after** the deleted message, the app leaves the files alone and says why; use the Files tab then.

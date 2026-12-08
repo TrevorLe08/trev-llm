@@ -18,6 +18,9 @@ import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import { PlanView, useOpenPlan } from '@/components/chat/PlanCard.tsx';
 import { planOf, type AskPlan } from '@/lib/ask.ts';
 import { latestTodo } from '@/lib/tool-label.ts';
+import { runReport, type ChangedFile } from '@/lib/run-report.ts';
+import { downloadBlob } from '@/lib/study-export.ts';
+import { Button } from '@/components/ui/button';
 import { Elapsed } from '@/components/chat/Thinking.tsx';
 import { HelperIcon, helperBusy, helperName } from '@/components/agent/HelperChat.tsx';
 import type { ConvView, Message, ToolCall } from '@/types.ts';
@@ -25,15 +28,24 @@ import PanelHeader from '@/components/layout/PanelHeader.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 
 // Undoes what reply `messageId` and every later one did to the folder (`paths`: only those files), after asking.
-export async function undoRun(conversationId: string, messageId: string, paths?: string[]) {
+// `step`: back to the folder as that step of the reply left it. `alone`: that reply only, the later ones kept.
+export async function undoRun(conversationId: string, messageId: string, paths?: string[], how: { step?: number; alone?: boolean } = {}) {
   const ok = await ask({
-    title: paths ? `Undo the changes to ${paths.join(', ')}?` : 'Undo this run?',
-    description: `${paths ? 'The file comes back as it was before this run' : 'Files this run (and any later one) changed or deleted come back as they were before it, and files it created are deleted'}. Files you changed yourself since are kept. Commands it ran (installs, files outside the folder) cannot be undone.`,
-    confirm: 'Undo',
+    title: how.step ? `Go back to step ${how.step}?` : how.alone ? 'Undo only this run?' : paths ? `Undo the changes to ${paths.join(', ')}?` : 'Undo this run?',
+    description: `${
+      how.step
+        ? 'The folder goes back to how it was right after this step: what the run did after it, and every later run, is undone'
+        : how.alone
+          ? 'What this run changed comes back as it was before it, and files it created are deleted. Later runs stay: a file one of them changed again is kept'
+          : paths
+            ? 'The file comes back as it was before this run'
+            : 'Files this run (and any later one) changed or deleted come back as they were before it, and files it created are deleted'
+    }. Files you changed yourself since are kept. Commands it ran (installs, files outside the folder) cannot be undone.`,
+    confirm: how.step ? 'Go back' : 'Undo',
     destructive: true,
   });
   if (ok === null) return;
-  const r = await guard(() => api<Undone>(`/conversations/${conversationId}/undo`, 'POST', { messageId, paths }));
+  const r = await guard(() => api<Undone>(`/conversations/${conversationId}/undo`, 'POST', { messageId, paths, ...how }));
   if (!r) return;
   toast.success(`Undone: ${undoneText(r)}`);
   void queryClient.invalidateQueries({ queryKey: folderKey(conversationId) });
@@ -198,6 +210,12 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
     }
   })();
 
+  // the run as Markdown, with the files that differ from before its first run when it has a folder
+  const exportReport = async () => {
+    const changed = data.conversation.agent_dir ? ((await api<{ files: ChangedFile[] }>(`/conversations/${conversationId}/changes`).catch(() => null))?.files ?? []) : [];
+    downloadBlob(`${data.conversation.title || 'Agent run'}.md`, new Blob([runReport(data, changed)], { type: 'text/markdown;charset=utf-8' }));
+  };
+
   return (
     <div className="flex h-full flex-col bg-sidebar/50">
       <PanelHeader
@@ -273,7 +291,7 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
           </section>
         )}
 
-        {tab === 'files' && <FilesTab conversationId={conversationId} replies={replies.map((r) => r.id)} busy={busy} touched={touched} onUndo={(id, paths) => void undoRun(conversationId, id, paths)} show={showFile} onShown={fileShown} />}
+        {tab === 'files' && <FilesTab conversationId={conversationId} replies={replies.map((r) => r.id)} busy={busy} touched={touched} onUndo={(id, paths, alone) => void undoRun(conversationId, id, paths, { alone })} show={showFile} onShown={fileShown} />}
 
         {tab === 'commands' && jobs.some((j) => j.code === null && j.url) && (
           <section className="space-y-2" aria-label="Servers">
@@ -384,6 +402,9 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
 
         {tab === 'cost' && (
           <>
+            <Button variant="outline" size="sm" className="h-8 text-xs" disabled={busy} onClick={() => void exportReport()} title="The tasks, the steps they took, what they answered and the files they changed, as a Markdown file">
+              <FileText /> Export report (Markdown)
+            </Button>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
               <dt className="text-muted-foreground">Spent</dt>
               <dd className="font-medium tabular-nums">

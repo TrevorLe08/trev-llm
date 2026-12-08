@@ -18,7 +18,7 @@ const { endJob, startJob } = await import('../../src/core/jobs.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { conversations, messages } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { agentOptions, agentTools, ultraOptions, dropOldResults, agentBudget, todoNudge, TODO_NUDGE, editText, inDir, pruneOldImages, psAnd, syntaxNote, isCheck, RUN_ENV } = await import('../../src/agent/tools.ts');
+const { agentOptions, agentTools, ultraOptions, dropOldResults, agentBudget, todoNudge, TODO_NUDGE, editText, inDir, pruneOldImages, psAnd, syntaxNote, isCheck, isProjectCheck, projectChecks, RUN_ENV } = await import('../../src/agent/tools.ts');
 const { browserTools } = await import('../../src/agent/browser.ts');
 const { webTools } = await import('../../src/agent/web.ts');
 const { canonicalCall, normalizeToolResult } = await import('../../src/agent/repair.ts');
@@ -473,6 +473,48 @@ test('Undo undoes what the run did (CRLF byte for byte, new files gone) and keep
   assert.equal((await post(`/conversations/${conv.id}/undo`, { messageId: 'nope' })).status, 404);
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
   assert.ok(!existsSync(path.join(dataDir, 'agent-git', conv.id))); // the undo history goes with the run
+});
+
+test('Undo of one reply alone keeps what later runs did, and Go back to a step undoes what came after that step', async (t) => {
+  // two runs: the first changes a.txt then b.txt in two steps, the second changes b.txt and c.txt
+  const twoRuns = async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-steps-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    for (const f of ['a', 'b', 'c']) writeFileSync(path.join(dir, `${f}.txt`), f);
+    const conv = JSON.parse((await post('/conversations', { agentDir: dir, agent: { approval: 'all' } })).text).conversation;
+    const turn = async (steps: [() => void, string][]) => {
+      reply = (b) => {
+        if (!b.tools) return { content: 'Title' };
+        const step = steps.shift();
+        if (!step) return { call: { name: 'finish', args: { summary: 'Done.' } } };
+        step[0](); // what the step does to the folder
+        return { call: { name: 'ws_write', args: { path: step[1], content: 'x' } } };
+      };
+      await post(`/conversations/${conv.id}/messages`, { providerId: 'lm', model: 'small', content: 'go' });
+      return (await lastReply(conv.id)).id as string;
+    };
+    const put = (f: string, s: string) => () => writeFileSync(path.join(dir, f), s);
+    const r1 = await turn([
+      [put('a.txt', 'r1'), 'n1.txt'],
+      [put('b.txt', 'r1'), 'n2.txt'],
+    ]);
+    await turn([[() => (put('b.txt', 'r2')(), put('c.txt', 'r2')()), 'n3.txt']]);
+    const read = (f: string) => (existsSync(path.join(dir, f)) ? readFileSync(path.join(dir, f), 'utf8') : null);
+    return { conv, r1, read };
+  };
+  const alone = await twoRuns();
+  const r = await post(`/conversations/${alone.conv.id}/undo`, { messageId: alone.r1, alone: true });
+  assert.deepEqual(JSON.parse(r.text), { restored: ['a.txt'], removed: ['n1.txt', 'n2.txt'], kept: ['b.txt'] }); // b.txt: the second run changed it again
+  assert.deepEqual(['a.txt', 'b.txt', 'c.txt', 'n1.txt', 'n3.txt'].map(alone.read), ['a', 'r2', 'r2', null, 'x']);
+
+  const back = await twoRuns();
+  assert.deepEqual(await (await fetch(`${base}/conversations/${back.conv.id}/steps?reply=${back.r1}`)).json(), [1, 2]); // finish changed nothing: no step 3
+  const s = await post(`/conversations/${back.conv.id}/undo`, { messageId: back.r1, step: 1 });
+  assert.deepEqual(JSON.parse(s.text), { restored: ['b.txt', 'c.txt'], removed: ['n2.txt', 'n3.txt'], kept: [] });
+  assert.deepEqual(['a.txt', 'b.txt', 'c.txt', 'n1.txt', 'n2.txt'].map(back.read), ['r1', 'b', 'c', 'x', null]); // as step 1 left it
+  const none = await post(`/conversations/${back.conv.id}/undo`, { messageId: back.r1, step: 3 }); // finish changed nothing: no snapshot
+  assert.deepEqual([none.status, JSON.parse(none.text).error], [404, 'This step has no snapshot to go back to']);
+  for (const c of [alone.conv, back.conv]) await fetch(`${base}/conversations/${c.id}`, { method: 'DELETE' });
 });
 
 test('Undo of a run whose end was not marked keeps every file unless the user picks them, and copies no big file that came since', async (t) => {
@@ -1133,6 +1175,50 @@ test('a command that only looks, installs or prints a version is not a check; a 
     assert.equal(isCheck(c), false, c);
   for (const c of ['npm test', 'pnpm --filter server test', 'g++ main.cpp -o main.exe && ./main.exe', 'python test.py', 'npx tsc --noEmit', 'cd client && npm run build', 'curl http://localhost:3000/api', '.\\main.exe', 'git status; npm test', `node -e "require('./src/app.js').run()"`, 'python -c "import app; app.main()"', '"C:\\tools\\app.exe" --check', 'cargo test', 'go build ./...'])
     assert.equal(isCheck(c), true, c);
+});
+
+test("the Files tab finds a text in the folder's files, line by line", async () => {
+  const conv = await newRun();
+  const r = await (await fetch(`${base}/conversations/${conv.id}/grep?q=${encodeURIComponent('RETURN 1')}`)).json();
+  assert.deepEqual(r.hits.find((h: { path: string }) => h.path === 'src/main.cpp'), { path: 'src/main.cpp', line: 2, text: 'return 1;' });
+  assert.equal(r.more, false);
+  assert.equal((await fetch(`${base}/conversations/${conv.id}/grep?q=x`)).status, 400); // too short to look for
+  await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
+});
+
+test("a project's own checks: a check script or a test, build or type tool, however it is started", () => {
+  const scripts = new Set(['test', 'build']);
+  for (const c of ['npm test', 'npm t', 'cd client && npm run build', 'npx tsc --noEmit -p .', 'npx tsx --test "tests/**/*.test.ts"', 'python -m pytest -q', 'pytest tests/test_a.py', 'cargo test', 'go vet ./...', 'dotnet build', 'yarn build'])
+    assert.equal(isProjectCheck(c, scripts), true, c);
+  for (const c of ['node app.js', 'npm run start', 'npm install', 'python main.py', 'curl http://localhost:3000', 'npm test | tail -5', 'npm test; git status', 'git status'])
+    assert.equal(isProjectCheck(c, scripts), false, c);
+});
+
+test("with the project's own checks, finish wants one of them passed after the change, and says when it was let through without", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'trev-checks-'));
+  writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'node test.js', build: 'node test.js', start: 'node a1.js' } }));
+  mkdirSync(path.join(dir, 'api'));
+  writeFileSync(path.join(dir, 'api', 'Cargo.toml'), '');
+  mkdirSync(path.join(dir, 'node_modules', 'x'), { recursive: true });
+  writeFileSync(path.join(dir, 'node_modules', 'x', 'package.json'), JSON.stringify({ scripts: { test: 'x' } })); // not the project's
+  writeFileSync(path.join(dir, 'test.js'), 'process.exit(1)');
+  assert.deepEqual(projectChecks([dir]).names, ['npm test', 'npm run build', 'cargo test (in api)']);
+  assert.deepEqual(projectChecks([mkdtempSync(path.join(tmpdir(), 'trev-none-'))]).names, []);
+  const t = new Map(agentTools(dir, 'all'));
+  const call = (name: string, a: Record<string, unknown>) => t.get(name)!.run(a, none);
+  await call('ws_write', { path: 'a1.js', content: 'console.log(1)' });
+  assert.equal((await call('run_command', { command: 'node a1.js' })).ok, true); // ran, but it is not the project's check
+  assert.match((await call('finish', { summary: 'Done.' })).text, /have not run the project's checks since\. Run them with run_command and fix what fails: npm test, npm run build, cargo test \(in api\)\. Running one file/);
+  await call('ws_write', { path: 'a2.js', content: 'console.log(2)' }); // a new change is asked about again
+  assert.equal((await call('run_command', { command: 'npm test' })).ok, false);
+  assert.match((await call('finish', { summary: 'Done.' })).text, /the project's check `npm test` failed since\. Fix what fails \(the code, not the test\)/);
+  const through = await call('finish', { summary: 'Done.' });
+  assert.deepEqual([through.ok, through.text], [true, 'Done.\n\nNot checked: `npm test` failed after the last change.']);
+  writeFileSync(path.join(dir, 'test.js'), 'process.exit(0)');
+  await call('ws_write', { path: 'a3.js', content: 'console.log(3)' });
+  assert.equal((await call('run_command', { command: 'npm test' })).ok, true);
+  assert.deepEqual(await call('finish', { summary: 'Done.' }), { ok: true, text: 'Done.' });
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test('finish counts as checked only a build, run or test that passed, or a page opened since the change, not git, a version or a server start', async () => {

@@ -47,7 +47,7 @@ const ROW = 'group flex h-7 w-full items-center gap-1.5 rounded-md px-1 text-lef
 // before a run (each opens as a diff, each can be undone), and the folder's tree with those files marked. What the
 // list shows is what Undo takes back.
 // show: a file to open now (named in the chat), then onShown
-export default function FilesTab({ conversationId, replies, busy, touched, onUndo, show, onShown }: { conversationId: string; replies: string[]; busy: boolean; touched: string[]; onUndo: (replyId: string, paths?: string[]) => void; show?: string | null; onShown?: () => void }) {
+export default function FilesTab({ conversationId, replies, busy, touched, onUndo, show, onShown }: { conversationId: string; replies: string[]; busy: boolean; touched: string[]; onUndo: (replyId: string, paths?: string[], alone?: boolean) => void; show?: string | null; onShown?: () => void }) {
   const [picked, setPicked] = useState<string>(); // the reply to compare with; none: the first
   const [filter, setFilter] = useState('');
   const [open, setOpen] = useState<string | null>(null); // the file shown
@@ -99,6 +99,17 @@ export default function FilesTab({ conversationId, replies, busy, touched, onUnd
   const del = files.reduce((n, c) => n + (c.del ?? 0), 0);
   const q = filter.trim().toLowerCase();
   const found = q ? (tree.data?.files ?? []).filter((p) => !p.endsWith('/') && p.toLowerCase().includes(q)).slice(0, 200) : null;
+  // the same text in the files' lines, once typing pauses
+  const [grepQ, setGrepQ] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setGrepQ(filter.trim()), 300);
+    return () => clearTimeout(t);
+  }, [filter]);
+  const grep = useQuery({
+    queryKey: [...folderKey(conversationId), 'grep', grepQ, replies.length, busy],
+    queryFn: () => api<{ hits: { path: string; line: number; text: string }[]; more: boolean }>(`/conversations/${conversationId}/grep?q=${encodeURIComponent(grepQ)}`),
+    enabled: grepQ.length >= 2,
+  });
 
   const [, setParams] = useSearchParams();
   const fileRow = (path: string, depth = 0, whole = false) => {
@@ -143,8 +154,8 @@ export default function FilesTab({ conversationId, replies, busy, touched, onUnd
           if (e.key === 'Enter' && found?.[0]) setOpen(found[0]);
           if (e.key === 'Escape' && filter) (e.stopPropagation(), setFilter(''));
         }}
-        placeholder="Go to file… (Ctrl+P)"
-        aria-label="Filter files"
+        placeholder="Go to file or find in files… (Ctrl+P)"
+        aria-label="Filter files and find in them"
         className="h-8 text-sm"
       />
       {tree.error ? (
@@ -152,7 +163,38 @@ export default function FilesTab({ conversationId, replies, busy, touched, onUnd
       ) : !tree.data ? (
         <Spinner className="mx-auto size-5 text-muted-foreground" />
       ) : found ? (
-        <ul>{found.length ? found.map((p) => fileRow(p, 0, true)) : <li className="px-1 text-muted-foreground">No file matches.</li>}</ul>
+        <>
+          <ul>{found.length ? found.map((p) => fileRow(p, 0, true)) : <li className="px-1 text-muted-foreground">No file name matches.</li>}</ul>
+          {q.length >= 2 && (
+            <section aria-label="Found in files">
+              <p className="px-1 pt-1 text-xs font-medium text-muted-foreground">In files</p>
+              {grep.error ? (
+                <p className="px-1 text-muted-foreground">{grep.error.message}</p>
+              ) : !grep.data || grepQ !== filter.trim() ? (
+                <Spinner className="mx-auto size-4 text-muted-foreground" />
+              ) : grep.data.hits.length ? (
+                <ul>
+                  {grep.data.hits.map((h) => (
+                    <li key={`${h.path}:${h.line}`}>
+                      <button type="button" className={ROW} onClick={() => setOpen(h.path)} title={`${h.path}:${h.line}`}>
+                        <FileIcon name={h.path} className="size-4" />
+                        <span className="min-w-0 flex-1 truncate">
+                          <span className="text-muted-foreground">
+                            {base(h.path)}:{h.line}
+                          </span>{' '}
+                          {h.text}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="px-1 text-muted-foreground">No line contains it.</p>
+              )}
+              {grep.data?.more && <p className="px-1 text-xs text-muted-foreground">Only the first 100 lines: type something more specific.</p>}
+            </section>
+          )}
+        </>
       ) : (
         <ul key={shut}>
           <Folder dir={folderTree(tree.data.files, files)} depth={0} fileRow={fileRow} />
@@ -197,6 +239,11 @@ export default function FilesTab({ conversationId, replies, busy, touched, onUnd
               <Button variant="ghost" size="sm" className="h-8 text-xs" disabled={busy || !files.length} onClick={() => onUndo(from)} title="Put the folder back as it was then: every file in this list">
                 <Undo2 /> Undo all
               </Button>
+              {review.runs.indexOf(from) < review.runs.length - 1 && (
+                <Button variant="ghost" size="sm" className="h-8 text-xs" disabled={busy} onClick={() => onUndo(from, undefined, true)} title="Undo what this run did, and keep what the later runs did">
+                  Only run {replies.indexOf(from) + 1}
+                </Button>
+              )}
             </div>
             <p className="flex items-center gap-2 text-xs text-muted-foreground">
               {files.length} file{files.length === 1 ? '' : 's'} changed <LineCounts add={add} del={del} />

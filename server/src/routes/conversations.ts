@@ -11,10 +11,10 @@ import { getProject } from '../chat/projects.ts';
 import { children, descend } from '../chat/tree.ts';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { AgentOptions, agentFolder, agentFolders, agentOptions, inWorkspace, readText, walk, workspaceRoots } from '../agent/tools.ts';
+import { AgentOptions, agentFolder, agentFolders, agentOptions, agentTools, inWorkspace, readText, walk, workspaceRoots } from '../agent/tools.ts';
 import { conversationDirs, getAgentProject, parseAgentProject } from './agent-projects.ts';
 import { awaitsDecision } from '../tools/index.ts';
-import { dropSnapshots, hasGit, review, undo } from '../agent/snapshot.ts';
+import { dropSnapshots, hasGit, replySteps, review, stepTag, undo } from '../agent/snapshot.ts';
 import { jobsIn, stopBackground } from '../agent/background.ts';
 import { readPlan } from '../agent/plans.ts';
 import { cancelWait } from '../agent/waits.ts';
@@ -177,14 +177,35 @@ conversations.delete('/:id', (req, res) => {
 });
 
 // An agent run: undoes what reply `messageId` and every later one did to the folder (`paths`: just those files).
+// `step`: goes back to the folder as that step of the reply left it instead (what came after it is undone). `alone`: undoes
+// that reply only; files a later run or the user changed again are kept.
 conversations.post('/:id/undo', async (req, res) => {
-  const { messageId, paths } = z.object({ messageId: z.string(), paths: z.array(z.string().min(1)).min(1).max(1000).optional() }).parse(req.body);
+  const b = z
+    .object({ messageId: z.string(), paths: z.array(z.string().min(1)).min(1).max(1000).optional(), step: z.number().int().min(1).optional(), alone: z.boolean().optional() })
+    .parse(req.body);
   const c = getConversation(req.params.id);
   const dirs = conversationDirs(c);
   if (!dirs.length) throw new HttpError(400, 'Only an agent run with a folder can be undone');
   if (activeJob(c.id)) throw new HttpError(409, 'Stop the run first');
-  if (!allMessages(c.id).some((m) => m.id === messageId && m.role === 'assistant')) throw new HttpError(404, 'Reply not found');
-  res.json(await undo(c.id, dirs, messageId, paths));
+  const replies = allMessages(c.id)
+    .filter((m) => m.role === 'assistant')
+    .sort((x, y) => x.created_at - y.created_at);
+  const at = replies.findIndex((m) => m.id === b.messageId);
+  if (at < 0) throw new HttpError(404, 'Reply not found');
+  // its end; a reply from before ends were tagged ends where the next one began
+  const until = b.alone ? [`${b.messageId}.end`, ...(replies[at + 1] ? [replies[at + 1].id] : [])] : undefined;
+  const tag = b.step ? stepTag(b.messageId, b.step) : b.messageId;
+  res.json(await undo(c.id, dirs, tag, b.paths, until).catch((err: Error) => {
+    throw new HttpError(404, b.step && /no snapshot/.test(err.message) ? 'This step has no snapshot to go back to' : err.message);
+  }));
+});
+
+// The steps of reply `reply` that Go back can return to: a snapshot was saved after each.
+conversations.get('/:id/steps', async (req, res) => {
+  const { reply } = z.object({ reply: z.string().min(1).max(100) }).parse(req.query);
+  const c = getConversation(req.params.id);
+  const dirs = conversationDirs(c);
+  res.json(dirs.length && isSafeId(reply) ? await replySteps(c.id, dirs, reply).catch(() => []) : []);
 });
 
 // Cancel wait: a run parked on a background command (command_wait) no longer goes on by itself; the command runs on.
@@ -283,6 +304,19 @@ conversations.get('/:id/files', (req, res) => {
     for (const f of entries) files.push(`${r.name}/${f}`);
   }
   res.json({ files: files.slice(0, MAX_TREE), more: more || files.length >= MAX_TREE });
+});
+
+// Find in files: the lines of the folder's files that contain `q` (case ignored), found as the agent's ws_search finds them.
+conversations.get('/:id/grep', async (req, res) => {
+  const { dirs } = foldersOf(req.params.id);
+  const { q } = z.object({ q: z.string().trim().min(2).max(200) }).parse(req.query);
+  const r = await new Map(agentTools(dirs)).get('ws_search')!.run({ query: q }, AbortSignal.timeout(15_000));
+  if (!r.ok) throw new HttpError(400, r.text);
+  const hits = r.text.split('\n').flatMap((l) => {
+    const m = /^(.+?):(\d+): (.*)$/.exec(l);
+    return m ? [{ path: m[1], line: Number(m[2]), text: m[3] }] : [];
+  });
+  res.json({ hits, more: r.text.includes('…[stopped at') });
 });
 
 // The commands the agent left running in the folder (run_command with background), and Stop for one.
