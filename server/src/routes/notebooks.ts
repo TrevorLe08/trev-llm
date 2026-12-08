@@ -7,15 +7,16 @@ import { all, get, run, tx, UPLOAD_DIR, type AttachmentRow, type NotebookRow } f
 import { HttpError, isSafeId } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
-import { MAX_SOURCES, addNote, getNotebook, notebookSources, readable, saveNote, uniqueName } from '../chat/notebooks.ts';
+import { MAX_SOURCES, addNote, getNotebook, keepNoteVersion, notebookSources, noteVersions, readable, saveNote, uniqueName, VERSION_ID } from '../chat/notebooks.ts';
 import { checkPaidRequest } from '../chat/paid-guard.ts';
 import { assertMayUse, localOnlyMode } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
 import { attachment, deckPptx, fileName, layoutDeck, LOOKS, slidePng, type Deck } from '../chat/slides.ts';
-import { audioDir, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, POSTER_STYLES, recordAgain, retryStudio, reviseSlide, undoRevise, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
+import { audioDir, continueStudio, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, POSTER_STYLES, recordAgain, retryStudio, reviseSlide, undoRevise, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
 import { compareAction, CompareAction, compareNote, CompareStart, reconcileColumn, startCompare, suggestColumns, suggestQuestions } from '../chat/compare.ts';
 import { OutlineAsk, ResearchStart, retryResearch, setMade, startResearch, suggestOutline } from '../chat/research.ts';
 import { joinSounds } from '../chat/speech.ts';
+import { checkCitations } from '../chat/cite-check.ts';
 import multer from 'multer';
 import { AUTO } from '../models/auto.ts';
 import { choiceProvider } from '../models/endpoint.ts';
@@ -298,6 +299,22 @@ notebooks.patch('/:id/notes/:attachmentId', (req, res) => {
   res.json(view(n.id));
 });
 
+// A note's older texts (kept before the agent changed it, or before a restore), newest first.
+notebooks.get('/:id/notes/:attachmentId/history', (req, res) => {
+  res.json(noteVersions(noteOf(getNotebook(req.params.id).id, req.params.attachmentId).id));
+});
+// One of them back as the note's text; the text it replaces is kept, so a restore can be undone the same way.
+notebooks.post('/:id/notes/:attachmentId/history/:version/restore', (req, res) => {
+  const n = getNotebook(req.params.id);
+  const note = noteOf(n.id, req.params.attachmentId);
+  const old = VERSION_ID.test(req.params.version) && noteVersions(note.id).find((v) => v.id === req.params.version);
+  if (!old) throw new HttpError(404, 'That version is gone');
+  keepNoteVersion(note.id, note.text ?? '');
+  saveNote(note.id, note.name, old.text);
+  touch(n.id);
+  res.json({ text: old.text });
+});
+
 // Removes a source; its file goes too unless a chat, a project or another notebook still uses it.
 notebooks.delete('/:id/sources/:attachmentId', (req, res) => {
   const n = getNotebook(req.params.id);
@@ -408,6 +425,16 @@ notebooks.post('/:id/studio/columns', async (req, res) => {
   const ac = new AbortController();
   res.on('close', () => !res.writableEnded && ac.abort());
   res.json({ columns: await suggestColumns(n.id, provider, b.model, b.question, b.sources, ac.signal) });
+});
+
+// "Check citations" under an answer of this notebook's chat (chat/cite-check.ts): answered once checked, and kept.
+notebooks.post('/:id/messages/:messageId/check-cites', async (req, res) => {
+  const b = Who.parse(req.body);
+  const n = getNotebook(req.params.id);
+  const provider = whoFor(n.id, b);
+  const ac = new AbortController();
+  res.on('close', () => !res.writableEnded && ac.abort());
+  res.json(await checkCitations(n.id, req.params.messageId, provider, b.model, ac.signal));
 });
 
 // Research questions for the research report dialog, suggested by the model from the picked sources.
@@ -595,6 +622,14 @@ notebooks.get('/:id/studio/:outputId/video.mp4', (req, res) => {
 });
 
 // Makes a failed output again, in its place, with the same model and choices.
+// Slides or a video waiting for review, made from the Markdown as the person left it (chat/studio.ts continueStudio).
+notebooks.post('/:id/studio/:outputId/continue', (req, res) => {
+  const n = getNotebook(req.params.id);
+  if (!studioOutputs(n.id).some((x) => x.id === req.params.outputId)) throw new HttpError(404, 'Not found');
+  continueStudio(req.params.outputId, z.object({ title: z.string(), markdown: z.string() }).parse(req.body));
+  res.json(studioOutputs(n.id));
+});
+
 notebooks.post('/:id/studio/:outputId/retry', (req, res) => {
   const n = getNotebook(req.params.id);
   if (!studioOutputs(n.id).some((x) => x.id === req.params.outputId)) throw new HttpError(404, 'Not found');

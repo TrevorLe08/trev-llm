@@ -27,6 +27,11 @@ test('toolAction: verbs, targets and line counts', () => {
   assert.equal(toolAction({ ...call('ws_read', {}), args: '{broken' }).target, '');
   assert.deepEqual(toolAction(call('nb_note_edit', { note: 'Plan', old_str: 'a', new_str: 'a\nb' })), { kind: 'edit', verb: 'Edited note', target: 'Plan', noun: 'note', add: 1, del: 0 });
   assert.equal(toolAction(call('nb_tick', { sources: ['x.pdf', 'y.pdf'], ticked: false })).target, 'x.pdf, y.pdf');
+  // web pages by url, one or several (no folder needed), or a file of the folder
+  assert.equal(toolAction(call('nb_add_source', { notebook: 'B', urls: ['https://a.org/1', 'https://b.org/2'] })).target, '2 web pages');
+  assert.equal(toolAction(call('nb_add_source', { notebook: 'B', url: 'https://a.org/1' })).target, 'https://a.org/1');
+  assert.equal(toolAction(call('nb_add_source', { notebook: 'B', path: 'c.pdf' })).target, 'c.pdf');
+  assert.equal(toolAction(call('nb_find_sources', { notebook: 'B', query: 'cache' })).target, 'B: "cache"');
   // a picture: the name it was saved under once known, "Edited picture" when it started from another
   assert.deepEqual(toolAction({ ...call('image_create', { prompt: 'fox', name: 'fox.jpg' }), file: { id: 'a', path: 'fox.png' } }), { kind: 'edit', verb: 'Drew', target: 'fox.png', file: true });
   assert.deepEqual([toolAction(call('image_create', { prompt: 'blue', name: 'fox2.png', from: ['fox.png'] }, 'running'))].map((a) => [a.verb, a.target]), [['Edited picture', 'fox2.png']]);

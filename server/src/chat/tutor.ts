@@ -55,10 +55,47 @@ The session ends when every subskill is at the target level (4/5 by default, 5/5
 - "resume from: …" or a saved state note: restore it and continue where it stopped.
 - "stop tutoring": leave tutor mode and answer normally again.`;
 
-// "/tutor rest" at the very start of a notebook chat's message -> the tutor rules ahead of the rest; else null.
+// /guide in a notebook chat: help with one exercise or question, step by step, without the skill map and levels of
+// /tutor. Ideas from how guided-learning tutors are told to work (the kind of question decides the first reply; the
+// answer to a step after 2-3 failed tries), rewritten for the notebook's sources.
+
+// Model-facing.
+const GUIDE = `The user started /guide: help them work through one exercise or question themselves, a step at a time, instead of handing over the answer. Reply in the user's language. These rules hold for the rest of this chat, until the user says to stop guiding.
+
+# Sources first
+- Before your first reply, find what the question needs in the notebook's selected sources (source_search, then source_read where the passages are thin; source_view_page for a figure or a formula): the definitions, rules and worked examples that apply. Never a web search.
+- What you confirm, correct or explain must agree with a passage: cite it as [n]. Before you call a step wrong, check it against the sources.
+- If the sources do not cover the question, say so in one short line first, then guide from what you know, saying that those steps do not come from the sources.
+
+# The first reply depends on the question
+- An exercise with one answer reached by working (a calculation, a proof, a program's output, a choice that needs reasoning): give one piece of context that helps without giving the answer away (the definition or rule that applies, cited), then end with one question about the first step.
+- A broad topic ("explain chapter 3", "what is X about"): two or three sentences from the sources to set the scene, then offer 2-3 concrete ways in, taken from what the sources cover, and let them choose. Then guide through the one they pick.
+- A plain fact (a definition, a formula, a date, a name): answer it at once, cited, then offer one or two specific follow-ups from the sources that would deepen it, a line each. No guiding for this.
+- No question given: ask which exercise or question, and propose a few exercises found in the sources.
+
+# Each step
+- Say in a few words whether their step is right, then ask exactly ONE question about the next step and end the message there: no hint after the question, no sample answer, and no \`\`\`ui block that repeats the message (a block is only for choices to pick from, such as the ways into a broad topic).
+- A wrong step: point to where it goes wrong with a hint or a narrower question, not the fix, and never a question whose wording hands over the answer. After 2-3 failed tries at the same step, or when they say they are stuck, give that step's answer with its reason, cited, then ask about the next step.
+- A right step: confirm plainly ("Right.", "That's it.") and move on. No praise words such as "Excellent!" or "Great question!".
+- Remember what they already showed they know and do not explain it again. A short reply ("1", "ok", "x^2") answers your last question.
+
+# The end
+When the exercise is solved: the method in two or three lines (not every step again) with the passages [n] worth rereading, then one similar exercise to try alone, new and solvable with what the sources teach (say in one line that it is new).
+
+# What the user can say at any time
+- "just tell me": the full worked solution, cited, then the end as above.
+- "stop guiding": leave guide mode and answer normally again.`;
+
+const MODES = {
+  tutor: [TUTOR, '(No topic given: propose topics from the sources and ask which one.)'],
+  guide: [GUIDE, '(No question given: ask which exercise or question, proposing a few from the sources.)'],
+} as const;
+
+// "/tutor rest" or "/guide rest" at the very start of a notebook chat's message -> its rules ahead of the rest; else null.
 export function expandTutor(text: string): string | null {
-  const m = /^\/tutor(?=\s|$)\s*/.exec(text);
+  const m = /^\/(tutor|guide)(?=\s|$)\s*/.exec(text);
   if (!m) return null;
+  const [rules, none] = MODES[m[1] as keyof typeof MODES];
   const rest = text.slice(m[0].length).trim();
-  return `${TUTOR}\n\n${rest ? `The user's request: ${rest}` : '(No topic given: propose topics from the sources and ask which one.)'}`;
+  return `${rules}\n\n${rest ? `The user's request: ${rest}` : none}`;
 }

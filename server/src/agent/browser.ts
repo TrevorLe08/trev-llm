@@ -559,7 +559,8 @@ async function session(key: string, dir: string | string[] | null, open: boolean
 // `did`: what the call just did, as the first line (the chat shows it on the step: client lib/tool-label.ts).
 // `whole`: the whole page (open, snapshot); after an action on the same page only what changed, as every result stays
 // in the run's context: a page of 4,000 characters read again after each of 20 clicks is 80,000 more.
-async function look(s: Session, dir: string | string[] | null, did = '', whole = false) {
+// `from`: where in the page's text to start (browser_snapshot), for a page longer than one result shows.
+async function look(s: Session, dir: string | string[] | null, did = '', whole = false, from = 0) {
   const lead = did && `${did}\n\n`;
   // interception does not see every address (file:), so where the page is now is checked too
   const why = s.blocked ? refusal(s.blocked, dir) : refusal(s.page.url(), dir);
@@ -615,9 +616,13 @@ async function look(s: Session, dir: string | string[] | null, did = '', whole =
   const before = s.seen;
   s.seen = { url, lines, items };
   const vp = await size(s);
-  let textPart = `Text of the page:\n${text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n…[cut]` : text || '(none)'}`;
+  const start = Math.min(Math.max(0, Math.floor(from)), text.length);
+  const end = start + MAX_TEXT;
+  const part = text.slice(start, end);
+  const more = end < text.length ? `\n…[cut at character ${end} of ${text.length}: browser_snapshot with from ${end} reads on]` : '';
+  let textPart = start ? `Text of the page from character ${start} of ${text.length}:\n${part || '(nothing there)'}${more}` : `Text of the page:\n${part || '(none)'}${more}`;
   let itemsPart = `What you can click or type in (the numbers change when the page does: use the latest):\n${items || '(nothing)'}${p.more ? `\n…[only the first ${MAX_ITEMS}]` : ''}`;
-  if (!whole && before?.url === url) {
+  if (!whole && !start && before?.url === url) {
     const oldLines = before.lines;
     const newLines = lines;
     let head = 0;
@@ -870,15 +875,20 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
       {
         def: fn(
           'browser_snapshot',
-          'Read the whole open page again (its text and numbered things), e.g. after waiting for it to load. With look, see it as a picture too; with zoom, a part of that picture up close (small text, an icon, a detail).',
-          { look: { type: 'boolean', description: 'Also see it as a picture: for a canvas, a 3D scene, a game or a layout' }, zoom: ZOOM_PARAM, description },
+          "Read the whole open page again (its text and numbered things), e.g. after waiting for it to load. A long page's text is cut: from reads on from that character. With look, see it as a picture too; with zoom, a part of that picture up close (small text, an icon, a detail).",
+          {
+            look: { type: 'boolean', description: 'Also see it as a picture: for a canvas, a 3D scene, a game or a layout' },
+            zoom: ZOOM_PARAM,
+            from: { type: 'number', description: 'Where in the text to start, as the cut note says (default 0)' },
+            description,
+          },
           [],
         ),
         approvalKey: () => null,
         run: (a, signal) =>
           during(signal, async () => {
             const zoom = zoomOf(a.zoom); // a bad one fails before the page is read
-            const r = await look(await session(key, dir, false), dir, '', true);
+            const r = await look(await session(key, dir, false), dir, '', true, Number(a.from) || 0);
             if (a.look !== true && a.look !== 'true' && !zoom) return r;
             if (!vision()) return { ...r, text: `${r.text}\n\n(This model cannot see images: no picture was sent.)` };
             if (zoom && r.picture) {

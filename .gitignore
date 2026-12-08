@@ -5,8 +5,9 @@ server/data
 models/*
 *.tsbuildinfo
 client/public/emoji
-# kept on this computer only: notes and plans for AI agents, and Claude Code settings
+# kept on this computer only: plans, notes and rules for AI agents, and Claude Code settings
 .agent/
+docs/
 scripts/help-shots/
 .claude/
 CLAUDE.md

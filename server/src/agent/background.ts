@@ -92,14 +92,31 @@ function pruneFinishedJobs() {
   }
 }
 
-// Starts `command` (already wrapped for the shell as cmd + args) and returns its id; `signal`: the reply's Stop.
-export function startBackground(dir: string, command: string, cmd: string, args: string[], env: NodeJS.ProcessEnv, signal?: AbortSignal) {
+function makeRoom(dir: string) {
   pruneFinishedJobs();
   const running = mine(dir).filter((j) => j.code === null);
   if (running.length >= MAX_RUNNING) throw new Error(`${MAX_RUNNING} background commands already run in this folder (${running.map((j) => j.id).join(', ')}): stop one with command_stop first.`);
   for (const j of mine(dir)) if (j.code !== null && j.seen >= j.out.length) jobs.delete(j.id); // ended and read to its end
+}
+
+// Starts `command` (already wrapped for the shell as cmd + args) and returns its id; `signal`: the reply's Stop.
+export function startBackground(dir: string, command: string, cmd: string, args: string[], env: NodeJS.ProcessEnv, signal?: AbortSignal) {
+  makeRoom(dir);
   const child = spawn(cmd, args, { cwd: dir, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
-  const job: Bg = { id: `bg${++last}`, dir, command, child, out: '', seen: 0, code: null, startedAt: Date.now(), lastOutAt: Date.now(), wake: new Set() };
+  return track(dir, command, child, '', signal);
+}
+
+// A command run_command started in the foreground that outran its time limit, kept running as a background one
+// instead of being killed. `shown`: what it printed so far, which the model gets with the move (marked as read).
+// Throws when the folder already runs the most it may: the caller then stops it as before.
+export function adoptBackground(dir: string, command: string, child: ChildProcess, shown: string, since: number, signal?: AbortSignal) {
+  makeRoom(dir);
+  return track(dir, command, child, shown, signal, since);
+}
+
+function track(dir: string, command: string, child: ChildProcess, shown: string, signal?: AbortSignal, since = Date.now()) {
+  const out = noAnsi(shown).slice(-KEEP);
+  const job: Bg = { id: `bg${++last}`, dir, command, child, out, seen: out.length, code: null, startedAt: since, lastOutAt: Date.now(), wake: new Set() };
   const woke = () => job.wake.forEach((w) => w());
   const add = (text: string) => {
     job.out += noAnsi(text); // shortcut: a colour code split across two chunks stays; the page strips it again

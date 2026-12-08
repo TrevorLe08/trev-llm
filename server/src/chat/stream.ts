@@ -10,6 +10,10 @@ import { estMessages, estTokens } from './context.ts';
 import { checkPaidRequest } from './paid-guard.ts';
 
 const IDLE_MS = Number(process.env.STREAM_IDLE_MS ?? 90_000); // silence mid-answer treated as a dropped stream (before its first words the model may be thinking)
+// Before the first words, thinking or tool call: a model may think unseen for minutes, so the limit is long. A gateway
+// that took the request and then sent nothing held a run 18 minutes. Not for a model on this computer: a long prompt on
+// a slow machine may take that long to read, and the user sees it working.
+const FIRST_MS = Number(process.env.STREAM_FIRST_MS ?? 10 * 60_000);
 
 export interface RawUsage {
   prompt_tokens?: number | null;
@@ -192,9 +196,18 @@ async function streamOnce(
   let ended = false;
   let silent: string | undefined;
   let timer: NodeJS.Timeout | undefined;
+  let quiet = ''; // the first-words limit passed: an error even where the SDK ends the read quietly (nothing is lost)
+  const first =
+    provider.location === 'local'
+      ? undefined
+      : setTimeout(() => {
+          silent = quiet = `${provider.name} sent nothing for ${Math.round(FIRST_MS / 60_000)} minutes after the request`;
+          cut.abort();
+        }, FIRST_MS);
   const tick = (done: boolean, output = true) => {
     onChunk();
     if (done) ended = true;
+    if (output) clearTimeout(first);
     if (!output && !timer) return; // a gateway's empty first chunk: the model may yet think for minutes
     clearTimeout(timer);
     timer = setTimeout(() => {
@@ -359,6 +372,7 @@ async function streamOnce(
     if (silent !== '' || signal.aborted) throw silent ? new Error(silent) : err; // '' = answer done, just closed late
   } finally {
     clearTimeout(timer);
+    clearTimeout(first);
     signal.removeEventListener('abort', relay);
     // Log when provider reported tokens, output streamed, or an accepted stream was aborted mid-flight; skip pure pre-answer HTTP errors & retries.
     const hasUsage = !!usage && (usage.prompt_tokens > 0 || usage.completion_tokens > 0 || (usage.cached ?? 0) > 0);
@@ -370,6 +384,7 @@ async function streamOnce(
       logUsage(loggedUse, provider.id, body.model, { input, cached, output });
     }
   }
+  if (quiet) throw new Error(quiet);
   for (const b of turn) if (b.type === 'tool_use') pending.push({ id: b.id, name: b.name, args: JSON.stringify(b.input ?? {}) });
   if (pending[0] && claude) pending[0].extra = { anthropic: ownBlocks(turn) } satisfies ClaudeExtra; // sent back unchanged (models/anthropic.ts)
   if (gemini) pending.push(...gemini.calls);

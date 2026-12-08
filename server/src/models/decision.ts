@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { ConversationRow, ProviderRow } from '../core/db.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage, type Use } from '../core/usage.ts';
@@ -204,9 +206,40 @@ export async function passagesAnswer(question: string, passages: string, conv: C
 
 // ---------- agent: a command that may do damage ----------
 
+// What the project's package scripts a command runs do ("npm test", "pnpm run dev"): the name alone told the model
+// nothing, and it rated `npm test` risky. Only package.json at the folder's top is read.
+const RUNS_SCRIPT = /^(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:run(?:-script)?\s+)?([\w:.-]+)/i;
+export function scriptsRun(command: string, dir: string | null) {
+  if (!dir) return '';
+  let scripts: Record<string, unknown>;
+  try {
+    scripts = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')).scripts ?? {};
+  } catch {
+    return '';
+  }
+  const names = command.split(/[;\r\n]|&&|\|\|/).map((s) => RUNS_SCRIPT.exec(s.trim().replace(/^&\s*/, ''))?.[1]);
+  return [...new Set(names)]
+    .filter((n): n is string => !!n && typeof scripts[n] === 'string')
+    .map((n) => `"${n}": ${scripts[n]}`)
+    .join('\n');
+}
+
 // true when the decision model thinks the command may delete, overwrite or reach beyond the project: it is then asked
 // even when the approval mode or an "Always" would let it run. Never the other way: a safe one still asks if it would.
 export async function riskyCommand(command: string, conv: ConversationRow, signal: AbortSignal) {
-  const a = await tryAsk(`${process.platform === 'win32' ? 'PowerShell' : 'Shell'} command an AI agent wants to run in a project folder:\n${command.slice(0, CLIP)}`, { risky: { type: 'noul', instructions: 'Could this command delete or overwrite data, change the system outside the project folder, or send data out?' } }, useOf(conv), signal, conv);
+  const scripts = scriptsRun(command, conv.agent_dir);
+  const a = await tryAsk(
+    `${process.platform === 'win32' ? 'PowerShell' : 'Shell'} command an AI agent wants to run in a project folder:\n${command.slice(0, CLIP)}${scripts ? `\n\nThe package.json scripts it runs:\n${scripts.slice(0, CLIP)}` : ''}`,
+    {
+      risky: {
+        type: 'noul',
+        instructions:
+          "Could this command delete or overwrite data outside what the project rebuilds (uncommitted changes and git history are data), change the system outside the project folder, or send data out? Running the project's own tests, build or dev server, or a script file of the project, is normal work and not a risk by itself: judge what it runs.",
+      },
+    },
+    useOf(conv),
+    signal,
+    conv,
+  );
   return ((a?.risky as number | null) ?? 0) > 0.5;
 }

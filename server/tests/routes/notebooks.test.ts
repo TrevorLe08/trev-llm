@@ -17,7 +17,7 @@ const { notebooks } = await import('../../src/routes/notebooks.ts');
 const { projects } = await import('../../src/routes/projects.ts');
 const { conversations } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { checkCites, flagSuspectCites, notebookContext, notebookTools, passageBudget, splitReadParts } = await import('../../src/chat/notebooks.ts');
+const { checkCites, flagSuspectCites, keepNoteVersion, notebookContext, notebookTools, passageBudget, splitReadParts } = await import('../../src/chat/notebooks.ts');
 const { stopStudio, studioTool } = await import('../../src/chat/studio.ts');
 type ProviderRow = import('../../src/core/db.ts').ProviderRow;
 type StudioOutputRow = import('../../src/core/db.ts').StudioOutputRow;
@@ -149,7 +149,9 @@ test("a notebook chat reads only the selected sources: the passages matching the
   assert.match(String(seen[0].messages.at(-1)!.content), /^\[Found in the notebook's sources[\s\S]*\[1\] integrals\.md\nTích phân[\s\S]*\[The user's message\]\nTích phân là gì\?$/);
   assert.doesNotMatch(String(seen[0].messages[0].content), /left out/);
   assert.match(String(seen[0].messages[0].content), /```ui code block/);
-  assert.match(String(seen[0].messages[0].content), /In this notebook, draw a ```ui block/);
+  assert.match(String(seen[0].messages[0].content), /In this notebook, draw a ```ui block only by the rules above/);
+  // teaching and solving stay prose: models put whole lectures in text blocks and tabs
+  assert.match(String(seen[0].messages[0].content), /Explaining stays prose[\s\S]*never just wraps your text/);
   assert.match(String(seen[0].messages[0].content), /call it with a real tool call/); // tools are offered: the rule that keeps small models from writing the call as text
   assert.deepEqual(seen[0].tools?.map((t) => t.function.name).sort(), ['notebook_create_note', 'notebook_find_sources', 'source_read', 'source_search', 'source_view_page', 'studio_create']);
   assert.equal(seen[0].tool_choice, undefined);
@@ -413,6 +415,19 @@ test('notes: written in the app, ticked, read by the chats, re-indexed when edit
   assert.equal((await call('PATCH', `/notebooks/${id}/notes/plain`, { text: 'x' })).status, 404);
   assert.equal((await call('POST', `/notebooks/${id}/notes`, { title: ' ' })).status, 400);
 
+  // History: the text kept before the agent changed it comes back, and the text it replaces is kept in its turn
+  const hist = `/notebooks/${id}/notes/${made.noteId}/history`;
+  assert.deepEqual((await call('GET', hist)).data, []);
+  keepNoteVersion(made.noteId, 'Bộ nhớ đệm giảm thời gian chờ.');
+  const [v] = (await call('GET', hist)).data as { id: string; text: string }[];
+  assert.equal(v.text, 'Bộ nhớ đệm giảm thời gian chờ.');
+  assert.equal((await call('POST', `${hist}/${v.id}/restore`)).data.text, 'Bộ nhớ đệm giảm thời gian chờ.');
+  assert.equal((await call('GET', `/notebooks/${id}/sources/${made.noteId}/text`)).data.text, 'Bộ nhớ đệm giảm thời gian chờ.');
+  assert.match(await found('bộ nhớ đệm'), /New note \(2\)/); // re-indexed
+  assert.deepEqual(((await call('GET', hist)).data as { text: string }[]).map((x) => x.text).sort(), ['Bộ nhớ đệm giảm thời gian chờ.', 'Ổ cứng SSD nhanh hơn HDD.'].sort());
+  assert.equal((await call('POST', `${hist}/123-zzzzzzzz/restore`)).status, 404);
+  assert.equal((await call('GET', `/notebooks/${other}/notes/${made.noteId}/history`)).status, 404);
+
   // removing it deletes the note for good
   await call('DELETE', `/notebooks/${id}/sources/${made.noteId}`);
   assert.equal(get('SELECT 1 FROM attachments WHERE id = ?', made.noteId), undefined);
@@ -433,4 +448,42 @@ test('an emoji icon can be set on a notebook and on a project, listed with them,
   assert.equal((await call('PATCH', `/projects/${p}`, { icon: '🚀' })).data.project.icon, '🚀');
   assert.equal((await call('GET', '/projects')).data.find((x: { id: string }) => x.id === p).icon, '🚀');
   assert.equal((await call('PATCH', `/projects/${p}`, { description: 'd' })).data.project.icon, '🚀');
+});
+
+test('check citations: each sentence that cites a passage is judged by the model, and the result is kept with the answer', async () => {
+  const { citedSentences } = await import('../../src/chat/cite-check.ts');
+  const nb = ((await call('POST', '/notebooks', { name: 'Cites' })).data as View).notebook.id;
+  file('cc1', 'history.md', 'The bridge opened in 2019 and is 2 km long.');
+  await call('POST', `/notebooks/${nb}/sources`, { files: [{ id: 'cc1' }] });
+  const now = Date.now();
+  run('INSERT INTO conversations (id, title, created_at, updated_at, notebook_id) VALUES (?, ?, ?, ?, ?)', 'cc-conv', 'Chat', now, now, nb);
+  const cite = { attachment_id: 'cc1', name: 'history.md', page: null, heading: '', start: 0, length: 44 };
+  const content = 'The bridge opened in 2019 [1]. It is 5 km long [1]. Nobody cites this. Code `a[1]` is not a citation.\n\n- **It is busy** [1, 9].';
+  run(
+    'INSERT INTO messages (id, conversation_id, role, content, attachments_json, created_at, stats_json) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'cc-msg', 'cc-conv', 'assistant', content, '[]', now, JSON.stringify({ sources: { tokens: 10, passages: 1, cites: { 1: cite }, bad: [9] } }),
+  );
+  const sentences = citedSentences(content, { 1: cite } as never);
+  assert.deepEqual(sentences.map((s) => [s.text, s.cites]), [
+    ['The bridge opened in 2019 [1].', [1]],
+    ['It is 5 km long [1].', [1]],
+    ['It is busy [1, 9].', [1]], // [9] was not a passage it was given
+  ]);
+
+  answer = '{"results": [{"s": 1, "supported": true}, {"s": 2, "supported": false, "why": "the passage says 2 km"}]}';
+  seen.length = 0;
+  const r = await call('POST', `/notebooks/${nb}/messages/cc-msg/check-cites`, { providerId: 'lm', model: 'main' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.sentences.map((s: { ok: boolean; why?: string }) => [s.ok, s.why]), [[true, undefined], [false, 'the passage says 2 km'], [true, undefined]]); // no result: not labelled
+  const sent = String(seen[0].messages.at(-1)!.content);
+  assert.match(sent, /\[1\] history\.md\nThe bridge opened in 2019 and is 2 km long\./);
+  assert.match(sent, /S2 \(cites \[1\]\): It is 5 km long \[1\]\./);
+  const kept = JSON.parse(get<{ stats_json: string }>('SELECT stats_json FROM messages WHERE id = ?', 'cc-msg')!.stats_json);
+  assert.equal(kept.sources.checked.sentences[1].ok, false);
+  assert.deepEqual(kept.sources.bad, [9]); // the rest of what was kept stays
+
+  assert.equal((await call('POST', `/notebooks/${nb}/messages/nope/check-cites`, { providerId: 'lm', model: 'main' })).status, 404);
+  const other = ((await call('POST', '/notebooks', { name: 'Other' })).data as View).notebook.id;
+  assert.equal((await call('POST', `/notebooks/${other}/messages/cc-msg/check-cites`, { providerId: 'lm', model: 'main' })).status, 404); // another notebook's answer
+  answer = 'ok';
 });

@@ -1,11 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { all, DATA_DIR, get, run, type ConversationRow, type NotebookRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
+import { all, get, run, type ConversationRow, type NotebookRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import { PLAN_KEY, type Entry } from '../tools/index.ts';
 import { fileBudget, fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
-import { CITE, MAX_SOURCES, addNote, checkCites, notebookContext, notebookSources, readable, saveNote, splitReadParts, withSources, type Cite, type Source } from '../chat/notebooks.ts';
+import { CITE, MAX_SOURCES, addNote, keepNoteVersion, checkCites, notebookContext, notebookSources, readable, saveNote, splitReadParts, withSources, type Cite, type Source } from '../chat/notebooks.ts';
 import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions';
 import { streamRound } from '../chat/stream.ts';
 import { Params, apiParams } from '../chat/schema.ts';
@@ -20,6 +18,7 @@ import { startImages } from '../rag/images.ts';
 import { pageStarts, uploadFile } from '../routes/uploads.ts';
 import { importWebPages } from '../routes/notebooks.ts';
 import { localOnlyMode } from '../chat/privacy.ts';
+import { findSources } from '../chat/web-research.ts';
 import { freshSummaries, pagesLabel } from '../chat/summaries.ts';
 import { pageAt } from '../core/documents.ts';
 import { editText, inWorkspace, lineChange, workspaceRoots, type AgentOptions } from './tools.ts';
@@ -27,7 +26,7 @@ import { editText, inWorkspace, lineChange, workspaceRoots, type AgentOptions } 
 // An agent run's way into the user's notebooks (the Agent page's "Notebooks" switch): an overview of all of them, so it
 // sees what the user studies and how far they are, reading their sources, notes and chats, and changing them as asked
 // (notes, sources, Studio items, new notebooks). Changes here are not in the folder's snapshots, so Undo cannot take
-// them back; a note's text before the agent changes it is kept in DATA_DIR/note-history.
+// them back; a note's text before the agent changes it is kept (chat/notebooks.ts keepNoteVersion), restored from its History.
 
 const MAX_OUT = 12_000; // characters of one result
 const READ_CHUNK = 12_000; // characters nb_read returns
@@ -49,7 +48,7 @@ const READ_PROMPT = [
   'What you take from a source, cite right after it with the [n] that nb_read, nb_search and nb_ask gave it, like [3] or [3, 5]: the user clicks it to see that passage and page. The numbers hold for the whole run; never make one up.',
 ];
 const READ_ONLY = 'You can only read the notebooks in this run: to write notes, tick sources or make Studio items, the user turns on "My notebooks" on the Agent page for a new run. Say so when a task needs it.';
-const READS = new Set(['nb_overview', 'nb_read', 'nb_search', 'nb_ask']);
+const READS = new Set(['nb_overview', 'nb_read', 'nb_search', 'nb_ask', 'nb_find_sources']); // nb_find_sources adds nothing
 // Model-facing, for nb_ask's own call: it has no tools, and unlike the notebook chat no general knowledge to fall back on.
 const ASK_RULES =
   'This answer goes to an assistant that passes it on to the user, so it must hold only what the passages below say. You have no tools in it: use only these passages. ' +
@@ -148,12 +147,7 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
   const writeKey = () => (o.mustPlan ? `${PLAN_KEY}agent:notebooks:write` : approvalOf(o.approval) === 'ask' ? 'agent:notebooks:write' : null);
   const costKey = () => (o.mustPlan ? `${PLAN_KEY}agent:notebooks:studio` : approvalOf(o.approval) === 'all' ? null : 'agent:notebooks:studio');
   const ok = (text: string) => ({ ok: true, text: cap(text) });
-  // shortcut: the old text is kept as a file with no way back in the app; add a restore button if notes get lost this way
-  const keepOld = (s: Source) => {
-    const dir = path.join(DATA_DIR, 'note-history', s.id);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, `${Date.now()}-${randomUUID().slice(0, 8)}.md`), s.text ?? '');
-  };
+  const keepOld = (s: Source) => keepNoteVersion(s.id, s.text ?? ''); // restored from the note's History in the app
   const kinds = Object.keys(KINDS);
   // a note written whole or edited is checked against the sources before finish (tools.ts); not the plan, nor an append
   // (the mistakes of a quiz, whose answers the app already checked)
@@ -453,32 +447,60 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
       },
     ],
     [
+      'nb_find_sources',
+      {
+        def: fn(
+          'nb_find_sources',
+          "Search the web for new sources for a notebook, as its Sources panel does: up to ten pages, ranked, each with its url and what it gives. Use it rather than web_search when the user asks to find sources for a notebook. Nothing is added: add the ones worth keeping with nb_add_source and urls. They also show under your reply, where the user can tick and import others.",
+          {
+            notebook: nbArg,
+            query: { type: 'string', description: "What to find sources about, in the language of the notebook's sources" },
+            kind: { type: 'string', enum: ['web', 'news', 'academic'], description: 'web (default), news for recent events, academic for papers' },
+          },
+          ['notebook', 'query'],
+        ),
+        approvalKey: () => null,
+        run: async (a, signal) => {
+          const nb = notebookOf(a.notebook);
+          const r = await findSources(nb.id, o.who(), a, signal);
+          if (typeof r === 'string') return { ok: false, text: r };
+          if (!r.items.length) return ok(`Nothing found for "${r.query}". Searched: ${r.searched.join('; ')}${r.notes.length ? `\n${r.notes.join('\n')}` : ''}`);
+          // the id: the list under the reply (client WebResearch.tsx FoundInChat) reads it to find the notebook
+          return ok(`Found for ${nb.name} (notebook id ${nb.id}):\n${r.summary ? `${r.summary}\n` : ''}${r.items.map((p, i) => `${i + 1}. ${p.title} ${p.url}${p.about ? `\n   ${p.about}` : ''}`).join('\n')}`);
+        },
+      },
+    ],
+    [
       'nb_add_source',
       {
         def: fn(
           'nb_add_source',
-          'Add a source to a notebook, ticked: a file of the working folder (PDF, Word, Excel, PowerPoint, images, text and code; scans are read by OCR in the background), or a web page or online PDF by its url, as one found with web_search, read and kept as the Sources panel of a notebook does.',
+          'Add sources to a notebook, ticked: web pages or online PDFs by their urls (as nb_find_sources or web_search found them), read and kept as the Sources panel of a notebook does; or a file of the working folder, when the run has one (PDF, Word, Excel, PowerPoint, images, text and code; scans are read by OCR in the background).',
           {
             notebook: nbArg,
-            path: { type: 'string', description: 'File path in the working folder, e.g. docs/chapter1.pdf' },
-            url: { type: 'string', description: 'Instead of path: the address of a web page or a PDF, http or https' },
+            urls: { type: 'array', items: { type: 'string' }, description: 'Addresses of web pages or PDFs, http or https' },
+            path: { type: 'string', description: 'Instead of urls: a file path in the working folder, e.g. docs/chapter1.pdf' },
           },
           ['notebook'],
         ),
         approvalKey: writeKey,
         run: async (a, signal) => {
           const nb = notebookOf(a.notebook);
-          if (notebookSources(nb.id).length >= MAX_SOURCES) return { ok: false, text: `${nb.name} already holds ${MAX_SOURCES} sources, the most a notebook can.` };
-          if (a.url) {
+          const room = MAX_SOURCES - notebookSources(nb.id).length;
+          if (room <= 0) return { ok: false, text: `${nb.name} already holds ${MAX_SOURCES} sources, the most a notebook can.` };
+          const urls = [a.urls, a.url].flat().filter(Boolean).map((u) => String(u).trim()); // url: the old one-page form
+          if (urls.length) {
             if (localOnlyMode()) return { ok: false, text: 'Local only mode is on: nothing is read from the web. The user can turn it off in Settings → Privacy.' };
-            const url = String(a.url).trim();
-            if (!/^https?:\/\/\S+$/i.test(url) || url.length > 2000) return { ok: false, text: `Not a web address: ${url}` };
-            const r = await importWebPages(nb.id, [{ url, title: '', engine: '' }], signal);
-            if (!r.added) return { ok: false, text: `Could not add ${url}: ${r.failed[0]?.error ?? 'unreadable'}` };
-            touch(nb.id);
-            return ok(`Added ${r.names[0]} to ${nb.name} as a source, ticked.`);
+            const bad = urls.find((u) => !/^https?:\/\/\S+$/i.test(u) || u.length > 2000);
+            if (bad) return { ok: false, text: `Not a web address: ${bad}` };
+            if (urls.length > room) return { ok: false, text: `${nb.name} has room for ${room} more sources, not ${urls.length}.` };
+            const r = await importWebPages(nb.id, urls.map((url) => ({ url, title: '', engine: '' })), signal);
+            if (r.added) touch(nb.id);
+            const failed = r.failed.map((f) => `${f.url}: ${f.error}`).join('\n');
+            if (!r.added) return { ok: false, text: `Nothing added.${failed ? `\n${failed}` : ''}` };
+            return ok(`Added to ${nb.name} as sources, ticked: ${r.names.join(', ')}.${failed ? `\nNot added:\n${failed}` : ''}`);
           }
-          if (!a.path) return { ok: false, text: 'Give path (a file of the working folder) or url (a web page).' };
+          if (!a.path) return { ok: false, text: 'Give urls (web pages) or path (a file of the working folder).' };
           const up = await uploadFile(inWorkspace(roots, a.path).full);
           run('INSERT OR IGNORE INTO notebook_sources (notebook_id, attachment_id, added_at) VALUES (?, ?, ?)', nb.id, up.id, Date.now());
           startImages();
@@ -543,6 +565,6 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
       },
     ],
   ];
-  // without the My notebooks switch, only reading; nb_add_source needs a folder to add from
-  return tools.filter(([name]) => (o.write !== false || READS.has(name)) && (roots.length > 0 || name !== 'nb_add_source'));
+  // without the My notebooks switch, only reading
+  return tools.filter(([name]) => o.write !== false || READS.has(name));
 }

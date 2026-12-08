@@ -1,7 +1,7 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ChevronDown, Maximize2, Sparkles } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ListChecks, Maximize2, Sparkles } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { queryClient, studioQuery } from '@/api/queries.ts';
 import { guard } from '@/state/store.ts';
@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { compose } from '@/components/ui-intelligent/compose.ts';
 import { OutputDialog } from '@/components/notebooks/Studio.tsx';
+import OutlineReview from '@/components/notebooks/OutlineReview.tsx';
 import { Flashcards, Quiz } from '@/components/notebooks/StudyViews.tsx';
 import PodcastPlayer from '@/components/notebooks/PodcastPlayer.tsx';
 import { MindMap } from '@/components/notebooks/MindMap.tsx';
@@ -39,6 +40,7 @@ export function StudioItem({ id, notebookId, map = false }: { id: string; notebo
   const o = useQuery(studioQuery(notebookId)).data?.find((x) => x.id === id);
   const [open, setOpen] = useState(false);
   const [shut, setShut] = useState(false); // folded away: only its title row shows
+  const [reviewing, setReviewing] = useState(false);
   if (!o) return null; // deleted from the Studio panel
   const saveCards = async (cards: StudioCard[]) => {
     const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}`, 'PATCH', { cards }));
@@ -55,9 +57,14 @@ export function StudioItem({ id, notebookId, map = false }: { id: string; notebo
     <NotebookIdContext.Provider value={notebookId}>
     <div className="rounded-xl border bg-card/40">
       <div className="flex items-center gap-2 px-4 py-2.5 text-sm">
-        {o.status === 'running' ? <Spinner kind="make" className="size-4 shrink-0 text-muted-foreground" /> : o.status === 'error' ? <AlertTriangle className="size-4 shrink-0 text-destructive" /> : <Sparkles className="size-4 shrink-0 text-primary" />}
+        {o.status === 'running' ? <Spinner kind="make" className="size-4 shrink-0 text-muted-foreground" /> : o.status === 'error' ? <AlertTriangle className="size-4 shrink-0 text-destructive" /> : o.status === 'outline' ? <ListChecks className="size-4 shrink-0 text-amber-600 dark:text-amber-400" /> : <Sparkles className="size-4 shrink-0 text-primary" />}
         <span className="min-w-0 flex-1 truncate font-medium">{o.title}</span>
-        <span className="shrink-0 text-xs text-muted-foreground">{o.status === 'running' ? o.progress || 'Being made, it shows here when ready…' : o.status === 'error' ? 'Failed' : 'Studio'}</span>
+        <span className="shrink-0 text-xs text-muted-foreground">{o.status === 'running' ? o.progress || 'Being made, it shows here when ready…' : o.status === 'error' ? 'Failed' : o.status === 'outline' ? 'Written, waiting for your review' : 'Studio'}</span>
+        {o.status === 'outline' && (
+          <Button variant="ghost" size="sm" onClick={() => setReviewing(true)}>
+            <ListChecks /> Review
+          </Button>
+        )}
         {opens && (
           <Button variant="ghost" size="sm" onClick={() => setOpen(true)} title="Open it full size">
             <Maximize2 /> {inline ? 'Full size' : 'Open'}
@@ -85,6 +92,7 @@ export function StudioItem({ id, notebookId, map = false }: { id: string; notebo
           )}
         </div>
       )}
+      {reviewing && <OutlineReview notebookId={notebookId} o={o} onMade={(list) => queryClient.setQueryData(studioQuery(notebookId).queryKey, list)} onClose={() => setReviewing(false)} />}
       {open && <OutputDialog notebookId={notebookId} o={o} onClose={() => setOpen(false)} onSaveCards={saveCards} onExplain={(t) => (setOpen(false), compose(t))} />}
     </div>
     </NotebookIdContext.Provider>

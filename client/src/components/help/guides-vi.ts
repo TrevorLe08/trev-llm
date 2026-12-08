@@ -111,7 +111,8 @@ Gõ \`/\` ở đầu ô cho lệnh và skill (hoặc sau dấu cách cho skill);
 
 - **/compact** tóm tắt chat để giải phóng context, có thể thêm yêu cầu: \`/compact giữ lại các quyết định về code\`. Xem [Token và context](/help/context).
 - **/tutor** *(chỉ trong chat notebook)* dạy một chủ đề từ nguồn của notebook theo kiểu vấn đáp từng câu, có đánh giá đầu vào, bản đồ kỹ năng và bài kiểm tra cuối: \`/tutor chương 2 bộ nhớ đệm\`. Xem [Notebooks](/help/notebooks).
-- **/init**, **/review**, **/plan**, **/browser**, **/learn** *(chỉ trong lượt agent)*: viết AGENTS.md, review thay đổi, lên kế hoạch trước khi sửa, làm việc trên trình duyệt, ghi lại điều chat đã dạy. Xem [Agent](/help/agent).
+- **/guide** *(chỉ trong chat notebook)* dẫn bạn tự giải một bài tập hay một câu hỏi, từng bước một, có gợi ý từ nguồn: \`/guide bài 2.3\`.
+- **/init**, **/review**, **/plan**, **/debug**, **/browser**, **/learn** *(chỉ trong lượt agent)*: viết AGENTS.md, review thay đổi, lên kế hoạch trước khi sửa, tìm lỗi bằng dòng log, làm việc trên trình duyệt, ghi lại điều chat đã dạy. Xem [Agent](/help/agent).
 - **/tên-skill** gọi một skill, xem [Skills](/help/skills).
 
 ## Sửa, nhánh, trả lời lại, xoá
@@ -355,8 +356,11 @@ Trình soạn ghi chú viết như một tài liệu, bên dưới vẫn lưu gh
 - Đoạn được chọn theo **từ khoá**; bật [Embedding](/help/embedding) thì theo cả **nghĩa** (hỏi tiếng Việt vẫn ra sách tiếng Anh).
 - AI ghi **[n]** sau mỗi ý lấy từ nguồn. Bấm **[n]** để xem đoạn trích, tên nguồn, số trang; PDF mở đúng trang. Phần AI tự đọc cũng được trích chi tiết: mỗi trang PDF một [n], nguồn khác thì mỗi đoạn (khoảng 2.000 ký tự, kèm tiêu đề) một [n].
 - **Kiểm trích dẫn:** số không khớp đoạn nào bị gạch đỏ. **[n]? màu hổ phách** nghĩa là câu đó gần như không khớp đoạn nó trích; hộp đoạn trích ghi rõ và gợi ý đoạn khớp hơn nếu có. Câu trả lời không trích nguồn nào có khung vàng báo.
+- **Check citations** dưới câu trả lời: model đang chọn ở thanh trên đọc từng câu có trích [n] cùng các đoạn nó trích, rồi liệt kê những câu mà đoạn nguồn không chứng minh được, kèm lý do. Việc này đi qua model đó (model cloud sẽ hỏi trước, không dùng được Auto), câu trả lời giữ nguyên; **Check again** kiểm lại.
 - **Search first on:** app không gửi kèm đoạn nào, AI phải tự tìm trước. Ít token hơn nhưng thêm một bước; hỏi đúng tên ("bài 3.16", "định lý Bayes") là tìm tốt nhất.
 - Chat notebook chỉ bám sát tài liệu nguồn: không dùng máy chủ MCP, và chỉ nạp skill khi bạn gọi rõ bằng \`/tên-skill\` (bật **Tools** cho phép skill đó đọc thêm file đi kèm).
+
+![Check citations tìm ra một câu mà đoạn nguồn không chứng minh được](help:cite-check)
 
 ## /tutor: gia sư vấn đáp theo tài liệu
 
@@ -365,6 +369,14 @@ Gõ **/tutor** (có thể kèm chủ đề, ví dụ \`/tutor chương 2 bộ nh
 - AI chia chủ đề thành 4–10 kỹ năng con (mức 0–5), hỏi 3–5 câu chẩn đoán đầu vào mà không tiết lộ đáp án, rồi vẽ **bản đồ kỹ năng** cập nhật theo tiến độ.
 - Mỗi lượt chỉ hỏi **một câu** bám chặt các nguồn đã tick, có trích dẫn **[n]**. Trả lời sai thì AI hỏi gợi mở hẹp hơn trước; chỉ giải thích thẳng sau 2–3 lần thử sai, xen kẽ ôn lại kiến thức cũ và chốt bằng bài kiểm tra tổng hợp cuối buổi.
 - Lúc nào cũng có thể nhắn: \`show progress\`, \`harder\` / \`easier\`, \`just tell me\`, \`save state\` (lưu ghi chú để buổi sau học tiếp bằng \`resume from: …\`), hoặc \`stop tutoring\`.
+
+## /guide: tự giải từng bước một bài
+
+Khi chỉ cần giải một bài, không cần cả buổi học, gõ **/guide** kèm bài hoặc câu hỏi (ví dụ \`/guide bài 2.3\`):
+
+- Bài có một đáp án: AI đưa định nghĩa hay quy tắc cần dùng (có **[n]**) rồi hỏi bước đầu tiên, không lộ đáp án. Chủ đề rộng: AI tóm tắt ngắn và cho chọn 2–3 hướng. Hỏi một định nghĩa hay công thức: AI trả lời luôn.
+- Mỗi lượt chỉ hỏi **một câu** về bước tiếp theo. Sai 2–3 lần ở cùng một bước, hoặc khi bạn nói mình bí, AI đưa đáp án bước đó kèm lý do.
+- Giải xong, AI tóm tắt cách làm và cho một bài tương tự để tự làm. Nhắn \`just tell me\` để xem lời giải đầy đủ, \`stop guiding\` để quay lại hỏi đáp thường.
 
 ## Tóm tắt sẵn và Overview
 
@@ -386,16 +398,20 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 | **Flashcards** | Thẻ lật, đánh dấu biết hay chưa, tính điểm; sửa, thêm, xoá, xáo |
 | **Quiz** | Từng câu (trắc nghiệm, chọn nhiều, điền khuyết, ghép cặp), có gợi ý, giải thích và phím tắt; **Explain** hỏi tiếp trong chat; làm lại câu sai hoặc bỏ qua. Thoát ra vẫn làm tiếp được. **Extend mode**: câu hỏi mới phát triển từ nguồn |
 | **Mind map** | Mở gập từng nhánh, kéo, **Ctrl + cuộn** để zoom; tải SVG/PNG; dấu **?** để hỏi về một ý |
-| **Slides** | Xem từng trang (\`←\`/\`→\`) kèm ghi chú người nói và LaTeX; chọn **Visual style** (10 kiểu: Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass — hoặc Auto), **Format** (Standard; **Presenter**: ít chữ, phần giải thích nằm trong ghi chú, để thuyết trình; **Detailed**: câu đầy đủ, để tự đọc) và **Pictures** (Default tối đa 6 / More tối đa 12, cần model **Image**); **Revise slide** viết lại riêng slide đang xem theo yêu cầu ("ngắn hơn", "thành bảng so sánh A và B") bằng model đã tạo deck, **Undo** để trả lại như cũ; đổi style sau khi tạo ngay trên thanh công cụ (ảnh giữ kiểu cũ); **Present** (hoặc **F**) trình chiếu toàn màn hình, Space hoặc bấm chuột sang slide tiếp, Esc để thoát; tải PDF, PNG hoặc .zip |
+| **Slides** | Xem từng trang (\`←\`/\`→\`) kèm ghi chú người nói và LaTeX; chọn **Visual style** (10 kiểu: Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass — hoặc Auto), **Format** (Standard; **Presenter**: ít chữ, phần giải thích nằm trong ghi chú, để thuyết trình; **Detailed**: câu đầy đủ, để tự đọc) và **Pictures** (Default tối đa 6 / More tối đa 12, cần model **Image**); **Revise slide** viết lại riêng slide đang xem theo yêu cầu ("ngắn hơn", "thành bảng so sánh A và B") bằng model đã tạo deck, **Undo** để trả lại như cũ; đổi style sau khi tạo ngay trên thanh công cụ (ảnh giữ kiểu cũ); **Present** (hoặc **F**) trình chiếu toàn màn hình, Space hoặc bấm chuột sang slide tiếp, Esc để thoát; tải PDF, PNG hoặc .zip. **Review the slides first** (trong More options) dừng lại khi chữ vừa viết xong: mục đó ghi *waiting for your review*, **Review** mở slide dạng Markdown (mỗi dòng \`##\` là một slide, \`Note:\` là lời người nói) để sửa, rồi **Make it** mới vẽ ảnh |
 | **Infographic** | Một poster dài kết hợp bố cục riêng và thẻ AntV bằng chính font của app (nhúng sẵn trong file SVG/PNG tải về), theo 11 style hoặc Auto (Dashboard, Report, Key insights, Midnight, Pastel, Editorial, Pop, Forest, Ocean, Blueprint, Minimal), đổi được sau khi tạo trên thanh công cụ; **Detail level** Concise / Standard / Detailed (gọn / vừa / chi tiết). Rê chuột vào dấu **!** màu vàng để xem đoạn trích chưa đối chiếu được |
 | **Podcast** | 6 định dạng: **Deep Dive** (2–4 người), **Brief** (1 người), **Critique** (2–3), **Debate** (2–4), **Talk Show** (2–4), **Lesson** (1–2 giáo viên); chọn **Voices** cho từng người hoặc Automatic; ngắn ~3 phút, vừa ~6, dài ~11. Sóng âm để tua, tốc độ 0,5×–2×, kịch bản tô sáng câu đang đọc |
-| **Video** | Slide có thuyết minh thành file **MP4** kết thúc bằng cảnh logo. Chọn **Visual style** (10 kiểu hoặc Auto), **Pictures** (Default / More, cần model **Image**), giọng **Narrator** và **Length** (Brief ~1 phút, ngắn ~3–4 phút, vừa ~5 phút, dài ~8–9 phút); các slide chuyển cảnh mờ dần sang nhau. Phím Space/K, ←/→ (±10 giây), F, C (phụ đề) |
+| **Video** | Slide có thuyết minh thành file **MP4** kết thúc bằng cảnh logo. Chọn **Visual style** (10 kiểu hoặc Auto), **Pictures** (Default / More, cần model **Image**), giọng **Narrator** và **Length** (Brief ~1 phút, ngắn ~3–4 phút, vừa ~5 phút, dài ~8–9 phút); các slide chuyển cảnh mờ dần sang nhau. **Review the slides first** cho bạn sửa slide và lời thuyết minh trước khi vẽ ảnh và thu giọng. Phím Space/K, ←/→ (±10 giây), F, C (phụ đề) |
 | **Compare table** | Mỗi nguồn một hàng (tối đa 20), mỗi câu hỏi một cột (2–8 cột, hoặc **Suggest columns**). Đọc trước 3 nguồn để bạn xem các cột có ổn không, rồi **Run all**. Bấm một ô để xem đoạn nguồn mà câu trả lời dựa vào. Nút sắp xếp của mỗi cột chia các câu trả lời thành **Agree**, **May conflict**, **Different conditions** và **Only one source**, các đoạn nguồn đặt cạnh nhau. **Columns** sửa cột, **Add** thêm nguồn; xuất **CSV**, **Markdown** hoặc **Save as note** |
 | **Research report** | Một câu hỏi nghiên cứu (**Suggest questions** đọc các nguồn đã chọn), một kiểu (**Briefing**, **Literature review**, **Compare the sources**, **Custom**) và mức **Detail**: **Standard**, **Detailed** hoặc **Interactive** (biểu đồ, bảng ngay trong bài, kèm gợi ý sơ đồ tư duy, quiz hay flashcard ở chỗ cần). **Suggest outline** đưa ra 2–10 mục để sửa, rồi **Write the report**: mỗi mục viết từ các đoạn nguồn gần nhất, trích dẫn được đối chiếu, trình bày như một tài liệu có mục lục, đề mục đánh số và danh sách nguồn. Báo cáo lưu thành ghi chú chưa tick (**Open note**); mục nào lỗi thì viết lại được |
 
 Các ô được chia nhóm **Study**, **Present** và **Analyse**; danh sách những gì đã tạo có bộ lọc theo loại, và thẻ Studio trong chat hay báo cáo thu gọn được.
 
 Bấm một loại để mở hộp tuỳ chọn: số lượng (**Fewer / Standard / More**) hoặc **Length** (podcast và video), **Format / Voices**, **Visual style / Poster style / Pictures**, độ khó, ngôn ngữ, **Thinking** (Off / Low / Medium / High; mặc định Low, bật Extend mode tự chuyển sang Medium), nguồn dùng, ô **Focus** ("chỉ chương về bộ nhớ"), **Also add** (chỉ Study guide). Kết quả chạy nền.
+
+**Review the slides first** (slide và video, trong More options) dừng lại khi chữ vừa viết xong. Bấm **Review** trên mục đó, sửa slide và ghi chú, rồi **Make it**: lúc đó mới vẽ ảnh và thu giọng.
+
+![Duyệt slide trước khi vẽ ảnh](help:outline-review)
 
 **Nhờ trong chat cũng được:** "tạo 20 flashcard khó về chương 2", "quiz extend mode chương 3". AI gửi yêu cầu sang Studio với đủ các tuỳ chọn trên; kết quả hiện **ngay trong chat** (quiz và flashcard làm tại chỗ, podcast nghe tại chỗ) và trong cột Studio.
 
@@ -468,7 +484,7 @@ Trang nhớ project và lựa chọn của lần trước.
 
 ## Approval và Run settings
 
-**Approval** chọn ngay trong ô nhập (cả trước khi chạy lẫn trong lượt chạy): **Ask before each change** hỏi trước mỗi lần sửa và mỗi lệnh; **Ask only for commands** tự sửa file, ghi chú, chỉ hỏi lệnh và mục Studio; **Never ask** không hỏi gì (hiện màu đỏ).
+**Approval** chọn ngay trong ô nhập (cả trước khi chạy lẫn trong lượt chạy): **Ask before each change** hỏi trước mỗi lần sửa và mỗi lệnh; **Ask only for commands** tự sửa file, ghi chú, chỉ hỏi lệnh và mục Studio; **Never ask** không hỏi gì (hiện màu đỏ). Lệnh Git chỉ đọc (\`git status\`, \`diff\`, \`log\`, \`show\`, \`blame\`…) không bao giờ hỏi, trừ khi config của repo có thể chạy chương trình. Khi đã đặt model **Decision**, lệnh nào nó chấm là nguy hiểm (xoá ngoài project, xoá phần chưa commit hay lịch sử Git, gửi dữ liệu ra ngoài) vẫn hỏi dù mức duyệt hay nút **Always** cho chạy.
 
 **Run settings** (nút **Settings** trên thẻ) giữ phần còn lại, cho các lượt chạy sau từ trang này:
 
@@ -520,7 +536,7 @@ Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, n
 
 ## Lệnh nền, web và tài liệu
 
-- **Lệnh chạy nền:** chương trình chạy mãi (\`npm run dev\`, trình theo dõi file) được khởi động ở nền rồi agent làm tiếp: đọc output mới, chụp trang đang chạy để kiểm, tắt khi xong. Tối đa 5 lệnh nền mỗi folder. Lệnh nền tắt khi agent tắt nó, khi bạn bấm **Stop** trong lượt đã khởi động nó, hoặc khi đóng app. Câu trả lời cuối ghi lệnh nào còn chạy.
+- **Lệnh chạy nền:** chương trình chạy mãi (\`npm run dev\`, trình theo dõi file) được khởi động ở nền rồi agent làm tiếp: đọc output mới, chụp trang đang chạy để kiểm, tắt khi xong. Lệnh nào chạy quá 2 phút cũng chuyển sang nền thay vì bị dừng (trừ khi agent đặt giới hạn thời gian cho nó). Tối đa 5 lệnh nền mỗi folder. Lệnh nền tắt khi agent tắt nó, khi bạn bấm **Stop** trong lượt đã khởi động nó, hoặc khi đóng app. Câu trả lời cuối ghi lệnh nào còn chạy.
 - **Trình duyệt trực tiếp dùng chung:** agent mở một trang trên máy này (dev server ở \`localhost\`, hoặc file \`.html\` / \`.svg\` trong folder) trong trình duyệt dùng chung với bạn, đọc trang dưới dạng chữ có đánh số từng nút, link, ô nhập, rồi bấm và gõ theo số, nhấn phím (phím tắt, Escape, hay giữ W trong game), kéo chuột (xoay cảnh 3D, kéo thanh trượt), bấm một điểm trên canvas, cuộn trang và đổi cỡ cửa sổ để thử thứ nó vừa làm; nhiều bước như vậy (điền rồi gửi một form) gộp được vào một lần gọi, nên lượt chạy tốn ít vòng hơn. Model xem được ảnh còn có thể nhìn trang dưới dạng ảnh (canvas, cảnh 3D); model chỉ có chữ cũng dùng được. Mở và đọc thì không hỏi; mỗi lần bấm và gõ đều hỏi trước, trừ **Never ask**. Link dẫn ra ngoài máy này bị chặn, và không mở được trang của chính app. Bấm nút **Browser** trên dải trên khung chat (hoặc nút quả cầu ở file \`.html\` / \`.svg\` trong tab **Files**) để mở khung trình duyệt cạnh chat — khung không tự bật lên; khi agent đang dùng trình duyệt lúc khung đóng, nút **Browser** có chấm đỏ nhấp nháy. Khung có **nhiều tab** (**+** mở tab mới; đóng tab cuối sẽ tắt trình duyệt), **Back / Forward / Reload** và **thanh địa chỉ** (gõ \`localhost:5173\` không cần \`http://\`, hoặc file trong folder như \`index.html\`). Giữa các lượt chạy bạn có thể bấm, gõ, dán, cuộn và đi lại trực tiếp trên trang, và lượt kế tiếp của agent sẽ biết bạn vừa thao tác gì; trong lúc agent đang chạy thì bạn không chạm vào trang được, chỉ theo dõi nhãn **Live**, con trỏ lướt, vòng bấm chuột, bước hiện tại hoặc dòng **Thinking** và nút **Stop**. Ở **app desktop**, mỗi tab là một webview thật của hệ thống; ở bản web và \`pnpm dev\`, trang được phát trực tiếp khớp cỡ khung. Kéo mép để đổi độ rộng; nút ẩn chỉ giấu khung đi còn trình duyệt vẫn mở ngầm. Thu gọn sidebar trái ở chế độ Agent sẽ ẩn hẳn nó để lấy chỗ (mở lại từ góc trên bên trái hoặc Ctrl + B).
 - **Lượt chạy dài và lúc kết thúc:** khi lượt chạy dài, kết quả tool cũ bị bỏ khỏi phần model đọc; khi cần, agent gọi lại tool đó (đọc lại file). Trước khi được kết thúc, agent bị trả về một lần nếu plan còn bước chưa tick, nếu code nó sửa chưa từng được chạy, hoặc (sau 3 lần gọi tool lỗi) để ghi điều đã học vào file rules của folder, dưới mục "Lessons". File JSON hay YAML không còn parse được thì được báo ngay khi ghi.
 - **Web:** \`web_search\` tìm bằng các engine trong **Manage → Tools → Web search**, theo thứ tự đã xếp (DuckDuckGo nếu bạn chưa thêm engine nào), \`web_fetch\` đọc một trang (HTML, text, JSON, PDF). Trừ **Never ask**, mỗi lần tìm và mỗi trang đều hỏi trước; **Always allow** nhớ việc tìm kiếm, hoặc riêng **tên miền** đó. Chuyển hướng sang tên miền khác thì phải xin lại. Trang \`localhost\` không hỏi. **Local only mode** hoặc Trev local only thì không có web.
@@ -531,7 +547,7 @@ Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, n
 
 Luôn có (không cần bật **Notebooks**): xem tổng quan mọi notebook (nguồn, ghi chú, Studio, câu bạn hỏi gần đây), đọc chat cũ, nguồn, ghi chú, và tìm trong nguồn. Với sách dài, agent xem **bản đồ** của file (từ **Prepare summaries**), tìm theo nghĩa trong riêng file đó, rồi chỉ đọc trang cần. Câu trả lời trích bằng **[n]** như chat notebook: bấm để mở đoạn đó trong nguồn.
 
-Bật **Notebooks** thì thêm: viết hay sửa ghi chú, thêm file trong folder làm nguồn, tick nguồn, tạo mục Studio, tạo notebook. Ghi chú agent viết ở trạng thái **chưa tick**. Mục Studio tốn token nên "Ask only for commands" vẫn hỏi trước. Undo **không** hoàn tác notebook; bản cũ của ghi chú được giữ trong \`data/note-history\`.
+Bật **Notebooks** thì thêm: viết hay sửa ghi chú, thêm trang web (agent tự tìm được) hay file trong folder làm nguồn, tick nguồn, tạo mục Studio, tạo notebook. Ghi chú agent viết ở trạng thái **chưa tick**. Mục Studio tốn token nên "Ask only for commands" vẫn hỏi trước. Undo **không** hoàn tác notebook; nội dung ghi chú trước khi agent sửa vẫn được giữ: lấy lại bằng **History** (biểu tượng đồng hồ) ở đầu ghi chú.
 
 Ba dòng của thẻ **Study** (bấm là bật **Notebooks** và điền sẵn câu giao việc):
 
@@ -559,6 +575,7 @@ Gõ **/review** trong chat agent: agent đọc các thay đổi chưa commit (gi
 
 - **/plan** kèm việc cần làm: agent xem trước, hỏi điều chưa rõ (thẻ có lựa chọn), viết các bước rồi chờ bạn OK mới sửa. Công tắc **Plan first** làm việc này cho mỗi task mới nhiều bước.
 - **/browser** kèm việc cần làm: agent mở trang trong trình duyệt (bật dev server trước nếu cần), dùng thử và kể lại những gì thấy: \`/browser kiểm tra form đăng nhập\`. Không có lệnh này thì tool trình duyệt chỉ bật khi tin nhắn nói tới trang web, localhost hay giao diện.
+- **/debug** kèm mô tả lỗi: agent làm lỗi xảy ra, viết 3 tới 5 giả thuyết về nguyên nhân, thêm vài dòng log để kiểm, chạy lại và chỉ sửa điều mà dòng log chứng minh. Xong thì gỡ dòng log và chạy kiểm lại: \`/debug tổng tiền sai sau khi hoàn tiền\`.
 - **/learn**: agent xem lại cuộc chat (chỗ bạn sửa nó, lệnh hỏng rồi mới được) và ghi thành bài học ngắn trong AGENTS.md để các lượt sau không lặp lại.
 
 ## Chọn model

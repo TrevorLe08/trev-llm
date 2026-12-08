@@ -9,7 +9,17 @@ test('/tutor at the start becomes the tutor rules plus the request', () => {
   assert.match(expandTutor('/tutor')!, /No topic given/);
 });
 
-test('/tutor anywhere else, or a longer word, is left alone', () => {
+test('/guide at the start becomes the step-by-step rules plus the request', () => {
+  const out = expandTutor('/guide bài 2.3')!;
+  assert.match(out, /^The user started \/guide/);
+  assert.match(out, /exactly ONE question about the next step/);
+  assert.doesNotMatch(out, /Skill map/);
+  assert.match(out, /The user's request: bài 2.3$/);
+  assert.match(expandTutor('/guide')!, /No question given/);
+});
+
+test('/tutor or /guide anywhere else, or a longer word, is left alone', () => {
   assert.equal(expandTutor('ask /tutor later'), null);
   assert.equal(expandTutor('/tutorial'), null);
+  assert.equal(expandTutor('/guidebook'), null);
 });

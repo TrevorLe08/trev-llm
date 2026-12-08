@@ -701,3 +701,30 @@ test('quiz: one question too many or a bad one is dropped, not paid for again; t
   assert.doesNotMatch(request(KINDS.quiz, {}), /50 at most/);
   assert.doesNotMatch(request(KINDS.flashcards, { topic: 'x' }), /at most, even/);
 });
+
+test('slides with review: stop once written, made from the Markdown the person edited, a bad edit refused', async () => {
+  const id = (await call('POST', '/notebooks', { name: 'Review' })).data.notebook.id as string;
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'rv', 'rv.md', 'text/plain', 20, 'Cache nằm giữa CPU và RAM.', Date.now());
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'rv' }] });
+  const written = { title: 'Bộ nhớ đệm', markdown: '## Cache là gì?\n- Nằm giữa CPU và RAM\nNote: Vị trí của cache.' };
+  const o = await make(id, [{ content: JSON.stringify(written) }], 'slides', { review: true });
+  assert.equal(o.status, 'outline');
+  assert.deepEqual(o.content, written); // the Markdown as written, to edit
+
+  const go = (body: object) => call('POST', `/notebooks/${id}/studio/${o.id}/continue`, body);
+  const bad = await go({ title: 'Bộ nhớ đệm', markdown: `## Cache\n- ${'quá dài '.repeat(30)}\nNote: x` });
+  assert.equal(bad.status, 400);
+  assert.match(bad.data.error, /^These slides cannot be made yet: .*a bullet is longer than/);
+  const edited = { title: 'Cache, đã sửa', markdown: '## Cache là gì?\n- Nằm giữa CPU và RAM\n- Nhanh hơn RAM\nNote: Vị trí và tốc độ.' };
+  assert.equal((await go(edited)).status, 200);
+  let done: Out | undefined;
+  for (let i = 0; i < 100 && done?.status !== 'done'; i++) {
+    done = ((await call('GET', `/notebooks/${id}/studio`)).data as Out[]).find((x) => x.id === o.id);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.equal(done!.status, 'done');
+  assert.equal(done!.title, 'Cache, đã sửa');
+  assert.deepEqual((done!.content as unknown as { slides: { bullets: string[] }[] }).slides[0].bullets, ['Nằm giữa CPU và RAM', 'Nhanh hơn RAM']);
+  assert.equal((await go(edited)).status, 400); // only once: it is no longer waiting
+  assert.equal((await call('POST', `/notebooks/${id}/studio/nope/continue`, edited)).status, 404);
+});

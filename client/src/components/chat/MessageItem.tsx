@@ -22,6 +22,7 @@ import StepsGroup from '@/components/chat/StepsGroup.tsx';
 import SummaryItem from '@/components/chat/SummaryItem.tsx';
 import StudioInChat from '@/components/chat/StudioInChat.tsx';
 import { FoundInChat } from '@/components/notebooks/WebResearch.tsx';
+import CiteCheck from '@/components/chat/CiteCheck.tsx';
 import { UiOld } from '@/components/ui-intelligent/compose.ts';
 import { fmtUsd, replyCost } from '@/lib/cost.ts';
 import CreatedFiles, { ReplyFiles } from '@/components/projects/CreatedFiles.tsx';
@@ -304,6 +305,8 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
             <span className="min-w-0 flex-1">This answer cites none of the notebook's sources: it comes from the AI's own knowledge, not your documents.</span>
           </div>
         )}
+
+        {!live && !editing && <CiteCheck m={m} />}
 
         {!live && !editing && !!m.stats?.sources?.bad?.length && (
           <div role="alert" className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">

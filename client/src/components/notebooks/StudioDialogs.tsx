@@ -167,6 +167,7 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
   const [look, setLook] = useState<'auto' | Look>('auto');
   const [poster, setPoster] = useState<'auto' | PosterStyle>('auto');
   const [pictures, setPictures] = useState<keyof typeof PICTURES>('default');
+  const [review, setReview] = useState(false);
   const [format, setFormat] = useState<keyof typeof DECK_FORMATS>('standard');
   const deck = k.kind === 'slides' || k.kind === 'video';
   const { data: image } = useQuery({ ...imageQuery, enabled: deck });
@@ -187,6 +188,7 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
     if (deck) {
       if (look !== 'auto') o.look = look;
       if (pictures !== 'default') o.pictures = pictures;
+      if (review) o.review = true;
       if (k.kind === 'slides' && format !== 'standard') o.deckFormat = format;
     }
     if (k.podcast) {
@@ -478,6 +480,15 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
                     : 'No image model yet: the slides come without pictures. Pick one on Models, Image tab.'}
                 </p>
               </div>
+              <div className="space-y-2 sm:col-span-2">
+                <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+                  <Switch checked={review} onCheckedChange={setReview} />
+                  Review the slides first
+                </label>
+                <p className="text-xs text-muted-foreground">
+                  Stops once the slides are written, so you can read and change them{k.kind === 'video' ? ', narration included,' : ''} before {k.kind === 'video' ? 'the pictures and the voice are made' : 'the pictures are drawn'}: a wrong outline costs nothing more.
+                </p>
+              </div>
             </>
           )}
           {k.narrator && (
@@ -558,7 +569,7 @@ export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind
     k.podcast && options.count && LENGTHS[options.count as keyof typeof LENGTHS],
     k.length && options.count && VIDEO_LENGTHS[options.count],
     k.detail && options.count && `${DETAIL[options.count as keyof typeof DETAIL]} detail`,
-    k.count && options.count && `${COUNTS[options.count as keyof typeof COUNTS]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode', options.questionTypes && options.questionTypes.map((t) => QUESTION_TYPES[t]).join(' + '), ...(options.extras ?? []).map((e) => `+ ${EXTRAS[e].label}`)].filter(
+    k.count && options.count && `${COUNTS[options.count as keyof typeof COUNTS]} ${k.count}`, k.difficulty && options.difficulty && LEVELS[options.difficulty], options.language && `In ${languageName(options.language)}`, options.thinking && `Thinking: ${THINKING[options.thinking]}`, options.extend && 'Extend mode', options.review && 'Reviewed before pictures and voice', options.questionTypes && options.questionTypes.map((t) => QUESTION_TYPES[t]).join(' + '), ...(options.extras ?? []).map((e) => `+ ${EXTRAS[e].label}`)].filter(
     (c): c is string => !!c,
   );
   return (

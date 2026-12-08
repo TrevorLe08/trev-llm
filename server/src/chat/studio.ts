@@ -70,6 +70,9 @@ export const StudioOptions = z.object({
   pictures: z.enum(['default', 'more']).optional(), // slides, video: how many drawn pictures (picturesMax)
   poster: z.enum(['auto', ...POSTER_STYLES]).optional(), // infographic: its style; absent or auto = the model picks
   deckFormat: z.enum(['presenter', 'detailed']).optional(), // slides: shown behind a speaker, or read on their own (FORMAT_ASK); absent = as before
+  // slides, video: stop once the slides are written (status 'outline'), for the person to read and change them before
+  // the pictures are drawn and the narration read, what costs the most (continueStudio)
+  review: z.boolean().optional(),
 });
 export type StudioOptions = z.infer<typeof StudioOptions>;
 const DIFFICULTY = {
@@ -1272,6 +1275,7 @@ export const STUDIO_PARAMS = {
   look: { type: 'string', enum: ['auto', ...LOOKS], description: 'slides and video only: how the slides look. Leave out (auto) for the model to pick what fits; only when the user asks for one' },
   pictures: { type: 'string', enum: ['default', 'more'], description: 'slides and video only: more = a drawn picture on most slides (when an Image model is picked). Leave out for the default few' },
   poster: { type: 'string', enum: ['auto', ...POSTER_STYLES], description: 'infographic only: its style: dashboard (cards of charts on a light page), report (outlined cards with pill headings on cream), insights (bold title, numbered sections on squared paper), midnight (dark navy), pastel (soft colours), editorial (black, white and red), pop (bright and bold), forest (greens), ocean (blues, outlined cards), blueprint (white on blue, squared paper) or minimal (black and white with one blue). Leave out (auto) for the model to pick; only when the user asks for one' },
+  review: { type: 'boolean', description: 'slides and video only: true stops once the slides are written, for the user to read and change them in Studio before the pictures and voice are made. Only when the user asks to see or check the slides or outline first' },
   deckFormat: { type: 'string', enum: ['presenter', 'detailed'], description: 'slides only: presenter = few words on the slides, the explanation in the speaker notes (for a talk); detailed = full sentences on the slides, to be read without a speaker. Leave out unless the user asks' },
   voices: { type: 'array', items: { type: 'string' }, description: "podcast: each speaker's voice in order; video: one voice, the narrator's. Given by the id or name of a voice of the Voice tab's model, '' for that speaker's default; only when the user names voices (a wrong one gets the list back). Leave out for the defaults, taking turns female and male" },
 };
@@ -1360,6 +1364,41 @@ export function studioTool(
       },
     },
   ];
+}
+
+// What is done once the model's answer has its shape: the look picked in Studio set, the pictures drawn, the voices
+// recorded, then saved as done.
+async function finishMaking(id: string, kind: Kind, made: { title: string }, o: StudioOptions, signal: AbortSignal) {
+  let value = made;
+  if (kind.illustrate && o.look && o.look !== 'auto') (value as Deck).style = o.look; // picked in Studio: whatever the model wrote
+  if (kind === KINDS.infographic && o.poster && o.poster !== 'auto') (value as { style?: string }).style = o.poster; // likewise
+  if (kind.illustrate) value = await illustrate(id, value as Deck, o, signal);
+  if (kind.record) return await recordInto(id, value as Podcast, o, signal, recordPodcast);
+  if (kind.narrate) return await recordInto(id, value as Video, o, signal, narrateVideo);
+  run("UPDATE studio_outputs SET status = 'done', title = ?, content = ?, error = NULL, updated_at = ? WHERE id = ?", value.title, JSON.stringify(value), Date.now(), id);
+}
+
+// Slides or a video waiting for review (StudioOptions.review): the Markdown as the person left it is read as the model's
+// answer would be (the same checks: layouts, bullets, every narration line), then the pictures and voices are made.
+const DeckText = z.object({ title: z.string().trim().min(1).max(200), markdown: z.string().trim().min(1).max(200_000) });
+export function continueStudio(id: string, edited: z.infer<typeof DeckText>) {
+  const row = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', id);
+  if (!row) throw new HttpError(404, 'Not found');
+  if (running.has(id)) throw new HttpError(409, 'It is being made now');
+  if (row.status !== 'outline') throw new HttpError(400, 'Only slides waiting for review can be made from here');
+  const kind = KINDS[row.kind];
+  const o = JSON.parse(row.options) as StudioOptions;
+  const p = parseShape(JSON.stringify(DeckText.parse(edited)), kind.shapeFor?.(o) ?? kind.shape);
+  if (!p.ok) throw new HttpError(400, `These slides cannot be made yet: ${p.error}`);
+  run("UPDATE studio_outputs SET status = 'running', title = ?, content = ?, error = NULL, progress = '', updated_at = ? WHERE id = ?", p.value.title, JSON.stringify(edited), Date.now(), id);
+  const ac = new AbortController();
+  running.set(id, ac);
+  void finishMaking(id, kind, p.value, o, ac.signal)
+    .catch((err) => {
+      // back to review with the person's text, so a failed picture or voice model loses none of it
+      if (!ac.signal.aborted) run("UPDATE studio_outputs SET status = 'outline', error = ?, progress = '', updated_at = ? WHERE id = ?", (err as Error).message, Date.now(), id);
+    })
+    .finally(() => running.delete(id));
 }
 
 async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions, provider: ProviderRow, model: string, signal: AbortSignal) {
@@ -1453,14 +1492,17 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
       const p = parseShape(text, shape);
       if (p.ok) {
         const raw = kind.extras && o.extras?.length ? { ...p.value, ...(await missingExtras(p.value, text)) } : p.value;
-        let value = kind.check ? await kind.check(raw, docs) : raw;
-        if (kind.illustrate && o.look && o.look !== 'auto') (value as Deck).style = o.look; // picked in Studio: whatever the model wrote
-        if (kind === KINDS.infographic && o.poster && o.poster !== 'auto') (value as { style?: string }).style = o.poster; // likewise
-        if (kind.illustrate) value = await illustrate(id, value as Deck, o, signal);
-        if (kind.record) return await recordInto(id, value as Podcast, o, signal, recordPodcast);
-        if (kind.narrate) return await recordInto(id, value as Video, o, signal, narrateVideo);
-        run("UPDATE studio_outputs SET status = 'done', title = ?, content = ?, error = NULL, updated_at = ? WHERE id = ?", value.title, JSON.stringify(value), Date.now(), id);
-        return;
+        const value = kind.check ? await kind.check(raw, docs) : raw;
+        if (o.review && kind.illustrate) {
+          // kept as the model wrote it, the Markdown the person edits and continueStudio reads again
+          const written = parseShape(text, DeckText);
+          run(
+            "UPDATE studio_outputs SET status = 'outline', title = ?, content = ?, error = NULL, progress = '', updated_at = ? WHERE id = ?",
+            value.title, JSON.stringify(written.ok ? written.value : { title: value.title, markdown: '' }), Date.now(), id,
+          );
+          return;
+        }
+        return await finishMaking(id, kind, value, o, signal);
       }
       error = `the answer could not be used: ${p.error}`;
       messages = [...base, { role: 'assistant', content: text.slice(0, 4000) }, { role: 'user', content: `That answer cannot be used: ${p.error}. Reply again with only the JSON object, in this shape:\n${example}` }];

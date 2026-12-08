@@ -111,7 +111,8 @@ Type \`/\` at the start of the box for commands and skills (or after a space for
 
 - **/compact** summarises the chat to free context, optionally with a request: \`/compact keep the code decisions\`. See [Tokens and context](/help/context).
 - **/tutor** *(notebook chats only)* teaches a topic from the notebook's sources one question at a time, with a diagnostic, a live skill map and a final test: \`/tutor chapter 2 cache\`. See [Notebooks](/help/notebooks).
-- **/init**, **/review**, **/plan**, **/browser**, **/learn** *(agent runs only)*: write AGENTS.md, review changes, plan before changing anything, do a task in the browser, keep what the chat taught. See [Agent](/help/agent).
+- **/guide** *(notebook chats only)* walks you through solving one exercise or question yourself, step by step, with hints from the sources: \`/guide exercise 2.3\`.
+- **/init**, **/review**, **/plan**, **/debug**, **/browser**, **/learn** *(agent runs only)*: write AGENTS.md, review changes, plan before changing anything, find a bug with log lines, do a task in the browser, keep what the chat taught. See [Agent](/help/agent).
 - **/skill-name** calls a skill, see [Skills](/help/skills).
 
 ## Edit, branch, regenerate, delete
@@ -355,8 +356,11 @@ The note editor writes like a document, and keeps the note as Markdown underneat
 - Passages are matched by **keywords**; turn on [Embedding](/help/embedding) to match by **meaning** too (a Vietnamese question finds an English book).
 - The AI writes **[n]** after each point from a source. Click **[n]** for the passage, source name and page; PDFs open at that page. What the AI reads itself is cited finely too: one [n] per PDF page, or per part (about 2,000 characters, with its heading) of other sources.
 - **Checking citations:** a number that matches no passage is struck through in red. An **amber [n]?** means the sentence barely matches the passage it cites; the passage box says so and names a closer passage when there is one. An answer citing no source gets a yellow note.
+- **Check citations** under an answer: the model picked in the top bar reads each sentence that cites [n] together with the passages it cites, and lists the sentences they do not back, with why. It goes through that model (a cloud one asks first, Auto cannot be used), and the answer is left as it is; **Check again** reruns it.
 - **Search first on:** no passages are sent; the AI must search first. Fewer tokens, one more step; exact names ("exercise 3.16", "Bayes' theorem") search best.
 - Notebook chats answer strictly from their sources: they never use MCP servers, and only load a skill when you explicitly call it with \`/skill-name\` (**Tools on** lets that skill read its extra files).
+
+![Check citations found one sentence its passage does not back](help:cite-check)
 
 ## /tutor: Socratic tutoring
 
@@ -365,6 +369,14 @@ Type **/tutor** (optionally with a topic, e.g. \`/tutor chapter 2 cache\`) at th
 - The AI splits the topic into 4–10 subskills (levels 0–5), runs a 3–5 question diagnostic without spoiling answers, and draws a live **skill map**.
 - It asks **one question at a time** strictly from the ticked sources, citing **[n]**. Wrong answers get narrower questions first; it explains directly only after 2–3 failed tries, mixes in spaced review, and finishes with a mixed final test.
 - You can say anytime: \`show progress\`, \`harder\` / \`easier\`, \`just tell me\`, \`save state\` (saves a note you can later resume with \`resume from: …\`), or \`stop tutoring\`.
+
+## /guide: solve one exercise step by step
+
+When you need one exercise solved rather than a whole session, type **/guide** with the exercise or question (e.g. \`/guide exercise 2.3\`):
+
+- An exercise with one answer: the AI gives the definition or rule that applies (cited **[n]**) and asks about the first step, without giving the answer away. A broad topic: a short overview and 2–3 ways in to choose from. A plain definition or formula: answered at once.
+- It asks **one question** about the next step at a time. After 2–3 failed tries at the same step, or when you say you are stuck, it gives that step's answer with the reason.
+- Once solved, it sums up the method and offers a similar exercise to try alone. Say \`just tell me\` for the full worked solution, \`stop guiding\` to go back to normal answers.
 
 ## Summaries and Overview
 
@@ -386,16 +398,20 @@ Studio makes study material from the ticked sources, with the model picked in th
 | **Flashcards** | Cards to flip, mark known or not, scored; edit, add, delete, shuffle |
 | **Quiz** | One question at a time (single-choice, multi-select, fill-in-the-blank cloze, matching) with hints, explanations and keyboard shortcuts; **Explain** asks more in the chat, and you can retry wrong or skipped questions. Leave and come back to carry on. **Extend mode**: new questions grown from the sources |
 | **Mind map** | Fold and unfold branches, drag, **Ctrl + scroll** to zoom; SVG/PNG; the **?** beside an idea asks about it |
-| **Slides** | Page by page (\`←\`/\`→\`) with speaker notes and LaTeX; pick a **Visual style** (10 styles: Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass — or Auto), **Format** (Standard; **Presenter**: few words, the explanation in the notes, for a talk; **Detailed**: full sentences, to read on its own) and **Pictures** (Default up to 6 / More up to 12, needs an **Image** model); **Revise slide** rewrites only the slide on screen as you ask ("shorter", "a table comparing A and B"), with the deck's model, and **Undo** puts it back; change the style afterwards from the toolbar (pictures keep theirs); **Present** (or **F**) shows it full screen, Space or a click for the next slide, Esc to leave; download PDF, PNG or .zip |
+| **Slides** | Page by page (\`←\`/\`→\`) with speaker notes and LaTeX; pick a **Visual style** (10 styles: Classic, Whiteboard, Neon, Editorial, Pop, Chalkboard, Blueprint, Notebook, Minimal, Glass — or Auto), **Format** (Standard; **Presenter**: few words, the explanation in the notes, for a talk; **Detailed**: full sentences, to read on its own) and **Pictures** (Default up to 6 / More up to 12, needs an **Image** model); **Revise slide** rewrites only the slide on screen as you ask ("shorter", "a table comparing A and B"), with the deck's model, and **Undo** puts it back; change the style afterwards from the toolbar (pictures keep theirs); **Present** (or **F**) shows it full screen, Space or a click for the next slide, Esc to leave; download PDF, PNG or .zip. **Review the slides first** (under More options) stops once the text is written: the item says *waiting for your review*, **Review** opens the slides as Markdown (each \`##\` line a slide, \`Note:\` what the speaker says) to change, and **Make it** draws the pictures |
 | **Infographic** | One long poster mixing custom layouts and AntV cards in the app's font (embedded in downloaded SVG/PNG), in 11 styles or Auto (Dashboard, Report, Key insights, Midnight, Pastel, Editorial, Pop, Forest, Ocean, Blueprint, Minimal), changed afterwards from the toolbar; **Detail level** Concise / Standard / Detailed. Hover an amber **!** mark to see an unverified quote |
 | **Podcast** | 6 formats: **Deep Dive** (2–4 people), **Brief** (1 host), **Critique** (2–3), **Debate** (2–4), **Talk Show** (2–4), **Lesson** (1–2 teachers); pick **Voices** per speaker or Automatic; short ~3 min, medium ~6, long ~11. Waveform to seek, speed 0.5×–2×, script highlighting the line being read |
-| **Video** | Narrated slides as an **MP4** ending on the logo scene. Pick a **Visual style** (10 styles or Auto), **Pictures** (Default / More, needs an **Image** model), **Narrator** voice, and **Length** (Brief ~1 min, Short ~3–4 min, Standard ~5 min, Long ~8–9 min); each slide fades into the next. Keys Space/K, ←/→ (±10 s), F, C (subtitles) |
+| **Video** | Narrated slides as an **MP4** ending on the logo scene. Pick a **Visual style** (10 styles or Auto), **Pictures** (Default / More, needs an **Image** model), **Narrator** voice, and **Length** (Brief ~1 min, Short ~3–4 min, Standard ~5 min, Long ~8–9 min); each slide fades into the next. **Review the slides first** lets you change the slides and what the narrator reads before the pictures and the voice are made. Keys Space/K, ←/→ (±10 s), F, C (subtitles) |
 | **Compare table** | One row per source (up to 20), one column per question (2–8, or **Suggest columns**). It reads 3 sources first so you can check the columns, then **Run all**. Click a cell for the passage its answer rests on. A column's sort button groups its answers into **Agree**, **May conflict**, **Different conditions** and **Only one source**, passages side by side. **Columns** edits them, **Add** brings more sources; **CSV**, **Markdown** or **Save as note** |
 | **Research report** | A research question (**Suggest questions** reads the picked sources), a kind (**Briefing**, **Literature review**, **Compare the sources**, **Custom**) and a **Detail**: **Standard**, **Detailed**, or **Interactive** (charts and tables in the text, and a mind map, quiz or flashcards suggested where they help). **Suggest outline** gives 2–10 sections to edit, then **Write the report**: each section is written from its nearest passages with checked quotes, laid out as a document with contents, numbered headings and a Sources list. It is saved as an unticked note (**Open note**); a failed section can be written again |
 
 The tiles are grouped as **Study**, **Present** and **Analyse**; the list of what was made has a type filter, and a Studio card in a chat or report folds away.
 
 Click a kind for its options: amount (**Fewer / Standard / More**) or **Length** (podcast and video), **Format / Voices**, **Visual style / Poster style / Pictures**, difficulty, language, **Thinking** (Off / Low / Medium / High; default Low, Extend mode switches to Medium), sources, a **Focus** box ("only the memory chapter"), **Also add** (Study guide only). It runs in the background.
+
+**Review the slides first** (slides and video, under More options) stops once the text is written. Click **Review** on the item, change the slides and the notes, then **Make it**: only then are the pictures drawn and the voice recorded.
+
+![Reviewing the slides before the pictures are made](help:outline-review)
 
 **Or ask in the chat:** "make 20 hard flashcards on chapter 2", "an extend-mode quiz on chapter 3". The AI sends the request to Studio with all those options; the result appears **in the chat** (quizzes and flashcards work in place, podcasts play in place) and in the Studio column.
 
@@ -468,7 +484,7 @@ The page remembers the last project and choices.
 
 ## Approval and Run settings
 
-**Approval** is picked in the message box (before starting and inside a run): **Ask before each change** asks before every change and every command; **Ask only for commands** changes files and notes itself, and asks for commands and Studio items; **Never ask** asks nothing (shown in red).
+**Approval** is picked in the message box (before starting and inside a run): **Ask before each change** asks before every change and every command; **Ask only for commands** changes files and notes itself, and asks for commands and Studio items; **Never ask** asks nothing (shown in red). Read-only Git commands (\`git status\`, \`diff\`, \`log\`, \`show\`, \`blame\`…) never ask, unless the repository's config could run a program. With a **Decision** model set, a command it rates risky (deleting outside the project, uncommitted work or Git history, sending data out) asks even when the mode or an **Always** would let it run.
 
 **Run settings** (the **Settings** button on the card) holds the rest, for the next runs from this page:
 
@@ -520,7 +536,7 @@ The strip over the run's chat box shows its folder, **Browser**, **Undo last run
 
 ## Background commands, web and documents
 
-- **Background commands:** programs that keep running (\`npm run dev\`, file watchers) start in the background while the agent goes on: it reads new output, screenshots the running page to check it, and stops it when done. Up to 5 per folder. They stop when the agent stops them, when you click **Stop** in the run that started them, or when the app closes. The final answer lists any still running.
+- **Background commands:** programs that keep running (\`npm run dev\`, file watchers) start in the background while the agent goes on: it reads new output, screenshots the running page to check it, and stops it when done. Any command still running after 2 minutes moves to the background too, instead of being stopped (unless the agent gave it a time limit). Up to 5 per folder. They stop when the agent stops them, when you click **Stop** in the run that started them, or when the app closes. The final answer lists any still running.
 - **Shared live browser:** the agent opens a page on this computer (a dev server on \`localhost\`, or an \`.html\` / \`.svg\` file of the folder) in a browser shared with you, reads it as text with a number on every button, link and field, then clicks and types by number, presses keys (shortcuts, Escape, or a game's W held down), drags the mouse (turn a 3D view, move a slider), clicks a point of a canvas, scrolls, and sets the window size to try what it built; several of these steps (a form filled and sent) go in one call, so a run takes fewer rounds. A model that can see images may also look at the page as a picture (a canvas, a 3D scene); text-only models can use it too. Opening and reading don't ask; each click and each typing asks first, except under **Never ask**. Links that leave this computer are blocked, and the app's own page cannot be opened. Click **Browser** over the chat box (or the globe button on an \`.html\` / \`.svg\` file in **Files**) to open the browser view beside the chat — it never pops open by itself, and when the agent uses it unseen the **Browser** button shows a pulsing red dot. The view has **tabs** (**+** for a new tab; closing the last tab shuts the browser), **Back / Forward / Reload**, and an **address bar** (\`localhost:5173\` works without \`http://\`, or a folder file like \`index.html\`). Between runs you can click, type, paste, scroll and navigate right in the live page, and the agent's next step is told what you did meanwhile; while a run is going your hands are off it and you watch **Live**, the gliding pointer, click ring, current step or **Thinking** banner, and **Stop**. In the **desktop app** each tab is a real native webview; in the web app and \`pnpm dev\` it streams live frames fitted to the panel. Drag its edge to resize; the hide button keeps the browser open in the background. Collapsing the left sidebar in Agent mode hides it completely (reopen from the top-left corner or with Ctrl + B).
 - **Long runs and finishing:** when a run gets long, old tool results are removed from what the model reads; the agent runs the tool again (reads the file again) when it needs one. Before it may finish, the agent is sent back once if steps of its plan are not ticked, if code it changed was never run, or (after 3 failed calls) to write what it learned into the folder's rules file under "Lessons". A JSON or YAML file that no longer parses is said at once with the write.
 - **Web:** \`web_search\` searches with the engines of **Manage → Tools → Web search**, in their order (DuckDuckGo when you have added none), \`web_fetch\` reads a page (HTML, text, JSON, PDF). Except under **Never ask**, each search and each page asks first; **Always allow** remembers searching, or that one **domain**. A redirect to another domain must be asked again. \`localhost\` pages don't ask. **Local only mode** or a local-only Trev means no web.
@@ -531,7 +547,7 @@ The strip over the run's chat box shows its folder, **Browser**, **Undo last run
 
 Always (no switch needed): an overview of every notebook (sources, notes, Studio, your recent questions), reading old chats, sources and notes, and searching sources. For long books the agent looks at the file's **map** (from **Prepare summaries**), searches by meaning within that file, then reads only the pages needed. Its answer cites them with **[n]** as a notebook chat does: click one to open the passage in its source.
 
-With **Notebooks** on, also: writing or editing notes, adding folder files as sources, ticking sources, making Studio items, making notebooks. Notes the agent writes start **unticked**. Studio items cost tokens, so "Ask only for commands" still asks. Undo does **not** cover notebooks; old versions of notes are kept in \`data/note-history\`.
+With **Notebooks** on, also: writing or editing notes, adding web pages (it can search for them) or folder files as sources, ticking sources, making Studio items, making notebooks. Notes the agent writes start **unticked**. Studio items cost tokens, so "Ask only for commands" still asks. Undo does **not** cover notebooks; the text of a note before the agent changed it is kept: bring it back with **History** (the clock) at the top of the note.
 
 The three rows of the **Study** card (each turns **Notebooks** on and fills in the job):
 
@@ -559,6 +575,7 @@ Type **/review** in an agent chat: the agent reads the uncommitted changes (git 
 
 - **/plan** with a task: the agent looks first, asks what is unclear (a card with choices), writes the steps and waits for your OK before it changes anything. The **Plan first** switch does the same for each new task of several steps.
 - **/browser** with a task: the agent opens the page in the browser (starting the dev server first), uses it and says what it saw: \`/browser check the login form\`. Without it, the browser tools come only when your message talks about a page, localhost or the UI.
+- **/debug** with the bug: the agent makes it happen, writes 3 to 5 guesses at the cause, adds a few log lines that test them, runs it again and fixes only what a log line proved. Then it removes the log lines and runs the checks again: \`/debug the total is wrong after a refund\`.
 - **/learn**: the agent looks back over the chat (what you corrected, what failed before it worked) and writes it as short lessons in AGENTS.md, so later runs do not repeat it.
 
 ## Picking a model

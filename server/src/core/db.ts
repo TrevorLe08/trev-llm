@@ -385,7 +385,7 @@ export interface StudioOutputRow {
   notebook_id: string;
   kind: string;
   title: string;
-  status: 'running' | 'done' | 'error';
+  status: 'running' | 'done' | 'error' | 'outline'; // outline: slides waiting for the person's review (studio.ts continueStudio)
   content: string | null;
   options: string;
   conversation_id: string | null;

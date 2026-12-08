@@ -237,7 +237,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       setCmd(null);
       return;
     }
-    // /tutor goes out as a message of its own: the server reads it as the start of a tutoring session (chat/tutor.ts)
+    // /tutor and /guide go out as a message of its own: the server reads it as the start of a tutoring session (chat/tutor.ts)
     const body = command ? `/${command.name} ${rest}`.trim() : text;
     setCmd(null);
     // a project's files go along once its first chat starts; attached files every time they are new

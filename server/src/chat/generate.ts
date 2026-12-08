@@ -1068,6 +1068,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               if (r.args) c.args = r.args; // todo_write's whole list in place of its move: the saved and shown call (the model's own goes on in apiMessages)
               Object.assign(c, { status: r.ok ? 'done' : 'error', result: text, ms: Date.now() - c.startedAt! });
               if (!r.ok && !ENDS_RUN.includes(c.name)) check.fails = (check.fails ?? 0) + 1; // finish asks what they taught (agent/tools.ts)
+              if (r.ok && /^(browser_\w+|screenshot)$/.test(c.name)) check.tried = (check.tried ?? 0) + 1; // a page looked at: finish takes it as a check of the code before it
               // what a browser call left on the page, for the user to watch: not sent to the model
               if (r.picture && !r.image) c.shot = saveUpload(`${c.name}.jpeg`, { bytes: Buffer.from(r.picture), mime: 'image/jpeg' });
               if (r.pointer) c.pointer = r.pointer;
