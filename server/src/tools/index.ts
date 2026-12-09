@@ -72,7 +72,9 @@ function fnName(raw: string, taken: Map<string, Entry>) {
 // `search`: the run has web_search (tools/search.ts), so the MCP tools in its engine lists marked hide are left out: the
 // model searches through it, which moves on when one is out of credit.
 // An agent run's `approval` and `mustPlan` (agent/tools.ts) hold MCP tools and skill scripts as they hold run_command:
-// "Never ask" asks nothing, and until a plan-first run's plan is OK'd every one not marked read-only asks (PLAN_KEY).
+// "Never ask" asks nothing, and until a plan-first run's plan is OK'd every one not marked read-only asks (PLAN_KEY). An MCP
+// tool its server marks read-only (readOnlyHint: searches, page reads) follows the approval mode even then: looking around
+// is how the plan gets written.
 type ApprovalSrc = 'ask' | 'edits' | 'all' | (() => 'ask' | 'edits' | 'all');
 const approvalOf = (a: ApprovalSrc) => (typeof a === 'function' ? a() : a);
 
@@ -95,7 +97,7 @@ export async function buildToolset(
   search = false,
 ): Promise<Toolset> {
   const hidden = search ? hiddenSearchTools() : new Set<string>();
-  const asks = (key: string) => (agent && agent.mustPlan ? PLAN_KEY + key : agent && approvalOf(agent.approval) === 'all' ? null : key);
+  const asks = (key: string, readOnly = false) => (agent && agent.mustPlan && !readOnly ? PLAN_KEY + key : agent && approvalOf(agent.approval) === 'all' ? null : key);
   const entries = new Map<string, Entry>();
   const errors: string[] = [];
   const mcpInstructions: { name: string; text: string }[] = [];
@@ -114,7 +116,7 @@ export async function buildToolset(
             mcpNames.add(name);
             entries.set(name, {
               def: { type: 'function', function: { name, description: `[MCP ${s.name}] ${t.description ?? ''}`.slice(0, 1024), parameters: t.inputSchema } },
-              approvalKey: () => asks(name),
+              approvalKey: () => asks(name, t.annotations?.readOnlyHint === true),
               run: async (args, signal) => {
                 const r = await client.callTool({ name: t.name, arguments: args }, undefined, { signal, timeout: 300_000 });
                 return { ok: !r.isError, text: resultText(r.content) || JSON.stringify(r.structuredContent ?? '') };

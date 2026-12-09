@@ -620,7 +620,7 @@ export function agentParts(folders: string | string[] | null, attached = '', pla
     hasFolder && '   Look only with these tools, never with ls, dir, find, cat, type, Get-Content, grep, Select-String or findstr in run_command: they need no approval and keep the output short.',
     hasFolder && '2. Change: ws_edit for part of a file (read it first), ws_write for a new file or a whole new content.',
     hasFolder && '3. Check: read back what you changed, and build, run or test it with run_command when you can; fix what fails. A web page, web app or game you made or changed: open it with browser_open (start its dev server first, or open the .html file), look at it and try it as a player or user would, before you finish. If you opened it with a test-only switch (?god=1, ?debug), open the normal address again before you finish, so the user does not play the test mode.',
-    `${hasFolder ? 4 : 1}. Before you finish, read the user's request again and check each thing it asks for (every condition, edge case and named format), not only the first ones. When the task is done, call finish with what you did, in the language of the user; when they asked a question, finish holds the whole answer itself (with its sources and pages), not a note that you could answer it. When the task is unclear or you need something only the user can give, call ask_user with your question instead of guessing.`,
+    `${hasFolder ? 4 : 1}. Before you finish, read the user's request again and check each thing it asks for (every condition, edge case and named format), not only the first ones. When the task is done, call finish with what you did, in the language of the user; when they asked a question, finish holds the whole answer itself (with its sources and pages), not a note that you could answer it. When the task is unclear or you need something only the user can give, call ask_user with your question instead of guessing. A broad request ("improve the app", "make it look better") is not unclear: pick a sensible way, do it, and say in finish what you chose.`,
     // Model-facing: the habits a strong coding agent keeps (Claude Code's and DeepSeek Harness's prompts say the same).
     'Working rules:',
     // Codex's prompt: the kind of request is what it allows, so "why does this fail" is not a go-ahead to change code
@@ -1154,7 +1154,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
         // ends the run like finish: the user's reply comes as their next message, so a run never waits with the folder half done
         def: fn(
           'ask_user',
-          'Ask the user and wait for the answer: when the task is unclear, to let them choose, or before something you are not sure they want. Ask 1 to 4 questions; give choices when you can, so they answer with a click (they may still write their own).',
+          'Ask the user and wait for the answer, only when the answer changes what you do and you cannot pick a sensible default yourself: the request can mean two different things, a choice between ways with different costs, or a step that deletes data or reaches outside the project. Never ask whether to start or carry on with what the user asked for: do it (Plan first and /plan say when to ask for an OK). Ask 1 to 4 questions; give choices when you can, so they answer with a click (they may still write their own). The card shows the questions and choices: do not also write them in your reply.',
           {
             questions: {
               type: 'array',
