@@ -18,7 +18,7 @@ import { chatPictures, folderPictures, imageTool, saveUpload, trevPictures } fro
 import { NOT_RUN, midRun, thoughtOf, toApiMessages, toolCallParams } from './history.ts';
 import { sendAssistantThoughts, vendorOf } from '../models/vendors.ts';
 import { checkCites, flagSuspectCites, getNotebook, notebookContext, notebookTools, withFound, type Cite, type NotebookPlan } from './notebooks.ts';
-import { fileBudget, getProject, projectContext, projectTools, withProjectImages } from './projects.ts';
+import { draftOf, fileBudget, getProject, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
 import { checkPaidRequest, guardOf } from './paid-guard.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
@@ -670,7 +670,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       if (Date.now() - callShown < 500) return;
       callShown = Date.now();
       const what = /"(?:path|file_path|filename|name)"\s*:\s*"([^"\\]{1,160})"/.exec(args)?.[1] ?? name;
-      send('phase', { label: `Writing ${what}… ${args.length.toLocaleString('en')} characters`, key: `call:${name}` });
+      // a Trev document being written goes along, so its panel shows it growing (TrevPanel.tsx)
+      send('phase', { label: `Writing ${what}… ${args.length.toLocaleString('en')} characters`, key: `call:${name}`, draft: draftOf(name, args) ?? undefined });
     };
     const apiMessages = [...messages];
     // The context window as it is now, for the Info panel while the reply is written (client state/chat.ts 'context').

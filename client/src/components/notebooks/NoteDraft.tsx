@@ -1,19 +1,24 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { EditorContent, Extension, useEditor, type Editor } from '@tiptap/react';
+import { EditorContent, Extension, mergeAttributes, useEditor, type Editor } from '@tiptap/react';
+import Image from '@tiptap/extension-image';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import { Placeholder } from '@tiptap/extensions';
 import { TableKit } from '@tiptap/extension-table';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { Markdown } from '@tiptap/markdown';
+import { Fragment, type Node as PmNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { TableMap } from '@tiptap/pm/tables';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { Bold, Code, Code2, ExternalLink, Heading1, Heading2, Heading3, Italic, Link2, List, ListChecks, ListOrdered, Minus, Quote, RemoveFormatting, Strikethrough, Table2, Trash2 } from 'lucide-react';
+import { Bold, Code, Code2, ExternalLink, Heading1, Heading2, Heading3, ImagePlus, Italic, Link2, List, ListChecks, ListOrdered, Minus, Quote, RemoveFormatting, Strikethrough, Table2, Trash2 } from 'lucide-react';
+import { isOwnImage } from '@/lib/images.ts';
 import { api } from '@/api/client.ts';
 import { parseNoteCitations, type NoteCitation, type NoteSourceInfo } from '@/lib/note-citations.ts';
 import { cn } from '@/lib/utils';
+import { keepSource } from '@/lib/keep-source.ts';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ask } from '@/components/layout/AskDialog.tsx';
@@ -50,7 +55,8 @@ const SLASH_COMMANDS: SlashCommand[] = [
 // Module-level so BubbleMenu props keep one identity: a new object each render makes it dispatch a transaction,
 // which re-renders this editor (shouldRerenderOnTransaction) and loops forever.
 const BUBBLE_OPTIONS = { strategy: 'fixed', placement: 'top', offset: 6, flip: true, shift: { padding: 8 } } as const;
-const bubbleAppendTo = () => document.body;
+// In a dialog (a Trev document) the menus go inside it: outside, the modal makes them unclickable and a click closes it.
+const bubbleAppendTo = (wrap: React.RefObject<HTMLElement | null>) => () => wrap.current?.closest<HTMLElement>('[role=dialog]') ?? document.body;
 const bubbleShouldShow = ({ editor: ed, from, to }: { editor: Editor; from: number; to: number }) =>
   !ed.isDestroyed && from !== to && !ed.isActive('codeBlock') && ed.state.doc.textBetween(from, to).trim().length > 0;
 // The table's rows and columns, while the cursor is in one (a selection gets the text menu above instead).
@@ -135,6 +141,38 @@ function detectSlash(editor: Editor, wrap: HTMLElement | null): SlashState | nul
   return { from, to, query: m[1], top, left };
 }
 
+// The table's rows ordered by the column the cursor is in (numbers by value, Vietnamese words as a dictionary does);
+// the header row stays on top.
+const collator = new Intl.Collator('vi', { numeric: true, sensitivity: 'base' });
+function sortColumn(ed: Editor, desc: boolean) {
+  const { $from } = ed.state.selection;
+  let d = $from.depth;
+  while (d > 0 && $from.node(d).type.name !== 'table') d--;
+  if (!d || $from.depth < d + 2) return;
+  const table = $from.node(d);
+  const pos = $from.before(d);
+  const col = TableMap.get(table).colCount($from.before(d + 2) - pos - 1);
+  const rows: PmNode[] = [];
+  table.forEach((r) => void rows.push(r));
+  const head = rows[0]?.firstChild?.type.name === 'tableHeader' ? rows.splice(0, 1) : [];
+  const key = (r: PmNode) => r.maybeChild(col)?.textContent.trim() ?? '';
+  rows.sort((x, y) => (desc ? -1 : 1) * collator.compare(key(x), key(y)));
+  ed.chain()
+    .focus()
+    .command(({ tr }) => (tr.replaceWith(pos, pos + table.nodeSize, table.copy(Fragment.from([...head, ...rows]))), true))
+    .run();
+}
+
+// Pictures of the app are drawn; one from another site is not loaded (that would tell the site whatever its address
+// carries, see lib/images.ts): its alt text and address show instead, and the Markdown keeps it as written.
+const Picture = Image.extend({
+  renderHTML({ HTMLAttributes }) {
+    const src = String(HTMLAttributes.src ?? '');
+    const attrs = isOwnImage(src) ? HTMLAttributes : { ...HTMLAttributes, src: '', title: `Picture from ${src}, not loaded` };
+    return ['img', mergeAttributes(this.options.HTMLAttributes, attrs)];
+  },
+}).configure({ HTMLAttributes: { class: 'max-h-96 rounded-md' } });
+
 const NO_SOURCES: NoteSourceInfo[] = [];
 
 // A notebook's note (notebookId, sources: its [n] citations open the source), or any Markdown, e.g. a Trev document.
@@ -144,15 +182,25 @@ export default function NoteDraft({
   sources = NO_SOURCES,
   onChange,
   focusRef,
+  onImage,
 }: {
   notebookId?: string;
   value: string;
   sources?: NoteSourceInfo[];
   onChange: (markdown: string) => void;
   focusRef?: React.RefObject<(() => void) | null>;
+  onImage?: (file: File) => Promise<string | null>; // keeps a picture put in (a Trev's images/): its address
 }) {
+  const pickRef = useRef<HTMLInputElement>(null);
+  const commands = useMemo(
+    () => (onImage ? [...SLASH_COMMANDS, { id: 'image', label: 'Image', hint: 'A PNG or JPEG picture from your computer', icon: ImagePlus, run: () => pickRef.current?.click() }] : SLASH_COMMANDS),
+    [onImage],
+  );
   const wrapRef = useRef<HTMLDivElement>(null);
+  const [appendTo] = useState(() => bubbleAppendTo(wrapRef));
   const suppressRef = useRef(true);
+  // the text opened and the editor's writing of it: what is saved keeps the blocks not changed as they were written
+  const baseRef = useRef({ src: value, norm: '' });
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
@@ -169,8 +217,8 @@ export default function NoteDraft({
   const filteredCommands = useMemo(() => {
     if (!slash) return [];
     const q = slash.query.toLowerCase();
-    return SLASH_COMMANDS.filter((c) => c.label.toLowerCase().includes(q) || c.id.includes(q));
-  }, [slash]);
+    return commands.filter((c) => c.label.toLowerCase().includes(q) || c.id.includes(q));
+  }, [slash, commands]);
 
   const slashStateRef = useRef<{ slash: SlashState | null; list: SlashCommand[]; active: number; pick: (cmd: SlashCommand) => void }>({
     slash: null,
@@ -196,6 +244,7 @@ export default function NoteDraft({
       TableKit.configure({ table: { resizable: false } }),
       TaskList,
       TaskItem.configure({ nested: true }),
+      Picture,
       Markdown,
       createCitationsExtension(citationsRef, onOpenRef),
     ],
@@ -234,7 +283,7 @@ export default function NoteDraft({
       setSlash(nextSlash);
       setSlashActive(0);
       if (suppressRef.current) return;
-      onChangeRef.current(ed.getMarkdown());
+      onChangeRef.current(keepSource(baseRef.current.src, baseRef.current.norm, ed.getMarkdown()));
     },
     onSelectionUpdate({ editor: ed }) {
       const nextSlash = detectSlash(ed, wrapRef.current);
@@ -246,6 +295,7 @@ export default function NoteDraft({
   // Enable onUpdate after initial parse finishes so opening a note never marks it dirty.
   useEffect(() => {
     if (!editor) return;
+    baseRef.current.norm = editor.getMarkdown();
     suppressRef.current = false;
   }, [editor]);
 
@@ -294,7 +344,8 @@ export default function NoteDraft({
       {editor && (
         <BubbleMenu
           editor={editor}
-          appendTo={bubbleAppendTo}
+          appendTo={appendTo}
+          className="z-10"
           options={BUBBLE_OPTIONS}
           shouldShow={bubbleShouldShow}
         >
@@ -354,7 +405,7 @@ export default function NoteDraft({
       )}
 
       {editor && (
-        <BubbleMenu editor={editor} pluginKey={TABLE_MENU_KEY} appendTo={bubbleAppendTo} options={BUBBLE_OPTIONS} shouldShow={tableShouldShow}>
+        <BubbleMenu editor={editor} pluginKey={TABLE_MENU_KEY} appendTo={appendTo} className="z-10" options={BUBBLE_OPTIONS} shouldShow={tableShouldShow}>
           <div className="flex items-center gap-0.5 rounded-lg border bg-popover p-1 text-xs text-popover-foreground shadow-md">
             {(
               [
@@ -368,6 +419,13 @@ export default function NoteDraft({
                 + {label}
               </Button>
             ))}
+            <span className="mx-0.5 h-4 w-px bg-border" />
+            <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" title="Order the rows by this column, A to Z (0 to 9)" onMouseDown={preventBlur} onClick={() => sortColumn(editor, false)}>
+              Sort A→Z
+            </Button>
+            <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" title="Order the rows by this column, Z to A (9 to 0)" onMouseDown={preventBlur} onClick={() => sortColumn(editor, true)}>
+              Z→A
+            </Button>
             <span className="mx-0.5 h-4 w-px bg-border" />
             <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onMouseDown={preventBlur} onClick={() => editor.chain().focus().deleteRow().run()}>
               − Row
@@ -383,6 +441,21 @@ export default function NoteDraft({
       )}
 
       <EditorContent editor={editor} className="h-full min-h-full" />
+
+      {onImage && (
+        <input
+          ref={pickRef}
+          type="file"
+          accept="image/png,image/jpeg"
+          hidden
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            const src = file && (await onImage(file));
+            if (src && editor && !editor.isDestroyed) editor.chain().focus().setImage({ src, alt: file.name.replace(/\.[^.]+$/, '') }).run();
+          }}
+        />
+      )}
 
       {slash && filteredCommands.length > 0 && (
         <div

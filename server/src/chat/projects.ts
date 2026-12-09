@@ -280,6 +280,35 @@ export const fn = (name: string, description: string, properties: Record<string,
 // new ones. Files are looked up on each call, so a file created earlier in the reply can be read back.
 // `vision` is asked at call time: with Auto the model is picked after the tools are built.
 // `messageId`: the reply the calls are made in, kept with the versions they write.
+// A document (.md, .docx, .pdf) project_create_file is writing, read from the arguments streamed so far, which are
+// JSON cut anywhere: the panel shows it growing. The content string is read up to where it is cut; an escape cut in
+// half is left out until the rest comes.
+const DRAFT_DOC = /\.(md|markdown|docx|pdf)$/i;
+export function draftOf(name: string, args: string): { path: string; text: string } | null {
+  if (name !== 'project_create_file') return null;
+  const path = /"path"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(args)?.[1];
+  const at = /"content"\s*:\s*"/.exec(args);
+  if (!path || !DRAFT_DOC.test(path) || !at) return null;
+  const s = args.slice(at.index + at[0].length);
+  let end = s.length;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '"') {
+      end = i;
+      break;
+    }
+    if (s[i] === '\\') i++;
+  }
+  let body = s.slice(0, end);
+  // an odd run of backslashes at the end (with a \u cut short) is an escape cut in half; an even one is "\\" whole
+  const tail = /(\\+)(u[0-9a-fA-F]{0,3})?$/.exec(body);
+  if (tail && tail[1].length % 2) body = body.slice(0, tail.index + tail[1].length - 1);
+  try {
+    return { path: JSON.parse(`"${path}"`), text: JSON.parse(`"${body}"`) };
+  } catch {
+    return null;
+  }
+}
+
 export function projectTools(projectId: string, vision: () => boolean, messageId: string | null = null): [string, Entry][] {
   const files = projectFiles(projectId);
   const now = () => projectFiles(projectId);

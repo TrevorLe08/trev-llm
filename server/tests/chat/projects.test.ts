@@ -15,7 +15,7 @@ const { HttpError } = await import('../../src/core/http.ts');
 const { projects } = await import('../../src/routes/projects.ts');
 const { conversations } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { MAX_VERSIONS, projectContext, projectTools, replaceSection, withProjectImages } = await import('../../src/chat/projects.ts');
+const { draftOf, MAX_VERSIONS, projectContext, projectTools, replaceSection, withProjectImages } = await import('../../src/chat/projects.ts');
 
 const app = express().use(express.json()).use('/projects', projects).use('/conversations', conversations).use('/', chat);
 app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
@@ -382,4 +382,38 @@ test('a file the AI wrote gets versions: written again, edited by section or by 
   const logIds = log.versions.map((v: { attachment_id: string }) => v.attachment_id);
   await call('DELETE', `/projects/${id}`);
   for (const a of logIds) assert.equal(get('SELECT 1 FROM attachments WHERE id = ?', a), undefined);
+});
+
+test('draftOf reads the document being written from arguments cut anywhere', () => {
+  const content = '# Kế hoạch\n- "a" \\ b\tcé \\\\';
+  const full = JSON.stringify({ path: 'docs/plan.docx', content });
+  assert.deepEqual(draftOf('project_create_file', full), { path: 'docs/plan.docx', text: content });
+  assert.equal(draftOf('project_create_file', String.raw`{"path":"a.md","content":"x\u00`)?.text, 'x'); // a \u cut short
+  // cut at every place: never throws, and what it gives is the start of the content
+  for (let i = 0; i < full.length; i++) {
+    const d = draftOf('project_create_file', full.slice(0, i));
+    if (d) assert.ok(content.startsWith(d.text), `cut at ${i}: ${JSON.stringify(d.text)}`);
+  }
+  assert.equal(draftOf('project_create_file', '{"path":"pages/a.html","content":"<p>'), null); // not a document
+  assert.equal(draftOf('project_edit_file', '{"path":"a.md","content":"x'), null);
+  assert.equal(draftOf('project_create_file', '{"content":"# T'), null); // the path not written yet
+});
+
+test('a picture of the app in a document is drawn in Word and PDF, at its size or smaller; others stay their alt text', async () => {
+  const { createCanvas } = await import('@napi-rs/canvas');
+  const { renderFile } = await import('../../src/chat/office.ts');
+  const { unzipSync } = await import('fflate');
+  const c = createCanvas(1200, 300); // wider than the page: drawn smaller
+  c.getContext('2d').fillRect(0, 0, 50, 50);
+  writeFileSync(path.join(UPLOAD_DIR, 'pic-png'), c.toBuffer('image/png'));
+  writeFileSync(path.join(UPLOAD_DIR, 'pic-jpg'), c.toBuffer('image/jpeg'));
+  const md = '# Report\n\n![Chart](/api/uploads/pic-png)\n\nText with ![inline](/api/uploads/pic-jpg) inside.\n\n![Web](https://example.com/a.png)\n';
+  const docx = unzipSync(await renderFile('docx', md));
+  assert.equal(Object.keys(docx).filter((n) => /^word\/media\/.+\.(png|jpg)$/.test(n)).length, 2); // the PNG and the JPEG
+  const xml = new TextDecoder().decode(docx['word/document.xml']);
+  assert.match(xml, /cx="5715000" cy="1428750"/); // 600 × 150 px in EMU (9525 a pixel): the page's width
+  assert.match(xml, /Web/);
+  const pdf = (await renderFile('pdf', md)).toString('latin1');
+  assert.match(pdf, /\/Subtype \/Image/); // the PNG
+  assert.doesNotMatch(pdf, /\/DCTDecode/); // not the JPEG inside a line: its alt text in a PDF
 });

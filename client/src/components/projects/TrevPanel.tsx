@@ -14,6 +14,7 @@ import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import FileTree from '@/components/projects/FileTree.tsx';
 import { FileBody, fileNote } from '@/components/projects/FileViewer.tsx';
+import { MarkdownFile } from '@/components/chat/Markdown.tsx';
 
 const TABS = [
   ['files', 'Files', Files],
@@ -54,14 +55,20 @@ export default function TrevPanel({ conversationId, projectId, onClose, inset = 
     }
   }, [data]);
   // a file opens wide, as in the agent's Files tab; the panel goes back to its width when it closes or the chat changes
-  useEffect(() => void setPanelWide(tab === 'files' && !!opened), [tab, opened]);
+  // a document the AI is writing in this chat shows as it grows, in place of the file opened
+  const draft = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming.phase?.draft : undefined));
+  const drafting = draft?.path;
+  useEffect(() => void (drafting && setTab('files')), [drafting]);
+  useEffect(() => void setPanelWide(tab === 'files' && (!!opened || !!drafting)), [tab, opened, drafting]);
   useEffect(() => () => void setPanelWide(false), []);
 
   const file = data?.files.find((f) => f.path === opened);
   return (
     <div className="flex h-full flex-col bg-sidebar/50">
       <PanelHeader label="Trev chat" tabs={TABS} tab={tab} onTab={setTab} onClose={onClose} closeLabel="Hide info panel" inset={inset} />
-      {tab === 'files' && file ? (
+      {tab === 'files' && draft ? (
+        <LiveDraft draft={draft} />
+      ) : tab === 'files' && file ? (
         <div className="flex min-h-0 flex-1 flex-col gap-3 p-4 text-sm">
           <div className="flex items-center gap-1.5">
             <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={() => setOpened(null)} aria-label="Back to the files" title="Back to the files">
@@ -106,6 +113,31 @@ export default function TrevPanel({ conversationId, projectId, onClose, inset = 
           {tab === 'instructions' && data && <Instructions key={data.project.instructions} projectId={projectId} text={data.project.instructions} name={data.project.name} />}
         </div>
       )}
+    </div>
+  );
+}
+
+// A document the AI is writing, growing as its words come; the saved file opens in its place. It follows the end
+// unless the user scrolled up to read.
+function LiveDraft({ draft }: { draft: { path: string; text: string } }) {
+  const box = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  useEffect(() => {
+    if (box.current && atEnd.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [draft.text]);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 p-4 text-sm" aria-busy>
+      <div className="min-w-0">
+        <p className="truncate font-medium" title={draft.path}>
+          {draft.path}
+        </p>
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Spinner className="size-3" /> The AI is writing it; the file opens here once saved.
+        </p>
+      </div>
+      <div ref={box} onScroll={(e) => void (atEnd.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 40)} className="min-h-0 flex-1 overflow-y-auto">
+        <MarkdownFile text={draft.text} />
+      </div>
     </div>
   );
 }

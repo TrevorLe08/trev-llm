@@ -67,6 +67,21 @@ export async function addProjectFiles(id: string, files: File[], onProgress?: (d
   return added.length;
 }
 
+// A picture put in a document: added to the Trev under images/ (a name of its own, so no picture another document
+// shows is replaced), which keeps it. Returns its address for the Markdown, which the document's Word and PDF draw.
+export async function addProjectImage(id: string, file: File) {
+  const [a] = await uploadFiles([file]);
+  if (!a) return null;
+  const taken = new Set(queryClient.getQueryData(projectQuery(id).queryKey)?.files.map((f) => f.path.toLowerCase()));
+  const [, base, ext] = /^(.*?)(\.[^.]*)?$/.exec(file.name.replace(/[\\/]/g, '-'))!;
+  let path = `images/${base}${ext ?? ''}`;
+  for (let n = 2; taken.has(path.toLowerCase()); n++) path = `images/${base}-${n}${ext ?? ''}`;
+  const v = await guard(() => api<ProjectView>(`/projects/${id}/files`, 'POST', { files: [{ id: a.id, path }] }));
+  if (!v) return null;
+  setProject(v);
+  return `/api/uploads/${a.id}`;
+}
+
 export async function fileToSource(id: string, attachmentId: string) {
   const v = await guard(() => api<ProjectView>(`/projects/${id}/files/${attachmentId}/to-source`, 'POST'));
   if (v) setProject(v);

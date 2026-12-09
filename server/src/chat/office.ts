@@ -1,9 +1,11 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, LevelFormat, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
+import { join } from 'node:path';
+import { AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, ImageRun, LevelFormat, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { strToU8, zipSync } from 'fflate';
 import { marked, type Tokens } from 'marked';
 import PDFDocument from 'pdfkit';
+import { dataDir } from '../core/config.ts';
 import { OFFICE_MIME, TEXT_EXT } from '../core/documents.ts';
 import { mathToText } from './latex-text.ts';
 import { deckPptx, ICON_NAMES, LOOKS, THEMES, type Body, type Deck, type DeckSlide, type Look } from './slides.ts';
@@ -24,7 +26,34 @@ interface Run {
   s?: boolean;
   code?: boolean;
   href?: string;
+  img?: string; // a picture's address; t is its alt text, which formats without pictures show
 }
+
+// A picture put in a document is a file of the app (/api/uploads/<id>): its bytes and size in pixels. PNG and JPEG
+// only, which Word and pdfkit both draw; anything else (or a picture from the web) stays its alt text.
+function picture(src: string | undefined) {
+  const id = /^\/api\/uploads\/([\w-]+)$/.exec(src ?? '')?.[1];
+  if (!id) return null;
+  let b: Buffer;
+  try {
+    b = readFileSync(join(dataDir(), 'uploads', id));
+  } catch {
+    return null;
+  }
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return { bytes: b, type: 'png' as const, w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+  for (let i = 2; i + 9 < b.length; i += 2 + b.readUInt16BE(i + 2)) {
+    if (b[i] !== 0xff) return null;
+    const m = b[i + 1];
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { bytes: b, type: 'jpg' as const, w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
+  }
+  return null;
+}
+// the size it is drawn at: as it is, or smaller to fit the page's width and a page's height
+const fit = (p: { w: number; h: number }, maxW: number, maxH: number) => {
+  const k = Math.min(1, maxW / p.w, maxH / p.h);
+  return { width: Math.round(p.w * k), height: Math.round(p.h * k) };
+};
 // Every block knows how deep it sits in lists / quotes (lv); a list item is one block, its number kept for ordered lists.
 type Block = { lv: number; q: boolean } & (
   | { k: 'h'; n: number; r: Run[] }
@@ -43,6 +72,7 @@ function runs(tks: Tk[] = [], st: Omit<Run, 't'> = {}): Run[] {
     if (k.type === 'link') return runs(k.tokens, { ...st, href: /^(https?|mailto):/i.test(k.href) ? k.href : undefined });
     if (k.type === 'codespan') return [{ ...st, t: k.text, code: true }];
     if (k.type === 'br' || (k.type === 'html' && /^<br\s*\/?>$/i.test(k.text))) return [{ ...st, t: '\n' }];
+    if (k.type === 'image') return [{ ...st, t: k.text ?? '', img: k.href }];
     if (k.tokens) return runs(k.tokens, st);
     return [{ ...st, t: k.text ?? k.raw }]; // text, escapes, html, images (alt) and anything unknown: its own text
   });
@@ -108,6 +138,8 @@ const HEAD = (pt: number, italics = false) => ({
 
 function docxRun(x: Run, bold = false, italics = false) {
   if (x.t === '\n') return new TextRun({ break: 1 });
+  const pic = x.img ? picture(x.img) : null;
+  if (pic) return new ImageRun({ type: pic.type, data: pic.bytes, transformation: fit(pic, 600, 800), altText: { name: x.t || 'Picture', description: x.t, title: x.t } });
   const o = { text: x.t.replace(/\s*\n\s*/g, ' '), bold: x.b || bold, italics: x.i || italics, strike: x.s, font: x.code ? MONO : undefined };
   return x.href ? new ExternalHyperlink({ link: x.href, children: [new TextRun({ ...o, underline: {} })] }) : new TextRun(o);
 }
@@ -262,6 +294,21 @@ function pdf(md: string) {
         doc.font('r').fontSize(11).fillColor('#111827').text(b.ord ? `${b.n}.` : b.lv % 2 ? '–' : '•', x, y, { width: 14, align: 'right', lineBreak: false });
         write(b.r, x + 20, y, width - b.lv * 20 - 20, 11);
         doc.moveDown(0.2);
+      } else if (b.k === 'p' && b.r.some((v) => v.img) && b.r.every((v) => v.img || !v.t.trim())) {
+        // a paragraph of pictures; one inside a line of text stays its alt text (pdfkit has no pictures in a line)
+        for (const v of b.r) {
+          const pic = picture(v.img);
+          if (!pic) {
+            if (v.t.trim()) write([v], x, doc.y, width - b.lv * 20, 11);
+            continue;
+          }
+          const { width: w, height: h } = fit(pic, width - b.lv * 20, 600);
+          room(h);
+          const y = doc.y;
+          doc.image(pic.bytes, x, y, { width: w, height: h });
+          doc.y = y + h;
+          doc.moveDown(0.5);
+        }
       } else if (b.k === 'p') {
         room(24);
         write(b.r, x, doc.y, width - b.lv * 20, 11, { color: b.q ? '#4B5563' : undefined });

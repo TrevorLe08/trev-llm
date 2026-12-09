@@ -229,7 +229,7 @@ async function follow(path: string, body: object | null, onFail: (message: strin
           if (!s.streaming) return {};
           const prev = s.streaming.phase;
           const since = data.key && prev && prev.key === data.key ? prev.at : at;
-          return { streaming: { ...s.streaming, phase: { label: data.label, key: data.key, at: since } } };
+          return { streaming: { ...s.streaming, phase: { label: data.label, key: data.key, at: since, draft: data.draft } } };
         });
         // the model is writing a tool call (generate.ts `writing`): its thinking is over
         if (String(data.key ?? '').startsWith('call:')) lastRound((r) => ({ ...r, thinkMs: r.thinkMs ?? (r.thinkStart !== undefined ? at - r.thinkStart : undefined) }));

@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronLeft, ChevronRight, Code2, Download, Eye, FileCode2, FileInput, Pencil, RotateCcw, TriangleAlert, Type, Undo2, WandSparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
-import { fileToSource, restoreFileVersion, saveProjectFile } from '@/state/projects.ts';
+import { addProjectImage, fileToSource, restoreFileVersion, saveProjectFile } from '@/state/projects.ts';
 import type { ProjectView, StudioSlide } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -81,8 +81,8 @@ export default function FileViewer({ projectId, file, onClose }: { projectId: st
 type Versions = { current: string; versions: { n: number; attachment_id: string; message_id: string | null; created_at: number; size: number }[] };
 
 const MAX_ERRORS = 5;
-// What the document editor would change on saving (maths, HTML, pictures, footnotes): such a file is edited as Markdown.
-const RAW_ONLY = /\$[^$\n]+\$|\$\$|<\/?[a-z][^>]*>|\[\^|!\[/i;
+// What the document editor would change on saving (maths, HTML, footnotes): such a file is edited as Markdown.
+const RAW_ONLY = /\$[^$\n]+\$|\$\$|<\/?[a-z][^>]*>|\[\^/i;
 const EXPORT_LABEL: Record<string, string> = { docx: 'Word (.docx)', pdf: 'PDF', md: 'Markdown (.md)' };
 
 // The heading the selection is under in a rendered Markdown preview, the nearest one ("### " too: project_edit_file
@@ -316,7 +316,7 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
               <Textarea autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={500_000} className="min-h-80 flex-1 font-mono text-xs" aria-label={`Edit ${file.path}`} />
             ) : (
               <div className="flex min-h-80 flex-1 flex-col rounded-md border px-4 py-3">
-                <NoteDraft value={draft} onChange={setDraft} />
+                <NoteDraft value={draft} onChange={setDraft} onImage={(f) => addProjectImage(projectId, f)} />
               </div>
             )}
             <div className="flex justify-end gap-2">
@@ -327,7 +327,7 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
                   className="mr-auto"
                   onClick={() => setRaw(!raw)}
                   disabled={raw && RAW_ONLY.test(draft)}
-                  title={raw ? (RAW_ONLY.test(draft) ? 'It has maths, HTML, pictures or footnotes, which the editor would change' : 'Edit it as in a word processor') : 'Edit the Markdown text it is saved as'}
+                  title={raw ? (RAW_ONLY.test(draft) ? 'It has maths, HTML or footnotes, which the editor would change' : 'Edit it as in a word processor') : 'Edit the Markdown text it is saved as'}
                 >
                   {raw ? <Type /> : <FileCode2 />} {raw ? 'Editor' : 'Markdown'}
                 </Button>
