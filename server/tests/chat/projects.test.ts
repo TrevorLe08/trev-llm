@@ -278,6 +278,12 @@ test('a file the AI wrote gets versions: written again, edited by section or by 
   assert.deepEqual(vs.versions.map((v: { n: number; attachment_id: string }) => [v.n, v.attachment_id]), [[1, v1], [2, v2]]);
   assert.ok(vs.versions[1].message_id === null); // made by a tool outside a reply here
 
+  // export: a deck as its Markdown; not as Word
+  const md = await fetch(`${base}/projects/${id}/files/${v2}/export/md`);
+  assert.match(md.headers.get('content-disposition') ?? '', /filename="?deck\.md"?/);
+  assert.match(await md.text(), /## Second\n\n- three/);
+  assert.equal((await fetch(`${base}/projects/${id}/files/${v2}/export/docx`)).status, 400);
+
   // restore: version 1's content becomes version 3; versions 1 and 2 stay
   assert.equal((await call('POST', `/projects/${id}/files/${v2}/versions/2/restore`)).status, 400); // already current
   const restored = (await call('POST', `/projects/${id}/files/${v2}/versions/1/restore`)).data;
@@ -291,10 +297,20 @@ test('a file the AI wrote gets versions: written again, edited by section or by 
   assert.equal((await versions(v4)).versions.at(-1).n, 4);
   assert.match((await call('PUT', `/projects/${id}/files/${v4}/content`, { text: 'no slides' })).data.error, /pptx/);
 
+  // a document exports as Word and PDF too; a file the user added does not export
+  await tool(id, 'project_create_file', { path: 'notes/report.md', content: '# Report\n\nText.' });
+  const rep = (await live('notes/report.md')).id;
+  const docx = await fetch(`${base}/projects/${id}/files/${rep}/export/docx`);
+  assert.match(docx.headers.get('content-disposition') ?? '', /filename="?report\.docx"?/);
+  assert.equal(Buffer.from(await docx.arrayBuffer()).subarray(0, 2).toString(), 'PK');
+  assert.equal(Buffer.from(await (await fetch(`${base}/projects/${id}/files/${rep}/export/pdf`)).arrayBuffer()).subarray(0, 4).toString(), '%PDF');
+  assert.equal((await fetch(`${base}/projects/${id}/files/${rep}/export/exe`)).status, 400);
+
   // a file the user added is never changed: edits are refused, writing at its path makes a copy
   file('mine', 'mine.md', 'text/plain', '## A\n\nx');
   await call('POST', `/projects/${id}/files`, { files: [{ id: 'mine' }] });
   await assert.rejects(tool(id, 'project_edit_file', { path: 'mine.md', section: 'A', content: 'y' }), /added by the user/);
+  assert.equal((await fetch(`${base}/projects/${id}/files/mine/export/docx`)).status, 400);
   assert.match((await tool(id, 'project_create_file', { path: 'mine.md', content: 'y' })).text, /saved as mine \(2\)\.md/);
   assert.equal((await call('PUT', `/projects/${id}/files/mine/content`, { text: 'y' })).status, 400);
 

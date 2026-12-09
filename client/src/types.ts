@@ -551,7 +551,7 @@ export interface Project {
 export interface ProjectView {
   project: Project;
   // path: inside the project, e.g. src/a.ts; ai: created by the AI in a chat (listed apart, not sent whole)
-  files: { id: string; name: string; path: string; mime: string; size: number; ai: boolean; tokens: number }[];
+  files: { id: string; name: string; path: string; mime: string; size: number; ai: boolean; tokens: number; exports: string[] }[]; // exports: formats a file the AI wrote can be exported as (docx, pdf, md)
   folders: string[]; // folders the user made (they may be empty)
   tokens: number;
 }

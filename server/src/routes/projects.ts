@@ -6,7 +6,7 @@ import { all, get, run, tx, UPLOAD_DIR, type AttachmentRow, type ProjectRow } fr
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
-import { buildFile, markdownDeck } from '../chat/office.ts';
+import { buildFile, markdownDeck, renderFile } from '../chat/office.ts';
 import { layoutDeck, slidePng } from '../chat/slides.ts';
 import { OFFICE_MIME } from '../core/documents.ts';
 import { MAX_BYTES, MAX_FILES, dropVersions, fileVersions, getProject, newVersion, projectFiles, projectFolders, replaceProjectFile, type ProjectFile } from '../chat/projects.ts';
@@ -17,7 +17,7 @@ export const projects = Router();
 // The project page: its settings, files and how much of the prompt they take.
 function view(id: string) {
   const project = getProject(id);
-  const files = projectFiles(id).map((f) => ({ id: f.id, name: f.name, path: f.path, mime: f.mime, size: f.size, ai: !!f.ai, tokens: Math.round(estTokens(f.text ?? '')) }));
+  const files = projectFiles(id).map((f) => ({ id: f.id, name: f.name, path: f.path, mime: f.mime, size: f.size, ai: !!f.ai, tokens: Math.round(estTokens(f.text ?? '')), exports: f.ai ? exportsOf(f.path) : [] }));
   // what may be sent whole: the files the AI created are only listed
   const tokens = Math.round(estTokens(project.description) + estTokens(project.instructions)) + files.reduce((n, f) => n + (f.ai ? 0 : f.tokens), 0);
   return { project, files, folders: projectFolders(id), tokens };
@@ -182,6 +182,22 @@ projects.get('/:id/files/:attachmentId/download', (req, res) => {
   res.attachment(f.path.slice(f.path.lastIndexOf('/') + 1)); // its name in the project (it may have been renamed)
   res.set({ 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
   res.sendFile(path.join(UPLOAD_DIR, f.id));
+});
+
+// What a file the AI wrote can be exported as, built from the Markdown it holds: a document (.md, .docx, .pdf) as Word,
+// PDF or Markdown; a deck or a spreadsheet as its Markdown (a deck's PDF is drawn in the browser, as shown).
+const EXPORTS: Record<string, string[]> = { md: ['docx', 'pdf'], markdown: ['docx', 'pdf'], docx: ['pdf', 'md'], pdf: ['docx', 'md'], pptx: ['md'], xlsx: ['md'] }; // its own format is Download
+export const exportsOf = (path: string) => EXPORTS[/\.([^./]+)$/.exec(path)?.[1].toLowerCase() ?? ''] ?? [];
+
+projects.get('/:id/files/:attachmentId/export/:format', async (req, res) => {
+  const f = projectFile(req.params.id, req.params.attachmentId);
+  const to = req.params.format;
+  if (!f.ai || f.text === null || !exportsOf(f.path).includes(to)) throw new HttpError(400, `${f.path} cannot be exported as .${to}`);
+  const bytes = to === 'md' ? Buffer.from(f.text) : await renderFile(to as 'docx' | 'pdf', f.text);
+  const name = f.path.slice(f.path.lastIndexOf('/') + 1).replace(/(\.[^.]+)?$/, `.${to}`);
+  res.attachment(name);
+  res.set({ 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
+  res.send(bytes);
 });
 
 // A file the AI created becomes one of the project's sources (sent whole like the others).
