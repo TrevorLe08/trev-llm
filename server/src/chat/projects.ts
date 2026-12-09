@@ -66,7 +66,9 @@ export function projectContext(projectId: string | null, budget: number, vision:
     'When the user asks for a file (a script, code, a report, notes, data, slides), save it with project_create_file so they can open and download it (text, code, Word, Excel, PowerPoint, PDF). ' +
     'To change a file you created, write it again at its path with project_create_file, or change one "## " section (a slide, a sheet, a part of a document) with project_edit_file: either saves a new version, and the user can go back to an earlier one. ' +
     "A file the user added is never changed: written at its path, the new content is saved as a copy beside it (e.g. app (2).py); tell them the copy's name. Then say what you changed. " +
-    'An .html file you create opens in the app as a page, in a sandbox with no network: put all its CSS, JavaScript and data inside the file (no CDN links, no fetch).';
+    'An .html file, or a React component in a .jsx file (export default; Tailwind classes work), opens in the app as a page in a sandbox with no network: no CDN links, no fetch. ' +
+    'An .html page loads libraries from the app (the only scripts it may load): <script src="/api/page-libs/chart.js"></script>, d3.js, tailwind.js, react.js (React as window.React). A .jsx component imports react, chart.js or d3. ' +
+    'In both, window.trev.complete(prompt) asks the AI and resolves to its answer (the user allows it first; each call costs a model call), and window.trev.storage.get(key), .set(key, text), .delete(key), .list(prefix) keep its data between visits.';
   const empty = projectFolders(p.id).filter((d) => !files.some((f) => f.path.startsWith(`${d}/`)));
   const folders = empty.length ? `Empty folders: ${empty.join(', ')}` : '';
   if (!files.length) return { text: [head, folders, create].filter(Boolean).join('\n\n'), images: [] };
@@ -176,14 +178,22 @@ export function newVersion(projectId: string, f: Pick<ProjectFile, 'id' | 'path'
   return n;
 }
 
-// Forgets the versions of the files at `paths` (deleted or replaced by an upload); returns their attachments, for dropUnusedAttachments.
-export function dropVersions(projectId: string, paths: string[]) {
+// Forgets the versions and the page data of the files at `paths` (deleted, or replaced by an upload); returns the
+// versions' attachments, for dropUnusedAttachments.
+export function forgetFiles(projectId: string, paths: string[]) {
   const ids: string[] = [];
   for (const p of paths) {
     ids.push(...all<{ attachment_id: string }>('SELECT attachment_id FROM file_versions WHERE project_id = ? AND path = ?', projectId, p).map((r) => r.attachment_id));
     run('DELETE FROM file_versions WHERE project_id = ? AND path = ?', projectId, p);
+    run('DELETE FROM page_data WHERE project_id = ? AND path = ?', projectId, p);
   }
   return ids;
+}
+
+// A file moved or renamed: its versions and page data go with it.
+export function moveFileHistory(projectId: string, from: string, to: string) {
+  run('UPDATE file_versions SET path = ? WHERE project_id = ? AND path = ?', to, projectId, from);
+  run('UPDATE page_data SET path = ? WHERE project_id = ? AND path = ?', to, projectId, from);
 }
 
 // A new version of file `f` the AI created, from what it should now hold.

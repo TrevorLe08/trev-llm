@@ -9,7 +9,12 @@ import { estTokens } from '../chat/context.ts';
 import { buildFile, markdownDeck, renderFile } from '../chat/office.ts';
 import { layoutDeck, slidePng } from '../chat/slides.ts';
 import { OFFICE_MIME } from '../core/documents.ts';
-import { MAX_BYTES, MAX_FILES, dropVersions, fileVersions, getProject, newVersion, projectFiles, projectFolders, replaceProjectFile, type ProjectFile } from '../chat/projects.ts';
+import { MAX_BYTES, MAX_FILES, forgetFiles, fileVersions, getProject, moveFileHistory, newVersion, projectFiles, projectFolders, replaceProjectFile, type ProjectFile } from '../chat/projects.ts';
+import { COMPLETE, RUNS_AS_PAGE, STORE, compilePage, pageComplete, pageStorage } from '../chat/pages.ts';
+import { getProvider } from '../models/providers.ts';
+import { AUTO } from '../models/auto.ts';
+import { assertMayUse } from '../chat/privacy.ts';
+import { checkPaidRequest } from '../chat/paid-guard.ts';
 import { attachmentIdsOf, dropUnusedAttachments, flushDeleted } from '../chat/store.ts';
 
 export const projects = Router();
@@ -90,7 +95,7 @@ projects.post('/:id/files', (req, res) => {
   let old: string[] = [];
   tx(() => {
     for (const f of replaced) run('DELETE FROM project_files WHERE project_id = ? AND attachment_id = ?', p.id, f.id);
-    old = dropVersions(p.id, replaced.map((f) => f.path)); // the upload is the user's file now, with no versions
+    old = forgetFiles(p.id, replaced.map((f) => f.path)); // the upload is the user's file now, with no versions
     for (const r of rows) run('INSERT OR REPLACE INTO project_files (project_id, attachment_id, added_at, path) VALUES (?, ?, ?, ?)', p.id, r.a.id, now, r.path);
     run('UPDATE projects SET updated_at = ? WHERE id = ?', now, p.id);
   });
@@ -104,7 +109,7 @@ projects.delete('/:id/files/:attachmentId', (req, res) => {
   let old: string[] = [];
   tx(() => {
     run('DELETE FROM project_files WHERE project_id = ? AND attachment_id = ?', p.id, req.params.attachmentId);
-    if (f) old = dropVersions(p.id, [f.path]);
+    if (f) old = forgetFiles(p.id, [f.path]);
   });
   dropUnusedAttachments([req.params.attachmentId, ...old]);
   res.json(view(p.id));
@@ -200,6 +205,47 @@ projects.get('/:id/files/:attachmentId/export/:format', async (req, res) => {
   res.send(bytes);
 });
 
+// A page the AI wrote (.html, .jsx, .tsx), as it is now, for running in the app's sandboxed frame.
+const pageFile = (projectId: string, attachmentId: string) => {
+  const f = liveFile(projectId, attachmentId);
+  if (!f.ai || f.text === null || !RUNS_AS_PAGE.test(f.path)) throw new HttpError(400, `${f.path} is not a page the AI wrote`);
+  return f;
+};
+
+// A .jsx/.tsx component of any version, compiled to run in the frame: { libs, script }, or 400 with what is wrong.
+projects.get('/:id/files/:attachmentId/page', (req, res) => {
+  const f = projectFile(req.params.id, req.params.attachmentId);
+  if (!f.ai || f.text === null || !/\.(jsx|tsx)$/i.test(f.path)) throw new HttpError(400, `${f.path} is not a component the AI wrote`);
+  res.json(compilePage(f.path, f.text));
+});
+
+// window.trev.storage of a page: get, set, delete and list its own keys.
+const StoreKey = z.string().min(1).max(STORE.key);
+const StoreOp = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('get'), key: StoreKey }),
+  z.object({ op: z.literal('set'), key: StoreKey, value: z.string().max(STORE.value) }),
+  z.object({ op: z.literal('delete'), key: StoreKey }),
+  z.object({ op: z.literal('list'), prefix: z.string().max(STORE.key).default('') }),
+]);
+projects.post('/:id/files/:attachmentId/storage', (req, res) => {
+  const o = StoreOp.parse(req.body);
+  const f = pageFile(req.params.id, req.params.attachmentId);
+  res.json({ value: pageStorage(req.params.id, f.path, o) });
+});
+
+// window.trev.complete of a page: one call to the model the user picked (the app asks the user before the first one).
+projects.post('/:id/files/:attachmentId/complete', async (req, res) => {
+  const b = z.object({ providerId: z.string(), model: z.string().min(1), prompt: z.string().min(1).max(COMPLETE.prompt) }).parse(req.body);
+  const f = pageFile(req.params.id, req.params.attachmentId);
+  if (b.model === AUTO) throw new HttpError(400, 'Pick a model in the chat box: Auto cannot choose one for a page.');
+  const provider = getProvider(b.providerId);
+  assertMayUse(provider, { project_id: req.params.id });
+  checkPaidRequest(provider, { kind: 'chat', isExplicit: true, peekBypass: true });
+  const ac = new AbortController();
+  res.on('close', () => !res.writableEnded && ac.abort());
+  res.json({ text: await pageComplete(req.params.id, f.path, provider, b.model, b.prompt, ac.signal) });
+});
+
 // A file the AI created becomes one of the project's sources (sent whole like the others).
 projects.post('/:id/files/:attachmentId/to-source', (req, res) => {
   const f = projectFile(req.params.id, req.params.attachmentId);
@@ -228,7 +274,7 @@ projects.patch('/:id/files/:attachmentId', (req, res) => {
   if (to.toLowerCase() !== f.path.toLowerCase() && taken(req.params.id, to)) throw new HttpError(400, `${to} already exists`);
   tx(() => {
     run('UPDATE project_files SET path = ? WHERE project_id = ? AND attachment_id = ?', to, req.params.id, f.id);
-    run('UPDATE file_versions SET path = ? WHERE project_id = ? AND path = ?', to, req.params.id, f.path);
+    moveFileHistory(req.params.id, f.path, to);
     touch(req.params.id);
   });
   res.json(view(req.params.id));
@@ -254,7 +300,7 @@ projects.post('/:id/folders/rename', (req, res) => {
   tx(() => {
     for (const f of projectFiles(p.id).filter((f) => under(f.path))) {
       run('UPDATE project_files SET path = ? WHERE project_id = ? AND attachment_id = ?', swap(f.path), p.id, f.id);
-      run('UPDATE file_versions SET path = ? WHERE project_id = ? AND path = ?', swap(f.path), p.id, f.path);
+      moveFileHistory(p.id, f.path, swap(f.path));
     }
     for (const d of projectFolders(p.id).filter(under)) run('UPDATE project_folders SET path = ? WHERE project_id = ? AND path = ?', swap(d), p.id, d);
     touch(p.id);
@@ -272,7 +318,7 @@ projects.post('/:id/files/remove-folder', (req, res) => {
   tx(() => {
     for (const f of gone) run('DELETE FROM project_files WHERE project_id = ? AND attachment_id = ?', p.id, f.id);
     for (const d of projectFolders(p.id).filter(under)) run('DELETE FROM project_folders WHERE project_id = ? AND path = ?', p.id, d);
-    old = dropVersions(p.id, gone.map((f) => f.path));
+    old = forgetFiles(p.id, gone.map((f) => f.path));
   });
   dropUnusedAttachments([...gone.map((f) => f.id), ...old]);
   res.json(view(p.id));

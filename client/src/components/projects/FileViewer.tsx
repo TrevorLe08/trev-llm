@@ -1,5 +1,5 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronLeft, ChevronRight, Code2, Download, Eye, FileInput, Pencil, RotateCcw, TriangleAlert, Undo2, WandSparkles } from 'lucide-react';
 import { toast } from 'sonner';
@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import Markdown, { MarkdownFile } from '@/components/chat/Markdown.tsx';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { SlideDeck } from '@/components/notebooks/SlideDeck.tsx';
+import { PageFrame, componentHtml, pageBridge } from '@/components/projects/PageFrame.tsx';
 
 type ProjectFile = ProjectView['files'][number];
 
@@ -43,6 +44,10 @@ const asCode = (path: string, text: string) => {
   return `${fence}${lang}\n${text}\n${fence}`;
 };
 
+// Files the AI wrote that run as a page here (PageFrame.tsx); .jsx/.tsx are React components the server compiles.
+const PAGE = /\.(html?|jsx|tsx)$/i;
+const COMPONENT = /\.(jsx|tsx)$/i;
+
 // Word, Excel and PDF files the AI wrote are previewed as the Markdown they were built from (its PowerPoint files: as slides).
 const WRITTEN = /\.(docx|xlsx|pdf)$/i;
 
@@ -51,8 +56,8 @@ export const fileNote = (file: ProjectFile) =>
     ? 'A source of this Trev.'
     : /\.(docx|xlsx|pptx|pdf)$/i.test(file.path)
       ? 'Created by the AI. Below is a preview of what it wrote; download the real file.'
-      : /\.html?$/i.test(file.path)
-        ? 'Created by the AI. The page runs here in a sandbox, with no network and no access to the app.'
+      : PAGE.test(file.path)
+        ? 'Created by the AI. The page runs here in a sandbox: no network, no access to the app; it may keep its own data, and ask the AI if you allow it.'
         : 'Created by the AI in a chat of this Trev.';
 
 // Shows a project file in a dialog: Markdown rendered, anything else as highlighted code (PDF and Office files: their text).
@@ -74,37 +79,7 @@ export default function FileViewer({ projectId, file, onClose }: { projectId: st
 
 type Versions = { current: string; versions: { n: number; attachment_id: string; message_id: string | null; created_at: number; size: number }[] };
 
-// An HTML file the AI wrote runs here only in a sandbox: scripts on, but an origin of its own (no cookies, no app API,
-// no parent page), no popups, forms or top navigation, and no network (the CSP: inline code and data: URLs only). The
-// csp attribute makes the browser refuse any page the frame navigates to that does not take the same policy.
-const HTML_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:";
-// Before the page's own code: its errors go to the app (only their text, which the user sees before sending it anywhere).
-const REPORT_ERRORS = `<script>(() => {
-  const say = (m) => parent.postMessage({ trevPageError: String(m).slice(0, 300) }, '*');
-  addEventListener('error', (e) => say(e.message + (e.lineno ? ' (line ' + e.lineno + ')' : '')));
-  addEventListener('unhandledrejection', (e) => say('Unhandled promise rejection: ' + (e.reason && e.reason.message || e.reason)));
-})()</script>`;
-const withCsp = (html: string) => {
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${HTML_CSP}">`;
-  const doctype = /^\s*<!doctype[^>]*>/i.exec(html)?.[0] ?? '';
-  return doctype + meta + REPORT_ERRORS + html.slice(doctype.length); // first in the document, before any script it holds
-};
 const MAX_ERRORS = 5;
-// onError: an error the page's code threw (only messages from this frame count).
-export function HtmlPreview({ html, title, onError }: { html: string; title: string; onError?: (message: string) => void }) {
-  const frame = useRef<HTMLIFrameElement>(null);
-  useEffect(() => {
-    if (!onError) return;
-    const on = (e: MessageEvent) => {
-      const m = (e.data as { trevPageError?: unknown } | null)?.trevPageError;
-      if (e.source === frame.current?.contentWindow && typeof m === 'string') onError(m);
-    };
-    addEventListener('message', on);
-    return () => removeEventListener('message', on);
-  }, [onError]);
-  return <iframe ref={frame} sandbox="allow-scripts" srcDoc={withCsp(html)} {...({ csp: HTML_CSP } as object)} referrerPolicy="no-referrer" title={title} className="h-[70vh] w-full rounded-lg border bg-white" />;
-}
-
 const EXPORT_LABEL: Record<string, string> = { docx: 'Word (.docx)', pdf: 'PDF', md: 'Markdown (.md)' };
 
 // The "## " heading the selection is under in a rendered Markdown preview: the section the AI should change.
@@ -164,9 +139,19 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
   });
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [code, setCode] = useState(false); // an HTML file: its source instead of the page
+  const [code, setCode] = useState(false); // a page: its source instead of the page
   const md = /\.(md|markdown)$/i.test(file.path) || (file.ai && WRITTEN.test(file.path));
-  const html = file.ai && /\.html?$/i.test(file.path) && !code;
+  const runs = file.ai && PAGE.test(file.path);
+  const html = runs && !code;
+  const component = html && COMPONENT.test(file.path);
+  const { data: built, error: buildError } = useQuery({
+    queryKey: ['project-page', projectId, shown],
+    queryFn: () => api<{ libs: string[]; script: string }>(`/projects/${projectId}/files/${shown}/page`),
+    enabled: component,
+    retry: false,
+  });
+  const pageHtml = !html ? null : component ? (built ? componentHtml(built) : null) : (data?.text ?? null);
+  const bridge = useMemo(() => (runs ? pageBridge(projectId, file.id, file.path) : undefined), [runs, projectId, file.id, file.path]);
   const live = !old && draft === null;
   // the part of the preview the user selected, for "Edit with AI"
   const preview = useRef<HTMLDivElement>(null);
@@ -191,9 +176,9 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
   const [pageErrors, setPageErrors] = useState<string[]>([]);
   useEffect(() => setPageErrors([]), [shown, code]);
   const onPageError = useRef((m: string) => setPageErrors((e) => (e.includes(m) || e.length >= MAX_ERRORS ? e : [...e, m]))).current;
+  const errors = component && buildError ? [buildError.message] : pageErrors;
   const fix = async () => {
     if (!onRevise) return;
-    const errors = pageErrors;
     setPageErrors([]);
     await onRevise(`${file.path} shows ${errors.length > 1 ? 'these errors' : 'this error'} when it runs:\n\n${errors.map((e) => `- ${e}`).join('\n')}\n\nFind the cause and fix it.`);
   };
@@ -253,7 +238,7 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        {file.ai && /\.html?$/i.test(file.path) && draft === null && (
+        {runs && draft === null && (
           <Button variant="outline" size="sm" onClick={() => setCode(!code)} aria-pressed={code}>
             {code ? <Eye /> : <Code2 />} {code ? 'Page' : 'Code'}
           </Button>
@@ -299,11 +284,11 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
           </Button>
         </div>
       )}
-      {html && pageErrors.length > 0 && (
+      {html && errors.length > 0 && (
         <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-2 py-1.5 text-xs">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
           <div className="min-w-0 flex-1 space-y-0.5">
-            {pageErrors.map((e) => (
+            {errors.map((e) => (
               <p key={e} className="break-words">
                 {e}
               </p>
@@ -338,7 +323,11 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
         ) : data.deck ? (
           <SlideDeck key={shown} deck={data.deck} onRevise={revise} />
         ) : html ? (
-          <HtmlPreview html={data.text ?? ''} title={file.path} onError={onPageError} />
+          pageHtml === null ? (
+            !buildError && <Spinner className="mx-auto size-5 text-muted-foreground" />
+          ) : (
+            <PageFrame key={shown} html={pageHtml} title={file.path} onError={onPageError} bridge={bridge} />
+          )
         ) : file.ai && /\.xlsx$/i.test(file.path) ? (
           <Sheets key={shown} text={data.text ?? ''} />
         ) : md ? (

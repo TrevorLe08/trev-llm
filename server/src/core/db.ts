@@ -145,6 +145,11 @@ CREATE TABLE IF NOT EXISTS file_versions (
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, path TEXT NOT NULL COLLATE NOCASE, n INTEGER NOT NULL,
   attachment_id TEXT NOT NULL, message_id TEXT, created_at INTEGER NOT NULL, PRIMARY KEY (project_id, path, n)
 );
+-- what a page the AI wrote in a project keeps for itself (chat/pages.ts pageStorage): text under keys, per file path
+CREATE TABLE IF NOT EXISTS page_data (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, path TEXT NOT NULL COLLATE NOCASE, key TEXT NOT NULL,
+  value TEXT NOT NULL, PRIMARY KEY (project_id, path, key)
+);
 CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS model_stars (provider_id TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY (provider_id, model));
 CREATE TABLE IF NOT EXISTS model_icons (provider_id TEXT NOT NULL, model TEXT NOT NULL, icon TEXT NOT NULL, PRIMARY KEY (provider_id, model));
