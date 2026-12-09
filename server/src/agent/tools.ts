@@ -1312,7 +1312,7 @@ export function lineChange(a: string, b: string) {
   return `(+${y.length - start - end} −${x.length - start - end} lines)`;
 }
 
-export function editText(text: string, oldStr: string, newStr: string, save: (t: string) => void, all = false) {
+export function editText(text: string, oldStr: string, newStr: string, save: (t: string) => void, all = false, reader = 'ws_read') {
   const crlf = text.includes('\r\n');
   const conv = (s: string) => (crlf ? s.replace(/\r?\n/g, '\r\n') : s);
   const from = conv(oldStr);
@@ -1338,7 +1338,7 @@ export function editText(text: string, oldStr: string, newStr: string, save: (t:
     }
     // the model wrote the new text already (a ws_write of the whole file, or this same edit before) and edits it again
     const already = newStr.trim() ? text.indexOf(conv(newStr.trim())) : -1;
-    if (already >= 0) throw new Error(`old_str was not found, but new_str is already in the file at line ${lineOf(already)}: this change looks done already. ws_read the file to check before changing it again.`);
+    if (already >= 0) throw new Error(`old_str was not found, but new_str is already in the file at line ${lineOf(already)}: this change looks done already. ${reader} the file to check before changing it again.`);
     const first = oldStr.trim().split(/\r?\n/)[0].trim();
     const near = first
       ? text

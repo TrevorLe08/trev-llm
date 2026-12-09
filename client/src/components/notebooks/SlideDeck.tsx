@@ -21,8 +21,9 @@ const saveAs = (blob: Blob, name: string) => downloadBlob(name, blob);
 // onRevise: one slide can be written again as asked (Studio: slide 0 is the first after the cover); onUndo: puts back
 // the one the last revise replaced.
 export function SlideDeck({ deck, onStyle, onRevise, onUndo }: { deck: DeckView; onStyle?: (style: string) => void; onRevise?: (slide: number, instruction: string) => Promise<void>; onUndo?: () => void }) {
-  const [i, setI] = useState(0);
+  const [pick, setI] = useState(0);
   const total = deck.slides.length + 1;
+  const i = Math.min(pick, total - 1); // a new version of the deck may have fewer slides
   const go = (to: number) => setI(Math.min(total - 1, Math.max(0, to)));
   const [revising, setRevising] = useState(false);
   const reviseThis = async () => {

@@ -253,6 +253,46 @@ test('a section of a Markdown file is replaced, renamed or removed; "## " inside
   assert.throws(() => replaceSection('just text', '1', 'x'), /no "## " headings/);
 });
 
+test('one reply that saves a file twice makes one version: Undo goes back to before the reply', async () => {
+  const id = (await call('POST', '/projects', { name: 'Drafts' })).data.project.id;
+  const live = async () => (await call('GET', `/projects/${id}`)).data.files[0];
+  const versions = async () => (await call('GET', `/projects/${id}/files/${(await live()).id}/versions`)).data.versions;
+  const inReply = (m: string, args: Record<string, unknown>) => new Map(projectTools(id, () => true, m)).get('project_edit_file')!.run(args, new AbortController().signal);
+  await tool(id, 'project_create_file', { path: 'deck.pptx', content: '# Deck\n\n## A\n\n- one' });
+  const before = (await live()).id;
+  assert.equal((await inReply('r1', { path: 'deck.pptx', section: 'A', content: '- a long draft line' })).text, 'Saved deck.pptx as version 2');
+  const draft = (await live()).id;
+  assert.equal((await inReply('r1', { path: 'deck.pptx', section: 'A', content: '- short' })).text, 'Saved deck.pptx as version 2');
+  assert.deepEqual((await versions()).map((v: { n: number; message_id: string | null }) => [v.n, v.message_id]), [[1, null], [2, 'r1']]);
+  assert.equal((await versions())[0].attachment_id, before);
+  assert.equal((await call('GET', `/projects/${id}/files/${draft}/text`)).status, 404); // the draft's upload went
+  assert.match((await call('GET', `/projects/${id}/files/${(await live()).id}/text`)).data.text, /- short/);
+  assert.equal((await inReply('r2', { path: 'deck.pptx', section: 'A', content: '- next' })).text, 'Saved deck.pptx as version 3'); // another reply: its own
+});
+
+test('project_replace changes one piece of an HTML page and saves a version; a piece found twice, or already changed, is refused', async () => {
+  const id = (await call('POST', '/projects', { name: 'Pages' })).data.project.id;
+  await tool(id, 'project_create_file', { path: 'pages/chart.html', content: '<script>\nnew Chartt(el, {});\nnew Chartt(other, {});\n</script>' });
+  const replace = (args: Record<string, unknown>) => new Map(projectTools(id, () => true)).get('project_replace')!.run(args, new AbortController().signal);
+  await assert.rejects(replace({ path: 'pages/chart.html', old_str: 'Chartt', new_str: 'Chart' }), /appears 2 times/);
+  const done = await replace({ path: 'pages/chart.html', old_str: 'new Chartt(el', new_str: 'new Chart(el' });
+  assert.match(done.text, /^Saved pages\/chart\.html as version 2: line 2/);
+  const live = (await call('GET', `/projects/${id}`)).data.files[0];
+  assert.equal((await call('GET', `/projects/${id}/files/${live.id}/text`)).data.text, '<script>\nnew Chart(el, {});\nnew Chartt(other, {});\n</script>');
+  await assert.rejects(replace({ path: 'pages/chart.html', old_str: 'new Chartt(el', new_str: 'new Chart(el' }), /project_read the file/); // done already
+});
+
+test('a "### " part under a "## " subtitle is replaced alone; a "## " section keeps its "### " parts together', () => {
+  // as GPT-6 Luna wrote a plan: a "## " subtitle, then every part at "### "
+  const doc = '# Plan\n## For class 6\n\n### 1. Goals\n- learn\n\n### 4. Safety\n- stay together\n- no flash\n\n### 5. After\n- write\n';
+  assert.equal(replaceSection(doc, '4. Safety', '- stay together\n- photos without flash if allowed'), '# Plan\n## For class 6\n\n### 1. Goals\n- learn\n\n### 4. Safety\n\n- stay together\n- photos without flash if allowed\n\n### 5. After\n- write\n');
+  assert.equal(replaceSection(doc, '### 5. After', '### 5. Afterwards\n- share'), '# Plan\n## For class 6\n\n### 1. Goals\n- learn\n\n### 4. Safety\n- stay together\n- no flash\n\n### 5. Afterwards\n- share\n');
+  assert.equal(replaceSection(doc, 'For class 6', '- all of it'), '# Plan\n## For class 6\n\n- all of it\n');
+  assert.throws(() => replaceSection(doc, 'Budget', 'x'), /1\. For class 6; under them: ### 1\. Goals; ### 4\. Safety; ### 5\. After/);
+  const same = '## One\n### Notes\n- a\n## Two\n### Notes\n- b\n';
+  assert.equal(replaceSection(same, 'Notes', '- c'), '## One\n### Notes\n\n- c\n\n## Two\n### Notes\n- b\n'); // the first one
+});
+
 test('a file the AI wrote gets versions: written again, edited by section or by the user, restored; capped and cleaned up', async () => {
   const id = (await call('POST', '/projects', { name: 'Versions' })).data.project.id;
   const live = async (p: string) => (await call('GET', `/projects/${id}`)).data.files.find((f: { path: string }) => f.path === p);

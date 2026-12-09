@@ -4,12 +4,14 @@ import { useStore } from '@/state/store.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
 
 // A page the AI wrote in a Trev (.html, or a .jsx/.tsx component the server compiles: chat/pages.ts) runs here only in
-// a sandbox: scripts on, but an origin of its own (no cookies, no app API, no parent page), no popups, forms or top
-// navigation, and no network (the CSP: inline code and data: URLs only). The csp attribute makes the browser refuse any
-// page the frame navigates to that does not take the same policy. The app's page libraries (<script src="/api/page-libs/…">)
+// a sandbox: scripts on, but an origin of its own (no cookies, no app API, no parent page), no popups or top navigation,
+// and no network (the CSP: inline code and data: URLs only). Forms are on, since without allow-forms the browser drops a
+// submit before its handler runs (an "Add" button in a <form> did nothing); form-action 'none' keeps them from sending
+// anything. The csp attribute makes the browser refuse any page the frame navigates to that does not take the same
+// policy. The app's page libraries (<script src="/api/page-libs/…">)
 // are read by the app and put inline. What a page may ask of the app goes through window.trev (the bridge below), and
 // only for its own file.
-const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:";
+const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'";
 
 // First in the page, before its own code: errors go to the app (only their text, which the user sees before sending it
 // anywhere), and window.trev sends calls to the app and waits for the replies (only from the app's window).
@@ -74,9 +76,12 @@ export const componentHtml = ({ libs, script }: { libs: string[]; script: string
 export type Bridge = (op: string, args: unknown[]) => Promise<unknown>;
 
 // What a page's window.trev calls do: its own storage, and the AI with the model picked in the chat box, after the
-// user allows it (once per page while the app is open).
+// user allows it (once per page while the app is open). A refusal holds only while the page stays open: opened again,
+// it asks again (one Cancel by mistake had shut the page out until the app closed), and a page that keeps calling
+// does not bring the question back at once.
 const allowed = new Map<string, Promise<boolean>>();
 export function pageBridge(projectId: string, fileId: string, path: string): Bridge {
+  let refused = false;
   return async (op, args) => {
     const text = (i: number) => {
       if (typeof args[i] !== 'string') throw new Error(`${op}: argument ${i + 1} must be text`);
@@ -85,6 +90,8 @@ export function pageBridge(projectId: string, fileId: string, path: string): Bri
     if (op === 'complete') {
       const { providerId, model } = useStore.getState();
       const key = `${projectId}\n${path}`;
+      const no = 'The user did not let this page use the AI (it asks again when the page is opened again)';
+      if (refused) throw new Error(no);
       if (!allowed.has(key))
         allowed.set(
           key,
@@ -94,7 +101,12 @@ export function pageBridge(projectId: string, fileId: string, path: string): Bri
             confirm: 'Allow',
           }).then((r) => r !== null),
         );
-      if (!(await allowed.get(key))) throw new Error('The user did not let this page use the AI');
+      const asked = allowed.get(key)!;
+      if (!(await asked)) {
+        refused = true;
+        if (allowed.get(key) === asked) allowed.delete(key);
+        throw new Error(no);
+      }
       return (await api<{ text: string }>(`/projects/${projectId}/files/${fileId}/complete`, 'POST', { providerId, model, prompt: text(0) })).text;
     }
     const body =
@@ -135,5 +147,5 @@ export function PageFrame({ html, title, onError, bridge }: { html: string; titl
     };
   }, [html]);
   if (doc === null) return <div className="h-[70vh] w-full animate-pulse rounded-lg border bg-muted/40" />;
-  return <iframe ref={frame} sandbox="allow-scripts" srcDoc={doc} {...({ csp: CSP } as object)} referrerPolicy="no-referrer" title={title} className="h-[70vh] w-full rounded-lg border bg-white" />;
+  return <iframe ref={frame} sandbox="allow-scripts allow-forms" srcDoc={doc} {...({ csp: CSP } as object)} referrerPolicy="no-referrer" title={title} className="h-[70vh] w-full rounded-lg border bg-white" />;
 }

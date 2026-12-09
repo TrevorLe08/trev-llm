@@ -5,10 +5,12 @@ import { EditorContent, Extension, useEditor, type Editor } from '@tiptap/react'
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import { Placeholder } from '@tiptap/extensions';
+import { TableKit } from '@tiptap/extension-table';
+import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { Markdown } from '@tiptap/markdown';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { Bold, Code, Code2, ExternalLink, Heading1, Heading2, Heading3, Italic, Link2, List, ListOrdered, Minus, Quote, RemoveFormatting, Strikethrough } from 'lucide-react';
+import { Bold, Code, Code2, ExternalLink, Heading1, Heading2, Heading3, Italic, Link2, List, ListChecks, ListOrdered, Minus, Quote, RemoveFormatting, Strikethrough, Table2, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { parseNoteCitations, type NoteCitation, type NoteSourceInfo } from '@/lib/note-citations.ts';
 import { cn } from '@/lib/utils';
@@ -38,6 +40,8 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { id: 'h3', label: 'Heading 3', hint: '### Subheading', icon: Heading3, run: (ed) => ed.chain().focus().setHeading({ level: 3 }).run() },
   { id: 'ul', label: 'Bulleted list', hint: '- Simple list', icon: List, run: (ed) => ed.chain().focus().toggleBulletList().run() },
   { id: 'ol', label: 'Numbered list', hint: '1. Ordered list', icon: ListOrdered, run: (ed) => ed.chain().focus().toggleOrderedList().run() },
+  { id: 'todo', label: 'Checklist', hint: '- [ ] Things to tick off', icon: ListChecks, run: (ed) => ed.chain().focus().toggleTaskList().run() },
+  { id: 'table', label: 'Table', hint: '3 × 3, header row on top', icon: Table2, run: (ed) => ed.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
   { id: 'quote', label: 'Quote', hint: '> Callout or quote', icon: Quote, run: (ed) => ed.chain().focus().toggleBlockquote().run() },
   { id: 'code', label: 'Code block', hint: '``` Preformatted code', icon: Code2, run: (ed) => ed.chain().focus().toggleCodeBlock().run() },
   { id: 'hr', label: 'Divider', hint: '--- Horizontal rule', icon: Minus, run: (ed) => ed.chain().focus().setHorizontalRule().run() },
@@ -49,6 +53,9 @@ const BUBBLE_OPTIONS = { strategy: 'fixed', placement: 'top', offset: 6, flip: t
 const bubbleAppendTo = () => document.body;
 const bubbleShouldShow = ({ editor: ed, from, to }: { editor: Editor; from: number; to: number }) =>
   !ed.isDestroyed && from !== to && !ed.isActive('codeBlock') && ed.state.doc.textBetween(from, to).trim().length > 0;
+// The table's rows and columns, while the cursor is in one (a selection gets the text menu above instead).
+const TABLE_MENU_KEY = new PluginKey('tableMenu');
+const tableShouldShow = ({ editor: ed, from, to }: { editor: Editor; from: number; to: number }) => !ed.isDestroyed && from === to && ed.isActive('table');
 
 const CITE_PLUGIN_KEY = new PluginKey('noteCitations');
 const INLINE_CITE_RE = /\[(\d+)\]/g;
@@ -128,16 +135,19 @@ function detectSlash(editor: Editor, wrap: HTMLElement | null): SlashState | nul
   return { from, to, query: m[1], top, left };
 }
 
+const NO_SOURCES: NoteSourceInfo[] = [];
+
+// A notebook's note (notebookId, sources: its [n] citations open the source), or any Markdown, e.g. a Trev document.
 export default function NoteDraft({
   notebookId,
   value,
-  sources,
+  sources = NO_SOURCES,
   onChange,
   focusRef,
 }: {
-  notebookId: string;
+  notebookId?: string;
   value: string;
-  sources: NoteSourceInfo[];
+  sources?: NoteSourceInfo[];
   onChange: (markdown: string) => void;
   focusRef?: React.RefObject<(() => void) | null>;
 }) {
@@ -173,7 +183,7 @@ export default function NoteDraft({
     shouldRerenderOnTransaction: true,
     extensions: [
       StarterKit.configure({
-        heading: { levels: [1, 2, 3] },
+        heading: { levels: [1, 2, 3, 4, 5, 6] }, // a document's "#### " stays a heading
         link: {
           openOnClick: false,
           autolink: true,
@@ -183,6 +193,9 @@ export default function NoteDraft({
       Placeholder.configure({
         placeholder: 'Write here… Type "/" for blocks, or use Markdown shortcuts (#, **, -, >)',
       }),
+      TableKit.configure({ table: { resizable: false } }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
       Markdown,
       createCitationsExtension(citationsRef, onOpenRef),
     ],
@@ -340,6 +353,35 @@ export default function NoteDraft({
         </BubbleMenu>
       )}
 
+      {editor && (
+        <BubbleMenu editor={editor} pluginKey={TABLE_MENU_KEY} appendTo={bubbleAppendTo} options={BUBBLE_OPTIONS} shouldShow={tableShouldShow}>
+          <div className="flex items-center gap-0.5 rounded-lg border bg-popover p-1 text-xs text-popover-foreground shadow-md">
+            {(
+              [
+                ['Row above', () => editor.chain().focus().addRowBefore().run()],
+                ['Row below', () => editor.chain().focus().addRowAfter().run()],
+                ['Column left', () => editor.chain().focus().addColumnBefore().run()],
+                ['Column right', () => editor.chain().focus().addColumnAfter().run()],
+              ] as const
+            ).map(([label, run]) => (
+              <Button key={label} type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" title={`Add a ${label.toLowerCase()}`} onMouseDown={preventBlur} onClick={run}>
+                + {label}
+              </Button>
+            ))}
+            <span className="mx-0.5 h-4 w-px bg-border" />
+            <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onMouseDown={preventBlur} onClick={() => editor.chain().focus().deleteRow().run()}>
+              − Row
+            </Button>
+            <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onMouseDown={preventBlur} onClick={() => editor.chain().focus().deleteColumn().run()}>
+              − Column
+            </Button>
+            <Button type="button" variant="ghost" size="icon-xs" aria-label="Delete the table" title="Delete the table" onMouseDown={preventBlur} onClick={() => editor.chain().focus().deleteTable().run()}>
+              <Trash2 />
+            </Button>
+          </div>
+        </BubbleMenu>
+      )}
+
       <EditorContent editor={editor} className="h-full min-h-full" />
 
       {slash && filteredCommands.length > 0 && (
@@ -370,7 +412,7 @@ export default function NoteDraft({
         </div>
       )}
 
-      {openCite && <NoteCiteDialog notebookId={notebookId} cite={openCite} onClose={() => setOpenCite(null)} />}
+      {openCite && notebookId && <NoteCiteDialog notebookId={notebookId} cite={openCite} onClose={() => setOpenCite(null)} />}
     </div>
   );
 }

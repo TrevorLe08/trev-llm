@@ -70,9 +70,11 @@ function blocks(tks: Tk[], lv = 0, q = false): Block[] {
       case 'list': {
         const ord = t.ordered ? ++lists : 0;
         return t.items.flatMap((it: Tk, i: number): Block[] => {
-          const [head, ...rest] = it.tokens as Tk[];
+          // a checklist item "- [ ] x": marked gives its box as a token of its own, which came out as a line "[ ]"
+          const [head, ...rest] = (it.tokens as Tk[]).filter((k) => k.type !== 'checkbox');
           const text = head && (head.type === 'text' || head.type === 'paragraph');
-          return [{ ...at, k: 'li', ord, n: (+t.start || 1) + i, r: text ? runs(head.tokens ?? [head]) : [] }, ...blocks(text ? rest : (it.tokens as Tk[]), lv + 1, q)];
+          const box: Run[] = it.task ? [{ t: it.checked ? '☑ ' : '☐ ' }] : [];
+          return [{ ...at, k: 'li', ord, n: (+t.start || 1) + i, r: [...box, ...(text ? runs(head.tokens ?? [head]) : [])] }, ...blocks(text ? rest : [head, ...rest].filter(Boolean), lv + 1, q)];
         });
       }
       default:

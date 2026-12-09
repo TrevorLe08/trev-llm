@@ -1,7 +1,7 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronLeft, ChevronRight, Code2, Download, Eye, FileInput, Pencil, RotateCcw, TriangleAlert, Undo2, WandSparkles } from 'lucide-react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { ChevronDown, ChevronLeft, ChevronRight, Code2, Download, Eye, FileCode2, FileInput, Pencil, RotateCcw, TriangleAlert, Type, Undo2, WandSparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { fileToSource, restoreFileVersion, saveProjectFile } from '@/state/projects.ts';
@@ -12,6 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import Markdown, { MarkdownFile } from '@/components/chat/Markdown.tsx';
 import { ask } from '@/components/layout/AskDialog.tsx';
+import NoteDraft from '@/components/notebooks/NoteDraft.tsx';
 import { SlideDeck } from '@/components/notebooks/SlideDeck.tsx';
 import { PageFrame, componentHtml, pageBridge } from '@/components/projects/PageFrame.tsx';
 
@@ -80,11 +81,14 @@ export default function FileViewer({ projectId, file, onClose }: { projectId: st
 type Versions = { current: string; versions: { n: number; attachment_id: string; message_id: string | null; created_at: number; size: number }[] };
 
 const MAX_ERRORS = 5;
+// What the document editor would change on saving (maths, HTML, pictures, footnotes): such a file is edited as Markdown.
+const RAW_ONLY = /\$[^$\n]+\$|\$\$|<\/?[a-z][^>]*>|\[\^|!\[/i;
 const EXPORT_LABEL: Record<string, string> = { docx: 'Word (.docx)', pdf: 'PDF', md: 'Markdown (.md)' };
 
-// The "## " heading the selection is under in a rendered Markdown preview: the section the AI should change.
+// The heading the selection is under in a rendered Markdown preview, the nearest one ("### " too: project_edit_file
+// finds a section at any level below "# "): the section the AI should change.
 function sectionOf(root: HTMLElement, node: Node) {
-  const heads = [...root.querySelectorAll('h2')].filter((h) => h.contains(node) || h.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const heads = [...root.querySelectorAll('h2, h3, h4, h5, h6')].filter((h) => h.contains(node) || h.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
   return heads.at(-1)?.textContent?.trim() || undefined;
 }
 
@@ -132,15 +136,18 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
   const at = pickN === null ? versions.length - 1 : versions.findIndex((v) => v.n === pickN);
   const shown = pickN === null ? file.id : (versions[at]?.attachment_id ?? file.id);
   const old = shown !== file.id;
-  const { data, error } = useQuery({
+  const { data, error, isPlaceholderData } = useQuery({
     queryKey: ['project-file', projectId, shown],
     queryFn: () => api<{ path: string; text: string | null; deck?: { title: string; slides: StudioSlide[] } }>(`/projects/${projectId}/files/${shown}/text`),
     enabled: !image,
+    placeholderData: keepPreviousData, // a new version loads under the one shown: a deck stays on its slide (the body is keyed by path)
   });
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [raw, setRaw] = useState(false); // a document edited as its Markdown text, not in the editor
   const [code, setCode] = useState(false); // a page: its source instead of the page
   const md = /\.(md|markdown)$/i.test(file.path) || (file.ai && WRITTEN.test(file.path));
+  const doc = md && !/\.xlsx$/i.test(file.path); // a report, notes: edited where it is read, as in a word processor
   const runs = file.ai && PAGE.test(file.path);
   const html = runs && !code;
   const component = html && COMPONENT.test(file.path);
@@ -150,7 +157,8 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
     enabled: component,
     retry: false,
   });
-  const pageHtml = !html ? null : component ? (built ? componentHtml(built) : null) : (data?.text ?? null);
+  // never the version before while the new one loads: it would run again, throw its old errors and write its storage
+  const pageHtml = !html ? null : component ? (built ? componentHtml(built) : null) : isPlaceholderData ? null : (data?.text ?? null);
   const bridge = useMemo(() => (runs ? pageBridge(projectId, file.id, file.path) : undefined), [runs, projectId, file.id, file.path]);
   const live = !old && draft === null;
   // the part of the preview the user selected, for "Edit with AI"
@@ -216,7 +224,7 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
           </Button>
         )}
         {file.ai && !old && !image && data?.text != null && draft === null && (
-          <Button variant="outline" size="sm" onClick={() => setDraft(data.text)} title={WRITTEN.test(file.path) || data.deck ? 'Edit the Markdown the file is built from; saving builds it again as a new version' : 'Saving makes a new version'}>
+          <Button variant="outline" size="sm" onClick={() => (setRaw(!doc || RAW_ONLY.test(data.text!)), setDraft(data.text))} title={doc ? 'Edit it here, as in a word processor (or its Markdown); saving makes a new version' : WRITTEN.test(file.path) || data.deck ? 'Edit the Markdown the file is built from; saving builds it again as a new version' : 'Saving makes a new version'}>
             <Pencil /> Edit
           </Button>
         )}
@@ -304,8 +312,26 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
       <div ref={preview} data-selectable onMouseUp={live && onRevise ? pick : undefined} onKeyUp={live && onRevise ? pick : undefined} className="min-h-0 flex-1 overflow-y-auto">
         {draft !== null ? (
           <div className="flex h-full flex-col gap-2">
-            <Textarea autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={500_000} className="min-h-80 flex-1 font-mono text-xs" aria-label={`Edit ${file.path}`} />
+            {raw ? (
+              <Textarea autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={500_000} className="min-h-80 flex-1 font-mono text-xs" aria-label={`Edit ${file.path}`} />
+            ) : (
+              <div className="flex min-h-80 flex-1 flex-col rounded-md border px-4 py-3">
+                <NoteDraft value={draft} onChange={setDraft} />
+              </div>
+            )}
             <div className="flex justify-end gap-2">
+              {doc && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="mr-auto"
+                  onClick={() => setRaw(!raw)}
+                  disabled={raw && RAW_ONLY.test(draft)}
+                  title={raw ? (RAW_ONLY.test(draft) ? 'It has maths, HTML, pictures or footnotes, which the editor would change' : 'Edit it as in a word processor') : 'Edit the Markdown text it is saved as'}
+                >
+                  {raw ? <Type /> : <FileCode2 />} {raw ? 'Editor' : 'Markdown'}
+                </Button>
+              )}
               <Button variant="outline" size="sm" onClick={() => setDraft(null)} disabled={saving}>
                 Cancel
               </Button>
@@ -321,7 +347,7 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
         ) : !data ? (
           <Spinner className="mx-auto size-5 text-muted-foreground" />
         ) : data.deck ? (
-          <SlideDeck key={shown} deck={data.deck} onRevise={revise} />
+          <SlideDeck deck={data.deck} onRevise={revise} />
         ) : html ? (
           pageHtml === null ? (
             !buildError && <Spinner className="mx-auto size-5 text-muted-foreground" />

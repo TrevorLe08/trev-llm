@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ChatCompletionMessageParam, ChatCompletionUserMessageParam } from 'openai/resources/chat/completions';
+import { editText } from '../agent/tools.ts';
 import { all, get, run, tx, UPLOAD_DIR, type AttachmentRow, type ProjectRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import type { ModelInfo } from '../models/providers.ts';
@@ -64,7 +65,8 @@ export function projectContext(projectId: string | null, budget: number, vision:
   const head = `This conversation is part of the user's project "${p.name}".${p.description ? ` What the project is for: ${p.description}` : ''}${instructions ? `\nProject instructions:\n${instructions}` : ''}`;
   const create =
     'When the user asks for a file (a script, code, a report, notes, data, slides), save it with project_create_file so they can open and download it (text, code, Word, Excel, PowerPoint, PDF). ' +
-    'To change a file you created, write it again at its path with project_create_file, or change one "## " section (a slide, a sheet, a part of a document) with project_edit_file: either saves a new version, and the user can go back to an earlier one. ' +
+    'To change a file you created, write it again at its path with project_create_file, change one section (a slide, a sheet, a part of a document under its heading) with project_edit_file, or make a small change anywhere (a line of HTML or code, a word) with project_replace: each saves a new version, and the user can go back to an earlier one. ' +
+    'The app shows each file you save under your answer, where the user opens it: do not write links to it. ' +
     "A file the user added is never changed: written at its path, the new content is saved as a copy beside it (e.g. app (2).py); tell them the copy's name. Then say what you changed. " +
     'An .html file, or a React component in a .jsx file (export default; Tailwind classes work), opens in the app as a page in a sandbox with no network: no CDN links, no fetch. ' +
     'An .html page loads libraries from the app (the only scripts it may load): <script src="/api/page-libs/chart.js"></script>, d3.js, tailwind.js, react.js (React as window.React). A .jsx component imports react, chart.js or d3. ' +
@@ -160,12 +162,23 @@ export const fileVersions = (projectId: string, path: string) =>
 
 // Makes attachment `id` the content of project file `f`: the content it had stays as a version (the first change also
 // records the original as version 1), and versions past MAX_VERSIONS are dropped. Returns the new version's number.
+// The same reply changing the file again replaces its own version: one reply is one step back (Undo), not its drafts
+// (GPT-6 Luna saved a slide, then saved it again shorter, and Undo went back only to the longer draft).
 export function newVersion(projectId: string, f: Pick<ProjectFile, 'id' | 'path' | 'created_at'>, id: string, messageId: string | null) {
   const now = Date.now();
   let n = 0;
   let old: string[] = [];
   tx(() => {
-    const last = get<{ n: number | null }>('SELECT max(n) AS n FROM file_versions WHERE project_id = ? AND path = ?', projectId, f.path)?.n;
+    const top = get<{ n: number; attachment_id: string; message_id: string | null }>('SELECT n, attachment_id, message_id FROM file_versions WHERE project_id = ? AND path = ? ORDER BY n DESC LIMIT 1', projectId, f.path);
+    if (messageId && top?.message_id === messageId) {
+      n = top.n;
+      run('UPDATE file_versions SET attachment_id = ?, created_at = ? WHERE project_id = ? AND path = ? AND n = ?', id, now, projectId, f.path, n);
+      run('UPDATE project_files SET attachment_id = ?, added_at = ? WHERE project_id = ? AND attachment_id = ?', id, now, projectId, f.id);
+      run('UPDATE projects SET updated_at = ? WHERE id = ?', now, projectId);
+      old = [top.attachment_id];
+      return;
+    }
+    const last = top?.n;
     if (last == null) run('INSERT INTO file_versions (project_id, path, n, attachment_id, message_id, created_at) VALUES (?, ?, 1, ?, NULL, ?)', projectId, f.path, f.id, f.created_at);
     n = (last ?? 1) + 1;
     run('INSERT INTO file_versions (project_id, path, n, attachment_id, message_id, created_at) VALUES (?, ?, ?, ?, ?, ?)', projectId, f.path, n, id, messageId, now);
@@ -209,31 +222,43 @@ export function replaceProjectFile(projectId: string, f: ProjectFile, bytes: Uin
   return { id, path: f.path, version };
 }
 
-// Where the "## " headings of a Markdown text start (line numbers), skipping those inside fenced code.
+// Where the "## " to "###### " headings of a Markdown text start (line numbers), skipping those inside fenced code.
 function sections(lines: string[]) {
-  const out: { title: string; start: number }[] = [];
+  const out: { title: string; level: number; start: number }[] = [];
   let fence = '';
   lines.forEach((l, i) => {
     const f = /^\s*(`{3,}|~{3,})/.exec(l)?.[1];
+    const h = /^(#{2,6}) (.*)/.exec(l);
     if (f) fence = !fence ? f : f[0] === fence[0] && f.length >= fence.length ? '' : fence;
-    else if (!fence && l.startsWith('## ')) out.push({ title: l.slice(3).trim(), start: i });
+    else if (!fence && h) out.push({ title: h[2].trim(), level: h[1].length, start: i });
   });
   return out;
 }
 
-// `text` with one "## " section (found by its heading, or its number counting from 1) replaced by `content`: the lines
-// under the heading, or a whole section starting with its own "## " heading. Empty content removes the section.
+// `text` with one section replaced by `content`: the lines under the heading, or a whole section starting with its own
+// heading of the same level. Found by its heading: a "## " one first, else a deeper one ("### 4. Safety" in a document
+// whose "## " is a subtitle above all its parts), which ends at the next heading of its level or higher; or by its
+// number counting the "## " headings from 1. Empty content removes the section.
 export function replaceSection(text: string, section: string, content: string) {
   const lines = text.split('\n');
-  const secs = sections(lines);
+  const all = sections(lines);
+  const top = all.filter((s) => s.level === 2);
   const want = section.replace(/^#+\s*/, '').trim().toLowerCase();
-  let i = secs.findIndex((s) => s.title.toLowerCase() === want);
-  if (i < 0 && /^\d+$/.test(want)) i = Number(want) - 1;
-  const s = secs[i];
-  if (!s) throw new Error(`No "## ${section}" section. ${secs.length ? `The sections are: ${secs.map((x, n) => `${n + 1}. ${x.title}`).join('; ')}` : 'The file has no "## " headings: write it again whole with project_create_file.'}`);
-  const end = secs[i + 1]?.start ?? lines.length;
+  const named = (s: (typeof all)[number]) => s.title.toLowerCase() === want;
+  const s = top.find(named) ?? all.find(named) ?? (/^\d+$/.test(want) ? top[Number(want) - 1] : undefined);
+  if (!s) {
+    const deeper = all.filter((x) => x.level > 2).map((x) => `${'#'.repeat(x.level)} ${x.title}`);
+    throw new Error(
+      `No "${section}" section. ${
+        all.length
+          ? `The sections are: ${top.map((x, n) => `${n + 1}. ${x.title}`).join('; ') || 'none at "## "'}${deeper.length ? `; under them: ${deeper.join('; ')}` : ''}`
+          : 'The file has no "## " headings: write it again whole with project_create_file.'
+      }`,
+    );
+  }
+  const end = all.find((x) => x.start > s.start && x.level <= s.level)?.start ?? lines.length;
   const body = content.trim();
-  const part = !body ? [] : body.startsWith('## ') ? [body, ''] : [lines[s.start], '', body, ''];
+  const part = !body ? [] : body.startsWith(`${'#'.repeat(s.level)} `) ? [body, ''] : [lines[s.start], '', body, ''];
   const out = [...lines.slice(0, s.start), ...part, ...lines.slice(end)];
   return out.join('\n').replace(/\n+$/, '\n');
 }
@@ -288,11 +313,11 @@ export function projectTools(projectId: string, vision: () => boolean, messageId
       {
         def: fn(
           'project_edit_file',
-          'Change one "## " section of a file you created, without writing the rest again: a slide of a .pptx, a sheet of an .xlsx, a part of a .md, .docx or .pdf. It saves a new version. Empty content removes the section.',
+          'Change one section of a file you created, without writing the rest again: a slide of a .pptx, a sheet of an .xlsx, a part of a .md, .docx or .pdf under its "## " heading, or under a "### " (or deeper) one, which ends at the next heading of its level or higher. It saves a new version. Empty content removes the section.',
           {
             path: { type: 'string', description: 'Path as listed, e.g. deck.pptx' },
-            section: { type: 'string', description: 'The heading after "## ", or its number counting the "## " headings from 1' },
-            content: { type: 'string', description: 'The lines under the heading; start with "## New heading" to rename it too' },
+            section: { type: 'string', description: 'The text of its heading, or its number counting the "## " headings from 1' },
+            content: { type: 'string', description: 'The lines under the heading; start with a heading of the same level ("## New heading") to rename it too' },
           },
           ['path', 'section', 'content'],
         ),
@@ -304,6 +329,32 @@ export function projectTools(projectId: string, vision: () => boolean, messageId
           const { bytes, mime } = await buildFile(f.path, text);
           const { version, ...file } = replaceProjectFile(projectId, f, bytes, mime, text, messageId);
           return { ok: true, text: `Saved ${file.path} as version ${version}`, file };
+        },
+      },
+    ],
+    [
+      'project_replace',
+      {
+        def: fn(
+          'project_replace',
+          'Replace one exact piece of a file you created with new text, without writing the rest again: for a small change anywhere, above all in a file without "## " headings (HTML, code, data). old_str must appear exactly once in the file: copy it from project_read. new_str replaces old_str whole. To change every place old_str appears, set replace_all. It saves a new version.',
+          {
+            path: { type: 'string', description: 'Path as listed, e.g. pages/quiz.html' },
+            old_str: { type: 'string', description: 'The exact text to replace' },
+            new_str: { type: 'string', description: 'What goes in its place' },
+            replace_all: { type: 'boolean', description: 'Replace every place old_str appears (default: it must appear once)' },
+          },
+          ['path', 'old_str', 'new_str'],
+        ),
+        approvalKey: () => null, // the earlier version stays, for the user to go back to
+        run: async (a) => {
+          const f = find(a.path);
+          if (!f.ai || f.text === null) throw new Error(`${f.path} was added by the user and is never changed; create a new file with project_create_file instead.`);
+          let text = f.text;
+          const done = editText(f.text, String(a.old_str ?? ''), String(a.new_str ?? ''), (t) => (text = t), a.replace_all === true || a.replace_all === 'true', 'project_read');
+          const { bytes, mime } = await buildFile(f.path, text);
+          const { version, ...file } = replaceProjectFile(projectId, f, bytes, mime, text, messageId);
+          return { ok: true, text: `Saved ${file.path} as version ${version}: ${done}`, file };
         },
       },
     ],

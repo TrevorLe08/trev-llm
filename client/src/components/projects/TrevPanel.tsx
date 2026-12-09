@@ -77,7 +77,7 @@ export default function TrevPanel({ conversationId, projectId, onClose, inset = 
               {wide ? <Minimize2 /> : <Maximize2 />}
             </Button>
           </div>
-          <FileBody key={file.id} projectId={projectId} file={file} onGone={() => setOpened(null)} onRevise={(message) => send(conversationId, message, [])} />
+          <FileBody key={file.path} projectId={projectId} file={file} onGone={() => setOpened(null)} onRevise={(message) => send(conversationId, message, [])} />
         </div>
       ) : (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm">

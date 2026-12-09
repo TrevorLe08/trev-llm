@@ -821,6 +821,64 @@ code,
 .note-draft .tiptap li p {
   margin: 0.15em 0;
 }
+/* checklist: the box beside its text, no bullet */
+.note-draft .tiptap ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0.2em;
+}
+.note-draft .tiptap ul[data-type='taskList'] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5em;
+}
+.note-draft .tiptap ul[data-type='taskList'] li > label {
+  margin-top: 0.3em;
+  user-select: none;
+}
+.note-draft .tiptap ul[data-type='taskList'] li > div {
+  flex: 1;
+}
+/* its own text only: a list under a ticked item keeps its own state */
+.note-draft .tiptap ul[data-type='taskList'] li[data-checked='true'] > div > p {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+}
+.note-draft .tiptap h4,
+.note-draft .tiptap h5,
+.note-draft .tiptap h6 {
+  margin-top: 0.8em;
+  margin-bottom: 0.3em;
+  font-weight: 600;
+}
+.note-draft .tiptap table {
+  margin: 0.6em 0;
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.note-draft .tiptap th,
+.note-draft .tiptap td {
+  position: relative;
+  border: 1px solid var(--border);
+  padding: 0.3em 0.5em;
+  vertical-align: top;
+}
+.note-draft .tiptap th {
+  background: var(--muted);
+  font-weight: 600;
+  text-align: left;
+}
+.note-draft .tiptap th p,
+.note-draft .tiptap td p {
+  margin: 0;
+}
+.note-draft .tiptap .selectedCell::after {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in oklab, var(--primary) 15%, transparent);
+  content: '';
+  pointer-events: none;
+}
 .note-draft .tiptap code {
   border-radius: 0.25rem;
   background: var(--muted);

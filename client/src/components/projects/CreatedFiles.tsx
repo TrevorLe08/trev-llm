@@ -23,9 +23,9 @@ export default function CreatedFiles({ conversationId, rounds }: { conversationI
   const open = (f: { id: string; path: string }) => (inPanel ? setParams((p) => (p.set('file', f.id), p), { replace: true }) : setOpened(f.path)); // by path: a new version has a new id
   const made = rounds
     .flatMap((r) => r.calls)
-    .filter((c) => (c.name === 'project_create_file' || c.name === 'project_edit_file' || c.name === 'image_create') && c.status === 'done')
+    .filter((c) => (c.name === 'project_create_file' || c.name === 'project_edit_file' || c.name === 'project_replace' || c.name === 'image_create') && c.status === 'done')
     .map((c) => c.file ?? { id: '', path: pathFromResult(c.result) ?? '' })
-    .filter((f) => f.path);
+    .filter((f, i, all) => f.path && all.findLastIndex((g) => g.path === f.path) === i); // a file saved twice in a reply: one card, its last
   if (!projectId || !made.length) return null;
   // matched against the project now: the file may have been removed or made a source since, or changed (a new version
   // has a new id, at the same path)
