@@ -74,6 +74,7 @@ export const attachmentUsed = (id: string) =>
     get('SELECT 1 FROM messages WHERE attachments_json LIKE ?', `%"${id}"%`) ||
     get('SELECT 1 FROM messages WHERE steps_json LIKE ?', `%"shot":"${id}"%`) ||
     get('SELECT 1 FROM project_files WHERE attachment_id = ?', id) ||
+    get('SELECT 1 FROM file_versions WHERE attachment_id = ?', id) ||
     get('SELECT 1 FROM notebook_sources WHERE attachment_id = ?', id) ||
     get('SELECT 1 FROM source_images WHERE image_id = ?', id)
   );

@@ -15,7 +15,7 @@ const { HttpError } = await import('../../src/core/http.ts');
 const { projects } = await import('../../src/routes/projects.ts');
 const { conversations } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { projectContext, projectTools, withProjectImages } = await import('../../src/chat/projects.ts');
+const { MAX_VERSIONS, projectContext, projectTools, replaceSection, withProjectImages } = await import('../../src/chat/projects.ts');
 
 const app = express().use(express.json()).use('/projects', projects).use('/conversations', conversations).use('/', chat);
 app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
@@ -156,7 +156,7 @@ test('the AI creates Word, Excel, PowerPoint and PDF files from Markdown; they p
     assert.equal(dl.headers.get('content-type'), 'application/octet-stream');
     assert.deepEqual(Buffer.from(await dl.arrayBuffer()), bytes);
   }
-  assert.match((await tool(id, 'project_create_file', { path: 'report.docx', content: '# Again' })).text, /saved as report \(2\)\.docx/);
+  assert.equal((await tool(id, 'project_create_file', { path: 'report.docx', content: '# Again' })).text, 'Saved report.docx as version 2');
 
   // a bad input reaches the model as the renderer's message and leaves no row and no file behind
   const files = readdirSync(UPLOAD_DIR).length;
@@ -209,7 +209,7 @@ test('the user renames and moves files, makes and renames folders; names never c
   v = (await call('POST', `/projects/${id}/files/remove-folder`, { folder: 'notes' })).data;
   assert.deepEqual(paths(v), ['other.md']);
   assert.deepEqual(v.folders, []);
-  assert.match(projectContext(id, 10_000, true).text, /When the user asks to change a file, write the whole changed version/);
+  assert.match(projectContext(id, 10_000, true).text, /To change a file you created, write it again at its path/);
 });
 
 test('chats in a project take no attachments', async () => {
@@ -242,4 +242,88 @@ test('a plain chat can join a project, a project chat never leaves it; chats go 
   assert.equal((await call('GET', `/conversations/${joined}`)).status, 404);
   assert.equal((await call('GET', `/conversations/${plain}`)).status, 200);
   assert.equal((await call('GET', `/projects/${id}`)).status, 404);
+});
+
+test('a section of a Markdown file is replaced, renamed or removed; "## " inside code is not a section', () => {
+  const md = '# Deck\n\n## One\n\n- a\n\n```md\n## not a slide\n```\n\n## Two\n\n- b\n';
+  assert.equal(replaceSection(md, 'two', '- c'), '# Deck\n\n## One\n\n- a\n\n```md\n## not a slide\n```\n\n## Two\n\n- c\n');
+  assert.equal(replaceSection(md, '1', '## Uno\n\n- z'), '# Deck\n\n## Uno\n\n- z\n\n## Two\n\n- b\n');
+  assert.equal(replaceSection(md, '## One', ''), '# Deck\n\n## Two\n\n- b\n');
+  assert.throws(() => replaceSection(md, 'not a slide', 'x'), /The sections are: 1\. One; 2\. Two/);
+  assert.throws(() => replaceSection('just text', '1', 'x'), /no "## " headings/);
+});
+
+test('a file the AI wrote gets versions: written again, edited by section or by the user, restored; capped and cleaned up', async () => {
+  const id = (await call('POST', '/projects', { name: 'Versions' })).data.project.id;
+  const live = async (p: string) => (await call('GET', `/projects/${id}`)).data.files.find((f: { path: string }) => f.path === p);
+  const versions = async (fid: string) => (await call('GET', `/projects/${id}/files/${fid}/versions`)).data;
+  const text = async (fid: string) => (await call('GET', `/projects/${id}/files/${fid}/text`)).data;
+
+  await tool(id, 'project_create_file', { path: 'deck.pptx', content: '# Deck\n\n## First\n\n- one\n\n## Second\n\n- two' });
+  const v1 = (await live('deck.pptx')).id;
+  assert.deepEqual((await versions(v1)).versions.map((v: { n: number }) => v.n), [1]); // never changed: itself only
+
+  assert.equal((await tool(id, 'project_edit_file', { path: 'deck.pptx', section: 'Second', content: '- three\n- four' })).text, 'Saved deck.pptx as version 2');
+  const v2 = (await live('deck.pptx')).id;
+  assert.notEqual(v2, v1);
+  assert.deepEqual((await text(v2)).deck.slides.map((s: { title: string }) => s.title), ['First', 'Second']);
+  assert.match((await text(v2)).text, /- three\n- four/);
+  assert.equal((await text(v1)).text, '# Deck\n\n## First\n\n- one\n\n## Second\n\n- two'); // the old version still opens
+  assert.equal((await fetch(`${base}/projects/${id}/files/${v1}/slides/1.png`)).status, 200);
+  assert.equal((await call('GET', `/projects/${id}`)).data.files.length, 1); // one file, not a copy
+  await assert.rejects(tool(id, 'project_edit_file', { path: 'deck.pptx', section: 'Third', content: 'x' }), /The sections are: 1\. First; 2\. Second/);
+
+  const vs = await versions(v1); // an old id finds the same history
+  assert.equal(vs.current, v2);
+  assert.deepEqual(vs.versions.map((v: { n: number; attachment_id: string }) => [v.n, v.attachment_id]), [[1, v1], [2, v2]]);
+  assert.ok(vs.versions[1].message_id === null); // made by a tool outside a reply here
+
+  // restore: version 1's content becomes version 3; versions 1 and 2 stay
+  assert.equal((await call('POST', `/projects/${id}/files/${v2}/versions/2/restore`)).status, 400); // already current
+  const restored = (await call('POST', `/projects/${id}/files/${v2}/versions/1/restore`)).data;
+  assert.equal(restored.files[0].id, v1);
+  assert.deepEqual((await versions(v1)).versions.map((v: { n: number }) => v.n), [1, 2, 3]);
+
+  // the user's edit
+  assert.equal((await call('PUT', `/projects/${id}/files/${v1}/content`, { text: '# Deck\n\n## Only\n\n- mine' })).status, 200);
+  const v4 = (await live('deck.pptx')).id;
+  assert.equal((await text(v4)).text, '# Deck\n\n## Only\n\n- mine');
+  assert.equal((await versions(v4)).versions.at(-1).n, 4);
+  assert.match((await call('PUT', `/projects/${id}/files/${v4}/content`, { text: 'no slides' })).data.error, /pptx/);
+
+  // a file the user added is never changed: edits are refused, writing at its path makes a copy
+  file('mine', 'mine.md', 'text/plain', '## A\n\nx');
+  await call('POST', `/projects/${id}/files`, { files: [{ id: 'mine' }] });
+  await assert.rejects(tool(id, 'project_edit_file', { path: 'mine.md', section: 'A', content: 'y' }), /added by the user/);
+  assert.match((await tool(id, 'project_create_file', { path: 'mine.md', content: 'y' })).text, /saved as mine \(2\)\.md/);
+  assert.equal((await call('PUT', `/projects/${id}/files/mine/content`, { text: 'y' })).status, 400);
+
+  // versions follow a rename and a folder move
+  await call('PATCH', `/projects/${id}/files/${v4}`, { path: 'slides/deck.pptx' });
+  assert.equal((await versions(v1)).versions.length, 4);
+  await call('POST', `/projects/${id}/folders/rename`, { from: 'slides', to: 'talks' });
+  assert.equal((await versions(v1)).versions.length, 4);
+  assert.equal((await text(v2)).path, 'talks/deck.pptx');
+
+  // capped: the oldest go, with their uploads
+  await tool(id, 'project_create_file', { path: 'log.md', content: 'v1' });
+  const first = (await live('log.md')).id;
+  for (let i = 2; i <= MAX_VERSIONS + 2; i++) await tool(id, 'project_create_file', { path: 'log.md', content: `v${i}` });
+  const log = await versions((await live('log.md')).id);
+  assert.equal(log.versions.length, MAX_VERSIONS);
+  assert.equal(log.versions[0].n, 3);
+  assert.equal(get('SELECT 1 FROM attachments WHERE id = ?', first), undefined);
+  assert.equal(existsSync(path.join(UPLOAD_DIR, first)), false);
+
+  // deleting the file deletes every version
+  const ids = (await versions(v1)).versions.map((v: { attachment_id: string }) => v.attachment_id);
+  await call('DELETE', `/projects/${id}/files/${v4}`);
+  assert.equal(get('SELECT 1 FROM file_versions WHERE project_id = ? AND path = ?', id, 'talks/deck.pptx'), undefined);
+  for (const a of ids) assert.equal(get('SELECT 1 FROM attachments WHERE id = ?', a), undefined);
+  assert.equal((await call('GET', `/projects/${id}/files/${v2}/text`)).status, 404);
+
+  // and deleting the project, the rest
+  const logIds = log.versions.map((v: { attachment_id: string }) => v.attachment_id);
+  await call('DELETE', `/projects/${id}`);
+  for (const a of logIds) assert.equal(get('SELECT 1 FROM attachments WHERE id = ?', a), undefined);
 });

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { ArrowLeft, Files, Info, Maximize2, Minimize2, NotebookPen } from 'lucide-react';
 import { projectQuery } from '@/api/queries.ts';
 import { updateProject } from '@/state/projects.ts';
 import { setPanelWide, useStore } from '@/state/store.ts';
+import { send } from '@/state/chat.ts';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
@@ -24,10 +25,10 @@ type Tab = (typeof TABS)[number][0];
 // A Trev chat's side panel, laid out like an agent run's (RunPanel): the Trev's files, opened right in the panel (it
 // widens to read, like the agent's Files tab), the chat's Info (context, skills and tools used) and the Trev's
 // instructions, edited in place. ?file=<path or id>: a file named in the chat (CreatedFiles), opened once and dropped
-// from the address.
+// from the address. A file the AI writes or changes while the chat is open opens by itself.
 export default function TrevPanel({ conversationId, projectId, onClose, inset = false }: { conversationId: string; projectId: string; onClose?: () => void; inset?: boolean }) {
   const [tab, setTab] = useState<Tab>('files');
-  const [opened, setOpened] = useState<string | null>(null);
+  const [opened, setOpened] = useState<string | null>(null); // a path: a new version of the file has a new id
   const { data } = useQuery(projectQuery(projectId));
   const wide = useStore((s) => s.panelWide);
   const [params, setParams] = useSearchParams();
@@ -37,15 +38,26 @@ export default function TrevPanel({ conversationId, projectId, onClose, inset = 
     const f = data.files.find((x) => x.id === asked || x.path === asked);
     if (f) {
       setTab('files');
-      setOpened(f.id);
+      setOpened(f.path);
     }
     setParams((p) => (p.delete('file'), p), { replace: true });
   }, [asked, data]);
+  const seen = useRef<Map<string, string> | null>(null); // path -> id when the files last came
+  useEffect(() => {
+    if (!data) return;
+    const before = seen.current;
+    seen.current = new Map(data.files.map((f) => [f.path, f.id]));
+    const changed = before && data.files.find((f) => f.ai && before.get(f.path) !== f.id);
+    if (changed) {
+      setTab('files');
+      setOpened(changed.path);
+    }
+  }, [data]);
   // a file opens wide, as in the agent's Files tab; the panel goes back to its width when it closes or the chat changes
   useEffect(() => void setPanelWide(tab === 'files' && !!opened), [tab, opened]);
   useEffect(() => () => void setPanelWide(false), []);
 
-  const file = data?.files.find((f) => f.id === opened);
+  const file = data?.files.find((f) => f.path === opened);
   return (
     <div className="flex h-full flex-col bg-sidebar/50">
       <PanelHeader label="Trev chat" tabs={TABS} tab={tab} onTab={setTab} onClose={onClose} closeLabel="Hide info panel" inset={inset} />
@@ -65,7 +77,7 @@ export default function TrevPanel({ conversationId, projectId, onClose, inset = 
               {wide ? <Minimize2 /> : <Maximize2 />}
             </Button>
           </div>
-          <FileBody key={file.id} projectId={projectId} file={file} onGone={() => setOpened(null)} />
+          <FileBody key={file.id} projectId={projectId} file={file} onGone={() => setOpened(null)} onRevise={(message) => send(conversationId, message, [])} />
         </div>
       ) : (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm">
@@ -76,7 +88,7 @@ export default function TrevPanel({ conversationId, projectId, onClose, inset = 
               <>
                 {data.files.length || data.folders.length ? (
                   <div className="-mx-2">
-                    <FileTree projectId={projectId} files={data.files} folders={data.folders} onOpen={(f) => setOpened(f.id)} readOnly />
+                    <FileTree projectId={projectId} files={data.files} folders={data.folders} onOpen={(f) => setOpened(f.path)} readOnly />
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground">This Trev has no files yet.</p>

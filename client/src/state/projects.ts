@@ -73,6 +73,20 @@ export async function fileToSource(id: string, attachmentId: string) {
   return !!v;
 }
 
+// Makes version n of a file the AI created its content again (as a new version).
+export async function restoreFileVersion(id: string, attachmentId: string, n: number) {
+  const v = await guard(() => api<ProjectView>(`/projects/${id}/files/${attachmentId}/versions/${n}/restore`, 'POST'));
+  if (v) setProject(v);
+  return !!v;
+}
+
+// Saves the user's edit of a file the AI created as a new version.
+export async function saveProjectFile(id: string, attachmentId: string, text: string) {
+  const v = await guard(() => api<ProjectView>(`/projects/${id}/files/${attachmentId}/content`, 'PUT', { text }));
+  if (v) setProject(v);
+  return !!v;
+}
+
 export async function renameProjectFile(id: string, attachmentId: string, path: string) {
   await guard(async () => setProject(await api<ProjectView>(`/projects/${id}/files/${attachmentId}`, 'PATCH', { path })));
 }

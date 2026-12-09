@@ -416,7 +416,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     }
     // a notebook's or Trev's tools; an agent run may have one of them to read from, besides its folder
     const attachedTools = () =>
-      conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false), ...(agent ? [] : imageTool(trevPictures(conv.project_id), conv))]
+      conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false, assistantId), ...(agent ? [] : imageTool(trevPictures(conv.project_id), conv))]
       : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites, () => info?.vision !== false, conv), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui, conv), ...(localOnlyMode() ? [] : [findSourcesTool(conv.notebook_id, () => ({ provider, model }))])]
       : [];
     // an agent reads the web, unless nothing may leave this computer (local-only mode, or a local-only Trev attached)

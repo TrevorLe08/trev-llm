@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ChatCompletionMessageParam, ChatCompletionUserMessageParam } from 'openai/resources/chat/completions';
-import { all, get, run, UPLOAD_DIR, type AttachmentRow, type ProjectRow } from '../core/db.ts';
+import { all, get, run, tx, UPLOAD_DIR, type AttachmentRow, type ProjectRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import type { ModelInfo } from '../models/providers.ts';
 import { ensureIndexed, listPassages, searchChunks } from '../rag/chunks.ts';
@@ -10,9 +10,11 @@ import type { Entry } from '../tools/index.ts';
 import { estTokens } from './context.ts';
 import { imagePart } from './history.ts';
 import { buildFile, FORMATS } from './office.ts';
+import { dropUnusedAttachments } from './store.ts';
 
 export const MAX_FILES = 1000;
 export const MAX_BYTES = 200 * 1024 * 1024;
+export const MAX_VERSIONS = 50; // per file the AI wrote; the oldest go first
 export const MAX_INLINE_IMAGES = 10; // more than this and the model opens the ones it needs (project_view_image)
 const DEFAULT_BUDGET = 32_000; // tokens of file text sent whole when the model's context size is unknown
 const MAX_BUDGET = 100_000; // even for huge contexts: every message pays for it
@@ -61,8 +63,10 @@ export function projectContext(projectId: string | null, budget: number, vision:
   const instructions = p.instructions.trim();
   const head = `This conversation is part of the user's project "${p.name}".${p.description ? ` What the project is for: ${p.description}` : ''}${instructions ? `\nProject instructions:\n${instructions}` : ''}`;
   const create =
-    'When the user asks for a file (a script, code, a report, notes, data), save it with project_create_file so they can open and download it. It creates new files (text, code, Word, Excel, PowerPoint, PDF): it never changes or deletes existing ones. ' +
-    "When the user asks to change a file, write the whole changed version with project_create_file at that file's path: it is saved as a copy beside the original (e.g. app (2).py). Then tell them the copy's name and what you changed.";
+    'When the user asks for a file (a script, code, a report, notes, data, slides), save it with project_create_file so they can open and download it (text, code, Word, Excel, PowerPoint, PDF). ' +
+    'To change a file you created, write it again at its path with project_create_file, or change one "## " section (a slide, a sheet, a part of a document) with project_edit_file: either saves a new version, and the user can go back to an earlier one. ' +
+    "A file the user added is never changed: written at its path, the new content is saved as a copy beside it (e.g. app (2).py); tell them the copy's name. Then say what you changed. " +
+    'An .html file you create opens in the app as a page, in a sandbox with no network: put all its CSS, JavaScript and data inside the file (no CDN links, no fetch).';
   const empty = projectFolders(p.id).filter((d) => !files.some((f) => f.path.startsWith(`${d}/`)));
   const folders = empty.length ? `Empty folders: ${empty.join(', ')}` : '';
   if (!files.length) return { text: [head, folders, create].filter(Boolean).join('\n\n'), images: [] };
@@ -102,8 +106,6 @@ export function projectContext(projectId: string | null, budget: number, vision:
 
 const line = (f: ProjectFile) => `- ${f.path} (${isImage(f) ? 'image' : `~${Math.round(estTokens(f.text ?? ''))} tokens`}${f.ai ? ', created by you earlier' : ''})`;
 
-// Saves a new file the AI wrote (text, or Word/Excel/PowerPoint/PDF built from its Markdown). Never overwrites: a taken path gets " (2)", " (3)"… before its extension.
-// Returns the new file's id and the path it was saved under.
 // A path in a project, as given by the AI: relative, without "." or ".." parts.
 export function projectPath(rawPath: string) {
   const want = rawPath.replaceAll('\\', '/').replace(/^\/+/, '').trim();
@@ -111,13 +113,16 @@ export function projectPath(rawPath: string) {
   return want;
 }
 
-export async function createProjectFile(projectId: string, rawPath: string, content: string) {
+// A path the AI created before gets a new version; one the user added is never changed (the content goes to a copy).
+export async function createProjectFile(projectId: string, rawPath: string, content: string, messageId: string | null = null) {
   const want = projectPath(rawPath);
   const { bytes, mime } = await buildFile(want, content); // built first: a bad input leaves nothing behind
-  return addProjectFile(projectId, want, bytes, mime, content);
+  const mine = projectFiles(projectId).find((f) => f.ai && f.path.toLowerCase() === want.toLowerCase());
+  if (mine) return replaceProjectFile(projectId, mine, bytes, mime, content, messageId);
+  return { ...addProjectFile(projectId, want, bytes, mime, content), version: 0 };
 }
 
-// Adds a file the AI made to the project, under a new name when the path is taken. `text`: what the file reads as, if anything.
+// Adds a file the AI made to the project, under a new name when the path is taken (" (2)", " (3)"… before its extension). `text`: what the file reads as, if anything.
 export function addProjectFile(projectId: string, want: string, bytes: Uint8Array, mime: string, text: string | null) {
   const files = projectFiles(projectId);
   const size = bytes.length;
@@ -133,6 +138,94 @@ export function addProjectFile(projectId: string, want: string, bytes: Uint8Arra
   run('INSERT INTO project_files (project_id, attachment_id, added_at, path, ai) VALUES (?, ?, ?, ?, 1)', projectId, id, now, path);
   run('UPDATE projects SET updated_at = ? WHERE id = ?', now, projectId);
   return { id, path };
+}
+
+export interface FileVersion {
+  n: number;
+  attachment_id: string;
+  message_id: string | null; // the reply that wrote it; null = the user's edit or a restore
+  created_at: number;
+  size: number;
+}
+
+// The versions of the file at `path`, oldest first; none until it has been changed once.
+export const fileVersions = (projectId: string, path: string) =>
+  all<FileVersion>(
+    'SELECT v.n, v.attachment_id, v.message_id, v.created_at, a.size FROM file_versions v JOIN attachments a ON a.id = v.attachment_id WHERE v.project_id = ? AND v.path = ? ORDER BY v.n',
+    projectId,
+    path,
+  );
+
+// Makes attachment `id` the content of project file `f`: the content it had stays as a version (the first change also
+// records the original as version 1), and versions past MAX_VERSIONS are dropped. Returns the new version's number.
+export function newVersion(projectId: string, f: Pick<ProjectFile, 'id' | 'path' | 'created_at'>, id: string, messageId: string | null) {
+  const now = Date.now();
+  let n = 0;
+  let old: string[] = [];
+  tx(() => {
+    const last = get<{ n: number | null }>('SELECT max(n) AS n FROM file_versions WHERE project_id = ? AND path = ?', projectId, f.path)?.n;
+    if (last == null) run('INSERT INTO file_versions (project_id, path, n, attachment_id, message_id, created_at) VALUES (?, ?, 1, ?, NULL, ?)', projectId, f.path, f.id, f.created_at);
+    n = (last ?? 1) + 1;
+    run('INSERT INTO file_versions (project_id, path, n, attachment_id, message_id, created_at) VALUES (?, ?, ?, ?, ?, ?)', projectId, f.path, n, id, messageId, now);
+    run('UPDATE project_files SET attachment_id = ?, added_at = ? WHERE project_id = ? AND attachment_id = ?', id, now, projectId, f.id);
+    run('UPDATE projects SET updated_at = ? WHERE id = ?', now, projectId);
+    old = all<{ attachment_id: string }>('SELECT attachment_id FROM file_versions WHERE project_id = ? AND path = ? AND n <= ?', projectId, f.path, n - MAX_VERSIONS).map((r) => r.attachment_id);
+    run('DELETE FROM file_versions WHERE project_id = ? AND path = ? AND n <= ?', projectId, f.path, n - MAX_VERSIONS);
+  });
+  dropUnusedAttachments(old); // one a later version restored is still used, and stays
+  return n;
+}
+
+// Forgets the versions of the files at `paths` (deleted or replaced by an upload); returns their attachments, for dropUnusedAttachments.
+export function dropVersions(projectId: string, paths: string[]) {
+  const ids: string[] = [];
+  for (const p of paths) {
+    ids.push(...all<{ attachment_id: string }>('SELECT attachment_id FROM file_versions WHERE project_id = ? AND path = ?', projectId, p).map((r) => r.attachment_id));
+    run('DELETE FROM file_versions WHERE project_id = ? AND path = ?', projectId, p);
+  }
+  return ids;
+}
+
+// A new version of file `f` the AI created, from what it should now hold.
+export function replaceProjectFile(projectId: string, f: ProjectFile, bytes: Uint8Array, mime: string, text: string | null, messageId: string | null) {
+  if (projectFiles(projectId).reduce((n, x) => n + x.size, 0) - f.size + bytes.length > MAX_BYTES) throw new Error(`The project is full (${MAX_BYTES / 1024 / 1024} MB)`);
+  const id = randomUUID();
+  writeFileSync(join(UPLOAD_DIR, id), bytes);
+  let version = 0;
+  tx(() => {
+    run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', id, f.path.slice(f.path.lastIndexOf('/') + 1), mime, bytes.length, text, Date.now());
+    version = newVersion(projectId, f, id, messageId);
+  });
+  return { id, path: f.path, version };
+}
+
+// Where the "## " headings of a Markdown text start (line numbers), skipping those inside fenced code.
+function sections(lines: string[]) {
+  const out: { title: string; start: number }[] = [];
+  let fence = '';
+  lines.forEach((l, i) => {
+    const f = /^\s*(`{3,}|~{3,})/.exec(l)?.[1];
+    if (f) fence = !fence ? f : f[0] === fence[0] && f.length >= fence.length ? '' : fence;
+    else if (!fence && l.startsWith('## ')) out.push({ title: l.slice(3).trim(), start: i });
+  });
+  return out;
+}
+
+// `text` with one "## " section (found by its heading, or its number counting from 1) replaced by `content`: the lines
+// under the heading, or a whole section starting with its own "## " heading. Empty content removes the section.
+export function replaceSection(text: string, section: string, content: string) {
+  const lines = text.split('\n');
+  const secs = sections(lines);
+  const want = section.replace(/^#+\s*/, '').trim().toLowerCase();
+  let i = secs.findIndex((s) => s.title.toLowerCase() === want);
+  if (i < 0 && /^\d+$/.test(want)) i = Number(want) - 1;
+  const s = secs[i];
+  if (!s) throw new Error(`No "## ${section}" section. ${secs.length ? `The sections are: ${secs.map((x, n) => `${n + 1}. ${x.title}`).join('; ')}` : 'The file has no "## " headings: write it again whole with project_create_file.'}`);
+  const end = secs[i + 1]?.start ?? lines.length;
+  const body = content.trim();
+  const part = !body ? [] : body.startsWith('## ') ? [body, ''] : [lines[s.start], '', body, ''];
+  const out = [...lines.slice(0, s.start), ...part, ...lines.slice(end)];
+  return out.join('\n').replace(/\n+$/, '\n');
 }
 
 // Adds the project's images to the first user message (a system message can't carry images).
@@ -151,7 +244,8 @@ export const fn = (name: string, description: string, properties: Record<string,
 // Tools over the project's files: reading them (so a project bigger than the model's context still works) and creating
 // new ones. Files are looked up on each call, so a file created earlier in the reply can be read back.
 // `vision` is asked at call time: with Auto the model is picked after the tools are built.
-export function projectTools(projectId: string, vision: () => boolean): [string, Entry][] {
+// `messageId`: the reply the calls are made in, kept with the versions they write.
+export function projectTools(projectId: string, vision: () => boolean, messageId: string | null = null): [string, Entry][] {
   const files = projectFiles(projectId);
   const now = () => projectFiles(projectId);
   const find = (p: unknown) => {
@@ -167,15 +261,39 @@ export function projectTools(projectId: string, vision: () => boolean): [string,
       {
         def: fn(
           'project_create_file',
-          `Create a NEW file in the project for the user: text or code (a script, a Markdown report, CSV data…), Word, Excel, PowerPoint or PDF. ${FORMATS} It never changes existing files: if the path is taken the file gets a new name, given in the result. To change a file, create its edited version at the same path: it becomes a copy beside the original. Write the complete content.`,
+          `Create a file in the project for the user: text or code (a script, a Markdown report, CSV data…), Word, Excel, PowerPoint or PDF. ${FORMATS} At the path of a file you created earlier it saves a new version (the user can go back). A file the user added is never changed: at its path the file gets a new name, given in the result. Write the complete content.`,
           { path: { type: 'string', description: 'Relative path with extension, e.g. scripts/clean.py or notes/summary.md' }, content: { type: 'string', description: 'The whole file' } },
           ['path', 'content'],
         ),
         approvalKey: () => null, // only adds files, cannot touch existing ones
         run: async (a) => {
-          const file = await createProjectFile(projectId, String(a.path ?? ''), String(a.content ?? ''));
-          const text = file.path === a.path ? `Created ${file.path}` : `${String(a.path)} already existed, so the file was saved as ${file.path}`;
+          const { version, ...file } = await createProjectFile(projectId, String(a.path ?? ''), String(a.content ?? ''), messageId);
+          const text = version ? `Saved ${file.path} as version ${version}` : file.path === a.path ? `Created ${file.path}` : `${String(a.path)} already existed, so the file was saved as ${file.path}`;
           return { ok: true, text, file };
+        },
+      },
+    ],
+    [
+      'project_edit_file',
+      {
+        def: fn(
+          'project_edit_file',
+          'Change one "## " section of a file you created, without writing the rest again: a slide of a .pptx, a sheet of an .xlsx, a part of a .md, .docx or .pdf. It saves a new version. Empty content removes the section.',
+          {
+            path: { type: 'string', description: 'Path as listed, e.g. deck.pptx' },
+            section: { type: 'string', description: 'The heading after "## ", or its number counting the "## " headings from 1' },
+            content: { type: 'string', description: 'The lines under the heading; start with "## New heading" to rename it too' },
+          },
+          ['path', 'section', 'content'],
+        ),
+        approvalKey: () => null, // the earlier version stays, for the user to go back to
+        run: async (a) => {
+          const f = find(a.path);
+          if (!f.ai || f.text === null) throw new Error(`${f.path} was added by the user and is never changed; create a new file with project_create_file instead.`);
+          const text = replaceSection(f.text, String(a.section ?? ''), String(a.content ?? ''));
+          const { bytes, mime } = await buildFile(f.path, text);
+          const { version, ...file } = replaceProjectFile(projectId, f, bytes, mime, text, messageId);
+          return { ok: true, text: `Saved ${file.path} as version ${version}`, file };
         },
       },
     ],

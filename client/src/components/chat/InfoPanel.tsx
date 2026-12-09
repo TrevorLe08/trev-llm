@@ -46,12 +46,12 @@ function Sources({ projectId }: { projectId: string }) {
   const { data } = useQuery(projectQuery(projectId));
   const [opened, setOpened] = useState<string | null>(null);
   if (!data) return null;
-  const openedFile = data.files.find((f) => f.id === opened);
+  const openedFile = data.files.find((f) => f.path === opened); // by path: a new version has a new id
   return (
     <div className="space-y-1.5">
       {data.files.length ? (
         <div className="-mx-2">
-          <FileTree projectId={projectId} files={data.files} folders={data.folders} onOpen={(f) => setOpened(f.id)} readOnly />
+          <FileTree projectId={projectId} files={data.files} folders={data.folders} onOpen={(f) => setOpened(f.path)} readOnly />
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">This Trev has no files yet.</p>

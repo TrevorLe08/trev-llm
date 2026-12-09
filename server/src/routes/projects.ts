@@ -6,10 +6,10 @@ import { all, get, run, tx, UPLOAD_DIR, type AttachmentRow, type ProjectRow } fr
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
-import { markdownDeck } from '../chat/office.ts';
+import { buildFile, markdownDeck } from '../chat/office.ts';
 import { layoutDeck, slidePng } from '../chat/slides.ts';
 import { OFFICE_MIME } from '../core/documents.ts';
-import { MAX_BYTES, MAX_FILES, getProject, projectFiles, projectFolders } from '../chat/projects.ts';
+import { MAX_BYTES, MAX_FILES, dropVersions, fileVersions, getProject, newVersion, projectFiles, projectFolders, replaceProjectFile, type ProjectFile } from '../chat/projects.ts';
 import { attachmentIdsOf, dropUnusedAttachments, flushDeleted } from '../chat/store.ts';
 
 export const projects = Router();
@@ -87,27 +87,76 @@ projects.post('/:id/files', (req, res) => {
   if (count > MAX_FILES) throw new HttpError(400, `A Trev holds up to ${MAX_FILES} files`);
   if (bytes > MAX_BYTES) throw new HttpError(400, `A Trev holds up to ${MAX_BYTES / 1024 / 1024} MB of files`);
   const now = Date.now();
+  let old: string[] = [];
   tx(() => {
     for (const f of replaced) run('DELETE FROM project_files WHERE project_id = ? AND attachment_id = ?', p.id, f.id);
+    old = dropVersions(p.id, replaced.map((f) => f.path)); // the upload is the user's file now, with no versions
     for (const r of rows) run('INSERT OR REPLACE INTO project_files (project_id, attachment_id, added_at, path) VALUES (?, ?, ?, ?)', p.id, r.a.id, now, r.path);
     run('UPDATE projects SET updated_at = ? WHERE id = ?', now, p.id);
   });
-  dropUnusedAttachments(replaced.map((f) => f.id));
+  dropUnusedAttachments([...replaced.map((f) => f.id), ...old]);
   res.json(view(p.id));
 });
 
 projects.delete('/:id/files/:attachmentId', (req, res) => {
   const p = getProject(req.params.id);
-  run('DELETE FROM project_files WHERE project_id = ? AND attachment_id = ?', p.id, req.params.attachmentId);
-  dropUnusedAttachments([req.params.attachmentId]);
+  const f = projectFiles(p.id).find((x) => x.id === req.params.attachmentId);
+  let old: string[] = [];
+  tx(() => {
+    run('DELETE FROM project_files WHERE project_id = ? AND attachment_id = ?', p.id, req.params.attachmentId);
+    if (f) old = dropVersions(p.id, [f.path]);
+  });
+  dropUnusedAttachments([req.params.attachmentId, ...old]);
   res.json(view(p.id));
 });
 
-const projectFile = (projectId: string, attachmentId: string) => {
-  const f = projectFiles(getProject(projectId).id).find((x) => x.id === attachmentId);
-  if (!f) throw new HttpError(404, 'File not found');
-  return f;
+// A file of the project as it is now, or one of its earlier versions (shown, downloaded, restored).
+const projectFile = (projectId: string, attachmentId: string): ProjectFile => {
+  const files = projectFiles(getProject(projectId).id);
+  const f = files.find((x) => x.id === attachmentId);
+  if (f) return f;
+  const v = get<{ path: string }>('SELECT path FROM file_versions WHERE project_id = ? AND attachment_id = ?', projectId, attachmentId);
+  const live = v && files.find((x) => x.path.toLowerCase() === v.path.toLowerCase());
+  const a = live && get<AttachmentRow>('SELECT * FROM attachments WHERE id = ?', attachmentId);
+  if (!a) throw new HttpError(404, 'File not found');
+  return { ...a, path: live.path, ai: live.ai };
 };
+
+// The file at a live file's path, as it is now (it may be an earlier version's id).
+const liveFile = (projectId: string, attachmentId: string) => {
+  const f = projectFile(projectId, attachmentId);
+  return projectFiles(projectId).find((x) => x.path === f.path)!;
+};
+
+// Every version of a file the AI created, oldest first; `current` is the one the project holds.
+projects.get('/:id/files/:attachmentId/versions', (req, res) => {
+  const f = liveFile(req.params.id, req.params.attachmentId);
+  const versions = fileVersions(req.params.id, f.path);
+  res.json({ current: f.id, versions: versions.length ? versions : [{ n: 1, attachment_id: f.id, message_id: null, created_at: f.created_at, size: f.size }] });
+});
+
+// Makes version n the file's content again, as a new version: the versions after it stay.
+projects.post('/:id/files/:attachmentId/versions/:n/restore', (req, res) => {
+  const f = liveFile(req.params.id, req.params.attachmentId);
+  const v = fileVersions(req.params.id, f.path).find((x) => x.n === Number(req.params.n));
+  if (!v) throw new HttpError(404, 'Version not found');
+  if (v.attachment_id === f.id) throw new HttpError(400, 'That is the current version');
+  newVersion(req.params.id, f, v.attachment_id, null);
+  res.json(view(req.params.id));
+});
+
+// The user's own edit of a file the AI created (its text, or the Markdown its Office file is built from): a new version.
+projects.put('/:id/files/:attachmentId/content', async (req, res) => {
+  const { text } = z.object({ text: z.string().max(500_000) }).parse(req.body);
+  const f = liveFile(req.params.id, req.params.attachmentId);
+  if (!f.ai || f.text === null) throw new HttpError(400, 'Only files the AI created can be edited here');
+  if (text === f.text) return void res.json(view(req.params.id));
+  const { bytes, mime } = await buildFile(f.path, text).catch((err: Error) => {
+    throw new HttpError(400, err.message);
+  });
+  replaceProjectFile(req.params.id, f, bytes, mime, text, null);
+  res.json(view(req.params.id));
+});
 
 // The deck of a .pptx the AI created. An uploaded .pptx's text is extracted text, not our Markdown, so it has none.
 const deckOf = (f: ReturnType<typeof projectFile>) => (f.ai && f.text && f.mime === OFFICE_MIME.pptx ? markdownDeck(f.text) : undefined);
@@ -118,7 +167,7 @@ projects.get('/:id/files/:attachmentId/text', (req, res) => {
   res.json({ path: f.path, text: f.text, deck: deckOf(f) });
 });
 
-// Slide n of an AI .pptx as an image; 1 is the title slide. A file never changes in place (edits are copies), so the image is cached for good.
+// Slide n of an AI .pptx as an image; 1 is the title slide. A file never changes in place (an edit is a new id), so the image is cached for good.
 projects.get('/:id/files/:attachmentId/slides/:n.png', (req, res) => {
   const deck = deckOf(projectFile(req.params.id, req.params.attachmentId));
   const slide = deck && layoutDeck(deck)[Number(req.params.n) - 1];
@@ -161,8 +210,11 @@ projects.patch('/:id/files/:attachmentId', (req, res) => {
   const { path: to } = z.object({ path: UserPath }).parse(req.body);
   const f = projectFile(req.params.id, req.params.attachmentId);
   if (to.toLowerCase() !== f.path.toLowerCase() && taken(req.params.id, to)) throw new HttpError(400, `${to} already exists`);
-  run('UPDATE project_files SET path = ? WHERE project_id = ? AND attachment_id = ?', to, req.params.id, f.id);
-  touch(req.params.id);
+  tx(() => {
+    run('UPDATE project_files SET path = ? WHERE project_id = ? AND attachment_id = ?', to, req.params.id, f.id);
+    run('UPDATE file_versions SET path = ? WHERE project_id = ? AND path = ?', to, req.params.id, f.path);
+    touch(req.params.id);
+  });
   res.json(view(req.params.id));
 });
 
@@ -184,8 +236,10 @@ projects.post('/:id/folders/rename', (req, res) => {
   const under = inFolder(from);
   const swap = (s: string) => to + s.slice(from.length);
   tx(() => {
-    for (const f of projectFiles(p.id).filter((f) => under(f.path)))
+    for (const f of projectFiles(p.id).filter((f) => under(f.path))) {
       run('UPDATE project_files SET path = ? WHERE project_id = ? AND attachment_id = ?', swap(f.path), p.id, f.id);
+      run('UPDATE file_versions SET path = ? WHERE project_id = ? AND path = ?', swap(f.path), p.id, f.path);
+    }
     for (const d of projectFolders(p.id).filter(under)) run('UPDATE project_folders SET path = ? WHERE project_id = ? AND path = ?', swap(d), p.id, d);
     touch(p.id);
   });
@@ -197,10 +251,14 @@ projects.post('/:id/files/remove-folder', (req, res) => {
   const { folder } = z.object({ folder: UserPath }).parse(req.body);
   const p = getProject(req.params.id);
   const under = inFolder(folder);
-  const ids = projectFiles(p.id).filter((f) => under(f.path)).map((f) => f.id);
-  for (const id of ids) run('DELETE FROM project_files WHERE project_id = ? AND attachment_id = ?', p.id, id);
-  for (const d of projectFolders(p.id).filter(under)) run('DELETE FROM project_folders WHERE project_id = ? AND path = ?', p.id, d);
-  dropUnusedAttachments(ids);
+  const gone = projectFiles(p.id).filter((f) => under(f.path));
+  let old: string[] = [];
+  tx(() => {
+    for (const f of gone) run('DELETE FROM project_files WHERE project_id = ? AND attachment_id = ?', p.id, f.id);
+    for (const d of projectFolders(p.id).filter(under)) run('DELETE FROM project_folders WHERE project_id = ? AND path = ?', p.id, d);
+    old = dropVersions(p.id, gone.map((f) => f.path));
+  });
+  dropUnusedAttachments([...gone.map((f) => f.id), ...old]);
   res.json(view(p.id));
 });
 
@@ -210,6 +268,7 @@ projects.delete('/:id', (req, res) => {
   for (const { id } of all<{ id: string }>('SELECT id FROM conversations WHERE project_id = ?', p.id)) activeJob(id)?.ac.abort();
   const files = [
     ...projectFiles(p.id).map((f) => f.id),
+    ...all<{ attachment_id: string }>('SELECT attachment_id FROM file_versions WHERE project_id = ?', p.id).map((v) => v.attachment_id), // rows go with the project
     ...attachmentIdsOf(all('SELECT m.attachments_json FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.project_id = ?', p.id)),
   ];
   tx(() => {

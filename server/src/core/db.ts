@@ -139,6 +139,12 @@ CREATE TABLE IF NOT EXISTS project_files (
 CREATE TABLE IF NOT EXISTS project_folders (
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, path TEXT NOT NULL, PRIMARY KEY (project_id, path)
 );
+-- every content a file the AI wrote has had, the live one included (chat/projects.ts newVersion); n counts from 1.
+-- Rows appear on the first change; a file never changed has none.
+CREATE TABLE IF NOT EXISTS file_versions (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, path TEXT NOT NULL COLLATE NOCASE, n INTEGER NOT NULL,
+  attachment_id TEXT NOT NULL, message_id TEXT, created_at INTEGER NOT NULL, PRIMARY KEY (project_id, path, n)
+);
 CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS model_stars (provider_id TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY (provider_id, model));
 CREATE TABLE IF NOT EXISTS model_icons (provider_id TEXT NOT NULL, model TEXT NOT NULL, icon TEXT NOT NULL, PRIMARY KEY (provider_id, model));
@@ -255,6 +261,7 @@ if (userVersion < 3) {
 db.exec(`
 CREATE INDEX IF NOT EXISTS notebook_sources_attachment ON notebook_sources(attachment_id);
 CREATE INDEX IF NOT EXISTS project_files_attachment ON project_files(attachment_id);
+CREATE INDEX IF NOT EXISTS file_versions_attachment ON file_versions(attachment_id);
 CREATE INDEX IF NOT EXISTS studio_outputs_notebook ON studio_outputs(notebook_id);
 CREATE INDEX IF NOT EXISTS conversations_updated ON conversations(updated_at DESC);
 CREATE INDEX IF NOT EXISTS conversations_project ON conversations(project_id) WHERE project_id IS NOT NULL;
@@ -454,4 +461,5 @@ export interface AttachmentRow {
   mime: string;
   size: number;
   text: string | null;
+  created_at: number;
 }

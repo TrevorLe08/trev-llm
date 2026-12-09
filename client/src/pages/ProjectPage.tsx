@@ -60,8 +60,8 @@ export const Panel = ({ icon, title, action, children }: { icon: ReactNode; titl
 
 function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
   const { project, tokens } = v;
-  const [opened, setOpened] = useState<string | null>(null); // id of the file shown in the viewer
-  const openedFile = v.files.find((f) => f.id === opened);
+  const [opened, setOpened] = useState<string | null>(null); // path of the file shown in the viewer (a new version has a new id)
+  const openedFile = v.files.find((f) => f.path === opened);
   const navigate = useNavigate();
   const [editing, setEditing] = useState<'details' | 'instructions' | null>(null);
   const [progress, setProgress] = useState(''); // "12/80" while uploading
@@ -214,7 +214,7 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
             {v.files.length || v.folders.length ? (
               <>
                 <div className="-mx-1 max-h-[60vh] overflow-y-auto">
-                  <FileTree projectId={project.id} files={v.files} folders={v.folders} onOpen={(f) => setOpened(f.id)} />
+                  <FileTree projectId={project.id} files={v.files} folders={v.folders} onOpen={(f) => setOpened(f.path)} />
                 </div>
                 <p className="mt-2 px-1 text-xs text-muted-foreground">
                   {v.files.some((f) => f.ai) && 'Bold: created by the AI in this Trev’s chats; it never changes your files. '}
