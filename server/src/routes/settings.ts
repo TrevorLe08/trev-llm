@@ -22,6 +22,9 @@ import { stopEmbedRouter, stopRerankRouter } from '../models/llama.ts';
 import { getProvider } from '../models/providers.ts';
 import { EmbedChoice, deleteVectors, embed, embedAllSources, embedChoice, embedStatus, embeddingModels, job, setEmbedChoice } from '../rag/embed.ts';
 import { rerank, rerankChoice, rerankModels, setRerankChoice, status as rerankStatus } from '../rag/rerank.ts';
+import { closeAllMcp } from '../tools/mcp.ts';
+import { closeAllBrowsers } from '../agent/browser.ts';
+import { chromiumState, downloadChromium, onChromium } from '../chat/chromium.ts';
 
 export const settings = Router();
 
@@ -61,12 +64,28 @@ const storage = () => {
 };
 settings.get('/storage', (_req, res) => void res.json(storage()));
 
+// The app's own browser (chat/chromium.ts): its state; Download (the user's yes), which goes on after the answer; and
+// its changes as they happen (a feature needed it, download progress), for the app's prompt.
+settings.get('/chromium', (_req, res) => void res.json(chromiumState()));
+settings.post('/chromium', (_req, res) => {
+  downloadChromium().catch(() => undefined); // its error is in the state
+  res.json(chromiumState());
+});
+settings.get('/chromium/events', (req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+  const send = (s: unknown) => void res.write(`data: ${JSON.stringify(s)}\n\n`);
+  send(chromiumState());
+  const off = onChromium(send);
+  req.on('close', off);
+});
+
 // Start the server again, so a new data folder (and a move to it) takes effect; the page waits for it to answer again.
 settings.post('/restart', (_req, res) => {
   if (!restartFlag && !underWatch) throw new HttpError(409, 'This server cannot start itself again: stop it and start it again.');
   res.json({ restarting: true });
-  setTimeout(() => {
+  setTimeout(async () => {
     if (restartFlag) {
+      await Promise.race([Promise.allSettled([closeAllMcp(), closeAllBrowsers()]), new Promise((r) => setTimeout(r, 2000).unref())]);
       writeFileSync(restartFlag, '');
       db.close(); // the data written out before the move copies it
       process.exit(0);
@@ -76,7 +95,10 @@ settings.post('/restart', (_req, res) => {
   }, 200);
 });
 
-const inside = (a: string, b: string) => !path.relative(b, a).startsWith('..') && !path.isAbsolute(path.relative(b, a));
+const inside = (a: string, b: string) => {
+  const rel = path.relative(b, a);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+};
 function writable(target: string) {
   try {
     mkdirSync(target, { recursive: true });
@@ -169,6 +191,7 @@ settings.put('/embedding', async (req, res) => {
       await embed(choice, ['test'], AbortSignal.timeout(120_000), { explicit: true }); // a model that cannot embed is refused now, not at the first question
     } catch (err) {
       setEmbedChoice(before);
+      stopEmbedRouter();
       throw new HttpError(400, friendlyError(err, choice.model));
     }
   res.json(embedStatus());
@@ -196,6 +219,7 @@ settings.put('/rerank', async (req, res) => {
       await rerank(choice, 'test', ['a test passage', 'another'], AbortSignal.timeout(120_000)); // a model that cannot rerank is refused now
     } catch (err) {
       setRerankChoice(before);
+      stopRerankRouter();
       throw new HttpError(400, friendlyError(err, choice.model));
     }
   res.json({ choice: publicChoice(rerankChoice()), error: '' });
@@ -244,6 +268,7 @@ settings.put('/endpoints/:id', (req, res) => {
 settings.delete('/endpoints/:id', (req, res) => {
   const used =
     Object.entries(TABS).find(([, t]) => t.saved()?.providerId === req.params.id)?.[0] ??
+    (rerankChoice()?.providerId === req.params.id ? 'rerank' : undefined) ??
     (planChoice()?.providerId === req.params.id || subChoice()?.providerId === req.params.id ? 'agent' : undefined);
   if (used) throw new HttpError(409, `The ${used} tab uses it: pick another model there first`);
   saveEndpoints(endpoints().filter((e) => EP + e.id !== req.params.id));

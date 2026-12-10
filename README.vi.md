@@ -79,8 +79,8 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 🧠 **Studio** | Study guide (kèm tóm tắt, ý chính, FAQ và bảng), flashcard, quiz (có chế độ Extend viết bài tập mới), sơ đồ tư duy, infographic (11 style, từ gọn tới chi tiết), slide (10 kiểu, Presenter hoặc Detailed, trình chiếu toàn màn hình, sửa riêng từng slide), podcast, cùng bảng so sánh và báo cáo nghiên cứu trên nhiều nguồn |
 | 🎬 **Video** | Video giảng giải có thuyết minh, xuất MP4: slide theo 10 kiểu kèm ảnh minh hoạ, một người đọc, từ Brief (~1 phút) tới Long (~9 phút), các slide chuyển cảnh mờ dần sang nhau; ffmpeg ghép ngay trên máy trong vài giây |
 | 🎧 **Podcast** | Sáu dạng (deep dive, tóm tắt nhanh, phê bình, tranh luận, talk show, bài giảng) với 1–4 giọng, từ ngắn tới dài, đọc bằng giọng Edge miễn phí hoặc giọng Gemini, OpenAI; trình phát có sóng âm và kịch bản bên cạnh |
-| 🤖 **Agent** | Làm việc nhiều bước trong các project cục bộ nhiều thư mục (đọc, sửa file, chạy lệnh và dev server ở nền, đọc web, xem lại mọi thay đổi dạng diff, Undo cả lượt hay từng file), trên các notebook (ghi chú, kế hoạch học, mục Studio) hoặc ngay trong app, có mức duyệt, trình duyệt xem trực tiếp, trích dẫn notebook bấm được, subagent chạy bằng model của lượt hoặc model bạn chỉ định, và **Ultracode** dùng worker subagent song song |
-| 🗂️ **Trevs** | Project có hướng dẫn và file nguồn riêng, nơi AI tạo được file Word, Excel, PowerPoint và PDF |
+| 🤖 **Agent** | Làm việc nhiều bước trong các project cục bộ nhiều thư mục (đọc, sửa file, chạy lệnh và dev server ở nền, đọc và lướt web, xem lại mọi thay đổi dạng diff, Undo cả lượt, một bước hay từng file, làm trong git worktree rồi commit, push hay mở PR), trên các notebook (ghi chú, kế hoạch học, mục Studio) hoặc ngay trong app, có mức duyệt, trình duyệt xem trực tiếp, trích dẫn notebook bấm được, subagent chạy bằng model của lượt hoặc model bạn chỉ định, và **Ultracode** dùng worker subagent song song |
+| 🗂️ **Trevs** | Project có hướng dẫn và file nguồn riêng, nơi AI tạo file Word, Excel, PowerPoint, PDF, slide HTML và web app nhỏ; file có phiên bản, mở cạnh chat và sửa được ngay tại chỗ (văn bản, ô, slide) hoặc nhờ AI |
 | 🧩 **Giao diện thông minh** | Biểu đồ, máy tính, checklist, mốc thời gian, so sánh, form, bộ flashcard và quiz theo cấp độ, vẽ ngay trong chat |
 | 🖼️ **Tạo ảnh** | AI vẽ và sửa ảnh trong chat, Trev và Agent |
 | 🔌 **Mọi loại model** | Provider OpenAI-compatible, Anthropic-compatible (Messages API, có prompt caching) và Google SDK (Gemini); llama.cpp do app tự bật; Auto chọn model cho từng tin nhắn |
@@ -89,6 +89,31 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 💸 **Chi phí và giới hạn** | Mọi lần gọi model kèm token và tiền, biểu đồ theo thời gian, tách theo model, provider, việc hay chế độ chat; giá gõ thẳng trong bảng Models; API key trả phí có hạn mức token mỗi ngày, giới hạn cho agent, hỏi trước prompt lớn và chặn vòng lặp |
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; **Lite mode** cho máy yếu |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
+
+## Có gì mới ở 1.5.0
+
+- **File Trev có phiên bản:** file do AI viết, khi đổi sẽ thành phiên bản mới (tối đa 50) thay vì bản sao. File mở cạnh khung chat (toàn màn hình bằng Ctrl + Shift + \\), ở đó bạn xem lại các phiên bản, khôi phục một bản, **Undo** lần sửa gần nhất và **Download** thành Word, PDF hoặc Markdown.
+- **Sửa tại chỗ:** văn bản mở trong trình soạn ghi chú (bảng sắp xếp được, checklist, ảnh chèn bằng **/Image** vào được Word và PDF), bảng tính mở thành ô có tính công thức, slide mở thành từng slide để đổi thứ tự, nhân bản hay xoá. Khi lưu, phần bạn không đụng tới giữ nguyên như đã viết.
+- **Edit with AI:** bôi đen một phần file rồi nói cần đổi gì; AI chỉ viết lại mục đó (hoặc đúng một đoạn HTML hay code), và bạn thấy bản nháp lớn dần khi AI viết.
+- **Mẫu:** **Add** trong Trev tạo văn bản, slide Markdown, slide HTML đẹp, bảng tính hoặc dashboard.
+- **Slide HTML đẹp (.deck.html):** bấm thành phần nào cũng chọn được, kéo hoặc dời bằng phím mũi tên, chỉnh vị trí, kích thước, chữ, căn lề, màu và độ trong ở panel thuộc tính. **Present** (F) và ghi chú người nói (N).
+- **Trang như app nhỏ:** file .html (hoặc .jsx / .tsx) chạy trong hộp cát không có mạng, Chart.js, D3, Tailwind và React do app cung cấp. Trang có thể giữ dữ liệu riêng, hỏi AI (sau khi hỏi bạn) và đọc một tool MCP, nên dashboard hiện số liệu thật. **Fix with AI** gửi lỗi script của trang vào chat.
+- **Agent trong git worktree:** **Run settings → Worktree** cho mỗi task chạy trên nhánh riêng, trong một worktree cạnh bản checkout của bạn (bản này giữ nguyên). Tab **Git** hiện các thay đổi và cho commit (có message soạn sẵn), push, mở pull request, hoặc squash vào nhánh gốc.
+- **Trình duyệt của agent ra web:** agent mở và dùng được trang web, mỗi trang đều hỏi trước (kể cả ở **Ask only for commands**). Trang được đọc như một dàn ý, mỗi thứ bấm được đánh số ngay tại chỗ, `browser_find` tìm chữ trên trang, và popup đăng nhập thành một tab để agent làm tiếp. Chế độ Local only giữ nó trong máy này.
+- **Chromium riêng của app:** slide, video, ảnh chụp trang và trình duyệt của agent chạy bằng Chromium để trong thư mục dữ liệu, không bao giờ dùng Edge hay Chrome đã cài. Chỉ tải (khoảng 200 MB) khi bạn đồng ý, lần đầu một tính năng cần tới, hoặc ở **Settings → Storage**.
+- **Agent, thêm nữa:**
+  - Phải qua được bước kiểm tra của chính project (test, build, typecheck, lint) mới được báo xong, không thì câu trả lời kết bằng **Not checked: …**.
+  - **Go back to here** ở một bước đưa folder về như lúc bước đó xong; tab Files undo được riêng một lượt, và ô lọc tìm cả chữ trong file.
+  - **Mẫu task** trong menu **+** của ô nhập, và **Export report (Markdown)** ở tab Cost.
+  - **/verify** chạy phần đã đổi đúng như khi dùng thật và kết bằng PASS, FAIL hoặc BLOCKED.
+  - Bỏ công tắc **Plan first**: **/plan** giữ mọi thay đổi lại cho tới khi bạn đã xem kế hoạch. Agent không còn hỏi "bắt đầu nhé?".
+  - Chữ bạn gõ kèm **Deny** tới model như câu trả lời của lời gọi đó; `browser_inspect` đọc console và các request lỗi của trang.
+  - Lệnh và script của skill không còn thấy biến môi trường có tên kiểu key, token hay password.
+- **MCP:** server kết nối ngay khi app khởi động, nên chat đầu tiên không phải chờ; server nhiều tool thì gửi tên trước, chỉ đọc tham số khi dùng tới.
+- **Giao diện thông minh** lại được vẽ thường hơn, kèm bài luyện tập sau phần bạn đang học.
+- **Tìm kiếm** chat và usage khớp chữ có dấu hay không dấu.
+- **Phím tắt của riêng bạn:** ở **Help → Keyboard shortcuts**, bấm vào phím của một phím tắt trong **Đi lại trong app** (tìm kiếm, chat mới, Chat, Agent, thanh bên) rồi nhấn tổ hợp mới; ↺ đưa về phím mặc định.
+- **`pnpm dev`** chỉ mở trang khi API đã chạy, nên trang để mở sẵn không còn làm console đầy lỗi proxy lúc khởi động.
 
 ## Có gì mới ở 1.4.0
 
@@ -305,12 +330,13 @@ Mục **Agent** ở thanh bên nhận một việc nhiều bước:
 - trên các **notebook** (công tắc **Notebooks** cho phép sửa): đọc nguồn, viết ghi chú và kế hoạch học, tick nguồn, tạo mục Studio, kể cả podcast với đủ thông số, trích đoạn nguồn bằng **[n]**;
 - hoặc **ngay trong app** (**Conversation (No project)**).
 
-Trang trông như một chat mới: ô nhập ở dưới cùng (có **Approval** bên trong, project ở dải phía trên), thẻ **Where it works** và thẻ **Study** với ba việc học. **Settings** trên thẻ mở **Run settings**: Plan first, Limits và Progress notes.
+Trang trông như một chat mới: ô nhập ở dưới cùng (có **Approval** bên trong, project ở dải phía trên), thẻ **Where it works** và thẻ **Study** với ba việc học. **Settings** trên thẻ mở **Run settings**: Limits, Progress notes và Worktree.
 
 **Approval** hỏi trước mọi thay đổi, chỉ hỏi trước lệnh và mục Studio, hoặc không hỏi gì; lệnh Git chỉ đọc (`git status`, `diff`, `log`…) không bao giờ phải duyệt. **/plan**, **/review**, **/debug**, **/browser**, **/init** và **/learn** trong ô nhập bắt đầu các việc hay gặp. **Limits** (bước, token, tiền) mặc định không giới hạn, trừ khi bạn đặt. Model **Plan** (bước đầu và khi sửa lỗi gọi tool) đặt ở **Models → Roles → Agent**; subagent chạy bằng model của lượt chạy, subagent đọc thấp hơn một mức effort, hoặc bằng model bạn ghi trong việc giao, ở bất kỳ provider nào bạn được dùng. **Effort** cho lượt agent đi từ Low tới **Max**; **Ultracode** cho model suy nghĩ ở mức cao nhất, gấp đôi giới hạn bước và token bạn đặt, giao việc song song cho **worker subagent** (`mode: "write"`) sửa file và chạy lệnh theo phạm vi tách biệt kèm khoá ghi theo file dưới cùng mức duyệt, và luôn được dặn kiểm chứng mọi thứ.
 
 - **Lệnh chạy nền:** dev server hay trình theo dõi file chạy với `background: true`, và lệnh nào chạy quá 2 phút cũng chuyển sang nền; agent đọc output mới (`command_output`), chụp trang để kiểm, rồi tắt (`command_stop`). Tối đa 5 lệnh mỗi folder; tắt khi bấm **Stop** hoặc đóng app.
-- **Bấm thử trên trang:** `browser_open` mở một trang trên máy (dev server, hoặc file .html trong folder) bằng trình duyệt ẩn và trả về chữ của trang, với một con số trên mỗi nút, link và ô nhập; `browser_click`, `browser_type`, `browser_press` (phím, giữ hoặc tổ hợp), `browser_drag` (kéo chuột) và `browser_batch` (nhiều bước, kể cả cuộn, trong một lần gọi) thao tác trên đó, còn `browser_open` với device hoặc kích thước mà không có địa chỉ thì thử trang đang mở ở cỡ cửa sổ khác, nên model không xem được ảnh cũng dùng được; `browser_snapshot` với `look` gửi ảnh trang cho model xem được ảnh. Khung trình duyệt cạnh chat hiện trang trực tiếp, với con trỏ của agent di chuyển, cuộn và gõ trên đó. Bấm và gõ đều hỏi trước, trừ **Never ask**; link dẫn ra ngoài máy này không được mở.
+- **Bấm thử trên trang:** `browser_open` mở một trang trên máy (dev server, hoặc file .html trong folder) bằng trình duyệt ẩn và trả về chữ của trang, với một con số trên mỗi nút, link và ô nhập; `browser_click`, `browser_type`, `browser_press` (phím, giữ hoặc tổ hợp), `browser_drag` (kéo chuột) và `browser_batch` (nhiều bước, kể cả cuộn, trong một lần gọi) thao tác trên đó, còn `browser_open` với device hoặc kích thước mà không có địa chỉ thì thử trang đang mở ở cỡ cửa sổ khác, nên model không xem được ảnh cũng dùng được; `browser_snapshot` với `look` gửi ảnh trang cho model xem được ảnh. Khung trình duyệt cạnh chat hiện trang trực tiếp, với con trỏ của agent di chuyển, cuộn và gõ trên đó. Bấm và gõ đều hỏi trước, trừ **Never ask**. Trang web cũng mở được, mỗi trang đều hỏi trước; link sang trang chưa được hỏi bị chặn, và chế độ Local only giữ trình duyệt trong máy này.
+- **Worktree và Git:** bật **Worktree** trong Run settings thì lượt chạy trong kho Git làm trên nhánh riêng, trong một worktree nằm ở thư mục dữ liệu của app, nên bản checkout của bạn không bị đụng tới. Tab **Git** commit, push, mở pull request (`gh`, hoặc trang của GitHub) hoặc squash vào nhánh gốc; còn agent thì luôn hỏi trước khi push, `gh pr` hay chạy lệnh làm đổi lịch sử.
 - **Web:** `web_search` (các engine trong **Manage → Tools → Web search** theo thứ tự bạn xếp: DuckDuckGo không cần key, tool tìm kiếm MCP như Tavily hay Exa, cơ sở dữ liệu học thuật) và `web_fetch` (HTML, text, JSON, PDF). Mỗi lần tìm và mỗi tên miền mới đều hỏi trước, trừ **Never ask**; Local only mode bỏ hẳn hai công cụ này.
 - **Tài liệu:** `ws_read` đọc chữ của PDF, Word, PowerPoint, Excel trong folder; `ws_search` lấy được vài dòng quanh mỗi kết quả.
 - **Review và Undo:** trước mỗi lượt, folder được chụp bằng Git trong kho riêng của app (không đụng `.git` của bạn). Tab **Files** của lượt chạy liệt kê mọi file đã đổi (U/M/D, số dòng thêm bớt), mở diff từng file, hiện cây folder, và Undo một lượt hay một file. Xoá một tin nhắn có thể đưa folder về như trước tin đó; file bạn tự sửa được giữ.
@@ -326,7 +352,8 @@ Trang trông như một chat mới: ô nhập ở dưới cùng (có **Approval*
 Một **Trev** (project) có **Instructions** và **Sources**: từng file hoặc cả folder (PDF, Word, Excel, PowerPoint, text, Markdown, CSV, code, LaTeX, ảnh; tối đa 1000 file, 200 MB).
 
 - File vừa một nửa context của model (tối đa khoảng 100k token) được gửi nguyên văn; còn lại model chỉ thấy danh sách và tự mở bằng `project_search`, `project_read`, `project_list`.
-- AI tạo được file chữ, code, **Word, Excel, PowerPoint và PDF**. AI chỉ viết Markdown, app tự dựng file nên chữ Việt luôn đúng dấu. AI không bao giờ sửa file của bạn: muốn sửa thì nó tạo một bản sao đã sửa cạnh bản gốc.
+- AI tạo được file chữ, code, **Word, Excel, PowerPoint và PDF**, slide và trang HTML. Với file Office, AI chỉ viết Markdown, app tự dựng file nên chữ Việt luôn đúng dấu. AI không bao giờ sửa file của bạn: muốn sửa thì nó tạo một bản sao đã sửa cạnh bản gốc. Còn file do AI viết thì thành phiên bản mới (tối đa 50), sửa được tại chỗ, từng mục, hoặc bôi đen một phần rồi dùng **Edit with AI**.
+- **Add** tạo file từ mẫu (văn bản, slide Markdown, slide HTML, bảng tính, dashboard). Trang chạy trong hộp cát không có mạng; trang giữ được dữ liệu, hỏi AI sau khi hỏi bạn, và đọc được một tool MCP.
 - Tải về luôn là file đính kèm, và tải script do AI viết sẽ hỏi lại trước. Hãy đọc code trước khi chạy.
 
 ### Ảnh và giọng đọc

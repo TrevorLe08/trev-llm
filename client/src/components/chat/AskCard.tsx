@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router';
 import { ArrowLeft, ArrowRight, ChevronDown, CircleHelp, CornerDownLeft, ShieldCheck } from 'lucide-react';
 import { conversationQuery } from '@/api/queries.ts';
 import { useStore } from '@/state/store.ts';
-import { decideTool, say } from '@/state/chat.ts';
+import { decideTool } from '@/state/chat.ts';
 import { useCurrentProvider } from '@/state/models.ts';
 import { answersText, askQuestions, planOf, type AskAnswer } from '@/lib/ask.ts';
 import { toolAction } from '@/lib/tool-label.ts';
@@ -66,7 +66,7 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
           const a = toolAction(c);
           const lead = owner ? `[${owner}] ` : '';
           // a command: the question, then the command itself as a highlighted block (toolParts' first part)
-          // plan first, before a plan was OK'd: this once or not (server PLAN_KEY), Always would let the next ones through
+          // a /plan task, before its plan was OK'd: this once or not (server PLAN_KEY), Always would let the next ones through
           const options = c.once ? APPROVE.filter((o) => o.label !== 'Always allow') : APPROVE;
           if (a.kind === 'run') return { title: `${lead}Allow to run this command?${c.risky ? ' The decision model rated it risky, so it asks this once.' : ''}`, options, multi: false, code: toolParts(c)[0] };
           return { title: `${lead}Allow: ${a.verb}${a.target ? ` ${a.target}` : ''}?`, options, multi: false };
@@ -98,8 +98,7 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
           if (!a || !c) return;
           const other = a.other.trim();
           const decision = other ? 'deny' : (DECISIONS[APPROVE.findIndex((o) => o.label === a.picked[0])] ?? 'allow'); // by label: a plan-first card has no Always
-          void decideTool(run!.id, c.id, decision);
-          if (other) void say(other);
+          void decideTool(run!.id, c.id, decision, other);
           // the user let the agent open a page: the browser view shows it (ChatPage.tsx), and only then
           if (c.name === 'browser_open' && decision !== 'deny') setParams((p) => (p.set('browser', 'live'), p), { replace: true });
         });

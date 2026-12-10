@@ -13,7 +13,9 @@ export const setProvider = (providerId: string) => set({ providerId });
 // ---------- model / provider hooks ----------
 export function useModels() {
   const providerId = useStore((s) => s.providerId);
-  const q = useQuery(modelsQuery(providerId));
+  const { data: providers } = useQuery(providersQuery);
+  const valid = !!providers?.some((p) => p.id === providerId);
+  const q = useQuery({ ...modelsQuery(providerId), enabled: valid });
   return { models: q.data ?? [], error: q.error?.message ?? null, loading: q.isFetching };
 }
 
@@ -57,7 +59,8 @@ export const currentProvider = () => queryClient.getQueryData(providersQuery.que
 export function useModelSync() {
   const providerId = useStore((s) => s.providerId);
   const { data: providers } = useQuery(providersQuery);
-  const { data: models } = useQuery(modelsQuery(providerId));
+  const valid = !!providers?.some((p) => p.id === providerId);
+  const { data: models } = useQuery({ ...modelsQuery(providerId), enabled: valid });
   useEffect(() => {
     if (providers?.length && !providers.some((p) => p.id === providerId)) set({ providerId: providers[0].id });
   }, [providers, providerId]);

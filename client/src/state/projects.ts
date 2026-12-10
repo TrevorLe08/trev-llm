@@ -67,8 +67,45 @@ export async function addProjectFiles(id: string, files: File[], onProgress?: (d
   return added.length;
 }
 
+// A file to start from: a document, slides, a spreadsheet or a dashboard page, under a name of its own. Returns its path.
+export async function newProjectFile(id: string, kind: 'doc' | 'slides' | 'richSlides' | 'sheet' | 'dashboard') {
+  const v = await guard(() => api<ProjectView & { made: { path: string } }>(`/projects/${id}/files/new`, 'POST', { kind }));
+  if (!v) return null;
+  setProject(v);
+  return v.made.path;
+}
+
+// A picture put in a document: added to the Trev under images/ (a name of its own, so no picture another document
+// shows is replaced), which keeps it. Returns its address for the Markdown, which the document's Word and PDF draw.
+export async function addProjectImage(id: string, file: File) {
+  const [a] = await uploadFiles([file]);
+  if (!a) return null;
+  const taken = new Set(queryClient.getQueryData(projectQuery(id).queryKey)?.files.map((f) => f.path.toLowerCase()));
+  const [, base, ext] = /^(.*?)(\.[^.]*)?$/.exec(file.name.replace(/[\\/]/g, '-'))!;
+  let path = `images/${base}${ext ?? ''}`;
+  for (let n = 2; taken.has(path.toLowerCase()); n++) path = `images/${base}-${n}${ext ?? ''}`;
+  const v = await guard(() => api<ProjectView>(`/projects/${id}/files`, 'POST', { files: [{ id: a.id, path }] }));
+  if (!v) return null;
+  setProject(v);
+  return `/api/uploads/${a.id}`;
+}
+
 export async function fileToSource(id: string, attachmentId: string) {
   const v = await guard(() => api<ProjectView>(`/projects/${id}/files/${attachmentId}/to-source`, 'POST'));
+  if (v) setProject(v);
+  return !!v;
+}
+
+// Makes version n of a file the AI created its content again (as a new version).
+export async function restoreFileVersion(id: string, attachmentId: string, n: number) {
+  const v = await guard(() => api<ProjectView>(`/projects/${id}/files/${attachmentId}/versions/${n}/restore`, 'POST'));
+  if (v) setProject(v);
+  return !!v;
+}
+
+// Saves the user's edit of a file the AI created as a new version.
+export async function saveProjectFile(id: string, attachmentId: string, text: string) {
+  const v = await guard(() => api<ProjectView>(`/projects/${id}/files/${attachmentId}/content`, 'PUT', { text }));
   if (v) setProject(v);
   return !!v;
 }

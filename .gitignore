@@ -2,6 +2,10 @@ node_modules
 dist
 server/data
 *.log
+# secrets: never committed (the app keeps its keys in its database, outside the repo)
+.env
+.env.*
+!.env.example
 models/*
 *.tsbuildinfo
 client/public/emoji

@@ -15,7 +15,7 @@ const { db, run } = await import('../../src/core/db.ts');
 const { HttpError, isSafeId } = await import('../../src/core/http.ts');
 const { audioDir, dropAudio, dropPictures, picturesDir } = await import('../../src/chat/studio.ts');
 const { dropSnapshots, gitDir } = await import('../../src/agent/snapshot.ts');
-const { agentTools, inDir, isGit, runKey } = await import('../../src/agent/tools.ts');
+const { agentTools, inDir, isGit, outwardGit, runKey } = await import('../../src/agent/tools.ts');
 const { subAgentTool } = await import('../../src/agent/sub.ts');
 const { isMetadataUrl, ownApp } = await import('../../src/agent/screenshot.ts');
 const { Custom, publicChoice } = await import('../../src/models/endpoint.ts');
@@ -141,6 +141,70 @@ test('M1.4: worker subagent fails closed on bad scope and refuses run_command ou
   assert.ok(seenResults.every((t) => /outside your assigned scope/.test(t)), seenResults.join('\n'));
 });
 
+test('M1.6: a worker command the approval mode lets through is still asked when rated risky, and a no stops it', async () => {
+  const entries = new Map(agentTools(work, 'all'));
+  const toolset = { defs: [...entries.values()].map((e) => e.def), prompt: '', entries, errors: [], skillLines: [] };
+  const asked: string[] = [];
+  const results: string[] = [];
+  const worker = subAgentTool({
+    dir: work,
+    toolset: () => toolset,
+    model: () => 'm',
+    context: () => 32_000,
+    note: () => {},
+    allowWrite: true,
+    risky: async (command) => command.includes('Remove-Item'),
+    approve: async (call, key) => {
+      asked.push(key);
+      assert.equal(call.risky, true);
+      return 'deny';
+    },
+    round: async (msgs) => {
+      const toolMsgs = msgs.filter((m) => m.role === 'tool').map((m) => String(m.content));
+      if (!toolMsgs.length) return { calls: [{ id: 'c1', name: 'run_command', args: JSON.stringify({ command: 'Remove-Item -Recurse ..' }) }], text: '' };
+      results.push(...toolMsgs);
+      return { calls: [{ id: 'rep', name: 'report', args: JSON.stringify({ findings: 'done' }) }], text: '' };
+    },
+  })[1];
+  await worker.run({ mode: 'write', task: 'clean up' }, new AbortController().signal);
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /^plan-first:risky:/);
+  assert.match(results[0], /denied this tool call/); // denied, never run
+});
+
+test('M1.7: a parallel read that needs an OK is not started with the reads before it, only after its approval', async () => {
+  const log: string[] = [];
+  const entry = (name: string, key: string | null) =>
+    [name, { def: { type: 'function' as const, function: { name, description: name, parameters: { type: 'object', properties: {} } } }, parallel: true, approvalKey: () => key, run: async () => (log.push(`run ${name}`), { ok: true, text: name }) }] as const;
+  const entries = new Map([entry('free_read', null), entry('asked_read', 'asked_read')]);
+  const toolset = { defs: [...entries.values()].map((e) => e.def), prompt: '', entries, errors: [], skillLines: [] };
+  const results: string[] = [];
+  const sub = () => {
+    let step = 0;
+    return subAgentTool({
+      dir: work,
+      toolset: () => toolset as never,
+      model: () => 'm',
+      context: () => 32_000,
+      note: () => {},
+      allowWrite: true,
+      approve: async () => (log.push('approve asked_read'), 'allow'),
+      round: async (msgs) => {
+        if (step++ === 0) return { calls: [{ id: 'a', name: 'free_read', args: '{}' }, { id: 'b', name: 'asked_read', args: '{}' }], text: '' };
+        results.push(...msgs.filter((m) => m.role === 'tool').map((m) => String(m.content)));
+        return { calls: [{ id: 'rep', name: 'report', args: JSON.stringify({ findings: 'done' }) }], text: '' };
+      },
+    })[1];
+  };
+  await sub().run({ mode: 'write', task: 'read' }, new AbortController().signal);
+  assert.deepEqual(log, ['run free_read', 'approve asked_read', 'run asked_read']);
+  // a read-only helper cannot ask, so it never runs the call that needs an OK
+  log.length = 0;
+  await sub().run({ task: 'read' }, new AbortController().signal);
+  assert.deepEqual(log, ['run free_read']);
+  assert.match(results.at(-1)!, /needs the user's OK here, which a helper cannot ask/);
+});
+
 test('M1.5: ownApp blocks alternate loopback forms and Custom blocks non-http/ownApp/metadata SSRF', () => {
   for (const u of [
     'http://0.0.0.0:7332/api/settings',
@@ -192,4 +256,29 @@ test('M1.7: documents.ts blocks sparse xlsx column OOM, cumulative zip bomb, and
 
   const tooMany = Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [`s/f${i}.txt`, strToU8('a')]));
   assert.throws(() => installZip(zipSync(tooMany), 'many.zip'), /Too many files/);
+});
+
+test('M1.8: runKey, outwardGit, and inDir close quote/flag/symlink bypasses', async () => {
+  assert.equal(runKey('"cmd" /c dir'), '"cmd" /c dir');
+  assert.equal(runKey('python "-c" "import os"'), 'python "-c" "import os"');
+  assert.equal(runKey('node --no-warnings -e "console.log(1)"'), 'node --no-warnings -e "console.log(1)"');
+  assert.equal(runKey('python -u -c "import os"'), 'python -u -c "import os"');
+  assert.equal(outwardGit('git "push" origin main'), true);
+  assert.equal(outwardGit('git reset --"hard"'), true);
+  assert.equal(outwardGit('git branch --delete --force feat'), true);
+
+  const { symlinkSync } = await import('node:fs');
+  const realRoot = mkdtempSync(path.join(tmpdir(), 'webgenai-real-'));
+  const linkRoot = path.join(tmpdir(), `webgenai-link-${Date.now()}`);
+  writeFileSync(path.join(realRoot, 'ok.txt'), 'hi');
+  try {
+    symlinkSync(realRoot, linkRoot, process.platform === 'win32' ? 'junction' : 'dir');
+    assert.equal(inDir(linkRoot, 'ok.txt'), path.join(realRoot, 'ok.txt'));
+    assert.throws(() => inDir(linkRoot, '../outside.txt'), /outside the working folder/);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EPERM') throw e;
+  } finally {
+    rmSync(linkRoot, { recursive: true, force: true });
+    rmSync(realRoot, { recursive: true, force: true });
+  }
 });

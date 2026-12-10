@@ -8,7 +8,7 @@ import { strToU8, zipSync } from 'fflate';
 // Isolated data dir; must be set before db.ts is loaded.
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
-const { checkSkill, expandSkillCommand, installFiles, installZip, listSkillFiles, readSkillFile, readSkillText, scanSkills } = await import('../../src/tools/skills.ts');
+const { checkSkill, expandSkillCommand, installFiles, installZip, listSkillFiles, readSkillFile, readSkillText, saveSkillForm, scanSkills } = await import('../../src/tools/skills.ts');
 const { db } = await import('../../src/core/db.ts');
 after(() => {
   db.close();
@@ -47,9 +47,9 @@ test('/skill-name inlines that skill; other text is untouched', () => {
   withPack();
   const skills = scanSkills();
   const out = expandSkillCommand('/dup-2 tóm tắt file này', skills);
-  assert.match(out, /^Người dùng gọi skill "dup-2"/);
+  assert.match(out, /^The user called the skill "dup-2"/);
   assert.match(out, /<skill name="dup-2">[\s\S]*description: B[\s\S]*<\/skill>\n\ntóm tắt file này$/);
-  assert.match(expandSkillCommand('/dup-2', skills), /chưa ghi thêm yêu cầu/);
+  assert.match(expandSkillCommand('/dup-2', skills), /The user wrote nothing else/);
   assert.equal(expandSkillCommand('/khong-co tóm tắt', skills), '/khong-co tóm tắt');
   // anywhere as its own word; the text stays as written
   assert.match(expandSkillCommand('dùng /dup-2 ở giữa câu', skills), /<skill name="dup-2">[\s\S]*<\/skill>\n\ndùng \/dup-2 ở giữa câu$/);
@@ -73,7 +73,7 @@ test('folder upload installs under its folder name; binary files are flagged, no
   assert.deepEqual(listSkillFiles(skill).sort(), ['SKILL.md', 'assets/', 'assets/logo.png']);
   assert.deepEqual(readSkillText(skill, 'assets/logo.png'), { text: '', binary: true, size: 7 });
   assert.match(readSkillText(skill, 'SKILL.md').text, /từ thư mục/);
-  assert.match(readSkillFile(skill, 'assets/logo.png'), /nhị phân/);
+  assert.match(readSkillFile(skill, 'assets/logo.png'), /is a binary file/);
 });
 
 test('checkSkill flags what makes a skill hard for the AI to pick or follow', () => {
@@ -194,7 +194,7 @@ test('scope defaults to agent when scripts/ exists, respects frontmatter, and fi
   assert.equal(expandSkillCommand('/auto-script run it', all, { mode: 'chat' }), '/auto-script run it');
   const chatExpanded = expandSkillCommand('/chat-only hi', all, { mode: 'chat' });
   assert.doesNotMatch(chatExpanded, /skill_run/);
-  assert.match(chatExpanded, /Chat này không chạy được script/);
+  assert.match(chatExpanded, /This chat cannot run the skill.s scripts/);
 });
 
 test('runSkillScript sets WORKSPACE_DIR/WORKSPACE_DIRS and supports cwd="workspace"', async () => {
@@ -229,5 +229,27 @@ test('runSkillScript sets WORKSPACE_DIR/WORKSPACE_DIRS and supports cwd="workspa
   } finally {
     rmSync(ws1, { recursive: true, force: true });
     rmSync(ws2, { recursive: true, force: true });
+  }
+});
+
+test('saveSkillForm protects SKILL.md case-insensitively and blocks symlink escapes', async () => {
+  const { readFileSync, symlinkSync } = await import('node:fs');
+  const dir = saveSkillForm({ name: 'safe-skill', description: 'desc', instructions: 'Keep this', files: {}, remove: [] });
+  assert.throws(() => saveSkillForm({ name: 'safe-skill', description: 'desc', instructions: 'Keep this', files: { 'skill.md': strToU8('hacked') }, remove: [] }, dir), /Invalid file path/);
+  saveSkillForm({ name: 'safe-skill', description: 'desc', instructions: 'Keep this', files: {}, remove: ['skill.md'] }, dir);
+  assert.match(readFileSync(path.join(dir, 'SKILL.md'), 'utf8'), /Keep this/);
+
+  const outside = mkdtempSync(path.join(tmpdir(), 'webgenai-outside-'));
+  try {
+    symlinkSync(outside, path.join(dir, 'escape'), process.platform === 'win32' ? 'junction' : 'dir');
+    assert.throws(
+      () => saveSkillForm({ name: 'safe-skill', description: 'desc', instructions: 'Keep this', files: { 'escape/pwn.txt': strToU8('x') }, remove: [] }, dir),
+      /Invalid file path/,
+    );
+    assert.equal(existsSync(path.join(outside, 'pwn.txt')), false);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EPERM') throw e;
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
   }
 });

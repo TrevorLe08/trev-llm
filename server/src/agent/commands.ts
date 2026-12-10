@@ -1,18 +1,18 @@
-// /init, /review, /browser, /learn, /plan and /debug in an agent chat: the "/…" message stays in the chat and is sent as these instructions
+// /init, /review, /browser, /learn, /plan, /debug and /verify in an agent chat: the "/…" message stays in the chat and is sent as these instructions
 // (as /tutor in a notebook chat, chat/tutor.ts).
 
 // Model-facing.
 const INIT = `The user ran /init: write the folder's rules file so later runs start out knowing this project. It is the rules file your instructions name (AGENTS.md when there is none yet). If this run has no folder, say so with finish and stop.
 1. Look: ws_list the folder, then ws_read what tells how it works: README, package.json / pyproject / Cargo.toml / Makefile / *.csproj and the like, CI config, an existing rules file.
 2. Find the real commands to install, build, run, test and lint: only ones these files define. When one is unclear, run it once with run_command to check.
-3. Write the file short (under 60 lines), with these headings: Commands, Layout (the main folders and what each holds), Conventions (what you saw in the code: language, style, libraries), Notes (traps, files not to touch). Facts about this project only, no general advice.
+3. Write the file short (under 60 lines), with these headings: Commands, Layout (the main folders whose names do not say what they hold), Conventions (what you saw in the code: language, style, libraries), Notes (traps, files not to touch). Facts about this project only, no general advice. The file goes with every run, so keep a line only if a later run would get something wrong without it: not a command anyone would guess (npm test in a package.json that has it), not what ws_list shows.
 4. If the file exists, keep what the user wrote and only add or fix lines, with ws_edit.
 Then finish with what you wrote, in short.`;
 
 const REVIEW = `The user ran /review: review code changes and report problems. Change nothing: no ws_write, no ws_edit, and only git commands that read (status, diff, show, log).
 1. Get the changes with run_command: uncommitted ones with git status and git diff HEAD (and ws_read new untracked files); a commit with git show <hash>; a branch with git diff <main branch>...<branch>; a pull request with gh pr diff <number> when gh is installed.
 2. Read the code around each change with ws_read and ws_search (callers, what the change relies on) before you judge it.
-3. Look for, most serious first: wrong logic and broken callers, security holes, lost or damaged data, errors not handled, missing tests for risky code; then smaller issues worth fixing.
+3. Look for, most serious first: wrong logic and broken callers, security holes, lost or damaged data, errors not handled, a check or guard the change deletes with nothing in its place, missing tests for risky code; then smaller issues worth fixing.
 4. Finish with the findings, most serious first, each as: file:line, what goes wrong and when, how to fix it. Report only problems you can point to in the code; if there are none, say so in one line.`;
 
 // The word "browser" also turns the browser_ tools on for the run (chat/generate.ts BROWSER_ASKED).
@@ -32,6 +32,7 @@ Then decide whether to ask:
 - The goal is concrete, or the code already shows the usual way: ask nothing. Make the choices the project's own conventions point to and write them under Assumptions.
 - A real fork (two designs with different costs, a choice that loses data or breaks users): one ask_user call, without "plan", with 2-3 options, the one you recommend first with "(Recommended)".
 - The user asked to be consulted: ask what you need to know.
+- Never ask what reading the code can tell you (where a function is, which library is used); ask only about preferences and tradeoffs.
 
 # 2. Write the plan
 Call ask_user with the whole plan in "plan" (Markdown) and one question: "Proceed with this plan?", options "Proceed" and "Change the plan". Also write the tasks with todo_write, in the same reply. Size it to the task: a small change gets Goal, Assumptions, one to three tasks and Verification; leave out sections with nothing to say. In the user's language:
@@ -72,12 +73,24 @@ const DEBUG = `The user ran /debug: find the cause of a bug from what the progra
 1. Reproduce it: find or write the shortest way to make the bug happen (a command, a test, a request, a page with the browser_ tools) and run it; note what it shows. When you cannot make it happen, ask_user for the steps, with what you tried.
 2. Read the code on the bug's path, then write 3 to 5 hypotheses about why it happens, each one a specific place and reason, labelled H1, H2… Put them in your notes to the user.
 3. Add 3 to 8 small log lines that tell the hypotheses apart (values before and after a suspect step, which branch ran, what a function got and returned). Each prints one line starting with [debug H<n>] and the file:line, with the values. Use the language's normal print to the console or stderr; in code that runs in a browser page use console.error, which the browser_ tools report. Never log a secret (key, token, password). Mark every line you add so you can find it again: a comment "debug-log" on it or around it.
-4. Run the reproduction again and read the [debug …] lines. Mark each hypothesis CONFIRMED, REJECTED or INCONCLUSIVE, quoting the line that shows it. None confirmed: new hypotheses from another part of the code, more logs, run again.
-5. Fix only what a log line proved, at its cause. Keep the logs, run the reproduction again, and compare the lines before and after the fix. A fix the logs do not show working is not done: go back to step 2.
+4. Run the reproduction again and read the [debug …] lines of this run only (clear a log file first, or tell runs apart, so an earlier run's lines do not mislead you). Mark each hypothesis CONFIRMED, REJECTED or INCONCLUSIVE, quoting the line that shows it. None confirmed: new hypotheses from another part of the code, more logs, run again.
+5. Fix only what a log line proved, at its cause: a sleep, a longer timeout or a retry that hides a timing bug is not a fix. Keep the logs, run the reproduction again, and compare the lines before and after the fix. A fix the logs do not show working is not done: go back to step 2.
 6. Proven fixed: remove every debug-log line (ws_search for "debug-log" and "[debug H"), run the reproduction and the project's tests once more, and finish with the cause in one or two lines, the log line that proved it, the fix, and the checks you ran.`;
 
+// After Claude Code's verify skill: unlike finish's own check, it tries to break the change at runtime, and reports
+// instead of fixing, so the user hears what holds and what does not.
+const VERIFY = `The user ran /verify: prove at runtime whether a change works, by running it, not by reading the code. Fix nothing: report. If this run has no folder, say so with finish and stop.
+1. Find what changed (git status and git diff HEAD, or what the user names) and where it runs: a command, a test, an HTTP request, a page (browser_open, after starting its dev server).
+2. Build it and start it as the project does. Weak signals are not proof: "it compiles", "the server starts" or "the page loads" say nothing about the change.
+3. Run the path the change touches and see its result. Then at least one probe off the happy path: empty or wrong input, a repeated action, an old state, a large input.
+4. Keep what each check showed: the exact command or step, its exit code and the lines of output or the page state that matter. Stop what you started (command_stop).
+5. Finish with Verdict: PASS (every check showed it works), FAIL (one did not: give its output) or BLOCKED (a check could not run: say why); when a result is unclear, it is FAIL. Then a table of the checks (step, expected, seen), and what you did not check.`;
+
+// A message that starts a /plan task: chat/generate.ts holds its changes until the plan is shown (mustPlan).
+export const PLAN_COMMAND = /^\/plan(?=\s|$)/;
+
 export function expandAgentCommand(text: string): string | null {
-  const m = /^\/(init|review|browser|learn|plan|debug)(?=\s|$)\s*/.exec(text);
+  const m = /^\/(init|review|browser|learn|plan|debug|verify)(?=\s|$)\s*/.exec(text);
   if (!m) return null;
   const rest = text.slice(m[0].length).trim();
   const adds = (lead: string) => (rest ? `${lead}\n\nThe user adds: ${rest}` : lead);
@@ -90,6 +103,8 @@ export function expandAgentCommand(text: string): string | null {
       return `${BROWSER}\n\n${rest ? `The task: ${rest}` : '(No task given: ask what to open and check.)'}`;
     case 'learn':
       return adds(LEARN);
+    case 'verify':
+      return `${VERIFY}\n\nWhat to verify: ${rest || 'the uncommitted changes'}`;
     case 'debug':
       return `${DEBUG}\n\n${rest ? `The bug: ${rest}` : '(No bug given: ask what goes wrong and how to make it happen.)'}`;
     default:

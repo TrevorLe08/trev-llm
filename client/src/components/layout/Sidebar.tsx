@@ -3,13 +3,15 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
 import { Activity, BookOpen, ImageIcon, BookOpenText, BookPlus, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Code2, Lock, Folder, FolderInput, FolderOpen, FolderPlus, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings, SlidersHorizontal, Sun, Trash2, Wrench } from 'lucide-react';
-import { closeDrawer, setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
+import { closeDrawer, setTheme, sidebarVisible, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { deleteAgentProject, deleteConversation, deleteConversations, renameConversation } from '@/state/chat.ts';
 import { moveConversation } from '@/state/projects.ts';
 import { askNewNotebook } from '@/state/notebooks.ts';
 import { EmojiImg } from '@/components/layout/EmojiPicker.tsx';
 import { chatPath } from '@/lib/paths.ts';
+import { comboOf, sameCombo } from '@/lib/hotkeys.ts';
+import { useHotkeys } from '@/state/hotkeys.ts';
 import type { AgentProject, ConvSummary, Project } from '@/types.ts';
 import type { LucideIcon } from 'lucide-react';
 import AgentProjectDialog from '@/components/agent/AgentProjectDialog.tsx';
@@ -396,11 +398,14 @@ function WorkspaceGroup({ dir, runs, projects }: { dir: string; runs: ConvSummar
 
 export default function Sidebar() {
   const narrow = useStore((s) => s.narrow);
-  const showSidebar = useStore((s) => (s.narrow ? s.drawer === 'sidebar' : s.showSidebar));
+  const showSidebar = useStore(sidebarVisible);
   const width = useStore((s) => s.sidebarWidth);
-  // the Agent tab and its runs: collapsed, the sidebar leaves no rail, for the room; the top-left corner has the button that
-  // opens it again (Layout.tsx)
-  const roomy = !!useMatch('/agent/*');
+  // Agent runs and focused Trev artifacts: collapsed, the sidebar leaves no rail, for the room; the top-left corner has
+  // the button that opens it again (Layout.tsx)
+  // both hooks every render: `a || useStore(…)` skipped one on the agent's page, and React crashed on the hooks' order
+  const onAgent = !!useMatch('/agent/*');
+  const artifactFocus = useStore((s) => s.artifactFocus);
+  const roomy = onAgent || artifactFocus;
   const currentId = useOpenChatId();
   const currentProject = useMatch('/trevs/:projectId')?.params.projectId;
   const currentNotebook = useMatch('/notebooks/:notebookId')?.params.notebookId;
@@ -408,21 +413,24 @@ export default function Sidebar() {
   const onChat = !!useMatch('/') || (!!currentId && !inNotebooks); // new chat (/) or an open one
   const navigate = useNavigate();
   const [searching, setSearching] = useState(false);
-  // The app's global shortcuts (listed in Help → Keyboard shortcuts, components/help/shortcuts.ts). A key a place
+  // The app's global shortcuts (listed, and changed, in Help → Keyboard shortcuts: lib/hotkeys.ts). A key a place
   // already used (Ctrl+B / Ctrl+K in a note) has its default prevented there, and is left to it.
   const agentNow = useRef(false);
+  const hotkeys = useHotkeys();
+  const hotkeysNow = useRef(hotkeys);
+  hotkeysNow.current = hotkeys;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
-      const mod = e.ctrlKey || e.metaKey;
-      const key = e.key.toLowerCase();
+      const combo = comboOf(e);
+      if (!combo) return;
+      const k = hotkeysNow.current;
       const go = (run: () => void) => (e.preventDefault(), run());
-      if (mod && !e.shiftKey && !e.altKey && key === 'k') go(() => setSearching(true));
-      else if (mod && !e.shiftKey && !e.altKey && key === 'b') go(toggleSidebar);
-      else if (mod && e.shiftKey && !e.altKey && key === 'o') go(() => navigate(agentNow.current ? '/agent' : '/'));
-      // e.code: Alt with a digit types other characters on some layouts
-      else if (e.altKey && !mod && !e.shiftKey && e.code === 'Digit1') go(() => navigate('/'));
-      else if (e.altKey && !mod && !e.shiftKey && e.code === 'Digit2') go(() => navigate('/agent'));
+      if (sameCombo(combo, k.search)) go(() => setSearching(true));
+      else if (sameCombo(combo, k.sidebar)) go(toggleSidebar);
+      else if (sameCombo(combo, k.newChat)) go(() => navigate(agentNow.current ? '/agent' : '/'));
+      else if (sameCombo(combo, k.toChat)) go(() => navigate('/'));
+      else if (sameCombo(combo, k.toAgent)) go(() => navigate('/agent'));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -435,7 +443,7 @@ export default function Sidebar() {
   const list = all.filter((c) => !c.project_id && !c.notebook_id && c.agent_dir == null); // agent runs are on the Agent tab
   // on the Agent tab the sidebar lists Agent projects and runs instead of Trevs, notebooks and chats
   const agentMode = !!useMatch('/agent/*');
-  agentNow.current = agentMode; // for Ctrl+Shift+O, whose listener is set up once
+  agentNow.current = agentMode; // for the new-chat shortcut, whose listener is set up once
   const agentProjectMap = new Map(agentProjects.map((p) => [p.id, p]));
   const projectRuns = new Map<string, ConvSummary[]>();
   const workspaces = new Map<string, ConvSummary[]>(); // unlinked legacy folder runs and '' ("Conversations")
@@ -503,7 +511,7 @@ export default function Sidebar() {
             <Plus />
           </Link>
         </Button>
-        <Button variant="ghost" size="icon" onClick={() => setSearching(true)} aria-label="Search" title="Search (Ctrl+K)">
+        <Button variant="ghost" size="icon" onClick={() => setSearching(true)} aria-label="Search" title={`Search (${hotkeys.search.join('+')})`}>
           <Search />
         </Button>
         <nav className="mt-auto flex flex-col gap-1">
@@ -538,8 +546,8 @@ export default function Sidebar() {
           <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-sidebar-accent/60 p-0.5" role="group" aria-label="Mode">
             {(
               [
-                ['/', MessageSquare, 'Chat: Trevs, notebooks and chats (Alt+1)', !agentMode, chatsBusy || trevsBusy || notebooksBusy],
-                ['/agent', Code2, agentWaits ? 'Code: a run is waiting for you (Alt+2)' : 'Code: the agent and its runs (Alt+2)', agentMode, agentBusy],
+                ['/', MessageSquare, `Chat: Trevs, notebooks and chats (${hotkeys.toChat.join('+')})`, !agentMode, chatsBusy || trevsBusy || notebooksBusy],
+                ['/agent', Code2, agentWaits ? `Code: a run is waiting for you (${hotkeys.toAgent.join('+')})` : `Code: the agent and its runs (${hotkeys.toAgent.join('+')})`, agentMode, agentBusy],
               ] as const
             ).map(([to, Icon, label, on, busy]) => (
               <Link
@@ -569,7 +577,7 @@ export default function Sidebar() {
           onClick={() => setSearching(true)}
           className="group flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg border border-sidebar-border px-2 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
           aria-label="Search"
-          title="Search (Ctrl+K)"
+          title={`Search (${hotkeys.search.join('+')})`}
         >
           <Search className="size-4 mx-0.5" />
           <span className="flex-1 text-left">Search</span>

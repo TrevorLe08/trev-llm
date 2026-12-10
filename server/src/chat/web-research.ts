@@ -26,7 +26,9 @@ export type WebResearch = {
   query: string;
   kind: SearchKind;
   mode: 'fast' | 'deep';
-  status: 'running' | 'done' | 'error';
+  status: 'running' | 'done' | 'error' | 'asking';
+  answers?: string; // what the person said to a deep research's questions ('' to search as typed); then it never asks again
+  asks?: string[]; // status 'asking': its questions, for a request too vague to plan a report on
   step: number;
   steps: number;
   label: string;
@@ -93,6 +95,25 @@ export const junk = (url: string) => JUNK.test(hostOf(url));
 const GOOD = /(\.edu|\.gov|\.ac\.[a-z]{2}|\.edu\.[a-z]{2}|\.gov\.[a-z]{2}|(^|\.)(wikipedia\.org|arxiv\.org|nih\.gov|who\.int|readthedocs\.io|mozilla\.org|w3\.org))$|^(docs|developer|developers|learn)\./i;
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 
+// What a page holds for the questions, in about `max` characters: its start, then its sentences that share the most
+// words with them, in page order. Its first 400 characters alone missed what the middle or end of a page answered, so
+// the gap check searched again for what was already read.
+export function gist(text: string, questions: string, max = 900) {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= max) return flat;
+  const terms = new Set(fold(questions).match(/\p{L}{4,}/gu) ?? []);
+  const sentences = flat.split(/(?<=[.!?])\s+/);
+  const scored = sentences.map((s, i) => ({ i, s, n: (fold(s).match(/\p{L}{4,}/gu) ?? []).filter((w) => terms.has(w)).length }));
+  const picked = new Set([0]);
+  let size = sentences[0].length;
+  for (const x of [...scored].sort((a, b) => b.n - a.n)) {
+    if (!x.n || size + x.s.length > max) continue;
+    picked.add(x.i);
+    size += x.s.length;
+  }
+  return [...picked].sort((a, b) => a - b).map((i, k, all) => (k && i !== all[k - 1] + 1 ? '… ' : '') + sentences[i]).join(' ').slice(0, max);
+}
+
 // The results of several searches as one list: each page once (as first found), none of the junk sites.
 export function collect(answers: { engine: string; items: Found[] }[]) {
   const seen = new Set<string>();
@@ -130,14 +151,14 @@ export function dropWebResearch(notebookId: string) {
   jobs.delete(notebookId);
 }
 
-export function startWebResearch(notebookId: string, who: Who | null, b: { query: string; kind: SearchKind; mode: 'fast' | 'deep' }) {
+export function startWebResearch(notebookId: string, who: Who | null, b: { query: string; kind: SearchKind; mode: 'fast' | 'deep'; answers?: string }) {
   if (jobs.get(notebookId)?.job.status === 'running') throw new HttpError(409, 'A search is running in this notebook: wait for it or stop it.');
   if (b.mode === 'deep' && !who) throw new HttpError(400, 'Pick a model in the top bar: Deep research needs one to plan, read and write.');
   const job: WebResearch = { id: randomUUID(), ...b, status: 'running', step: 0, steps: b.mode === 'deep' ? 5 : 3, label: 'Starting', summary: '', items: [], searched: [], notes: [] };
   const ac = new AbortController();
   jobs.set(notebookId, { job, ac });
   void (b.mode === 'deep' ? deep(notebookId, job, who!, ac.signal) : fast(notebookId, job, who, ac.signal))
-    .then(() => Object.assign(job, { status: 'done', label: 'Done' }))
+    .then(() => job.status === 'running' && Object.assign(job, { status: 'done', label: 'Done' }))
     .catch((err: Error) => {
       if (!ac.signal.aborted) Object.assign(job, { status: 'error', error: err.message });
     });
@@ -232,6 +253,10 @@ const Plan = z.object({
   title: z.string().trim().min(1).max(200),
   questions: z.array(z.object({ question: z.string().trim().min(1).max(300), searches: z.array(z.string().trim().min(1).max(200)).min(1).max(3) })).min(2).max(6),
 });
+// Asked once, before minutes of searching and reading go to a guess; a plan given with it wins.
+const PlanOrAsk = z.union([Plan, z.object({ ask: z.array(z.string().trim().min(1).max(200)).min(1).max(3) })]);
+const ASK_RULE =
+  'Only if the request is so vague that reports on it could be about quite different things (it names no subject, or a word with several meanings and nothing to tell which), reply instead {"ask": ["1 to 3 short questions to the person"]} in the language of the request, asking only what tells those meanings apart: the focus, depth and period of the report are yours to choose. A broad but clear subject is planned, not asked about.';
 const MISSING_EXAMPLE = '{"searches": ["a search for what is missing"]}';
 const Missing = z.object({ searches: z.array(z.string().trim().min(1).max(200)).max(4) });
 const REPORT_EXAMPLE = '{"report": "the report in Markdown"}';
@@ -239,17 +264,21 @@ const Report = z.object({ report: z.string().trim().min(200) });
 
 async function deep(notebookId: string, job: WebResearch, who: Who, signal: AbortSignal) {
   step(job, 1, 'Planning the research');
-  const plan = await ask(
+  const asked = job.answers !== undefined;
+  const about = job.answers ? `${job.query}\n(Asked what they meant, the person said: ${job.answers})` : job.query;
+  const planned = await ask(
     who,
     notebookId,
-    `Plan a research report on: ${job.query}\nFrom ${KIND_WORDS[job.kind]} found on the web. "title": the report's title. "questions": 3 to 5 questions it answers, in the order it answers them, each with 1 or 2 short searches for a search engine (key terms, in the language of the question or in English, whichever finds more). Write in the language of the question.`,
-    Plan,
+    `Plan a research report on: ${about}\nFrom ${KIND_WORDS[job.kind]} found on the web. "title": the report's title. "questions": 3 to 5 questions it answers, in the order it answers them, each with 1 or 2 short searches for a search engine (key terms, in the language of the question or in English, whichever finds more). Write in the language of the question.${asked ? '' : `\n${ASK_RULE}`}`,
+    asked ? Plan : PlanOrAsk,
     PLAN_EXAMPLE,
     signal,
   );
+  if ('ask' in planned) return void Object.assign(job, { status: 'asking', asks: planned.ask, label: 'A question first' });
+  const plan = planned;
   step(job, 2, 'Searching the web');
   let searches = [...new Set(plan.questions.flatMap((q) => q.searches))].slice(0, MAX_SEARCHES - 3);
-  const whole = `${job.query} ${plan.questions.map((q) => q.question).join(' ')}`;
+  const whole = `${about} ${plan.questions.map((q) => q.question).join(' ')}`;
   let found = rank(await searchAll(job, searches, signal), whole);
   if (!found.length) throw new Error(`Nothing found. ${job.notes.join('; ')}`);
   step(job, 3, 'Reading the pages');
@@ -260,7 +289,7 @@ async function deep(notebookId: string, job: WebResearch, who: Who, signal: Abor
   const gaps = await ask(
     who,
     notebookId,
-    `A report on "${job.query}" answers:\n${plan.questions.map((q) => `- ${q.question}`).join('\n')}\n\nWhat was read so far:\n${pages.map((p) => `- ${p.title}: ${p.text.slice(0, 400).replace(/\s+/g, ' ')}`).join('\n')}\n\n` +
+    `A report on "${about}" answers:\n${plan.questions.map((q) => `- ${q.question}`).join('\n')}\n\nWhat was read so far:\n${pages.map((p) => `- ${p.title}: ${gist(p.text, plan.questions.map((q) => q.question).join(' '))}`).join('\n')}\n\n` +
       'Which of the questions do these pages leave unanswered or thin? Give up to 3 searches that would find what is missing; none if nothing is.',
     Missing,
     MISSING_EXAMPLE,
@@ -277,9 +306,10 @@ async function deep(notebookId: string, job: WebResearch, who: Who, signal: Abor
     who,
     notebookId,
     `${pages.map((p, i) => `[${i + 1}] ${p.title} (${p.url})\n${p.text}`).join('\n\n')}\n\n---\n\n` +
-      `Write a research report titled "${plan.title}" on: ${job.query}\nAnswer, in this order:\n${plan.questions.map((q) => `- ${q.question}`).join('\n')}\n` +
-      'Use only what the pages above say. After each sentence that uses a page, cite it by its number in brackets, like [2] or [1][4]. ' +
-      'Markdown: a short opening paragraph, then a ## heading for each question, then ## Conclusion; tables or lists where they help. ' +
+      `Write a research report titled "${plan.title}" on: ${about}\nAnswer, in this order:\n${plan.questions.map((q) => `- ${q.question}`).join('\n')}\n` +
+      'Use only what the pages above say, in your own words rather than long passages copied from a page. After each sentence that uses a page, cite it by its number in brackets, like [2] or [1][4]. ' +
+      'When pages disagree, give each side with its number instead of picking one. ' +
+      'Markdown: a short opening paragraph, then a ## heading for each question; tables or lists where they help. End with ## Conclusion only when it adds what the sections did not say (a verdict, a recommendation, what is still unknown), never a summary of them. ' +
       `${PLAIN_WORDS} ${MATH_STYLE} Write in the language of the question. Do not repeat the title and do not list the sources at the end.`,
     Report,
     REPORT_EXAMPLE,

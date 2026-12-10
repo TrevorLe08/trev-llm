@@ -157,11 +157,14 @@ export function toolAction(c: ToolCall): ToolAction {
     case 'source_search':
       return { kind: 'search', verb: 'Searched', target: `"${str(a.query)}"` };
     case 'ws_edit':
+    case 'project_replace': // a piece of a file the AI wrote in a Trev, as ws_edit
       return { kind: 'edit', verb: 'Edited', target: str(a.path), file: true, ...lineDiff(str(a.old_str), str(a.new_str)) };
     case 'ws_write':
     case 'project_create_file':
     case 'create_file':
       return { kind: 'edit', verb: c.result?.startsWith('Replaced') ? 'Wrote' : 'Created', target: str(a.path ?? a.name), file: true, ...written(c, a) };
+    case 'project_edit_file': // one section of a file the AI wrote in a Trev (server chat/projects.ts)
+      return { kind: 'edit', verb: a.section ? `Edited "${str(a.section)}" in` : 'Edited', target: str(a.path), file: true, add: lineCount(str(a.content)) };
     case 'image_create': // the name it was saved under, once known (the extension follows the picture)
       return { kind: 'edit', verb: Array.isArray(a.from) && a.from.length ? 'Edited picture' : 'Drew', target: c.file?.path ?? str(a.name), file: true };
     case 'notebook_create_note':
@@ -182,10 +185,17 @@ export function toolAction(c: ToolCall): ToolAction {
     // an agent's hands on a local page (server agent/browser.ts): the step's own description when it gave one, else what
     // the result says it did (a click's and a typing's result starts with what it was on)
     case 'browser_open':
+      if (!a.url && a.tab) return browserStep(c, a.tab === 'list' ? { kind: 'read', verb: 'Listed the tabs of', target: 'the browser' } : { kind: 'other', verb: a.tab === 'close' ? 'Closed' : 'Went to', target: a.tab === 'close' ? 'the tab' : `tab ${str(a.tab)}` });
       if (!a.url) return browserStep(c, { kind: 'other', verb: 'Resized the page to', target: a.device ? str(a.device) : `${str(a.width)}×${str(a.height)}` });
       return browserStep(c, { kind: 'read', verb: 'Opened page', target: str(a.url), noun: 'page' });
     case 'browser_snapshot':
       return browserStep(c, { kind: 'read', verb: a.zoom ? 'Zoomed into' : a.look === true ? 'Looked at' : 'Read', target: a.zoom ? `the open page ${zoomAt(a.zoom)}` : 'the open page', noun: 'page' });
+    case 'ui_format': // a model on this computer reads the shapes of the blocks it is about to draw (server chat/ui-blocks.ts)
+      return { kind: 'read', verb: 'Read the layout of', target: Array.isArray(a.types) ? a.types.map(str).join(', ') : 'a block' };
+    case 'browser_find':
+      return browserStep(c, { kind: 'search', verb: 'Found on page', target: `"${str(a.text)}"` });
+    case 'browser_inspect':
+      return browserStep(c, { kind: 'read', verb: a.kind === 'network' ? 'Checked the requests of' : 'Checked the console of', target: 'the open page', noun: 'page' });
     case 'screenshot': // zoom: a part up close (server agent/zoom.ts)
       return { kind: 'read', verb: a.zoom ? 'Zoomed into' : 'Took a picture of', target: `${str(a.target)}${a.zoom ? ` ${zoomAt(a.zoom)}` : ''}` };
     case 'browser_click':

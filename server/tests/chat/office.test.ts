@@ -14,6 +14,16 @@ test('docx: heading, table cells and Vietnamese come back through officeText', a
   for (const s of ['Báo cáo', 'Tổng quan', VI, 'Bình', '12', 'trích dẫn', 'let a = 1;']) assert.ok(text.includes(s), s);
 });
 
+test('docx and pdf: a checklist item is one line with its box, not "[ ]" on a line of its own', async () => {
+  const md = '# Plan\n\n- [ ] Book the room\n- [x] Send the invite\n  - [ ] Nested step\n';
+  for (const ext of ['docx', 'pdf'] as const) {
+    const buf = await renderFile(ext, md);
+    const text = ext === 'docx' ? officeText(buf, 'a.docx') : (await pdfText(new Uint8Array(buf))).text;
+    for (const s of ['☐ Book the room', '☑ Send the invite', '☐ Nested step']) assert.ok(text.includes(s), `${ext}: ${s} in ${JSON.stringify(text)}`);
+    assert.ok(!text.includes('[ ]') && !text.includes('[x]'), ext);
+  }
+});
+
 test('docx: a formal look — Times New Roman 12pt, black, justified, bold table header, no shading, A4', async () => {
   const parts = unzipSync(await renderFile('docx', MD));
   const styles = strFromU8(parts['word/styles.xml']);

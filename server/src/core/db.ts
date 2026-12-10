@@ -13,6 +13,8 @@ mkdirSync(UPLOAD_DIR, { recursive: true });
 mkdirSync(SKILLS_DIR, { recursive: true });
 
 export const db = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
+// fold(x): lower case for every script. SQLite's own lower() and LIKE fold ASCII only, so "Ả" never matches "ả".
+db.function('fold', { deterministic: true }, (s) => (s == null ? '' : String(s).toLowerCase()));
 // A chat's mode, from its row as `c`: an agent run, a notebook's chat, a Trev's chat or an ordinary one
 export const CHAT_MODE = "CASE WHEN c.agent_dir IS NOT NULL THEN 'agent' WHEN c.notebook_id IS NOT NULL THEN 'notebook' WHEN c.project_id IS NOT NULL THEN 'trev' ELSE 'chat' END";
 db.exec(`
@@ -137,6 +139,17 @@ CREATE TABLE IF NOT EXISTS project_files (
 CREATE TABLE IF NOT EXISTS project_folders (
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, path TEXT NOT NULL, PRIMARY KEY (project_id, path)
 );
+-- every content a file the AI wrote has had, the live one included (chat/projects.ts newVersion); n counts from 1.
+-- Rows appear on the first change; a file never changed has none.
+CREATE TABLE IF NOT EXISTS file_versions (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, path TEXT NOT NULL COLLATE NOCASE, n INTEGER NOT NULL,
+  attachment_id TEXT NOT NULL, message_id TEXT, created_at INTEGER NOT NULL, PRIMARY KEY (project_id, path, n)
+);
+-- what a page the AI wrote in a project keeps for itself (chat/pages.ts pageStorage): text under keys, per file path
+CREATE TABLE IF NOT EXISTS page_data (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, path TEXT NOT NULL COLLATE NOCASE, key TEXT NOT NULL,
+  value TEXT NOT NULL, PRIMARY KEY (project_id, path, key)
+);
 CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS model_stars (provider_id TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY (provider_id, model));
 CREATE TABLE IF NOT EXISTS model_icons (provider_id TEXT NOT NULL, model TEXT NOT NULL, icon TEXT NOT NULL, PRIMARY KEY (provider_id, model));
@@ -151,7 +164,7 @@ CREATE TABLE IF NOT EXISTS agent_projects (
   updated_at INTEGER NOT NULL
 );
 `);
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const PROVIDER_MODEL_TABLES = [
   'model_settings',
   'model_prices',
@@ -240,6 +253,11 @@ if (userVersion < 2) {
     db.exec('ALTER TABLE studio_outputs ADD COLUMN output_tokens INTEGER NOT NULL DEFAULT 0');
 }
 
+if (userVersion < 4) {
+  // The git worktrees the run works in (agent/worktree.ts Worktree[] as JSON); NULL = it works in the folders themselves.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'agent_worktrees')) db.exec('ALTER TABLE conversations ADD COLUMN agent_worktrees TEXT');
+}
+
 if (userVersion < 3) {
   // Where a source found on the web came from (routes/notebooks.ts web/import): {url, title, engine, fetched_at}; NULL = a file
   if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('notebook_sources', 'meta_json')) db.exec('ALTER TABLE notebook_sources ADD COLUMN meta_json TEXT');
@@ -248,6 +266,7 @@ if (userVersion < 3) {
 db.exec(`
 CREATE INDEX IF NOT EXISTS notebook_sources_attachment ON notebook_sources(attachment_id);
 CREATE INDEX IF NOT EXISTS project_files_attachment ON project_files(attachment_id);
+CREATE INDEX IF NOT EXISTS file_versions_attachment ON file_versions(attachment_id);
 CREATE INDEX IF NOT EXISTS studio_outputs_notebook ON studio_outputs(notebook_id);
 CREATE INDEX IF NOT EXISTS conversations_updated ON conversations(updated_at DESC);
 CREATE INDEX IF NOT EXISTS conversations_project ON conversations(project_id) WHERE project_id IS NOT NULL;
@@ -377,6 +396,7 @@ export interface ConversationRow {
   agent_dir: string | null;
   agent_project_id: string | null;
   agent_json: string | null;
+  agent_worktrees: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -446,4 +466,5 @@ export interface AttachmentRow {
   mime: string;
   size: number;
   text: string | null;
+  created_at: number;
 }

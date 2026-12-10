@@ -5,6 +5,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { randomUUID } from 'node:crypto';
+import { localOnlyMode } from '../chat/privacy.ts';
 import { all, get, run } from '../core/db.ts';
 
 export interface McpRow {
@@ -93,6 +94,12 @@ function transportFor(r: McpRow) {
   return t;
 }
 
+// Every enabled server, started in the background as the app starts: the first chat would otherwise wait for all of
+// them (an npx or uvx server takes seconds; Tavily 9 s here). In Local only mode only the ones on this computer.
+export function warmMcp() {
+  for (const s of listServers().filter((x) => x.enabled && !(localOnlyMode() && x.transport === 'http'))) void connect(s).catch(() => undefined); // a failure is tried again on use
+}
+
 // One shared connection per server, opened on first use; a failed attempt is forgotten so the next use retries.
 export function connect(r: McpRow): Promise<Conn> {
   // waiting on the user's sign-in: trying again would start a new one and break the link they have open
@@ -165,7 +172,7 @@ export async function status(r: McpRow) {
 export function resultText(content: unknown): string {
   return (Array.isArray(content) ? content : [])
     .map((c: { type: string; text?: string; resource?: { text?: string; uri?: string } }) =>
-      c.type === 'text' ? c.text : c.type === 'resource' ? (c.resource?.text ?? `[resource ${c.resource?.uri}]`) : `[${c.type} bị bỏ qua]`,
+      c.type === 'text' ? c.text : c.type === 'resource' ? (c.resource?.text ?? `[resource ${c.resource?.uri}]`) : `[${c.type} left out]`,
     )
     .join('\n');
 }

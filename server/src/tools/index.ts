@@ -17,7 +17,7 @@ export interface ToolCall {
   file?: { id: string; path: string }; // a project file the call created, for the chat to link to
   shot?: string; // the upload id of the picture the call showed the model (screenshot): a thumbnail on its step
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height (agent/browser.ts)
-  once?: boolean; // its approval was asked by plan first (PLAN_KEY): no "Always" on its card
+  once?: boolean; // its approval was asked before a /plan task's plan was OK'd (PLAN_KEY): no "Always" on its card
   risky?: boolean; // a command asked only because the decision model rated it risky (models/decision.ts)
   sub?: { model: string; mode?: 'read' | 'write'; steps: ToolCall[] }; // a sub_agent call: its helper's model, mode and steps so far, for the run panel's Helpers tab (agent/sub.ts)
 }
@@ -53,6 +53,9 @@ export interface Toolset {
 }
 
 const MAX_RESULT = 50_000;
+// Past this many characters of argument schemas, MCP tools go to the model as a name and a line, and mcp_schema gives a
+// tool's arguments when it is about to be used: their schemas otherwise ride along with every step of every run.
+export const MCP_LAZY = { chars: 4000 }; // an object so a test can lower it
 
 // OpenAI function names: ^[a-zA-Z0-9_-]{1,64}$, and they must be unique.
 function fnName(raw: string, taken: Map<string, Entry>) {
@@ -69,7 +72,9 @@ function fnName(raw: string, taken: Map<string, Entry>) {
 // `search`: the run has web_search (tools/search.ts), so the MCP tools in its engine lists marked hide are left out: the
 // model searches through it, which moves on when one is out of credit.
 // An agent run's `approval` and `mustPlan` (agent/tools.ts) hold MCP tools and skill scripts as they hold run_command:
-// "Never ask" asks nothing, and until a plan-first run's plan is OK'd every one not marked read-only asks (PLAN_KEY).
+// "Never ask" asks nothing, and until a /plan task's plan is OK'd every one not marked read-only asks (PLAN_KEY). An MCP
+// tool its server marks read-only (readOnlyHint: searches, page reads) follows the approval mode even then: looking around
+// is how the plan gets written.
 type ApprovalSrc = 'ask' | 'edits' | 'all' | (() => 'ask' | 'edits' | 'all');
 const approvalOf = (a: ApprovalSrc) => (typeof a === 'function' ? a() : a);
 
@@ -92,10 +97,11 @@ export async function buildToolset(
   search = false,
 ): Promise<Toolset> {
   const hidden = search ? hiddenSearchTools() : new Set<string>();
-  const asks = (key: string) => (agent && agent.mustPlan ? PLAN_KEY + key : agent && approvalOf(agent.approval) === 'all' ? null : key);
+  const asks = (key: string, readOnly = false) => (agent && agent.mustPlan && !readOnly ? PLAN_KEY + key : agent && approvalOf(agent.approval) === 'all' ? null : key);
   const entries = new Map<string, Entry>();
   const errors: string[] = [];
   const mcpInstructions: { name: string; text: string }[] = [];
+  const mcpNames = new Set<string>();
 
   await Promise.all(
     listServers()
@@ -107,9 +113,10 @@ export async function buildToolset(
           const off = offTools(s);
           for (const t of tools.filter((x) => !off.has(x.name) && !hidden.has(`${s.id}:${x.name}`))) {
             const name = fnName(`mcp__${s.name}__${t.name}`, entries);
+            mcpNames.add(name);
             entries.set(name, {
               def: { type: 'function', function: { name, description: `[MCP ${s.name}] ${t.description ?? ''}`.slice(0, 1024), parameters: t.inputSchema } },
-              approvalKey: () => asks(name),
+              approvalKey: () => asks(name, t.annotations?.readOnlyHint === true),
               run: async (args, signal) => {
                 const r = await client.callTool({ name: t.name, arguments: args }, undefined, { signal, timeout: 300_000 });
                 return { ok: !r.isError, text: resultText(r.content) || JSON.stringify(r.structuredContent ?? '') };
@@ -134,7 +141,7 @@ export async function buildToolset(
     const names = callable.map((s) => s.name);
     const pick = (a: Args) => {
       const s = callable.find((x) => x.name === a.skill) ?? (agent ? scanSkills().find((x) => skillAllowedIn(x, 'agent') && x.name === a.skill) : undefined);
-      if (!s) throw new Error(`Không có skill "${String(a.skill)}". Các skill: ${names.join(', ')}`);
+      if (!s) throw new Error(`No skill named "${String(a.skill)}". Skills: ${names.join(', ')}`);
       return s;
     };
     // an agent may name a skill it made after this list was taken
@@ -189,7 +196,7 @@ export async function buildToolset(
     if (catalog.length && !agent) {
       prompt = [
         '# Skills',
-        "A skill is a folder of expert instructions (SKILL.md) for one kind of task; following one gives far better results than working from memory. If a skill below fits the request (even partly), call skill_read(skill) and read the whole SKILL.md before anything else, then do its steps in order: its rules override your habits. Open a file it points to with skill_read(skill, path) when it applies to this request. This chat cannot run a skill's scripts: do the rest, and tell the user to run the task in the Agent or give the exact command. If none fits, answer normally without mentioning skills. Say briefly which skill you used.",
+        "A skill is a folder of expert instructions (SKILL.md) for one kind of task; following one gives far better results than working from memory. If a skill below is for the kind of task asked (its description names it; a skill for answering or searching does not fit making or editing a file), call skill_read(skill) and read the whole SKILL.md before anything else, then do its steps in order: its rules override your habits. Open a file it points to with skill_read(skill, path) when it applies to this request. This chat cannot run a skill's scripts: do the rest, and tell the user to run the task in the Agent or give the exact command. If none fits, answer normally without mentioning skills; name a skill only if you read it with skill_read in this reply.",
         '',
         'Available skills (name: what it does and when to use it):',
         ...skillLines.map((s) => s.line),
@@ -200,14 +207,14 @@ export async function buildToolset(
         'A skill is a folder of expert instructions (SKILL.md) for one kind of task, with optional scripts/, references/ and assets/. Following a skill gives far better results than working from memory.',
         '',
         'How to use skills:',
-        '1. Pick: before answering, compare the request with the descriptions below. If one fits (even partly), use it. If none fits, answer normally without mentioning skills.',
+        '1. Pick: before answering, compare the request with the descriptions below. Use a skill when it is for the kind of task asked (a skill for answering or searching does not fit making or editing a file). If none fits, answer normally without mentioning skills.',
         '2. Read first: call skill_read(skill) and read the whole SKILL.md before doing anything else. Do not start the task from the description alone.',
         '3. Follow it: do the steps in the order SKILL.md gives them. Its rules ("always", "never", "must", formats, file names) override your own habits.',
         '4. Open what it points to: when SKILL.md says to read a file for your case (references/…, a template, a schema), read it with skill_read(skill, path). Skip files that are not relevant to this request.',
         '5. Scripts: run them with skill_run exactly as SKILL.md shows. If the arguments are unclear, read the script with skill_read or run it with --help first; never invent options.',
         '6. Check results: read the script output. If it failed, read the error, fix the cause (arguments, input file, missing step) and retry; do not report success you have not seen.',
         '7. When unsure what the skill wants, re-read the relevant part of SKILL.md instead of guessing.',
-        '8. In the answer, say briefly which skill you used and what you did; do not paste the whole SKILL.md.',
+        '8. If you used a skill, say briefly which one and what you did; do not paste the whole SKILL.md, and do not name a skill you did not read.',
         '',
         'Available skills (name: what it does and when to use it):',
         ...skillLines.map((s) => s.line),
@@ -220,7 +227,41 @@ export async function buildToolset(
     prompt = [prompt, mcpBlock].filter(Boolean).join('\n\n');
   }
 
-  return { defs: [...entries.values()].map((e) => e.def), prompt, entries, errors, skillLines, mcpInstructions };
+  const fnOf = (e: Entry) => ('function' in e.def ? e.def.function : null);
+  const lazy = JSON.stringify([...mcpNames].map((n) => fnOf(entries.get(n)!)?.parameters)).length > MCP_LAZY.chars;
+  if (lazy) entries.set('mcp_schema', mcpSchemaTool(entries, mcpNames));
+  // the full schema stays on the entry: argsProblem checks a call against it, and refuses one sent without reading it
+  const slim = (n: string, e: Entry): ChatCompletionTool => ({
+    type: 'function',
+    function: { name: n, description: `${chatLine(fnOf(e)?.description ?? '')} Arguments: call mcp_schema first.`, parameters: { type: 'object', properties: {} } },
+  });
+  return { defs: [...entries].map(([n, e]) => (lazy && mcpNames.has(n) ? slim(n, e) : e.def)), prompt, entries, errors, skillLines, mcpInstructions };
+}
+
+function mcpSchemaTool(entries: Map<string, Entry>, names: Set<string>): Entry {
+  return {
+    def: {
+      type: 'function',
+      function: {
+        name: 'mcp_schema',
+        description: 'The arguments of MCP tools (named mcp__…), which are listed without them. Call it with the tools you are about to use, then call them as it says.',
+        parameters: { type: 'object', properties: { tools: { type: 'array', items: { type: 'string' }, description: 'Tool names, e.g. ["mcp__github__create_issue"]' } }, required: ['tools'] },
+      },
+    },
+    approvalKey: () => null,
+    parallel: true,
+    run: async (a) => {
+      const asked = (Array.isArray(a.tools) ? a.tools : [a.tools]).map(String);
+      const known = asked.filter((n) => names.has(n));
+      const unknown = asked.filter((n) => !names.has(n));
+      if (!known.length) return { ok: false, text: `No MCP tool named ${unknown.join(', ') || '(none)'}. Tools: ${[...names].join(', ')}` };
+      const shown = known.map((n) => {
+        const f = 'function' in entries.get(n)!.def ? (entries.get(n)!.def as { function: { description?: string; parameters?: unknown } }).function : null;
+        return `${n}: ${f?.description ?? ''}\nArguments (JSON schema): ${JSON.stringify(f?.parameters ?? {})}`;
+      });
+      return { ok: true, text: `${shown.join('\n\n')}${unknown.length ? `\n\nNo MCP tool named ${unknown.join(', ')}.` : ''}` };
+    },
+  };
 }
 
 // Adds tools that are not MCP or skills (e.g. the project's) to a toolset, or makes one from them.
@@ -257,14 +298,14 @@ export function approvalKey(ts: Toolset, c: ToolCall): string | null {
 
 export async function runTool(ts: Toolset, c: ToolCall, signal: AbortSignal, update?: (patch: Partial<ToolCall>) => void): Promise<ToolResult> {
   const e = ts.entries.get(c.name);
-  if (!e) return { ok: false, text: `Không có tool tên ${c.name}` };
+  if (!e) return { ok: false, text: `No tool named ${c.name}` };
   const args = parseArgs(c.args);
-  if (!args) return { ok: false, text: `Tham số không phải JSON object hợp lệ: ${c.args}` };
+  if (!args) return { ok: false, text: `The arguments are not a valid JSON object: ${c.args}` };
   const problem = argsProblem(e.def, args);
   if (problem) return { ok: false, text: problem };
   try {
     const r = await e.run(args, signal, update);
-    return { ...r, text: r.text.length > MAX_RESULT ? `${r.text.slice(0, MAX_RESULT)}\n…[đã cắt]` : r.text };
+    return { ...r, text: r.text.length > MAX_RESULT ? `${r.text.slice(0, MAX_RESULT)}\n…[cut]` : r.text };
   } catch (err) {
     return { ok: false, text: (err as Error).message };
   }
@@ -291,14 +332,22 @@ export function waitDecision(key: string, signal: AbortSignal): Promise<Decision
 // Whether a reply (its assistant message id) has a tool call waiting for Allow / Deny.
 export const awaitsDecision = (replyId: string) => [...waiting.keys()].some((k) => k.startsWith(`${replyId}/`));
 
-export function decide(key: string, d: Decision): boolean {
+// `note`: what the user typed with a No. It goes to the model in the call's result (deniedText), not into the chat.
+const denyNotes = new Map<string, string>();
+export function decide(key: string, d: Decision, note = ''): boolean {
   const r = waiting.get(key);
+  if (r && d === 'deny' && note.trim()) denyNotes.set(key, note.trim());
   r?.(d);
   return !!r;
+}
+export function deniedText(key: string) {
+  const note = denyNotes.get(key);
+  denyNotes.delete(key);
+  return note ? `The user denied this tool call and said: ${note}` : 'The user denied this tool call.';
 }
 
 export const isAlwaysAllowed = (key: string) => !!get('SELECT 1 FROM tool_allow WHERE key = ?', key);
 export const allowAlways = (key: string) => void (key.startsWith(PLAN_KEY) || run('INSERT OR IGNORE INTO tool_allow VALUES (?)', key));
-// Plan first (agent/tools.ts): before the user OKs a plan, every change, command and page action asks, whatever the
+// /plan (chat/generate.ts mustPlan): before the user OKs the plan, every change, command and page action asks, whatever the
 // approval mode, and "Always" is only this once. A key with this start is never kept.
 export const PLAN_KEY = 'plan-first:';

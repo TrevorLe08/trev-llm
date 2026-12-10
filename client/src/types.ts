@@ -161,7 +161,7 @@ export interface ToolCall {
   file?: { id: string; path: string }; // a project file the call created (project_create_file)
   shot?: string; // the upload id of the picture it showed the model (screenshot): a thumbnail on its step
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height
-  once?: boolean; // asked by plan first before a plan was OK'd: its card has no Always allow (server PLAN_KEY)
+  once?: boolean; // asked before a /plan task's plan was OK'd: its card has no Always allow (server PLAN_KEY)
   risky?: boolean; // a command asked only because the decision model rated it risky (server models/decision.ts)
   sub?: { model: string; mode?: 'read' | 'write'; steps: ToolCall[] }; // a sub_agent call: its helper's model, mode and steps so far (the run panel's Helpers tab)
 }
@@ -233,7 +233,32 @@ export interface Conversation {
   agent_dirs?: string[];
   agent_project_name?: string | null;
   agent_json?: string | null; // its AgentOptions as JSON; null = the defaults
+  agent_worktrees?: Worktree[]; // the git worktrees it works in (Run settings → Worktree); none: the folders themselves
 }
+
+// A run's git worktree (server agent/worktree.ts)
+export interface Worktree {
+  dir: string; // the project folder
+  repo: string; // the user's checkout
+  path: string; // the worktree's top
+  work: string; // where the run works: the folder inside the worktree
+  branch: string;
+  base: string;
+  pr?: string;
+}
+// The Git tab's view of one (GET /conversations/:id/git)
+export type WorktreeStatus = Worktree & {
+  missing?: true;
+  files: { path: string; added: number; removed: number; binary?: boolean }[];
+  added: number;
+  removed: number;
+  uncommitted: number;
+  commits: number; // since the base
+  unpushed: number | null; // null: never pushed
+  github: string | null;
+  gh: boolean; // GitHub CLI installed and signed in
+  local: boolean; // the base is a branch of this computer: Squash can go into it
+};
 
 export interface ConvView {
   conversation: Conversation;
@@ -272,12 +297,14 @@ export interface AgentOptions {
   maxSteps: number;
   maxTokens: number;
   maxUsd?: number; // at the model's price; none = no money limit
-  planFirst: boolean; // it shows its plan and waits for an OK before changing anything
   planModel?: string; // the same provider's model for the planning rounds; none = the run's model
   subModel?: string; // the same provider's model for the helpers it gives searches to (sub_agent); none = the run's model
   notebooks?: boolean; // it may read and change the user's notebooks
   notes?: boolean; // a line to the user before its tool calls; cloud models only (default on)
   unlimited?: boolean; // explicit opt-out from Paid provider default Agent caps
+  worktree?: boolean; // its own git worktree on a new branch, made at the first task
+  worktreeBases?: Record<string, string>; // folder → the branch its worktree starts from (or origin/<default>)
+  worktreePrefix?: string; // what the branch name starts with; none: trev/
 }
 
 // A set of sources to study from; its chats answer from the sources that are selected.
@@ -523,7 +550,7 @@ export interface Project {
 export interface ProjectView {
   project: Project;
   // path: inside the project, e.g. src/a.ts; ai: created by the AI in a chat (listed apart, not sent whole)
-  files: { id: string; name: string; path: string; mime: string; size: number; ai: boolean; tokens: number }[];
+  files: { id: string; name: string; path: string; mime: string; size: number; ai: boolean; tokens: number; exports: string[] }[]; // exports: formats a file the AI wrote can be exported as (docx, pdf, md)
   folders: string[]; // folders the user made (they may be empty)
   tokens: number;
 }

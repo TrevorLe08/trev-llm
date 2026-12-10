@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, Link } from 'react-router';
 import { toast } from 'sonner';
-import { AlertTriangle, ArrowUp, BookOpenText, Cloud, Paperclip, Plus, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, ArrowUp, BookOpenText, BookmarkPlus, Cloud, FileText, Paperclip, Plus, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X, type LucideIcon } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { showError, toggleOverview, toggleSearchFirst, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
+import { dropTaskTemplate, saveTaskTemplate, showError, toggleOverview, toggleSearchFirst, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
+import { ask } from '@/components/layout/AskDialog.tsx';
 import { compact, say, send, setConversationApproval, stop } from '@/state/chat.ts';
 import { selectedModel } from '@/state/models.ts';
 import { conversationQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
@@ -66,6 +67,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   // an agent run working here takes messages without being stopped: they go in before its next step
   const runBusy = useStore((s) => chat?.agent_dir != null && !!conversationId && s.streaming?.conversationId === conversationId);
   const [text, setText] = useState('');
+  const templates = useStore((s) => s.taskTemplates);
   const [quote, setQuote] = useState(''); // Reply in the chat's right-click menu: sent as a Markdown quote before the text
   const [files, setFiles] = useState<Attachment[]>([]);
   const fileBytes = useRef(new Map<string, number>());
@@ -381,7 +383,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
         ref={box}
         data-dragging={dragging || undefined}
         className={cn(
-          'composer-box relative rounded-3xl border transition-[color,box-shadow,border-color,background-color]',
+          '@container composer-box relative rounded-3xl border transition-[color,box-shadow,border-color,background-color]',
           dragging && DROP_RING,
         )}
         {...dropProps}
@@ -495,7 +497,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           }}
         />
         {/* under the text, as Antigravity's: the + menu and the model on the left, the effort and Send on the right */}
-        <div className="flex items-center gap-1 px-2 pb-2">
+        <div className="flex min-w-0 items-center gap-1 px-2 pb-2">
           <DropdownMenu open={more} onOpenChange={setMore} modal={false}>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" className="shrink-0 rounded-full hover:bg-muted dark:hover:bg-muted" aria-label={more ? 'Close the menu' : 'Attach files and switches'} title="Attach files, tools, profile…">
@@ -530,6 +532,38 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
                   <Switch checked={w.on} tabIndex={-1} aria-hidden className="pointer-events-none" />
                 </DropdownMenuItem>
               ))}
+              {isAgent && (
+                <>
+                  <DropdownMenuSeparator />
+                  {templates.map((t) => (
+                    <DropdownMenuItem key={t.name} onSelect={() => setText(t.text)} className="group gap-3 rounded-lg px-2.5 py-2" title={t.text.slice(0, 300)}>
+                      <FileText />
+                      <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                      <button
+                        type="button"
+                        className="rounded p-0.5 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus:opacity-100 hover:text-destructive"
+                        onClick={(e) => (e.stopPropagation(), e.preventDefault(), dropTaskTemplate(t.name))}
+                        aria-label={`Delete the template ${t.name}`}
+                        title="Delete this template"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuItem
+                    disabled={!text.trim()}
+                    onSelect={() =>
+                      void ask({ title: 'Save this task as a template', description: 'It shows in this menu in every agent run; picking it puts the text in the chat box.', input: text.trim().split('\n')[0].slice(0, 40), confirm: 'Save' }).then(
+                        (name) => name?.trim() && saveTaskTemplate(name.trim(), text),
+                      )
+                    }
+                    className="gap-3 rounded-lg px-2.5 py-2"
+                    title={text.trim() ? 'Keep what is in the chat box, to give it again later' : 'Write the task in the chat box first'}
+                  >
+                    <BookmarkPlus /> Save as a task template
+                  </DropdownMenuItem>
+                </>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
           <input
@@ -544,7 +578,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
             }}
           />
           <ModelPicker />
-          <span className="flex-1" />
+          <span className="min-w-0 flex-1" />
           {isAgent && <ApprovalPicker value={approval} onChange={changeApproval} />}
           <EffortPicker agent={isAgent} />
           {streaming ? (
@@ -576,16 +610,18 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       {provider && (
         <p
           className={cn(
-            'mx-auto mt-2 flex max-w-4xl items-center gap-1.5 px-3 text-xs',
+            'mx-auto mt-2 flex min-w-0 max-w-4xl items-center gap-1.5 px-3 text-xs',
             blocked ? 'text-destructive' : cloud ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400',
           )}
         >
           {cloud ? <Cloud className="size-3.5 shrink-0" /> : <ShieldCheck className="size-3.5 shrink-0" />}
-          {blocked
-            ? `${blocked}: ${provider.name} is a cloud provider, pick a local one`
-            : cloud
-              ? `Cloud · messages and files are sent to ${provider.name}`
-              : `Local · stays on this computer (${provider.name})`}
+          <span className="truncate">
+            {blocked
+              ? `${blocked}: ${provider.name} is a cloud provider, pick a local one`
+              : cloud
+                ? `Cloud · messages and files are sent to ${provider.name}`
+                : `Local · stays on this computer (${provider.name})`}
+          </span>
         </p>
       )}
     </div>

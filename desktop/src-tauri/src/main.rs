@@ -11,10 +11,11 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, Url, WebviewBuilder, WebviewUrl, WebviewWindowBuilder};
+use tauri::webview::{NewWindowFeatures, NewWindowResponse};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, Url, WebviewBuilder, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
@@ -220,18 +221,49 @@ async fn start(app: AppHandle) -> Result<(), String> {
 // Out of sight they are moved away rather than hidden, so their pages go on drawing for the agent.
 const AWAY: f64 = -30000.0;
 const PREFIX: &str = "agent-";
+const POPUP: &str = "agent-pop-"; // a tab a page opened, in a window of its own (popup)
 
 fn agent_webview(app: &AppHandle, label: &str, port: u16) -> Result<(), String> {
     let window = app.get_window("main").ok_or("The window is gone")?;
     // which tab it is, in its first address, for the server to find its page among them (a script run as pages load
     // does not run on this first blank one)
+    let handle = app.clone();
     let browser = WebviewBuilder::new(label, WebviewUrl::External(Url::parse(&format!("about:blank#{label}")).map_err(fail)?))
         .data_directory(home(app)?.join("agent-browser"))
         .additional_browser_args(&format!("--remote-debugging-port={port}"))
-        // a link that opens a new tab stays in this page (the server tells the agent)
-        .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny);
+        .on_new_window(move |_url, features| popup(&handle, features));
     window.add_child(browser, LogicalPosition::new(AWAY, AWAY), LogicalSize::new(800.0, 600.0)).map_err(fail)?;
     Ok(())
+}
+
+// A page of the agent's browser that opens a tab of its own (a link to a new tab, window.open, a sign-in window): a
+// window of its own above the app's, as a browser shows a sign-in, still the opener's (window.opener answers) and in
+// the same browser, so the server drives it as one of the chat's tabs; it finds it by the name put in its pages
+// (__trevLabel). Not laid in the browser view: WebView2 hands the new page only to a window's own webview, and one moved
+// into the app's window takes over how the app's own page is sized.
+fn popup(app: &AppHandle, features: NewWindowFeatures) -> NewWindowResponse<Wry> {
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    let label = format!("{POPUP}{}", MADE.fetch_add(1, Ordering::SeqCst) + 1);
+    let handle = app.clone();
+    let Ok(blank) = Url::parse("about:blank") else { return NewWindowResponse::Deny };
+    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(blank))
+        .title("Trev LLM · page")
+        .inner_size(1000.0, 760.0) // the page's own size (window.open's features) wins
+        .window_features(features) // and the opener's WebView2 environment: the same browser, the same DevTools port
+        .initialization_script(&format!("window.__trevLabel = {label:?};"))
+        .on_document_title_changed(|w, title| {
+            let _ = w.set_title(&format!("{title} · Trev LLM"));
+        })
+        .on_new_window(move |_url, features| popup(&handle, features));
+    if let Some(main) = app.get_webview_window("main") {
+        // above the app's window, minimized with it
+        let Ok(owned) = builder.parent(&main) else { return NewWindowResponse::Deny };
+        builder = owned;
+    }
+    match builder.build() {
+        Ok(window) => NewWindowResponse::Create { window },
+        Err(_) => NewWindowResponse::Deny,
+    }
 }
 
 // Starts the agent's browser (a spare webview out of sight) and returns its DevTools port; the same port after.
@@ -263,6 +295,7 @@ async fn browser_new(app: AppHandle, label: String) -> Result<(), String> {
 #[tauri::command]
 fn browser_close(app: AppHandle, label: String) -> Result<(), String> {
     match app.get_webview(&label) {
+        Some(_) if label.starts_with(POPUP) => app.get_window(&label).map_or(Ok(()), |w| w.close().map_err(fail)),
         Some(w) if label.starts_with(PREFIX) && label != "agent-spare" => w.close().map_err(fail),
         _ => Ok(()),
     }
@@ -273,6 +306,13 @@ fn browser_close(app: AppHandle, label: String) -> Result<(), String> {
 #[tauri::command]
 fn browser_place(app: AppHandle, label: String, x: f64, y: f64, width: f64, height: f64, shown: bool) -> Result<(), String> {
     for (l, w) in app.webviews() {
+        if l.starts_with(POPUP) {
+            // in a window of its own: brought up when the view shows its tab
+            if shown && l == label {
+                let _ = w.window().set_focus();
+            }
+            continue;
+        }
         if !l.starts_with(PREFIX) {
             continue;
         }
@@ -313,6 +353,10 @@ fn own(url: &Url) -> bool {
     matches!(url.scheme(), "tauri" | "asset") || matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "tauri.localhost"))
 }
 
+fn safe_external(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https" | "mailto")
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -341,12 +385,16 @@ fn main() {
                     if own(url) {
                         return true;
                     }
-                    let _ = nav.opener().open_url(url.as_str(), None::<&str>);
+                    if safe_external(url) {
+                        let _ = nav.opener().open_url(url.as_str(), None::<&str>);
+                    }
                     false
                 })
                 // a link that opens a new tab (an outside site, a file of the app's) opens in the default browser
                 .on_new_window(move |url, _features| {
-                    let _ = popup.opener().open_url(url.as_str(), None::<&str>);
+                    if safe_external(&url) {
+                        let _ = popup.opener().open_url(url.as_str(), None::<&str>);
+                    }
                     tauri::webview::NewWindowResponse::Deny
                 })
                 .build()?;
@@ -354,9 +402,10 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("Trev LLM could not start")
-        .run(|app, event| {
-            if let RunEvent::Exit = event {
-                stop_server(app);
-            }
+        .run(|app, event| match event {
+            RunEvent::Exit => stop_server(app),
+            // the hidden windows of tabs pages opened (popup) would keep the app running without it
+            RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "main" => app.exit(0),
+            _ => {}
         });
 }

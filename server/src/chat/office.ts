@@ -1,12 +1,18 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, LevelFormat, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
+import { join } from 'node:path';
+import { AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, ImageRun, LevelFormat, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { strToU8, zipSync } from 'fflate';
 import { marked, type Tokens } from 'marked';
 import PDFDocument from 'pdfkit';
+import pptxgen from 'pptxgenjs';
+import { dataDir } from '../core/config.ts';
 import { OFFICE_MIME, TEXT_EXT } from '../core/documents.ts';
 import { mathToText } from './latex-text.ts';
 import { deckPptx, ICON_NAMES, LOOKS, THEMES, type Body, type Deck, type DeckSlide, type Look } from './slides.ts';
+import { renderHtmlDeck } from './video-render.ts';
+
+const PptxGenJS = pptxgen as unknown as typeof pptxgen.default;
 
 // The AI writes Markdown; this builds the real .docx / .pdf / .xlsx / .pptx from it. A message thrown here goes to the model: it says how to fix the input.
 const MAX_SLIDES = 60;
@@ -24,7 +30,45 @@ interface Run {
   s?: boolean;
   code?: boolean;
   href?: string;
+  img?: string; // a picture's address; t is its alt text, which formats without pictures show
 }
+
+// A picture put in a document is a file of the app (/api/uploads/<id>): its bytes and size in pixels. PNG and JPEG
+// only, which Word and pdfkit both draw; anything else (or a picture from the web) stays its alt text.
+function picture(src: string | undefined) {
+  const id = /^\/api\/uploads\/([\w-]+)$/.exec(src ?? '')?.[1];
+  if (!id) return null;
+  let b: Buffer;
+  try {
+    b = readFileSync(join(dataDir(), 'uploads', id));
+  } catch {
+    return null;
+  }
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return { bytes: b, type: 'png' as const, w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+  for (let i = 2; i < b.length; ) {
+    if (b[i] !== 0xff) return null;
+    while (i < b.length && b[i] === 0xff) i++;
+    if (i >= b.length) return null;
+    const m = b[i++];
+    if (m === 0xd9 || m === 0xda) return null; // EOI or SOS before SOF
+    if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) continue; // standalone markers
+    if (i + 1 >= b.length) return null;
+    const len = b.readUInt16BE(i);
+    if (len < 2 || i + len > b.length) return null;
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      if (len < 7) return null;
+      return { bytes: b, type: 'jpg' as const, w: b.readUInt16BE(i + 5), h: b.readUInt16BE(i + 3) };
+    }
+    i += len;
+  }
+  return null;
+}
+// the size it is drawn at: as it is, or smaller to fit the page's width and a page's height
+const fit = (p: { w: number; h: number }, maxW: number, maxH: number) => {
+  const k = Math.min(1, maxW / p.w, maxH / p.h);
+  return { width: Math.round(p.w * k), height: Math.round(p.h * k) };
+};
 // Every block knows how deep it sits in lists / quotes (lv); a list item is one block, its number kept for ordered lists.
 type Block = { lv: number; q: boolean } & (
   | { k: 'h'; n: number; r: Run[] }
@@ -43,6 +87,7 @@ function runs(tks: Tk[] = [], st: Omit<Run, 't'> = {}): Run[] {
     if (k.type === 'link') return runs(k.tokens, { ...st, href: /^(https?|mailto):/i.test(k.href) ? k.href : undefined });
     if (k.type === 'codespan') return [{ ...st, t: k.text, code: true }];
     if (k.type === 'br' || (k.type === 'html' && /^<br\s*\/?>$/i.test(k.text))) return [{ ...st, t: '\n' }];
+    if (k.type === 'image') return [{ ...st, t: k.text ?? '', img: k.href }];
     if (k.tokens) return runs(k.tokens, st);
     return [{ ...st, t: k.text ?? k.raw }]; // text, escapes, html, images (alt) and anything unknown: its own text
   });
@@ -70,9 +115,11 @@ function blocks(tks: Tk[], lv = 0, q = false): Block[] {
       case 'list': {
         const ord = t.ordered ? ++lists : 0;
         return t.items.flatMap((it: Tk, i: number): Block[] => {
-          const [head, ...rest] = it.tokens as Tk[];
+          // a checklist item "- [ ] x": marked gives its box as a token of its own, which came out as a line "[ ]"
+          const [head, ...rest] = (it.tokens as Tk[]).filter((k) => k.type !== 'checkbox');
           const text = head && (head.type === 'text' || head.type === 'paragraph');
-          return [{ ...at, k: 'li', ord, n: (+t.start || 1) + i, r: text ? runs(head.tokens ?? [head]) : [] }, ...blocks(text ? rest : (it.tokens as Tk[]), lv + 1, q)];
+          const box: Run[] = it.task ? [{ t: it.checked ? '☑ ' : '☐ ' }] : [];
+          return [{ ...at, k: 'li', ord, n: (+t.start || 1) + i, r: [...box, ...(text ? runs(head.tokens ?? [head]) : [])] }, ...blocks(text ? rest : [head, ...rest].filter(Boolean), lv + 1, q)];
         });
       }
       default:
@@ -106,6 +153,8 @@ const HEAD = (pt: number, italics = false) => ({
 
 function docxRun(x: Run, bold = false, italics = false) {
   if (x.t === '\n') return new TextRun({ break: 1 });
+  const pic = x.img ? picture(x.img) : null;
+  if (pic) return new ImageRun({ type: pic.type, data: pic.bytes, transformation: fit(pic, 600, 800), altText: { name: x.t || 'Picture', description: x.t, title: x.t } });
   const o = { text: x.t.replace(/\s*\n\s*/g, ' '), bold: x.b || bold, italics: x.i || italics, strike: x.s, font: x.code ? MONO : undefined };
   return x.href ? new ExternalHyperlink({ link: x.href, children: [new TextRun({ ...o, underline: {} })] }) : new TextRun(o);
 }
@@ -259,6 +308,30 @@ function pdf(md: string) {
         const y = doc.y;
         doc.font('r').fontSize(11).fillColor('#111827').text(b.ord ? `${b.n}.` : b.lv % 2 ? '–' : '•', x, y, { width: 14, align: 'right', lineBreak: false });
         write(b.r, x + 20, y, width - b.lv * 20 - 20, 11);
+        doc.moveDown(0.2);
+      } else if (b.k === 'p' && b.r.some((v) => picture(v.img))) {
+        // pdfkit has no pictures inside a line: the text before a picture, the picture on a line of its own, the rest
+        const w0 = width - b.lv * 20;
+        let text: Run[] = [];
+        const flush = () => {
+          if (text.some((v) => v.t.trim())) room(24), write(text, x, doc.y, w0, 11, { color: b.q ? '#4B5563' : undefined }), doc.moveDown(0.3);
+          text = [];
+        };
+        for (const v of b.r) {
+          const pic = picture(v.img);
+          if (!pic) {
+            text.push(v);
+            continue;
+          }
+          flush();
+          const { width: w, height: h } = fit(pic, w0, 600);
+          room(h);
+          const y = doc.y;
+          doc.image(pic.bytes, x, y, { width: w, height: h });
+          doc.y = y + h;
+          doc.moveDown(0.3);
+        }
+        flush();
         doc.moveDown(0.2);
       } else if (b.k === 'p') {
         room(24);
@@ -478,6 +551,33 @@ export async function renderFile(ext: 'docx' | 'xlsx' | 'pptx' | 'pdf', markdown
   if (ext === 'docx') return docx(markdown);
   if (ext === 'pdf') return pdf(markdown);
   throw new Error(`.${ext as string} files cannot be created; use docx, xlsx, pptx or pdf`);
+}
+
+export async function renderHtmlDeckExport(format: 'pdf' | 'pptx', html: string, signal: AbortSignal): Promise<Buffer> {
+  const { images, notes } = await renderHtmlDeck(html, signal);
+  if (format === 'pdf') {
+    return new Promise<Buffer>((done, fail) => {
+      const doc = new PDFDocument({ size: [960, 540], margin: 0, autoFirstPage: false });
+      const out: Buffer[] = [];
+      doc.on('data', (c: Buffer) => out.push(c));
+      doc.on('end', () => done(Buffer.concat(out)));
+      doc.on('error', fail);
+      for (const img of images) {
+        doc.addPage({ size: [960, 540], margin: 0 });
+        doc.image(img, 0, 0, { width: 960, height: 540 });
+      }
+      doc.end();
+    });
+  }
+  const pptx = new PptxGenJS();
+  pptx.defineLayout({ name: 'WIDE16x9', width: 13.333, height: 7.5 });
+  pptx.layout = 'WIDE16x9';
+  images.forEach((img, k) => {
+    const slide = pptx.addSlide();
+    slide.addImage({ data: `data:image/jpeg;base64,${img.toString('base64')}`, x: 0, y: 0, w: '100%', h: '100%' });
+    if (notes[k]) slide.addNotes(notes[k]);
+  });
+  return Buffer.from((await pptx.write({ outputType: 'nodebuffer' })) as Uint8Array);
 }
 
 const MAX_CREATE = 500_000; // characters per file the AI creates

@@ -1,9 +1,11 @@
 import type { HelpLang } from './sections.ts';
+import { DEFAULT_HOTKEYS, type HotkeyId } from '../../lib/hotkeys.ts';
 
 // The app's keyboard shortcuts, for the Help page (Shortcuts.tsx draws them as keys) and the agent's app_help (as a
 // Markdown table, below). Plain data: the server reads it through guides.ts. The global ones are handled in
 // components/layout/Sidebar.tsx; the others where they work (the message box, the agent's card, Search, notes).
 export interface Shortcut {
+  id?: HotkeyId; // a global one, which Help lets the user change (lib/hotkeys.ts)
   keys: string[][]; // each way to press it, e.g. [['Ctrl', 'K']]; ['1–4'] for a range
   label: Record<HelpLang, string>;
 }
@@ -16,11 +18,11 @@ export const SHORTCUTS: ShortcutGroup[] = [
   {
     title: { vi: 'Đi lại trong app', en: 'Getting around' },
     items: [
-      { keys: [['Ctrl', 'K']], label: { vi: 'Tìm chat, Trev, notebook', en: 'Search chats, Trevs and notebooks' } },
-      { keys: [['Ctrl', 'Shift', 'O']], label: { vi: 'Chat mới (ở Agent: task mới)', en: 'New chat (in Agent: new task)' } },
-      { keys: [['Alt', '1']], label: { vi: 'Sang Chat (Trev, notebook, chat)', en: 'Switch to Chat (Trevs, notebooks, chats)' } },
-      { keys: [['Alt', '2']], label: { vi: 'Sang Agent (Code)', en: 'Switch to Agent (Code)' } },
-      { keys: [['Ctrl', 'B']], label: { vi: 'Ẩn / hiện thanh bên', en: 'Hide or show the sidebar' } },
+      { id: 'search', keys: [DEFAULT_HOTKEYS.search], label: { vi: 'Tìm chat, Trev, notebook', en: 'Search chats, Trevs and notebooks' } },
+      { id: 'newChat', keys: [DEFAULT_HOTKEYS.newChat], label: { vi: 'Chat mới (ở Agent: task mới)', en: 'New chat (in Agent: new task)' } },
+      { id: 'toChat', keys: [DEFAULT_HOTKEYS.toChat], label: { vi: 'Sang Chat (Trev, notebook, chat)', en: 'Switch to Chat (Trevs, notebooks, chats)' } },
+      { id: 'toAgent', keys: [DEFAULT_HOTKEYS.toAgent], label: { vi: 'Sang Agent (Code)', en: 'Switch to Agent (Code)' } },
+      { id: 'sidebar', keys: [DEFAULT_HOTKEYS.sidebar], label: { vi: 'Ẩn / hiện thanh bên', en: 'Hide or show the sidebar' } },
     ],
   },
   {
@@ -83,8 +85,8 @@ export const SHORTCUTS: ShortcutGroup[] = [
 // The guide as text (app_help and the page's intro): on the page the tables are drawn by Shortcuts.tsx instead.
 export const shortcutsIntro = (lang: HelpLang) =>
   lang === 'vi'
-    ? 'Phím tắt của Trev LLM. Trên macOS, **Ctrl** là **⌘ Cmd**. Phím tắt của một chỗ (ô nhập, thẻ của agent, ghi chú) chỉ chạy khi bạn đang ở đó; khi đang gõ ghi chú, **Ctrl + B** và **Ctrl + K** là của ghi chú.'
-    : "Trev LLM's keyboard shortcuts. On macOS, **Ctrl** is **⌘ Cmd**. The shortcuts of one place (the message box, the agent's card, notes) work while you are in it; while you write a note, **Ctrl + B** and **Ctrl + K** are the note's.";
+    ? 'Phím tắt của Trev LLM. Trên macOS, **Ctrl** là **⌘ Cmd**. Phím tắt của một chỗ (ô nhập, thẻ của agent, ghi chú) chỉ chạy khi bạn đang ở đó; khi đang gõ ghi chú, **Ctrl + B** và **Ctrl + K** là của ghi chú. Các phím của **Đi lại trong app** đổi được: bấm vào phím ở bảng dưới rồi nhấn tổ hợp mới (có Ctrl hoặc Alt); nút ↺ đưa về phím mặc định.'
+    : "Trev LLM's keyboard shortcuts. On macOS, **Ctrl** is **⌘ Cmd**. The shortcuts of one place (the message box, the agent's card, notes) work while you are in it; while you write a note, **Ctrl + B** and **Ctrl + K** are the note's. The keys of **Getting around** can be changed: click them in the table below and press the new keys (with Ctrl or Alt); ↺ puts back the default.";
 export const shortcutsGuide = (lang: HelpLang) =>
   [
     shortcutsIntro(lang),

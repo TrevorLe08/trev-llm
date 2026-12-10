@@ -106,17 +106,18 @@ function locked<T>(conversationId: string, job: () => Promise<T>): Promise<T> {
 
 const dirList = (dirs: string | string[]) => (Array.isArray(dirs) ? dirs : dirs ? [dirs] : []).filter(Boolean);
 
-// Commits the folder(s) as they are now under `tag`. Throws when it cannot (no git, folder too big): the run goes on without undo.
-export const snapshot = (conversationId: string, dirs: string | string[], tag: string) =>
+// Commits the folder(s) as they are now under `tag` (and `also`). Throws when it cannot (no git, folder too big): the run
+// goes on without undo.
+export const snapshot = (conversationId: string, dirs: string | string[], tag: string, also?: string) =>
   locked(conversationId, async () => {
     if (dropped.has(conversationId)) return;
     const list = dirList(dirs);
     for (const dir of list) {
       if (!existsSync(dir)) continue;
-      await commit(conversationId, repoDirFor(conversationId, dir, list), dir, tag);
+      await commit(conversationId, repoDirFor(conversationId, dir, list), dir, tag, also);
     }
   });
-async function commit(conversationId: string, repoDir: string, dir: string, tag: string) {
+async function commit(conversationId: string, repoDir: string, dir: string, tag: string, also?: string) {
   if (!existsSync(path.join(repoDir, 'HEAD'))) {
     mkdirSync(path.dirname(repoDir), { recursive: true });
     await run('git', ['init', '-q', '--bare', repoDir], { windowsHide: true });
@@ -125,11 +126,32 @@ async function commit(conversationId: string, repoDir: string, dir: string, tag:
   await stage(repoDir, dir);
   await git(repoDir, dir, ['commit', '-q', '--allow-empty', '--no-verify', '-m', tag]);
   await git(repoDir, dir, ['tag', '-f', tag]);
+  if (also) await git(repoDir, dir, ['tag', '-f', also]);
 }
 
-// The folder as the last run left it, so Undo can tell the runs' changes from the user's own later ones.
+// The folder as the last run left it, so Undo can tell the runs' changes from the user's own later ones; also tagged
+// `<reply>.end`, so that reply alone can be undone later. After a step that may have changed files, `<reply>.s<n>`: the
+// folder as step n left it (n counts the reply's steps that called tools), for Go back to a step.
 const END = 'last-run-end';
-export const markEnd = (conversationId: string, dirs: string | string[]) => snapshot(conversationId, dirs, END);
+export const markEnd = (conversationId: string, dirs: string | string[], replyId?: string) => snapshot(conversationId, dirs, END, replyId && `${replyId}.end`);
+export const stepTag = (replyId: string, step: number) => `${replyId}.s${step}`;
+// The steps of a reply that can be gone back to (runs from before step snapshots have none).
+export const replySteps = (conversationId: string, dirs: string | string[], replyId: string) =>
+  locked(conversationId, async () => {
+    const list = dirList(dirs);
+    const steps = new Set<number>();
+    for (const dir of list) {
+      const repoDir = repoDirFor(conversationId, dir, list);
+      if (!existsSync(path.join(repoDir, 'HEAD'))) continue;
+      for (const t of (await git(repoDir, dir, ['tag', '-l', `${replyId}.s*`])).stdout.split(/\r?\n/)) {
+        const n = Number(t.slice(replyId.length + 2));
+        if (t.startsWith(`${replyId}.s`) && Number.isInteger(n) && n > 0) steps.add(n);
+      }
+    }
+    return [...steps].sort((a, b) => a - b);
+  });
+// Steps that only read or talk: no snapshot after them. The page shows Go back on the other steps (client StepsGroup).
+export const READ_ONLY_TOOL = /^(?:ws_list|ws_read|ws_search|command_output|command_wait|todo_write|finish|ask_user|web_\w+|browser_\w+|screenshot|mcp_schema|ui_format)$/;
 
 // Path -> git status letter (A, M, D…) of the files that differ between two commits (`to` undefined: between `from`
 // and what `git add -A` last put in the index, which is the folder as it is).
@@ -210,12 +232,13 @@ export const review = (conversationId: string, dirs: string | string[], tags: st
 // Undoes what the runs since `tag` did: files they changed or deleted come back, files they added are deleted.
 // A file the user changed after the last run is kept as it is (`kept`), so Undo never throws away the user's work.
 // Files the folder's .gitignore leaves out, and the skipped folders, are not touched. `only`: just these files.
-export const undo = (conversationId: string, dirs: string | string[], tag: string, only?: string[]) =>
+// `until`: only what was done from `tag` to the first of these tags there is (one reply alone, the later ones kept).
+export const undo = (conversationId: string, dirs: string | string[], tag: string, only?: string[], until?: string[]) =>
   locked(conversationId, async () => {
     const roots = workspaceRoots(dirs);
     if (!roots.length) throw new Error('This run has no snapshot to go back to');
     const allDirs = roots.map((r) => r.dir);
-    if (roots.length === 1) return goBack(repoDirFor(conversationId, roots[0].dir, allDirs), roots[0].dir, tag, only);
+    if (roots.length === 1) return goBack(repoDirFor(conversationId, roots[0].dir, allDirs), roots[0].dir, tag, only, until);
     const prefix = (name: string, list: string[]) => list.map((p) => `${name}/${p}`);
     const out = { restored: [] as string[], removed: [] as string[], kept: [] as string[] };
     if (only) {
@@ -226,7 +249,7 @@ export const undo = (conversationId: string, dirs: string | string[], tag: strin
         grouped.set(root, [...(grouped.get(root) ?? []), p.slice(root.name.length + 1)]);
       }
       for (const [r, paths] of grouped) {
-        const res = await goBack(repoDirFor(conversationId, r.dir, allDirs), r.dir, tag, paths);
+        const res = await goBack(repoDirFor(conversationId, r.dir, allDirs), r.dir, tag, paths, until);
         out.restored.push(...prefix(r.name, res.restored));
         out.removed.push(...prefix(r.name, res.removed));
         out.kept.push(...prefix(r.name, res.kept));
@@ -237,13 +260,9 @@ export const undo = (conversationId: string, dirs: string | string[], tag: strin
     for (const r of roots) {
       const repoDir = repoDirFor(conversationId, r.dir, allDirs);
       if (!existsSync(path.join(repoDir, 'HEAD'))) continue;
-      const hasTag = await git(repoDir, r.dir, ['rev-parse', '-q', '--verify', `refs/tags/${tag}`]).then(
-        () => true,
-        () => false,
-      );
-      if (!hasTag) continue;
+      if (!(await tagged(repoDir, r.dir, tag))) continue;
       any = true;
-      const res = await goBack(repoDir, r.dir, tag);
+      const res = await goBack(repoDir, r.dir, tag, undefined, until);
       out.restored.push(...prefix(r.name, res.restored));
       out.removed.push(...prefix(r.name, res.removed));
       out.kept.push(...prefix(r.name, res.kept));
@@ -252,21 +271,32 @@ export const undo = (conversationId: string, dirs: string | string[], tag: strin
     return out;
   });
 
-async function goBack(repoDir: string, dir: string, tag: string, only?: string[]) {
-  if (!existsSync(path.join(repoDir, 'HEAD'))) throw new Error('This run has no snapshot to go back to');
-  await git(repoDir, dir, ['rev-parse', '-q', '--verify', `refs/tags/${tag}`]).catch(() => {
-    throw new Error('This reply has no snapshot to go back to');
-  });
-  // No end mark after `tag` (its mark failed, a run from before marks existed): the runs' changes cannot be told from the
-  // user's later ones, so all of them are kept, unless the user picked the files (`only`) after seeing their diff.
-  const ended = await git(repoDir, dir, ['merge-base', '--is-ancestor', tag, END]).then(
+const tagged = (repoDir: string, dir: string, tag: string) =>
+  git(repoDir, dir, ['rev-parse', '-q', '--verify', `refs/tags/${tag}`]).then(
     () => true,
     () => false,
   );
+
+async function goBack(repoDir: string, dir: string, tag: string, only?: string[], until?: string[]) {
+  if (!existsSync(path.join(repoDir, 'HEAD'))) throw new Error('This run has no snapshot to go back to');
+  if (!(await tagged(repoDir, dir, tag))) throw new Error('This reply has no snapshot to go back to');
+  // one reply alone: what it did is what changed from `tag` to its end; what changed after (later runs, the user) is kept
+  let end: string | undefined;
+  for (const t of until ?? []) if (!end && (await tagged(repoDir, dir, t))) end = t;
+  if (until && !end) throw new Error('The end of this reply was not saved, so it cannot be undone alone');
+  // No end mark after `tag` (its mark failed, a run from before marks existed): the runs' changes cannot be told from the
+  // user's later ones, so all of them are kept, unless the user picked the files (`only`) after seeing their diff.
+  const ended =
+    !!end ||
+    (await git(repoDir, dir, ['merge-base', '--is-ancestor', tag, END]).then(
+      () => true,
+      () => false,
+    ));
   await stage(repoDir, dir);
   await git(repoDir, dir, ['commit', '-q', '--allow-empty', '--no-verify', '-m', `before undo of ${tag}`]);
-  const byRuns = await changes(repoDir, dir, tag, ended ? END : 'HEAD');
-  const byUser = ended ? await changes(repoDir, dir, END, 'HEAD') : new Map<string, string>();
+  const stop = end ?? (ended ? END : 'HEAD');
+  const byRuns = await changes(repoDir, dir, tag, stop);
+  const byUser = ended ? await changes(repoDir, dir, stop, 'HEAD') : new Map<string, string>();
   const restored: string[] = [];
   const removed: string[] = [];
   const kept: string[] = [];
@@ -282,7 +312,8 @@ async function goBack(repoDir: string, dir: string, tag: string, only?: string[]
   // The runs since `tag` are undone, so as far as runs go the folder is as it was at `tag`; what differs from it now is the user's.
   // After undoing some files only, the mark stays: the other files still hold the runs' work.
   // Without a mark nothing was undone: the files stay the runs' for an undo the user picks them for.
-  if (!only && ended) await git(repoDir, dir, ['tag', '-f', END, tag]);
+  // A reply undone alone leaves the later runs' work: the mark stays.
+  if (!only && ended && !end) await git(repoDir, dir, ['tag', '-f', END, tag]);
   return { restored, removed, kept };
 }
 

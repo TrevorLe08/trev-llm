@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Popover } from 'radix-ui';
-import { Check, ChevronDown, Eye, Pencil, Search, Star } from 'lucide-react';
+import { Check, ChevronDown, Eye, Pencil, RefreshCw, Search, Star } from 'lucide-react';
 import ModelErrorBadge from '@/components/models/ModelErrorBadge.tsx';
 import ModelIcon from '@/components/models/ModelIcon.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
@@ -33,6 +33,7 @@ export interface ModelDropdownProps {
   special?: SpecialOption;
   allowCustom?: boolean;
   onTypeCustom?: () => void;
+  onReload?: () => void; // a button beside the search that fetches the provider's list again
 }
 
 // Searchable model popover shared between the chat bar (pill) and Models page tabs (field).
@@ -52,6 +53,7 @@ export default function ModelDropdown({
   special,
   allowCustom,
   onTypeCustom,
+  onReload,
 }: ModelDropdownProps) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -140,7 +142,8 @@ export default function ModelDropdown({
             (e.currentTarget as HTMLElement).querySelector('input')?.focus();
           }}
         >
-          <label className="flex shrink-0 items-center gap-2 border-b px-3">
+          <div className="flex shrink-0 items-center border-b pr-1.5">
+          <label className="flex min-w-0 flex-1 items-center gap-2 px-3">
             <Search className="size-4 shrink-0 text-muted-foreground" />
             <input
               value={q}
@@ -157,6 +160,19 @@ export default function ModelDropdown({
               className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
           </label>
+          {onReload && (
+            <button
+              type="button"
+              onClick={onReload}
+              disabled={loading}
+              aria-label="Reload model list"
+              title="Reload the provider's model list"
+              className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-default"
+            >
+              <RefreshCw className={cn('size-3.5', loading && 'animate-spin')} />
+            </button>
+          )}
+          </div>
           <div role="listbox" aria-label={ariaLabel} className="max-h-72 min-h-16 flex-1 overflow-y-auto p-1">
             {showSpecial && special && (
               <Row selected={isSpecial} onPick={pickSpecial}>

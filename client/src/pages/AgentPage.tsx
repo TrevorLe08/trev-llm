@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
-import { AlertTriangle, AppWindow, BookOpen, CalendarCheck, CalendarDays, Check, FolderOpen, Gauge, GraduationCap, Layers, ListChecks, MessageSquareText, Pencil, Plus, Settings2, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, AppWindow, BookOpen, CalendarCheck, CalendarDays, Check, FolderOpen, Gauge, GitBranch, GraduationCap, Layers, ListChecks, MessageSquareText, Pencil, Plus, Settings2, type LucideIcon } from 'lucide-react';
 import { agentProjectsQuery, projectsQuery } from '@/api/queries.ts';
+import { api } from '@/api/client.ts';
 import { agentModelsQuery } from '@/components/models/AgentModelsPanel.tsx';
 import { useCurrentProvider } from '@/state/models.ts';
 import AgentProjectDialog from '@/components/agent/AgentProjectDialog.tsx';
@@ -26,7 +27,7 @@ interface Setup extends AgentOptions {
   read: string; // '' | 'trev:<id>': a Trev it may read besides the project (the notebooks have their own switch)
 }
 const KEY = 'agent-setup';
-const DEFAULTS: Setup = { agentProjectId: '', read: '', approval: 'ask', maxSteps: 0, maxTokens: 0, planFirst: false, notebooks: false, notes: true, unlimited: false };
+const DEFAULTS: Setup = { agentProjectId: '', read: '', approval: 'ask', maxSteps: 0, maxTokens: 0, notebooks: false, notes: true, unlimited: false };
 const load = (): Setup => {
   try {
     return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
@@ -103,6 +104,10 @@ export default function AgentPage() {
   const read = trevs.some((p) => `trev:${p.id}` === setup.read) ? setup.read : '';
   const selected = agentProjects.find((p) => p.id === setup.agentProjectId) ?? null;
   const folderCount = selected?.dirs.length ?? 0;
+  // its folders in a git repository: a run can work in a worktree of each (Run settings → Worktree)
+  const repos =
+    useQuery({ queryKey: ['agent-project-git', selected?.id], queryFn: () => api<{ dir: string; branch: string; branches: string[]; remote: string | null }[]>(`/agent-projects/${selected!.id}/git`), enabled: !!selected }).data ?? [];
+  const worktree = !!setup.worktree && repos.length > 0;
   // the list shows the 2 latest projects (the one picked always among them); all are in the picker on the chat box
   const shown = (selected ? [selected, ...agentProjects.filter((p) => p.id !== selected.id)] : agentProjects).slice(0, 2).sort((a, b) => agentProjects.indexOf(a) - agentProjects.indexOf(b));
   // 0 or empty: no limit
@@ -112,7 +117,7 @@ export default function AgentPage() {
   const limit = 'h-8 px-2 text-sm tabular-nums';
   // what Run settings changed from the defaults, on its button, so a limit set once is not forgotten
   const changed = [
-    setup.planFirst && 'plan first',
+    worktree && 'worktree',
     setup.maxSteps && `${setup.maxSteps} steps`,
     setup.maxTokens && `${setup.maxTokens.toLocaleString('en')} tokens`,
     setup.maxUsd && `$${setup.maxUsd}`,
@@ -195,7 +200,7 @@ export default function AgentPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setSettingsOpen(true)} title={`Plan first, limits, progress notes${changed.length ? `: ${changed.join(', ')}` : ''}`}>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setSettingsOpen(true)} title={`Models, limits, progress notes${changed.length ? `: ${changed.join(', ')}` : ''}`}>
                   <Settings2 /> Settings
                   {changed.length > 0 && <span className="size-1.5 rounded-full bg-primary" aria-label={`changed: ${changed.join(', ')}`} />}
                 </Button>
@@ -228,7 +233,7 @@ export default function AgentPage() {
       <Composer
         agentDir={selected ? (selected.dirs[0] ?? '') : ''}
         agentProjectId={selected?.id}
-        agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, notebooks: !!setup.notebooks, notes: setup.notes !== false, unlimited: !!setup.unlimited }}
+        agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, notebooks: !!setup.notebooks, notes: setup.notes !== false, unlimited: !!setup.unlimited, worktree, worktreeBases: worktree ? setup.worktreeBases : undefined, worktreePrefix: worktree ? setup.worktreePrefix : undefined }}
         onApprovalChange={(approval) => pick({ approval })}
         projectId={read ? read.slice('trev:'.length) : undefined}
         // the project it works in, on the strip as a run's chat shows it (ChatPage's agentBar), to pick from all of them
@@ -273,8 +278,8 @@ export default function AgentPage() {
             <DialogTitle>Run settings</DialogTitle>
             <DialogDescription>For the next runs from this page. Approval is on the chat box.</DialogDescription>
           </DialogHeader>
-          <Panel icon={<ListChecks />} title="Plan first" action={<Switch checked={setup.planFirst} onCheckedChange={(v) => pick({ planFirst: v })} aria-label="Show me the plan before it changes anything" />}>
-            <p className="text-xs text-muted-foreground">{setup.planFirst ? 'It writes its to-do list first and waits for your go before it changes anything (a plan document is /plan).' : 'Off: it starts changing files as soon as it knows how.'}</p>
+          <Panel icon={<ListChecks />} title="Models" action={null}>
+            <p className="text-xs text-muted-foreground">It starts changing files as soon as it knows how. To see and OK a plan first, start the message with /plan.</p>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background/60 px-3 py-2 text-xs text-muted-foreground">
               <div className="space-y-0.5">
                 <div>
@@ -288,6 +293,60 @@ export default function AgentPage() {
                 <Link to="/models?tab=agent">Configure in Models</Link>
               </Button>
             </div>
+          </Panel>
+          <hr className="border-border" />
+          <Panel
+            icon={<GitBranch />}
+            title="Worktree"
+            action={<Switch checked={worktree} disabled={!repos.length} onCheckedChange={(v) => pick({ worktree: v })} aria-label="Work in a git worktree on a branch of its own" />}
+          >
+            <p className="text-xs text-muted-foreground">
+              {!repos.length
+                ? 'For a project folder in a git repository with a commit: the run then works on a branch of its own, and your checkout stays as it is.'
+                : worktree
+                  ? 'Each run works in its own git worktree on a new branch named after the task; your checkout stays as it is. Commit, push and open a pull request from the Git tab. Files git ignores are copied only when .worktreeinclude names them (such as .env).'
+                  : 'Off: it works in your folders as they are.'}
+            </p>
+            {worktree && (
+              <div className="mt-3 grid gap-2">
+                {repos.map((r) => (
+                  <label key={r.dir} className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                    <span className="min-w-0 truncate" title={r.dir}>
+                      {repos.length > 1 ? `${r.dir.split(/[\\/]/).filter(Boolean).at(-1)}: from` : 'Start from'}
+                    </span>
+                    <Select value={setup.worktreeBases?.[r.dir] && (r.branches.includes(setup.worktreeBases[r.dir]) || setup.worktreeBases[r.dir] === r.remote) ? setup.worktreeBases[r.dir] : r.branch} onValueChange={(v) => pick({ worktreeBases: { ...setup.worktreeBases, [r.dir]: v } })}>
+                      <SelectTrigger className="h-8 w-48 font-mono text-xs" aria-label={`Branch the worktree of ${r.dir} starts from`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {r.remote && (
+                          <SelectItem value={r.remote} className="font-mono text-xs">
+                            {r.remote} (fetched first)
+                          </SelectItem>
+                        )}
+                        {(r.branches.includes(r.branch) ? r.branches : [r.branch, ...r.branches]).map((b) => (
+                          <SelectItem key={b} value={b} className="font-mono text-xs">
+                            {b}
+                            {b === r.branch ? ' (checked out)' : ''}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </label>
+                ))}
+                <label className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                  Branch names start with
+                  <Input
+                    className="h-8 w-48 font-mono text-xs"
+                    defaultValue={setup.worktreePrefix ?? 'trev/'}
+                    maxLength={30}
+                    placeholder="trev/"
+                    aria-label="Branch name prefix"
+                    onBlur={(e) => pick({ worktreePrefix: e.target.value.trim() })}
+                  />
+                </label>
+              </div>
+            )}
           </Panel>
           <hr className="border-border" />
           <Panel icon={<Gauge />} title="Limits" action={null}>

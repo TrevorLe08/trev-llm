@@ -18,7 +18,7 @@ const { endJob, startJob } = await import('../../src/core/jobs.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { conversations, messages } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { agentOptions, agentTools, ultraOptions, dropOldResults, agentBudget, todoNudge, TODO_NUDGE, editText, inDir, pruneOldImages, psAnd, syntaxNote, isCheck, RUN_ENV } = await import('../../src/agent/tools.ts');
+const { agentOptions, agentTools, ultraOptions, dropOldResults, agentBudget, todoNudge, TODO_NUDGE, editText, inDir, pruneOldImages, psAnd, syntaxNote, isCheck, isProjectCheck, projectChecks, RUN_ENV } = await import('../../src/agent/tools.ts');
 const { browserTools } = await import('../../src/agent/browser.ts');
 const { webTools } = await import('../../src/agent/web.ts');
 const { canonicalCall, normalizeToolResult } = await import('../../src/agent/repair.ts');
@@ -178,6 +178,17 @@ test('ws_list takes a pattern, ws_search a regex and a glob, ws_write keeps a fi
   assert.equal(await go('ws_list', { pattern: '*.py' }), 'No file matches *.py.');
   assert.equal(await go('ws_search', { query: 'class \\w+Service', regex: true, glob: '*.ts' }), 'src/a.ts:1: class UserService {}');
   assert.equal(await go('ws_search', { query: 'class \\w+Service' }), 'No matches.'); // plain text unless regex is set
+  // a regex that backtracks without end is stopped, with why, instead of hanging the server
+  writeFileSync(path.join(dir, 'src', 'slow.txt'), `${'a'.repeat(40)}!\n`);
+  const started = Date.now();
+  await assert.rejects(tools.ws_search.run({ query: '(a+)+$', regex: true, glob: '*.txt' }, new AbortController().signal), /took over 3 s: nested repeats/);
+  assert.ok(Date.now() - started < 6000);
+  assert.equal(await go('ws_search', { query: 'a+!$', regex: true, glob: '*.txt' }), `src/slow.txt:1: ${'a'.repeat(40)}!`);
+  // a long file in parts: append adds to the end, the parts joined on a line break; an unread file is still refused
+  assert.equal(await go('ws_write', { path: 'src/long.md', content: '# A\nline 1', append: true }), 'Created src/long.md: 2 lines, 2 in all.');
+  assert.equal(await go('ws_write', { path: 'src/long.md', content: 'line 2\nline 3\n', append: true }), 'Added to src/long.md: 3 lines, 5 in all.');
+  assert.equal(readFileSync(path.join(dir, 'src', 'long.md'), 'utf8'), '# A\nline 1\nline 2\nline 3\n');
+  assert.match(await go('ws_write', { path: 'src/b.md', content: 'more', append: true }), /already exists and you have not read it/);
   // an existing file is replaced whole only once the run has read it, and the refusal shows no approval card
   assert.equal(tools.ws_write.approvalKey({ path: 'src/a.ts' }), null);
   assert.match(await go('ws_write', { path: 'src/a.ts', content: 'x' }), /already exists and you have not read it/);
@@ -378,7 +389,8 @@ test('run_command runs in the working folder, asks per program, and gives the ex
     assert.equal(runCmd.approvalKey({ command: c }), `agent:${work}:run:${c.toLowerCase()}`, c);
   // nor another subcommand or flag of the same program
   assert.equal(runCmd.approvalKey({ command: 'git status --short' }), `agent:${work}:run:git status`);
-  assert.equal(runCmd.approvalKey({ command: 'git reset --hard' }), `agent:${work}:run:git reset`);
+  // what Undo cannot take back is asked every time, with no "Always" (outwardGit)
+  assert.equal(runCmd.approvalKey({ command: 'git reset --hard' }), `plan-first:git:agent:${work}:run:git reset`);
   assert.equal(runCmd.approvalKey({ command: 'python tests/run.py' }), `agent:${work}:run:python tests/run.py`);
   assert.equal(runCmd.approvalKey({ command: 'python -c "print(1)"' }), `agent:${work}:run:python -c "print(1)"`);
   assert.equal(runCmd.approvalKey({ command: 'python -c "import os"' }), `agent:${work}:run:python -c "import os"`);
@@ -462,6 +474,48 @@ test('Undo undoes what the run did (CRLF byte for byte, new files gone) and keep
   assert.equal((await post(`/conversations/${conv.id}/undo`, { messageId: 'nope' })).status, 404);
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
   assert.ok(!existsSync(path.join(dataDir, 'agent-git', conv.id))); // the undo history goes with the run
+});
+
+test('Undo of one reply alone keeps what later runs did, and Go back to a step undoes what came after that step', async (t) => {
+  // two runs: the first changes a.txt then b.txt in two steps, the second changes b.txt and c.txt
+  const twoRuns = async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-steps-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    for (const f of ['a', 'b', 'c']) writeFileSync(path.join(dir, `${f}.txt`), f);
+    const conv = JSON.parse((await post('/conversations', { agentDir: dir, agent: { approval: 'all' } })).text).conversation;
+    const turn = async (steps: [() => void, string][]) => {
+      reply = (b) => {
+        if (!b.tools) return { content: 'Title' };
+        const step = steps.shift();
+        if (!step) return { call: { name: 'finish', args: { summary: 'Done.' } } };
+        step[0](); // what the step does to the folder
+        return { call: { name: 'ws_write', args: { path: step[1], content: 'x' } } };
+      };
+      await post(`/conversations/${conv.id}/messages`, { providerId: 'lm', model: 'small', content: 'go' });
+      return (await lastReply(conv.id)).id as string;
+    };
+    const put = (f: string, s: string) => () => writeFileSync(path.join(dir, f), s);
+    const r1 = await turn([
+      [put('a.txt', 'r1'), 'n1.txt'],
+      [put('b.txt', 'r1'), 'n2.txt'],
+    ]);
+    await turn([[() => (put('b.txt', 'r2')(), put('c.txt', 'r2')()), 'n3.txt']]);
+    const read = (f: string) => (existsSync(path.join(dir, f)) ? readFileSync(path.join(dir, f), 'utf8') : null);
+    return { conv, r1, read };
+  };
+  const alone = await twoRuns();
+  const r = await post(`/conversations/${alone.conv.id}/undo`, { messageId: alone.r1, alone: true });
+  assert.deepEqual(JSON.parse(r.text), { restored: ['a.txt'], removed: ['n1.txt', 'n2.txt'], kept: ['b.txt'] }); // b.txt: the second run changed it again
+  assert.deepEqual(['a.txt', 'b.txt', 'c.txt', 'n1.txt', 'n3.txt'].map(alone.read), ['a', 'r2', 'r2', null, 'x']);
+
+  const back = await twoRuns();
+  assert.deepEqual(await (await fetch(`${base}/conversations/${back.conv.id}/steps?reply=${back.r1}`)).json(), [1, 2]); // finish changed nothing: no step 3
+  const s = await post(`/conversations/${back.conv.id}/undo`, { messageId: back.r1, step: 1 });
+  assert.deepEqual(JSON.parse(s.text), { restored: ['b.txt', 'c.txt'], removed: ['n2.txt', 'n3.txt'], kept: [] });
+  assert.deepEqual(['a.txt', 'b.txt', 'c.txt', 'n1.txt', 'n2.txt'].map(back.read), ['r1', 'b', 'c', 'x', null]); // as step 1 left it
+  const none = await post(`/conversations/${back.conv.id}/undo`, { messageId: back.r1, step: 3 }); // finish changed nothing: no snapshot
+  assert.deepEqual([none.status, JSON.parse(none.text).error], [404, 'This step has no snapshot to go back to']);
+  for (const c of [alone.conv, back.conv]) await fetch(`${base}/conversations/${c.id}`, { method: 'DELETE' });
 });
 
 test('Undo of a run whose end was not marked keeps every file unless the user picks them, and copies no big file that came since', async (t) => {
@@ -612,7 +666,7 @@ test('a call written as text runs, a round without a call gets a reminder, and t
   );
 
   seen.length = 0;
-  reply = (b) => (String(b.messages.at(-1)?.content).startsWith('You called no tool') ? { call: { name: 'finish', args: { summary: 'Done.' } } } : { content: 'I will do it.' });
+  reply = (b) => (String(b.messages.at(-1)?.content).includes('You called no tool') ? { call: { name: 'finish', args: { summary: 'Done.' } } } : { content: 'I will do it.' });
   await ask(conv.id);
   assert.equal(seen.length, 2); // answered, reminded, then it called finish
   assert.equal((await lastReply(conv.id)).stats.finishReason, 'stop');
@@ -620,7 +674,7 @@ test('a call written as text runs, a round without a call gets a reminder, and t
 
   // an answer written as text, then finish with one line: the text is the answer, not folded into the steps
   const lecture = 'Chapter 2 explained. '.repeat(40);
-  reply = (b) => (String(b.messages.at(-1)?.content).startsWith('You called no tool') ? { call: { name: 'finish', args: { summary: 'Explained chapter 2.' } } } : { content: lecture });
+  reply = (b) => (String(b.messages.at(-1)?.content).includes('You called no tool') ? { call: { name: 'finish', args: { summary: 'Explained chapter 2.' } } } : { content: lecture });
   await ask(conv.id);
   const taught = await lastReply(conv.id);
   assert.equal(taught.content, `${lecture.trim()}\n\nExplained chapter 2.`);
@@ -665,7 +719,7 @@ test('approval modes, the step limit, ask_user, a notebook to read, and a run cu
   reply = (b) => (b.tool_choice === 'none' ? { content: 'Out of steps: listed the folder.' } : { call: { name: 'ws_list', args: {} } });
   await ask(limited.id);
   assert.equal(seen.length, 3);
-  assert.match(String(seen[2].messages.at(-1)!.content), /^Tool limit \(1 rounds\) reached/);
+  assert.match(String(seen[2].messages.at(-1)!.content), /^<system-reminder>\nTool limit \(1 rounds\) reached/);
   assert.equal((await lastReply(limited.id)).content, 'Out of steps: listed the folder.');
 
   // ask_user ends the run with a question, and the run shows as waiting for the user
@@ -719,12 +773,12 @@ test('Undo of one file leaves the others, and a later full Undo does only what i
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
 });
 
-test('AGENTS.md goes into the prompt; plan-first asks for every change until a plan is OKd; ids a gateway repeats are made new; finish after unrun code is sent back once', async (t) => {
+test('AGENTS.md goes into the prompt; a /plan task asks for every change until its plan is shown; ids a gateway repeats are made new; finish after unrun code is sent back once', async (t) => {
   const { awaitsDecision, decide } = await import('../../src/tools/index.ts');
   const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-rules-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(path.join(dir, 'AGENTS.md'), 'Build with: make test\nNever touch vendor/');
-  const conv = JSON.parse((await post('/conversations', { agentDir: dir, agent: { approval: 'all', planFirst: true } })).text).conversation;
+  const conv = JSON.parse((await post('/conversations', { agentDir: dir, agent: { approval: 'all', planFirst: true } })).text).conversation; // planFirst: a run saved before the switch went, ignored
   const results = (b: Body) => b.messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
   // the reply being written, once it waits for Allow / Deny
   const waiting = async () => {
@@ -736,15 +790,15 @@ test('AGENTS.md goes into the prompt; plan-first asks for every change until a p
     assert.ok(awaitsDecision(id), 'the run should wait for an approval');
     return id;
   };
-  // turn 1: writes at once, which asks even in "all" mode (no plan OKd yet); denied, it asks the user
+  // turn 1 (/plan): writes at once, which asks even in "all" mode (no plan shown yet); denied, it shows the plan
   seen.length = 0;
-  reply = (b) => (results(b).length ? { call: { name: 'ask_user', args: { question: 'Plan: write main.cpp. OK?' } } } : { call: { name: 'ws_write', args: { path: 'main.cpp', content: 'int main() {}' } } });
-  const turn1 = ask(conv.id);
+  reply = (b) => (results(b).length ? { call: { name: 'ask_user', args: { question: 'Proceed with this plan?', options: ['Proceed', 'Change the plan'], plan: '## Goal\nWrite main.cpp.' } } } : { call: { name: 'ws_write', args: { path: 'main.cpp', content: 'int main() {}' } } });
+  const turn1 = ask(conv.id, '/plan write main.cpp');
   decide(`${await waiting()}/c1`, 'deny');
   await turn1;
   const system = String(seen[0].messages[0].content);
   assert.match(system, /The user's rules for this folder \(AGENTS\.md\): follow them\.\nBuild with: make test/);
-  assert.match(system, /Plan first \(the user turned it on\): .*todo_write .*ask_user .*without "plan" \(a plan document is only for \/plan\)/);
+  assert.doesNotMatch(system, /Plan first/);
   const held = (await lastReply(conv.id)).steps[0].calls[0];
   assert.deepEqual([held.id, held.status, held.once], ['c1', 'denied', true]); // once: its card has no Always allow
   assert.ok(!existsSync(path.join(dir, 'main.cpp')));
@@ -753,7 +807,7 @@ test('AGENTS.md goes into the prompt; plan-first asks for every change until a p
   seen.length = 0;
   const before = (b: Body) => results(b).length - results(seen[0]).length; // this turn's results
   reply = (b) => (before(b) === 0 ? { call: { name: 'ws_write', args: { path: 'main.cpp', content: 'int main() {}' } } } : { call: { name: 'finish', args: { summary: `Done after ${before(b)}.` } } });
-  await ask(conv.id, 'OK');
+  await ask(conv.id, 'Proceed');
   assert.equal(readFileSync(path.join(dir, 'main.cpp'), 'utf8'), 'int main() {}');
   assert.equal(seen.length, 3);
   assert.match(String(seen[2].messages.at(-1)!.content), /^Not finished: you changed main\.cpp and have not built, run or tested it/);
@@ -761,14 +815,20 @@ test('AGENTS.md goes into the prompt; plan-first asks for every change until a p
   assert.equal(turn2.content, 'Done after 2.');
   // the mock gave this write the id c1 again, as DeepSeek through 9Router does: it gets one of its own
   assert.notEqual(turn2.steps[0].calls[0].id, 'c1');
-  // a new task in the same chat: its changes ask again until its plan is OKd
+  // a task without /plan goes ahead as the approval mode says, even with planFirst kept on the run
   seen.length = 0;
-  reply = () => ({ call: { name: 'ws_write', args: { path: 'b.cpp', content: '' } } });
-  const turn3 = ask(conv.id, 'Now add b.cpp');
-  const id3 = await waiting();
-  await post(`/messages/${id3}/stop`, {});
-  await turn3;
-  assert.ok(!existsSync(path.join(dir, 'b.cpp')));
+  reply = (b) => (before(b) === 0 ? { call: { name: 'ws_write', args: { path: 'b.txt', content: 'b' } } } : { call: { name: 'finish', args: { summary: 'Added.' } } });
+  await ask(conv.id, 'Now add b.txt');
+  assert.equal(readFileSync(path.join(dir, 'b.txt'), 'utf8'), 'b');
+  // a new /plan task: its changes ask again until its plan is shown, and a question without a plan does not count
+  seen.length = 0;
+  reply = (b) => (before(b) === 0 ? { call: { name: 'ask_user', args: { question: 'C or C++?', options: ['C', 'C++'] } } } : { call: { name: 'ws_write', args: { path: 'c.cpp', content: '' } } });
+  await ask(conv.id, '/plan add c.cpp');
+  const turn4 = ask(conv.id, 'C++');
+  const id4 = await waiting();
+  await post(`/messages/${id4}/stop`, {});
+  await turn4;
+  assert.ok(!existsSync(path.join(dir, 'c.cpp')));
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
 });
 
@@ -784,14 +844,14 @@ test('the money limit stops a run at the model price, and says when no price is 
   seen.length = 0;
   await ask(conv.id);
   assert.equal(seen.length, 2); // the first round already cost $0.02: its calls are not run, and it answers
-  assert.match(String(seen[1].messages.at(-1)!.content), /^Money limit \(\$0\.01\) reached/);
+  assert.match(String(seen[1].messages.at(-1)!.content), /^<system-reminder>\nMoney limit \(\$0\.01\) reached/);
   assert.equal((await lastReply(conv.id)).content, 'Stopped for money.');
   run("DELETE FROM model_prices WHERE provider_id = 'lm'");
 });
 
 test('a message sent while a run works goes in before its next step, and stays in the history', async () => {
   const { decide } = await import('../../src/tools/index.ts');
-  const conv = await newRun(); // asks before writing: the run waits there, and the message is sent meanwhile
+  const conv = await newRun({ agent: { approval: 'ask', planModel: 'big' } }); // asks before writing: the run waits there, and the message is sent meanwhile
   seen.length = 0;
   reply = (b) => (b.messages.some((m) => m.role === 'tool') ? { call: { name: 'finish', args: { summary: 'Wrote y.txt.' } } } : { call: { name: 'ws_write', args: { path: 'x.txt', content: 'x' } } });
   const running = ask(conv.id, 'Write x.txt');
@@ -806,6 +866,7 @@ test('a message sent while a run works goes in before its next step, and stays i
   await running;
   assert.equal(seen.length, 2);
   assert.deepEqual(seen[1].messages.slice(-1), [{ role: 'user', content: `${MIDRUN}\nCall it y.txt instead` }]);
+  assert.deepEqual(seen.map((s) => s.model), ['big', 'big']); // the step that takes the message in is a planning one
   // what to do with it: a stop ends the work, a new task replaces it, more is added to it
   assert.match(MIDRUN, /^The user says, while you work\. If it tells you to stop.*stop now: no more changes or commands.*call finish.*drop the task.*do both.*take it into account from now on:$/);
   const steps = (await lastReply(conv.id)).steps;
@@ -816,6 +877,50 @@ test('a message sent while a run works goes in before its next step, and stays i
   reply = () => ({ call: { name: 'finish', args: { summary: 'ok' } } });
   await ask(conv.id, 'Thanks');
   assert.ok(seen[0].messages.some((m) => m.role === 'user' && String(m.content).endsWith('Call it y.txt instead')));
+});
+
+test('what the user types with a No goes to the model in that call\'s result, not into the chat', async () => {
+  const { decide } = await import('../../src/tools/index.ts');
+  const conv = await newRun();
+  seen.length = 0;
+  reply = (b) => (b.messages.some((m) => m.role === 'tool') ? { call: { name: 'finish', args: { summary: 'ok' } } } : { call: { name: 'ws_write', args: { path: 'x.txt', content: 'x' } } });
+  const running = ask(conv.id, 'Write x.txt');
+  let replyId = '';
+  for (let i = 0; i < 50 && !replyId; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    replyId = (await (await fetch(`${base}/conversations/${conv.id}`)).json()).active ?? '';
+  }
+  await untilAsked(replyId);
+  decide(`${replyId}/c1`, 'deny', '  Call it y.txt instead  ');
+  await running;
+  const tool = seen[1].messages.find((m) => m.role === 'tool');
+  assert.equal(tool?.content, 'The user denied this tool call and said: Call it y.txt instead');
+  assert.ok(!seen[1].messages.some((m) => m.role === 'user' && String(m.content).includes('Call it y.txt'))); // not a message in the chat
+  const steps = (await lastReply(conv.id)).steps;
+  assert.equal(steps[0].calls[0].result, 'The user denied this tool call and said: Call it y.txt instead');
+  assert.equal(steps[1].said, undefined);
+});
+
+test('the planning model also takes the step after finish was sent back, and every 12th step of a long run', async () => {
+  const conv = await newRun({ agent: { approval: 'all', planModel: 'big' } });
+  seen.length = 0;
+  // 13 reads, then finish twice: the first is sent back (a todo step is still open), the second is taken
+  reply = (b) => {
+    const n = b.messages.filter((m) => m.role === 'tool').length;
+    if (n === 0) return { call: { name: 'todo_write', args: { todos: [{ text: 'List', status: 'in_progress' }] } } };
+    if (n <= 13) return { call: { name: 'ws_list', args: { pattern: `*${n}*` } } }; // never the same call twice
+    if (n === 14) return { call: { name: 'finish', args: { summary: 'Done.' } } };
+    if (n === 15) return { call: { name: 'todo_write', args: { todos: [{ text: 'List', status: 'completed' }] } } };
+    return { call: { name: 'finish', args: { summary: 'Done.' } } };
+  };
+  await ask(conv.id, 'List the folder');
+  const models = seen.map((b) => b.model);
+  assert.match(String(seen[15].messages.at(-1)?.content), /^Not finished: /); // the first finish was sent back
+  assert.equal(models[0], 'big'); // step 1
+  assert.equal(models[12], 'big'); // step 13: 12 steps on
+  assert.deepEqual(models.slice(1, 12), Array(11).fill('small'));
+  assert.equal(models[15], 'big'); // the step after finish was sent back
+  assert.equal((await lastReply(conv.id)).content, 'Done.');
 });
 
 test('planning rounds use the planning model; a run still too long is summarized once; big files stay out of Undo', async (t) => {
@@ -1058,21 +1163,69 @@ test('unchecked code stays flagged when run_command fails and clears only on exi
   const blocked = await call('finish', { summary: 'Done.' });
   assert.equal(blocked.ok, false);
   assert.match(blocked.text, /you changed src\/check\.cpp/);
-  const okCmd = await call('run_command', { command: 'node -e "process.exit(0)"' });
+  writeFileSync(path.join(work, 'src', 'check.js'), 'process.exit(0);');
+  const okCmd = await call('run_command', { command: 'node src/check.js' });
   assert.equal(okCmd.ok, true);
   assert.equal((await call('finish', { summary: 'Done.' })).ok, true);
   rmSync(path.join(work, 'src', 'check.cpp'));
+  rmSync(path.join(work, 'src', 'check.js'));
 });
 
 test('a command that only looks, installs or prints a version is not a check; a build, run or test is', () => {
-  for (const c of ['git status', 'git diff && git log -3', 'ls src', 'Get-Content a.txt | Select-String x', 'npm install', 'pnpm add zod', 'yarn', 'pip install -r requirements.txt', 'python -m pip install requests', 'node --version', 'python -V', 'mkdir out', 'echo done', 'cd client', '', '   '])
+  for (const c of ['git status', 'git diff && git log -3', 'ls src', 'Get-Content a.txt | Select-String x', 'npm install', 'pnpm add zod', 'yarn', 'pip install -r requirements.txt', 'python -m pip install requests', 'node --version', 'python -V', 'mkdir out', 'echo done', 'cd client', '', '   ',
+    // prints only what it was told: a model could pass finish with it
+    `node -e "console.log('ok')"`, 'python -c "print(1)"', 'npm test; exit 0', '"done"', 'exit'])
     assert.equal(isCheck(c), false, c);
   // the exit code is the last statement's or the pipe's last program's, so a test there proves nothing: DeepSeek ran
   // "node test.js; git status --short", the test failed and the command still gave exit code 0
   for (const c of ['node test.js; git status --short', 'npm test\ngit diff', 'npm test || echo failed', 'npm test 2>&1 | Select-Object -Last 20', 'python test.py | tail -5'])
     assert.equal(isCheck(c), false, c);
-  for (const c of ['npm test', 'pnpm --filter server test', 'g++ main.cpp -o main.exe && ./main.exe', 'python test.py', 'npx tsc --noEmit', 'cd client && npm run build', 'curl http://localhost:3000/api', '.\\main.exe', 'git status; npm test', 'node -e "process.exit(0)"', 'cargo test', 'go build ./...'])
+  for (const c of ['npm test', 'pnpm --filter server test', 'g++ main.cpp -o main.exe && ./main.exe', 'python test.py', 'npx tsc --noEmit', 'cd client && npm run build', 'curl http://localhost:3000/api', '.\\main.exe', 'git status; npm test', `node -e "require('./src/app.js').run()"`, 'python -c "import app; app.main()"', '"C:\\tools\\app.exe" --check', 'cargo test', 'go build ./...'])
     assert.equal(isCheck(c), true, c);
+});
+
+test("the Files tab finds a text in the folder's files, line by line", async () => {
+  const conv = await newRun();
+  const r = await (await fetch(`${base}/conversations/${conv.id}/grep?q=${encodeURIComponent('RETURN 1')}`)).json();
+  assert.deepEqual(r.hits.find((h: { path: string }) => h.path === 'src/main.cpp'), { path: 'src/main.cpp', line: 2, text: 'return 1;' });
+  assert.equal(r.more, false);
+  assert.equal((await fetch(`${base}/conversations/${conv.id}/grep?q=x`)).status, 400); // too short to look for
+  await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
+});
+
+test("a project's own checks: a check script or a test, build or type tool, however it is started", () => {
+  const scripts = new Set(['test', 'build']);
+  for (const c of ['npm test', 'npm t', 'cd client && npm run build', 'npx tsc --noEmit -p .', 'npx tsx --test "tests/**/*.test.ts"', 'python -m pytest -q', 'pytest tests/test_a.py', 'cargo test', 'go vet ./...', 'dotnet build', 'yarn build'])
+    assert.equal(isProjectCheck(c, scripts), true, c);
+  for (const c of ['node app.js', 'npm run start', 'npm install', 'python main.py', 'curl http://localhost:3000', 'npm test | tail -5', 'npm test; git status', 'git status'])
+    assert.equal(isProjectCheck(c, scripts), false, c);
+});
+
+test("with the project's own checks, finish wants one of them passed after the change, and says when it was let through without", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'trev-checks-'));
+  writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'node test.js', build: 'node test.js', start: 'node a1.js' } }));
+  mkdirSync(path.join(dir, 'api'));
+  writeFileSync(path.join(dir, 'api', 'Cargo.toml'), '');
+  mkdirSync(path.join(dir, 'node_modules', 'x'), { recursive: true });
+  writeFileSync(path.join(dir, 'node_modules', 'x', 'package.json'), JSON.stringify({ scripts: { test: 'x' } })); // not the project's
+  writeFileSync(path.join(dir, 'test.js'), 'process.exit(1)');
+  assert.deepEqual(projectChecks([dir]).names, ['npm test', 'npm run build', 'cargo test (in api)']);
+  assert.deepEqual(projectChecks([mkdtempSync(path.join(tmpdir(), 'trev-none-'))]).names, []);
+  const t = new Map(agentTools(dir, 'all'));
+  const call = (name: string, a: Record<string, unknown>) => t.get(name)!.run(a, none);
+  await call('ws_write', { path: 'a1.js', content: 'console.log(1)' });
+  assert.equal((await call('run_command', { command: 'node a1.js' })).ok, true); // ran, but it is not the project's check
+  assert.match((await call('finish', { summary: 'Done.' })).text, /have not run the project's checks since\. Run them with run_command and fix what fails: npm test, npm run build, cargo test \(in api\)\. Running one file/);
+  await call('ws_write', { path: 'a2.js', content: 'console.log(2)' }); // a new change is asked about again
+  assert.equal((await call('run_command', { command: 'npm test' })).ok, false);
+  assert.match((await call('finish', { summary: 'Done.' })).text, /the project's check `npm test` failed since\. Fix what fails \(the code, not the test\)/);
+  const through = await call('finish', { summary: 'Done.' });
+  assert.deepEqual([through.ok, through.text], [true, 'Done.\n\nNot checked: `npm test` failed after the last change.']);
+  writeFileSync(path.join(dir, 'test.js'), 'process.exit(0)');
+  await call('ws_write', { path: 'a3.js', content: 'console.log(3)' });
+  assert.equal((await call('run_command', { command: 'npm test' })).ok, true);
+  assert.deepEqual(await call('finish', { summary: 'Done.' }), { ok: true, text: 'Done.' });
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test('finish counts as checked only a build, run or test that passed, or a page opened since the change, not git, a version or a server start', async () => {
@@ -1106,11 +1259,13 @@ test('finish counts as checked only a build, run or test that passed, or a page 
   assert.equal(await blocked(), true, 'a page opened before the change is no check');
   // a background test that ended with exit code 0, read with command_output
   await change(6);
-  const ran = await call('run_command', { command: 'node -e "process.exit(0)"', background: true });
+  writeFileSync(path.join(work, 'src', 'bg-check.js'), 'process.exit(0);');
+  const ran = await call('run_command', { command: 'node src/bg-check.js', background: true });
   const done = /as (bg\d+)/.exec(ran.text)![1];
   for (let i = 0; i < 100 && !/exit code: 0/.test((await call('command_output', { id: done })).text); i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal(await blocked(), false, 'a background run that ended with 0 is a check');
   rmSync(path.join(work, 'src', 'look.cpp'));
+  rmSync(path.join(work, 'src', 'bg-check.js'));
 });
 
 test('coding agent run omits nb_* tools when notebooks switch is off and prompt does not mention notebooks', async () => {
@@ -1191,18 +1346,21 @@ test('command_wait parks a run; it goes on by itself when the command prints wha
   const lastTool = (b: Body) => String(b.messages.findLast((m) => m.role === 'tool')?.content ?? '');
   const view = async () => (await fetch(`${base}/conversations/${conv.id}`)).json();
   seen.length = 0;
-  // BUILT after the 3 s a start waits for output: the run must wait for it
+  // BUILT only once the test makes the file `go`: a timed print raced the parked check when the whole suite loads the machine
+  const go = path.join(work, 'go');
+  rmSync(go, { force: true });
   reply = (b) => {
     if (lastUser(b).startsWith('[Background update]')) return { call: { name: 'finish', args: { summary: 'Built.' } } };
     const bg = /background as (bg\d+)/.exec(lastTool(b))?.[1];
     if (bg) return { call: { name: 'command_wait', args: { id: bg, until: 'BUILT', minutes: 5 } } };
-    return { call: { name: 'run_command', args: { command: 'node -e "setTimeout(() => console.log(\'BUILT\'), 3500); setTimeout(() => {}, 4000)"', background: true } } };
+    return { call: { name: 'run_command', args: { command: 'node -e "setInterval(() => { if (require(\'fs\').existsSync(\'go\')) { console.log(\'BUILT\'); setTimeout(() => process.exit(), 300); } }, 100)"', background: true } } };
   };
   await ask(conv.id, 'Build it');
   const parked = await view();
   assert.equal(parked.messages.at(-1).stats.finishReason, 'wait');
   assert.equal(parked.waiting.reply, parked.messages.at(-1).id);
   assert.match(parked.waiting.command, /^node -e/);
+  writeFileSync(go, '');
   // it goes on by itself: the news as a message, then a reply that finishes
   let after = parked;
   for (let i = 0; i < 100 && (after.active || !after.messages.at(-1).content.startsWith('Built.')); i++) {
@@ -1212,6 +1370,7 @@ test('command_wait parks a run; it goes on by itself when the command prints wha
   assert.match(after.messages.at(-2).content, /^\[Background update\] bg\d+ printed what you waited for \(BUILT\)\.\n\[bg\d+\] [\s\S]*BUILT/);
   assert.match(after.messages.at(-1).content, /^Built\./); // it may still be running a moment after BUILT
   assert.equal(after.waiting, null);
+  rmSync(go, { force: true });
   // Cancel wait: parked again on a long command, then cancelled; the command is stopped by hand
   seen.length = 0;
   reply = (b) => {
@@ -1236,4 +1395,51 @@ test("agent commands do not get the app's own PORT, but keep one the user set", 
   process.env.PORT = '5199';
   assert.equal(RUN_ENV().PORT, '5199');
   assert.equal(RUN_ENV().NO_COLOR, '1');
+});
+
+test('agent commands and skill scripts do not get variables named like keys, tokens or passwords', async (t) => {
+  const { withoutSecrets } = await import('../../src/tools/skills.ts');
+  const names = ['OPENAI_API_KEY', 'GITHUB_TOKEN', 'DB_PASSWORD', 'AWS_SECRET_ACCESS_KEY', 'TREV_PLAIN'];
+  const was = names.map((n) => process.env[n]);
+  t.after(() => names.forEach((n, i) => (was[i] === undefined ? delete process.env[n] : (process.env[n] = was[i]))));
+  for (const n of names) process.env[n] = 'x';
+  const env = RUN_ENV();
+  for (const n of names.slice(0, 4)) assert.equal(env[n], undefined, n);
+  assert.equal(env.TREV_PLAIN, 'x');
+  assert.ok(env.PATH ?? env.Path); // what commands need to run stays
+  assert.equal(process.env.GITHUB_TOKEN, 'x'); // the app's own env is left as it was
+  assert.deepEqual(withoutSecrets({ API_KEY: 'a', HOME: 'h', session_id: 's' }), { HOME: 'h' });
+});
+
+test('the browser opens a site of the web only once the user says yes to it, also in Auto edits, and never in Local only mode', async () => {
+  const { decide } = await import('../../src/tools/index.ts');
+  const { setLocalOnlyMode } = await import('../../src/chat/privacy.ts');
+  const conv = await newRun({ agent: { approval: 'edits' } });
+  const tool = (name: string) => JSON.stringify(seen[0].tools!.find((t) => t.function.name === name));
+  reply = (b) => (b.messages.at(-1)?.role === 'tool' ? { call: { name: 'finish', args: { summary: 'ok' } } } : { call: { name: 'browser_open', args: { url: 'https://example.com/' } } });
+  seen.length = 0;
+  const running = ask(conv.id, 'Open https://example.com in the browser');
+  let replyId = '';
+  for (let i = 0; i < 50 && !replyId; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    replyId = (await (await fetch(`${base}/conversations/${conv.id}`)).json()).active ?? '';
+  }
+  await untilAsked(replyId); // Auto edits lets the browser through on this computer, not to a site of the web
+  decide(`${replyId}/c1`, 'deny');
+  await running;
+  assert.match(tool('browser_open'), /or a page of the web that needs one/);
+  assert.match(tool('screenshot'), /or of a page of the web/);
+  assert.equal((await lastReply(conv.id)).steps[0].calls[0].status, 'denied');
+
+  setLocalOnlyMode(true);
+  try {
+    seen.length = 0;
+    await ask(conv.id, 'Open https://example.com in the browser'); // nothing to ask: refused when run
+    assert.match(tool('browser_open'), /LOCALHOST AND WORKSPACE FILES ONLY \(the web is off: Local only mode\)/);
+    assert.doesNotMatch(tool('screenshot'), /page of the web/);
+    assert.ok(!seen[0].tools!.some((t) => t.function.name === 'web_fetch'));
+    assert.match(String(seen[1].messages.findLast((m) => m.role === 'tool')?.content), /the web is off for this chat \(Local only mode\)/);
+  } finally {
+    setLocalOnlyMode(false);
+  }
 });

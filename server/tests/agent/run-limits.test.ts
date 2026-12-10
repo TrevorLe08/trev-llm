@@ -40,6 +40,8 @@ test('a git command that only reads needs no approval; one that writes, chains o
     'git -C .. status',
     'git log $(whoami)',
     'git diff --ext-diff',
+    'git diff "--no-index" a b',
+    "git diff '--output=out.txt'",
   ])
     assert.notEqual(run.approvalKey({ command: c }), null, c);
   assert.equal(readOnlyGit('git status', tmpdir()), false); // not a repository
@@ -50,11 +52,13 @@ test('a git command that only reads needs no approval; one that writes, chains o
 
 test('a command past the default limit goes on in the background; one with timeout_s is stopped at it', async () => {
   const tools = new Map(agentTools(repo, 'all'));
-  const go = async (name: string, a: Record<string, unknown>) => (await tools.get(name)!.run(a, new AbortController().signal)).text;
+  const go = async (name: string, a: Record<string, unknown>, sig = new AbortController().signal) => (await tools.get(name)!.run(a, sig)).text;
   const slow = 'node -e "console.log(\'started\'); setTimeout(() => console.log(\'done\'), 4000)"';
-  const moved = await go('run_command', { command: slow });
+  const ac = new AbortController();
+  const moved = await go('run_command', { command: slow }, ac.signal);
   assert.match(moved, /^Still running after 2\.5 s, so it goes on in the background as (bg\d+)/);
   assert.match(moved, /So far:\nstarted/);
+  ac.abort(); // aborting the original call after moving to background must NOT kill the background job
   const id = /as (bg\d+)/.exec(moved)![1];
   const end = await go('command_output', { id, wait_s: 10, until: 'done' });
   assert.match(end, /done/);

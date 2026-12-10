@@ -20,16 +20,17 @@ export default function CreatedFiles({ conversationId, rounds }: { conversationI
   const [opened, setOpened] = useState<string | null>(null);
   const [, setParams] = useSearchParams();
   const inPanel = !!useMatch('/trevs/:projectId/chat/:conversationId') && !useStore((s) => s.narrow);
-  const open = (id: string) => (inPanel ? setParams((p) => (p.set('file', id), p), { replace: true }) : setOpened(id));
+  const open = (f: { id: string; path: string }) => (inPanel ? setParams((p) => (p.set('file', f.id), p), { replace: true }) : setOpened(f.path)); // by path: a new version has a new id
   const made = rounds
     .flatMap((r) => r.calls)
-    .filter((c) => (c.name === 'project_create_file' || c.name === 'image_create') && c.status === 'done')
+    .filter((c) => (c.name === 'project_create_file' || c.name === 'project_edit_file' || c.name === 'project_replace' || c.name === 'image_create') && c.status === 'done')
     .map((c) => c.file ?? { id: '', path: pathFromResult(c.result) ?? '' })
-    .filter((f) => f.path);
+    .filter((f, i, all) => f.path && all.findLastIndex((g) => g.path === f.path) === i); // a file saved twice in a reply: one card, its last
   if (!projectId || !made.length) return null;
-  // matched against the project now: the file may have been removed or made a source since
-  const current = (f: { id: string; path: string }) => project?.files.find((x) => (f.id ? x.id === f.id : x.path === f.path));
-  const openedFile = project?.files.find((x) => x.id === opened);
+  // matched against the project now: the file may have been removed or made a source since, or changed (a new version
+  // has a new id, at the same path)
+  const current = (f: { id: string; path: string }) => project?.files.find((x) => x.id === f.id) ?? project?.files.find((x) => x.path === f.path);
+  const openedFile = project?.files.find((x) => x.path === opened);
 
   return (
     <div className="flex flex-wrap gap-2">
@@ -40,7 +41,7 @@ export default function CreatedFiles({ conversationId, rounds }: { conversationI
             key={`${f.path}-${i}`}
             type="button"
             disabled={!file}
-            onClick={() => file && open(file.id)}
+            onClick={() => file && open(file)}
             className="rounded-lg text-left transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-50 [&>div]:bg-transparent"
             title={file ? `Open ${f.path}` : project ? `${f.path} was removed from the Trev` : f.path}
           >

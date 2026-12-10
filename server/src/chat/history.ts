@@ -23,7 +23,7 @@ export const oldResult = (s = '') =>
 // to do with it, as Codex and Muse Code are told: a "stop" or "not like that" ends the work at once, a new task replaces
 // the old, more to do is added to it.
 export const MIDRUN =
-  'The user says, while you work. If it tells you to stop, or that what you are doing is not wanted, stop now: no more changes or commands for it; call finish with a short reply, or ask_user if you cannot tell what they want instead. If it asks for something else in place of the task, drop the task and do that. If it adds to the task, do both. Otherwise take it into account from now on:';
+  'The user says, while you work. If it tells you to stop, or that what you are doing is not wanted, stop now: no more changes or commands for it; call finish with a short reply, or ask_user if you cannot tell what they want instead. If it asks for something else in place of the task, drop the task and do that. If it adds to the task, do both. If it only asks how it is going, keep working: your steps and checklist show it. Otherwise take it into account from now on:';
 export const midRun = (said: string[] = []) => said.map((t): ChatCompletionMessageParam => ({ role: 'user', content: `${MIDRUN}\n${t}` }));
 
 // A past tool-using reply is replayed as real tool messages when tools are on; otherwise (other model, tools off)
@@ -37,7 +37,7 @@ function assistantHistory(m: MessageRow, nativeTools: boolean, thoughts: boolean
   if (!rounds) return [{ role: 'assistant', content: m.content }];
   if (!nativeTools) {
     const text = rounds
-      .flatMap((r) => [...(r.said ?? []).map((t) => `[Người dùng nhắn giữa chừng: ${t}]`), r.content, ...r.calls.map((c) => `[Đã gọi tool ${c.name}(${c.args}) → ${oldResult(c.result)}]`)])
+      .flatMap((r) => [...(r.said ?? []).map((t) => `[The user said mid-run: ${t}]`), r.content, ...r.calls.map((c) => `[Called tool ${c.name}(${c.args}) → ${oldResult(c.result)}]`)])
       .filter(Boolean)
       .join('\n\n');
     return [{ role: 'assistant', content: text }];

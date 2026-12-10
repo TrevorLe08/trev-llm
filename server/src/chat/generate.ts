@@ -10,7 +10,7 @@ import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { EFFORTS, capEffort, effortParams, getProvider, oneLower, listModels, listModelsWithState, type Effort, type ModelInfo } from '../models/providers.ts';
 import { ThinkSplitter, isMisroutedProgressNote } from '../models/reasoning.ts';
-import { PLAN_KEY, allowAlways, approvalKey, buildToolset, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
+import { PLAN_KEY, allowAlways, approvalKey, buildToolset, deniedText, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
 import { SKILL_TOKEN } from '../tools/skills.ts';
 import { AUTO_COMPACT_RATIO, aboutUser, estMessages, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
@@ -18,7 +18,7 @@ import { chatPictures, folderPictures, imageTool, saveUpload, trevPictures } fro
 import { NOT_RUN, midRun, thoughtOf, toApiMessages, toolCallParams } from './history.ts';
 import { sendAssistantThoughts, vendorOf } from '../models/vendors.ts';
 import { checkCites, flagSuspectCites, getNotebook, notebookContext, notebookTools, withFound, type Cite, type NotebookPlan } from './notebooks.ts';
-import { fileBudget, getProject, projectContext, projectTools, withProjectImages } from './projects.ts';
+import { draftOf, fileBudget, getProject, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
 import { checkPaidRequest, guardOf } from './paid-guard.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
@@ -30,21 +30,23 @@ import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
 import { nameChat } from './titles.ts';
 import { searchQueries } from '../rag/queries.ts';
-import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT } from './ui-blocks.ts';
+import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT, UI_PROMPT_LAZY, uiFormatTool } from './ui-blocks.ts';
 import { screenshotTool } from '../agent/screenshot.ts';
 import { browserTools } from '../agent/browser.ts';
-import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentPrompt, agentTools, dropOldResults, folderRuleItems, pruneOldImages, today, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
+import { PLAN_COMMAND } from '../agent/commands.ts';
+import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentParts, agentTools, dropOldResults, folderRuleItems, pruneOldImages, reminder, resolveCommandCwd, today, workspaceRoots, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { findSourcesTool } from './web-research.ts';
 import { appAgentTools, appPrompt } from '../agent/app.ts';
 import { callFromText, canonicalCall, normalizeToolResult } from '../agent/repair.ts';
-import { gitDir, markEnd, snapshot } from '../agent/snapshot.ts';
+import { gitDir, markEnd, READ_ONLY_TOOL, snapshot, stepTag } from '../agent/snapshot.ts';
 import { existsSync } from 'node:fs';
 import { savePlan } from '../agent/plans.ts';
 import { subAgentTool, type SubRound } from '../agent/sub.ts';
 import { WEB_PROMPT, webTools } from '../agent/web.ts';
 import { planChoice, resolveAgentModel, resolveRequestedSubModel, subChoice } from '../agent/models.ts';
-import { conversationDirs } from '../routes/agent-projects.ts';
+import { conversationDirs, projectDirs } from '../routes/agent-projects.ts';
+import { branchSlug, createWorktrees, worktreeNote } from '../agent/worktree.ts';
 import { localOnlyMode } from './privacy.ts';
 
 // run_command's command, '' when its arguments are not JSON (runTool then refuses it)
@@ -53,6 +55,14 @@ const commandOf = (c: ToolCall) => {
     return String(JSON.parse(c.args || '{}').command ?? '');
   } catch {
     return '';
+  }
+};
+// the folder run_command runs in (its "folder" in a run over several), whose package.json its scripts come from
+const commandCwd = (c: ToolCall, folders: string[] | null) => {
+  try {
+    return resolveCommandCwd(workspaceRoots(folders), JSON.parse(c.args || '{}').folder);
+  } catch {
+    return undefined; // no folder, or a bad one: runTool reports it
   }
 };
 const AUTO_COMPACT = 0.5; // an agent task compacts the runs before it once they fill this share of its context budget
@@ -101,7 +111,8 @@ const RETRY_MS = Number(process.env.AGENT_RETRY_MS ?? 2000);
 const REPEATS = 3; // the same call with the same result this many times: the model is told it goes in circles (DeepSeek Harness's repeat-tool-reminder)
 const RESUMMARIZE = 5; // steps before a long run may be summarized again: a summary that did not make it short enough is not written on every step
 // Model-facing: a tool call whose arguments stopped mid-JSON because the reply hit max_tokens.
-const CUT_CALL = 'Your reply hit the output limit, so this call arrived cut off and was not run. Send less in one call: write the first part of a long file with ws_write, then add the rest with ws_edit.';
+const PLAN_EVERY = 12; // steps between the planning rounds of a long run
+const CUT_CALL = 'Your reply hit the output limit, so this call arrived cut off and was not run. Send less in one call: write the first part of a long file with ws_write, then add the rest with ws_write append: true.';
 const parses = (json: string) => {
   try {
     JSON.parse(json || '{}');
@@ -216,7 +227,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
   if (first) await nameChat(conv, first, assistantId, AbortSignal.any([ac.signal, AbortSignal.timeout(30_000)]));
   // without it Undo treats later changes as the run's (snapshot.ts); a chat deleted while it ran has none to keep
   if (snapped && get('SELECT 1 FROM conversations WHERE id = ?', conv.id))
-    await markEnd(conv.id, conversationDirs(conv)).catch((err: Error) => send('error', { message: `The end of this run could not be saved for Undo (${err.message}): Undo will keep the files changed since it started.` }));
+    await markEnd(conv.id, conversationDirs(conv), assistantId).catch((err: Error) => send('error', { message: `The end of this run could not be saved for Undo (${err.message}): Undo will keep the files changed since it started.` }));
   // said too late for any step (no await from here to endJob, after which /say answers 409)
   for (const text of job.inbox.splice(0)) send('error', { message: `The run ended before it read your message "${text.slice(0, 80)}": send it again as a new message.` });
   if (parked && !ac.signal.aborted) park(parked); // before `done`, so the view it sends says the run waits
@@ -335,6 +346,17 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
   }
 
   async function reply() {
+    // Run settings → Worktree: the first task makes the run's worktrees, on a branch named after it; with none made
+    // (no folder in a git repository) it works in the folders as before
+    const wtOpts = conv.agent_dir && !compact && !conv.agent_worktrees ? agentOptions(conv.agent_json) : null;
+    if (wtOpts?.worktree) {
+      send('phase', { label: 'Making a git worktree for this run…' });
+      const task = history.findLast((m) => m.role === 'user')?.content ?? '';
+      const made = await createWorktrees(conv.id, projectDirs(conv), branchSlug(task, conv.id.slice(0, 8), wtOpts.worktreePrefix), wtOpts.worktreeBases);
+      conv.agent_worktrees = JSON.stringify(made);
+      run('UPDATE conversations SET agent_worktrees = ? WHERE id = ?', conv.agent_worktrees, conv.id);
+      if (made.length) send('start', view(conv.id));
+    }
     const dirs = conversationDirs(conv);
     const hasFolders = dirs.length > 0;
     const folders = hasFolders ? dirs : null;
@@ -372,30 +394,35 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     };
     const nbChat = !!conv.notebook_id && !agent;
     if (!compact) history = await compactBefore(history, !!agent);
-    // plan-first: a reply of this task asked the user (ask_user) and they answered, so the plan has been shown. A reply
-    // that finished ends the task: the next message is a new one, whose plan is shown again.
+    // /plan: a task the user began with /plan; until a reply of it showed the plan (ask_user's "plan"), every change,
+    // command and page action asks the user whatever the approval mode (PLAN_KEY), so the plan is seen before anything
+    // changes even when the model does not wait. A reply that finished ends the task.
     // With it, the task's checklist as its last todo_write left them: a call of this reply with only "advance" moves on
     // from it, and finish checks the steps not done (agent/tools.ts).
+    let planTask = false;
     let planShown = false;
     let todo: Todo[] = [];
     // every tool call id this chat used: a gateway (DeepSeek through 9Router) sends the same id again in later rounds and
     // replies, and an approval or a saved plan keyed by it then belongs to two calls
     const usedIds = new Set<string>();
     for (const m of history) {
+      if (m.role === 'user' && PLAN_COMMAND.test(m.content)) (planTask = true), (planShown = false);
       if (m.role !== 'assistant') continue;
       for (const c of (m.steps_json ? (JSON.parse(m.steps_json) as Round[]) : []).flatMap((r) => r.calls)) {
         usedIds.add(c.id);
         if (c.name === 'todo_write' && c.status === 'done' && parses(c.args)) todo = todoList(JSON.parse(c.args || '{}'), todo) ?? todo;
+        if (c.name === 'ask_user' && c.status === 'done' && parses(c.args) && String(JSON.parse(c.args || '{}').plan ?? '').trim()) planShown = true;
       }
       const end = m.stats_json ? JSON.parse(m.stats_json).finishReason : undefined;
       if (end === 'stop') {
-        planShown = false;
+        planTask = planShown = false;
         todo = [];
-      } else planShown ||= end === 'ask';
+      }
     }
+    const mustPlan = !!agent && planTask && !planShown;
     // a notebook's or Trev's tools; an agent run may have one of them to read from, besides its folder
     const attachedTools = () =>
-      conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false), ...(agent ? [] : imageTool(trevPictures(conv.project_id), conv))]
+      conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false, assistantId), ...(agent ? [] : imageTool(trevPictures(conv.project_id), conv))]
       : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites, () => info?.vision !== false, conv), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui, conv), ...(localOnlyMode() ? [] : [findSourcesTool(conv.notebook_id, () => ({ provider, model }))])]
       : [];
     // an agent reads the web, unless nothing may leave this computer (local-only mode, or a local-only Trev attached)
@@ -426,18 +453,21 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     let subInfos: ModelInfo[] | undefined;
     let subInfo: ModelInfo | undefined;
     const invokedSkills = new Set(history.flatMap((m) => (m.role === 'user' ? [...m.content.matchAll(SKILL_TOKEN)].map((x) => x[1]) : [])));
+    // A model on this computer gets the ```ui shapes from ui_format when it draws: its context is small and nothing is
+    // billed for the extra round; a cloud model keeps them in its cached prompt, which costs it little.
+    const uiLazy = !!s.ui && !compact && !agent && conv.agent_dir === null && (provider.location === 'local' || provider.kind === 'llamacpp');
     const toolset = withEntries(
       // a notebook chat answers from its sources: no MCP, and a skill only once the user names it with /name
-      withTools ? await (nbChat ? buildToolset(false, invokedSkills, false) : buildToolset(agent ? { approval: liveApproval, mustPlan: agent.planFirst && !planShown, workspaceDirs: dirs } : false, undefined, true, invokedSkills, web)) : null,
+      withTools ? await (nbChat ? buildToolset(false, invokedSkills, false) : buildToolset(agent ? { approval: liveApproval, mustPlan: mustPlan, workspaceDirs: dirs } : false, undefined, true, invokedSkills, web)) : null,
       compact ? []
       : agent
         ? [
-            ...agentTools(folders, liveApproval, agent.planFirst && !planShown, check),
-            screenshotTool(folders, () => info?.vision !== false), // to see the pages it made
+            ...agentTools(folders, liveApproval, mustPlan, check),
+            screenshotTool(folders, () => info?.vision !== false, web, liveApproval), // to see the pages it made (and of the web)
             // and to click through them: when the task asks for it, or a browser was already used in this chat
             // any message of the chat: after a plan, the user's "Proceed" names no page, though the task did
             ...(history.some((m) => (m.role === 'user' && BROWSER_ASKED.test(m.content)) || m.steps_json?.includes('"browser_'))
-              ? browserTools(folders, liveApproval, agent.planFirst && !planShown, () => info?.vision !== false, conv.id)
+              ? browserTools(folders, liveApproval, mustPlan, () => info?.vision !== false, conv.id, web)
               : []),
             // a subagent reads the folder in a context of its own; a run in the app only has nothing for one to read.
             // Only when the user's last message asks for subagents, or the run is Ultracode (ULTRA_SPLIT says when to use one).
@@ -479,23 +509,24 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                     approve: async (subCall, key) => {
                       const d = await waitDecision(`${assistantId}/${subCall.id}`, ac.signal);
                       if (d === 'always') allowAlways(key);
+                      if (d === 'deny') subCall.result = deniedText(`${assistantId}/${subCall.id}`); // sub.ts keeps it
                       return d;
                     },
+                    risky: (command, cwd) => riskyCommand(command, conv, ac.signal, cwd),
                   }),
                 ]
               : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
-            ...(nbTools ? notebookAgentTools({ dir: folders, approval: liveApproval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, conv, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks, cites, onUsage: (u, pid, m) => trackNbUsage?.(u, pid, m) }) : []),
-            ...appAgentTools({ approval: liveApproval, mustPlan: agent.planFirst && !planShown, ...appUse }),
+            ...(nbTools ? notebookAgentTools({ dir: folders, approval: liveApproval, mustPlan: mustPlan, conversationId: conv.id, conv, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks, cites, onUsage: (u, pid, m) => trackNbUsage?.(u, pid, m) }) : []),
+            ...appAgentTools({ approval: liveApproval, mustPlan: mustPlan, ...appUse }),
             ...(web ? webTools(liveApproval) : []),
             ...attachedTools(),
             // pictures go to its folder, else they are kept with the reply; asked for like a change to the folder
             ...imageTool(hasFolders ? folderPictures(dirs) : chatPictures(conv.id), conv, {
-              approval: () => (agent.planFirst && !planShown ? `${PLAN_KEY}image_create` : liveApproval() === 'ask' ? 'image_create' : null),
+              approval: () => (mustPlan ? `${PLAN_KEY}image_create` : liveApproval() === 'ask' ? 'image_create' : null),
             }),
           ]
-      : conv.project_id || conv.notebook_id ? attachedTools()
-      : [createFileTool(), ...imageTool(chatPictures(conv.id), conv)],
+      : [...(conv.project_id || conv.notebook_id ? attachedTools() : [createFileTool(), ...imageTool(chatPictures(conv.id), conv)]), ...(uiLazy ? [uiFormatTool()] : [])],
     );
     const useTools = !!toolset?.defs.length;
     // tools that only show a picture, left out for a model that cannot see one: known only once the model is (Auto picks
@@ -523,8 +554,10 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // the run's notes to the user (AgentOptions.notes): cloud models only, never one on this computer (Ollama, llama.cpp)
     const notes = !!agent?.notes && provider.location !== 'local' && provider.kind !== 'llamacpp';
     const nbNote = nbTools ? notebooksPrompt(agent.notebooks) : hasAnyNb ? 'Turn on "My notebooks" on the Agent page if a task needs your notebooks.' : NO_NOTEBOOKS;
-    const agentText = agent ? agentPrompt(folders, [attached(), appPrompt(appUse), web && WEB_PROMPT, nbNote, effort === 'ultra' && ULTRA_PROMPT + (hasFolders ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), agent.planFirst, notes) : '';
-    const uiGuideText = [ui ? UI_PROMPT : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : ''].filter(Boolean).join('\n\n');
+    const { core: agentText, context: agentContext } = agent
+      ? agentParts(folders, [attached(), worktreeNote(conv.agent_worktrees), appPrompt(appUse), web && WEB_PROMPT, nbNote, effort === 'ultra' && ULTRA_PROMPT + (hasFolders ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), notes)
+      : { core: '', context: '' };
+    const uiGuideText = [ui ? (uiLazy ? UI_PROMPT_LAZY : UI_PROMPT) : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : ''].filter(Boolean).join('\n\n');
     const userProfileText = aboutUser(s.user);
     const responseStyleText = styleGuide(s.style);
     const about = [uiGuideText, userProfileText, responseStyleText].filter(Boolean).join('\n\n');
@@ -545,21 +578,22 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         ? searchFirst
           ? notebookContext(conv.notebook_id, budget, [], cites, s.overview, [], undefined, conv)
           : notebookContext(conv.notebook_id, budget, questions, cites, s.overview, model && !compact ? await (rewrites ??= searchQueries(provider, model, info, history, ac.signal, { kind: 'search', conversationId: conv.id, notebookId: conv.notebook_id, explicit: false })) : [], covers, conv)
-        : projectContext(conv.project_id, budget, vision);
+        : projectContext(conv.project_id, budget, vision, provider.location === 'cloud');
     let project = await contextFor(fileBudget(), true); // until the model is known
     const asked = messages.findLastIndex((m) => m.role === 'user'); // the message being answered: what a notebook found for it goes with it
     const systemMessages = (): ChatCompletionMessageParam[] => {
       // The app's guidance first, then the user's own (which wins where they disagree), then what changes with the files,
       // sources or summary, so the start stays the same and providers can cache it.
-      // the date (an agent's prompt has it): after what stays the same, so a new day keeps that cached
-      const date = agent ? '' : `Today is ${today()}.`;
+      // the date (an agent's context has it, with its rules files and top level): after what stays the same, so a new
+      // day, an edited AGENTS.md or a new file keeps that cached
+      const date = agent ? agentContext : `Today is ${today()}.`;
       const text = [useTools ? TOOL_RULE : '', agentText, useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), date, project.lead ?? project.text, earlier].filter(Boolean).join('\n\n');
       return text ? [{ role: 'system', content: text }] : [];
     };
     const tp = toolParts(useTools ? toolset : null);
     const memoryItems = agent ? folderRuleItems(folders).map((r) => ({ name: r.name, tokens: estTokens(r.text) })) : [];
     const agentCoreTokens = agent
-      ? Math.max(0, estTokens(agentText) - sum(memoryItems) - (trevInstructions ? estTokens(`\nIts instructions:\n${trevInstructions}`) : 0))
+      ? Math.max(0, estTokens(agentText) + estTokens(agentContext) - sum(memoryItems) - (trevInstructions ? estTokens(`\nIts instructions:\n${trevInstructions}`) : 0))
       : 0;
     const systemItems = [
       { name: 'Agent system prompt', tokens: agentCoreTokens },
@@ -634,15 +668,19 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       reasoning += r;
       send('delta', { content: c, reasoning: r });
     };
-    // A tool call being written (a whole file's content can take minutes): what it writes and how far it got, twice a
-    // second at most. Writing the call ends the thinking, so "Thought for" does not count the writing.
+    // A tool call being written (a whole file's content can take minutes): what it writes and how far it got. Writing
+    // the call ends the thinking, so "Thought for" does not count the writing. Artifact calls stream faster (~160 ms)
+    // so live typing feels smooth, throttling back slightly for very large files.
     let callShown = 0;
     const writing = (name: string, args: string) => {
       endThinking();
-      if (Date.now() - callShown < 500) return;
+      const draft = draftOf(name, args);
+      const every = draft ? (args.length > 40_000 ? 350 : 160) : 500;
+      if (Date.now() - callShown < every) return;
       callShown = Date.now();
       const what = /"(?:path|file_path|filename|name)"\s*:\s*"([^"\\]{1,160})"/.exec(args)?.[1] ?? name;
-      send('phase', { label: `Writing ${what}… ${args.length.toLocaleString('en')} characters`, key: `call:${name}` });
+      // a Trev artifact being written/edited goes along, so its panel shows it growing (TrevPanel.tsx)
+      send('phase', { label: `Writing ${what}… ${args.length.toLocaleString('en')} characters`, key: `call:${name}`, draft: draft ?? undefined });
     };
     const apiMessages = [...messages];
     // The context window as it is now, for the Info panel while the reply is written (client state/chat.ts 'context').
@@ -784,7 +822,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         }
         for (let step = 1; ; step++) {
           // what the user said while the run works: given before this step, and kept with it for the page and the history
-          if (agent && job.inbox.length) {
+          const heard = !!agent && job.inbox.length > 0;
+          if (heard) {
             const said = job.inbox.splice(0);
             apiMessages.push(...midRun(said));
             rounds.at(-1)!.said = said;
@@ -793,7 +832,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           if (agent && rounds.length - todoNudgedAt > TODO_NUDGE && toolset?.defs.some((d) => 'function' in d && d.function.name === 'todo_write')) {
             const nudge = todoNudge(rounds, check.todo);
             if (nudge) {
-              apiMessages.push({ role: 'user', content: nudge });
+              apiMessages.push({ role: 'user', content: reminder(nudge) });
               todoNudgedAt = rounds.length;
             }
           }
@@ -801,7 +840,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             // a long run: old tool results go first; when that is not enough (nothing left to drop), the run so far is summarized, once
             const context = info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined;
             if (dropOldResults(apiMessages, context, 3, usage?.prompt_tokens)) {
-              apiMessages.push({ role: 'user', content: AFTER_DROP });
+              apiMessages.push({ role: 'user', content: reminder(AFTER_DROP) });
               check.known?.clear(); // a file read before may have gone with them: it is read again before being replaced whole
               reshaped = true;
               known = undefined;
@@ -844,10 +883,18 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               }
             }
           }
-          // An agent's planning rounds (the first, and after a tool failed) may use another model (planModel: a stronger one
-          // plans, a cheaper or local one does the steps). Layer 5: a run without thinking still thinks on them; Gemma 4 E4B
-          // thinking on every round is several times slower.
-          const planRound = !!agent && !wrapUp && (step === 1 || !!rounds.at(-2)?.calls.some((c) => c.status === 'error' && !ENDS_RUN.includes(c.name)));
+          // An agent's planning rounds may use another model (planModel: a stronger one plans, a cheaper or local one does the
+          // steps): the first; after a tool failed; after finish was sent back, to look the work over before trying again;
+          // when the user said something meanwhile; and every PLAN_EVERY steps of a long run, to see it still heads the right
+          // way. Layer 5: a run without thinking still thinks on them; Gemma 4 E4B thinking on every round is several times slower.
+          const before = rounds.at(-2)?.calls ?? [];
+          const planRound =
+            !!agent &&
+            !wrapUp &&
+            (step === 1 ||
+              heard ||
+              (step - 1) % PLAN_EVERY === 0 ||
+              before.some((c) => c.status === 'error' && (!ENDS_RUN.includes(c.name) || c.name === 'finish')));
           const planning = planRound && effort === 'none';
           const stepProvider = planRound && planTarget ? planTarget.provider : provider;
           const stepModel = planRound && planTarget ? planTarget.model : model;
@@ -955,7 +1002,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               rounds.at(-1)!.content = '';
             } else if (nudges < MAX_NUDGES) {
               nudges++;
-              apiMessages.push(...(said ? [{ role: 'assistant' as const, content: said, ...thoughtOf(rounds.at(-1)!, thoughts && stepProvider.id === provider.id) }] : []), { role: 'user', content: NUDGE });
+              apiMessages.push(...(said ? [{ role: 'assistant' as const, content: said, ...thoughtOf(rounds.at(-1)!, thoughts && stepProvider.id === provider.id) }] : []), { role: 'user', content: reminder(NUDGE) });
               rounds.push({ content: '', calls: [] });
               send('round', {});
               continue;
@@ -977,7 +1024,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             // These last calls are not run; the model answers from the results it already has.
             wrapUp = true;
             limit = overMoney ? `Money limit ($${agent!.maxUsd})` : overBudget ? `Token limit (${effectiveMaxTokens.toLocaleString('en')})` : `Tool limit (${maxRounds} rounds)`;
-            apiMessages.push({ role: 'user', content: `${limit} reached. Do not call any more tools: answer now from the results so far (what is done, what is left), in the language of my earlier messages.` });
+            apiMessages.push({ role: 'user', content: reminder(`${limit} reached. Do not call any more tools: answer now from the results so far (what is done, what is left), in the language of the user's earlier messages.`) });
             rounds.push({ content: '', calls: [] });
             send('round', {});
             continue;
@@ -1001,14 +1048,18 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           });
           apiMessages.push({ role: 'assistant', content: round.content || null, tool_calls: toolCallParams(round.calls), ...thoughtOf(round, thoughts && stepProvider.id === provider.id) });
           const shown: ChatCompletionContentPart[] = []; // images tools opened, for a message after the results
-          const isRead = (x: ToolCall) => !!toolset!.entries.get(x.name)?.parallel;
+          // a read that asks nothing: one that needs an OK is never started early with the reads before it
+          const isRead = (x: ToolCall) => {
+            const k = toolset!.entries.get(x.name)?.parallel ? approvalKey(toolset!, x) : 'no';
+            return !k || isAlwaysAllowed(k);
+          };
           const early = new Map<string, ReturnType<typeof runTool>>(); // calls already started, by id
           for (const [i, c] of round.calls.entries()) {
             if (ac.signal.aborted) break;
             let key = approvalKey(toolset!, c);
             // a command the approval mode or an "Always" lets through is still asked, this once, when the decision model
             // rates it risky (models/decision.ts); never the other way round
-            if (agent && c.name === 'run_command' && commandOf(c).trim() && (!key || isAlwaysAllowed(key)) && (await riskyCommand(commandOf(c), conv, ac.signal))) {
+            if (agent && c.name === 'run_command' && commandOf(c).trim() && (!key || isAlwaysAllowed(key)) && (await riskyCommand(commandOf(c), conv, ac.signal, commandCwd(c, folders)))) {
               key = `${PLAN_KEY}risky:${c.args}`;
               c.risky = true;
             }
@@ -1019,7 +1070,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               const d = await waitDecision(`${assistantId}/${c.id}`, ac.signal);
               if (ac.signal.aborted) break; // Stop, not a No: the call stays as it was, unrun
               if (d === 'always') allowAlways(key);
-              if (d === 'deny') Object.assign(c, { status: 'denied', result: 'Người dùng từ chối chạy tool này.' });
+              if (d === 'deny') Object.assign(c, { status: 'denied', result: deniedText(`${assistantId}/${c.id}`) });
             }
             if (c.status !== 'denied') {
               if (!early.has(c.id)) {
@@ -1094,6 +1145,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           if (shown.length) apiMessages.push({ role: 'user', content: shown });
           if (agent) pruneOldImages(apiMessages, 2);
           if (ac.signal.aborted || error) break;
+          // the folder as this step left it, for Go back to it (a step that only read has nothing to go back to)
+          if (snapped && round.calls.some((c) => !READ_ONLY_TOOL.test(c.name)))
+            await snapshot(conv.id, dirs, stepTag(assistantId, rounds.filter((r) => r.calls.length).length)).catch(() => undefined);
           rounds.push({ content: '', calls: [] });
           send('round', {});
           // An agent's finish or ask_user: its text is the answer, and the run ends here ('ask': it waits for the user).
@@ -1188,8 +1242,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
 // A server restart ends every reply that was running. An agent run keeps its steps as it goes: it is marked
 // 'interrupted', so its page offers to continue it.
 export function markInterruptedRuns() {
-  const cut = all<{ id: string; conversation_id: string; agent_dir: string | null; agent_project_id: string | null; steps_json: string }>(
-    `SELECT m.id, m.conversation_id, c.agent_dir, c.agent_project_id, m.steps_json FROM messages m JOIN conversations c ON c.id = m.conversation_id
+  const cut = all<{ id: string; conversation_id: string; agent_dir: string | null; agent_project_id: string | null; agent_worktrees: string | null; steps_json: string }>(
+    `SELECT m.id, m.conversation_id, c.agent_dir, c.agent_project_id, c.agent_worktrees, m.steps_json FROM messages m JOIN conversations c ON c.id = m.conversation_id
      WHERE c.agent_dir IS NOT NULL AND m.role = 'assistant' AND m.stats_json IS NULL AND m.steps_json IS NOT NULL`,
   );
   for (const m of cut) {

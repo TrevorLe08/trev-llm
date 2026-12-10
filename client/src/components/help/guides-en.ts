@@ -112,7 +112,7 @@ Type \`/\` at the start of the box for commands and skills (or after a space for
 - **/compact** summarises the chat to free context, optionally with a request: \`/compact keep the code decisions\`. See [Tokens and context](/help/context).
 - **/tutor** *(notebook chats only)* teaches a topic from the notebook's sources one question at a time, with a diagnostic, a live skill map and a final test: \`/tutor chapter 2 cache\`. See [Notebooks](/help/notebooks).
 - **/guide** *(notebook chats only)* walks you through solving one exercise or question yourself, step by step, with hints from the sources: \`/guide exercise 2.3\`.
-- **/init**, **/review**, **/plan**, **/debug**, **/browser**, **/learn** *(agent runs only)*: write AGENTS.md, review changes, plan before changing anything, find a bug with log lines, do a task in the browser, keep what the chat taught. See [Agent](/help/agent).
+- **/init**, **/review**, **/plan**, **/debug**, **/verify**, **/browser**, **/learn** *(agent runs only)*: write AGENTS.md, review changes, plan before changing anything, find a bug with log lines, prove a change works by running it, do a task in the browser, keep what the chat taught. See [Agent](/help/agent).
 - **/skill-name** calls a skill, see [Skills](/help/skills).
 
 ## Edit, branch, regenerate, delete
@@ -281,9 +281,23 @@ Click **Add** above **Files** for files or whole **folders**, or drop them on th
 
 In a Trev chat the AI can **save new files**: scripts, Markdown, CSV, Word, Excel, PowerPoint, PDF ([AI-made files](/help/files)).
 
-- It **only creates**, never changes or deletes your files. A clash of names gives \`a (2).py\`. Asked for changes, it makes an edited copy beside the original.
-- They show **in bold** in the Files tree. Click a file to **view** it (Word, Excel and PDF show their content; PowerPoint each slide), **download** it, or **Use as a source**.
+- It never changes or deletes **your** files: asked to change one, it makes an edited copy beside it. A file **it wrote** gets a **new version** when changed (up to 50 per file); it can rewrite one section (a slide, a sheet, a part of a document) or replace one exact piece (HTML, code) without writing the whole file again.
+- They show **in bold** in the Files tree. While the AI writes a document, the panel shows the draft growing.
+- **Add** also starts a file from a template: **New document**, **New slides (Markdown)**, **New rich slides (HTML)**, **New spreadsheet** or **New dashboard**. They open in the same editors, and the AI can go on with them.
 - Downloading an AI-written script (.bat, .ps1, .sh, .py, .js, .html…) asks first. **Read the code before running it.**
+
+## Viewing and editing a file
+
+Click a file: it opens beside the chat (**Full screen artifact**: Ctrl + Shift + \\\\). Its bar has:
+
+- **Earlier / Later version** and **Version history**: go back through versions, and restore one as the latest. **Undo** puts back the version before the last change.
+- **Edit**: a document (.md, .docx, .pdf) opens in the rich note editor right there, with tables (add and remove rows and columns, **Sort A→Z / Z→A**), checklists and **/Image**; a file with maths, HTML or footnotes opens as Markdown, which the editor would change. A spreadsheet opens as **cells** (formulas computed as Excel shows them); slides as **slides** you drag to reorder, copy or remove. **Saving makes a new version** (Ctrl + S), and only the blocks you changed differ.
+- **Edit with AI**: select part of the preview and say what to change; the chat gets that part and its section. **Revise slide** does the same for the slide on screen.
+- **Download** as Word, PDF or Markdown (a deck or a spreadsheet as its Markdown). **Present** (F) shows slides full screen, **N** the speaker notes.
+
+**Rich slides (.deck.html):** click an element to select it (click again to go a level deeper), drag it or use the arrow keys to move it, **Delete** removes it, **Esc** lets go. The side panel sets its position, size, font size, bold, italic, alignment, colours and opacity, or puts it back where it was.
+
+**Pages (.html):** they run in a sandbox that loads nothing from the network (Chart.js, D3, Tailwind and React are served by the app). A page can keep its own data, ask the AI (it asks you first; 10 calls a minute), and read an MCP tool (a dashboard reads its numbers this way, asking you the first time). \`.jsx\` and \`.tsx\` files are compiled by the app. When a page's script fails, **Fix with AI** sends the error to the chat.
 
 ## Chats in a Trev
 
@@ -425,7 +439,7 @@ Click a kind for its options: amount (**Fewer / Standard / More**) or **Length**
 - Pick a voice model under **Models → Voice**. 9Router's **edge-tts** is free, with Vietnamese voices Hoài My (female) and Nam Minh (male). Gemini TTS has 30 voices. **⋯ → Test** plays a sample.
 - Need your own key? On the Embedding, Image and Voice roles pick **Add a sub provider…**: a name, **OpenAI-compatible** or **Google SDK**, the address and key.
 - The AI writes the script first, then reads it line by line (*Recording 12/40*). If it fails midway or no voice is picked, the script is kept: **⋮** → **Record again**.
-- Videos: once read, the app makes the MP4 (*Making the video…*, about 10–20 seconds) with Edge or Chrome running unseen. Without Edge or Chrome the video has no closing logo scene.
+- Videos: once read, the app makes the MP4 (*Making the video…*, about 10–20 seconds) with the app's own browser running unseen (Chromium, about 200 MB, downloaded once when you agree: the app asks the first time it is needed, or **Settings → Storage**). Until it is there the video has no closing logo scene.
 - Only notebooks have voices. A cloud voice model receives each line of the script; Local only blocks it.
 
 ### Extras in a Study guide
@@ -490,9 +504,10 @@ The page remembers the last project and choices.
 
 | Setting | Meaning |
 |---|---|
-| **Plan first** | For a task of several steps the agent shows its plan and waits for your go. Until you OK a plan, every change, command and page action asks you first, whatever the approval mode (no **Always allow**), so a question or a small fix goes ahead without a plan, one OK at a time. Below it are the **Plan** and **Subagents** models, with **Configure in Models** (**Manage → Models → Agent**) |
+| **Models** | The **Plan** and **Subagents** models the run uses, with **Configure in Models** (**Manage → Models → Agent**) |
 | **Limits** | **Steps** (up to 100), **Tokens** (10,000 or more, cache not counted), **Money** ($). Empty or 0 means **no limit**. At a limit the agent stops and sums up |
 | **Progress notes** | Before each group of steps the agent says in one line what it is about to do. Never used with a model on this computer (Ollama, llama.cpp): a small model told it may write then forgets to call its tools |
+| **Worktree** | For a project folder that is a Git repository: the run works in a **git worktree** of its own, on a new branch named after the task (prefix \`trev/\` by default), started from the branch you pick per folder (the one checked out, another local branch, or origin's default). Your checkout stays as it is; Undo and the Files tab work in the worktree. A \`.worktreeinclude\` file lists ignored files to copy in (such as \`.env\`). Deleting the chat commits what is left as WIP on the branch and removes the worktree |
 
 ## While it runs
 
@@ -502,10 +517,10 @@ The page remembers the last project and choices.
 - While a run waits for you, the **Code** switch has a **yellow dot** and the run in the sidebar shows a spinner until you answer; runs working in folded folders or the other mode show a working animation.
 - **Type while it runs:** the agent reads your message before its next step.
 - **Stop** ends the run. **Continue** (over the chat box) carries on, also after the app restarted mid-run.
-- The agent checks itself: after changing code it must run something before it says it's done; after writing a notebook note it must check it against the sources.
+- The agent checks itself: after changing code it must run something before it says it's done; when the project has its own checks (a \`test\`, \`build\`, \`typecheck\` or \`lint\` script, pytest, cargo, go…) one of them must pass, and if it finishes without that, its answer ends with **Not checked: …**. After writing a notebook note it must check it against the sources.
 - **Auto-compact:** a long run drops old results, then summarises if still too long; the chat shows **Agent compacted the conversation**. Old messages only fade, they are not deleted.
 
-The strip over the run's chat box shows its folder, **Browser**, **Undo last run**, and **Continue** when needed. The right panel has six tabs, shown as a row of icons (the open one shows its name):
+The strip over the run's chat box shows its folder, **Browser**, **Undo last run**, and **Continue** when needed. The **+** menu of the chat box keeps **task templates**: **Save as a task template** keeps what is in the box, and picking a template puts its text back (the × beside it deletes it). The right panel has six tabs (seven with **Git**), shown as a row of icons (the open one shows its name):
 
 | Tab | Content |
 |---|---|
@@ -513,21 +528,23 @@ The strip over the run's chat box shows its folder, **Browser**, **Undo last run
 | **Files** | Changed files, diffs, Undo, the folder tree |
 | **Commands** | Commands still running in the background (dev servers, watchers) with their live output and **Stop**, then the commands run, exit codes, output |
 | **Subagents** | Read-only subagents when you ask for parallel searches; in **Ultracode**, also scoped **Worker** subagents that edit files and run commands in non-overlapping modules or folders with per-file locks and the same approval card (\`[helperName]\` prefix). They use the run's model (or the **Subagent model** set on Models → Agent), a readers one effort level lower, workers the same; name a model in your message ("use gemini flash for the subagents") and the agent runs them on it, from any provider you may use. Each opens as a tab in the strip over the chat box |
-| **Cost** | Tokens and money per run, and the limits |
+| **Git** | Only for a run in a worktree: lines added and removed since its base and the changed files, **Commit all** (the message is drafted for you), **Push**, **Create PR** (with the GitHub CLI, or GitHub's page without it) and **Squash into** the base branch (one commit; a conflict changes nothing). Only you start these: push, \`gh pr\`, \`reset --hard\`, \`clean\` and \`branch -D\` from the agent always ask, with no **Always** |
+| **Cost** | Tokens and money per run, the limits, and **Export report (Markdown)**: the tasks, their steps, answers and changed files as one file |
 | **Info** | Like an ordinary chat's panel |
 
 ## Reviewing changes: the Files tab
 
 - The files that differ from before a run: **U** (new), **M** (changed), **D** (deleted), with lines added and removed. The first line sums up, e.g. "4 files changed +8 −4".
-- The menu picks what to compare with: **All runs**, **Since run 2**… The list shown is what **Undo all** undoes, except files you changed yourself, which Undo keeps.
+- The menu picks what to compare with: **All runs**, **Since run 2**… The list shown is what **Undo all** undoes, except files you changed yourself, which Undo keeps. **Only run 2** (when later runs exist) undoes that run alone: a file a later run or you changed again is kept.
 - It comes from Git snapshots, so it includes files that **commands** created, changed or deleted. It refreshes every 5 seconds while a run is going.
 - **Click a file** for the review box: its path folder by folder, a **Changes** tab (red/green diff with line numbers), a **File** tab (the file as it is now; Markdown rendered, pictures shown), and **Undo this file**.
-- **The folder tree** below has a name filter: changed files are coloured with U/M/D, deleted ones struck through, folders holding changes get a dot. Hovering an \`.html\` or \`.svg\` file shows a globe button to open it straight in the run's browser. Folders like \`node_modules\` show but don't open.
+- **The folder tree** below has a filter: it matches file names, and from 2 letters also the lines inside the files (**In files**, up to 100 lines; click one to open its file). In the tree, changed files are coloured with U/M/D, deleted ones struck through, folders holding changes get a dot. Hovering an \`.html\` or \`.svg\` file shows a globe button to open it straight in the run's browser. Folders like \`node_modules\` show but don't open.
 
 ## Undo
 
 - Before each run the app snapshots the folder with Git, in **the app's own repository**; your \`.git\` is never touched.
-- **Undo last run** undoes the last run. The **Files** tab undoes from an older run (and every run after it) or **one file**.
+- **Undo last run** undoes the last run. The **Files** tab undoes from an older run (and every run after it), one run alone, or **one file**.
+- **Go back to a step:** open a run's steps in the chat; a step that may have changed files has **Go back to here**, which puts the folder back as that step left it (what came after it, in that run and later ones, is undone). Runs from before this existed don't have it.
 - **Deleting a message puts the folder back too:** deleting a message in an agent run removes it and everything after it. The dialog has three buttons: **Cancel**, **Delete, keep files** (messages only), **Delete and restore files** (the folder returns to how it was before that message: changed and deleted files come back, new files are removed). Stop a running run first.
 - **Files you changed yourself after a run are kept**, and the app names them.
 - If another branch of the chat still holds a run **after** the deleted message, the app leaves the files alone and says why; use the Files tab then.
@@ -537,7 +554,7 @@ The strip over the run's chat box shows its folder, **Browser**, **Undo last run
 ## Background commands, web and documents
 
 - **Background commands:** programs that keep running (\`npm run dev\`, file watchers) start in the background while the agent goes on: it reads new output, screenshots the running page to check it, and stops it when done. Any command still running after 2 minutes moves to the background too, instead of being stopped (unless the agent gave it a time limit). Up to 5 per folder. They stop when the agent stops them, when you click **Stop** in the run that started them, or when the app closes. The final answer lists any still running.
-- **Shared live browser:** the agent opens a page on this computer (a dev server on \`localhost\`, or an \`.html\` / \`.svg\` file of the folder) in a browser shared with you, reads it as text with a number on every button, link and field, then clicks and types by number, presses keys (shortcuts, Escape, or a game's W held down), drags the mouse (turn a 3D view, move a slider), clicks a point of a canvas, scrolls, and sets the window size to try what it built; several of these steps (a form filled and sent) go in one call, so a run takes fewer rounds. A model that can see images may also look at the page as a picture (a canvas, a 3D scene); text-only models can use it too. Opening and reading don't ask; each click and each typing asks first, except under **Never ask**. Links that leave this computer are blocked, and the app's own page cannot be opened. Click **Browser** over the chat box (or the globe button on an \`.html\` / \`.svg\` file in **Files**) to open the browser view beside the chat — it never pops open by itself, and when the agent uses it unseen the **Browser** button shows a pulsing red dot. The view has **tabs** (**+** for a new tab; closing the last tab shuts the browser), **Back / Forward / Reload**, and an **address bar** (\`localhost:5173\` works without \`http://\`, or a folder file like \`index.html\`). Between runs you can click, type, paste, scroll and navigate right in the live page, and the agent's next step is told what you did meanwhile; while a run is going your hands are off it and you watch **Live**, the gliding pointer, click ring, current step or **Thinking** banner, and **Stop**. In the **desktop app** each tab is a real native webview; in the web app and \`pnpm dev\` it streams live frames fitted to the panel. Drag its edge to resize; the hide button keeps the browser open in the background. Collapsing the left sidebar in Agent mode hides it completely (reopen from the top-left corner or with Ctrl + B).
+- **Shared live browser:** the agent opens a page on this computer (a dev server on \`localhost\`, or an \`.html\` / \`.svg\` file of the folder) or a page of the web in a browser shared with you, reads it in order (headings, lists, tables) with a number on every button, link and field where it stands (\`browser_find\` finds a word and the numbers beside it), then clicks and types by number, presses keys (shortcuts, Escape, or a game's W held down), drags the mouse (turn a 3D view, move a slider), clicks a point of a canvas, scrolls, and sets the window size to try what it built; several of these steps (a form filled and sent) go in one call, so a run takes fewer rounds. A model that can see images may also look at the page as a picture (a canvas, a 3D scene); text-only models can use it too. Opening and reading pages of this computer don't ask; each click and each typing asks first, except under **Never ask**. **Each site of the web is asked for first**, also under **Ask only for commands** (only **Never ask** lets it through), with the same **Always allow** as \`web_fetch\` for that site; a link to another site is stopped and the page stays where it was, while an address you type in the browser view goes through. A tab or window a page opens (a sign-in popup) becomes a tab the agent goes on in; one on a site not asked for is closed before it loads. **Local only** mode keeps the browser on this computer. The app's own page cannot be opened. The browser is the app's own Chromium (about 200 MB, downloaded once when you agree, or from **Settings → Storage**). Click **Browser** over the chat box (or the globe button on an \`.html\` / \`.svg\` file in **Files**) to open the browser view beside the chat — it never pops open by itself, and when the agent uses it unseen the **Browser** button shows a pulsing red dot. The view has **tabs** (**+** for a new tab; closing the last tab shuts the browser), **Back / Forward / Reload**, and an **address bar** (\`localhost:5173\` works without \`http://\`, or a folder file like \`index.html\`). Between runs you can click, type, paste, scroll and navigate right in the live page, and the agent's next step is told what you did meanwhile; while a run is going your hands are off it and you watch **Live**, the gliding pointer, click ring, current step or **Thinking** banner, and **Stop**. In the **desktop app** each tab is a real native webview; in the web app and \`pnpm dev\` it streams live frames fitted to the panel. Drag its edge to resize; the hide button keeps the browser open in the background. Collapsing the left sidebar in Agent mode hides it completely (reopen from the top-left corner or with Ctrl + B).
 - **Long runs and finishing:** when a run gets long, old tool results are removed from what the model reads; the agent runs the tool again (reads the file again) when it needs one. Before it may finish, the agent is sent back once if steps of its plan are not ticked, if code it changed was never run, or (after 3 failed calls) to write what it learned into the folder's rules file under "Lessons". A JSON or YAML file that no longer parses is said at once with the write.
 - **Web:** \`web_search\` searches with the engines of **Manage → Tools → Web search**, in their order (DuckDuckGo when you have added none), \`web_fetch\` reads a page (HTML, text, JSON, PDF). Except under **Never ask**, each search and each page asks first; **Always allow** remembers searching, or that one **domain**. A redirect to another domain must be asked again. \`localhost\` pages don't ask. **Local only mode** or a local-only Trev means no web.
 - **Documents in the folder:** the agent reads the text of **PDF, Word, PowerPoint, Excel** files (up to 50 MB), part by part; for scans, add them to a notebook for OCR.
@@ -573,9 +590,10 @@ Type **/review** in an agent chat: the agent reads the uncommitted changes (git 
 
 ## More agent commands
 
-- **/plan** with a task: the agent looks first, asks what is unclear (a card with choices), writes the steps and waits for your OK before it changes anything. The **Plan first** switch does the same for each new task of several steps.
+- **/plan** with a task: the agent looks first, asks what is unclear (a card with choices), writes the plan and waits for your OK before it changes anything. Until you OK it, every change, command and page action asks you first, whatever the approval mode (no **Always allow**).
 - **/browser** with a task: the agent opens the page in the browser (starting the dev server first), uses it and says what it saw: \`/browser check the login form\`. Without it, the browser tools come only when your message talks about a page, localhost or the UI.
 - **/debug** with the bug: the agent makes it happen, writes 3 to 5 guesses at the cause, adds a few log lines that test them, runs it again and fixes only what a log line proved. Then it removes the log lines and runs the checks again: \`/debug the total is wrong after a refund\`.
+- **/verify**: the agent runs what changed (the uncommitted changes, or what you name after it) the way it really runs, tries it with wrong or empty input too, and ends with **PASS**, **FAIL** or **BLOCKED** and a table of what it checked. It fixes nothing: \`/verify the refund flow\`.
 - **/learn**: the agent looks back over the chat (what you corrected, what failed before it worked) and writes it as short lessons in AGENTS.md, so later runs do not repeat it.
 
 ## Picking a model
@@ -649,7 +667,7 @@ There is no switch: just ask. The passages sent with a question and the \`source
 
 - **Switching model** remakes every vector (two models' vectors don't compare). The same model through another provider counts as another model.
 - **Turn off:** back to keywords; vectors are kept, so turning the same model on again needs no remaking.
-- **Stored** shows the space used; **Delete unused vectors** or **Delete all vectors** free it. About 4 KB per passage, ~150 MB for 24 books.
+- **Stored** shows the space used; **Delete unused vectors** or **Delete all vectors** free it. About 4 KB per passage, ~200 MB for 24 books.
 
 ## Reranker and follow-up questions
 
@@ -670,7 +688,7 @@ The AI runs no code to make files. It writes the content in Markdown and the app
 ## Where files go
 
 - **Ordinary chats:** under the answer, click to download. Deleting the chat deletes them.
-- **Trev chats:** in the Trev's **Files** (in bold): preview, download, or **Use as a source** ([Trevs](/help/projects)).
+- **Trev chats:** in the Trev's **Files** (in bold): preview, edit, go back through versions, download, or **Use as a source** ([Trevs](/help/projects)).
 - **Agent runs with a folder:** written straight into the folder; Undo removes them.
 
 ## What each kind looks like
@@ -698,8 +716,8 @@ Studio results have download buttons that cost no tokens: Study guide, Summary, 
 
 ## Limits
 
-- Only new files; asked for changes, the AI writes a new version.
-- No pictures or charts in Word, PDF or slides yet; maths is text, not Word equations.
+- Asked for changes, the AI writes a new version of a file it made (in a Trev, under the same name; elsewhere, a new file).
+- Pictures go into Word and PDF only when added with **/Image** in a Trev's editor; no charts yet; maths is text, not Word equations.
 - Up to 500,000 characters per file, 50,000 Excel cells, 60 slides. In a PDF, a table row taller than a page is not split.
 - Files the AI makes never run by themselves. For scripts (.bat, .ps1, .py…), read the code first.
 `,

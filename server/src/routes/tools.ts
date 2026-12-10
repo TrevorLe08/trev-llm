@@ -222,7 +222,7 @@ tools.get('/search', (_req, res) => void res.json(searchView()));
 // the search tools of the connected MCP servers, to add as engines, and what OpenAlex says is left today (null when it does not answer)
 tools.get('/search/live', async (_req, res) => {
   const key = academicKeys().openalex;
-  const [candidates, budget] = await Promise.all([searchCandidates(), key ? openAlexLeft(key, AbortSignal.timeout(5000)).catch(() => undefined) : undefined]);
+  const [candidates, budget] = await Promise.all([searchCandidates(), !localOnlyMode() && key ? openAlexLeft(key, AbortSignal.timeout(5000)).catch(() => undefined) : undefined]);
   res.json({ candidates, budget: budget ?? null });
 });
 // the kinds a notebook's web search offers: those with an engine on (no MCP server is connected for it)
@@ -364,8 +364,8 @@ tools.delete('/skills', (req, res) => {
 
 // ---------- approvals ----------
 tools.post('/tool-calls/decide', (req, res) => {
-  const { messageId, callId, decision } = z.object({ messageId: z.string(), callId: z.string(), decision: z.enum(['allow', 'always', 'deny']) }).parse(req.body);
-  if (!decide(`${messageId}/${callId}`, decision)) throw new HttpError(404, 'This tool call is no longer awaiting approval');
+  const { messageId, callId, decision, note } = z.object({ messageId: z.string(), callId: z.string(), decision: z.enum(['allow', 'always', 'deny']), note: z.string().max(4000).default('') }).parse(req.body);
+  if (!decide(`${messageId}/${callId}`, decision, note)) throw new HttpError(404, 'This tool call is no longer awaiting approval');
   res.json({ ok: true });
 });
 

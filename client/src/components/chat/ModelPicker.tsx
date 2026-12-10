@@ -1,6 +1,6 @@
 import { Sparkles } from 'lucide-react';
 import { useStore } from '@/state/store.ts';
-import { AUTO, pickable, setModel, useCurrentProvider, useModels } from '@/state/models.ts';
+import { AUTO, loadModels, pickable, setModel, useCurrentProvider, useModels } from '@/state/models.ts';
 import ModelDropdown from '@/components/models/ModelDropdown.tsx';
 import { fromModelInfo } from '@/lib/model-options.ts';
 
@@ -23,6 +23,7 @@ export default function ModelPicker() {
       disabled={busy}
       loading={loading}
       error={error}
+      onReload={() => void loadModels()}
       placeholder="Pick a model"
       ariaLabel="Model"
       title={busy ? 'The model can be changed once this reply is done' : `${model === AUTO ? 'Auto' : model}: change the model`}

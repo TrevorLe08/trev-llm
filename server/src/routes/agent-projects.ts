@@ -9,6 +9,7 @@ import { allMessages, attachmentIdsOf, dropUnusedAttachments, flushDeleted, shot
 import { closeBrowser } from '../agent/browser.ts';
 import { dropSnapshots } from '../agent/snapshot.ts';
 import { agentFolders } from '../agent/tools.ts';
+import { dropWorktrees, parseWorktrees, repoOf, withWorktrees } from '../agent/worktree.ts';
 import { cancelWait } from '../agent/waits.ts';
 
 export interface AgentProject {
@@ -43,7 +44,13 @@ export function defaultAgentProjectName(dirs: string[]) {
   return `${base(dirs[0])} +${dirs.length - 1}`;
 }
 
-export function conversationDirs(conv: Pick<ConversationRow, 'agent_dir' | 'agent_project_id'>): string[] {
+// The folders a run works in: its project's (each in the run's worktree when it has one).
+export function conversationDirs(conv: Pick<ConversationRow, 'agent_dir' | 'agent_project_id' | 'agent_worktrees'>): string[] {
+  return withWorktrees(projectDirs(conv), conv.agent_worktrees);
+}
+
+// The project's folders themselves.
+export function projectDirs(conv: Pick<ConversationRow, 'agent_dir' | 'agent_project_id'>): string[] {
   if (conv.agent_project_id) {
     const row = get<AgentProjectRow>('SELECT * FROM agent_projects WHERE id = ?', conv.agent_project_id);
     if (row) {
@@ -94,9 +101,16 @@ agentProjects.patch('/:id', (req, res) => {
   res.json({ id: p.id, name, dirs, created_at: p.created_at, updated_at: now } satisfies AgentProject);
 });
 
+// Its folders in a git repository, for Run settings → Worktree: the branch checked out and the ones a worktree can start from.
+agentProjects.get('/:id/git', async (req, res) => {
+  const p = getAgentProject(req.params.id);
+  const found = await Promise.all(p.dirs.map(async (dir) => ({ dir, repo: await repoOf(dir).catch(() => null) })));
+  res.json(found.flatMap(({ dir, repo }) => (repo ? [{ dir, branch: repo.branch, branches: repo.branches, remote: repo.remote }] : [])));
+});
+
 agentProjects.delete('/:id', (req, res) => {
   const p = getAgentProject(req.params.id);
-  const convs = all<{ id: string }>('SELECT id FROM conversations WHERE agent_project_id = ?', p.id);
+  const convs = all<{ id: string; title: string; agent_worktrees: string | null }>('SELECT id, title, agent_worktrees FROM conversations WHERE agent_project_id = ?', p.id);
   for (const { id } of convs) {
     cancelWait(id);
     activeJob(id)?.ac.abort();
@@ -109,8 +123,9 @@ agentProjects.delete('/:id', (req, res) => {
     run('DELETE FROM conversations WHERE agent_project_id = ?', p.id);
     run('DELETE FROM agent_projects WHERE id = ?', p.id);
   });
-  for (const { id } of convs) {
+  for (const { id, title, agent_worktrees } of convs) {
     dropSnapshots(id);
+    void dropWorktrees(parseWorktrees(agent_worktrees), title).catch(() => undefined);
     void closeBrowser(id).catch(() => undefined);
   }
   dropUnusedAttachments(files);

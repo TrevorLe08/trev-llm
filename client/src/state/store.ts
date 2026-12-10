@@ -3,6 +3,13 @@ import { persist } from 'zustand/middleware';
 import { toast } from 'sonner';
 import type { Effort, Params, Round, Stats } from '@/types.ts';
 
+export interface ArtifactDraft {
+  path: string;
+  text: string;
+  op?: 'create' | 'edit' | 'replace';
+  section?: string;
+}
+
 // UI state and the live stream only; anything that comes from the server is a query (see queries.ts).
 interface Streaming {
   conversationId: string;
@@ -12,7 +19,7 @@ interface Streaming {
   model?: string; // the model Auto picked for this reply
   effort?: Effort; // the level it answers at, as that model takes it (Auto: maybe the decision model's pick)
   startedAt: number;
-  phase?: { label: string; key?: string; at: number }; // what it waits on before tokens flow (loading model, upstream…)
+  phase?: { label: string; key?: string; at: number; draft?: ArtifactDraft }; // what it waits on before tokens flow (loading model, upstream…); draft: a Trev artifact being written/edited
   ctx?: Stats; // the window as the server last reported it during this reply ('context' event)
   live: number; // estimated tokens streamed / tool results since that report
 }
@@ -32,6 +39,9 @@ interface State {
   sidebarWidth: number;
   paramsWidth: number;
   panelWide: boolean; // a file is read in the right panel made wide (agent/FilesTab.tsx); not kept
+  artifactFull: boolean; // Trev artifact expanded over the chat column too (not kept)
+  artifactFocus: boolean; // a Trev artifact is open: sidebar collapses out of the way (not kept)
+  sidebarPeek: boolean; // user toggled the sidebar back open while artifactFocus is on (not kept)
   panelSide: 'left' | 'right'; // which side of the chat the info / run panel sits on
   fileView: FileView; // how the run panel's Files tab shows a file (agent/FilesTab.tsx)
   notebookPanels: NotebookPanels; // the side panels of a notebook's own screen
@@ -48,6 +58,7 @@ interface State {
   streaming: Streaming | null;
   narrow: boolean; // a window of half a PC screen or an iPad: side panels open over the page instead of beside it
   drawer: DrawerId | null; // narrow: the one panel open over the page (not kept; showSidebar & co. stay the wide choices)
+  taskTemplates: { name: string; text: string }[]; // agent tasks kept to give again (the chat box's + menu)
   tests: Record<string, TestResult>; // key: `${providerId}:${model}`, kept for this session only
 }
 
@@ -116,6 +127,9 @@ export const useStore = create<State>()(
       sidebarWidth: 256,
       paramsWidth: 340, // PanelHeader's PANEL_MIN
       panelWide: false,
+      artifactFull: false,
+      artifactFocus: false,
+      sidebarPeek: false,
       panelSide: 'right',
       fileView: FILE_VIEW,
       notebookPanels: { left: 320, right: 360, showLeft: true, showRight: true },
@@ -131,13 +145,14 @@ export const useStore = create<State>()(
       streaming: null,
       narrow: NARROW.matches,
       drawer: null,
+      taskTemplates: [],
       tests: {},
     }),
     {
       name: 'web-genai',
       version: 3,
-      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }) =>
-        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi }),
+      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates }) =>
+        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
       // Before v2 a light/dark choice was stored as `dark`. Before v3 Personalization had its own custom instructions:
       // they join the default system prompt too.
@@ -175,11 +190,22 @@ export const toggleParams = () => (get().narrow ? toggleDrawer('info') : set((s)
 export const saveProfile = (profile: Profile) => set({ profile });
 export const setStyle = (patch: Partial<Style>) => set((s) => ({ style: { ...s.style, ...patch } }));
 export const setIntelligentUi = (intelligentUi: boolean) => set({ intelligentUi });
+// a template of the same name is replaced
+export const saveTaskTemplate = (name: string, text: string) => set((s) => ({ taskTemplates: [...s.taskTemplates.filter((t) => t.name !== name), { name, text }].sort((a, b) => a.name.localeCompare(b.name)) }));
+export const dropTaskTemplate = (name: string) => set((s) => ({ taskTemplates: s.taskTemplates.filter((t) => t.name !== name) }));
 export const toggleFold = (key: string) => set((s) => ({ folded: s.folded.includes(key) ? s.folded.filter((k) => k !== key) : [...s.folded, key] }));
-export const toggleSidebar = () => (get().narrow ? toggleDrawer('sidebar') : set((s) => ({ showSidebar: !s.showSidebar })));
+export const sidebarVisible = (s: State) => (s.narrow ? s.drawer === 'sidebar' : s.artifactFocus ? s.sidebarPeek : s.showSidebar);
+export const toggleSidebar = () =>
+  get().narrow
+    ? toggleDrawer('sidebar')
+    : get().artifactFocus
+      ? set((s) => ({ sidebarPeek: !s.sidebarPeek }))
+      : set((s) => ({ showSidebar: !s.showSidebar }));
 export const setSidebarWidth = (sidebarWidth: number) => set({ sidebarWidth });
 export const setParamsWidth = (paramsWidth: number) => set({ paramsWidth });
 export const setPanelWide = (panelWide: boolean) => set({ panelWide });
+export const setArtifactFull = (artifactFull: boolean) => set({ artifactFull });
+export const setArtifactFocus = (artifactFocus: boolean) => set({ artifactFocus, sidebarPeek: false });
 export const setPanelSide = (panelSide: 'left' | 'right') => set({ panelSide });
 // fields added later come in with their default (an older saved fileView lacks them)
 export const setFileView = (v: Partial<FileView>) => set((s) => ({ fileView: { ...FILE_VIEW, ...s.fileView, ...v } }));

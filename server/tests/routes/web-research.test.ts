@@ -43,12 +43,14 @@ const base = () => `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
 // OpenAI-compatible mock: the answer depends on what is asked.
 type Msg = { role: string; content: string };
 let suggestAsks = 0;
+const planAsks: string[] = [];
 let plan = { title: 'Học máy', questions: [1, 2, 3].map((i) => ({ question: `Câu ${i}?`, searches: [`q${i}a`, `q${i}b`] })) };
 const reply = (m: Msg[]) => {
   const ask = m.at(-1)!.content;
   if (ask.includes('Choose up to')) return { summary: 'Các trang nói về học máy.', picks: [{ n: 2, about: 'the second' }, { n: 1, about: 'the first' }, { n: 99 }] };
   if (ask.includes('Suggest 4 web searches')) return (suggestAsks++, { searches: ['cache coherence', 'cache coherence', 'TLB'] });
-  if (ask.includes('Plan a research report')) return plan;
+  if (ask.includes('Plan a research report on: Apple\n') && ask.includes('{"ask"')) return { ask: ['The fruit or the company?'] };
+  if (ask.includes('Plan a research report')) return (planAsks.push(ask), plan);
   if (ask.includes('short searches for a search engine')) return { queries: ['machine learning basics', 'hoc may co ban'] };
   if (ask.includes('Which of the questions')) return { searches: ['gap one', 'gap two', 'gap three'] };
   if (ask.includes('Write a research report')) return { report: `Học máy giúp máy học từ dữ liệu [1].\n\n## Câu 1?\n\n${'Một câu dài về học máy. '.repeat(10)}[3]\n\n## Conclusion\n\nHết.` };
@@ -78,7 +80,7 @@ process.env.WEB_SOURCE_ALLOW = `127.0.0.1:${(site.address() as AddressInfo).port
 const { db, get, run } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { notebooks } = await import('../../src/routes/notebooks.ts');
-const { collect, junk, normalUrl, rank, sameText, thin, MAX_SEARCHES, MAX_READS } = await import('../../src/chat/web-research.ts');
+const { collect, gist, junk, normalUrl, rank, sameText, thin, MAX_SEARCHES, MAX_READS } = await import('../../src/chat/web-research.ts');
 const { htmlText } = await import('../../src/agent/web.ts');
 run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'lm', 'LM', 'openai', `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`, '', 'local');
 
@@ -253,4 +255,31 @@ test('from a notebook chat: the same fast search, its pages listed to the model 
   assert.equal((await stopped).text, 'Stopped');
   assert.equal(webResearchOf(nb), null);
   assert.equal((await tool.run({ query: '  ' }, ac.signal)).ok, false);
+});
+
+test('gist: a long page gives its start and the sentences about the questions, wherever they are', () => {
+  const filler = 'Unrelated words about something else entirely here. '.repeat(40);
+  const page = `Intro to the topic. ${filler}Photosynthesis needs chlorophyll to absorb light. ${filler}The end.`;
+  const g = gist(page, 'Why does photosynthesis need chlorophyll?', 300);
+  assert.match(g, /^Intro to the topic\./);
+  assert.match(g, /… Photosynthesis needs chlorophyll to absorb light\./);
+  assert.ok(g.length <= 300);
+  assert.equal(gist('Short page.', 'anything'), 'Short page.');
+});
+
+test('deep research on a request too vague to plan asks once; the answer, or none, plans it and it never asks again', async () => {
+  const model = { mode: 'deep', providerId: 'lm', model: 'main' };
+  const asking = (await research({ query: 'Apple', ...model })) as Job & { asks?: string[] };
+  assert.equal(asking.status, 'asking');
+  assert.deepEqual(asking.asks, ['The fruit or the company?']);
+  assert.equal(asking.searched.length, 0); // nothing searched on a guess
+  planAsks.length = 0;
+  const answered = await research({ query: 'Apple', answers: 'the company', ...model });
+  assert.equal(answered.status, 'done', answered.error ?? '');
+  assert.match(planAsks[0], /the person said: the company/);
+  assert.doesNotMatch(planAsks[0], /\{"ask"/);
+  planAsks.length = 0;
+  assert.equal((await research({ query: 'Apple', answers: '', ...model })).status, 'done'); // "Research anyway"
+  assert.doesNotMatch(planAsks[0], /\{"ask"|the person said/);
+  await call('DELETE', `/notebooks/${nb}/web/research`);
 });

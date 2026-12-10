@@ -12,6 +12,27 @@ export const ZOOM_PARAM = {
   description: 'See part of it up close: [x, y, width, height] in pixels of the picture you were shown, e.g. [600, 40, 300, 120]; that part comes back enlarged (up to 4×)',
 };
 
+// A picture sent smaller costs fewer image tokens (about scale² of them); the pixels the agent gives back stay the full
+// picture's, so the result says how to turn what it sees into them.
+export const SCALE_PARAM = {
+  type: 'number',
+  description: 'Send the picture smaller, 0.25 to 1 (default 1): 0.5 costs about a quarter of the image tokens. Enough to check a layout; use 1 or zoom for small text',
+};
+export const scaleOf = (raw: unknown) => {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 && n < 1 ? Math.max(0.25, n) : 1;
+};
+export async function scaledPicture(picture: Uint8Array, scale: number) {
+  const img = await loadImage(Buffer.from(picture));
+  const canvas = createCanvas(Math.max(1, Math.round(img.width * scale)), Math.max(1, Math.round(img.height * scale)));
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return { jpeg: await canvas.encode('jpeg', 80), of: [img.width, img.height] as const, size: [canvas.width, canvas.height] as const };
+}
+export const scaledText = (p: Awaited<ReturnType<typeof scaledPicture>>, scale: number) =>
+  ` It is shown at ${Math.round(scale * 100)}% (${p.size[0]}×${p.size[1]} of ${p.of[0]}×${p.of[1]}): multiply the pixel positions you see in it by ${Math.round((1 / scale) * 100) / 100} for clicks and zoom.`;
+
 // The zoom asked for, checked: null when the call has none.
 export function zoomOf(raw: unknown): [number, number, number, number] | null {
   if (raw === undefined || raw === null || raw === '') return null;

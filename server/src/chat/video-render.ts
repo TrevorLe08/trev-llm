@@ -1,34 +1,26 @@
 import { existsSync } from 'node:fs';
 import puppeteer from 'puppeteer-core';
 import { innerSession } from '../core/auth.ts';
+import { chromiumFor } from './chromium.ts';
+import { pageLib } from './page-libs.ts';
 import { OUTRO } from './video-file.ts';
 
-// Edge or Chrome on this computer (BROWSER_PATH, when set, is the only one tried), run headless to photograph slides.
-const BROWSERS = process.env.BROWSER_PATH
-  ? [process.env.BROWSER_PATH]
-  : [
-      'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-      'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
-      'C:/Program Files/Google/Chrome/Application/chrome.exe',
-      `${process.env.LOCALAPPDATA}/Google/Chrome/Application/chrome.exe`,
-      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-      '/usr/bin/microsoft-edge',
-      '/usr/bin/google-chrome',
-      '/usr/bin/chromium',
-    ];
 // The page's address: this server's own port when it serves the built page (pnpm app, the desktop app, which set
 // API_PORT), else Vite in dev on 7331 (client/vite.config.ts).
 export const PAGE = process.env.PAGE_URL ?? `http://localhost:${process.env.API_PORT ?? 7331}`;
 
-export const headless = () => {
-  const exe = BROWSERS.find((p) => existsSync(p));
-  if (!exe) throw new Error('no Edge or Chrome found (or set BROWSER_PATH)');
+// A headless browser for `need` (what wants it, named when the app asks to download it): the app's own Chromium
+// (chromium.ts), or BROWSER_PATH. Its profile is
+// a new empty one each time (puppeteer's, removed when it closes): chats run browsers side by side, and one profile
+// folder is locked by the first browser that opens it.
+export const headless = async (need: string) => {
+  const exe = await chromiumFor(need);
+  if (!existsSync(exe)) throw new Error(`no browser at BROWSER_PATH (${exe})`);
   // without __COMPAT_LAYER (an app started by its installer has it): with it Edge starts itself again without it and
   // quits, so the launch failed ("Code: 0") and left that Edge running
   const { __COMPAT_LAYER, ...env } = process.env;
   const launch = () => puppeteer.launch({ executablePath: exe, headless: true, args: ['--hide-scrollbars', '--mute-audio'], env });
-  // Edge now and then quits as it starts ("Failed to launch the browser process: Code: 0", e.g. while it updates): once more, a moment later
+  // a browser now and then quits as it starts ("Failed to launch the browser process: Code: 0", e.g. Edge while it updates): once more, a moment later
   return launch().catch(() => new Promise((ok) => setTimeout(ok, 1500)).then(launch));
 };
 
@@ -36,7 +28,7 @@ export const headless = () => {
 // `whole` the page down to at most 4000 px; with what went wrong on it (script errors, failed requests, console errors).
 // `stop`: why a request is not let through, or null (`main`: the top page is being sent there, a redirect too).
 export async function pagePicture(url: string, size: { width: number; height: number; whole: boolean }, signal: AbortSignal, stop: (url: string, main: boolean) => string | null) {
-  const browser = await headless();
+  const browser = await headless('A screenshot of a page');
   const quit = () => void browser.close().catch(() => undefined);
   signal.addEventListener('abort', quit);
   try {
@@ -73,7 +65,7 @@ export async function pagePicture(url: string, size: { width: number; height: nu
 // A video's slides as JPEGs, the cover first, as the app draws them (client pages/VideoFramesPage.tsx): only a browser
 // draws them (HTML, KaTeX, icons, the look's fonts), so a headless one opens the page and photographs each slide.
 export async function slideFrames(notebookId: string, outputId: string, count: number, signal: AbortSignal): Promise<{ slides: Uint8Array[]; outro: Uint8Array[] }> {
-  const browser = await headless();
+  const browser = await headless('The video');
   const stop = () => void browser.close().catch(() => undefined);
   signal.addEventListener('abort', stop);
   const session = innerSession(); // the app may be locked with a password
@@ -102,6 +94,96 @@ export async function slideFrames(notebookId: string, outputId: string, count: n
   } finally {
     signal.removeEventListener('abort', stop);
     session.end();
+    await browser.close().catch(() => undefined);
+  }
+}
+
+const LIB_TAG = /<script\b[^>]*\ssrc=["']\/api\/page-libs\/([\w.-]+)["'][^>]*>\s*<\/script>/gi;
+const inlineDeckLibs = (html: string) =>
+  html.replace(LIB_TAG, (_, name: string) => {
+    const js = pageLib(name);
+    return js ? `<script>${js.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--')}</script>` : '';
+  });
+
+// Renders each <section class="slide"> in a self-contained .deck.html presentation to JPEG (1920x1080) offline:
+// all external network requests are aborted before they leave the browser.
+export async function renderHtmlDeck(html: string, signal: AbortSignal): Promise<{ images: Buffer[]; notes: string[] }> {
+  const prepared = inlineDeckLibs(html);
+  const browser = await headless('Exporting slides');
+  const stop = () => void browser.close().catch(() => undefined);
+  signal.addEventListener('abort', stop);
+  try {
+    const page = await browser.newPage();
+    await page.setRequestInterception(true);
+    page.on('request', (r) => {
+      const u = r.url();
+      if (u === 'about:blank' || u.startsWith('data:') || u.startsWith('blob:')) void r.continue().catch(() => undefined);
+      else void r.abort().catch(() => undefined);
+    });
+    await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1.5 });
+    await page.setContent(prepared, { waitUntil: 'load', timeout: 30_000 });
+    await page.addStyleTag({
+      content:
+        'html,body{margin:0!important;padding:0!important;width:1280px!important;height:720px!important;overflow:hidden!important;background:transparent!important;}' +
+        'body::before,body::after{display:none!important;}' +
+        'aside.notes,.notes,[data-trev-chrome="1"]{display:none!important;}' +
+        '[data-trev-wrap="1"]{display:contents!important;}' +
+        '[data-trev-hidden="1"]{display:none!important;}' +
+        '[data-trev-show="1"]{display:flex!important;}' +
+        'section.slide,section[data-slide]{position:relative!important;width:1280px!important;height:720px!important;min-width:1280px!important;max-width:1280px!important;min-height:720px!important;max-height:720px!important;margin:0!important;border-radius:0!important;box-sizing:border-box!important;overflow:hidden!important;animation:none!important;}',
+    });
+    await page.evaluate(() => {
+      const list = [...document.querySelectorAll<HTMLElement>('section.slide, section[data-slide]')];
+      const wraps = new Set<HTMLElement>();
+      for (const s of list) {
+        let p = s.parentElement;
+        while (p && p !== document.body && p !== document.documentElement) {
+          wraps.add(p);
+          p.setAttribute('data-trev-wrap', '1');
+          p = p.parentElement;
+        }
+      }
+      const markChrome = (parent: Element | null) => {
+        if (!parent) return;
+        for (const ch of parent.children) {
+          if (ch.matches('section.slide, section[data-slide], style, script, link')) continue;
+          if (wraps.has(ch as HTMLElement)) markChrome(ch);
+          else ch.setAttribute('data-trev-chrome', '1');
+        }
+      };
+      markChrome(document.body);
+      return document.fonts?.ready;
+    }).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 250));
+    const handles = await page.$$('section.slide, section[data-slide]');
+    if (!handles.length) throw new Error('No <section class="slide"> slides found in this deck');
+    if (handles.length > 60) throw new Error(`Too many slides (${handles.length}; max 60)`);
+    const images: Buffer[] = [];
+    const notes: string[] = [];
+    for (let i = 0; i < handles.length; i++) {
+      const note = await page.evaluate((idx) => {
+        const all = [...document.querySelectorAll<HTMLElement>('section.slide, section[data-slide]')];
+        all.forEach((el, j) => {
+          if (j === idx) {
+            el.removeAttribute('data-trev-hidden');
+            el.classList.add('active');
+            if (getComputedStyle(el).display === 'none') el.setAttribute('data-trev-show', '1');
+            else el.removeAttribute('data-trev-show');
+          } else {
+            el.removeAttribute('data-trev-show');
+            el.setAttribute('data-trev-hidden', '1');
+            el.classList.remove('active');
+          }
+        });
+        return all[idx]?.querySelector('aside.notes, .notes')?.textContent?.trim() ?? '';
+      }, i);
+      notes.push(note);
+      await new Promise((r) => setTimeout(r, 40));
+      images.push(Buffer.from(await handles[i].screenshot({ type: 'jpeg', quality: 92 })));
+    }
+    return { images, notes };
+  } finally {
+    signal.removeEventListener('abort', stop);
     await browser.close().catch(() => undefined);
   }
 }

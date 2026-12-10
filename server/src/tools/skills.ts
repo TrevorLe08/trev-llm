@@ -1,4 +1,4 @@
-import { execFile, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
@@ -190,14 +190,14 @@ export function readSkillText(skill: Skill, rel: string): { text: string; binary
   const buf = readFileSync(target);
   const binary = buf.subarray(0, 8000).includes(0);
   const text = binary ? '' : buf.toString('utf8');
-  return { text: text.length > MAX_READ ? `${text.slice(0, MAX_READ)}\n…[đã cắt, file dài ${text.length} ký tự]` : text, binary, size: buf.length };
+  return { text: text.length > MAX_READ ? `${text.slice(0, MAX_READ)}\n…[cut: the file is ${text.length} characters long]` : text, binary, size: buf.length };
 }
 
 export function readSkillFile(skill: Skill, rel?: string): string {
   const target = inside(skill.dir, rel || 'SKILL.md');
-  if (statSync(target).isDirectory()) return `Thư mục ${rel}:\n${listTree(target, skill.dir).join('\n')}`;
+  if (statSync(target).isDirectory()) return `Folder ${rel}:\n${listTree(target, skill.dir).join('\n')}`;
   const { text, binary, size } = readSkillText(skill, rel || 'SKILL.md');
-  if (binary) return `${rel} là file nhị phân (${size} byte), không đọc dạng chữ được.`;
+  if (binary) return `${rel} is a binary file (${size} bytes): it cannot be read as text.`;
   const head = rel && rel !== 'SKILL.md' ? '' : `Skill folder files:\n${listTree(skill.dir).join('\n')}\n\n--- SKILL.md ---\n`;
   return head + text;
 }
@@ -225,17 +225,17 @@ export function expandSkillCommand(text: string, skills: Skill[], opts?: { mode?
   const names = [...used.keys()].map((n) => `"${n}"`).join(', ');
   const leadNote =
     opts?.mode === 'chat'
-      ? `Người dùng gọi skill ${names}. SKILL.md đầy đủ nằm ngay bên dưới: đọc hết rồi làm đúng các bước theo thứ tự, tuân thủ mọi quy tắc trong đó. ` +
-        'File khác trong skill (references/…, template) đọc bằng skill_read khi SKILL.md bảo cần. ' +
-        'Chat này không chạy được script của skill: hãy làm các phần còn lại và hướng dẫn người dùng chạy trong Agent hoặc đưa lệnh cụ thể. ' +
-        'Nếu không có tool, hãy nói rõ người dùng cần làm gì.'
-      : `Người dùng gọi skill ${names}. SKILL.md đầy đủ nằm ngay bên dưới: đọc hết rồi làm đúng các bước theo thứ tự, tuân thủ mọi quy tắc trong đó. ` +
-        'File khác trong skill (references/…, template) đọc bằng skill_read khi SKILL.md bảo cần; script chạy bằng skill_run đúng như SKILL.md ghi, không tự đoán tham số, và kiểm tra kết quả trước khi báo xong. ' +
-        'Nếu không có tool, hãy nói rõ người dùng cần chạy gì.';
+      ? `The user called the skill ${names}. Its whole SKILL.md is below: read all of it, then do its steps in order and keep every rule in it. ` +
+        'Read the skill\'s other files (references/…, templates) with skill_read when SKILL.md says to. ' +
+        'This chat cannot run the skill\'s scripts: do the other parts, and tell the user to run them in the Agent, or give them the exact command. ' +
+        'Without tools, say plainly what the user needs to do.'
+      : `The user called the skill ${names}. Its whole SKILL.md is below: read all of it, then do its steps in order and keep every rule in it. ` +
+        'Read the skill\'s other files (references/…, templates) with skill_read when SKILL.md says to; run its scripts with skill_run exactly as SKILL.md writes them, without guessing arguments, and check the result before you say it is done. ' +
+        'Without tools, say plainly what the user needs to run.';
   return [
     leadNote,
     ...[...used].map(([name, body]) => `<skill name="${name}">\n${body}\n</skill>`),
-    rest || '(Người dùng chưa ghi thêm yêu cầu — hãy hỏi họ cần gì với skill này.)',
+    rest || '(The user wrote nothing else: ask what they want done with this skill.)',
   ].join('\n\n');
 }
 
@@ -262,7 +262,7 @@ export function runSkillScript(
   const file = inside(skill.dir, script);
   const ext = path.extname(file).toLowerCase();
   const interp = INTERPRETERS[ext];
-  if (!interp) return Promise.resolve({ ok: false, text: `Không biết cách chạy file ${script}. Hỗ trợ: ${Object.keys(INTERPRETERS).join(' ')}` });
+  if (!interp) return Promise.resolve({ ok: false, text: `No way to run ${script} is known. Supported: ${Object.keys(INTERPRETERS).join(' ')}` });
   if ((ext === '.bat' || ext === '.cmd') && args.some((a) => /[&|<>^%\r\n"`!]/.test(a))) {
     return Promise.resolve({ ok: false, text: 'Refused: .bat/.cmd skill arguments cannot contain shell metacharacters (& | < > ^ % " ` !)' });
   }
@@ -273,7 +273,7 @@ export function runSkillScript(
     }
     cwd = opts.workspaceDirs[0];
   }
-  const env: NodeJS.ProcessEnv = { ...process.env, SKILL_DIR: skill.dir, PYTHONIOENCODING: 'utf-8' };
+  const env: NodeJS.ProcessEnv = { ...withoutSecrets(process.env), SKILL_DIR: skill.dir, PYTHONIOENCODING: 'utf-8' };
   if (opts?.workspaceDirs?.length) {
     env.WORKSPACE_DIR = opts.workspaceDirs[0];
     env.WORKSPACE_DIRS = opts.workspaceDirs.join(path.delimiter);
@@ -292,6 +292,13 @@ export const noAnsi = (s: string) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\]
 // `slow`: at the time limit, hand the still running program and what it printed so far to this (agent/background.ts
 // adoptBackground) instead of ending it; the result is then its text. When it throws, the program is ended as before.
 // shortcut: execFile still holds the output, so a moved program that prints over 10 MB is ended; spawn it if that bites
+// The server's environment without the variables named like keys, tokens or passwords, for what a model runs (agent
+// commands, skill scripts): their output goes to the model, a cloud one too, and `env` or a debug print would show
+// them. A project that needs one reads it from its own .env file. The app's own programs (llama-server, the file
+// picker) still get the whole environment.
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|COOKIE|SESSION_?ID/i;
+export const withoutSecrets = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(env).filter(([k]) => !SECRET_NAME.test(k)));
+
 export function runProcess(
   cmd: string,
   args: string[],
@@ -299,25 +306,41 @@ export function runProcess(
 ): Promise<{ ok: boolean; text: string; moved?: boolean }> {
   if (o.signal?.aborted) return Promise.resolve({ ok: false, text: 'Stopped by the user before it ran' });
   return new Promise((resolve) => {
+    const MAX_BUF = 10 * 1024 * 1024;
     let timedOut = false;
     let stopped = false; // set only when Stop really ended it, not when the abort came after it had finished
-    // detached on macOS and Linux: its own process group, so Stop ends what it started too (a child holding the output
-    // would keep it waiting). execFile passes it on to spawn, though its type does not list it.
-    const opts = { cwd: o.cwd, env: o.env, maxBuffer: 10 * 1024 * 1024, windowsHide: true, detached: process.platform !== 'win32' };
-    const child = execFile(cmd, args, opts, (err, stdout, stderr) => {
-      clearTimeout(timer);
-      o.signal?.removeEventListener('abort', stop);
-      const code = err ? ((err as { code?: number | string }).code ?? 1) : 0;
-      const why = stopped ? 'stopped by the user' : timedOut ? `timeout sau ${o.timeout / 1000}s` : code;
-      const text = [`exit code: ${why}`, refused && `(not moved to the background: ${refused})`, stdout && `stdout:\n${noAnsi(stdout)}`, stderr && `stderr:\n${noAnsi(stderr)}`].filter(Boolean).join('\n');
-      resolve({ ok: !err, text: text.length > o.max ? `${text.slice(0, o.max / 2)}\n…[cut]…\n${text.slice(-o.max / 2)}` : text });
-    });
-    child.stdin?.end(); // a program that reads input gets end-of-file instead of waiting until the time limit
+    let moved = false;
+    let settled = false;
+    let stdout = '';
+    let stderr = '';
     let soFar = '';
     let refused = ''; // why it could not move to the background
-    if (o.slow) for (const s of [child.stdout, child.stderr]) s?.on('data', (d: string | Buffer) => void (soFar = (soFar + d).slice(-o.max)));
+    // detached on macOS and Linux: its own process group, so Stop ends what it started too (a child holding the output
+    // would keep it waiting).
+    const child = spawn(cmd, args, {
+      cwd: o.cwd,
+      env: o.env,
+      windowsHide: true,
+      detached: process.platform !== 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const appendCap = (cur: string, chunk: string) => (cur.length >= MAX_BUF ? cur : (cur + chunk).slice(0, MAX_BUF));
+    const onOut = (d: string | Buffer) => {
+      if (moved) return;
+      const s = typeof d === 'string' ? d : d.toString('utf8');
+      stdout = appendCap(stdout, s);
+      if (o.slow) soFar = (soFar + s).slice(-o.max);
+    };
+    const onErr = (d: string | Buffer) => {
+      if (moved) return;
+      const s = typeof d === 'string' ? d : d.toString('utf8');
+      stderr = appendCap(stderr, s);
+      if (o.slow) soFar = (soFar + s).slice(-o.max);
+    };
+    child.stdout?.on('data', onOut);
+    child.stderr?.on('data', onErr);
     const stop = () => {
-      if (child.exitCode !== null || child.signalCode !== null) return; // already over: its pid may belong to another program now
+      if (moved || child.exitCode !== null || child.signalCode !== null) return; // already over or moved: its pid may belong to another program now
       if (!timedOut) stopped = true;
       if (process.platform === 'win32' && child.pid) return void execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true });
       try {
@@ -326,10 +349,34 @@ export function runProcess(
         child.kill();
       }
     };
+    const finish = (ok: boolean, why: string | number) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      o.signal?.removeEventListener('abort', stop);
+      const text = [`exit code: ${why}`, refused && `(not moved to the background: ${refused})`, stdout && `stdout:\n${noAnsi(stdout)}`, stderr && `stderr:\n${noAnsi(stderr)}`].filter(Boolean).join('\n');
+      resolve({ ok, text: text.length > o.max ? `${text.slice(0, o.max / 2)}\n…[cut]…\n${text.slice(-o.max / 2)}` : text });
+    };
+    child.on('error', (err) => {
+      const code = (err as { code?: number | string }).code ?? 1;
+      if (!stderr) stderr = err.message;
+      finish(false, stopped ? 'stopped by the user' : timedOut ? `timeout sau ${o.timeout / 1000}s` : code);
+    });
+    child.on('close', (code, sig) => {
+      const ok = !stopped && !timedOut && code === 0;
+      const why = stopped ? 'stopped by the user' : timedOut ? `timeout sau ${o.timeout / 1000}s` : (code ?? sig ?? 1);
+      finish(ok, why);
+    });
     const timer = setTimeout(() => {
       if (o.slow)
         try {
-          return resolve({ ok: true, text: o.slow(child, noAnsi(soFar)), moved: true }); // its later end is the job's
+          const msg = o.slow(child, noAnsi(soFar));
+          moved = true;
+          settled = true;
+          o.signal?.removeEventListener('abort', stop);
+          child.stdout?.off('data', onOut);
+          child.stderr?.off('data', onErr);
+          return resolve({ ok: true, text: msg, moved: true }); // its later end is the job's
         } catch (err) {
           refused = (err as Error).message;
         }
@@ -449,10 +496,10 @@ export function saveSkillForm(f: { name: string; description: string; instructio
   const writes = Object.entries(f.files).map(([rel, data]) => {
     const clean = rel.replaceAll('\\', '/').replace(/^\.?\//, '');
     const out = path.resolve(dest, clean);
-    if (!out.startsWith(dest + path.sep) || clean === 'SKILL.md') throw new HttpError(400, `Invalid file path: ${rel}`);
+    if (!out.startsWith(dest + path.sep) || clean.toLowerCase() === 'skill.md') throw new HttpError(400, `Invalid file path: ${rel}`);
     return [out, data] as const;
   });
-  const removes = dir ? f.remove.filter((r) => r !== 'SKILL.md').map((r) => inside(dest, r)) : [];
+  const removes = dir ? f.remove.filter((r) => r.replaceAll('\\', '/').toLowerCase() !== 'skill.md').map((r) => inside(dest, r)) : [];
   let meta: Record<string, unknown> = {};
   if (dir) {
     try {
@@ -463,8 +510,15 @@ export function saveSkillForm(f: { name: string; description: string; instructio
   }
   for (const r of removes) rmSync(r, { recursive: true, force: true });
   mkdirSync(dest, { recursive: true });
+  const realDest = realpathSync(dest);
   for (const [out, data] of writes) {
     mkdirSync(path.dirname(out), { recursive: true });
+    const realParent = realpathSync(path.dirname(out));
+    if (realParent !== realDest && !realParent.startsWith(realDest + path.sep)) throw new HttpError(400, `Invalid file path: ${path.relative(dest, out)}`);
+    if (existsSync(out)) {
+      const realOut = realpathSync(out);
+      if (realOut !== realDest && !realOut.startsWith(realDest + path.sep)) throw new HttpError(400, `Invalid file path: ${path.relative(dest, out)}`);
+    }
     writeFileSync(out, data);
   }
   writeFileSync(path.join(dest, 'SKILL.md'), skillMd({ ...meta, name, description: f.description.trim() }, f.instructions));
@@ -525,7 +579,8 @@ export function seedBuiltinSkills() {
 
 export function removeSkill(dir: string) {
   const real = path.resolve(dir);
-  if (path.dirname(real) !== SKILLS_DIR) throw new HttpError(400, 'Not a skill folder');
+  const same = process.platform === 'win32' ? path.dirname(real).toLowerCase() !== SKILLS_DIR.toLowerCase() : path.dirname(real) !== SKILLS_DIR;
+  if (same) throw new HttpError(400, 'Not a skill folder');
   rmSync(real, { recursive: true, force: true });
   run('DELETE FROM skill_disabled WHERE dir = ?', real);
   run('DELETE FROM skill_settings WHERE dir = ?', real);

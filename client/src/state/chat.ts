@@ -229,7 +229,7 @@ async function follow(path: string, body: object | null, onFail: (message: strin
           if (!s.streaming) return {};
           const prev = s.streaming.phase;
           const since = data.key && prev && prev.key === data.key ? prev.at : at;
-          return { streaming: { ...s.streaming, phase: { label: data.label, key: data.key, at: since } } };
+          return { streaming: { ...s.streaming, phase: { label: data.label, key: data.key, at: since, draft: data.draft } } };
         });
         // the model is writing a tool call (generate.ts `writing`): its thinking is over
         if (String(data.key ?? '').startsWith('call:')) lastRound((r) => ({ ...r, thinkMs: r.thinkMs ?? (r.thinkStart !== undefined ? at - r.thinkStart : undefined) }));
@@ -245,6 +245,11 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         // an agent changed a notebook (a note, a source, a new notebook, a Studio item): its pages show it at once
         if (/^nb_(note|note_edit|add_source|tick|create|studio)$/.test(call.name) && call.status === 'done') for (const key of ['notebook', 'notebooks', 'studio', 'note-history']) void queryClient.invalidateQueries({ queryKey: [key] });
         const run = get().streaming?.conversationId;
+        // a Trev artifact finished writing/editing: refresh its project files immediately instead of waiting for `done`
+        if (['project_create_file', 'project_edit_file', 'project_replace'].includes(call.name) && call.status === 'done' && run) {
+          const pid = queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation.project_id;
+          if (pid) void queryClient.invalidateQueries({ queryKey: ['project', pid] });
+        }
         const pendingSub = call.sub?.steps.find((s) => s.status === 'pending');
         if ((call.status === 'pending' || pendingSub) && run && queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation.agent_dir != null) {
           const target = pendingSub ?? call;
@@ -378,9 +383,10 @@ export async function say(content: string) {
   if (st) await guard(() => api(`/messages/${st.id}/say`, 'POST', { content }));
 }
 
-// Answers a pending tool call; the server is waiting on it inside the open stream.
-export async function decideTool(messageId: string, callId: string, decision: 'allow' | 'always' | 'deny') {
-  await guard(() => api('/tool-calls/decide', 'POST', { messageId, callId, decision }));
+// Answers a pending tool call; the server is waiting on it inside the open stream. `note`: what the user typed with a
+// No, which the model gets in that call's result (not a message in the chat).
+export async function decideTool(messageId: string, callId: string, decision: 'allow' | 'always' | 'deny', note = '') {
+  await guard(() => api('/tool-calls/decide', 'POST', { messageId, callId, decision, note }));
 }
 
 // Without a conversation, creates one first (inside `projectId` if given) and reports its id (the caller moves the URL there).

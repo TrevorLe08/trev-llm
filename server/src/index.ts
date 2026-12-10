@@ -14,6 +14,7 @@ import { agentProjects } from './routes/agent-projects.ts';
 import { settings } from './routes/settings.ts';
 import { auth } from './routes/auth.ts';
 import { requireUnlocked } from './core/auth.ts';
+import { pageLib } from './chat/pages.ts';
 import { sweepUnsentUploads } from './chat/store.ts';
 import { providers } from './routes/providers.ts';
 import { mcpOAuth, tools } from './routes/tools.ts';
@@ -27,9 +28,10 @@ import { startImages } from './rag/images.ts';
 import { resumeOcr } from './rag/ocr.ts';
 import { startSummaries } from './chat/summaries.ts';
 import { markInterruptedRuns } from './chat/generate.ts';
-import { closeAllMcp } from './tools/mcp.ts';
+import { closeAllMcp, warmMcp } from './tools/mcp.ts';
 import { seedBuiltinSkills } from './tools/skills.ts';
 import { closeAllBrowsers } from './agent/browser.ts';
+import { sweepWorktrees } from './agent/worktree.ts';
 
 const PORT = Number(process.env.API_PORT ?? 7332); // not PORT: dev tools set that for the Vite side
 
@@ -40,6 +42,14 @@ app.use(express.json({ limit: '2mb' }));
 app.use('/api/auth', auth);
 app.use('/api', mcpOAuth); // MCP sign-in callback, checked by its OAuth state
 app.use('/api', requireUnlocked); // with an app password set, everything below needs an unlocked session
+// Libraries for the pages the AI writes (chat/pages.ts): the app reads them and puts them inline in the page, whose
+// sandboxed frame loads nothing over the network.
+app.get('/api/page-libs/:name', (req, res) => {
+  const js = pageLib(req.params.name);
+  if (!js) return void res.status(404).end();
+  res.set({ 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'private, max-age=86400' });
+  res.send(js);
+});
 
 app.use('/api/providers', providers);
 app.use('/api/conversations', conversations);
@@ -82,12 +92,16 @@ app.use(onError);
 
 sweepUnsentUploads();
 markInterruptedRuns(); // agent runs the last stop cut short
+void sweepWorktrees().catch((err: Error) => console.error(`Worktree sweep: ${err.message}`)); // worktrees of chats deleted meanwhile
 backfillUsage(); // a database from before the usage log: what its chats, Studio and summaries still hold
 resumeOcr(); // scans left unread when the app stopped, and sources with garbled pages
 startImages(); // pictures of the sources not looked through yet
 startSummaries(); // summaries left unfinished
 seedBuiltinSkills(); // the skills that come with the app, each once
-app.listen(PORT, '127.0.0.1', () => console.log(`API: http://127.0.0.1:${PORT}`));
+app.listen(PORT, '127.0.0.1', () => {
+  console.log(`API: http://127.0.0.1:${PORT}`);
+  warmMcp();
+});
 
 // One orderly stop for Ctrl+C and SIGTERM: MCP servers and browsers close first (a few seconds at most), then the 'exit'
 // handlers stop llama.cpp and background commands. A second signal leaves at once.

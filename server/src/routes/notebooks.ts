@@ -145,7 +145,7 @@ notebooks.post('/:id/web/research', (req, res) => {
   webAllowed();
   const n = getNotebook(req.params.id);
   const b = z
-    .object({ query: z.string().trim().min(1).max(1000), kind: z.enum(SEARCH_KINDS).default('web'), mode: z.enum(['fast', 'deep']).default('fast') })
+    .object({ query: z.string().trim().min(1).max(1000), kind: z.enum(SEARCH_KINDS).default('web'), mode: z.enum(['fast', 'deep']).default('fast'), answers: z.string().trim().max(1000).optional() })
     .and(Who.partial({ providerId: true, model: true }))
     .parse(req.body);
   // a fast research without a model (Auto) searches the words typed as they are

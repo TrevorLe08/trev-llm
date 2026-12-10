@@ -130,8 +130,9 @@ export default function EffortPicker({ agent }: { agent: boolean }) {
   return (
     <Popover.Root>
       <Popover.Trigger
-        title="How much the model thinks before answering"
-        className="group relative flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-sm outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-muted"
+        title={`Thinking effort: ${e.auto ? 'Auto' : EFFORT_LABEL[e.level]} — click to change`}
+        aria-label={`Thinking effort: ${e.auto ? 'Auto' : EFFORT_LABEL[e.level]}`}
+        className="group relative flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full px-1.5 text-sm outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-muted @[400px]:gap-1.5 @[400px]:px-2.5"
       >
         {ultra && (
           <svg width="0" height="0" className="pointer-events-none absolute" aria-hidden>
@@ -149,7 +150,7 @@ export default function EffortPicker({ agent }: { agent: boolean }) {
           className={cn('size-3.5 shrink-0 fill-current', !ultra && 'text-muted-foreground')}
           style={ultra ? { fill: `url(#${gradId})`, stroke: `url(#${gradId})` } : undefined}
         />
-        <span className={cn('font-medium', ultra ? 'ultracode-text' : e.tone)}>{e.auto ? 'Auto' : EFFORT_LABEL[e.level]}</span>
+        <span className={cn('hidden font-medium @[400px]:inline', ultra ? 'ultracode-text' : e.tone)}>{e.auto ? 'Auto' : EFFORT_LABEL[e.level]}</span>
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180" />
       </Popover.Trigger>
       <Popover.Portal>

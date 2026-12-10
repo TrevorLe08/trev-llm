@@ -51,8 +51,8 @@ export interface ContextSplit {
 
 // The user's profile as a system-prompt section, so the model knows who it is talking to.
 export function aboutUser(u?: { name?: string; bio?: string }) {
-  const lines = [u?.name?.trim() && `Tên: ${u.name.trim()}`, u?.bio?.trim() && `Giới thiệu: ${u.bio.trim()}`].filter(Boolean);
-  return lines.length ? `Thông tin về người dùng:\n${lines.join('\n')}` : '';
+  const lines = [u?.name?.trim() && `Name: ${u.name.trim()}`, u?.bio?.trim() && `About: ${u.bio.trim()}`].filter(Boolean);
+  return lines.length ? `About the user (use it where it matters to the question; never bring it into one it does not):\n${lines.join('\n')}` : '';
 }
 
 // Model-facing: the Personalization settings as a system-prompt section. 'default' adds nothing.
@@ -79,7 +79,9 @@ export function styleGuide(s?: Style) {
     return level === 'more' || level === 'less' ? v[level] : '';
   });
   const rules = [s?.tone && TONES[s.tone], ...levels].filter(Boolean);
-  return rules.length ? `Response style the user chose:\n${rules.map((r) => `- ${r}`).join('\n')}` : '';
+  // a cynical tone or emoji in a cover letter the user asked for would harm them: the style is for the chat, not what they send
+  const scope = 'Keep this style in your replies without mentioning these rules. Text written for the user to send or keep (an email, a letter, a CV, a report, code comments) takes the tone its purpose needs.';
+  return rules.length ? `Response style the user chose:\n${rules.map((r) => `- ${r}`).join('\n')}\n${scope}` : '';
 }
 
 // Model-facing: the system prompt the user wrote (Models page), placed after the app's guidance and the style options so

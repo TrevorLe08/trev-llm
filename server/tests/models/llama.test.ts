@@ -33,6 +33,18 @@ test('GGUF scan: LM Studio layout, projectors, shards, same names', () => {
   assert.deepEqual(ids, ['Kimi', 'Nemotron-Q6_K', 'a/same', 'b/same', 'gemma-Q4_K_M']);
   assert.match(models.find((m) => m.id === 'gemma-Q4_K_M')!.mmproj!, /mmproj-gemma-F16\.gguf$/);
   assert.equal(models.find((m) => m.id === 'Nemotron-Q6_K')!.mmproj, undefined);
+
+  // flat folder with multiple models: mmproj only binds to the matching model, and 3rd colliding basename gets -2
+  const flat = path.join(root, 'flat');
+  file(path.join(flat, 'Qwen3-VL-4B-Q4_K_M.gguf'));
+  file(path.join(flat, 'TextOnly-7B-Q4_K_M.gguf'));
+  file(path.join(flat, 'mmproj-Qwen3-VL-4B-F16.gguf'));
+  file(path.join(root, 'x/a/same.gguf'));
+  const models2 = scanModels([root]);
+  assert.match(models2.find((m) => m.id === 'Qwen3-VL-4B-Q4_K_M')!.mmproj!, /mmproj-Qwen3-VL-4B-F16\.gguf$/);
+  assert.equal(models2.find((m) => m.id === 'TextOnly-7B-Q4_K_M')!.mmproj, undefined);
+  assert.equal(models2.filter((m) => m.id.startsWith('a/same')).length, 2);
+  assert.ok(models2.some((m) => m.id === 'a/same-2'));
 });
 
 test('preset file: defaults, per-model settings, no section injection', () => {

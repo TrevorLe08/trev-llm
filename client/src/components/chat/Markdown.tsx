@@ -166,10 +166,12 @@ function Table({ node: _node, ...props }: ComponentProps<'table'> & ExtraProps) 
 // Web links open in a new tab so the chat stays where it is (in the desktop app: the default browser, desktop
 // main.rs on_new_window); footnote and other in-page links keep their default. An address the AI wrote without its
 // http:// (www.example.com, localhost:5173) is one too: as a relative link it would have opened inside the app.
-// #cite-N is a notebook answer's citation.
+// #cite-N is a notebook answer's citation. A link react-markdown emptied (a scheme it does not let through, like the
+// sandbox:/file.docx some models write for a file they saved) is only its text: as href="" it reloaded the page.
 function Link({ node: _node, href, ...props }: ComponentProps<'a'> & ExtraProps) {
   const cite = /^#cite-(\d+)$/.exec(href ?? '');
   if (cite) return <CiteRef n={Number(cite[1])} />;
+  if (!href) return <span>{props.children}</span>;
   const web = /^https?:/i.test(href ?? '') ? href : /^(www\.|localhost:\d|127\.0\.0\.1:\d)/i.test(href ?? '') ? `http://${href}` : null;
   return web ? <a href={web} target="_blank" rel="noopener noreferrer" {...props} /> : <a href={href} {...props} />;
 }

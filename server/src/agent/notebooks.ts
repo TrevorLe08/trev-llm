@@ -225,6 +225,7 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
           [],
         ),
         approvalKey: () => null,
+        parallel: true,
         run: async (a) => {
           if (a.notebook) return ok(describe(notebookOf(a.notebook), true));
           const list = notebooks();
@@ -439,7 +440,7 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
           const done = editText(s.text ?? '', String(a.old_str ?? ''), String(a.new_str ?? ''), (t) => {
             keepOld(s);
             saveNote(s.id, s.name, t);
-          });
+          }, false, 'nb_read');
           touch(nb.id);
           wrote(s.name);
           return ok(`Edited the note "${s.name}" in ${nb.name}: ${done}`);

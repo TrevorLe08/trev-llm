@@ -112,7 +112,7 @@ Gõ \`/\` ở đầu ô cho lệnh và skill (hoặc sau dấu cách cho skill);
 - **/compact** tóm tắt chat để giải phóng context, có thể thêm yêu cầu: \`/compact giữ lại các quyết định về code\`. Xem [Token và context](/help/context).
 - **/tutor** *(chỉ trong chat notebook)* dạy một chủ đề từ nguồn của notebook theo kiểu vấn đáp từng câu, có đánh giá đầu vào, bản đồ kỹ năng và bài kiểm tra cuối: \`/tutor chương 2 bộ nhớ đệm\`. Xem [Notebooks](/help/notebooks).
 - **/guide** *(chỉ trong chat notebook)* dẫn bạn tự giải một bài tập hay một câu hỏi, từng bước một, có gợi ý từ nguồn: \`/guide bài 2.3\`.
-- **/init**, **/review**, **/plan**, **/debug**, **/browser**, **/learn** *(chỉ trong lượt agent)*: viết AGENTS.md, review thay đổi, lên kế hoạch trước khi sửa, tìm lỗi bằng dòng log, làm việc trên trình duyệt, ghi lại điều chat đã dạy. Xem [Agent](/help/agent).
+- **/init**, **/review**, **/plan**, **/debug**, **/verify**, **/browser**, **/learn** *(chỉ trong lượt agent)*: viết AGENTS.md, review thay đổi, lên kế hoạch trước khi sửa, tìm lỗi bằng dòng log, chạy thử để chứng minh thay đổi chạy đúng, làm việc trên trình duyệt, ghi lại điều chat đã dạy. Xem [Agent](/help/agent).
 - **/tên-skill** gọi một skill, xem [Skills](/help/skills).
 
 ## Sửa, nhánh, trả lời lại, xoá
@@ -281,9 +281,23 @@ Bấm **Add** phía trên **Files** để thêm file hoặc cả **folder**, ho�
 
 AI trong chat Trev có thể **lưu file mới**: script, Markdown, CSV, Word, Excel, PowerPoint, PDF ([AI tạo file](/help/files)).
 
-- AI **chỉ tạo mới**, không sửa hay xoá file của bạn. Trùng tên thì thành \`a (2).py\`. Nhờ sửa thì AI tạo bản sao đã sửa cạnh bản gốc.
-- File AI tạo hiện **in đậm** trong cây Files. Bấm file để **xem** (Word, Excel, PDF hiện nội dung; PowerPoint hiện từng slide), **tải về**, hoặc **Use as a source**.
+- AI không bao giờ sửa hay xoá file **của bạn**: nhờ sửa thì nó tạo bản sao đã sửa cạnh bản gốc. File **do AI viết** thì khi sửa sẽ thành **phiên bản mới** (tối đa 50 bản mỗi file); AI có thể viết lại một phần (một slide, một sheet, một mục của văn bản) hoặc thay đúng một đoạn (HTML, code) mà không phải viết lại cả file.
+- File AI tạo hiện **in đậm** trong cây Files. Lúc AI đang viết một văn bản, panel hiện bản nháp lớn dần.
+- **Add** còn tạo file từ mẫu: **New document**, **New slides (Markdown)**, **New rich slides (HTML)**, **New spreadsheet** hoặc **New dashboard**. Chúng mở bằng cùng các trình sửa, và AI làm tiếp được.
 - Tải script do AI viết (.bat, .ps1, .sh, .py, .js, .html…) thì app hỏi lại. **Đọc code trước khi chạy.**
+
+## Xem và sửa một file
+
+Bấm một file: nó mở cạnh khung chat (**Full screen artifact**: Ctrl + Shift + \\\\). Thanh của nó có:
+
+- **Earlier / Later version** và **Version history**: xem lại các phiên bản, khôi phục một bản thành bản mới nhất. **Undo** đưa về bản trước lần sửa gần nhất.
+- **Edit**: văn bản (.md, .docx, .pdf) mở ngay trong trình soạn ghi chú, có bảng (thêm, xoá hàng và cột, **Sort A→Z / Z→A**), checklist và **/Image**; file có công thức toán, HTML hay chú thích cuối trang thì mở dạng Markdown, vì trình soạn sẽ làm đổi chúng. Bảng tính mở thành **ô** (công thức tính như Excel hiện); slide mở thành **từng slide** để kéo đổi thứ tự, nhân bản hay xoá. **Lưu là tạo phiên bản mới** (Ctrl + S), và chỉ những khối bạn sửa mới khác đi.
+- **Edit with AI**: bôi đen một phần trong bản xem rồi nói cần đổi gì; chat nhận phần đó cùng mục chứa nó. **Revise slide** làm như vậy cho slide đang xem.
+- **Download** thành Word, PDF hoặc Markdown (slide và bảng tính tải dạng Markdown). **Present** (F) chiếu slide toàn màn hình, **N** hiện ghi chú người nói.
+
+**Slide đẹp (.deck.html):** bấm một thành phần để chọn (bấm lần nữa để vào sâu một lớp), kéo hoặc dùng phím mũi tên để dời, **Delete** để xoá, **Esc** để bỏ chọn. Panel bên cạnh chỉnh vị trí, kích thước, cỡ chữ, đậm, nghiêng, căn lề, màu và độ trong, hoặc đưa thành phần về chỗ cũ.
+
+**Trang (.html):** chạy trong hộp cát không tải gì từ mạng (Chart.js, D3, Tailwind và React do app cung cấp). Một trang có thể giữ dữ liệu riêng, hỏi AI (hỏi bạn trước; 10 lần mỗi phút) và đọc một tool MCP (dashboard lấy số liệu kiểu này, hỏi bạn lần đầu). File \`.jsx\` và \`.tsx\` được app biên dịch. Khi script của trang lỗi, **Fix with AI** gửi lỗi vào chat.
 
 ## Chat trong Trev
 
@@ -425,7 +439,7 @@ Bấm một loại để mở hộp tuỳ chọn: số lượng (**Fewer / Stand
 - Chọn model đọc ở **Models → Voice**. **edge-tts** của 9Router miễn phí, có Hoài My (nữ) và Nam Minh (nam). Gemini TTS có 30 giọng. **⋯ → Test** để nghe thử.
 - Cần key riêng? Ở vai trò Embedding, Image, Voice chọn **Add a sub provider…**: đặt tên, chọn **OpenAI-compatible** hoặc **Google SDK**, nhập địa chỉ và key.
 - AI viết kịch bản trước rồi đọc từng câu (*Recording 12/40*). Lỗi giữa chừng hay chưa chọn giọng thì kịch bản vẫn giữ: menu **⋮** → **Record again**.
-- Video: đọc xong, app tự làm MP4 (*Making the video…*, khoảng 10–20 giây) bằng Edge hoặc Chrome chạy ngầm. Máy không có Edge/Chrome thì video không có cảnh logo cuối.
+- Video: đọc xong, app tự làm MP4 (*Making the video…*, khoảng 10–20 giây) bằng trình duyệt riêng của app chạy ngầm (Chromium, khoảng 200 MB, chỉ tải khi bạn đồng ý: app hỏi lần đầu cần tới, hoặc **Settings → Storage**). Khi chưa có nó thì video không có cảnh logo cuối.
 - Chỉ notebook có giọng đọc. Model đọc cloud nhận từng câu kịch bản; Local only chặn nó.
 
 ### Làm kèm trong Study guide
@@ -490,9 +504,10 @@ Trang nhớ project và lựa chọn của lần trước.
 
 | Mục | Ý nghĩa |
 |---|---|
-| **Plan first** | Với task nhiều bước, agent trình kế hoạch và chờ bạn đồng ý. Tới khi bạn OK một plan, mọi thay đổi, lệnh chạy và thao tác trên trang đều hỏi bạn trước, bất kể chế độ duyệt (không có **Always allow**), nên câu hỏi hay sửa nhỏ vẫn làm được mà không cần plan, mỗi bước một lần OK. Bên dưới ghi model **Plan** và **Subagents**, kèm **Configure in Models** (**Manage → Models → Agent**) |
+| **Models** | Model **Plan** và **Subagents** mà lượt chạy dùng, kèm **Configure in Models** (**Manage → Models → Agent**) |
 | **Limits** | **Steps** (tối đa 100), **Tokens** (từ 10.000, không tính cache), **Money** ($). Để trống hoặc 0 là **không giới hạn**. Chạm giới hạn thì agent dừng và tóm tắt |
 | **Progress notes** | Trước mỗi nhóm bước, agent nói một dòng nó sắp làm gì. Không dùng với model chạy trên máy (Ollama, llama.cpp): model nhỏ được phép viết thì hay quên gọi tool |
+| **Worktree** | Với folder project là kho Git: lượt chạy làm trong một **git worktree** riêng, trên nhánh mới đặt theo tên task (tiền tố mặc định \`trev/\`), tách từ nhánh bạn chọn cho từng folder (nhánh đang checkout, một nhánh local khác, hoặc nhánh mặc định của origin). Bản checkout của bạn giữ nguyên; Undo và tab Files làm việc trong worktree. File \`.worktreeinclude\` liệt kê các file bị ignore cần chép vào (như \`.env\`). Xoá chat thì phần còn lại được commit thành WIP trên nhánh và worktree bị gỡ |
 
 ## Trong lúc chạy
 
@@ -502,10 +517,10 @@ Trang nhớ project và lựa chọn của lần trước.
 - Đang chờ bạn thì nút **Code** có **chấm vàng**, lượt đó ở thanh bên có vòng xoay tới khi bạn trả lời; lượt đang chạy trong folder gập hoặc ở chế độ kia sẽ hiện biểu tượng đang chạy.
 - **Gõ thêm trong lúc chạy:** agent đọc tin của bạn trước bước kế tiếp.
 - **Stop** dừng lượt. **Continue** (trên khung chat) chạy tiếp, cả khi app khởi động lại giữa lượt.
-- Agent tự kiểm: sửa code thì phải chạy thử trước khi báo xong; viết ghi chú notebook thì phải đối chiếu lại với nguồn.
+- Agent tự kiểm: sửa code thì phải chạy thử trước khi báo xong; dự án có lệnh kiểm riêng (script \`test\`, \`build\`, \`typecheck\`, \`lint\`, pytest, cargo, go…) thì phải có một lệnh trong đó chạy qua, báo xong mà chưa qua thì câu trả lời có dòng **Not checked: …**. Viết ghi chú notebook thì phải đối chiếu lại với nguồn.
 - **Tự compact:** lượt dài thì bỏ bớt kết quả cũ, rồi tóm tắt nếu vẫn quá dài; chat hiện mốc **Agent compacted the conversation**. Tin cũ chỉ mờ đi, không bị xoá.
 
-Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, nút **Undo last run** và **Continue** khi cần. Panel bên phải có sáu tab, hiện thành một hàng icon (tab đang mở hiện tên):
+Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, nút **Undo last run** và **Continue** khi cần. Menu **+** của khung chat giữ **mẫu task**: **Save as a task template** lưu chữ đang có trong khung, chọn một mẫu thì chữ của nó được điền lại (dấu × bên cạnh để xoá mẫu). Panel bên phải có sáu tab (bảy tab khi có **Git**), hiện thành một hàng icon (tab đang mở hiện tên):
 
 | Tab | Nội dung |
 |---|---|
@@ -513,21 +528,23 @@ Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, n
 | **Files** | File đã đổi, diff, Undo, cây folder |
 | **Commands** | Lệnh đang chạy ngầm (dev server, watcher) với output trực tiếp và nút **Stop**, rồi các lệnh đã chạy, mã thoát, output |
 | **Subagents** | Subagent chỉ đọc khi bạn yêu cầu tìm kiếm song song; ở **Ultracode**, ngoài subagent chỉ đọc còn có **Worker** subagent có thể sửa file và chạy lệnh theo từng vùng/thư mục tách biệt, có khoá ghi theo file và đi qua cùng thẻ duyệt (gắn nhãn \`[tên helper]\`). Chúng dùng model của lượt chạy (hoặc **Subagent model** đặt ở Models → Agent), subagent đọc thấp hơn một mức effort, worker giữ nguyên; ghi tên model trong tin nhắn ("dùng gemini flash cho subagent") thì agent chạy chúng bằng model đó, ở bất kỳ provider nào bạn được dùng. Mỗi subagent mở thành một tab ở dải trên khung chat |
-| **Cost** | Token và tiền của từng lượt, cùng giới hạn |
+| **Git** | Chỉ khi lượt chạy làm trong worktree: số dòng thêm, bớt so với nhánh gốc và các file đã đổi, **Commit all** (app soạn sẵn message), **Push**, **Create PR** (bằng GitHub CLI, hoặc mở trang của GitHub khi không có) và **Squash into** nhánh gốc (gộp thành một commit; có xung đột thì không đổi gì). Chỉ bạn bấm được những nút này: push, \`gh pr\`, \`reset --hard\`, \`clean\` và \`branch -D\` do agent chạy luôn hỏi, không có **Always** |
+| **Cost** | Token và tiền của từng lượt, giới hạn, và **Export report (Markdown)**: các task, bước đã làm, câu trả lời và file đã đổi trong một file |
 | **Info** | Như panel của chat thường |
 
 ## Xem lại thay đổi: tab Files
 
 - Danh sách file khác với lúc trước một lượt: **U** (mới), **M** (đã sửa), **D** (đã xoá), kèm số dòng thêm, bớt. Dòng đầu ghi tổng, ví dụ "4 files changed +8 −4".
-- Ô chọn đổi mốc so sánh: **All runs**, **Since run 2**… Danh sách đang hiện là những gì **Undo all** sẽ hoàn tác, trừ file bạn tự sửa (Undo giữ lại các file đó).
+- Ô chọn đổi mốc so sánh: **All runs**, **Since run 2**… Danh sách đang hiện là những gì **Undo all** sẽ hoàn tác, trừ file bạn tự sửa (Undo giữ lại các file đó). **Only run 2** (khi còn lượt sau) chỉ hoàn tác riêng lượt đó: file mà lượt sau hoặc bạn đã sửa lại thì được giữ.
 - Lấy từ ảnh chụp Git nên có cả file do **lệnh** tạo, sửa, xoá. Tự làm mới mỗi 5 giây khi lượt đang chạy.
 - **Bấm một file** để mở hộp review: đường dẫn theo thư mục, tab **Changes** (diff đỏ/xanh có số dòng), tab **File** (file như hiện giờ; Markdown được trình bày, ảnh hiện đúng ảnh), nút **Undo this file**.
-- **Cây folder** bên dưới có ô lọc theo tên: file đã đổi được tô màu kèm U/M/D, file đã xoá bị gạch, folder chứa file đã đổi có chấm. Rê chuột vào file \`.html\` hay \`.svg\` sẽ hiện nút quả cầu để mở thẳng trong trình duyệt của lượt chạy. Folder như \`node_modules\` hiện tên nhưng không mở.
+- **Cây folder** bên dưới có ô lọc: lọc theo tên file, và từ 2 chữ trở lên thì tìm cả các dòng trong file (**In files**, tối đa 100 dòng; bấm một dòng để mở file đó). Trong cây, file đã đổi được tô màu kèm U/M/D, file đã xoá bị gạch, folder chứa file đã đổi có chấm. Rê chuột vào file \`.html\` hay \`.svg\` sẽ hiện nút quả cầu để mở thẳng trong trình duyệt của lượt chạy. Folder như \`node_modules\` hiện tên nhưng không mở.
 
 ## Undo
 
 - Trước mỗi lượt, app chụp folder bằng Git trong **kho riêng của app**; kho \`.git\` của bạn không bị đụng.
-- **Undo last run** hoàn tác lượt cuối. Tab **Files** hoàn tác từ một lượt cũ (và các lượt sau nó) hoặc **từng file**.
+- **Undo last run** hoàn tác lượt cuối. Tab **Files** hoàn tác từ một lượt cũ (và các lượt sau nó), riêng một lượt, hoặc **từng file**.
+- **Quay lại một bước:** mở các bước của lượt chạy trong chat; bước có thể đã đổi file có nút **Go back to here**, đưa folder về đúng như sau bước đó (những gì làm sau nó, trong lượt đó và các lượt sau, bị hoàn tác). Các lượt chạy từ trước khi có tính năng này thì không có nút.
 - **Xoá tin nhắn cũng đưa folder về:** xoá một tin trong lượt agent thì tin đó và mọi thứ sau nó bị xoá. Hộp xác nhận có ba nút: **Cancel**, **Delete, keep files** (chỉ xoá tin), **Delete and restore files** (folder về như trước tin đó: file bị sửa, xoá được đưa lại; file mới tạo bị xoá). Lượt đang chạy thì phải **Stop** trước.
 - **File bạn tự sửa sau lượt chạy được giữ**, và app báo tên các file đó.
 - Chat có nhánh khác còn giữ một lượt chạy **sau** tin bị xoá thì app không đụng file và báo lý do; khi đó dùng tab Files.
@@ -537,7 +554,7 @@ Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, n
 ## Lệnh nền, web và tài liệu
 
 - **Lệnh chạy nền:** chương trình chạy mãi (\`npm run dev\`, trình theo dõi file) được khởi động ở nền rồi agent làm tiếp: đọc output mới, chụp trang đang chạy để kiểm, tắt khi xong. Lệnh nào chạy quá 2 phút cũng chuyển sang nền thay vì bị dừng (trừ khi agent đặt giới hạn thời gian cho nó). Tối đa 5 lệnh nền mỗi folder. Lệnh nền tắt khi agent tắt nó, khi bạn bấm **Stop** trong lượt đã khởi động nó, hoặc khi đóng app. Câu trả lời cuối ghi lệnh nào còn chạy.
-- **Trình duyệt trực tiếp dùng chung:** agent mở một trang trên máy này (dev server ở \`localhost\`, hoặc file \`.html\` / \`.svg\` trong folder) trong trình duyệt dùng chung với bạn, đọc trang dưới dạng chữ có đánh số từng nút, link, ô nhập, rồi bấm và gõ theo số, nhấn phím (phím tắt, Escape, hay giữ W trong game), kéo chuột (xoay cảnh 3D, kéo thanh trượt), bấm một điểm trên canvas, cuộn trang và đổi cỡ cửa sổ để thử thứ nó vừa làm; nhiều bước như vậy (điền rồi gửi một form) gộp được vào một lần gọi, nên lượt chạy tốn ít vòng hơn. Model xem được ảnh còn có thể nhìn trang dưới dạng ảnh (canvas, cảnh 3D); model chỉ có chữ cũng dùng được. Mở và đọc thì không hỏi; mỗi lần bấm và gõ đều hỏi trước, trừ **Never ask**. Link dẫn ra ngoài máy này bị chặn, và không mở được trang của chính app. Bấm nút **Browser** trên dải trên khung chat (hoặc nút quả cầu ở file \`.html\` / \`.svg\` trong tab **Files**) để mở khung trình duyệt cạnh chat — khung không tự bật lên; khi agent đang dùng trình duyệt lúc khung đóng, nút **Browser** có chấm đỏ nhấp nháy. Khung có **nhiều tab** (**+** mở tab mới; đóng tab cuối sẽ tắt trình duyệt), **Back / Forward / Reload** và **thanh địa chỉ** (gõ \`localhost:5173\` không cần \`http://\`, hoặc file trong folder như \`index.html\`). Giữa các lượt chạy bạn có thể bấm, gõ, dán, cuộn và đi lại trực tiếp trên trang, và lượt kế tiếp của agent sẽ biết bạn vừa thao tác gì; trong lúc agent đang chạy thì bạn không chạm vào trang được, chỉ theo dõi nhãn **Live**, con trỏ lướt, vòng bấm chuột, bước hiện tại hoặc dòng **Thinking** và nút **Stop**. Ở **app desktop**, mỗi tab là một webview thật của hệ thống; ở bản web và \`pnpm dev\`, trang được phát trực tiếp khớp cỡ khung. Kéo mép để đổi độ rộng; nút ẩn chỉ giấu khung đi còn trình duyệt vẫn mở ngầm. Thu gọn sidebar trái ở chế độ Agent sẽ ẩn hẳn nó để lấy chỗ (mở lại từ góc trên bên trái hoặc Ctrl + B).
+- **Trình duyệt trực tiếp dùng chung:** agent mở một trang trên máy này (dev server ở \`localhost\`, hoặc file \`.html\` / \`.svg\` trong folder) hoặc một trang web trong trình duyệt dùng chung với bạn, đọc trang theo đúng thứ tự (tiêu đề, danh sách, bảng) và đánh số từng nút, link, ô nhập ngay tại chỗ của nó (\`browser_find\` tìm một từ cùng các số bên cạnh), rồi bấm và gõ theo số, nhấn phím (phím tắt, Escape, hay giữ W trong game), kéo chuột (xoay cảnh 3D, kéo thanh trượt), bấm một điểm trên canvas, cuộn trang và đổi cỡ cửa sổ để thử thứ nó vừa làm; nhiều bước như vậy (điền rồi gửi một form) gộp được vào một lần gọi, nên lượt chạy tốn ít vòng hơn. Model xem được ảnh còn có thể nhìn trang dưới dạng ảnh (canvas, cảnh 3D); model chỉ có chữ cũng dùng được. Mở và đọc trang trên máy này thì không hỏi; mỗi lần bấm và gõ đều hỏi trước, trừ **Never ask**. **Mỗi trang web đều được hỏi trước**, kể cả ở **Ask only for commands** (chỉ **Never ask** mới không hỏi), dùng chung **Always allow** với \`web_fetch\` cho trang đó; link dẫn sang trang khác bị chặn và trang ở yên chỗ cũ, còn địa chỉ bạn tự gõ vào khung trình duyệt thì được đi. Tab hay cửa sổ do trang mở ra (popup đăng nhập) thành một tab để agent làm tiếp; tab của trang chưa được hỏi thì bị đóng trước khi tải. Chế độ **Local only** giữ trình duyệt trong máy này. Không mở được trang của chính app. Trình duyệt là Chromium riêng của app (khoảng 200 MB, chỉ tải một lần khi bạn đồng ý, hoặc ở **Settings → Storage**). Bấm nút **Browser** trên dải trên khung chat (hoặc nút quả cầu ở file \`.html\` / \`.svg\` trong tab **Files**) để mở khung trình duyệt cạnh chat — khung không tự bật lên; khi agent đang dùng trình duyệt lúc khung đóng, nút **Browser** có chấm đỏ nhấp nháy. Khung có **nhiều tab** (**+** mở tab mới; đóng tab cuối sẽ tắt trình duyệt), **Back / Forward / Reload** và **thanh địa chỉ** (gõ \`localhost:5173\` không cần \`http://\`, hoặc file trong folder như \`index.html\`). Giữa các lượt chạy bạn có thể bấm, gõ, dán, cuộn và đi lại trực tiếp trên trang, và lượt kế tiếp của agent sẽ biết bạn vừa thao tác gì; trong lúc agent đang chạy thì bạn không chạm vào trang được, chỉ theo dõi nhãn **Live**, con trỏ lướt, vòng bấm chuột, bước hiện tại hoặc dòng **Thinking** và nút **Stop**. Ở **app desktop**, mỗi tab là một webview thật của hệ thống; ở bản web và \`pnpm dev\`, trang được phát trực tiếp khớp cỡ khung. Kéo mép để đổi độ rộng; nút ẩn chỉ giấu khung đi còn trình duyệt vẫn mở ngầm. Thu gọn sidebar trái ở chế độ Agent sẽ ẩn hẳn nó để lấy chỗ (mở lại từ góc trên bên trái hoặc Ctrl + B).
 - **Lượt chạy dài và lúc kết thúc:** khi lượt chạy dài, kết quả tool cũ bị bỏ khỏi phần model đọc; khi cần, agent gọi lại tool đó (đọc lại file). Trước khi được kết thúc, agent bị trả về một lần nếu plan còn bước chưa tick, nếu code nó sửa chưa từng được chạy, hoặc (sau 3 lần gọi tool lỗi) để ghi điều đã học vào file rules của folder, dưới mục "Lessons". File JSON hay YAML không còn parse được thì được báo ngay khi ghi.
 - **Web:** \`web_search\` tìm bằng các engine trong **Manage → Tools → Web search**, theo thứ tự đã xếp (DuckDuckGo nếu bạn chưa thêm engine nào), \`web_fetch\` đọc một trang (HTML, text, JSON, PDF). Trừ **Never ask**, mỗi lần tìm và mỗi trang đều hỏi trước; **Always allow** nhớ việc tìm kiếm, hoặc riêng **tên miền** đó. Chuyển hướng sang tên miền khác thì phải xin lại. Trang \`localhost\` không hỏi. **Local only mode** hoặc Trev local only thì không có web.
 - **Tài liệu trong folder:** agent đọc được chữ của **PDF, Word, PowerPoint, Excel** (tối đa 50 MB), từng đoạn; file scan thì thêm vào notebook để OCR.
@@ -573,9 +590,10 @@ Gõ **/review** trong chat agent: agent đọc các thay đổi chưa commit (gi
 
 ## Các lệnh agent khác
 
-- **/plan** kèm việc cần làm: agent xem trước, hỏi điều chưa rõ (thẻ có lựa chọn), viết các bước rồi chờ bạn OK mới sửa. Công tắc **Plan first** làm việc này cho mỗi task mới nhiều bước.
+- **/plan** kèm việc cần làm: agent xem trước, hỏi điều chưa rõ (thẻ có lựa chọn), viết plan rồi chờ bạn OK mới sửa. Tới khi bạn OK, mọi thay đổi, lệnh chạy và thao tác trên trang đều hỏi bạn trước, bất kể chế độ duyệt (không có **Always allow**).
 - **/browser** kèm việc cần làm: agent mở trang trong trình duyệt (bật dev server trước nếu cần), dùng thử và kể lại những gì thấy: \`/browser kiểm tra form đăng nhập\`. Không có lệnh này thì tool trình duyệt chỉ bật khi tin nhắn nói tới trang web, localhost hay giao diện.
 - **/debug** kèm mô tả lỗi: agent làm lỗi xảy ra, viết 3 tới 5 giả thuyết về nguyên nhân, thêm vài dòng log để kiểm, chạy lại và chỉ sửa điều mà dòng log chứng minh. Xong thì gỡ dòng log và chạy kiểm lại: \`/debug tổng tiền sai sau khi hoàn tiền\`.
+- **/verify**: agent chạy phần đã đổi (các thay đổi chưa commit, hoặc phần bạn ghi sau lệnh) đúng như cách nó chạy thật, thử thêm với dữ liệu sai hoặc rỗng, rồi kết luận **PASS**, **FAIL** hoặc **BLOCKED** kèm bảng những gì đã kiểm. Agent không sửa gì: \`/verify luồng hoàn tiền\`.
 - **/learn**: agent xem lại cuộc chat (chỗ bạn sửa nó, lệnh hỏng rồi mới được) và ghi thành bài học ngắn trong AGENTS.md để các lượt sau không lặp lại.
 
 ## Chọn model
@@ -649,7 +667,7 @@ Model **chỉ biết tiếng Anh** gần như vô dụng khi bạn hỏi tiếng
 
 - **Đổi model** thì phải tạo lại toàn bộ (vector của hai model không so được). Cùng model qua provider khác cũng tính là model khác.
 - **Turn off:** về tìm theo từ khoá; vector vẫn giữ, bật lại đúng model đó thì không phải tạo lại.
-- Dòng **Stored** cho biết dung lượng; **Delete unused vectors** hoặc **Delete all vectors** để xoá. Khoảng 4 KB mỗi đoạn, ~150 MB cho 24 cuốn.
+- Dòng **Stored** cho biết dung lượng; **Delete unused vectors** hoặc **Delete all vectors** để xoá. Khoảng 4 KB mỗi đoạn, ~200 MB cho 24 cuốn.
 
 ## Reranker và câu hỏi nối tiếp
 
@@ -670,7 +688,7 @@ AI không chạy code để tạo file. Nó viết nội dung bằng Markdown, a
 ## File nằm ở đâu
 
 - **Chat thường:** dưới câu trả lời, bấm để tải. Xoá chat thì file bị xoá.
-- **Chat Trev:** trong **Files** của Trev (in đậm): xem trước, tải, hoặc **Use as a source** ([Trevs](/help/projects)).
+- **Chat Trev:** trong **Files** của Trev (in đậm): xem trước, sửa, xem lại các phiên bản, tải, hoặc **Use as a source** ([Trevs](/help/projects)).
 - **Agent có folder:** agent ghi thẳng vào folder; Undo xoá được.
 
 ## Mỗi loại trông thế nào
@@ -698,8 +716,8 @@ Kết quả Studio có nút tải, không tốn token: Study guide, Summary, FAQ
 
 ## Giới hạn
 
-- Chỉ tạo file mới; nhờ sửa thì AI viết bản mới.
-- Chưa chèn ảnh hay biểu đồ vào Word, PDF, slide; công thức là chữ, không phải công thức của Word.
+- Nhờ sửa thì AI viết phiên bản mới của file nó đã tạo (trong Trev thì giữ nguyên tên; ở chỗ khác thì thành file mới).
+- Ảnh chỉ vào được Word và PDF khi chèn bằng **/Image** trong trình soạn của Trev; chưa có biểu đồ; công thức là chữ, không phải công thức của Word.
 - Tối đa 500.000 ký tự mỗi file, 50.000 ô Excel, 60 slide. Trong PDF, một dòng bảng dài hơn cả trang không được chia trang.
 - File AI tạo không tự chạy. Với script (.bat, .ps1, .py…), đọc code trước khi chạy.
 `,
