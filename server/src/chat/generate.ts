@@ -38,7 +38,7 @@ import { PLAN_COMMAND } from '../agent/commands.ts';
 import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentParts, agentTools, dropOldResults, folderRuleItems, pruneOldImages, reminder, resolveCommandCwd, today, workspaceRoots, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { findSourcesTool } from './web-research.ts';
-import { appAgentTools, appPrompt } from '../agent/app.ts';
+import { appAgentTools, appPrompt, appHelpTool, appLine } from '../agent/app.ts';
 import { callFromText, canonicalCall, normalizeToolResult } from '../agent/repair.ts';
 import { gitDir, markEnd, READ_ONLY_TOOL, snapshot, stepTag } from '../agent/snapshot.ts';
 import { existsSync } from 'node:fs';
@@ -531,7 +531,11 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               approval: () => (mustPlan ? `${PLAN_KEY}video_create` : liveApproval() === 'ask' ? 'video_create' : null),
             }),
           ]
-      : [...(conv.project_id || conv.notebook_id ? attachedTools() : [createFileTool(), ...imageTool(chatPictures(conv.id), conv), ...videoTool(chatPictures(conv.id), conv)]), ...(uiLazy ? [uiFormatTool()] : [])],
+      : [
+          ...(conv.project_id || conv.notebook_id ? attachedTools() : [createFileTool(), ...imageTool(chatPictures(conv.id), conv), ...videoTool(chatPictures(conv.id), conv)]),
+          ...(uiLazy ? [uiFormatTool()] : []),
+          ...(APP_ASKED.test(lastUserText) ? [appHelpTool()] : []), // a question about the app: its Help, not a guess
+        ],
     );
     const useTools = !!toolset?.defs.length;
     // tools that only show a picture, left out for a model that cannot see one: known only once the model is (Auto picks
@@ -592,7 +596,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       // the date (an agent's context has it, with its rules files and top level): after what stays the same, so a new
       // day, an edited AGENTS.md or a new file keeps that cached
       const date = agent ? agentContext : `Today is ${today()}.`;
-      const text = [useTools ? TOOL_RULE : '', agentText, useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), date, project.lead ?? project.text, earlier].filter(Boolean).join('\n\n');
+      // where it runs first (an agent's appPrompt in agentText says it): the same words each time, so cached
+      const here = agent ? '' : appLine(conv.notebook_id ? 'notebook' : conv.project_id ? 'trev' : 'chat');
+      const text = [here, useTools ? TOOL_RULE : '', agentText, useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), date, project.lead ?? project.text, earlier].filter(Boolean).join('\n\n');
       return text ? [{ role: 'system', content: text }] : [];
     };
     const tp = toolParts(useTools ? toolset : null);

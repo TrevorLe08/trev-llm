@@ -788,6 +788,7 @@ The page has two views, switched at the top right:
 |---|---|
 | **Embedding** and **Reranker** | Notebook search by meaning, and reordering the best passages, see [Embedding](/help/embedding) |
 | **Image** | Drawing when you ask in a chat, Trev or agent run |
+| **Video** | Short clips (3–15 s) when you ask in a chat, Trev or agent run; priced per second |
 | **Voice** | Reading notebook podcasts and videos |
 | **Title** | Naming a chat after its first answer, in the chat's language. None picked (or **Turn off**): a chat is named after its first line. Chats you renamed keep their name |
 | **Decision** | A decision model (such as Jev) that answers with a choice instead of text: Auto, notebooks, agent commands and the secret check ask it, see **The decision model** below. None picked: all of them work as before |

@@ -788,6 +788,7 @@ Trang có hai chế độ xem, đổi ở góc trên bên phải:
 |---|---|
 | **Embedding** và **Reranker** | Notebook tìm theo nghĩa, và xếp lại các đoạn tốt nhất, xem [Embedding](/help/embedding) |
 | **Image** | Vẽ ảnh khi bạn nhờ trong chat, Trev, Agent |
+| **Video** | Làm clip ngắn (3–15 giây) khi bạn nhờ trong chat, Trev, Agent; tính giá theo giây |
 | **Voice** | Đọc podcast và video của notebook |
 | **Title** | Đặt tên chat sau câu trả lời đầu tiên, bằng ngôn ngữ của chat. Không chọn (hoặc **Turn off**) thì chat lấy dòng đầu tin nhắn làm tên. Chat bạn đã đổi tên thì giữ nguyên |
 | **Decision** | Model quyết định (như Jev): trả lời bằng một lựa chọn thay vì viết chữ; Auto, notebook, lệnh của agent và bước kiểm tra secret hỏi nó, xem **Model quyết định** bên dưới. Không chọn thì mọi thứ chạy như trước |

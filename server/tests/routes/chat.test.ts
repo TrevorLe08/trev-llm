@@ -187,3 +187,17 @@ test('search finds a chat by its title or a message in any case, accents include
   assert.deepEqual(await find('100%'), [b]);
   assert.ok(!(await find('1_0')).includes(b)); // _ is not "any letter"
 });
+
+test('every chat is told it runs in Trev LLM; Help is a tool only when the message is about the app', async () => {
+  const conv = await newChat();
+  answer = () => ['Ok'];
+  const tools = (b: Body) => ((b as Body & { tools?: { function: { name: string } }[] }).tools ?? []).map((t) => t.function.name);
+  seen.length = 0;
+  await post(`/conversations/${conv}/messages`, { ...model, content: 'What is 2 + 2?' });
+  const sys = String(seen.at(-1)!.messages.find((m) => m.role === 'system')?.content);
+  assert.match(sys, /^You run inside Trev LLM, .*Notebooks .*Agent .*This is a plain chat\./s);
+  assert.ok(tools(seen.at(-1)!).length > 0, 'this chat has tools');
+  assert.ok(!tools(seen.at(-1)!).includes('app_help'));
+  await post(`/conversations/${conv}/messages`, { ...model, content: 'How do I make a podcast in a notebook?' });
+  assert.ok(tools(seen.at(-1)!).includes('app_help'));
+});
