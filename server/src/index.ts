@@ -28,7 +28,7 @@ import { startImages } from './rag/images.ts';
 import { resumeOcr } from './rag/ocr.ts';
 import { startSummaries } from './chat/summaries.ts';
 import { markInterruptedRuns } from './chat/generate.ts';
-import { closeAllMcp } from './tools/mcp.ts';
+import { closeAllMcp, warmMcp } from './tools/mcp.ts';
 import { seedBuiltinSkills } from './tools/skills.ts';
 import { closeAllBrowsers } from './agent/browser.ts';
 import { sweepWorktrees } from './agent/worktree.ts';
@@ -98,7 +98,10 @@ resumeOcr(); // scans left unread when the app stopped, and sources with garbled
 startImages(); // pictures of the sources not looked through yet
 startSummaries(); // summaries left unfinished
 seedBuiltinSkills(); // the skills that come with the app, each once
-app.listen(PORT, '127.0.0.1', () => console.log(`API: http://127.0.0.1:${PORT}`));
+app.listen(PORT, '127.0.0.1', () => {
+  console.log(`API: http://127.0.0.1:${PORT}`);
+  warmMcp();
+});
 
 // One orderly stop for Ctrl+C and SIGTERM: MCP servers and browsers close first (a few seconds at most), then the 'exit'
 // handlers stop llama.cpp and background commands. A second signal leaves at once.
