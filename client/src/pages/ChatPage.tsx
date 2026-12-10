@@ -68,6 +68,8 @@ export function ChatPage() {
   const helpers = useHelpers(conversationId ?? '', data);
   const helperId = params.get('helper');
   const helper = helpers.find((c) => c.id === helperId);
+  // the model of the reply that gave the helper its job (a reply being written: the run's model)
+  const parentModel = helper && (data?.messages.find((m) => m.steps?.some((r) => r.calls.some((c) => c.id === helper.id)))?.model ?? data?.conversation.model);
   // a file named in the chat (?file=, RunPanel's Files tab): the panel opens for it when it was hidden
   const fileAsked = !!params.get('file') || !!params.get('tab') || !!params.get('plan'); // ?tab=: a run panel tab asked for (the browser's menu); ?plan=: a plan opened from the chat
   const fullAsked = params.get('full') === '1';
@@ -272,7 +274,7 @@ export function ChatPage() {
         <div className={helper || (paneFull && !narrow) ? 'hidden' : 'contents'}>
           <ChatView conversationId={conversationId} strip={agentBar || undefined} />
         </div>
-        {helper && !(paneFull && !narrow) && <HelperChat key={helper.id} call={helper} onBack={() => openHelper(null)} />}
+        {helper && !(paneFull && !narrow) && <HelperChat key={helper.id} call={helper} parent={parentModel} onBack={() => openHelper(null)} />}
         {!inNotebook && !narrow && showParams && !paneFull && !trevFixedSplit && <ResizeHandle label="Info panel width" edge={left ? 'right' : 'left'} value={paramsWidth} onChange={setParamsWidth} min={PANEL_MIN} max={Math.max(560, winWidth - (sidebarOpen ? sidebarWidth : 0) - CHAT_ROOM)} reset={PANEL_MIN} />}
         {/* Stays mounted so closing can animate; inert while closed so it is out of the tab order. */}
         {!inNotebook && narrow && (

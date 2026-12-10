@@ -167,6 +167,8 @@ export function toolAction(c: ToolCall): ToolAction {
       return { kind: 'edit', verb: a.section ? `Edited "${str(a.section)}" in` : 'Edited', target: str(a.path), file: true, add: lineCount(str(a.content)) };
     case 'image_create': // the name it was saved under, once known (the extension follows the picture)
       return { kind: 'edit', verb: Array.isArray(a.from) && a.from.length ? 'Edited picture' : 'Drew', target: c.file?.path ?? str(a.name), file: true };
+    case 'video_create':
+      return { kind: 'edit', verb: 'Made video', target: c.file?.path ?? str(a.name), file: true };
     case 'notebook_create_note':
       return { kind: 'edit', verb: 'Created note', target: str(a.name ?? a.title), add: lineCount(str(a.content)) };
     case 'run_command': // background: it was started and left running (server agent/background.ts)

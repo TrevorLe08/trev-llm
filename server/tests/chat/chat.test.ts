@@ -97,7 +97,7 @@ test('every chat is taught the interactive format; a project chat is also nudged
   // Settings → Personalization → Interactive answers off: the format is not sent; only the rule that goes with the tools is
   seen.length = 0;
   assert.equal((await say(conv, 'hi', { ui: false })).status, 200);
-  assert.match(String(seen[0].messages[0].content), /^When a tool can do what the user asks, call it with a real tool call[^\n]*\n\nToday is \w+,? \d{1,2} \w+ \d{4}\.$/);
+  assert.match(String(seen[0].messages[0].content), /^You run inside Trev LLM, [^\n]*This is a plain chat\. [^\n]*\n\nWhen a tool can do what the user asks, call it with a real tool call[^\n]*\n\nToday is \w+,? \d{1,2} \w+ \d{4}\.$/);
 });
 
 test('Stop pressed before the model is asked: nothing is sent and the call ends at once', async () => {

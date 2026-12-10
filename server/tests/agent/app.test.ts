@@ -17,14 +17,15 @@ run('INSERT INTO projects (id, name, created_at, updated_at) VALUES (?, ?, 0, 0)
 run('INSERT INTO notebooks (id, name, created_at, updated_at) VALUES (?, ?, 0, 0)', 'n2222222', 'English');
 
 const tools = (approval: 'ask' | 'all' = 'all', mustPlan = false) => new Map(appAgentTools({ approval, mustPlan }));
-const { appPrompt } = await import('../../src/agent/app.ts');
+const { appLine, appPrompt } = await import('../../src/agent/app.ts');
 const call = (name: string, args: Record<string, unknown>, t = tools()) => t.get(name)!.run(args, new AbortController().signal);
 
 test('a run gets the app tools and skill_create only when asked for, and their prompt lines with them', () => {
   assert.deepEqual([...tools().keys()], ['app_overview', 'app_help', 'skill_create', 'skill_write']);
   assert.deepEqual([...new Map(appAgentTools({ approval: 'all', mustPlan: false, app: false, skill: false })).keys()], []);
   assert.deepEqual([...new Map(appAgentTools({ approval: 'all', mustPlan: false, app: false, skill: true })).keys()], ['skill_create', 'skill_write']);
-  assert.equal(appPrompt({ app: false, skill: false }), 'You run inside the app Trev LLM.');
+  assert.equal(appPrompt({ app: false, skill: false }), appLine('agent'));
+  assert.match(appLine('agent'), /^You run inside Trev LLM, .*This is an Agent run\. .*unless they name Trev LLM\.$/);
   assert.match(appPrompt({ app: true, skill: false }), /app_help reads/);
   assert.doesNotMatch(appPrompt({ app: true, skill: false }), /skill_create/);
 });

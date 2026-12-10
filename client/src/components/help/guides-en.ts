@@ -99,7 +99,7 @@ Type in the box at the bottom, **Enter** to send, **Shift + Enter** for a new li
 | **`+` menu** *(bottom-left)* | Holds **Attach files**, the **Tools** switch (lets the model use MCP and skills; each command or MCP call asks **Allow / Always allow / Deny**; the model must support tool calling; notebook chats never use MCP and only load skills explicitly called with \`/skill-name\`), the **Profile** switch (sends your name and bio; cloud models only get them when allowed in Settings → Privacy), and **Overview** / **Search first** in notebooks |
 | **Model picker** *(beside `+`)* | Opens the searchable list of models from this provider, with **Auto** and starred models at the top |
 | **Approval** *(Agent runs)* | Changes the approval mode (**Ask / Auto edits / Never ask**) right inside the chat box |
-| **⚡ Effort + level** | How much the model thinks (beside Send): click it and drag the slider. Chats, Trevs and notebooks: **Low / Medium / High**. Agent runs also go to **Extra high**, **Max** and **Ultracode** (the model's highest thinking, twice the step and token limits you set, spawns both read-only subagents and scoped parallel **worker subagents** using the run's main model to edit files and run commands under the same approval mode, and is told to verify everything). Only the levels this model takes are shown; a level picked earlier that it doesn't take is used as its highest one, and the slider says so (a level refused by a provider is retried lower and remembered for that model). Only shown for models that think |
+| **⚡ Effort + level** | How much the model thinks (beside Send): click it and drag the slider. Chats, Trevs and notebooks: **Low / Medium / High**. Agent runs also go to **Extra high**, **Max** and **Ultracode** (the model's highest thinking, twice the step and token limits you set, spawns parallel subagents that read, and, when the agent asks them to change files, edit files and run commands in a folder of their own under the same approval mode, and is told to verify everything). Only the levels this model takes are shown; a level picked earlier that it doesn't take is used as its highest one, and the slider says so (a level refused by a provider is retried lower and remembered for that model). Only shown for models that think |
 
 Keep thinking low for simple jobs (translation, spelling) to be quick and cheap; use Medium or High for maths and hard code. Thinking counts as tokens too: the levels above High use up a plan's limits faster.
 
@@ -145,13 +145,21 @@ Click **Search** in the sidebar or press **Ctrl + K** anywhere.
 
 The top-right button shows or hides it: **Context** (tokens used), **Skills used**, **Tools used** and **Files sent** (**Sources** in a Trev chat). See [Tokens and context](/help/context).
 
-## Making pictures
+## Making pictures and videos
 
-1. Pick a drawing model under **Models → Image** (9Router, Google Gemini, or an OpenAI-style picture server on your computer) and click **Use** on its row. **⋯ → Test** draws a test picture that is not kept.
+1. Pick a drawing model under **Models → Image** (9Router, Google Gemini, or an OpenAI-style picture server on your computer) and click **Use** on its row. **⋯ → Test** draws a test picture that is not kept; with Google you also pick its size there (1K, 2K, 4K, 8K).
 2. Ask in the chat: "draw a fox in the snow". The AI calls \`image_create\`; the first time the app asks, as each picture may cost money.
 3. To edit, say which picture and what to change ("make the background of fox.png blue"). Only models that take a picture as input edit the same picture; text-only models draw a new one.
 
-Pictures appear under the answer (ordinary chats), in the Trev's **Files** (Trevs), or in the folder (agent runs; Undo removes them). **Notebooks don't draw.** See the cost on **Usage**, under **Pictures**.
+Pictures appear under the answer (ordinary chats), in the Trev's **Files** (Trevs), or in the folder (agent runs; Undo removes them). **Notebooks don't draw.** See the cost on **Usage**, under **Pictures**. Google pictures are 1K unless you ask ("a 4K poster of…"); bigger ones cost more, and a model that takes no size draws its own.
+
+![The Image role: the model in use, its price and a test picture](help:image-tab)
+
+**Videos** work the same way under **Models → Video**: Gemini Omni with a Google key, or a 9Router video model you type the name of (e.g. \`xai/grok-imagine-video\`). Ask "make a 5-second video of a fox running in the snow": the AI calls \`video_create\`, 5 seconds, 720p, landscape unless you say otherwise (3 to 15 seconds; 360p, 480p, 720p, 1080p or 4K; 16:9, 9:16 or 1:1), or from a picture ("turn fox.png into a video"). A clip takes from a few seconds to a few minutes and plays where pictures appear. Videos are priced per second: Google's Omni rates are built in (720p: about $0.07 a second), for other models type a price per second on the model's **Price**; **Usage** lists them under **Videos**.
+
+![The Video role: a test clip at 360p, 3 seconds](help:video-tab)
+
+![A clip the AI made in a Trev chat, kept in the Trev's files](help:trev-video)
 
 ## Tips
 
@@ -527,7 +535,7 @@ The strip over the run's chat box shows its folder, **Browser**, **Undo last run
 | **Plan** | The agent's to-do list, ticked as it goes |
 | **Files** | Changed files, diffs, Undo, the folder tree |
 | **Commands** | Commands still running in the background (dev servers, watchers) with their live output and **Stop**, then the commands run, exit codes, output |
-| **Subagents** | Read-only subagents when you ask for parallel searches; in **Ultracode**, also scoped **Worker** subagents that edit files and run commands in non-overlapping modules or folders with per-file locks and the same approval card (\`[helperName]\` prefix). They use the run's model (or the **Subagent model** set on Models → Agent), a readers one effort level lower, workers the same; name a model in your message ("use gemini flash for the subagents") and the agent runs them on it, from any provider you may use. Each opens as a tab in the strip over the chat box |
+| **Subagents** | Read-only subagents when you ask for parallel searches; in **Ultracode** the agent may also ask a subagent to change files: it then edits files and runs commands only in the module or folder it was given, with per-file locks and the same approval card (\`[helperName]\` prefix), tagged **Changes files**. A subagent changes nothing unless the agent asks it to. Every subagent uses the **Subagent model** set on Models → Agent (a cheaper or free model can do the work while the run's model plans and checks it), else the run's model, one effort level lower for reading, the same for changes; its page shows the run's model as **Parent**, with its logo; name a model in your message ("use gemini flash for the subagents") and the agent runs them on it, from any provider you may use. Each opens as a tab in the strip over the chat box |
 | **Git** | Only for a run in a worktree: lines added and removed since its base and the changed files, **Commit all** (the message is drafted for you), **Push**, **Create PR** (with the GitHub CLI, or GitHub's page without it) and **Squash into** the base branch (one commit; a conflict changes nothing). Only you start these: push, \`gh pr\`, \`reset --hard\`, \`clean\` and \`branch -D\` from the agent always ask, with no **Always** |
 | **Cost** | Tokens and money per run, the limits, and **Export report (Markdown)**: the tasks, their steps, answers and changed files as one file |
 | **Info** | Like an ordinary chat's panel |
@@ -780,11 +788,12 @@ The page has two views, switched at the top right:
 |---|---|
 | **Embedding** and **Reranker** | Notebook search by meaning, and reordering the best passages, see [Embedding](/help/embedding) |
 | **Image** | Drawing when you ask in a chat, Trev or agent run |
+| **Video** | Short clips (3–15 s) when you ask in a chat, Trev or agent run; priced per second |
 | **Voice** | Reading notebook podcasts and videos |
 | **Title** | Naming a chat after its first answer, in the chat's language. None picked (or **Turn off**): a chat is named after its first line. Chats you renamed keep their name |
 | **Decision** | A decision model (such as Jev) that answers with a choice instead of text: Auto, notebooks, agent commands and the secret check ask it, see **The decision model** below. None picked: all of them work as before |
 | **Agent · Plan** | Step 1 of a run and recovery after a failed tool call. Default **Same model** (the run's chat model) |
-| **Agent · Subagent** | Parallel helpers and Ultracode workers. Default **Flexible**: the run's model, one effort level lower for readers, or a model you name in the task |
+| **Agent · Subagent** | Parallel helpers, also the ones Ultracode asks to change files. Default **Flexible**: the run's model, one effort level lower for readers, or a model you name in the task |
 
 A role page has the same table as Chat models (icon, name, context, price, test, a **Use** button, and a **⋯** menu with **Use this model**, **Test**, **Settings** and, on the model in use, **Turn off**). Its provider box also has **sub providers**: a saved address and key of their own (**OpenAI-compatible** or **Google SDK**; on Voice also **HeyGen**; on Decision only the decision APIs below). A model the provider does not list can be typed under the table.
 

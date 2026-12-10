@@ -37,6 +37,9 @@ export type Aspect = (typeof ASPECTS)[number];
 // The shape of a picture when the AI names none (Image tab).
 export const defaultAspect = (): Aspect => ((ASPECTS as readonly string[]).includes(getSetting('image-aspect') ?? '') ? (getSetting('image-aspect') as Aspect) : '1:1');
 export const setDefaultAspect = (a: Aspect) => setSetting('image-aspect', a);
+// Picture sizes Google's image models take (imageSize); other providers draw at their own size and ignore it.
+export const PICTURE_SIZES = ['1K', '2K', '4K', '8K'] as const;
+export type PictureSize = (typeof PICTURE_SIZES)[number];
 const SIZES: Record<Aspect, string> = { '1:1': '1024x1024', '16:9': '1536x1024', '9:16': '1024x1536', '4:3': '1024x768', '3:4': '768x1024' };
 const MAX_BYTES = 20 * 1024 * 1024;
 const NAMED = /image|imagen|dall-e|gpt-image|flux|sdxl|stable-diffusion|banana/i;
@@ -52,7 +55,7 @@ export function pictureType(b: Uint8Array) {
   return null;
 }
 const dataUrl = (p: Picture) => `data:${p.mime};base64,${Buffer.from(p.bytes).toString('base64')}`;
-const EXT: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
+const EXT: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'video/mp4': '.mp4', 'video/webm': '.webm' }; // videos: chat/videos.ts
 
 // What can be picked: 9Router's own list of image models (its usual list leaves them out), else the provider's models
 // named like one. llama.cpp makes no pictures: a local image server is added as an OpenAI-compatible provider.
@@ -68,10 +71,10 @@ export async function imageModels(p: ProviderRow, c?: Pick<ModelChoice, 'custom'
 }
 
 // Gemini's own generateContent request (Google SDK): the pictures to start from, then the words.
-export function geminiBody(prompt: string, aspect: Aspect, inputs: Picture[]) {
+export function geminiBody(prompt: string, aspect: Aspect, inputs: Picture[], size: PictureSize = '1K') {
   return {
     contents: [{ role: 'user', parts: [...inputs.map((p) => ({ inlineData: { mimeType: p.mime, data: Buffer.from(p.bytes).toString('base64') } })), { text: prompt }] }],
-    config: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: aspect } },
+    config: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: aspect, ...(size !== '1K' && { imageSize: size }) } }, // 1K is Google's default; older models refuse the field
   };
 }
 export function geminiPicture(r: Pick<GenerateContentResponse, 'candidates' | 'promptFeedback'>): Uint8Array {
@@ -84,28 +87,30 @@ export function geminiPicture(r: Pick<GenerateContentResponse, 'candidates' | 'p
 }
 
 // Through Google's SDK: Imagen (generateImages: words only) or a Gemini image model (generateContent: words and pictures).
-async function googlePicture(p: ProviderRow, model: string, prompt: string, aspect: Aspect, inputs: Picture[], signal?: AbortSignal) {
+async function googlePicture(p: ProviderRow, model: string, prompt: string, aspect: Aspect, size: PictureSize, inputs: Picture[], signal?: AbortSignal) {
   const ai = googleClient(p);
   if (/^imagen/i.test(model)) {
     if (inputs.length) throw new Error(`${model} only draws from words; pick a Gemini image model to change a picture`);
-    const r = await ai.models.generateImages({ model, prompt, config: { numberOfImages: 1, aspectRatio: aspect, abortSignal: signal } });
+    const r = await ai.models.generateImages({ model, prompt, config: { numberOfImages: 1, aspectRatio: aspect, ...(size !== '1K' && { imageSize: size }), abortSignal: signal } });
     const g = r.generatedImages?.[0];
     if (!g?.image?.imageBytes) throw new Error(`The model sent no picture${g?.raiFilteredReason ? `: ${g.raiFilteredReason}` : ''}`);
-    return { bytes: Buffer.from(g.image.imageBytes, 'base64'), input: 0, cached: undefined, output: 0 };
+    return { bytes: Buffer.from(g.image.imageBytes, 'base64'), input: 0, cached: undefined, output: 0, picture: 0 };
   }
-  const b = geminiBody(prompt, aspect, inputs);
+  const b = geminiBody(prompt, aspect, inputs, size);
   const r = await ai.models.generateContent({ model, contents: b.contents, config: { ...b.config, abortSignal: signal } });
-  return {
-    bytes: geminiPicture(r),
-    input: r.usageMetadata?.promptTokenCount ?? 0,
-    cached: r.usageMetadata?.cachedContentTokenCount || undefined,
-    output: (r.usageMetadata?.candidatesTokenCount ?? 0) + (r.usageMetadata?.thoughtsTokenCount ?? 0),
-  };
+  return { bytes: geminiPicture(r), input: r.usageMetadata?.promptTokenCount ?? 0, cached: r.usageMetadata?.cachedContentTokenCount || undefined, ...geminiOut(r.usageMetadata) };
+}
+
+// Output tokens split: the picture's own (Google prices them apart, and a bigger picture has more) and the rest (words,
+// thinking) priced as text output.
+export function geminiOut(u: GenerateContentResponse['usageMetadata']): { output: number; picture: number } {
+  const picture = (u?.candidatesTokensDetails ?? []).filter((d) => d.modality === 'IMAGE').reduce((n, d) => n + (d.tokenCount ?? 0), 0);
+  return { output: Math.max(0, (u?.candidatesTokenCount ?? 0) - picture) + (u?.thoughtsTokenCount ?? 0), picture };
 }
 
 // One picture from `prompt`, starting from `inputs` when given (an edit). Refused for a cloud provider in local-only
 // mode or a local-only Trev, like every request to a model.
-export async function makeImage(c: ImageChoice, o: { prompt: string; aspect?: Aspect; inputs?: Picture[]; conv?: Pick<ConversationRow, 'id' | 'project_id'> }, signal?: AbortSignal): Promise<Picture> {
+export async function makeImage(c: ImageChoice, o: { prompt: string; aspect?: Aspect; size?: PictureSize; inputs?: Picture[]; conv?: Pick<ConversationRow, 'id' | 'project_id'> }, signal?: AbortSignal): Promise<Picture> {
   const p = choiceProvider(c);
   assertMayUse(p, o.conv);
   checkPaidRequest(p, { kind: 'image', conversationId: o.conv?.id, isExplicit: true, consumeBypass: true });
@@ -115,8 +120,8 @@ export async function makeImage(c: ImageChoice, o: { prompt: string; aspect?: As
   let bytes: Uint8Array;
   const vendor = vendorOf(p);
   if (apiOf(p, c) === 'gemini') {
-    const r = await googlePicture(p, modelId(c.model), o.prompt, aspect, inputs, signal);
-    logUsage(use, p.id, c.model, { input: r.input, cached: r.cached, output: r.output });
+    const r = await googlePicture(p, modelId(c.model), o.prompt, aspect, o.size ?? '1K', inputs, signal);
+    logUsage(use, p.id, c.model, { input: r.input, cached: r.cached, output: r.output, picture: r.picture });
     bytes = r.bytes;
   } else {
     const client = await openaiClient(p);
@@ -179,7 +184,7 @@ export function saveUpload(name: string, p: Picture) {
   return id;
 }
 // The file name a picture gets: the one asked for with the picture's real extension.
-const PIC_EXT = /\.(png|jpe?g|webp|gif|bmp)$/i;
+const PIC_EXT = /\.(png|jpe?g|webp|gif|bmp|mp4|webm|mov)$/i;
 export function pictureName(raw: string, mime: string) {
   const name = raw.replaceAll('\\', '/').replace(/[:*?"<>|\u0000-\u001f]+/g, ' ').trim() || 'picture';
   return name.replace(PIC_EXT, '') + EXT[mime];
@@ -273,6 +278,7 @@ export function imageTool(store: PictureStore, conv: Pick<ConversationRow, 'id' 
             prompt: { type: 'string', description: "What to draw, in English and in detail; for a change, what to change. The user's own prompt: copied exactly" },
             name: { type: 'string', description: 'File name, e.g. red-fox.png' },
             aspect: { type: 'string', enum: [...ASPECTS], description: `Shape: 1:1 square, 16:9 wide, 9:16 tall, 4:3, 3:4 (${defaultAspect()} when left out)` },
+            size: { type: 'string', enum: [...PICTURE_SIZES], description: 'Resolution of the longest side: 1K (the default: leave it out), 2K, 4K, 8K. A bigger one only when the user asks for it: it costs more. Google models only; others draw at their own size' },
             from: { type: 'array', items: { type: 'string' }, description: 'Pictures to start from, by file name: one the user sent, one made earlier, or one in the files' },
           },
           ['prompt', 'name'],
@@ -283,6 +289,7 @@ export function imageTool(store: PictureStore, conv: Pick<ConversationRow, 'id' 
           const prompt = String(a.prompt ?? '').trim();
           if (!prompt) return { ok: false, text: 'Give a prompt: what to draw' };
           const aspect = (ASPECTS as readonly string[]).includes(String(a.aspect)) ? (String(a.aspect) as Aspect) : defaultAspect();
+          const size = (PICTURE_SIZES as readonly string[]).includes(String(a.size).toUpperCase()) ? (String(a.size).toUpperCase() as PictureSize) : '1K';
           const from = (Array.isArray(a.from) ? a.from : a.from ? [a.from] : []).map(String).slice(0, 4);
           const inputs: Picture[] = [];
           for (const n of from) {
@@ -290,7 +297,7 @@ export function imageTool(store: PictureStore, conv: Pick<ConversationRow, 'id' 
             if (!p) return { ok: false, text: `No picture "${n}": nothing was drawn.${store.names().length ? ` Pictures here: ${store.names().join(', ')}. Call image_create again with one of these names in "from".` : ''}` };
             inputs.push(p);
           }
-          const pic = await makeImage(imageChoice() ?? choice, { prompt, aspect, inputs, conv }, signal);
+          const pic = await makeImage(imageChoice() ?? choice, { prompt, aspect, size, inputs, conv }, signal);
           const file = store.save(pictureName(String(a.name ?? ''), pic.mime), pic);
           return { ok: true, text: `${inputs.length ? 'Changed and saved' : 'Created'} ${file.path}: it is shown to the user under your reply.`, file };
         },

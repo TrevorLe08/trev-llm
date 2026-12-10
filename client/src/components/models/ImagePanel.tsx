@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 const ASPECTS = ['1:1', '16:9', '9:16', '4:3', '3:4'] as const;
+const SIZES = ['1K', '2K', '4K', '8K'] as const; // Google's picture sizes (server chat/images.ts); others draw at their own
 export const imageQuery = { queryKey: ['image-model'], queryFn: () => api<ImageSettings>('/settings/image') };
 type ImageSettings = { choice: ModelChoice | null; aspect: (typeof ASPECTS)[number] };
 
@@ -23,6 +24,7 @@ export default function ImagePanel() {
   const [saving, setSaving] = useState(false);
   const [prompt, setPrompt] = useState('A red fox sitting in fresh snow, soft morning light, photo');
   const [aspect, setAspect] = useState<(typeof ASPECTS)[number]>('1:1');
+  const [size, setSize] = useState<(typeof SIZES)[number]>('1K');
   const pick = draft ?? st?.choice ?? { providerId: '', model: '' };
   const target = choiceTarget(pick, providers);
   const using = choiceTarget(st?.choice, providers);
@@ -48,16 +50,16 @@ export default function ImagePanel() {
   };
   // one picture with the model in use, the prompt and shape typed in its card (not kept)
   const tryIt = async () => {
-    const r = await api<{ url: string }>('/settings/image/test', 'POST', { choice: st!.choice, prompt, aspect });
+    const r = await api<{ url: string }>('/settings/image/test', 'POST', { choice: st!.choice, prompt, aspect, size });
     return <ZoomImage src={r.url} alt={prompt} className="mt-2 max-h-64 max-w-xs rounded-lg border" />;
   };
-  const shapes = (value: ImageSettings['aspect'], onChange: (a: ImageSettings['aspect']) => void, label: string) => (
-    <Select value={value} onValueChange={(v) => onChange(v as ImageSettings['aspect'])}>
+  const choose = <T extends string>(options: readonly T[], value: T, onChange: (v: T) => void, label: string) => (
+    <Select value={value} onValueChange={(v) => onChange(v as T)}>
       <SelectTrigger size="sm" className="w-24" aria-label={label}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        {ASPECTS.map((a) => (
+        {options.map((a) => (
           <SelectItem key={a} value={a}>
             {a}
           </SelectItem>
@@ -95,14 +97,15 @@ export default function ImagePanel() {
               <span className="block">Prompt to test with</span>
               <span className="flex flex-wrap items-center gap-2">
                 <Input className="h-8 min-w-0 flex-1" value={prompt} onChange={(e) => setPrompt(e.target.value)} aria-label="Prompt to test with" placeholder="What to draw" />
-                {shapes(aspect, setAspect, 'Shape to test with')}
+                {choose(ASPECTS, aspect, setAspect, 'Shape to test with')}
+                {using?.kind === 'gemini' && choose(SIZES, size, setSize, 'Size to test with')}
               </span>
             </label>
           }
         >
           <label className="space-y-1 text-xs text-muted-foreground">
             <span className="block">Shape when the AI names none</span>
-            {shapes(st.aspect, (a) => void saveAspect(a), 'Default shape')}
+            {choose(ASPECTS, st.aspect, (a) => void saveAspect(a), 'Default shape')}
           </label>
         </ModelCard>
       ) : (
@@ -117,7 +120,7 @@ export default function ImagePanel() {
         onUse={(c) => void save(c)}
         onOff={() => void save(null)}
         per="picture"
-        testBody={() => ({ prompt, aspect })}
+        testBody={() => ({ prompt, aspect, size })}
         shown={(r) => ({ text: '', extra: <ZoomImage src={String(r.url)} alt={prompt} className="h-10 rounded border" /> })}
       />
     </div>

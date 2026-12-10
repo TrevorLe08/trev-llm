@@ -28,16 +28,17 @@ export function useHelpers(conversationId: string, data?: ConvView) {
 
 export const helperBusy = (c: ToolCall) => c.status === 'running' || c.status === 'pending';
 
-// A helper's model logo, as a reply's avatar shows the answering model's.
-export function HelperIcon({ call, className }: { call: ToolCall; className?: string }) {
-  const model = call.sub?.model ?? '';
+// A model's logo, as a reply's avatar shows the answering model's (no model known: a robot).
+function Logo({ model, className }: { model?: string | null; className?: string }) {
   const icon = useModels().models.find((x) => x.id === model)?.icon;
   return model ? <ModelIcon model={model} icon={icon} className={className} /> : <Bot className={className} />;
 }
 
-// A helper's page: its work laid out as a chat between the agent (the job) and the helper (its steps and report).
-// Nothing can be sent here: only the agent talks to a helper.
-export default function HelperChat({ call, onBack }: { call: ToolCall; onBack: () => void }) {
+export const HelperIcon = ({ call, className }: { call: ToolCall; className?: string }) => <Logo model={call.sub?.model} className={className} />;
+
+// A helper's page: its work laid out as a chat between its parent, the agent's model (the job), and the helper (its steps
+// and report). Nothing can be sent here: only the agent talks to a helper.
+export default function HelperChat({ call, parent, onBack }: { call: ToolCall; parent?: string | null; onBack: () => void }) {
   const busy = helperBusy(call);
   const steps = call.sub?.steps ?? [];
   const avatar = 'flex size-9 shrink-0 items-center justify-center rounded-full border bg-muted';
@@ -47,10 +48,10 @@ export default function HelperChat({ call, onBack }: { call: ToolCall; onBack: (
         <div className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-6">
           <div className="flex flex-row-reverse gap-3">
             <div className={avatar}>
-              <Bot className="size-5" />
+              <Logo model={parent} className="size-5" />
             </div>
             <div className="flex min-w-0 flex-1 flex-col items-end gap-1.5">
-              <div className="text-xs font-medium text-muted-foreground">The agent</div>
+              <div className="text-xs font-medium text-muted-foreground">Parent{parent && ` · ${parent}`}</div>
               <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-primary px-4 py-2 whitespace-pre-wrap text-primary-foreground">{String(argsOf(call).task ?? '')}</div>
             </div>
           </div>
@@ -62,7 +63,7 @@ export default function HelperChat({ call, onBack }: { call: ToolCall; onBack: (
               <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                 <span className="min-w-0 truncate">
                   {helperName(call)}
-                  {call.sub?.mode === 'write' && ' · Worker'}
+                  {call.sub?.mode === 'write' && ' · Changes files'}
                   {call.sub?.model && ` · ${call.sub.model}`}
                 </span>
                 {busy && call.startedAt && <Elapsed start={call.startedAt} />}

@@ -382,7 +382,7 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
                       <span className="min-w-0 flex-1">
                         <span className={cn('block truncate font-medium', c.status === 'error' && 'text-destructive')}>{helperName(c)}</span>
                         <span className="block truncate text-xs text-muted-foreground">
-                          {[c.sub?.mode === 'write' && 'Worker', c.sub?.model, c.sub && `${steps} step${steps === 1 ? '' : 's'}`, c.status === 'error' && 'no report'].filter(Boolean).join(' · ')}
+                          {[c.sub?.mode === 'write' && 'Changes files', c.sub?.model, c.sub && `${steps} step${steps === 1 ? '' : 's'}`, c.status === 'error' && 'no report'].filter(Boolean).join(' · ')}
                         </span>
                       </span>
                       <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">

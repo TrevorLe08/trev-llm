@@ -2,7 +2,7 @@ import { CHAT_MODE, all, get, run } from './db.ts';
 
 // Every model call the app makes, with the tokens the provider counted: the Usage page. Kept apart from the messages,
 // so deleting a chat or /compact does not take its usage with it.
-export type UseKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image' | 'speech' | 'title' | 'decision' | 'test';
+export type UseKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image' | 'video' | 'speech' | 'title' | 'decision' | 'test';
 export interface Use {
   kind: UseKind;
   conversationId?: string | null;
@@ -32,16 +32,17 @@ export function snapshotUse(use: Use, providerId?: string, providerName?: string
   };
 }
 
-export function logUsage(use: Use, providerId: string, model: string, t: { input: number; cached?: number; output: number }) {
+export function logUsage(use: Use, providerId: string, model: string, t: { input: number; cached?: number; output: number; picture?: number; usd?: number | null }) {
   // the chat's mode now, so deleting the chat later keeps it; a notebook's call without a chat (Studio on its page) is the notebook's
   const mode = resolveMode(use);
   const providerName = resolveProviderName(providerId, use.providerName);
   const input = Math.round(Math.max(0, Number.isFinite(t.input) ? t.input : 0));
   const cached = Math.min(input, Math.round(Math.max(0, Number.isFinite(t.cached ?? 0) ? (t.cached ?? 0) : 0)));
   const output = Math.round(Math.max(0, Number.isFinite(t.output) ? t.output : 0));
+  const picture = Math.round(Math.max(0, Number.isFinite(t.picture ?? 0) ? (t.picture ?? 0) : 0));
   run(
-    'INSERT INTO usage_log (at, provider_id, provider_name, model, kind, input, cached, output, conversation_id, notebook_id, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    Date.now(), providerId, providerName, model, use.kind, input, cached, output, use.conversationId ?? null, use.notebookId ?? null, mode,
+    'INSERT INTO usage_log (at, provider_id, provider_name, model, kind, input, cached, output, picture, usd, conversation_id, notebook_id, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    Date.now(), providerId, providerName, model, use.kind, input, cached, output, picture, t.usd != null && Number.isFinite(t.usd) ? t.usd : null, use.conversationId ?? null, use.notebookId ?? null, mode,
   );
 }
 
@@ -107,7 +108,7 @@ export function usageReport(range: Range, now = new Date(), page = 0, filter: Us
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const from = range === 'today' ? midnight : range === 'all' ? 0 : now.getTime() - RANGES[range];
   const { where, args } = filterSql(from, filter);
-  const sum = 'count(*) AS requests, sum(u.input) AS input, sum(u.cached) AS cached, sum(u.output) AS output';
+  const sum = 'count(*) AS requests, sum(u.input) AS input, sum(u.cached) AS cached, sum(u.output) AS output, sum(u.picture) AS picture, sum(u.usd) AS usd';
   const hourly = range === 'today' || range === '24h';
   const chatMode = "CASE WHEN u.kind = 'chat' THEN u.mode END";
   // local time buckets: an hour for a day, a day otherwise
@@ -115,7 +116,7 @@ export function usageReport(range: Range, now = new Date(), page = 0, filter: Us
   return {
     from,
     hourly,
-    totals: get<{ requests: number; input: number | null; cached: number | null; output: number | null }>(`SELECT ${sum} FROM usage_log u WHERE ${where}`, ...args)!,
+    totals: get<{ requests: number; input: number | null; cached: number | null; output: number | null; picture: number | null; usd: number | null }>(`SELECT ${sum} FROM usage_log u WHERE ${where}`, ...args)!,
     byModel: all(
       `SELECT u.provider_id AS providerId, COALESCE(p.name, max(u.provider_name)) AS providerName, u.model, ${sum}, max(u.at) AS last
        FROM usage_log u LEFT JOIN providers p ON p.id = u.provider_id WHERE ${where} GROUP BY u.provider_id, u.model ORDER BY sum(u.input) + sum(u.output) DESC`,
@@ -131,7 +132,7 @@ export function usageReport(range: Range, now = new Date(), page = 0, filter: Us
       ...args,
     ),
     recent: all(
-      `SELECT u.id, u.at, u.provider_id AS providerId, COALESCE(p.name, u.provider_name) AS providerName, u.model, u.kind, ${chatMode} AS mode, u.input, u.cached, u.output, u.conversation_id AS conversationId, u.notebook_id AS notebookId,
+      `SELECT u.id, u.at, u.provider_id AS providerId, COALESCE(p.name, u.provider_name) AS providerName, u.model, u.kind, ${chatMode} AS mode, u.input, u.cached, u.output, u.picture, u.usd, u.conversation_id AS conversationId, u.notebook_id AS notebookId,
         c.project_id AS projectId, c.title AS chat
       FROM usage_log u LEFT JOIN conversations c ON c.id = u.conversation_id LEFT JOIN providers p ON p.id = u.provider_id WHERE ${where} ORDER BY u.at DESC, u.id DESC LIMIT ? OFFSET ?`,
       ...args, PAGE, page * PAGE,

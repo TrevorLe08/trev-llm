@@ -15,6 +15,7 @@ import { SKILL_TOKEN } from '../tools/skills.ts';
 import { AUTO_COMPACT_RATIO, aboutUser, estMessages, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
 import { chatPictures, folderPictures, imageTool, saveUpload, trevPictures } from './images.ts';
+import { videoTool } from './videos.ts';
 import { NOT_RUN, midRun, thoughtOf, toApiMessages, toolCallParams } from './history.ts';
 import { sendAssistantThoughts, vendorOf } from '../models/vendors.ts';
 import { checkCites, flagSuspectCites, getNotebook, notebookContext, notebookTools, withFound, type Cite, type NotebookPlan } from './notebooks.ts';
@@ -37,7 +38,7 @@ import { PLAN_COMMAND } from '../agent/commands.ts';
 import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentParts, agentTools, dropOldResults, folderRuleItems, pruneOldImages, reminder, resolveCommandCwd, today, workspaceRoots, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { findSourcesTool } from './web-research.ts';
-import { appAgentTools, appPrompt } from '../agent/app.ts';
+import { appAgentTools, appPrompt, appHelpTool, appLine } from '../agent/app.ts';
 import { callFromText, canonicalCall, normalizeToolResult } from '../agent/repair.ts';
 import { gitDir, markEnd, READ_ONLY_TOOL, snapshot, stepTag } from '../agent/snapshot.ts';
 import { existsSync } from 'node:fs';
@@ -159,14 +160,16 @@ export const SUBAGENT_ASKED = /sub[\s_-]?agents?/i;
 export const BROWSER_ASKED = /\b(browser|web|website|web ?page|web ?site|web ?app|html|css|game|localhost|https?:\/\/|url|click|log ?in|sign ?in|form|ui|frontend|front-end|dev server)\b|trình duyệt|trang web|giao diện|đăng nhập|trò chơi|bấm|nhấn/i;
 // A task about the app itself (its Trevs, notebooks, MCP, skills, Help): only then, or with no folder, does a run get
 // app_overview and app_help; a task about skills gets skill_create and skill_write. Their defs go with every round of a run.
-export const APP_ASKED = /\b(trevs?|notebooks?|mcp|skills?|help|settings?|manage|app)\b|trev llm|ứng dụng|cài đặt|hướng dẫn|cách dùng|sổ tay/i;
+// The message is about Trev LLM itself: it names the app, a Trev or MCP. Plain "app", "help" or "settings" are left out:
+// while the user codes, "this app" is their own.
+export const APP_ASKED = /trev[\s-]?llm|\btrevs?\b|\bmcp\b/i;
 export const SKILL_ASKED = /\bskills?\b|skill\.md|kỹ năng/i;
 
 // The files a reply made with create_file and the pictures of image_create: kept as its attachments, so they are deleted
 // with it. A picture saved in a Trev is the Trev's file instead.
 const created = (rounds: Round[]) =>
   loadAttachments(
-    rounds.flatMap((r) => r.calls.flatMap((c) => ((c.name === 'create_file' || c.name === 'image_create') && c.status === 'done' && c.file && !get('SELECT 1 FROM project_files WHERE attachment_id = ?', c.file.id) ? [c.file.id] : []))),
+    rounds.flatMap((r) => r.calls.flatMap((c) => ((c.name === 'create_file' || c.name === 'image_create' || c.name === 'video_create') && c.status === 'done' && c.file && !get('SELECT 1 FROM project_files WHERE attachment_id = ?', c.file.id) ? [c.file.id] : []))),
   ).map(({ id, name, mime }) => ({ id, name, mime }));
 
 // Streams one assistant reply under `parentId` as SSE:
@@ -422,7 +425,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const mustPlan = !!agent && planTask && !planShown;
     // a notebook's or Trev's tools; an agent run may have one of them to read from, besides its folder
     const attachedTools = () =>
-      conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false, assistantId), ...(agent ? [] : imageTool(trevPictures(conv.project_id), conv))]
+      conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false, assistantId), ...(agent ? [] : [...imageTool(trevPictures(conv.project_id), conv), ...videoTool(trevPictures(conv.project_id), conv)])]
       : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites, () => info?.vision !== false, conv), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui, conv), ...(localOnlyMode() ? [] : [findSourcesTool(conv.notebook_id, () => ({ provider, model }))])]
       : [];
     // an agent reads the web, unless nothing may leave this computer (local-only mode, or a local-only Trev attached)
@@ -440,8 +443,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     let trackNbUsage: ((usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void) | undefined;
     let subRound!: SubRound; // a helper's model request (agent/sub.ts): set below, once the model and its price are known
     const planTarget = agent ? (agent.planModel ? { provider, model: agent.planModel } : resolveAgentModel(planChoice(), conv)) : null;
-    // Ultracode uses the run's own model for worker subagents; normal mode uses per-run subModel or Models → Agent's subagent model.
-    const subTarget = agent && effort !== 'ultra' ? (agent.subModel ? { provider, model: agent.subModel } : resolveAgentModel(subChoice(), conv)) : null;
+    // Subagents run on the per-run subModel or Models → Agent's subagent model (a cheaper one can do the work the run
+    // hands out, edits too), else on the run's own model.
+    const subTarget = agent ? (agent.subModel ? { provider, model: agent.subModel } : resolveAgentModel(subChoice(), conv)) : null;
     const paidGuard = guardOf(provider);
     const allowImplicitSubagents = !paidGuard || paidGuard.unrestricted || !paidGuard.manualOnly || !!subTarget;
     const applyPaidAgentDefaults = !!agent && !!paidGuard && !paidGuard.unrestricted && !agent.unlimited;
@@ -525,8 +529,15 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             ...imageTool(hasFolders ? folderPictures(dirs) : chatPictures(conv.id), conv, {
               approval: () => (mustPlan ? `${PLAN_KEY}image_create` : liveApproval() === 'ask' ? 'image_create' : null),
             }),
+            ...videoTool(hasFolders ? folderPictures(dirs) : chatPictures(conv.id), conv, {
+              approval: () => (mustPlan ? `${PLAN_KEY}video_create` : liveApproval() === 'ask' ? 'video_create' : null),
+            }),
           ]
-      : [...(conv.project_id || conv.notebook_id ? attachedTools() : [createFileTool(), ...imageTool(chatPictures(conv.id), conv)]), ...(uiLazy ? [uiFormatTool()] : [])],
+      : [
+          ...(conv.project_id || conv.notebook_id ? attachedTools() : [createFileTool(), ...imageTool(chatPictures(conv.id), conv), ...videoTool(chatPictures(conv.id), conv)]),
+          ...(uiLazy ? [uiFormatTool()] : []),
+          ...(APP_ASKED.test(lastUserText) ? [appHelpTool()] : []), // a question about the app: its Help, not a guess
+        ],
     );
     const useTools = !!toolset?.defs.length;
     // tools that only show a picture, left out for a model that cannot see one: known only once the model is (Auto picks
@@ -587,7 +598,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       // the date (an agent's context has it, with its rules files and top level): after what stays the same, so a new
       // day, an edited AGENTS.md or a new file keeps that cached
       const date = agent ? agentContext : `Today is ${today()}.`;
-      const text = [useTools ? TOOL_RULE : '', agentText, useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), date, project.lead ?? project.text, earlier].filter(Boolean).join('\n\n');
+      // where it runs first (an agent's appPrompt in agentText says it): the same words each time, so cached
+      const here = agent ? '' : appLine(conv.notebook_id ? 'notebook' : conv.project_id ? 'trev' : 'chat');
+      const text = [here, useTools ? TOOL_RULE : '', agentText, useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), date, project.lead ?? project.text, earlier].filter(Boolean).join('\n\n');
       return text ? [{ role: 'system', content: text }] : [];
     };
     const tp = toolParts(useTools ? toolset : null);
@@ -1039,7 +1052,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             send('note', { content: round.content });
           }
           // "Drawing it now, wait…" written before image_create: the picture shows it, the words only clutter the reply
-          if (calls.every((c) => c.name === 'image_create')) round.content = '';
+          if (calls.every((c) => c.name === 'image_create' || c.name === 'video_create')) round.content = '';
           // a model (or gateway) may give two calls the same id: each gets its own, or the second would take the first's result
           round.calls = calls.map((c) => {
             const id = c.id && !usedIds.has(c.id) ? c.id : randomUUID();

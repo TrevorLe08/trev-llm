@@ -28,7 +28,7 @@ test('Claude lists models with x-api-key; chat-less models and Google prefixes a
   assert.equal(vendorHeaders('openai', 'sk-x'), undefined);
   assert.equal(vendorHeaders('anthropic', ''), undefined);
 
-  const ids = ['gpt-5.5', 'text-embedding-3-large', 'tts-1', 'whisper-1', 'dall-e-3', 'gpt-image-1', 'gpt-4o-realtime-preview', 'omni-moderation-latest', 'models/gemini-3.8-flash', 'models/imagen-4', 'models/veo-3', 'models/gemini-embedding-001'];
+  const ids = ['gpt-5.5', 'text-embedding-3-large', 'tts-1', 'whisper-1', 'dall-e-3', 'gpt-image-1', 'gpt-4o-realtime-preview', 'omni-moderation-latest', 'models/gemini-3.8-flash', 'models/imagen-4', 'models/veo-3', 'models/gemini-embedding-001', 'models/gemini-nano-banana-3', 'models/gemini-omni-1.1-flash', 'models/genie-4'];
   assert.deepEqual(ids.filter((id) => isChatModel('openai', id)).map(modelId), ['gpt-5.5', 'gemini-3.8-flash']);
   assert.ok(isChatModel(null, 'text-embedding-3-large')); // other providers keep their whole list
 });

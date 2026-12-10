@@ -4,8 +4,11 @@
 // there; in a terminal nothing changes.
 import { spawn, spawnSync } from 'node:child_process';
 import net from 'node:net';
+import { fileURLToPath } from 'node:url';
 
 const API_PORT = Number(process.env.API_PORT ?? 7332); // as server/src/index.ts and client/vite.config.ts read it
+// Dev keeps its own data: the installed app's folder (config.json's dataDir) holds paid API keys. DATA_DIR still wins.
+process.env.DATA_DIR ??= fileURLToPath(new URL('../server/data', import.meta.url));
 const WAIT_MS = 60_000; // a server that fails to start must not keep the page from starting too
 
 const stdio = [process.stdin.isTTY ? 'inherit' : 'ignore', 'inherit', 'inherit'];

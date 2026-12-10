@@ -23,7 +23,7 @@ export default function CreatedFiles({ conversationId, rounds }: { conversationI
   const open = (f: { id: string; path: string }) => (inPanel ? setParams((p) => (p.set('file', f.id), p), { replace: true }) : setOpened(f.path)); // by path: a new version has a new id
   const made = rounds
     .flatMap((r) => r.calls)
-    .filter((c) => (c.name === 'project_create_file' || c.name === 'project_edit_file' || c.name === 'project_replace' || c.name === 'image_create') && c.status === 'done')
+    .filter((c) => (c.name === 'project_create_file' || c.name === 'project_edit_file' || c.name === 'project_replace' || c.name === 'image_create' || c.name === 'video_create') && c.status === 'done')
     .map((c) => c.file ?? { id: '', path: pathFromResult(c.result) ?? '' })
     .filter((f, i, all) => f.path && all.findLastIndex((g) => g.path === f.path) === i); // a file saved twice in a reply: one card, its last
   if (!projectId || !made.length) return null;
@@ -45,7 +45,14 @@ export default function CreatedFiles({ conversationId, rounds }: { conversationI
             className="rounded-lg text-left transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-50 [&>div]:bg-transparent"
             title={file ? `Open ${f.path}` : project ? `${f.path} was removed from the Trev` : f.path}
           >
-            {file?.mime.startsWith('image/') ? <img src={`/api/uploads/${file.id}`} alt={f.path} title={f.path} className="max-h-48 max-w-xs rounded-lg border" /> : <FileChip name={f.path} />}
+            {file?.mime.startsWith('image/') ? (
+              <img src={`/api/uploads/${file.id}`} alt={f.path} title={f.path} className="max-h-48 max-w-xs rounded-lg border" />
+            ) : file?.mime.startsWith('video/') ? (
+              // a still of it: the click opens it to play, with sound
+              <video src={`/api/uploads/${file.id}`} title={f.path} preload="metadata" muted className="max-h-48 max-w-xs rounded-lg border" />
+            ) : (
+              <FileChip name={f.path} />
+            )}
           </button>
         );
       })}
@@ -54,15 +61,19 @@ export default function CreatedFiles({ conversationId, rounds }: { conversationI
   );
 }
 
-// The files a reply made in an ordinary chat (create_file) or an agent run, and its pictures (image_create): a picture
-// shows itself (a click zooms it, with a download link under it), a click on another file downloads it.
+// The files a reply made in an ordinary chat (create_file) or an agent run, and its pictures and videos (image_create,
+// video_create): a picture shows itself (a video plays) (a click zooms it, with a download link under it), a click on another file downloads it.
 export function ReplyFiles({ files }: { files: Attachment[] }) {
   return (
     <div className="flex flex-wrap items-end gap-2">
       {files.map((f) =>
-        f.mime.startsWith('image/') ? (
+        f.mime.startsWith('image/') || f.mime.startsWith('video/') ? (
           <figure key={f.id} className="space-y-1">
-            <ZoomImage src={`/api/uploads/${f.id}`} alt={f.name} className="max-h-64 max-w-xs rounded-lg border" />
+            {f.mime.startsWith('video/') ? (
+              <video src={`/api/uploads/${f.id}`} controls preload="metadata" className="max-h-64 max-w-sm rounded-lg border" />
+            ) : (
+              <ZoomImage src={`/api/uploads/${f.id}`} alt={f.name} className="max-h-64 max-w-xs rounded-lg border" />
+            )}
             <figcaption>
               <a href={`/api/uploads/${f.id}/download`} download className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" title={`Download ${f.name}`}>
                 <Download className="size-3.5" /> {f.name}

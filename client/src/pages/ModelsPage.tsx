@@ -27,6 +27,7 @@ import { ProviderIcon } from '@/components/models/ModelIcon.tsx';
 import { iconFor } from '@/lib/model-icons.ts';
 import EmbeddingPanel from '@/components/models/EmbeddingPanel.tsx';
 import ImagePanel from '@/components/models/ImagePanel.tsx';
+import VideoPanel from '@/components/models/VideoPanel.tsx';
 import VoicePanel from '@/components/models/VoicePanel.tsx';
 import TitlePanel from '@/components/models/TitlePanel.tsx';
 import DecisionPanel from '@/components/models/DecisionPanel.tsx';
@@ -54,6 +55,7 @@ const FILTERS = {
 const ROLES = [
   ['embedding', 'Embedding', 'Semantic search & reranking for notebooks.'],
   ['image', 'Image', 'Image generation and editing for chats, Trevs and agents.'],
+  ['video', 'Video', 'Short video clips for chats, Trevs and agents.'],
   ['voice', 'Voice', 'Speech models that read notebook podcasts aloud.'],
   ['title', 'Title', 'Automatic chat naming after the first exchange.'],
   ['decision', 'Decision', 'Auto routing, notebook retries, risky commands & secret checks.'],
@@ -203,6 +205,8 @@ export default function ModelsPage() {
           <VoicePanel />
         ) : tab === 'image' ? (
           <ImagePanel />
+        ) : tab === 'video' ? (
+          <VideoPanel />
         ) : tab === 'embedding' ? (
           <EmbeddingPanel />
         ) : (

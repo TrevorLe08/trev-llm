@@ -213,7 +213,7 @@ test('cross-provider planChoice runs step 1 on plan provider and strips foreign 
   await apiReq('PUT', '/settings/agent-models', { plan: null });
 });
 
-test('global subChoice used in normal mode, ignored in Ultracode where worker uses main model', async () => {
+test('global subChoice runs every subagent, also the ones Ultracode asks to change files', async () => {
   mainSeen.length = 0;
   planSeen.length = 0;
   await apiReq('PUT', '/settings/agent-models', {
@@ -244,29 +244,26 @@ test('global subChoice used in normal mode, ignored in Ultracode where worker us
   assert.equal(planSeen.length, 1);
   assert.equal(planSeen[0].model, 'sub-m');
 
-  // 2) Ultracode: ignores subChoice, uses main model, and allows mode: 'write' worker
+  // 2) Ultracode: every subagent runs on subChoice, the one asked to change files too
   mainSeen.length = 0;
   planSeen.length = 0;
-  let workerRan = false;
-  onMain = (b) => {
-    const isSub = b.messages[0]?.role === 'system' && String(b.messages[0].content).startsWith('You are a worker subagent');
-    if (isSub) {
-      const toolNames = (b.tools ?? []).map((t) => t.function.name);
-      assert.ok(toolNames.includes('ws_write'));
-      assert.ok(toolNames.includes('ws_edit'));
-      assert.ok(toolNames.includes('run_command'));
-      assert.ok(!toolNames.includes('sub_agent'));
-      assert.ok(!toolNames.includes('ask_user'));
-      assert.ok(!toolNames.includes('finish'));
-      const hasDone = b.messages.some((m) => m.role === 'tool');
-      return hasDone
-        ? { call: { name: 'report', args: { findings: 'created src/worker.txt' } } }
-        : { call: { name: 'ws_write', args: { path: 'src/worker.txt', content: 'from worker\n' } } };
-    }
-    if (!workerRan) {
-      workerRan = true;
-      return { call: { name: 'sub_agent', args: { role: 'Writer', mode: 'write', scope: 'src/', task: 'Write src/worker.txt' } } };
-    }
+  let step = 0;
+  onPlan = (b) => {
+    const sys = String(b.messages[0]?.content ?? '');
+    const toolNames = (b.tools ?? []).map((t) => t.function.name);
+    if (!sys.includes('The agent asked you to make changes')) return { call: { name: 'report', args: { findings: 'read it' } } };
+    assert.ok(toolNames.includes('ws_write'));
+    assert.ok(toolNames.includes('run_command'));
+    assert.ok(!toolNames.includes('sub_agent'));
+    assert.ok(!toolNames.includes('ask_user'));
+    return b.messages.some((m) => m.role === 'tool')
+      ? { call: { name: 'report', args: { findings: 'created src/worker.txt' } } }
+      : { call: { name: 'ws_write', args: { path: 'src/worker.txt', content: 'from worker\n' } } };
+  };
+  onMain = () => {
+    step++;
+    if (step === 1) return { call: { name: 'sub_agent', args: { role: 'Writer', mode: 'write', scope: 'src/', task: 'Write src/worker.txt' } } };
+    if (step === 2) return { call: { name: 'sub_agent', args: { role: 'Reader', task: 'Check src/a.txt' } } };
     return { call: { name: 'finish', args: { summary: 'worker finished' } } };
   };
 
@@ -274,7 +271,8 @@ test('global subChoice used in normal mode, ignored in Ultracode where worker us
   const ultraRes = await sendRun(ultraConv.id, 'Write src/worker.txt', 'ultra');
   assert.equal(ultraRes.status, 200);
   assert.ok(!ultraRes.text.includes('event: error'), ultraRes.text);
-  assert.equal(planSeen.length, 0); // Ultracode did NOT send subagent to subChoice
+  assert.ok(planSeen.length >= 3 && planSeen.every((b) => b.model === 'sub-m')); // writer (2 rounds) and reader
+  assert.equal(mainSeen.length, 3); // the run's own three steps only
   assert.equal(readFileSync(path.join(work, 'src', 'worker.txt'), 'utf8'), 'from worker\n');
 
   await apiReq('PUT', '/settings/agent-models', { sub: null });
@@ -284,7 +282,7 @@ test('Ultracode worker subagent honors approval (deny blocks write, allow writes
   mainSeen.length = 0;
   let step = 0;
   onMain = (b) => {
-    const isSub = b.messages[0]?.role === 'system' && String(b.messages[0].content).startsWith('You are a worker subagent');
+    const isSub = b.messages[0]?.role === 'system' && String(b.messages[0].content).includes('The agent asked you to make changes');
     if (isSub) {
       const toolMsgs = b.messages.filter((m) => m.role === 'tool');
       if (toolMsgs.length === 0) {
@@ -352,7 +350,7 @@ test('Ultracode worker subagent refuses writes outside its assigned scope', asyn
   mainSeen.length = 0;
   let workerCalled = false;
   onMain = (b) => {
-    const isSub = b.messages[0]?.role === 'system' && String(b.messages[0].content).startsWith('You are a worker subagent');
+    const isSub = b.messages[0]?.role === 'system' && String(b.messages[0].content).includes('The agent asked you to make changes');
     if (isSub) {
       const toolMsgs = b.messages.filter((m) => m.role === 'tool');
       if (toolMsgs.length === 0) return { call: { name: 'ws_write', args: { path: 'outside.txt', content: 'nope\n' } } };
@@ -380,7 +378,7 @@ test('flexible subagent: default uses main model with same/lower effort, explici
   let turn = 0;
   onMain = (b) => {
     const sys = String(b.messages[0]?.content ?? '');
-    if (sys.startsWith('You are a helper') || sys.startsWith('You are a worker subagent')) {
+    if (sys.startsWith('You are a helper') || sys.includes('The agent asked you to make changes')) {
       return { call: { name: 'report', args: { findings: `ran on ${b.model} at ${b.reasoning_effort ?? 'none'}` } } };
     }
     turn++;

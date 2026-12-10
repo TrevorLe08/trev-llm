@@ -57,7 +57,7 @@ test('the report adds up by model, kind and time, from the start of the range', 
   someCalls();
 
   const r = usageReport('30d');
-  assert.deepEqual({ ...r.totals }, { requests: 4, input: 1800, cached: 400, output: 80 }); // with the backfilled reply
+  assert.deepEqual({ ...r.totals }, { requests: 4, input: 1800, cached: 400, output: 80, picture: 0, usd: null }); // with the backfilled reply
   assert.deepEqual(r.byModel.map((x) => { const m = x as { providerId: string; model: string; requests: number }; return [m.providerId, m.model, m.requests]; }), [['p', 'm', 3], ['e', 'bge', 1]]);
   assert.deepEqual(r.byKind.map((x) => (x as { kind: string }).kind).sort(), ['chat', 'embed', 'search']);
   assert.equal(r.hourly, false);

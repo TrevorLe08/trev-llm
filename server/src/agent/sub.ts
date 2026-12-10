@@ -132,7 +132,7 @@ const prompt = (dir: string | string[], writeMode = false, scope = '') => {
     );
   }
   return (
-    `You are a worker subagent of a coding agent, working ${where}. ` +
+    `You are a subagent of a coding agent, working ${where}. The agent asked you to make changes. ` +
     (scope ? `Your assigned scope (the ONLY area you may modify) is: ${scope}. Do not modify files outside this scope. ` : '') +
     'You can read, edit/write files, and run commands (e.g. build/test) within your scope, but you cannot talk to the user or spawn subagents. ' +
     'Look before you edit: read files with ws_read before changing them, make minimal clean changes, and verify your work with run_command when possible. ' +
@@ -169,28 +169,28 @@ export function subAgentTool(o: {
     task: { type: 'string', description: 'The whole job, in full sentences' },
     model: {
       type: 'string',
-      description: 'Optional. ONLY set this if the user explicitly asked to run the subagent on a specific different model (pass the requested model name/id). Omit otherwise to use the main run model.',
+      description: 'Optional. ONLY set this if the user explicitly asked to run the subagent on a specific different model (pass the requested model name/id). Omit otherwise to use the subagent model the user set (else the main run model).',
     },
     effort: {
       type: 'string',
       enum: ['same', 'lower'],
-      description: 'Reasoning effort relative to the main run: "same" (same effort) or "lower" (one level lower). Defaults to "lower" for read-only tasks and "same" for write workers.',
+      description: 'Reasoning effort relative to the main run: "same" (same effort) or "lower" (one level lower). Defaults to "lower" for read-only jobs and "same" for jobs that change files.',
     },
   };
   if (o.allowWrite) {
     props.mode = {
       type: 'string',
       enum: ['read', 'write'],
-      description: '"read" (default) for searching/reading only; "write" for a worker that can also edit files and run commands inside its assigned scope',
+      description: '"read" (default) for searching/reading only; "write" only when you want this subagent to change files: it can then also edit files and run commands inside its assigned scope',
     };
     props.scope = {
       type: 'string',
-      description: 'For mode "write": the folder or file area this worker owns (non-overlapping with other workers), e.g. "frontend" or "server/src/routes/"',
+      description: 'For mode "write": the folder or file area this subagent owns (non-overlapping with other writing subagents), e.g. "frontend" or "server/src/routes/"',
     };
   }
   const description = o.allowWrite
-    ? 'Give a job to a subagent with a fresh context of its own. By default omit `model` to use the main run model (with `effort` "same" or "lower"); only pass `model` if the user explicitly asked for another model. Use mode "read" (default) for parallel reading/searching, or mode "write" with a non-overlapping `scope` for a worker that edits files and runs commands in that scope. Returns its report.'
-    : 'Give a search or reading job to a subagent with a fresh context of its own and the reading tools only, e.g. "find every place the price is computed and say how they differ". It cannot change anything and knows nothing of this conversation: say what to look for, where, and what to report back. By default omit `model` to use the main run model (with `effort` "lower" or "same"); only pass `model` if the user explicitly asked for another model. Returns its report: work from it, and do not read the same files again unless something in it looks wrong. Use it to look through many files, so they do not fill your context (several jobs in one reply run at the same time); read one or two files yourself.';
+    ? 'Give a job to a subagent with a fresh context of its own. By default omit `model` (it runs on the subagent model the user set, else the main run model, with `effort` "same" or "lower"); only pass `model` if the user explicitly asked for another model. Use mode "read" (default) for parallel reading/searching, or mode "write" with a non-overlapping `scope` when it should edit files and run commands in that scope. Returns its report: review what it changed.'
+    : 'Give a search or reading job to a subagent with a fresh context of its own and the reading tools only, e.g. "find every place the price is computed and say how they differ". It cannot change anything and knows nothing of this conversation: say what to look for, where, and what to report back. By default omit `model` (it runs on the subagent model the user set, else the main run model, with `effort` "lower" or "same"); only pass `model` if the user explicitly asked for another model. Returns its report: work from it, and do not read the same files again unless something in it looks wrong. Use it to look through many files, so they do not fill your context (several jobs in one reply run at the same time); read one or two files yourself.';
 
   return [
     NAME,
