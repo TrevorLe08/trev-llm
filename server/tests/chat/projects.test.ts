@@ -395,19 +395,40 @@ test('a file the AI wrote gets versions: written again, edited by section or by 
   for (const a of logIds) assert.equal(get('SELECT 1 FROM attachments WHERE id = ?', a), undefined);
 });
 
-test('draftOf reads the document being written from arguments cut anywhere', () => {
+test('draftOf reads any artifact being written or edited from arguments cut anywhere', () => {
   const content = '# Kế hoạch\n- "a" \\ b\tcé \\\\';
   const full = JSON.stringify({ path: 'docs/plan.docx', content });
-  assert.deepEqual(draftOf('project_create_file', full), { path: 'docs/plan.docx', text: content });
+  assert.deepEqual(draftOf('project_create_file', full), { path: 'docs/plan.docx', text: content, op: 'create' });
   assert.equal(draftOf('project_create_file', String.raw`{"path":"a.md","content":"x\u00`)?.text, 'x'); // a \u cut short
-  // cut at every place: never throws, and what it gives is the start of the content
+  // cut at every place: never throws, and what it gives is empty before content or the start of content
   for (let i = 0; i < full.length; i++) {
     const d = draftOf('project_create_file', full.slice(0, i));
-    if (d) assert.ok(content.startsWith(d.text), `cut at ${i}: ${JSON.stringify(d.text)}`);
+    if (d) {
+      assert.equal(d.op, 'create');
+      assert.ok(content.startsWith(d.text), `cut at ${i}: ${JSON.stringify(d.text)}`);
+    }
   }
-  assert.equal(draftOf('project_create_file', '{"path":"pages/a.html","content":"<p>'), null); // not a document
-  assert.equal(draftOf('project_edit_file', '{"path":"a.md","content":"x'), null);
+  assert.deepEqual(draftOf('project_create_file', '{"path":"pages/a.html","content":"<p>'), { path: 'pages/a.html', text: '<p>', op: 'create' });
+  assert.deepEqual(draftOf('project_create_file', '{"path":"slides/talk.deck.html","content":"<section class=\\"slide\\">'), {
+    path: 'slides/talk.deck.html',
+    text: '<section class="slide">',
+    op: 'create',
+  });
+  assert.deepEqual(draftOf('project_edit_file', '{"path":"a.md","section":"Overview","content":"x'), {
+    path: 'a.md',
+    text: 'x',
+    op: 'edit',
+    section: 'Overview',
+  });
+  assert.deepEqual(draftOf('project_edit_file', '{"path":"a.md","content":"x'), { path: 'a.md', text: 'x', op: 'edit' });
+  assert.deepEqual(draftOf('project_replace', '{"path":"pages/a.html","old_str":"<h1>Old'), { path: 'pages/a.html', text: '', op: 'replace' });
+  assert.deepEqual(draftOf('project_replace', '{"path":"pages/a.html","old_str":"a","new_str":"<b>New'), {
+    path: 'pages/a.html',
+    text: '<b>New',
+    op: 'replace',
+  });
   assert.equal(draftOf('project_create_file', '{"content":"# T'), null); // the path not written yet
+  assert.equal(draftOf('project_read', '{"path":"a.md"}'), null);
 });
 
 test('a picture of the app in a document is drawn in Word and PDF (inside a line too), at its size or smaller; others stay their alt text', async () => {
@@ -449,12 +470,15 @@ test('deck-preview reads a deck being edited: its slides, and the first slide of
 
 test('a Trev starts a file from a template: each builds and opens in its editor; a second one never replaces the first', async () => {
   const { project } = (await call('POST', '/projects', { name: 'Templates' })).data as { project: { id: string } };
-  for (const kind of ['doc', 'slides', 'sheet', 'dashboard']) assert.equal((await call('POST', `/projects/${project.id}/files/new`, { kind })).status, 200, kind);
-  const again = (await call('POST', `/projects/${project.id}/files/new`, { kind: 'doc' })).data as { files: { path: string; ai: boolean }[]; made: { path: string } };
+  for (const kind of ['doc', 'slides', 'richSlides', 'sheet', 'dashboard']) assert.equal((await call('POST', `/projects/${project.id}/files/new`, { kind })).status, 200, kind);
+  const again = (await call('POST', `/projects/${project.id}/files/new`, { kind: 'doc' })).data as { files: { path: string; ai: boolean; exports: string[] }[]; made: { path: string } };
   assert.equal(again.made.path, 'Untitled document (2).docx');
-  assert.deepEqual(again.files.map((f) => f.path).sort(), ['Dashboard.html', 'Untitled document (2).docx', 'Untitled document.docx', 'Untitled sheet.xlsx', 'Untitled slides.pptx']);
+  assert.deepEqual(again.files.map((f) => f.path).sort(), ['Dashboard.html', 'Untitled deck.deck.html', 'Untitled document (2).docx', 'Untitled document.docx', 'Untitled sheet.xlsx', 'Untitled slides.pptx']);
+  assert.deepEqual(again.files.find((f) => f.path === 'Untitled deck.deck.html')?.exports, ['pdf', 'pptx']);
   assert.ok(again.files.every((f) => f.ai));
   assert.equal((await call('POST', `/projects/${project.id}/files/new`, { kind: 'poster' })).status, 400);
+  assert.doesNotMatch(projectContext(project.id, 10_000, true, false).text, /create a \.deck\.html file/);
+  assert.match(projectContext(project.id, 10_000, true, true).text, /create a \.deck\.html file/);
 });
 
 test('window.trev.tool: a page calls a tool of an MCP server the user set up; off, missing or (local only) over the network: refused', async () => {

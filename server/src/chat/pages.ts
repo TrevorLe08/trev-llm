@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions';
 import { transform } from 'sucrase';
 import { all, get, run, type ProviderRow } from '../core/db.ts';
@@ -10,6 +7,7 @@ import { paramsFor } from './compare.ts';
 import { cutOff, streamRound } from './stream.ts';
 import { localOnlyMode } from './privacy.ts';
 import { connect, listServers, offTools, resultText } from '../tools/mcp.ts';
+export { pageLib } from './page-libs.ts';
 
 // Pages the AI writes in a Trev (.html, and .jsx/.tsx React components) run in the app's sandboxed frame
 // (client FileViewer.tsx). What they may use besides their own code: the libraries below, served by the app (no
@@ -17,26 +15,6 @@ import { connect, listServers, offTools, resultText } from '../tools/mcp.ts';
 
 export const RUNS_AS_PAGE = /\.(html?|jsx|tsx)$/i;
 const COMPONENT = /\.(jsx|tsx)$/i;
-
-const MODULES = fileURLToPath(new URL('../../node_modules/', import.meta.url));
-const read = (f: string) => readFileSync(path.join(MODULES, f), 'utf8').replace(/^\/\/# sourceMappingURL=.*$/gm, '');
-// Preact stands in for React: it has a build that runs from a plain <script> (React 19 has none), and its compat layer
-// takes React code. It has no createRoot, so the shim adds one.
-const REACT_SHIM =
-  ';(function(){var c=window.preactCompat;window.React=c;window.ReactDOM=Object.assign({},c,{createRoot:function(el){return{render:function(v){c.render(v,el)},unmount:function(){c.render(null,el)}}}})})();';
-const LIBS: Record<string, () => string> = {
-  'react.js': () => ['preact/dist/preact.umd.js', 'preact/hooks/dist/hooks.umd.js', 'preact/compat/dist/compat.umd.js'].map(read).join('\n;') + REACT_SHIM,
-  'chart.js': () => read('chart.js/dist/chart.umd.min.js'),
-  'd3.js': () => read('d3/dist/d3.min.js'),
-  'tailwind.js': () => read('@tailwindcss/browser/dist/index.global.js'),
-};
-const libCache = new Map<string, string>();
-export function pageLib(name: string) {
-  const load = Object.hasOwn(LIBS, name) ? LIBS[name] : undefined;
-  if (!load) return undefined;
-  if (!libCache.has(name)) libCache.set(name, load());
-  return libCache.get(name)!;
-}
 
 // What a component may import, and the global its library sets: read from globalThis, since the component's own
 // `import * as d3` declares a d3 of its own.

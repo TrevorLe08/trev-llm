@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
 import { Activity, BookOpen, ImageIcon, BookOpenText, BookPlus, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Code2, Lock, Folder, FolderInput, FolderOpen, FolderPlus, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings, SlidersHorizontal, Sun, Trash2, Wrench } from 'lucide-react';
-import { closeDrawer, setTheme, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
+import { closeDrawer, setTheme, sidebarVisible, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { deleteAgentProject, deleteConversation, deleteConversations, renameConversation } from '@/state/chat.ts';
 import { moveConversation } from '@/state/projects.ts';
@@ -396,11 +396,11 @@ function WorkspaceGroup({ dir, runs, projects }: { dir: string; runs: ConvSummar
 
 export default function Sidebar() {
   const narrow = useStore((s) => s.narrow);
-  const showSidebar = useStore((s) => (s.narrow ? s.drawer === 'sidebar' : s.showSidebar));
+  const showSidebar = useStore(sidebarVisible);
   const width = useStore((s) => s.sidebarWidth);
-  // the Agent tab and its runs: collapsed, the sidebar leaves no rail, for the room; the top-left corner has the button that
-  // opens it again (Layout.tsx)
-  const roomy = !!useMatch('/agent/*');
+  // Agent runs and focused Trev artifacts: collapsed, the sidebar leaves no rail, for the room; the top-left corner has
+  // the button that opens it again (Layout.tsx)
+  const roomy = !!useMatch('/agent/*') || useStore((s) => s.artifactFocus);
   const currentId = useOpenChatId();
   const currentProject = useMatch('/trevs/:projectId')?.params.projectId;
   const currentNotebook = useMatch('/notebooks/:notebookId')?.params.notebookId;

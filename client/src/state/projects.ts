@@ -68,7 +68,7 @@ export async function addProjectFiles(id: string, files: File[], onProgress?: (d
 }
 
 // A file to start from: a document, slides, a spreadsheet or a dashboard page, under a name of its own. Returns its path.
-export async function newProjectFile(id: string, kind: 'doc' | 'slides' | 'sheet' | 'dashboard') {
+export async function newProjectFile(id: string, kind: 'doc' | 'slides' | 'richSlides' | 'sheet' | 'dashboard') {
   const v = await guard(() => api<ProjectView & { made: { path: string } }>(`/projects/${id}/files/new`, 'POST', { kind }));
   if (!v) return null;
   setProject(v);

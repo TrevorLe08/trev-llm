@@ -572,7 +572,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         ? searchFirst
           ? notebookContext(conv.notebook_id, budget, [], cites, s.overview, [], undefined, conv)
           : notebookContext(conv.notebook_id, budget, questions, cites, s.overview, model && !compact ? await (rewrites ??= searchQueries(provider, model, info, history, ac.signal, { kind: 'search', conversationId: conv.id, notebookId: conv.notebook_id, explicit: false })) : [], covers, conv)
-        : projectContext(conv.project_id, budget, vision);
+        : projectContext(conv.project_id, budget, vision, provider.location === 'cloud');
     let project = await contextFor(fileBudget(), true); // until the model is known
     const asked = messages.findLastIndex((m) => m.role === 'user'); // the message being answered: what a notebook found for it goes with it
     const systemMessages = (): ChatCompletionMessageParam[] => {
@@ -662,16 +662,19 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       reasoning += r;
       send('delta', { content: c, reasoning: r });
     };
-    // A tool call being written (a whole file's content can take minutes): what it writes and how far it got, twice a
-    // second at most. Writing the call ends the thinking, so "Thought for" does not count the writing.
+    // A tool call being written (a whole file's content can take minutes): what it writes and how far it got. Writing
+    // the call ends the thinking, so "Thought for" does not count the writing. Artifact calls stream faster (~160 ms)
+    // so live typing feels smooth, throttling back slightly for very large files.
     let callShown = 0;
     const writing = (name: string, args: string) => {
       endThinking();
-      if (Date.now() - callShown < 500) return;
+      const draft = draftOf(name, args);
+      const every = draft ? (args.length > 40_000 ? 350 : 160) : 500;
+      if (Date.now() - callShown < every) return;
       callShown = Date.now();
       const what = /"(?:path|file_path|filename|name)"\s*:\s*"([^"\\]{1,160})"/.exec(args)?.[1] ?? name;
-      // a Trev document being written goes along, so its panel shows it growing (TrevPanel.tsx)
-      send('phase', { label: `Writing ${what}… ${args.length.toLocaleString('en')} characters`, key: `call:${name}`, draft: draftOf(name, args) ?? undefined });
+      // a Trev artifact being written/edited goes along, so its panel shows it growing (TrevPanel.tsx)
+      send('phase', { label: `Writing ${what}… ${args.length.toLocaleString('en')} characters`, key: `call:${name}`, draft: draft ?? undefined });
     };
     const apiMessages = [...messages];
     // The context window as it is now, for the Info panel while the reply is written (client state/chat.ts 'context').

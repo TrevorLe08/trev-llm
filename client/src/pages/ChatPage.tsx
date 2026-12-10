@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { agentSettings } from '@/lib/approval.ts';
 import HelperChat, { HelperIcon, helperBusy, helperName, useHelpers } from '@/components/agent/HelperChat.tsx';
 import { Button } from '@/components/ui/button';
-import { closeDrawer, setParamsWidth, toggleParams, useStore } from '@/state/store.ts';
+import { closeDrawer, setArtifactFull, setParamsWidth, sidebarVisible, toggleParams, useStore } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { applyConversationSettings, resume, send } from '@/state/chat.ts';
 import { agentProjectsQuery, conversationQuery, notebooksQuery } from '@/api/queries.ts';
@@ -25,8 +25,10 @@ import { desktop, nativeBrowser } from '@/lib/native-browser.ts';
 const CONTINUE = 'Continue the task from where you stopped.';
 
 // / (new chat), /chat/:conversationId, /trevs/:projectId/chat/:conversationId and /notebooks/:notebookId/chat/:conversationId
-// the chat column's least width beside a wide right panel: its box's strip needs about this much
+// the chat column's least width beside a wide right panel: Agent needs more room (ApprovalPicker); Trev artifact split
+// pins the chat column cleanly to ~380px like Claude Artifacts.
 const CHAT_ROOM = 460;
+const TREV_CHAT_WIDTH = 410;
 
 export function ChatPage() {
   const { conversationId, notebookId } = useParams();
@@ -39,8 +41,9 @@ export function ChatPage() {
   const sidebarWidth = useStore((s) => s.sidebarWidth);
   const winWidth = useSyncExternalStore((on) => (addEventListener('resize', on), () => removeEventListener('resize', on)), () => innerWidth); // for the panel's widest
   const inAgent = !!useMatch('/agent/*');
-  const sidebarOpen = useStore((s) => (s.narrow ? s.drawer === 'sidebar' : s.showSidebar)); // always called: see Layout
-  const sidebarGone = inAgent && !sidebarOpen;
+  const sidebarOpen = useStore(sidebarVisible); // always called: see Layout
+  const artifactFocus = useStore((s) => s.artifactFocus);
+  const sidebarGone = (inAgent || artifactFocus) && !sidebarOpen;
   // while a run waits on a background command it goes on by itself: asked again every few seconds, the reply it starts
   // shows up as `active` and is followed like any
   const { data } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId, refetchInterval: (q) => (q.state.data?.waiting ? 5000 : false) });
@@ -67,9 +70,16 @@ export function ChatPage() {
   const helper = helpers.find((c) => c.id === helperId);
   // a file named in the chat (?file=, RunPanel's Files tab): the panel opens for it when it was hidden
   const fileAsked = !!params.get('file') || !!params.get('tab') || !!params.get('plan'); // ?tab=: a run panel tab asked for (the browser's menu); ?plan=: a plan opened from the chat
+  const fullAsked = params.get('full') === '1';
   useEffect(() => {
-    if (fileAsked && !showParams) toggleParams();
-  }, [fileAsked]);
+    if ((fileAsked || fullAsked) && !showParams) toggleParams();
+  }, [fileAsked, fullAsked]);
+  useEffect(() => {
+    if (!fullAsked) return;
+    setArtifactFull(true);
+    setParams((p) => (p.delete('full'), p), { replace: true });
+  }, [fullAsked, setParams]);
+  useEffect(() => () => void setArtifactFull(false), [conversationId]);
   // a Trev document the AI starts writing here: the panel opens to show it growing (TrevPanel's LiveDraft)
   const drafting = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming?.phase?.draft?.path : undefined));
   useEffect(() => {
@@ -86,6 +96,10 @@ export function ChatPage() {
   const browserAt = params.get('browser');
   const browserFull = browserAt === 'full'; // the panel over the chat's place too (BrowserView's expand, Ctrl+Shift+\)
   const browserShown = !!browserAt && !!data && data.conversation.agent_dir !== null; // the user can open one before the agent does
+  const inTrev = !!conversationId && !!data?.conversation.project_id && data.conversation.agent_dir == null;
+  const artifactFull = useStore((s) => s.artifactFull) && inTrev && showParams;
+  const paneFull = browserFull || artifactFull;
+  const trevFixedSplit = inTrev && panelWide && showParams;
   const browsing = useStore((s) => !!s.streaming && s.streaming.conversationId === conversationId && s.streaming.rounds.some((r) => r.calls.some((c) => c.name.startsWith('browser_'))));
   const showBrowser = (at: string | null) => setParams((p) => (at ? p.set('browser', at) : p.delete('browser'), p), { replace: true });
   useEffect(() => {
@@ -111,7 +125,15 @@ export function ChatPage() {
   // a Trev chat's: its files (opened in the panel), Info and the Trev's instructions as tabs (TrevPanel.tsx)
   const panel =
     conversationId && data && data.conversation.agent_dir !== null ? <RunPanel conversationId={conversationId} data={data} onClose={hidePanel} inset={left && sidebarGone && !narrow} />
-    : conversationId && data?.conversation.project_id ? <TrevPanel key={conversationId} conversationId={conversationId} projectId={data.conversation.project_id} onClose={toggleParams} />
+    : conversationId && data?.conversation.project_id ? (
+        <TrevPanel
+          key={conversationId}
+          conversationId={conversationId}
+          projectId={data.conversation.project_id}
+          onClose={toggleParams}
+          insetLeft={sidebarGone && !narrow && (paneFull || left)}
+        />
+      )
     : <InfoPanel conversationId={conversationId} onClose={toggleParams} />;
   const ShowIcon = left ? PanelLeftOpen : PanelRightOpen;
 
@@ -247,22 +269,32 @@ export function ChatPage() {
           </Button>
         )}
         {/* the chat stays mounted under a helper's page, so it keeps its place and goes on following the run */}
-        <div className={helper || (browserFull && !narrow) ? 'hidden' : 'contents'}>
+        <div className={helper || (paneFull && !narrow) ? 'hidden' : 'contents'}>
           <ChatView conversationId={conversationId} strip={agentBar || undefined} />
         </div>
-        {helper && !(browserFull && !narrow) && <HelperChat key={helper.id} call={helper} onBack={() => openHelper(null)} />}
-        {!inNotebook && !narrow && showParams && !browserFull && <ResizeHandle label="Info panel width" edge={left ? 'right' : 'left'} value={paramsWidth} onChange={setParamsWidth} min={PANEL_MIN} max={Math.max(560, winWidth - (sidebarOpen ? sidebarWidth : 0) - CHAT_ROOM)} reset={PANEL_MIN} />}
+        {helper && !(paneFull && !narrow) && <HelperChat key={helper.id} call={helper} onBack={() => openHelper(null)} />}
+        {!inNotebook && !narrow && showParams && !paneFull && !trevFixedSplit && <ResizeHandle label="Info panel width" edge={left ? 'right' : 'left'} value={paramsWidth} onChange={setParamsWidth} min={PANEL_MIN} max={Math.max(560, winWidth - (sidebarOpen ? sidebarWidth : 0) - CHAT_ROOM)} reset={PANEL_MIN} />}
         {/* Stays mounted so closing can animate; inert while closed so it is out of the tab order. */}
         {!inNotebook && narrow && (
           <Drawer side={left ? 'left' : 'right'} open={showParams} onClose={closeDrawer} width={paramsWidth} label={agentRun ? 'Run panel' : 'Info panel'}>
             {panel}
           </Drawer>
         )}
-        {/* wide while it reads a file or shows the browser; all the place with the browser expanded */}
+        {/* wide while it reads a file or shows the browser; all the place with the browser or artifact expanded */}
         {!inNotebook && !narrow && (
           <div
-            style={{ width: !showParams ? 0 : browserFull ? undefined : panelWide || browserShown ? `min(max(${paramsWidth}px, 60vw), calc(100% - ${CHAT_ROOM}px))` : `min(${paramsWidth}px, max(${PANEL_MIN}px, calc(100% - ${CHAT_ROOM}px)))` }}
-            className={cn('panel-anim overflow-hidden', showParams && browserFull ? 'min-w-0 flex-1' : 'shrink-0')}
+            style={{
+              width: !showParams
+                ? 0
+                : paneFull
+                  ? undefined
+                  : trevFixedSplit
+                    ? `max(480px, calc(100% - ${TREV_CHAT_WIDTH}px))`
+                    : panelWide || browserShown
+                      ? `min(max(${paramsWidth}px, 60vw), calc(100% - ${CHAT_ROOM}px))`
+                      : `min(${paramsWidth}px, max(${PANEL_MIN}px, calc(100% - ${CHAT_ROOM}px)))`,
+            }}
+            className={cn('panel-anim overflow-hidden', showParams && paneFull ? 'min-w-0 flex-1' : 'shrink-0')}
             inert={!showParams}
           >
             {panel}

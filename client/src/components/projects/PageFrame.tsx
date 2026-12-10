@@ -11,7 +11,7 @@ import { ask } from '@/components/layout/AskDialog.tsx';
 // policy. The app's page libraries (<script src="/api/page-libs/…">)
 // are read by the app and put inline. What a page may ask of the app goes through window.trev (the bridge below), and
 // only for its own file.
-const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'";
+export const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'";
 
 // First in the page, before its own code: errors go to the app (only their text, which the user sees before sending it
 // anywhere), and window.trev sends calls to the app and waits for the replies (only from the app's window).
@@ -45,8 +45,8 @@ const RUNTIME = `<script>(() => {
   });
 })()</script>`;
 
-const withRuntime = (html: string) => {
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${CSP}">`;
+export const withRuntime = (html: string, dark = false) => {
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${CSP}"><style>:root{color-scheme:${dark ? 'dark' : 'light'};}</style>`;
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html)?.[0] ?? '';
   return doctype + meta + RUNTIME + html.slice(doctype.length);
 };
@@ -148,7 +148,8 @@ export function pageBridge(projectId: string, fileId: string, path: string): Bri
 }
 
 // onError: an error the page's code threw. bridge: answers its window.trev calls. Only messages from this frame count.
-export function PageFrame({ html, title, onError, bridge }: { html: string; title: string; onError?: (message: string) => void; bridge?: Bridge }) {
+export function PageFrame({ html, title, onError, bridge, full = false }: { html: string; title: string; onError?: (message: string) => void; bridge?: Bridge; full?: boolean }) {
+  const dark = useStore((s) => s.dark);
   const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
     const on = (e: MessageEvent) => {
@@ -172,11 +173,12 @@ export function PageFrame({ html, title, onError, bridge }: { html: string; titl
   useEffect(() => {
     let live = true;
     setDoc(null);
-    void withLibs(html).then((h) => live && setDoc(withRuntime(h)));
+    void withLibs(html).then((h) => live && setDoc(withRuntime(h, dark)));
     return () => {
       live = false;
     };
-  }, [html]);
-  if (doc === null) return <div className="h-[70vh] w-full animate-pulse rounded-lg border bg-muted/40" />;
-  return <iframe ref={frame} sandbox="allow-scripts allow-forms" srcDoc={doc} {...({ csp: CSP } as object)} referrerPolicy="no-referrer" title={title} className="h-[70vh] w-full rounded-lg border bg-white" />;
+  }, [html, dark]);
+  const sizeClass = full ? 'h-full w-full' : 'h-[70vh] w-full rounded-lg border';
+  if (doc === null) return <div className={`${sizeClass} animate-pulse bg-muted/40`} />;
+  return <iframe ref={frame} sandbox="allow-scripts allow-forms" srcDoc={doc} {...({ csp: CSP } as object)} referrerPolicy="no-referrer" title={title} className={`${sizeClass} bg-white`} />;
 }

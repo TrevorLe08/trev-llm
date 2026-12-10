@@ -6,7 +6,7 @@ import { all, get, run, tx, UPLOAD_DIR, type AttachmentRow, type ProjectRow } fr
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
 import { estTokens } from '../chat/context.ts';
-import { buildFile, markdownDeck, renderFile } from '../chat/office.ts';
+import { buildFile, markdownDeck, renderFile, renderHtmlDeckExport } from '../chat/office.ts';
 import { layoutDeck, slidePng } from '../chat/slides.ts';
 import { OFFICE_MIME } from '../core/documents.ts';
 import { MAX_BYTES, MAX_FILES, addProjectFile, forgetFiles, fileVersions, getProject, moveFileHistory, newVersion, projectFiles, projectFolders, replaceProjectFile, type ProjectFile } from '../chat/projects.ts';
@@ -206,14 +206,22 @@ projects.get('/:id/files/:attachmentId/download', (req, res) => {
 // What a file the AI wrote can be exported as, built from the Markdown it holds: a document (.md, .docx, .pdf) as Word,
 // PDF or Markdown; a deck or a spreadsheet as its Markdown (a deck's PDF is drawn in the browser, as shown).
 const EXPORTS: Record<string, string[]> = { md: ['docx', 'pdf'], markdown: ['docx', 'pdf'], docx: ['pdf', 'md'], pdf: ['docx', 'md'], pptx: ['md'], xlsx: ['md'] }; // its own format is Download
-export const exportsOf = (path: string) => EXPORTS[/\.([^./]+)$/.exec(path)?.[1].toLowerCase() ?? ''] ?? [];
+export const exportsOf = (path: string) => (/\.deck\.html$/i.test(path) ? ['pdf', 'pptx'] : EXPORTS[/\.([^./]+)$/.exec(path)?.[1].toLowerCase() ?? ''] ?? []);
 
 projects.get('/:id/files/:attachmentId/export/:format', async (req, res) => {
   const f = projectFile(req.params.id, req.params.attachmentId);
   const to = req.params.format;
   if (!f.ai || f.text === null || !exportsOf(f.path).includes(to)) throw new HttpError(400, `${f.path} cannot be exported as .${to}`);
-  const bytes = to === 'md' ? Buffer.from(f.text) : await renderFile(to as 'docx' | 'pdf', f.text);
-  const name = f.path.slice(f.path.lastIndexOf('/') + 1).replace(/(\.[^.]+)?$/, `.${to}`);
+  let bytes: Buffer;
+  if (/\.deck\.html$/i.test(f.path)) {
+    const ac = new AbortController();
+    res.on('close', () => !res.writableEnded && ac.abort());
+    bytes = await renderHtmlDeckExport(to as 'pdf' | 'pptx', f.text, ac.signal);
+  } else {
+    bytes = to === 'md' ? Buffer.from(f.text) : await renderFile(to as 'docx' | 'pdf', f.text);
+  }
+  const base = f.path.slice(f.path.lastIndexOf('/') + 1);
+  const name = /\.deck\.html$/i.test(base) ? base.replace(/\.deck\.html$/i, `.${to}`) : base.replace(/(\.[^.]+)?$/, `.${to}`);
   res.attachment(name);
   res.set({ 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
   res.send(bytes);

@@ -13,7 +13,7 @@ import { Fragment, type Node as PmNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { TableMap } from '@tiptap/pm/tables';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { Bold, Code, Code2, ExternalLink, Heading1, Heading2, Heading3, ImagePlus, Italic, Link2, List, ListChecks, ListOrdered, Minus, Quote, RemoveFormatting, Strikethrough, Table2, Trash2 } from 'lucide-react';
+import { Bold, Code, Code2, ExternalLink, Heading1, Heading2, Heading3, ImagePlus, Italic, Link2, List, ListChecks, ListOrdered, Minus, Quote, RemoveFormatting, Strikethrough, Table2, Trash2, WandSparkles } from 'lucide-react';
 import { isOwnImage } from '@/lib/images.ts';
 import { api } from '@/api/client.ts';
 import { parseNoteCitations, type NoteCitation, type NoteSourceInfo } from '@/lib/note-citations.ts';
@@ -59,6 +59,14 @@ const BUBBLE_OPTIONS = { strategy: 'fixed', placement: 'top', offset: 6, flip: t
 const bubbleAppendTo = (wrap: React.RefObject<HTMLElement | null>) => () => wrap.current?.closest<HTMLElement>('[role=dialog]') ?? document.body;
 const bubbleShouldShow = ({ editor: ed, from, to }: { editor: Editor; from: number; to: number }) =>
   !ed.isDestroyed && from !== to && !ed.isActive('codeBlock') && ed.state.doc.textBetween(from, to).trim().length > 0;
+const headingBefore = (ed: Editor) => {
+  let last = '';
+  const end = Math.min(ed.state.selection.from + 1, ed.state.doc.content.size);
+  ed.state.doc.nodesBetween(0, end, (node) => {
+    if (node.type.name === 'heading' && Number(node.attrs.level) >= 2 && Number(node.attrs.level) <= 6) last = node.textContent.trim();
+  });
+  return last || undefined;
+};
 // The table's rows and columns, while the cursor is in one (a selection gets the text menu above instead).
 const TABLE_MENU_KEY = new PluginKey('tableMenu');
 const tableShouldShow = ({ editor: ed, from, to }: { editor: Editor; from: number; to: number }) => !ed.isDestroyed && from === to && ed.isActive('table');
@@ -183,6 +191,7 @@ export default function NoteDraft({
   onChange,
   focusRef,
   onImage,
+  onEditWithAi,
 }: {
   notebookId?: string;
   value: string;
@@ -190,6 +199,7 @@ export default function NoteDraft({
   onChange: (markdown: string) => void;
   focusRef?: React.RefObject<(() => void) | null>;
   onImage?: (file: File) => Promise<string | null>; // keeps a picture put in (a Trev's images/): its address
+  onEditWithAi?: (picked: { text: string; section?: string }) => void; // floating "Edit with AI" right inside the selection menu
 }) {
   const pickRef = useRef<HTMLInputElement>(null);
   const commands = useMemo(
@@ -345,11 +355,38 @@ export default function NoteDraft({
         <BubbleMenu
           editor={editor}
           appendTo={appendTo}
-          className="z-10"
+          className="z-20"
           options={BUBBLE_OPTIONS}
           shouldShow={bubbleShouldShow}
         >
-          <div className="flex max-w-[300px] flex-wrap items-center gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground shadow-md">
+          <div className="flex max-w-[340px] flex-col rounded-lg border bg-popover p-1 text-popover-foreground shadow-md">
+            {onEditWithAi && (() => {
+              const section = headingBefore(editor);
+              const { from, to } = editor.state.selection;
+              return (
+                <div className="mb-1 flex items-center gap-1.5 border-b pb-1 px-0.5 text-xs">
+                  {section && (
+                    <span className="max-w-44 truncate rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground" title={section}>
+                      {section}
+                    </span>
+                  )}
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="ml-auto h-6 gap-1 px-2 text-xs"
+                    onMouseDown={preventBlur}
+                    onClick={() => {
+                      const text = editor.state.doc.textBetween(from, to, '\n').trim().slice(0, 2000);
+                      if (text) onEditWithAi({ text, section });
+                    }}
+                  >
+                    <WandSparkles className="size-3" /> Edit with AI
+                  </Button>
+                </div>
+              );
+            })()}
+            <div className="flex flex-wrap items-center gap-0.5">
             {(
               [
                 [Heading1, 'Heading 1', () => editor.chain().focus().toggleHeading({ level: 1 }).run(), editor.isActive('heading', { level: 1 })],
@@ -400,6 +437,7 @@ export default function NoteDraft({
             >
               <RemoveFormatting />
             </Button>
+            </div>
           </div>
         </BubbleMenu>
       )}

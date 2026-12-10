@@ -1,12 +1,15 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
-import { AlertTriangle, Bot, Cloud, FileText, Files, FolderOpen, FolderPlus, FolderUp, LayoutDashboard, MessagesSquare, MoreHorizontal, NotebookPen, Pencil, Plus, Presentation, ShieldCheck, Sheet, Trash2 } from 'lucide-react';
-import { conversationsQuery, projectQuery } from '@/api/queries.ts';
+import { AlertTriangle, Bot, Cloud, FileText, Files, FolderOpen, FolderPlus, FolderUp, LayoutDashboard, MessagesSquare, MoreHorizontal, NotebookPen, Pencil, Plus, Presentation, ShieldCheck, Sheet, Sparkles, Trash2 } from 'lucide-react';
+import { api } from '@/api/client.ts';
+import { conversationsQuery, projectQuery, refreshConversations, setConversation } from '@/api/queries.ts';
 import { addProjectFiles, createProjectFolder, deleteProject, newProjectFile, updateProject } from '@/state/projects.ts';
+import { send } from '@/state/chat.ts';
+import { guard, setArtifactFocus, setArtifactFull, sidebarVisible, useStore } from '@/state/store.ts';
 import { chatPath } from '@/lib/paths.ts';
-import type { ConvSummary, ProjectView } from '@/types.ts';
+import type { ConvSummary, ConvView, ProjectView } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { EmojiButton } from '@/components/layout/EmojiPicker.tsx';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -24,12 +27,13 @@ import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.
 import { cn } from '@/lib/utils';
 import { FolderInput, PROJECT_FILE_HINT, projectFilesOnly } from '@/components/projects/NewProjectDialog.tsx';
 import FileTree from '@/components/projects/FileTree.tsx';
-import FileViewer from '@/components/projects/FileViewer.tsx';
+import FileViewer, { FileBody } from '@/components/projects/FileViewer.tsx';
 
 // Files to start from (server chat/templates.ts): they open in their editors, and the AI can go on with them
 const NEW_FILES = [
   ['doc', 'New document', FileText],
-  ['slides', 'New slides', Presentation],
+  ['slides', 'New slides (Markdown)', Presentation],
+  ['richSlides', 'New rich slides (HTML)', Sparkles],
   ['sheet', 'New spreadsheet', Sheet],
   ['dashboard', 'New dashboard', LayoutDashboard],
 ] as const;
@@ -41,15 +45,79 @@ export default function ProjectPage() {
   const { projectId = '' } = useParams();
   const { data, error } = useQuery(projectQuery(projectId));
   const { data: chats = [] } = useQuery(conversationsQuery(''));
+  const [opened, setOpened] = useState<string | null>(null);
+  const slideRef = useRef(0);
+  const navigate = useNavigate();
+  const sidebarGone = useStore((s) => !sidebarVisible(s) && !s.narrow);
+  useEffect(() => {
+    setOpened(null);
+    slideRef.current = 0;
+  }, [projectId]);
+  useEffect(() => {
+    slideRef.current = 0;
+  }, [opened]);
+  const projectChats = data ? chats.filter((c) => c.project_id === data.project.id && c.agent_dir == null) : [];
+  const openedFile = data?.files.find((f) => f.path === opened);
+  const fullArtifact = !!openedFile?.ai;
+  useEffect(() => void setArtifactFocus(fullArtifact), [fullArtifact]);
+  useEffect(() => () => void setArtifactFocus(false), []);
+
+  const ensureChatId = async () => {
+    if (!data) return null;
+    if (projectChats[0]) return projectChats[0].id;
+    const created = await guard(() => api<ConvView>('/conversations', 'POST', { projectId: data.project.id }));
+    if (!created) return null;
+    setConversation(created);
+    void refreshConversations();
+    return created.conversation.id;
+  };
+  const openInChat = async (path: string, message?: string) => {
+    if (!data) return;
+    const convId = await ensureChatId();
+    if (!convId) return;
+    const slide = slideRef.current;
+    setOpened(null);
+    setArtifactFocus(false);
+    setArtifactFull(false);
+    navigate(`${chatPath(convId, data.project.id)}?file=${encodeURIComponent(path)}${slide > 0 ? `&slide=${slide}` : ''}`);
+    if (message) void send(convId, message, []);
+  };
+
   if (error) return <p className="m-auto text-sm text-muted-foreground">{error.message}</p>;
   if (!data) return <Spinner className="m-auto size-5 text-muted-foreground" />;
+  if (openedFile?.ai) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col bg-background">
+        <FileBody
+          key={openedFile.path}
+          projectId={data.project.id}
+          file={openedFile}
+          onGone={() => setOpened(null)}
+          onRevise={(message) => openInChat(openedFile.path, message)}
+          onSlideChange={(i) => {
+            slideRef.current = i;
+          }}
+          chrome={{
+            onBack: () => setOpened(null),
+            backLabel: 'Back to Trev',
+            onClose: () => setOpened(null),
+            full: true,
+            onToggleFull: () => void openInChat(openedFile.path),
+            toggleLabel: projectChats[0] ? 'Open latest chat' : 'Start a new chat with this artifact',
+            insetLeft: sidebarGone,
+          }}
+        />
+      </div>
+    );
+  }
   return (
     <>
       <div className="flex-1 overflow-y-auto p-6 sm:p-10">
-        <Project key={data.project.id} v={data} chats={chats.filter((c) => c.project_id === data.project.id && c.agent_dir == null)} />
+        <Project key={data.project.id} v={data} chats={projectChats} onOpen={setOpened} />
       </div>
       {/* at the bottom, where a chat keeps it */}
       <Composer projectId={data.project.id} placeholder={`New chat in ${data.project.name}`} />
+      {openedFile && !openedFile.ai && <FileViewer projectId={data.project.id} file={openedFile} onClose={() => setOpened(null)} />}
     </>
   );
 }
@@ -66,10 +134,8 @@ export const Panel = ({ icon, title, action, children }: { icon: ReactNode; titl
   </section>
 );
 
-function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
+function Project({ v, chats, onOpen }: { v: ProjectView; chats: ConvSummary[]; onOpen: (path: string | null) => void }) {
   const { project, tokens } = v;
-  const [opened, setOpened] = useState<string | null>(null); // path of the file shown in the viewer (a new version has a new id)
-  const openedFile = v.files.find((f) => f.path === opened);
   const navigate = useNavigate();
   const [editing, setEditing] = useState<'details' | 'instructions' | null>(null);
   const [progress, setProgress] = useState(''); // "12/80" while uploading
@@ -207,7 +273,7 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   {NEW_FILES.map(([kind, label, Icon]) => (
-                    <DropdownMenuItem key={kind} onSelect={async () => setOpened((await newProjectFile(project.id, kind)) ?? null)}>
+                    <DropdownMenuItem key={kind} onSelect={async () => onOpen((await newProjectFile(project.id, kind)) ?? null)}>
                       <Icon /> {label}
                     </DropdownMenuItem>
                   ))}
@@ -229,10 +295,10 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
             {v.files.length || v.folders.length ? (
               <>
                 <div className="-mx-1 max-h-[60vh] overflow-y-auto">
-                  <FileTree projectId={project.id} files={v.files} folders={v.folders} onOpen={(f) => setOpened(f.path)} />
+                  <FileTree projectId={project.id} files={v.files} folders={v.folders} onOpen={(f) => onOpen(f.path)} />
                 </div>
                 <p className="mt-2 px-1 text-xs text-muted-foreground">
-                  {v.files.some((f) => f.ai) && 'Bold: created by the AI in this Trev’s chats; it never changes your files. '}
+                  {v.files.some((f) => f.ai) && 'Bold: artifacts in this Trev; your uploaded sources are never changed. '}
                   {heavy && <span className="text-amber-600 dark:text-amber-400">The AI searches and opens what it needs: use a model with tool calling.</span>}
                 </p>
               </>
@@ -260,7 +326,6 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
         }}
       />
       <FolderInput inputRef={folderInput} onFiles={(list) => void add(list)} />
-      {openedFile && <FileViewer projectId={project.id} file={openedFile} onClose={() => setOpened(null)} />}
       {editing === 'instructions' && <InstructionsDialog v={v} onClose={() => setEditing(null)} />}
       {editing === 'details' && <DetailsDialog v={v} onClose={() => setEditing(null)} />}
     </div>

@@ -383,7 +383,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
         ref={box}
         data-dragging={dragging || undefined}
         className={cn(
-          'composer-box relative rounded-3xl border transition-[color,box-shadow,border-color,background-color]',
+          '@container composer-box relative rounded-3xl border transition-[color,box-shadow,border-color,background-color]',
           dragging && DROP_RING,
         )}
         {...dropProps}
@@ -497,7 +497,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           }}
         />
         {/* under the text, as Antigravity's: the + menu and the model on the left, the effort and Send on the right */}
-        <div className="flex items-center gap-1 px-2 pb-2">
+        <div className="flex min-w-0 items-center gap-1 px-2 pb-2">
           <DropdownMenu open={more} onOpenChange={setMore} modal={false}>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" className="shrink-0 rounded-full hover:bg-muted dark:hover:bg-muted" aria-label={more ? 'Close the menu' : 'Attach files and switches'} title="Attach files, tools, profile…">
@@ -578,7 +578,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
             }}
           />
           <ModelPicker />
-          <span className="flex-1" />
+          <span className="min-w-0 flex-1" />
           {isAgent && <ApprovalPicker value={approval} onChange={changeApproval} />}
           <EffortPicker agent={isAgent} />
           {streaming ? (
@@ -610,16 +610,18 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       {provider && (
         <p
           className={cn(
-            'mx-auto mt-2 flex max-w-4xl items-center gap-1.5 px-3 text-xs',
+            'mx-auto mt-2 flex min-w-0 max-w-4xl items-center gap-1.5 px-3 text-xs',
             blocked ? 'text-destructive' : cloud ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400',
           )}
         >
           {cloud ? <Cloud className="size-3.5 shrink-0" /> : <ShieldCheck className="size-3.5 shrink-0" />}
-          {blocked
-            ? `${blocked}: ${provider.name} is a cloud provider, pick a local one`
-            : cloud
-              ? `Cloud · messages and files are sent to ${provider.name}`
-              : `Local · stays on this computer (${provider.name})`}
+          <span className="truncate">
+            {blocked
+              ? `${blocked}: ${provider.name} is a cloud provider, pick a local one`
+              : cloud
+                ? `Cloud · messages and files are sent to ${provider.name}`
+                : `Local · stays on this computer (${provider.name})`}
+          </span>
         </p>
       )}
     </div>

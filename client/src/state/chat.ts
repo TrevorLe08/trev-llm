@@ -245,6 +245,11 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         // an agent changed a notebook (a note, a source, a new notebook, a Studio item): its pages show it at once
         if (/^nb_(note|note_edit|add_source|tick|create|studio)$/.test(call.name) && call.status === 'done') for (const key of ['notebook', 'notebooks', 'studio', 'note-history']) void queryClient.invalidateQueries({ queryKey: [key] });
         const run = get().streaming?.conversationId;
+        // a Trev artifact finished writing/editing: refresh its project files immediately instead of waiting for `done`
+        if (['project_create_file', 'project_edit_file', 'project_replace'].includes(call.name) && call.status === 'done' && run) {
+          const pid = queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation.project_id;
+          if (pid) void queryClient.invalidateQueries({ queryKey: ['project', pid] });
+        }
         const pendingSub = call.sub?.steps.find((s) => s.status === 'pending');
         if ((call.status === 'pending' || pendingSub) && run && queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation.agent_dir != null) {
           const target = pendingSub ?? call;

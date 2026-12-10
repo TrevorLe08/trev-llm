@@ -5,10 +5,14 @@ import { AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, 
 import { strToU8, zipSync } from 'fflate';
 import { marked, type Tokens } from 'marked';
 import PDFDocument from 'pdfkit';
+import pptxgen from 'pptxgenjs';
 import { dataDir } from '../core/config.ts';
 import { OFFICE_MIME, TEXT_EXT } from '../core/documents.ts';
 import { mathToText } from './latex-text.ts';
 import { deckPptx, ICON_NAMES, LOOKS, THEMES, type Body, type Deck, type DeckSlide, type Look } from './slides.ts';
+import { renderHtmlDeck } from './video-render.ts';
+
+const PptxGenJS = pptxgen as unknown as typeof pptxgen.default;
 
 // The AI writes Markdown; this builds the real .docx / .pdf / .xlsx / .pptx from it. A message thrown here goes to the model: it says how to fix the input.
 const MAX_SLIDES = 60;
@@ -547,6 +551,33 @@ export async function renderFile(ext: 'docx' | 'xlsx' | 'pptx' | 'pdf', markdown
   if (ext === 'docx') return docx(markdown);
   if (ext === 'pdf') return pdf(markdown);
   throw new Error(`.${ext as string} files cannot be created; use docx, xlsx, pptx or pdf`);
+}
+
+export async function renderHtmlDeckExport(format: 'pdf' | 'pptx', html: string, signal: AbortSignal): Promise<Buffer> {
+  const { images, notes } = await renderHtmlDeck(html, signal);
+  if (format === 'pdf') {
+    return new Promise<Buffer>((done, fail) => {
+      const doc = new PDFDocument({ size: [960, 540], margin: 0, autoFirstPage: false });
+      const out: Buffer[] = [];
+      doc.on('data', (c: Buffer) => out.push(c));
+      doc.on('end', () => done(Buffer.concat(out)));
+      doc.on('error', fail);
+      for (const img of images) {
+        doc.addPage({ size: [960, 540], margin: 0 });
+        doc.image(img, 0, 0, { width: 960, height: 540 });
+      }
+      doc.end();
+    });
+  }
+  const pptx = new PptxGenJS();
+  pptx.defineLayout({ name: 'WIDE16x9', width: 13.333, height: 7.5 });
+  pptx.layout = 'WIDE16x9';
+  images.forEach((img, k) => {
+    const slide = pptx.addSlide();
+    slide.addImage({ data: `data:image/jpeg;base64,${img.toString('base64')}`, x: 0, y: 0, w: '100%', h: '100%' });
+    if (notes[k]) slide.addNotes(notes[k]);
+  });
+  return Buffer.from((await pptx.write({ outputType: 'nodebuffer' })) as Uint8Array);
 }
 
 const MAX_CREATE = 500_000; // characters per file the AI creates

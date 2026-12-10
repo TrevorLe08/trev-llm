@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import puppeteer from 'puppeteer-core';
 import { innerSession } from '../core/auth.ts';
+import { pageLib } from './page-libs.ts';
 import { OUTRO } from './video-file.ts';
 
 // Edge or Chrome on this computer (BROWSER_PATH, when set, is the only one tried), run headless to photograph slides.
@@ -102,6 +103,96 @@ export async function slideFrames(notebookId: string, outputId: string, count: n
   } finally {
     signal.removeEventListener('abort', stop);
     session.end();
+    await browser.close().catch(() => undefined);
+  }
+}
+
+const LIB_TAG = /<script\b[^>]*\ssrc=["']\/api\/page-libs\/([\w.-]+)["'][^>]*>\s*<\/script>/gi;
+const inlineDeckLibs = (html: string) =>
+  html.replace(LIB_TAG, (_, name: string) => {
+    const js = pageLib(name);
+    return js ? `<script>${js.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--')}</script>` : '';
+  });
+
+// Renders each <section class="slide"> in a self-contained .deck.html presentation to JPEG (1920x1080) offline:
+// all external network requests are aborted before they leave the browser.
+export async function renderHtmlDeck(html: string, signal: AbortSignal): Promise<{ images: Buffer[]; notes: string[] }> {
+  const prepared = inlineDeckLibs(html);
+  const browser = await headless();
+  const stop = () => void browser.close().catch(() => undefined);
+  signal.addEventListener('abort', stop);
+  try {
+    const page = await browser.newPage();
+    await page.setRequestInterception(true);
+    page.on('request', (r) => {
+      const u = r.url();
+      if (u === 'about:blank' || u.startsWith('data:') || u.startsWith('blob:')) void r.continue().catch(() => undefined);
+      else void r.abort().catch(() => undefined);
+    });
+    await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1.5 });
+    await page.setContent(prepared, { waitUntil: 'load', timeout: 30_000 });
+    await page.addStyleTag({
+      content:
+        'html,body{margin:0!important;padding:0!important;width:1280px!important;height:720px!important;overflow:hidden!important;background:transparent!important;}' +
+        'body::before,body::after{display:none!important;}' +
+        'aside.notes,.notes,[data-trev-chrome="1"]{display:none!important;}' +
+        '[data-trev-wrap="1"]{display:contents!important;}' +
+        '[data-trev-hidden="1"]{display:none!important;}' +
+        '[data-trev-show="1"]{display:flex!important;}' +
+        'section.slide,section[data-slide]{position:relative!important;width:1280px!important;height:720px!important;min-width:1280px!important;max-width:1280px!important;min-height:720px!important;max-height:720px!important;margin:0!important;border-radius:0!important;box-sizing:border-box!important;overflow:hidden!important;animation:none!important;}',
+    });
+    await page.evaluate(() => {
+      const list = [...document.querySelectorAll<HTMLElement>('section.slide, section[data-slide]')];
+      const wraps = new Set<HTMLElement>();
+      for (const s of list) {
+        let p = s.parentElement;
+        while (p && p !== document.body && p !== document.documentElement) {
+          wraps.add(p);
+          p.setAttribute('data-trev-wrap', '1');
+          p = p.parentElement;
+        }
+      }
+      const markChrome = (parent: Element | null) => {
+        if (!parent) return;
+        for (const ch of parent.children) {
+          if (ch.matches('section.slide, section[data-slide], style, script, link')) continue;
+          if (wraps.has(ch as HTMLElement)) markChrome(ch);
+          else ch.setAttribute('data-trev-chrome', '1');
+        }
+      };
+      markChrome(document.body);
+      return document.fonts?.ready;
+    }).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 250));
+    const handles = await page.$$('section.slide, section[data-slide]');
+    if (!handles.length) throw new Error('No <section class="slide"> slides found in this deck');
+    if (handles.length > 60) throw new Error(`Too many slides (${handles.length}; max 60)`);
+    const images: Buffer[] = [];
+    const notes: string[] = [];
+    for (let i = 0; i < handles.length; i++) {
+      const note = await page.evaluate((idx) => {
+        const all = [...document.querySelectorAll<HTMLElement>('section.slide, section[data-slide]')];
+        all.forEach((el, j) => {
+          if (j === idx) {
+            el.removeAttribute('data-trev-hidden');
+            el.classList.add('active');
+            if (getComputedStyle(el).display === 'none') el.setAttribute('data-trev-show', '1');
+            else el.removeAttribute('data-trev-show');
+          } else {
+            el.removeAttribute('data-trev-show');
+            el.setAttribute('data-trev-hidden', '1');
+            el.classList.remove('active');
+          }
+        });
+        return all[idx]?.querySelector('aside.notes, .notes')?.textContent?.trim() ?? '';
+      }, i);
+      notes.push(note);
+      await new Promise((r) => setTimeout(r, 40));
+      images.push(Buffer.from(await handles[i].screenshot({ type: 'jpeg', quality: 92 })));
+    }
+    return { images, notes };
+  } finally {
+    signal.removeEventListener('abort', stop);
     await browser.close().catch(() => undefined);
   }
 }

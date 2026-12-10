@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Outlet, useLocation, useMatch } from 'react-router';
 import { PanelLeftOpen } from 'lucide-react';
-import { closeDrawer, setSidebarWidth, toggleSidebar, useStore } from '@/state/store.ts';
+import { closeDrawer, setSidebarWidth, sidebarVisible, toggleSidebar, useStore } from '@/state/store.ts';
 import '@/state/appearance.ts'; // applies the saved look before the first render
 import { useLegacySettings, useModelSync } from '@/state/models.ts';
 import { Button } from '@/components/ui/button';
@@ -18,9 +18,12 @@ export function Layout() {
   const nativeShown = useNativeShown(); // the desktop browser covers the right side: toasts go left
   const inNotebook = !!useMatch('/notebooks/:notebookId/*'); // a notebook has its own panels instead of the sidebar
   const inAgent = !!useMatch('/agent/*');
-  const sidebarOpen = useStore((s) => (s.narrow ? s.drawer === 'sidebar' : s.showSidebar)); // always called: a hook behind `inAgent &&` changes the hook order when the mode switches
-  const sidebarGone = inAgent && !sidebarOpen;
-  const showSidebar = useStore((s) => s.showSidebar && !s.narrow) && !inNotebook; // narrow: it covers the page, not resized
+  const artifactFocus = useStore((s) => s.artifactFocus);
+  const narrow = useStore((s) => s.narrow);
+  const sidebarOpen = useStore(sidebarVisible); // always called: a hook behind `inAgent &&` changes the hook order when the mode switches
+  const roomy = inAgent || artifactFocus;
+  const sidebarGone = roomy && !sidebarOpen;
+  const showSidebar = sidebarOpen && !narrow && !inNotebook; // narrow: it covers the page, not resized
   const sidebarWidth = useStore((s) => s.sidebarWidth);
   const dark = useStore((s) => s.dark);
   useModelSync();
@@ -51,7 +54,7 @@ export function Layout() {
             <Button
               variant="ghost"
               size="icon-sm"
-              className="absolute top-3 left-3 z-20 bg-background/70 text-muted-foreground backdrop-blur-sm hover:bg-accent/80 hover:text-foreground"
+              className="absolute top-2 left-2.5 z-20 bg-background/70 text-muted-foreground backdrop-blur-sm hover:bg-accent/80 hover:text-foreground"
               onClick={toggleSidebar}
               aria-label="Open sidebar"
               title="Open sidebar (Ctrl+B)"

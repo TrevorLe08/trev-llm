@@ -46,6 +46,95 @@ A subtitle
 Note: Close with the one thing to remember.
 `,
   },
+  richSlides: {
+    path: 'Untitled deck.deck.html',
+    text: `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Untitled Deck</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --border: rgba(148, 163, 184, 0.22);
+    --fg: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-soft: rgba(56, 189, 248, 0.14);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background: #020617; color: var(--fg); }
+  .slide {
+    width: 1280px; height: 720px; padding: 64px 72px;
+    background: var(--bg); color: var(--fg);
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .eyebrow { font-size: 13px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); margin: 0 0 12px; }
+  h1 { font-size: 56px; line-height: 1.08; margin: 0 0 18px; letter-spacing: -0.02em; }
+  h2 { font-size: 38px; line-height: 1.15; margin: 0; letter-spacing: -0.02em; }
+  h3 { font-size: 20px; margin: 0 0 8px; }
+  p { margin: 0; color: var(--muted); font-size: 20px; line-height: 1.5; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin: 36px 0 auto; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin: 36px 0 auto; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 28px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .badge {
+    width: fit-content; padding: 4px 10px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700;
+  }
+  ul { margin: 0; padding-left: 20px; color: var(--muted); font-size: 18px; line-height: 1.65; }
+  .foot { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); border-top: 1px solid var(--border); padding-top: 16px; }
+</style>
+</head>
+<body>
+<section class="slide" data-title="Presentation Title">
+  <div>
+    <p class="eyebrow">Overview</p>
+    <h1>Presentation Title</h1>
+    <p style="max-width: 720px;">A short subtitle explaining what this presentation covers. Double-click any text to edit it directly.</p>
+  </div>
+  <div class="foot"><span>Untitled Deck</span><span>01 / 03</span></div>
+</section>
+
+<section class="slide" data-title="Three Key Points">
+  <div>
+    <p class="eyebrow">Highlights</p>
+    <h2>Three key points to focus on</h2>
+  </div>
+  <div class="cards">
+    <div class="card"><span class="badge">01</span><h3>Clear Structure</h3><p>One strong idea per slide keeps attention focused.</p></div>
+    <div class="card"><span class="badge">02</span><h3>Visual Hierarchy</h3><p>Use cards, metrics, and short phrases instead of dense text.</p></div>
+    <div class="card"><span class="badge">03</span><h3>Direct Control</h3><p>Double-click text to tweak wording or ask the AI to revise one slide.</p></div>
+  </div>
+  <div class="foot"><span>Three Key Points</span><span>02 / 03</span></div>
+  <aside class="notes">Summarize why each pillar matters before comparing options on the next slide.</aside>
+</section>
+
+<section class="slide" data-title="Comparison &amp; Next Steps">
+  <div>
+    <p class="eyebrow">Decision</p>
+    <h2>Current state vs. Target state</h2>
+  </div>
+  <div class="cols">
+    <div class="card">
+      <h3>Before</h3>
+      <ul><li>Manual formatting slide by slide</li><li>Hard to customize visual layouts</li></ul>
+    </div>
+    <div class="card">
+      <h3>After</h3>
+      <ul><li>Self-contained 16:9 HTML/CSS design</li><li>Inline edits and one-click PDF/PPTX export</li></ul>
+    </div>
+  </div>
+  <div class="foot"><span>Comparison &amp; Next Steps</span><span>03 / 03</span></div>
+  <aside class="notes">Close with concrete owners and next milestones.</aside>
+</section>
+</body>
+</html>
+`,
+  },
   sheet: {
     path: 'Untitled sheet.xlsx',
     text: `## Budget

@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import '../browser-globals.ts';
 
-const { set } = await import('@/state/store.ts');
+const { get, set, setArtifactFocus, setArtifactFull, sidebarVisible, toggleSidebar } = await import('@/state/store.ts');
 const { answerAsk, askShowing } = await import('@/components/layout/AskDialog.tsx');
-const { componentHtml, pageBridge } = await import('@/components/projects/PageFrame.tsx');
+const { componentHtml, pageBridge, withRuntime } = await import('@/components/projects/PageFrame.tsx');
 
 set({ providerId: 'p', model: 'm' });
 const calls: string[] = [];
@@ -73,4 +73,26 @@ test('componentHtml escapes both </script and <!-- inside inline scripts', () =>
   assert.ok(!html.includes('<!--<script>'));
   assert.ok(html.includes('<\\!--'));
   assert.ok(html.includes('<\\/script'));
+});
+
+test('withRuntime injects color-scheme matching theme and preserves CSP', () => {
+  const darkHtml = withRuntime('<!doctype html><html><body></body></html>', true);
+  assert.ok(darkHtml.includes('color-scheme:dark'));
+  assert.ok(darkHtml.includes('Content-Security-Policy'));
+  const lightHtml = withRuntime('<html><body></body></html>', false);
+  assert.ok(lightHtml.includes('color-scheme:light'));
+});
+
+test('artifactFocus auto-collapses desktop sidebar until toggled back with toggleSidebar', () => {
+  set({ narrow: false, showSidebar: true, artifactFocus: false, sidebarPeek: false, artifactFull: false });
+  assert.equal(sidebarVisible(get()), true);
+  setArtifactFocus(true);
+  assert.equal(sidebarVisible(get()), false);
+  toggleSidebar();
+  assert.equal(sidebarVisible(get()), true);
+  setArtifactFull(true);
+  assert.equal(get().artifactFull, true);
+  setArtifactFocus(false);
+  assert.equal(sidebarVisible(get()), true);
+  setArtifactFull(false);
 });

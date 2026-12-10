@@ -25,8 +25,14 @@ import { chatPath } from '@/lib/paths.ts';
 
 // Loaders start fetching before the page renders; only a conversation is awaited (no empty flash, 404 -> error page).
 const prefetchModels = () => {
-  void queryClient.prefetchQuery(providersQuery);
-  void queryClient.prefetchQuery(modelsQuery(useStore.getState().providerId));
+  void queryClient
+    .ensureQueryData(providersQuery)
+    .then((ps) => {
+      const id = useStore.getState().providerId;
+      const valid = ps.some((p) => p.id === id) ? id : ps[0]?.id;
+      if (valid) return queryClient.prefetchQuery(modelsQuery(valid));
+    })
+    .catch(() => undefined);
   return null;
 };
 

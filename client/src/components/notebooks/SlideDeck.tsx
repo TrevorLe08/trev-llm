@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { toJpeg, toPng } from 'html-to-image';
 import { zipSync } from 'fflate';
-import { ChevronLeft, ChevronRight, Download, FileDown, Images, Maximize2, Undo2, WandSparkles } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Download, FileDown, Images, Maximize2, Undo2, WandSparkles } from 'lucide-react';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { dataUrlBytes, imagePdf } from '@/lib/image-pdf.ts';
 import { downloadBlob } from '@/lib/study-export.ts';
@@ -9,6 +9,7 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { cn } from '@/lib/utils';
 import { guard } from '@/state/store.ts';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { HtmlSlide, LOOKS, type DeckView } from '@/components/notebooks/HtmlSlide.tsx';
 
@@ -101,7 +102,7 @@ export function SlideDeck({ deck, onStyle, onRevise, onUndo }: { deck: DeckView;
 
   const notes = i ? deck.slides[i - 1].notes : '';
   return (
-    <div className="space-y-3">
+    <div className="mx-auto w-full max-w-5xl space-y-3">
       <div ref={stage} className={cn(full && 'flex items-center justify-center bg-black')} onClick={full ? () => go(i + 1) : undefined}>
         <HtmlSlide ref={shown} deck={deck} n={i} className={cn('w-full', full ? 'cursor-pointer' : 'rounded-lg border')} style={full ? { width: 'min(100vw, calc(100vh * 16 / 9))' } : undefined} />
       </div>
@@ -143,15 +144,24 @@ export function SlideDeck({ deck, onStyle, onRevise, onUndo }: { deck: DeckView;
         <Button variant="outline" size="sm" onClick={present} title="Full screen, slide by slide (F); Esc to leave">
           <Maximize2 /> Present
         </Button>
-        <Button variant="outline" size="sm" onClick={() => void savePng()} disabled={!!saving}>
-          <Download /> This slide (PNG)
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => setSaving('png')} disabled={!!saving} title="Every slide as a 1920 px PNG, in one .zip">
-          {saving === 'png' ? <Spinner kind="busy" className="h-4 w-6" /> : <Images />} All slides (PNG)
-        </Button>
-        <Button size="sm" onClick={() => setSaving('pdf')} disabled={!!saving} title="Every slide as it looks here, one a page">
-          {saving === 'pdf' ? <Spinner kind="busy" className="h-4 w-6" /> : <FileDown />} Download PDF
-        </Button>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" disabled={!!saving}>
+              {saving ? <Spinner kind="busy" className="h-4 w-5" /> : <Download />} Download <ChevronDown />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => void savePng()}>
+              <Download /> This slide (PNG)
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setSaving('png')}>
+              <Images /> All slides (PNG zip)
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setSaving('pdf')}>
+              <FileDown /> PDF (all slides)
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       <div ref={strip} className="flex gap-2 overflow-x-auto pb-1">
         {Array.from({ length: total }, (_, k) => (

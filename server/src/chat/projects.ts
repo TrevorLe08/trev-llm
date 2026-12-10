@@ -57,7 +57,7 @@ export interface ProjectPlan {
 
 // Model-facing. Files that fit `budget` (in path order) are sent whole; the others are only listed, for the model to
 // open with the project tools. Images go along when the model can see and there are few of them.
-export function projectContext(projectId: string | null, budget: number, vision: boolean): ProjectPlan {
+export function projectContext(projectId: string | null, budget: number, vision: boolean, richSlides = false): ProjectPlan {
   const p = projectId ? get<ProjectRow>('SELECT * FROM projects WHERE id = ?', projectId) : undefined;
   if (!p) return { text: '', images: [] };
   const files = projectFiles(p.id);
@@ -71,7 +71,10 @@ export function projectContext(projectId: string | null, budget: number, vision:
     'An .html file, or a React component in a .jsx file (export default; Tailwind classes work), opens in the app as a page in a sandbox with no network: no CDN links, no fetch. ' +
     'An .html page loads libraries from the app (the only scripts it may load): <script src="/api/page-libs/chart.js"></script>, d3.js, tailwind.js, react.js (React as window.React). A .jsx component imports react, chart.js or d3. ' +
     'In both, window.trev.complete(prompt) asks the AI and resolves to its answer (the user allows it first; each call costs a model call), and window.trev.storage.get(key), .set(key, text), .delete(key), .list(prefix) keep its data between visits. ' +
-    "window.trev.tool(server, tool, args) calls a tool of an MCP server the user set up (the server and tool of your mcp__<server>__<tool> tools) and resolves to { text, data }: a dashboard reads its data this way each time it opens, and shows under each chart where the data came from and when it was read.";
+    "window.trev.tool(server, tool, args) calls a tool of an MCP server the user set up (the server and tool of your mcp__<server>__<tool> tools) and resolves to { text, data }: a dashboard reads its data this way each time it opens, and shows under each chart where the data came from and when it was read." +
+    (richSlides
+      ? ' For visually rich, custom-designed presentations, you may create a .deck.html file: one self-contained HTML document with a shared <style> design system and each slide as <section class="slide" data-title="..."> sized 1280x720 (optional <aside class="notes"> for speaker notes; inline SVG or /api/page-libs/chart.js allowed; no external CDN, fonts or fetch; omit any nav bar, slide counter, or slide-switching <script> since the app handles navigation, Grid, Notes and Present; keep text as real HTML elements so the user can double-click to edit it). Use .pptx (Markdown) instead when the user asks for an editable native PowerPoint file or a quick simple deck.'
+      : '');
   const empty = projectFolders(p.id).filter((d) => !files.some((f) => f.path.startsWith(`${d}/`)));
   const folders = empty.length ? `Empty folders: ${empty.join(', ')}` : '';
   if (!files.length) return { text: [head, folders, create].filter(Boolean).join('\n\n'), images: [] };
@@ -281,15 +284,35 @@ export const fn = (name: string, description: string, properties: Record<string,
 // new ones. Files are looked up on each call, so a file created earlier in the reply can be read back.
 // `vision` is asked at call time: with Auto the model is picked after the tools are built.
 // `messageId`: the reply the calls are made in, kept with the versions they write.
-// A document (.md, .docx, .pdf) project_create_file is writing, read from the arguments streamed so far, which are
-// JSON cut anywhere: the panel shows it growing. The content string is read up to where it is cut; an escape cut in
-// half is left out until the rest comes.
-const DRAFT_DOC = /\.(md|markdown|docx|pdf)$/i;
-export function draftOf(name: string, args: string): { path: string; text: string } | null {
-  if (name !== 'project_create_file') return null;
-  const path = /"path"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(args)?.[1];
-  const at = /"content"\s*:\s*"/.exec(args);
-  if (!path || !DRAFT_DOC.test(path) || !at) return null;
+// An artifact (document, web page, rich slide deck, spreadsheet, code…) that a Trev file tool is writing or editing,
+// read from the arguments streamed so far, which are JSON cut anywhere: the panel opens and shows it growing.
+// The target string is read up to where it is cut; an escape cut in half is left out until the rest comes.
+export interface ArtifactDraft {
+  path: string;
+  text: string;
+  op: 'create' | 'edit' | 'replace';
+  section?: string;
+}
+
+const ARTIFACT_OPS = {
+  project_create_file: 'create',
+  project_edit_file: 'edit',
+  project_replace: 'replace',
+} as const;
+
+function completeJsonString(args: string, key: string): string | null {
+  const m = new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`).exec(args);
+  if (!m) return null;
+  try {
+    return JSON.parse(`"${m[1]}"`) as string;
+  } catch {
+    return null;
+  }
+}
+
+function partialJsonString(args: string, key: string): string | null {
+  const at = new RegExp(`"${key}"\\s*:\\s*"`).exec(args);
+  if (!at) return null;
   const s = args.slice(at.index + at[0].length);
   let end = s.length;
   for (let i = 0; i < s.length; i++) {
@@ -304,10 +327,23 @@ export function draftOf(name: string, args: string): { path: string; text: strin
   const tail = /(\\+)(u[0-9a-fA-F]{0,3})?$/.exec(body);
   if (tail && tail[1].length % 2) body = body.slice(0, tail.index + tail[1].length - 1);
   try {
-    return { path: JSON.parse(`"${path}"`), text: JSON.parse(`"${body}"`) };
+    return JSON.parse(`"${body}"`) as string;
   } catch {
     return null;
   }
+}
+
+export function draftOf(name: string, args: string): ArtifactDraft | null {
+  const op = ARTIFACT_OPS[name as keyof typeof ARTIFACT_OPS];
+  if (!op) return null;
+  const path = completeJsonString(args, 'path');
+  if (!path) return null;
+  if (op === 'create') return { path, text: partialJsonString(args, 'content') ?? '', op };
+  if (op === 'edit') {
+    const section = completeJsonString(args, 'section');
+    return { path, text: partialJsonString(args, 'content') ?? '', op, ...(section ? { section } : {}) };
+  }
+  return { path, text: partialJsonString(args, 'new_str') ?? '', op };
 }
 
 export function projectTools(projectId: string, vision: () => boolean, messageId: string | null = null): [string, Entry][] {
