@@ -441,8 +441,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     let trackNbUsage: ((usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void) | undefined;
     let subRound!: SubRound; // a helper's model request (agent/sub.ts): set below, once the model and its price are known
     const planTarget = agent ? (agent.planModel ? { provider, model: agent.planModel } : resolveAgentModel(planChoice(), conv)) : null;
-    // Ultracode uses the run's own model for worker subagents; normal mode uses per-run subModel or Models → Agent's subagent model.
-    const subTarget = agent && effort !== 'ultra' ? (agent.subModel ? { provider, model: agent.subModel } : resolveAgentModel(subChoice(), conv)) : null;
+    // Subagents run on the per-run subModel or Models → Agent's subagent model (a cheaper one can do the work the run
+    // hands out, edits too), else on the run's own model.
+    const subTarget = agent ? (agent.subModel ? { provider, model: agent.subModel } : resolveAgentModel(subChoice(), conv)) : null;
     const paidGuard = guardOf(provider);
     const allowImplicitSubagents = !paidGuard || paidGuard.unrestricted || !paidGuard.manualOnly || !!subTarget;
     const applyPaidAgentDefaults = !!agent && !!paidGuard && !paidGuard.unrestricted && !agent.unlimited;

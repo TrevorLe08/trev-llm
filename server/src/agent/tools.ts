@@ -47,8 +47,8 @@ export const ULTRA_PROMPT =
 export const ULTRA_SPLIT =
   '\nWhen the task is wide (many files, or parts that can be looked at or built apart), use sub_agent calls in parallel:\n' +
   '- Use mode "read" (default) to search and inspect multiple files/folders in parallel before deciding.\n' +
-  '- Use mode "write" for worker subagents that can edit files and run commands ONLY when you can assign each worker a clear, non-overlapping scope (e.g. separate project folders or independent modules). Always pass `scope` and tell each worker not to touch files outside its scope.\n' +
-  '- Keep small or tightly coupled changes on yourself, and after worker subagents finish, review their changes and run an overall build/test before calling finish.';
+  '- Use mode "write" for subagents that edit files and run commands ONLY when you can assign each one a clear, non-overlapping scope (e.g. separate project folders or independent modules). Always pass `scope` and tell each one not to touch files outside its scope.\n' +
+  '- Keep small or tightly coupled changes on yourself, and after writing subagents finish, review their changes and run an overall build/test before calling finish.';
 
 const SKIP = new Set(['.git', 'node_modules', '.venv', '__pycache__', 'dist', 'build', '.next']);
 const MAX_LIST = 300; // entries ws_list returns

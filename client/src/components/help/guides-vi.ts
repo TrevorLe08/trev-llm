@@ -99,7 +99,7 @@ Gõ ở ô dưới cùng, **Enter** để gửi, **Shift + Enter** để xuống
 | **Menu `+`** *(góc dưới trái)* | Mở các mục **Attach files**, công tắc **Tools** (dùng MCP và skill; mỗi lệnh hay lần gọi MCP đều hỏi **Allow / Always allow / Deny**, yêu cầu model hỗ trợ tool calling; chat notebook không dùng MCP và chỉ nạp skill khi gọi rõ \`/tên-skill\`), **Profile** (gửi tên và bio; với model cloud, chỉ gửi khi bật ở Settings → Privacy), và **Overview** / **Search first** trong notebook |
 | **Chọn model** *(cạnh `+`)* | Mở bảng tìm kiếm model của provider, với **Auto** và các model gắn sao ở trên |
 | **Approval** *(lượt Agent)* | Đổi nhanh mức duyệt (**Ask / Auto edits / Never ask**) ngay trong khung chat |
-| **⚡ Effort + mức** | Mức suy nghĩ (cạnh nút Gửi): bấm vào rồi kéo thanh trượt. Chat, Trev và notebook: **Low / Medium / High**. Lượt chạy agent có thêm **Extra high**, **Max** và **Ultracode** (mức suy nghĩ cao nhất của model, gấp đôi giới hạn bước và token bạn đặt, dùng cả subagent chỉ đọc lẫn **worker subagent** cùng model sửa file/chạy lệnh song song theo từng phần không chồng chéo dưới cùng mức duyệt, và luôn được dặn kiểm tra kỹ mọi thứ). Chỉ hiện các mức model này nhận; mức đã chọn trước đó mà model không nhận sẽ dùng mức cao nhất của nó, và thanh trượt có ghi rõ (nếu provider từ chối một mức, app tự thử thấp hơn và nhớ mức model nhận cho các lượt sau). Chỉ hiện với model biết suy nghĩ |
+| **⚡ Effort + mức** | Mức suy nghĩ (cạnh nút Gửi): bấm vào rồi kéo thanh trượt. Chat, Trev và notebook: **Low / Medium / High**. Lượt chạy agent có thêm **Extra high**, **Max** và **Ultracode** (mức suy nghĩ cao nhất của model, gấp đôi giới hạn bước và token bạn đặt, dùng subagent song song để đọc, và khi agent giao việc sửa thì subagent sửa file/chạy lệnh trong phần riêng không chồng chéo, dưới cùng mức duyệt, và luôn được dặn kiểm tra kỹ mọi thứ). Chỉ hiện các mức model này nhận; mức đã chọn trước đó mà model không nhận sẽ dùng mức cao nhất của nó, và thanh trượt có ghi rõ (nếu provider từ chối một mức, app tự thử thấp hơn và nhớ mức model nhận cho các lượt sau). Chỉ hiện với model biết suy nghĩ |
 
 Câu đơn giản (dịch, sửa chính tả) để mức suy nghĩ thấp cho nhanh và rẻ; toán, code khó để Medium hoặc High. Phần suy nghĩ cũng tính token: các mức trên High dùng hết hạn mức của gói nhanh hơn.
 
@@ -145,13 +145,15 @@ Bấm **Search** trên thanh bên hoặc nhấn **Ctrl + K** ở bất kỳ đâ
 
 Nút góc trên phải bật tắt panel: **Context** (token đã dùng), **Skills used**, **Tools used** và **Files sent** (chat Trev thì là **Sources**). Xem [Token và context](/help/context).
 
-## Tạo ảnh
+## Tạo ảnh và video
 
-1. Chọn model vẽ ở **Models → Image** (9Router, Google Gemini, hoặc server ảnh kiểu OpenAI trên máy), bấm **Use** ở dòng của nó. **⋯ → Test** vẽ thử một ảnh, không lưu.
+1. Chọn model vẽ ở **Models → Image** (9Router, Google Gemini, hoặc server ảnh kiểu OpenAI trên máy), bấm **Use** ở dòng của nó. **⋯ → Test** vẽ thử một ảnh, không lưu; với Google bạn chọn luôn độ phân giải ở đó (1K, 2K, 4K, 8K).
 2. Nhờ trong chat: "vẽ con cáo trong tuyết". AI gọi \`image_create\`; lần đầu app hỏi vì mỗi ảnh có thể tốn tiền.
 3. Sửa ảnh: nói ảnh nào và sửa gì ("đổi nền ảnh fox.png thành màu xanh"). Chỉ model nhận ảnh đầu vào mới sửa đúng ảnh cũ; model chỉ vẽ từ chữ sẽ vẽ ảnh mới.
 
-Ảnh nằm dưới câu trả lời (chat thường), trong **Files** của Trev (Trev), hoặc trong folder (agent, Undo xoá được). **Notebook không vẽ ảnh.** Chi phí xem ở **Usage**, mục **Pictures**.
+Ảnh nằm dưới câu trả lời (chat thường), trong **Files** của Trev (Trev), hoặc trong folder (agent, Undo xoá được). **Notebook không vẽ ảnh.** Chi phí xem ở **Usage**, mục **Pictures**. Ảnh Google mặc định 1K, muốn lớn hơn thì nói ("poster 4K về…"); ảnh càng lớn càng đắt, model không nhận độ phân giải thì vẽ theo cỡ của nó.
+
+**Video** làm giống vậy ở **Models → Video**: Gemini Omni với key Google, hoặc model video của 9Router mà bạn gõ tên (ví dụ \`xai/grok-imagine-video\`). Nhờ "làm video 5 giây con cáo chạy trong tuyết": AI gọi \`video_create\`, mặc định 5 giây, 720p, khung ngang (3 đến 15 giây; 360p, 480p, 720p, 1080p hoặc 4K; 16:9, 9:16 hoặc 1:1), hoặc làm từ một ảnh ("biến fox.png thành video"). Một clip mất từ vài giây đến vài phút và phát ở đúng chỗ ảnh hiện. Video tính giá theo giây: có sẵn giá Omni của Google (720p: khoảng $0,07 một giây), model khác thì nhập giá mỗi giây ở **Price** của model; **Usage** liệt kê ở mục **Videos**.
 
 ## Mẹo
 
@@ -527,7 +529,7 @@ Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, n
 | **Plan** | Danh sách việc của agent, tick dần |
 | **Files** | File đã đổi, diff, Undo, cây folder |
 | **Commands** | Lệnh đang chạy ngầm (dev server, watcher) với output trực tiếp và nút **Stop**, rồi các lệnh đã chạy, mã thoát, output |
-| **Subagents** | Subagent chỉ đọc khi bạn yêu cầu tìm kiếm song song; ở **Ultracode**, ngoài subagent chỉ đọc còn có **Worker** subagent có thể sửa file và chạy lệnh theo từng vùng/thư mục tách biệt, có khoá ghi theo file và đi qua cùng thẻ duyệt (gắn nhãn \`[tên helper]\`). Chúng dùng model của lượt chạy (hoặc **Subagent model** đặt ở Models → Agent), subagent đọc thấp hơn một mức effort, worker giữ nguyên; ghi tên model trong tin nhắn ("dùng gemini flash cho subagent") thì agent chạy chúng bằng model đó, ở bất kỳ provider nào bạn được dùng. Mỗi subagent mở thành một tab ở dải trên khung chat |
+| **Subagents** | Subagent chỉ đọc khi bạn yêu cầu tìm kiếm song song; ở **Ultracode**, agent còn có thể giao việc sửa cho subagent: khi đó nó sửa file và chạy lệnh chỉ trong vùng/thư mục được giao, có khoá ghi theo file và đi qua cùng thẻ duyệt (gắn nhãn \`[tên helper]\`), kèm nhãn **Changes files**. Subagent không sửa gì nếu agent không giao việc sửa. Mọi subagent dùng **Subagent model** đặt ở Models → Agent (để model rẻ hoặc miễn phí làm việc, còn model của lượt chạy lên kế hoạch và kiểm tra), nếu không đặt thì dùng model của lượt chạy, thấp hơn một mức effort khi đọc, giữ nguyên khi sửa; trang của subagent hiện model của lượt chạy là **Parent**, kèm logo; ghi tên model trong tin nhắn ("dùng gemini flash cho subagent") thì agent chạy chúng bằng model đó, ở bất kỳ provider nào bạn được dùng. Mỗi subagent mở thành một tab ở dải trên khung chat |
 | **Git** | Chỉ khi lượt chạy làm trong worktree: số dòng thêm, bớt so với nhánh gốc và các file đã đổi, **Commit all** (app soạn sẵn message), **Push**, **Create PR** (bằng GitHub CLI, hoặc mở trang của GitHub khi không có) và **Squash into** nhánh gốc (gộp thành một commit; có xung đột thì không đổi gì). Chỉ bạn bấm được những nút này: push, \`gh pr\`, \`reset --hard\`, \`clean\` và \`branch -D\` do agent chạy luôn hỏi, không có **Always** |
 | **Cost** | Token và tiền của từng lượt, giới hạn, và **Export report (Markdown)**: các task, bước đã làm, câu trả lời và file đã đổi trong một file |
 | **Info** | Như panel của chat thường |
@@ -784,7 +786,7 @@ Trang có hai chế độ xem, đổi ở góc trên bên phải:
 | **Title** | Đặt tên chat sau câu trả lời đầu tiên, bằng ngôn ngữ của chat. Không chọn (hoặc **Turn off**) thì chat lấy dòng đầu tin nhắn làm tên. Chat bạn đã đổi tên thì giữ nguyên |
 | **Decision** | Model quyết định (như Jev): trả lời bằng một lựa chọn thay vì viết chữ; Auto, notebook, lệnh của agent và bước kiểm tra secret hỏi nó, xem **Model quyết định** bên dưới. Không chọn thì mọi thứ chạy như trước |
 | **Agent · Plan** | Bước đầu của lượt chạy và khi sửa lỗi gọi tool. Mặc định **Same model** (cùng model với chat) |
-| **Agent · Subagent** | Helper song song và worker của Ultracode. Mặc định **Flexible**: model của lượt chạy, subagent đọc thấp hơn một mức effort, hoặc model bạn ghi trong việc giao |
+| **Agent · Subagent** | Helper song song, kể cả subagent được Ultracode giao việc sửa. Mặc định **Flexible**: model của lượt chạy, subagent đọc thấp hơn một mức effort, hoặc model bạn ghi trong việc giao |
 
 Trang của một vai trò có bảng giống Chat models (icon, tên, context, giá, test, nút **Use**, và menu **⋯** với **Use this model**, **Test**, **Settings** và, ở model đang dùng, **Turn off**). Ô provider có thêm **sub provider**: một địa chỉ và key riêng lưu sẵn (**OpenAI-compatible** hoặc **Google SDK**; Voice có thêm **HeyGen**; Decision chỉ có các API quyết định bên dưới). Model provider không liệt kê thì gõ tên ở dưới bảng.
 
