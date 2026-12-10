@@ -91,6 +91,16 @@ It is a web app served from your own computer (a Node.js server and a React page
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark, frosted side panels; your own palette, font and background picture or looping video; **Lite mode** for slower computers |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides in Vietnamese and English |
 
+## What's new in 1.5.1
+
+- **Videos:** a new **Video** role (**Models → Video**) makes short clips with Gemini Omni (Google key) or a 9Router/xAI video model, 3 to 15 seconds, 360p to 4K, landscape or portrait, also from a picture. Ask in a chat, a Trev or an agent run; clips play under the answer, in the Trev's **Files** or in the folder. **⋯ → Test** makes a short one that is not kept.
+- **Picture sizes:** Google pictures can be 1K, 2K, 4K or 8K (1K unless you ask), from the Test dropdown or in the chat.
+- **Prices for pictures and videos:** a picture's own tokens are counted and priced apart (Nano Banana: about $30 per 1M); videos are priced per second for each resolution, with Google's Omni rates built in. **Usage** lists them under **Pictures** and **Videos**.
+- **Cheaper agent runs:** every subagent runs on the **Subagent model** of **Models → Agent**, in Ultracode too, and changes files only when the agent asks it to, in a folder of its own. So a paid model can plan and check while a free one does the reading and the edits. A subagent's page shows the run's model as **Parent**, with its logo.
+- **Every chat knows the app:** chats, Trevs and notebooks are told, like agent runs, that they run in Trev LLM and what its places are, and read its Help when you ask about Trev LLM by name. While you code, "this app" stays your own project.
+- **Chat model list:** Nano Banana, Gemini Omni and Genie no longer show among chat models.
+- **`pnpm dev`** keeps its own data in `server/data` unless **DATA_DIR** is set, so it does not open the installed app's data and its paid keys.
+
 ## What's new in 1.5.0
 
 - **Trev files that keep versions:** a file the AI wrote gets a new version when it changes (up to 50), instead of a copy. It opens beside the chat (full screen with Ctrl + Shift + \\), where you go back through versions, restore one, **Undo** the last change and **Download** it as Word, PDF or Markdown.

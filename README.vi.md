@@ -90,6 +90,16 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; **Lite mode** cho máy yếu |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
 
+## Có gì mới ở 1.5.1
+
+- **Video:** vai trò **Video** mới (**Models → Video**) tạo clip ngắn bằng Gemini Omni (key Google) hoặc model video của 9Router/xAI, dài 3 đến 15 giây, 360p đến 4K, ngang hoặc dọc, có thể làm từ một ảnh. Nhờ trong chat, Trev hoặc agent; clip phát ngay dưới câu trả lời, trong **Files** của Trev hoặc trong folder. **⋯ → Test** làm thử một clip ngắn, không lưu.
+- **Độ phân giải ảnh:** ảnh của Google có thể là 1K, 2K, 4K hoặc 8K (mặc định 1K), chọn ở ô Test hoặc nói trong chat.
+- **Giá ảnh và video:** token của riêng ảnh được đếm và tính giá riêng (Nano Banana: khoảng $30 cho 1 triệu); video tính giá theo giây cho từng độ phân giải, có sẵn giá Omni của Google. **Usage** liệt kê ở mục **Pictures** và **Videos**.
+- **Chạy agent rẻ hơn:** mọi subagent chạy bằng **Subagent model** ở **Models → Agent**, kể cả ở Ultracode, và chỉ sửa file khi agent giao việc sửa, trong thư mục riêng của nó. Nhờ vậy model trả phí lên kế hoạch và kiểm tra, còn model miễn phí đọc và sửa. Trang của subagent hiện model của lượt chạy là **Parent**, kèm logo.
+- **Mọi chat đều biết app:** chat, Trev và notebook được cho biết, như agent, rằng chúng chạy trong Trev LLM và app có những phần nào, và đọc Help khi bạn hỏi về Trev LLM có gọi tên. Lúc bạn code, "app này" vẫn là dự án của bạn.
+- **Danh sách model chat:** Nano Banana, Gemini Omni và Genie không còn hiện trong model chat.
+- **`pnpm dev`** dùng dữ liệu riêng ở `server/data` trừ khi đặt **DATA_DIR**, nên không mở dữ liệu và key trả phí của app đã cài.
+
 ## Có gì mới ở 1.5.0
 
 - **File Trev có phiên bản:** file do AI viết, khi đổi sẽ thành phiên bản mới (tối đa 50) thay vì bản sao. File mở cạnh khung chat (toàn màn hình bằng Ctrl + Shift + \\), ở đó bạn xem lại các phiên bản, khôi phục một bản, **Undo** lần sửa gần nhất và **Download** thành Word, PDF hoặc Markdown.
