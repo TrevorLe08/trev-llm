@@ -153,7 +153,13 @@ The top-right button shows or hides it: **Context** (tokens used), **Skills used
 
 Pictures appear under the answer (ordinary chats), in the Trev's **Files** (Trevs), or in the folder (agent runs; Undo removes them). **Notebooks don't draw.** See the cost on **Usage**, under **Pictures**. Google pictures are 1K unless you ask ("a 4K poster of…"); bigger ones cost more, and a model that takes no size draws its own.
 
+![The Image role: the model in use, its price and a test picture](help:image-tab)
+
 **Videos** work the same way under **Models → Video**: Gemini Omni with a Google key, or a 9Router video model you type the name of (e.g. \`xai/grok-imagine-video\`). Ask "make a 5-second video of a fox running in the snow": the AI calls \`video_create\`, 5 seconds, 720p, landscape unless you say otherwise (3 to 15 seconds; 360p, 480p, 720p, 1080p or 4K; 16:9, 9:16 or 1:1), or from a picture ("turn fox.png into a video"). A clip takes from a few seconds to a few minutes and plays where pictures appear. Videos are priced per second: Google's Omni rates are built in (720p: about $0.07 a second), for other models type a price per second on the model's **Price**; **Usage** lists them under **Videos**.
+
+![The Video role: a test clip at 360p, 3 seconds](help:video-tab)
+
+![A clip the AI made in a Trev chat, kept in the Trev's files](help:trev-video)
 
 ## Tips
 

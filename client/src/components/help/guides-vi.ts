@@ -153,7 +153,13 @@ Nút góc trên phải bật tắt panel: **Context** (token đã dùng), **Skil
 
 Ảnh nằm dưới câu trả lời (chat thường), trong **Files** của Trev (Trev), hoặc trong folder (agent, Undo xoá được). **Notebook không vẽ ảnh.** Chi phí xem ở **Usage**, mục **Pictures**. Ảnh Google mặc định 1K, muốn lớn hơn thì nói ("poster 4K về…"); ảnh càng lớn càng đắt, model không nhận độ phân giải thì vẽ theo cỡ của nó.
 
+![Vai trò Image: model đang dùng, giá và ảnh vẽ thử](help:image-tab)
+
 **Video** làm giống vậy ở **Models → Video**: Gemini Omni với key Google, hoặc model video của 9Router mà bạn gõ tên (ví dụ \`xai/grok-imagine-video\`). Nhờ "làm video 5 giây con cáo chạy trong tuyết": AI gọi \`video_create\`, mặc định 5 giây, 720p, khung ngang (3 đến 15 giây; 360p, 480p, 720p, 1080p hoặc 4K; 16:9, 9:16 hoặc 1:1), hoặc làm từ một ảnh ("biến fox.png thành video"). Một clip mất từ vài giây đến vài phút và phát ở đúng chỗ ảnh hiện. Video tính giá theo giây: có sẵn giá Omni của Google (720p: khoảng $0,07 một giây), model khác thì nhập giá mỗi giây ở **Price** của model; **Usage** liệt kê ở mục **Videos**.
+
+![Vai trò Video: clip thử 360p, 3 giây](help:video-tab)
+
+![Clip AI làm trong chat của Trev, lưu trong file của Trev](help:trev-video)
 
 ## Mẹo
 

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Popover } from 'radix-ui';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
-import { modelPricesQuery, queryClient } from '@/api/queries.ts';
+import { modelPricesQuery, providersQuery, queryClient } from '@/api/queries.ts';
 import type { ModelInfo, ModelPrice } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,6 +17,8 @@ const usd = (v: number) => `$${+v.toPrecision(4)}`;
 const bad = (v: string) => v.trim() !== '' && !(Number(v) >= 0 && Number(v) <= 10_000);
 const num = (v: string) => (v.trim() === '' ? null : Number(v));
 const RATES = ['*', '360p', '480p', '720p', '1080p', '4k'] as const; // a video's USD per second, for any or one resolution (server chat/videos.ts)
+// Google's own rates of Gemini Omni (server chat/videos.ts OMNI_PER_SECOND): what a Google key's Omni clip costs with no price typed
+const OMNI = { '360p': 0.023172, '720p': 0.069504, '1080p': 0.104256, '4k': 0.208512 };
 
 // What a price reads as in a cell: "$0.15 / $0.6" (input / output per 1M tokens), "$0.003 / picture", or both.
 export function priceText(p: Partial<Pick<ModelPrice, 'input' | 'output' | 'perCall' | 'picture' | 'perSecond'>> | undefined, per?: string) {
@@ -44,6 +46,8 @@ export default function PriceEditor({ providerId, model, listed, per, align = 'e
   const keys: Key[] = per ? [...TOKEN_KEYS, 'picture', 'perCall'] : [...TOKEN_KEYS];
   const invalid = video ? RATES.some((r) => bad(sec[r] ?? '')) : keys.some((k) => bad(d[k]));
   const shown = priceText(saved, per);
+  const { data: providers = [] } = useQuery(providersQuery);
+  const google = video && /omni/i.test(model) && providers.find((p) => p.id === providerId)?.kind === 'gemini' ? `Google's rates · ${priceText({ perSecond: OMNI }, per)}` : '';
 
   const start = (o: boolean) => {
     if (o) setSec(Object.fromEntries(Object.entries(saved?.perSecond ?? {}).map(([r, v]) => [r, String(v)])));
@@ -72,10 +76,10 @@ export default function PriceEditor({ providerId, model, listed, per, align = 'e
     <Popover.Root open={open} onOpenChange={start}>
       <Popover.Trigger
         aria-label={`Price of ${model}`}
-        title={shown ? 'Change the price' : listed ? "The provider's price: click to type your own" : 'Add a price'}
+        title={shown ? 'Change the price' : listed || google ? "The provider's price: click to type your own" : 'Add a price'}
         className={cn('cursor-pointer rounded px-1.5 py-0.5 text-sm tabular-nums hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none', !shown && 'text-muted-foreground', className)}
       >
-        {shown || priceText(listed, per) || 'Add price'}
+        {shown || priceText(listed, per) || google || 'Add price'}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align={align} sideOffset={6} className="z-50 w-72 space-y-3 rounded-lg border bg-popover p-3 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=open]:fade-in-0">
