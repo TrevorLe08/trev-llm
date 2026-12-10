@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import puppeteer, { type Browser, type KeyInput, type MouseOptions, type Page } from 'puppeteer-core';
+import puppeteer, { type Browser, type ConnectOptions, type KeyInput, type MouseOptions, type Page, type Target } from 'puppeteer-core';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { SCALE_PARAM, ZOOM_PARAM, scaleOf, scaledPicture, scaledText, zoomOf, zoomPicture, zoomText } from './zoom.ts';
 import { z } from 'zod';
@@ -539,6 +539,36 @@ async function setUp(s: Session, page: Page, key: string, dir: string | string[]
   s.tabs.push({ id: ++s.lastTab, page, label });
 }
 
+// A tab a page of the session opens is caught as it starts, before its first request: its page's loads are checked
+// here (Fetch) until adopt has put the tab's own checks on, so a link to a site not asked for never leaves. Chromium
+// holds a link's new tab until it is let run, but not window.open's: its first load is the one paused here.
+const targetOf = (p: Page) => (p.target() as unknown as { _targetId: string })._targetId;
+async function holdPopups(s: Session, key: string, dir: string | string[] | null) {
+  const root = await s.browser.target().createCDPSession();
+  const conn = root.connection();
+  root.on('Target.attachedToTarget', (e: { sessionId: string; targetInfo: { targetId: string; type: string; openerId?: string } }) => {
+    const child = conn?.session(e.sessionId);
+    if (!child) return;
+    const run = () => void child.send('Runtime.runIfWaitingForDebugger').catch(() => undefined);
+    // another chat's in the desktop app (one browser for all), or not a tab: as it was
+    if (!['page', 'other'].includes(e.targetInfo.type) || !s.tabs.some((t) => targetOf(t.page) === e.targetInfo.openerId)) {
+      run();
+      return void root.send('Target.detachFromTarget', { sessionId: e.sessionId }).catch(() => undefined);
+    }
+    child.on('Fetch.requestPaused', (r: { requestId: string; frameId: string; request: { url: string } }) => {
+      const no = r.frameId === e.targetInfo.targetId && !!refusal(r.request.url, dir, webSites.get(key));
+      if (no) hold.stopped = r.request.url;
+      void child.send(no ? 'Fetch.failRequest' : 'Fetch.continueRequest', no ? { requestId: r.requestId, errorReason: 'BlockedByClient' } : { requestId: r.requestId }).catch(() => undefined);
+    });
+    const hold: { release: () => void; stopped?: string } = { release: () => void root.send('Target.detachFromTarget', { sessionId: e.sessionId }).catch(() => undefined) };
+    held.set(e.targetInfo.targetId, hold);
+    void child.send('Fetch.enable', { patterns: [{ resourceType: 'Document' }] }).then(run, run);
+  });
+  await root.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+  s.cleanups.add(() => void root.detach().catch(() => undefined));
+}
+const held = new Map<string, { release: () => void; stopped?: string }>(); // a new tab's checks of holdPopups, let go once its own are on
+
 // A tab the page opened: set up as the others, the one in use from now on; closed when it goes where a link may not.
 async function adopt(s: Session, p: Page, opener: Page, key: string, dir: string | string[] | null) {
   // the desktop app's webview of it says its name (the app puts it in), once its first page has the script
@@ -548,10 +578,14 @@ async function adopt(s: Session, p: Page, opener: Page, key: string, dir: string
   const tab = s.tabs.at(-1)!;
   tab.opener = opener;
   if (p.url() === 'about:blank') await p.waitForNavigation({ timeout: 2000 }).catch(() => undefined); // its first page, if not yet there
-  // its first address was asked for before the checks were on it
-  const why = refusal(p.url(), dir, webSites.get(key));
+  const hold = held.get(targetOf(p));
+  held.delete(targetOf(p));
+  hold?.release();
+  // its first address, stopped (holdPopups), or where it is (an address the checks do not see, file:)
+  const at = hold?.stopped ?? p.url();
+  const why = refusal(at, dir, webSites.get(key));
   if (why) {
-    s.tabNote = `The page opened a new tab at ${p.url()}, which was closed: ${why}`;
+    s.tabNote = `The page opened a new tab at ${at}, which was closed: ${why}`;
     return closeTab(s, tab, key);
   }
   await useTab(s, p, key);
@@ -610,7 +644,11 @@ async function session(key: string, dir: string | string[] | null, open: boolean
         const label = nativePort ? labelFor(key) : undefined;
         if (nativePort && label) {
           try {
-            browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${nativePort}`, defaultViewport: null });
+            // WebView2 makes a tab a page opens as an "other" target, a page only after: one with an opener is taken as a
+            // page from the start, else puppeteer never drives it and tells no popup (adopt)
+            // (_isPageTarget: an option puppeteer keeps out of its types)
+            const isPage = (t: Target) => t.type() === 'page' || (t.type() === 'other' && !!t.opener());
+            browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${nativePort}`, defaultViewport: null, _isPageTarget: isPage } as ConnectOptions);
             page = await nativePage(browser, label);
           } catch {
             await browser?.disconnect().catch(() => undefined);
@@ -641,6 +679,7 @@ async function session(key: string, dir: string | string[] | null, open: boolean
         };
         browser.on('disconnected', () => unwatch(made)); // the browser crashed or was closed: the live views end too
         await setUp(made, page, key, dir, native ? label : undefined);
+        await holdPopups(made, key, dir);
         sessions.set(key, made);
         if (holds.has(key)) await hands(made, true);
         return made;

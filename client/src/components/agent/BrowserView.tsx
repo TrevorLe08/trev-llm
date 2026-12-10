@@ -401,7 +401,12 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
         ) : native ? (
           // the desktop webview's place; the still picture shows while the app covers it
           <div ref={spot} className="relative size-full">
-            {still && <img src={still.src} alt={alt} onLoad={() => setStill((v) => v && { ...v, ready: true })} className="absolute inset-0 size-full object-cover" />}
+            {labelRef.current?.startsWith('agent-pop-') ? (
+              // a tab the page opened (a sign-in, a link to a new tab): the desktop app shows it in a window of its own
+              <div className="flex size-full items-center justify-center p-6 text-center text-sm text-muted-foreground">This tab is open in a window of its own, above the app, as the page asked. Close it there, or pick another tab here.</div>
+            ) : (
+              still && <img src={still.src} alt={alt} onLoad={() => setStill((v) => v && { ...v, ready: true })} className="absolute inset-0 size-full object-cover" />
+            )}
           </div>
         ) : live && !mine ? (
           <img src={`/api/conversations/${conversationId}/browser?n=${live.n}`} alt={alt} draggable={false} className="block size-full object-contain select-none" title="The agent is using the page: press Stop to take over" />

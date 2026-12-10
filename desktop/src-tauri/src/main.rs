@@ -221,6 +221,7 @@ async fn start(app: AppHandle) -> Result<(), String> {
 // Out of sight they are moved away rather than hidden, so their pages go on drawing for the agent.
 const AWAY: f64 = -30000.0;
 const PREFIX: &str = "agent-";
+const POPUP: &str = "agent-pop-"; // a tab a page opened, in a window of its own (popup)
 
 fn agent_webview(app: &AppHandle, label: &str, port: u16) -> Result<(), String> {
     let window = app.get_window("main").ok_or("The window is gone")?;
@@ -236,31 +237,33 @@ fn agent_webview(app: &AppHandle, label: &str, port: u16) -> Result<(), String> 
 }
 
 // A page of the agent's browser that opens a tab of its own (a link to a new tab, window.open, a sign-in window): a
-// webview of that browser as its other tabs, laid in the browser view, and still the opener's (window.opener answers),
-// so a sign-in finishes. WebView2 hands the new page only to a window's first webview: it is made in a window kept
-// hidden, then moved into the app's window. The server finds its page by the name put in it (__trevLabel).
+// window of its own above the app's, as a browser shows a sign-in, still the opener's (window.opener answers) and in
+// the same browser, so the server drives it as one of the chat's tabs; it finds it by the name put in its pages
+// (__trevLabel). Not laid in the browser view: WebView2 hands the new page only to a window's own webview, and one moved
+// into the app's window takes over how the app's own page is sized.
 fn popup(app: &AppHandle, features: NewWindowFeatures) -> NewWindowResponse<Wry> {
     static MADE: AtomicUsize = AtomicUsize::new(0);
-    let label = format!("{PREFIX}pop-{}", MADE.fetch_add(1, Ordering::SeqCst) + 1);
+    let label = format!("{POPUP}{}", MADE.fetch_add(1, Ordering::SeqCst) + 1);
     let handle = app.clone();
     let Ok(blank) = Url::parse("about:blank") else { return NewWindowResponse::Deny };
-    let built = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(blank))
-        .window_features(features) // the opener's WebView2 environment: the same browser, the same DevTools port
-        .visible(false)
+    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(blank))
+        .title("Trev LLM · page")
+        .inner_size(1000.0, 760.0) // the page's own size (window.open's features) wins
+        .window_features(features) // and the opener's WebView2 environment: the same browser, the same DevTools port
         .initialization_script(&format!("window.__trevLabel = {label:?};"))
-        .on_new_window(move |_url, features| popup(&handle, features))
-        .build();
-    let Ok(window) = built else { return NewWindowResponse::Deny };
-    let app = app.clone();
-    // moved once WebView2 has taken it, from another thread: a webview changed inside its handler never finishes
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(150));
-        if let (Some(w), Some(main)) = (app.get_webview(&label), app.get_window("main")) {
-            let _ = w.reparent(&main);
-            let _ = w.set_position(LogicalPosition::new(AWAY, AWAY));
-        }
-    });
-    NewWindowResponse::Create { window }
+        .on_document_title_changed(|w, title| {
+            let _ = w.set_title(&format!("{title} · Trev LLM"));
+        })
+        .on_new_window(move |_url, features| popup(&handle, features));
+    if let Some(main) = app.get_webview_window("main") {
+        // above the app's window, minimized with it
+        let Ok(owned) = builder.parent(&main) else { return NewWindowResponse::Deny };
+        builder = owned;
+    }
+    match builder.build() {
+        Ok(window) => NewWindowResponse::Create { window },
+        Err(_) => NewWindowResponse::Deny,
+    }
 }
 
 // Starts the agent's browser (a spare webview out of sight) and returns its DevTools port; the same port after.
@@ -292,13 +295,8 @@ async fn browser_new(app: AppHandle, label: String) -> Result<(), String> {
 #[tauri::command]
 fn browser_close(app: AppHandle, label: String) -> Result<(), String> {
     match app.get_webview(&label) {
-        Some(w) if label.starts_with(PREFIX) && label != "agent-spare" => {
-            let closed = w.close().map_err(fail);
-            if let Some(hidden) = app.get_window(&label) {
-                let _ = hidden.close(); // a tab a page opened: the window it was made in (popup)
-            }
-            closed
-        }
+        Some(_) if label.starts_with(POPUP) => app.get_window(&label).map_or(Ok(()), |w| w.close().map_err(fail)),
+        Some(w) if label.starts_with(PREFIX) && label != "agent-spare" => w.close().map_err(fail),
         _ => Ok(()),
     }
 }
@@ -308,6 +306,13 @@ fn browser_close(app: AppHandle, label: String) -> Result<(), String> {
 #[tauri::command]
 fn browser_place(app: AppHandle, label: String, x: f64, y: f64, width: f64, height: f64, shown: bool) -> Result<(), String> {
     for (l, w) in app.webviews() {
+        if l.starts_with(POPUP) {
+            // in a window of its own: brought up when the view shows its tab
+            if shown && l == label {
+                let _ = w.window().set_focus();
+            }
+            continue;
+        }
         if !l.starts_with(PREFIX) {
             continue;
         }

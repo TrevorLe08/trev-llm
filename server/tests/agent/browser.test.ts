@@ -365,13 +365,15 @@ test('browser: the page is read as an outline with the numbers in place, and bro
 
 test('browser: a page that opens a new tab takes the agent to it; a sign-in window answers its opener and closes, back to it', { skip: !browser && 'no Edge or Chrome here' }, async () => {
   const http = await import('node:http');
-  const site = http.createServer((_q, res) => res.end('<title>Away</title>'));
+  let asked = 0; // what the site not asked for got: nothing
+  const site = http.createServer((_q, res) => (asked++, res.end('<title>Away</title>')));
   await new Promise<void>((ok) => site.listen(0, '127.0.0.2', ok));
   const away = `http://127.0.0.2:${(site.address() as { port: number }).port}/`;
   writeFileSync(
     path.join(work, 'opener.html'),
     `<title>Opener</title><p id="r">waiting</p><script>addEventListener('message', (e) => (r.textContent = e.data))</script><a href="next.html" target="_blank">Next</a>
-    <button onclick="window.open('sign.html', 'sign', 'width=400,height=300')">Sign in</button><a href="${away}" target="_blank">Away</a>`,
+    <button onclick="window.open('sign.html', 'sign', 'width=400,height=300')">Sign in</button><a href="${away}" target="_blank">Away</a>
+    <button onclick="window.open('${away}w')">Away window</button>`,
   );
   writeFileSync(path.join(work, 'next.html'), '<title>Next</title><p>second page</p>');
   writeFileSync(path.join(work, 'sign.html'), `<title>Sign</title><button onclick="opener.postMessage('signed in as Trev', '*'); window.close()">Allow</button>`);
@@ -395,7 +397,10 @@ test('browser: a page that opens a new tab takes the agent to it; a sign-in wind
     // a new tab on a site not asked for is closed, and the agent stays where it was
     const stopped = await go('browser_click', { ref: ref(done.text, 'link "Away"') });
     assert.match(stopped.text, /The page opened a new tab at http:\/\/127\.0\.0\.2:\d+\/, which was closed: 127\.0\.0\.2 is another site[\s\S]*\n\nOpener · file:/);
+    const win = await go('browser_click', { ref: ref(done.text, 'button "Away window"') });
+    assert.match(win.text, /The page opened a new tab at http:\/\/127\.0\.0\.2:\d+\/w, which was closed[\s\S]*\n\nOpener · file:/);
     assert.equal((await pageState('pop-chat')).tabs?.length, 1);
+    assert.equal(asked, 0); // stopped before it was asked, not closed after
   } finally {
     await closeBrowser('pop-chat');
     site.close();

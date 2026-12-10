@@ -400,7 +400,10 @@ export default function Sidebar() {
   const width = useStore((s) => s.sidebarWidth);
   // Agent runs and focused Trev artifacts: collapsed, the sidebar leaves no rail, for the room; the top-left corner has
   // the button that opens it again (Layout.tsx)
-  const roomy = !!useMatch('/agent/*') || useStore((s) => s.artifactFocus);
+  // both hooks every render: `a || useStore(…)` skipped one on the agent's page, and React crashed on the hooks' order
+  const onAgent = !!useMatch('/agent/*');
+  const artifactFocus = useStore((s) => s.artifactFocus);
+  const roomy = onAgent || artifactFocus;
   const currentId = useOpenChatId();
   const currentProject = useMatch('/trevs/:projectId')?.params.projectId;
   const currentNotebook = useMatch('/notebooks/:notebookId')?.params.notebookId;
