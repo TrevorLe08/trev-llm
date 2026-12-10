@@ -1346,18 +1346,21 @@ test('command_wait parks a run; it goes on by itself when the command prints wha
   const lastTool = (b: Body) => String(b.messages.findLast((m) => m.role === 'tool')?.content ?? '');
   const view = async () => (await fetch(`${base}/conversations/${conv.id}`)).json();
   seen.length = 0;
-  // BUILT after the 3 s a start waits for output: the run must wait for it
+  // BUILT only once the test makes the file `go`: a timed print raced the parked check when the whole suite loads the machine
+  const go = path.join(work, 'go');
+  rmSync(go, { force: true });
   reply = (b) => {
     if (lastUser(b).startsWith('[Background update]')) return { call: { name: 'finish', args: { summary: 'Built.' } } };
     const bg = /background as (bg\d+)/.exec(lastTool(b))?.[1];
     if (bg) return { call: { name: 'command_wait', args: { id: bg, until: 'BUILT', minutes: 5 } } };
-    return { call: { name: 'run_command', args: { command: 'node -e "setTimeout(() => console.log(\'BUILT\'), 3500); setTimeout(() => {}, 4000)"', background: true } } };
+    return { call: { name: 'run_command', args: { command: 'node -e "setInterval(() => { if (require(\'fs\').existsSync(\'go\')) { console.log(\'BUILT\'); setTimeout(() => process.exit(), 300); } }, 100)"', background: true } } };
   };
   await ask(conv.id, 'Build it');
   const parked = await view();
   assert.equal(parked.messages.at(-1).stats.finishReason, 'wait');
   assert.equal(parked.waiting.reply, parked.messages.at(-1).id);
   assert.match(parked.waiting.command, /^node -e/);
+  writeFileSync(go, '');
   // it goes on by itself: the news as a message, then a reply that finishes
   let after = parked;
   for (let i = 0; i < 100 && (after.active || !after.messages.at(-1).content.startsWith('Built.')); i++) {
@@ -1367,6 +1370,7 @@ test('command_wait parks a run; it goes on by itself when the command prints wha
   assert.match(after.messages.at(-2).content, /^\[Background update\] bg\d+ printed what you waited for \(BUILT\)\.\n\[bg\d+\] [\s\S]*BUILT/);
   assert.match(after.messages.at(-1).content, /^Built\./); // it may still be running a moment after BUILT
   assert.equal(after.waiting, null);
+  rmSync(go, { force: true });
   // Cancel wait: parked again on a long command, then cancelled; the command is stopped by hand
   seen.length = 0;
   reply = (b) => {
