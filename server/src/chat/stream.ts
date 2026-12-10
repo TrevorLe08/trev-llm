@@ -352,7 +352,8 @@ async function streamOnce(
         if (!d) continue;
         // Tool calls arrive in pieces keyed by index; some providers send each call whole.
         for (const tc of d.tool_calls ?? []) {
-          const p = (pending[tc.index ?? pending.length] ??= { id: '', name: '', args: '' });
+          const idx = tc.index ?? (!tc.id && !tc.function?.name && pending.length > 0 ? pending.length - 1 : pending.length);
+          const p = (pending[idx] ??= { id: '', name: '', args: '' });
           if (tc.id) p.id = tc.id;
           if (tc.function?.name) {
             p.name += tc.function.name;

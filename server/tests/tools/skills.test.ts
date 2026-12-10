@@ -8,7 +8,7 @@ import { strToU8, zipSync } from 'fflate';
 // Isolated data dir; must be set before db.ts is loaded.
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
-const { checkSkill, expandSkillCommand, installFiles, installZip, listSkillFiles, readSkillFile, readSkillText, scanSkills } = await import('../../src/tools/skills.ts');
+const { checkSkill, expandSkillCommand, installFiles, installZip, listSkillFiles, readSkillFile, readSkillText, saveSkillForm, scanSkills } = await import('../../src/tools/skills.ts');
 const { db } = await import('../../src/core/db.ts');
 after(() => {
   db.close();
@@ -229,5 +229,27 @@ test('runSkillScript sets WORKSPACE_DIR/WORKSPACE_DIRS and supports cwd="workspa
   } finally {
     rmSync(ws1, { recursive: true, force: true });
     rmSync(ws2, { recursive: true, force: true });
+  }
+});
+
+test('saveSkillForm protects SKILL.md case-insensitively and blocks symlink escapes', async () => {
+  const { readFileSync, symlinkSync } = await import('node:fs');
+  const dir = saveSkillForm({ name: 'safe-skill', description: 'desc', instructions: 'Keep this', files: {}, remove: [] });
+  assert.throws(() => saveSkillForm({ name: 'safe-skill', description: 'desc', instructions: 'Keep this', files: { 'skill.md': strToU8('hacked') }, remove: [] }, dir), /Invalid file path/);
+  saveSkillForm({ name: 'safe-skill', description: 'desc', instructions: 'Keep this', files: {}, remove: ['skill.md'] }, dir);
+  assert.match(readFileSync(path.join(dir, 'SKILL.md'), 'utf8'), /Keep this/);
+
+  const outside = mkdtempSync(path.join(tmpdir(), 'webgenai-outside-'));
+  try {
+    symlinkSync(outside, path.join(dir, 'escape'), process.platform === 'win32' ? 'junction' : 'dir');
+    assert.throws(
+      () => saveSkillForm({ name: 'safe-skill', description: 'desc', instructions: 'Keep this', files: { 'escape/pwn.txt': strToU8('x') }, remove: [] }, dir),
+      /Invalid file path/,
+    );
+    assert.equal(existsSync(path.join(outside, 'pwn.txt')), false);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EPERM') throw e;
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
   }
 });

@@ -55,6 +55,8 @@ test('a component compiles to a script that draws its default export with the li
   assert.equal(out.c[0], 7);
 
   assert.deepEqual(compilePage('a.tsx', 'const x: number = 1; export default () => null;').libs, ['react.js', 'tailwind.js']);
+  const withLiteral = compilePage('lit.jsx', `import React from 'react';\nexport default function App() { const msg = 'const fs = require("fs")'; return <div>{msg}</div>; }`);
+  assert.deepEqual(withLiteral.libs, ['react.js', 'tailwind.js']);
   assert.throws(() => compilePage('b.jsx', "import { LineChart } from 'recharts';"), /imports recharts, which pages cannot load here/);
   assert.throws(() => compilePage('c.jsx', 'export default () => <div>'), /c\.jsx does not compile/);
 });

@@ -1,10 +1,10 @@
 import OpenAI from 'openai';
 import { all, db, get, run, tx, type ConversationRow, type ProviderRow } from '../core/db.ts';
-import { friendlyError, transient } from '../core/http.ts';
+import { friendlyError, HttpError, transient } from '../core/http.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage } from '../core/usage.ts';
 import { estTokens } from '../chat/context.ts';
-import { assertMayUse } from '../chat/privacy.ts';
+import { assertMayUse, localOnlyMode } from '../chat/privacy.ts';
 import { checkPaidRequest } from '../chat/paid-guard.ts';
 import { isEmbeddingModel } from '../models/gguf.ts';
 import { embedRouterKey, scanModels } from '../models/llama.ts';
@@ -130,7 +130,10 @@ async function drain() {
         const part = todo.slice(i, i + BATCH);
         const vecs = await embedPatiently(c, part.map((p) => (p.heading ? `${p.heading}\n${p.text}` : p.text)), explicit);
         if (vecs.length !== part.length) throw new Error(`The embedding model sent ${vecs.length} vectors for ${part.length} passages`);
-        tx(() => part.forEach((p, j) => run('INSERT OR REPLACE INTO rag_vec (chunk_id, attachment_id, model, vec) VALUES (?, ?, ?, ?)', p.id, id, model, new Uint8Array(vecs[j].buffer))));
+        tx(() => {
+          if (!get('SELECT 1 FROM attachments WHERE id = ?', id)) return;
+          part.forEach((p, j) => run('INSERT OR REPLACE INTO rag_vec (chunk_id, attachment_id, model, vec) VALUES (?, ?, ?, ?)', p.id, id, model, new Uint8Array(vecs[j].buffer)));
+        });
       }
       // the model changed half-way: keep the upload queued, the next round embeds it with the new one
       const now = embedChoice();
@@ -274,7 +277,9 @@ export async function hybridSearch(
     assertMayUse(p, conv);
     checkPaidRequest(p, { kind: 'embed', conversationId: conv?.id, isExplicit: false, peekBypass: true });
   } catch (err) {
-    job.error = friendlyError(err, 'Embedding');
+    if (!(!localOnlyMode() && err instanceof HttpError && err.status === 400 && /is local only:/i.test(err.message))) {
+      job.error = friendlyError(err, 'Embedding');
+    }
     return words;
   }
   queueEmbedding(ids, false);
@@ -282,7 +287,9 @@ export async function hybridSearch(
   try {
     [q] = await embed(c, [query], AbortSignal.timeout(QUERY_WAIT), { explicit: false, conv });
   } catch (err) {
-    job.error = friendlyError(err, 'Embedding');
+    if (!(!localOnlyMode() && err instanceof HttpError && err.status === 400 && /is local only:/i.test(err.message))) {
+      job.error = friendlyError(err, 'Embedding');
+    }
     return words;
   }
   const model = tag(c);

@@ -303,6 +303,21 @@ test('streamRound skips failed/pre-aborted attempts, logs retries once, and pres
     assert.equal(rows5.length, 1);
     assert.ok(rows5[0].input > 0);
     assert.equal(rows5[0].output, 0);
+
+    // 6. tool_calls chunks missing tc.index append arguments to previous tool call instead of dropping
+    globalThis.fetch = (async () =>
+      new Response(
+        [
+          'data: {"choices":[{"delta":{"tool_calls":[{"id":"call_1","function":{"name":"read_file","arguments":"{\\"path\\":"}}]}}]}',
+          'data: {"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"\\"a.ts\\"}"}}]}}]}',
+          'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}',
+          'data: [DONE]',
+        ].join('\n\n') + '\n\n',
+        { headers: { 'content-type': 'text/event-stream' } },
+      )) as typeof fetch;
+    const round6 = await streamRound(prov, body, new AbortController().signal, () => {}, () => {}, { kind: 'chat' });
+    assert.equal(round6.calls.length, 1);
+    assert.deepEqual(round6.calls[0], { id: 'call_1', name: 'read_file', args: '{"path":"a.ts"}' });
   } finally {
     globalThis.fetch = realFetch;
   }

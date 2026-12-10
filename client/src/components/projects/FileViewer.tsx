@@ -15,6 +15,9 @@ import { ask } from '@/components/layout/AskDialog.tsx';
 import NoteDraft from '@/components/notebooks/NoteDraft.tsx';
 import { SlideDeck } from '@/components/notebooks/SlideDeck.tsx';
 import { PageFrame, componentHtml, pageBridge } from '@/components/projects/PageFrame.tsx';
+import DeckEditor from '@/components/projects/DeckEditor.tsx';
+import SheetGrid from '@/components/projects/SheetGrid.tsx';
+import { parseSheets } from '@/lib/sheet.ts';
 
 type ProjectFile = ProjectView['files'][number];
 
@@ -92,31 +95,6 @@ function sectionOf(root: HTMLElement, node: Node) {
   return heads.at(-1)?.textContent?.trim() || undefined;
 }
 
-// The "## Sheet" parts of a spreadsheet's Markdown, each shown on its own tab.
-const sheetsOf = (md: string) =>
-  md
-    .split(/^(?=## )/m)
-    .filter((part) => part.startsWith('## '))
-    .map((part) => ({ name: part.slice(3, part.indexOf('\n') < 0 ? undefined : part.indexOf('\n')).trim(), text: part }));
-
-function Sheets({ text }: { text: string }) {
-  const sheets = sheetsOf(text);
-  const [i, setI] = useState(0);
-  if (sheets.length < 2) return <MarkdownFile text={text} />;
-  return (
-    <div className="space-y-3">
-      <div role="tablist" className="flex flex-wrap gap-1 border-b pb-2">
-        {sheets.map((sh, n) => (
-          <Button key={n} role="tab" aria-selected={n === i} variant={n === i ? 'secondary' : 'ghost'} size="sm" onClick={() => setI(n)}>
-            {sh.name || `Sheet ${n + 1}`}
-          </Button>
-        ))}
-      </div>
-      <MarkdownFile text={sheets[Math.min(i, sheets.length - 1)].text} />
-    </div>
-  );
-}
-
 // A project file's buttons and content, in the dialog above or in a Trev chat's panel (TrevPanel.tsx).
 // onGone: the file stopped being one the AI created (made a source). onRevise: asks the chat for a change (a slide).
 // A file the AI created has versions: the bar goes back through them, and an earlier one can be restored. Its text
@@ -147,7 +125,9 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
   const [raw, setRaw] = useState(false); // a document edited as its Markdown text, not in the editor
   const [code, setCode] = useState(false); // a page: its source instead of the page
   const md = /\.(md|markdown)$/i.test(file.path) || (file.ai && WRITTEN.test(file.path));
-  const doc = md && !/\.xlsx$/i.test(file.path); // a report, notes: edited where it is read, as in a word processor
+  const sheet = file.ai && /\.xlsx$/i.test(file.path); // a spreadsheet: its cells edited in a grid (SheetGrid.tsx)
+  const doc = md && !sheet; // a report, notes: edited where it is read, as in a word processor
+  const deck = file.ai && /\.pptx$/i.test(file.path); // its slides edited as cards (DeckEditor.tsx)
   const runs = file.ai && PAGE.test(file.path);
   const html = runs && !code;
   const component = html && COMPONENT.test(file.path);
@@ -224,7 +204,7 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
           </Button>
         )}
         {file.ai && !old && !image && data?.text != null && draft === null && (
-          <Button variant="outline" size="sm" onClick={() => (setRaw(!doc || RAW_ONLY.test(data.text!)), setDraft(data.text))} title={doc ? 'Edit it here, as in a word processor (or its Markdown); saving makes a new version' : WRITTEN.test(file.path) || data.deck ? 'Edit the Markdown the file is built from; saving builds it again as a new version' : 'Saving makes a new version'}>
+          <Button variant="outline" size="sm" onClick={() => (setRaw(sheet ? !parseSheets(data.text!).length : data.deck ? false : !doc || RAW_ONLY.test(data.text!)), setDraft(data.text))} title={doc ? 'Edit it here, as in a word processor (or its Markdown); saving makes a new version' : sheet ? 'Edit its cells here (or its Markdown); saving builds it again as a new version' : data.deck ? 'Edit its slides here: text, order, copy, delete (or its Markdown); saving builds it again as a new version' : WRITTEN.test(file.path) || data.deck ? 'Edit the Markdown the file is built from; saving builds it again as a new version' : 'Saving makes a new version'}>
             <Pencil /> Edit
           </Button>
         )}
@@ -314,22 +294,26 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
           <div className="flex h-full flex-col gap-2">
             {raw ? (
               <Textarea autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={500_000} className="min-h-80 flex-1 font-mono text-xs" aria-label={`Edit ${file.path}`} />
+            ) : sheet ? (
+              <SheetGrid text={draft} onChange={setDraft} />
+            ) : deck ? (
+              <DeckEditor text={draft} onChange={setDraft} />
             ) : (
               <div className="flex min-h-80 flex-1 flex-col rounded-md border px-4 py-3">
                 <NoteDraft value={draft} onChange={setDraft} onImage={(f) => addProjectImage(projectId, f)} />
               </div>
             )}
             <div className="flex justify-end gap-2">
-              {doc && (
+              {(doc || sheet || deck) && (
                 <Button
                   variant="ghost"
                   size="sm"
                   className="mr-auto"
                   onClick={() => setRaw(!raw)}
-                  disabled={raw && RAW_ONLY.test(draft)}
-                  title={raw ? (RAW_ONLY.test(draft) ? 'It has maths, HTML or footnotes, which the editor would change' : 'Edit it as in a word processor') : 'Edit the Markdown text it is saved as'}
+                  disabled={raw && (sheet ? !parseSheets(draft).length : deck ? false : RAW_ONLY.test(draft))}
+                  title={raw ? (sheet ? 'Edit its cells' : deck ? 'Edit its slides' : RAW_ONLY.test(draft) ? 'It has maths, HTML or footnotes, which the editor would change' : 'Edit it as in a word processor') : 'Edit the Markdown text it is saved as'}
                 >
-                  {raw ? <Type /> : <FileCode2 />} {raw ? 'Editor' : 'Markdown'}
+                  {raw ? <Type /> : <FileCode2 />} {raw ? (sheet ? 'Cells' : deck ? 'Slides' : 'Editor') : 'Markdown'}
                 </Button>
               )}
               <Button variant="outline" size="sm" onClick={() => setDraft(null)} disabled={saving}>
@@ -354,8 +338,8 @@ export function FileBody({ projectId, file, onGone, onRevise }: { projectId: str
           ) : (
             <PageFrame key={shown} html={pageHtml} title={file.path} onError={onPageError} bridge={bridge} />
           )
-        ) : file.ai && /\.xlsx$/i.test(file.path) ? (
-          <Sheets key={shown} text={data.text ?? ''} />
+        ) : sheet ? (
+          <SheetGrid key={shown} text={data.text ?? ''} />
         ) : md ? (
           <MarkdownFile text={data.text ?? ''} />
         ) : (

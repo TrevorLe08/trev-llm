@@ -1,4 +1,4 @@
-import { execFile, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
@@ -306,25 +306,41 @@ export function runProcess(
 ): Promise<{ ok: boolean; text: string; moved?: boolean }> {
   if (o.signal?.aborted) return Promise.resolve({ ok: false, text: 'Stopped by the user before it ran' });
   return new Promise((resolve) => {
+    const MAX_BUF = 10 * 1024 * 1024;
     let timedOut = false;
     let stopped = false; // set only when Stop really ended it, not when the abort came after it had finished
-    // detached on macOS and Linux: its own process group, so Stop ends what it started too (a child holding the output
-    // would keep it waiting). execFile passes it on to spawn, though its type does not list it.
-    const opts = { cwd: o.cwd, env: o.env, maxBuffer: 10 * 1024 * 1024, windowsHide: true, detached: process.platform !== 'win32' };
-    const child = execFile(cmd, args, opts, (err, stdout, stderr) => {
-      clearTimeout(timer);
-      o.signal?.removeEventListener('abort', stop);
-      const code = err ? ((err as { code?: number | string }).code ?? 1) : 0;
-      const why = stopped ? 'stopped by the user' : timedOut ? `timeout sau ${o.timeout / 1000}s` : code;
-      const text = [`exit code: ${why}`, refused && `(not moved to the background: ${refused})`, stdout && `stdout:\n${noAnsi(stdout)}`, stderr && `stderr:\n${noAnsi(stderr)}`].filter(Boolean).join('\n');
-      resolve({ ok: !err, text: text.length > o.max ? `${text.slice(0, o.max / 2)}\n…[cut]…\n${text.slice(-o.max / 2)}` : text });
-    });
-    child.stdin?.end(); // a program that reads input gets end-of-file instead of waiting until the time limit
+    let moved = false;
+    let settled = false;
+    let stdout = '';
+    let stderr = '';
     let soFar = '';
     let refused = ''; // why it could not move to the background
-    if (o.slow) for (const s of [child.stdout, child.stderr]) s?.on('data', (d: string | Buffer) => void (soFar = (soFar + d).slice(-o.max)));
+    // detached on macOS and Linux: its own process group, so Stop ends what it started too (a child holding the output
+    // would keep it waiting).
+    const child = spawn(cmd, args, {
+      cwd: o.cwd,
+      env: o.env,
+      windowsHide: true,
+      detached: process.platform !== 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const appendCap = (cur: string, chunk: string) => (cur.length >= MAX_BUF ? cur : (cur + chunk).slice(0, MAX_BUF));
+    const onOut = (d: string | Buffer) => {
+      if (moved) return;
+      const s = typeof d === 'string' ? d : d.toString('utf8');
+      stdout = appendCap(stdout, s);
+      if (o.slow) soFar = (soFar + s).slice(-o.max);
+    };
+    const onErr = (d: string | Buffer) => {
+      if (moved) return;
+      const s = typeof d === 'string' ? d : d.toString('utf8');
+      stderr = appendCap(stderr, s);
+      if (o.slow) soFar = (soFar + s).slice(-o.max);
+    };
+    child.stdout?.on('data', onOut);
+    child.stderr?.on('data', onErr);
     const stop = () => {
-      if (child.exitCode !== null || child.signalCode !== null) return; // already over: its pid may belong to another program now
+      if (moved || child.exitCode !== null || child.signalCode !== null) return; // already over or moved: its pid may belong to another program now
       if (!timedOut) stopped = true;
       if (process.platform === 'win32' && child.pid) return void execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true });
       try {
@@ -333,10 +349,34 @@ export function runProcess(
         child.kill();
       }
     };
+    const finish = (ok: boolean, why: string | number) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      o.signal?.removeEventListener('abort', stop);
+      const text = [`exit code: ${why}`, refused && `(not moved to the background: ${refused})`, stdout && `stdout:\n${noAnsi(stdout)}`, stderr && `stderr:\n${noAnsi(stderr)}`].filter(Boolean).join('\n');
+      resolve({ ok, text: text.length > o.max ? `${text.slice(0, o.max / 2)}\n…[cut]…\n${text.slice(-o.max / 2)}` : text });
+    };
+    child.on('error', (err) => {
+      const code = (err as { code?: number | string }).code ?? 1;
+      if (!stderr) stderr = err.message;
+      finish(false, stopped ? 'stopped by the user' : timedOut ? `timeout sau ${o.timeout / 1000}s` : code);
+    });
+    child.on('close', (code, sig) => {
+      const ok = !stopped && !timedOut && code === 0;
+      const why = stopped ? 'stopped by the user' : timedOut ? `timeout sau ${o.timeout / 1000}s` : (code ?? sig ?? 1);
+      finish(ok, why);
+    });
     const timer = setTimeout(() => {
       if (o.slow)
         try {
-          return resolve({ ok: true, text: o.slow(child, noAnsi(soFar)), moved: true }); // its later end is the job's
+          const msg = o.slow(child, noAnsi(soFar));
+          moved = true;
+          settled = true;
+          o.signal?.removeEventListener('abort', stop);
+          child.stdout?.off('data', onOut);
+          child.stderr?.off('data', onErr);
+          return resolve({ ok: true, text: msg, moved: true }); // its later end is the job's
         } catch (err) {
           refused = (err as Error).message;
         }
@@ -456,10 +496,10 @@ export function saveSkillForm(f: { name: string; description: string; instructio
   const writes = Object.entries(f.files).map(([rel, data]) => {
     const clean = rel.replaceAll('\\', '/').replace(/^\.?\//, '');
     const out = path.resolve(dest, clean);
-    if (!out.startsWith(dest + path.sep) || clean === 'SKILL.md') throw new HttpError(400, `Invalid file path: ${rel}`);
+    if (!out.startsWith(dest + path.sep) || clean.toLowerCase() === 'skill.md') throw new HttpError(400, `Invalid file path: ${rel}`);
     return [out, data] as const;
   });
-  const removes = dir ? f.remove.filter((r) => r !== 'SKILL.md').map((r) => inside(dest, r)) : [];
+  const removes = dir ? f.remove.filter((r) => r.replaceAll('\\', '/').toLowerCase() !== 'skill.md').map((r) => inside(dest, r)) : [];
   let meta: Record<string, unknown> = {};
   if (dir) {
     try {
@@ -470,8 +510,15 @@ export function saveSkillForm(f: { name: string; description: string; instructio
   }
   for (const r of removes) rmSync(r, { recursive: true, force: true });
   mkdirSync(dest, { recursive: true });
+  const realDest = realpathSync(dest);
   for (const [out, data] of writes) {
     mkdirSync(path.dirname(out), { recursive: true });
+    const realParent = realpathSync(path.dirname(out));
+    if (realParent !== realDest && !realParent.startsWith(realDest + path.sep)) throw new HttpError(400, `Invalid file path: ${path.relative(dest, out)}`);
+    if (existsSync(out)) {
+      const realOut = realpathSync(out);
+      if (realOut !== realDest && !realOut.startsWith(realDest + path.sep)) throw new HttpError(400, `Invalid file path: ${path.relative(dest, out)}`);
+    }
     writeFileSync(out, data);
   }
   writeFileSync(path.join(dest, 'SKILL.md'), skillMd({ ...meta, name, description: f.description.trim() }, f.instructions));
@@ -532,7 +579,8 @@ export function seedBuiltinSkills() {
 
 export function removeSkill(dir: string) {
   const real = path.resolve(dir);
-  if (path.dirname(real) !== SKILLS_DIR) throw new HttpError(400, 'Not a skill folder');
+  const same = process.platform === 'win32' ? path.dirname(real).toLowerCase() !== SKILLS_DIR.toLowerCase() : path.dirname(real) !== SKILLS_DIR;
+  if (same) throw new HttpError(400, 'Not a skill folder');
   rmSync(real, { recursive: true, force: true });
   run('DELETE FROM skill_disabled WHERE dir = ?', real);
   run('DELETE FROM skill_settings WHERE dir = ?', real);

@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "app-pages",
   "description": "The app's own pages, from its server on this computer: they place the agent's browser (browser_place)",
-  "windows": [
+  "webviews": [
     "main"
   ],
   "remote": {

@@ -2,15 +2,15 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
-import { AlertTriangle, Bot, Cloud, Files, FolderOpen, FolderPlus, FolderUp, MessagesSquare, MoreHorizontal, NotebookPen, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bot, Cloud, FileText, Files, FolderOpen, FolderPlus, FolderUp, LayoutDashboard, MessagesSquare, MoreHorizontal, NotebookPen, Pencil, Plus, Presentation, ShieldCheck, Sheet, Trash2 } from 'lucide-react';
 import { conversationsQuery, projectQuery } from '@/api/queries.ts';
-import { addProjectFiles, createProjectFolder, deleteProject, updateProject } from '@/state/projects.ts';
+import { addProjectFiles, createProjectFolder, deleteProject, newProjectFile, updateProject } from '@/state/projects.ts';
 import { chatPath } from '@/lib/paths.ts';
 import type { ConvSummary, ProjectView } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { EmojiButton } from '@/components/layout/EmojiPicker.tsx';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -25,6 +25,14 @@ import { cn } from '@/lib/utils';
 import { FolderInput, PROJECT_FILE_HINT, projectFilesOnly } from '@/components/projects/NewProjectDialog.tsx';
 import FileTree from '@/components/projects/FileTree.tsx';
 import FileViewer from '@/components/projects/FileViewer.tsx';
+
+// Files to start from (server chat/templates.ts): they open in their editors, and the AI can go on with them
+const NEW_FILES = [
+  ['doc', 'New document', FileText],
+  ['slides', 'New slides', Presentation],
+  ['sheet', 'New spreadsheet', Sheet],
+  ['dashboard', 'New dashboard', LayoutDashboard],
+] as const;
 
 // Above this the files no longer fit whole in a typical local model (8–64k tokens): the AI reads what it needs.
 const WARN_TOKENS = 30_000;
@@ -197,6 +205,13 @@ function Project({ v, chats }: { v: ProjectView; chats: ConvSummary[] }) {
                   <DropdownMenuItem onSelect={() => folderInput.current?.click()}>
                     <FolderUp /> Folder
                   </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  {NEW_FILES.map(([kind, label, Icon]) => (
+                    <DropdownMenuItem key={kind} onSelect={async () => setOpened((await newProjectFile(project.id, kind)) ?? null)}>
+                      <Icon /> {label}
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem
                     onSelect={async () => {
                       const name = await ask({ title: 'New folder', description: 'A path makes it inside another folder, e.g. docs/notes.', input: '', confirm: 'Create' });

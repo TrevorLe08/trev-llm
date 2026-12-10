@@ -35,6 +35,7 @@ const RUNTIME = `<script>(() => {
   });
   window.trev = Object.freeze({
     complete: (prompt) => call('complete', [String(prompt)]),
+    tool: (server, tool, args) => call('tool', [String(server), String(tool), JSON.parse(JSON.stringify(args == null ? {} : args))]),
     storage: Object.freeze({
       get: (key) => call('get', [String(key)]),
       set: (key, value) => call('set', [String(key), String(value)]),
@@ -61,7 +62,7 @@ const lib = (name: string) => {
   }
   return libs.get(name)!;
 };
-const inline = (js: string) => `<script>${js.replace(/<\/script/gi, '<\\/script')}</script>`;
+const inline = (js: string) => `<script>${js.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--')}</script>`;
 export async function withLibs(html: string) {
   const names = [...new Set([...html.matchAll(LIB_TAG)].map((m) => m[1]))];
   const code = new Map(await Promise.all(names.map(async (n) => [n, await lib(n).then(inline, (e: Error) => inline(`throw new Error(${JSON.stringify(e.message)})`))] as const)));
@@ -75,13 +76,19 @@ export const componentHtml = ({ libs, script }: { libs: string[]; script: string
 
 export type Bridge = (op: string, args: unknown[]) => Promise<unknown>;
 
-// What a page's window.trev calls do: its own storage, and the AI with the model picked in the chat box, after the
-// user allows it (once per page while the app is open). A refusal holds only while the page stays open: opened again,
+// What a page's window.trev calls do: its own storage; the AI with the model picked in the chat box, and the tools of
+// MCP servers (each tool apart), after the user allows it (once per page while the app is open). A refusal holds only while the page stays open: opened again,
 // it asks again (one Cancel by mistake had shut the page out until the app closed), and a page that keeps calling
 // does not bring the question back at once.
 const allowed = new Map<string, Promise<boolean>>();
 export function pageBridge(projectId: string, fileId: string, path: string): Bridge {
   let refused = false;
+  const refusedTools = new Set<string>();
+  // a tool's arguments: an object of JSON values
+  const args_ = (a: unknown) => {
+    if (a === null || typeof a !== 'object' || Array.isArray(a)) throw new Error('tool: the arguments must be an object, e.g. { query: "x" }');
+    return a as Record<string, unknown>;
+  };
   return async (op, args) => {
     const text = (i: number) => {
       if (typeof args[i] !== 'string') throw new Error(`${op}: argument ${i + 1} must be text`);
@@ -108,6 +115,30 @@ export function pageBridge(projectId: string, fileId: string, path: string): Bri
         throw new Error(no);
       }
       return (await api<{ text: string }>(`/projects/${projectId}/files/${fileId}/complete`, 'POST', { providerId, model, prompt: text(0) })).text;
+    }
+    if (op === 'tool') {
+      const [server, tool] = [text(0), text(1)];
+      const input = args_(args[2]);
+      const scope = `${server.toLowerCase()}\n${tool}`;
+      const key = `${projectId}\n${path}\n${scope}`;
+      const no = `The user did not let this page call ${tool} of ${server} (it asks again when the page is opened again)`;
+      if (refusedTools.has(scope)) throw new Error(no);
+      if (!allowed.has(key))
+        allowed.set(
+          key,
+          ask({
+            title: 'Let this page call an MCP tool?',
+            description: `${path} wants to call ${tool} of the MCP server ${server} and read what it returns, now and each time it opens. The tool runs as if the AI called it in a chat. Allow it until you close the app?`,
+            confirm: 'Allow',
+          }).then((r) => r !== null),
+        );
+      const asked = allowed.get(key)!;
+      if (!(await asked)) {
+        refusedTools.add(scope);
+        if (allowed.get(key) === asked) allowed.delete(key);
+        throw new Error(no);
+      }
+      return api<{ text: string; data: unknown }>(`/projects/${projectId}/files/${fileId}/tool`, 'POST', { server, tool, args: input });
     }
     const body =
       op === 'get' || op === 'delete' ? { op, key: text(0) } : op === 'set' ? { op, key: text(0), value: text(1) } : op === 'list' ? { op, prefix: text(0) } : null;

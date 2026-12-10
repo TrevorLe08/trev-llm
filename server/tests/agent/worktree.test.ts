@@ -181,3 +181,20 @@ test('at start, worktrees of chats that are gone are removed and their work kept
   assert.equal(existsSync(path.join(WORKTREES_DIR, 'conv-gone-0001')), false);
   assert.equal(g(r, 'log', '-1', '--format=%s', 'trev/gone'), 'WIP: left by a deleted chat');
 });
+
+test('worktreeStatus and copyIncluded handle Vietnamese / non-ASCII filenames cleanly', async () => {
+  const r = freshRepo();
+  writeFileSync(path.join(r, '.gitignore'), 'bí mật.env\n');
+  writeFileSync(path.join(r, '.worktreeinclude'), 'bí mật.env\n');
+  writeFileSync(path.join(r, 'bí mật.env'), 'SECRET=1\n');
+  g(r, 'add', '-A');
+  g(r, 'commit', '-q', '-m', 'ignore vn');
+  const [w] = await createWorktrees('conv-vn-0001', [r], 'trev/vn');
+  assert.equal(readFileSync(path.join(w.path, 'bí mật.env'), 'utf8'), 'SECRET=1\n');
+  writeFileSync(path.join(w.path, 'báo cáo.md'), 'dòng 1\ndòng 2\n');
+  const s = await worktreeStatus(w);
+  assert.ok(!('missing' in s));
+  assert.deepEqual(s.files.map((f) => f.path), ['báo cáo.md']);
+  assert.equal(s.added, 2);
+  await dropWorktrees([w], 'vn');
+});

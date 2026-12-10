@@ -42,10 +42,21 @@ function picture(src: string | undefined) {
   }
   if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return { bytes: b, type: 'png' as const, w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
   if (b[0] !== 0xff || b[1] !== 0xd8) return null;
-  for (let i = 2; i + 9 < b.length; i += 2 + b.readUInt16BE(i + 2)) {
+  for (let i = 2; i < b.length; ) {
     if (b[i] !== 0xff) return null;
-    const m = b[i + 1];
-    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { bytes: b, type: 'jpg' as const, w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
+    while (i < b.length && b[i] === 0xff) i++;
+    if (i >= b.length) return null;
+    const m = b[i++];
+    if (m === 0xd9 || m === 0xda) return null; // EOI or SOS before SOF
+    if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) continue; // standalone markers
+    if (i + 1 >= b.length) return null;
+    const len = b.readUInt16BE(i);
+    if (len < 2 || i + len > b.length) return null;
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      if (len < 7) return null;
+      return { bytes: b, type: 'jpg' as const, w: b.readUInt16BE(i + 5), h: b.readUInt16BE(i + 3) };
+    }
+    i += len;
   }
   return null;
 }
@@ -294,21 +305,30 @@ function pdf(md: string) {
         doc.font('r').fontSize(11).fillColor('#111827').text(b.ord ? `${b.n}.` : b.lv % 2 ? '–' : '•', x, y, { width: 14, align: 'right', lineBreak: false });
         write(b.r, x + 20, y, width - b.lv * 20 - 20, 11);
         doc.moveDown(0.2);
-      } else if (b.k === 'p' && b.r.some((v) => v.img) && b.r.every((v) => v.img || !v.t.trim())) {
-        // a paragraph of pictures; one inside a line of text stays its alt text (pdfkit has no pictures in a line)
+      } else if (b.k === 'p' && b.r.some((v) => picture(v.img))) {
+        // pdfkit has no pictures inside a line: the text before a picture, the picture on a line of its own, the rest
+        const w0 = width - b.lv * 20;
+        let text: Run[] = [];
+        const flush = () => {
+          if (text.some((v) => v.t.trim())) room(24), write(text, x, doc.y, w0, 11, { color: b.q ? '#4B5563' : undefined }), doc.moveDown(0.3);
+          text = [];
+        };
         for (const v of b.r) {
           const pic = picture(v.img);
           if (!pic) {
-            if (v.t.trim()) write([v], x, doc.y, width - b.lv * 20, 11);
+            text.push(v);
             continue;
           }
-          const { width: w, height: h } = fit(pic, width - b.lv * 20, 600);
+          flush();
+          const { width: w, height: h } = fit(pic, w0, 600);
           room(h);
           const y = doc.y;
           doc.image(pic.bytes, x, y, { width: w, height: h });
           doc.y = y + h;
-          doc.moveDown(0.5);
+          doc.moveDown(0.3);
         }
+        flush();
+        doc.moveDown(0.2);
       } else if (b.k === 'p') {
         room(24);
         write(b.r, x, doc.y, width - b.lv * 20, 11, { color: b.q ? '#4B5563' : undefined });

@@ -4,17 +4,17 @@ import '../browser-globals.ts';
 
 const { set } = await import('@/state/store.ts');
 const { answerAsk, askShowing } = await import('@/components/layout/AskDialog.tsx');
-const { pageBridge } = await import('@/components/projects/PageFrame.tsx');
+const { componentHtml, pageBridge } = await import('@/components/projects/PageFrame.tsx');
 
 set({ providerId: 'p', model: 'm' });
 const calls: string[] = [];
 globalThis.fetch = (async (url: string) => (calls.push(url), new Response(JSON.stringify({ text: 'answer' }), { headers: { 'Content-Type': 'application/json' } }))) as typeof fetch;
 const tick = () => new Promise((r) => setTimeout(r, 0));
 // the next question the bridge asks, answered: null = Cancel, '' = Allow
-async function answer(value: string | null) {
+async function answer(value: string | null, title = 'Let this page use the AI?') {
   await tick();
   const a = askShowing();
-  assert.equal(a?.title, 'Let this page use the AI?');
+  assert.equal(a?.title, title);
   answerAsk(a, value);
 }
 
@@ -36,4 +36,41 @@ test('window.trev.complete: a Cancel holds while the page is open, then it asks 
   await tick();
   assert.equal(askShowing(), null);
   assert.deepEqual(calls, ['/api/projects/proj/files/f1/complete', '/api/projects/proj/files/f2/complete']);
+});
+
+test('window.trev.tool: Cancel/Allow hold case-insensitively per server+tool, and non-object args reject before prompting', async () => {
+  calls.length = 0;
+  const open = pageBridge('proj', 'f1', 'Dashboard.html');
+  await assert.rejects(open('tool', ['Shop', 'sales', ['bad']]), /arguments must be an object/);
+  await assert.rejects(open('tool', ['Shop', 'sales', 'bad']), /arguments must be an object/);
+  await tick();
+  assert.equal(askShowing(), null);
+
+  const first = open('tool', ['Shop', 'sales', {}]);
+  await answer(null, 'Let this page call an MCP tool?');
+  await assert.rejects(first, /did not let this page call sales of Shop/);
+  await assert.rejects(open('tool', ['shop', 'sales', {}]), /asks again when the page is opened again/);
+  await tick();
+  assert.equal(askShowing(), null);
+  assert.deepEqual(calls, []);
+
+  const reopened = pageBridge('proj', 'f1', 'Dashboard.html');
+  const second = reopened('tool', ['Shop', 'sales', { q: 'x' }]);
+  await answer('', 'Let this page call an MCP tool?');
+  await second;
+  await pageBridge('proj', 'f2', 'Dashboard.html')('tool', ['SHOP', 'sales', {}]);
+  await tick();
+  assert.equal(askShowing(), null);
+
+  const other = reopened('tool', ['Shop', 'refunds', {}]);
+  await answer(null, 'Let this page call an MCP tool?');
+  await assert.rejects(other, /did not let this page call refunds of Shop/);
+  assert.deepEqual(calls, ['/api/projects/proj/files/f1/tool', '/api/projects/proj/files/f2/tool']);
+});
+
+test('componentHtml escapes both </script and <!-- inside inline scripts', () => {
+  const html = componentHtml({ libs: [], script: 'const s = "<!--<script></script>";' });
+  assert.ok(!html.includes('<!--<script>'));
+  assert.ok(html.includes('<\\!--'));
+  assert.ok(html.includes('<\\/script'));
 });

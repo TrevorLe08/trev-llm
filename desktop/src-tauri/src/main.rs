@@ -313,6 +313,10 @@ fn own(url: &Url) -> bool {
     matches!(url.scheme(), "tauri" | "asset") || matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "tauri.localhost"))
 }
 
+fn safe_external(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https" | "mailto")
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -341,12 +345,16 @@ fn main() {
                     if own(url) {
                         return true;
                     }
-                    let _ = nav.opener().open_url(url.as_str(), None::<&str>);
+                    if safe_external(url) {
+                        let _ = nav.opener().open_url(url.as_str(), None::<&str>);
+                    }
                     false
                 })
                 // a link that opens a new tab (an outside site, a file of the app's) opens in the default browser
                 .on_new_window(move |url, _features| {
-                    let _ = popup.opener().open_url(url.as_str(), None::<&str>);
+                    if safe_external(&url) {
+                        let _ = popup.opener().open_url(url.as_str(), None::<&str>);
+                    }
                     tauri::webview::NewWindowResponse::Deny
                 })
                 .build()?;

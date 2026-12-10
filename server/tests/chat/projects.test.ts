@@ -210,6 +210,17 @@ test('the user renames and moves files, makes and renames folders; names never c
   assert.deepEqual(paths(v), ['other.md']);
   assert.deepEqual(v.folders, []);
   assert.match(projectContext(id, 10_000, true).text, /To change a file you created, write it again at its path/);
+
+  // bidirectional file/folder conflicts and case-insensitive folder rename/remove
+  assert.match((await call('POST', `/projects/${id}/folders`, { path: 'other.md/sub' })).data.error, /already exists/);
+  await call('POST', `/projects/${id}/folders`, { path: 'MixedCase' });
+  file('mc1', 'item.md', 'text/plain', 'mc');
+  await call('POST', `/projects/${id}/files`, { files: [{ id: 'mc1', path: 'MixedCase/item.md' }] });
+  assert.match((await call('PATCH', `/projects/${id}/files/mc1`, { path: 'other.md/child' })).data.error, /already exists/);
+  v = (await call('POST', `/projects/${id}/folders/rename`, { from: 'mixedcase', to: 'RenamedCase' })).data;
+  assert.ok(paths(v).includes('RenamedCase/item.md'));
+  v = (await call('POST', `/projects/${id}/files/remove-folder`, { folder: 'renamedcase' })).data;
+  assert.deepEqual(paths(v), ['other.md']);
 });
 
 test('chats in a project take no attachments', async () => {
@@ -399,7 +410,7 @@ test('draftOf reads the document being written from arguments cut anywhere', () 
   assert.equal(draftOf('project_create_file', '{"content":"# T'), null); // the path not written yet
 });
 
-test('a picture of the app in a document is drawn in Word and PDF, at its size or smaller; others stay their alt text', async () => {
+test('a picture of the app in a document is drawn in Word and PDF (inside a line too), at its size or smaller; others stay their alt text', async () => {
   const { createCanvas } = await import('@napi-rs/canvas');
   const { renderFile } = await import('../../src/chat/office.ts');
   const { unzipSync } = await import('fflate');
@@ -407,6 +418,11 @@ test('a picture of the app in a document is drawn in Word and PDF, at its size o
   c.getContext('2d').fillRect(0, 0, 50, 50);
   writeFileSync(path.join(UPLOAD_DIR, 'pic-png'), c.toBuffer('image/png'));
   writeFileSync(path.join(UPLOAD_DIR, 'pic-jpg'), c.toBuffer('image/jpeg'));
+  const jpg = c.toBuffer('image/jpeg');
+  const sofAt = jpg.indexOf(Buffer.from([0xff, 0xc0]));
+  assert.ok(sofAt > 2);
+  const paddedJpg = Buffer.concat([jpg.subarray(0, sofAt), Buffer.from([0xff, 0xff]), jpg.subarray(sofAt)]);
+  writeFileSync(path.join(UPLOAD_DIR, 'pic-jpg-pad'), paddedJpg);
   const md = '# Report\n\n![Chart](/api/uploads/pic-png)\n\nText with ![inline](/api/uploads/pic-jpg) inside.\n\n![Web](https://example.com/a.png)\n';
   const docx = unzipSync(await renderFile('docx', md));
   assert.equal(Object.keys(docx).filter((n) => /^word\/media\/.+\.(png|jpg)$/.test(n)).length, 2); // the PNG and the JPEG
@@ -415,5 +431,103 @@ test('a picture of the app in a document is drawn in Word and PDF, at its size o
   assert.match(xml, /Web/);
   const pdf = (await renderFile('pdf', md)).toString('latin1');
   assert.match(pdf, /\/Subtype \/Image/); // the PNG
-  assert.doesNotMatch(pdf, /\/DCTDecode/); // not the JPEG inside a line: its alt text in a PDF
+  assert.match(pdf, /\/DCTDecode/); // the JPEG inside a line too, on a line of its own
+  const paddedDocx = unzipSync(await renderFile('docx', '![Pad](/api/uploads/pic-jpg-pad)\n'));
+  assert.equal(Object.keys(paddedDocx).filter((n) => /^word\/media\/.+\.jpg$/.test(n)).length, 1);
+  assert.match(new TextDecoder().decode(paddedDocx['word/document.xml']), /cx="5715000" cy="1428750"/);
+});
+
+test('deck-preview reads a deck being edited: its slides, and the first slide of each part (a long list takes more)', async () => {
+  const long = Array.from({ length: 9 }, (_, i) => `- Point ${i + 1}`).join('\n');
+  const r = await call('POST', '/projects/deck-preview', { head: '# Deck\n\n', parts: [`## One\n\n- a\n\n`, `## Two\n\n${long}\n\n`, '## Three\n'] });
+  assert.equal(r.status, 200);
+  const body = r.data as { deck: { slides: { title: string }[] }; first: number[] };
+  assert.deepEqual(body.deck.slides.map((s) => s.title), ['One', 'Two (1/2)', 'Two (2/2)', 'Three']);
+  assert.deepEqual(body.first, [0, 1, 3]);
+  assert.equal((await call('POST', '/projects/deck-preview', { head: '# Deck\n', parts: [] })).status, 400);
+});
+
+test('a Trev starts a file from a template: each builds and opens in its editor; a second one never replaces the first', async () => {
+  const { project } = (await call('POST', '/projects', { name: 'Templates' })).data as { project: { id: string } };
+  for (const kind of ['doc', 'slides', 'sheet', 'dashboard']) assert.equal((await call('POST', `/projects/${project.id}/files/new`, { kind })).status, 200, kind);
+  const again = (await call('POST', `/projects/${project.id}/files/new`, { kind: 'doc' })).data as { files: { path: string; ai: boolean }[]; made: { path: string } };
+  assert.equal(again.made.path, 'Untitled document (2).docx');
+  assert.deepEqual(again.files.map((f) => f.path).sort(), ['Dashboard.html', 'Untitled document (2).docx', 'Untitled document.docx', 'Untitled sheet.xlsx', 'Untitled slides.pptx']);
+  assert.ok(again.files.every((f) => f.ai));
+  assert.equal((await call('POST', `/projects/${project.id}/files/new`, { kind: 'poster' })).status, 400);
+});
+
+test('window.trev.tool: a page calls a tool of an MCP server the user set up; off, missing or (local only) over the network: refused', async () => {
+  const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
+  const { StreamableHTTPServerTransport } = await import('@modelcontextprotocol/sdk/server/streamableHttp.js');
+  const { createServer } = await import('node:http');
+  const { setLocalOnlyMode } = await import('../../src/chat/privacy.ts');
+  let hits = 0;
+  const mcp = createServer(async (req, res) => {
+    const server = new McpServer({ name: 'shop', version: '1.0.0' });
+    server.registerTool('sales', { description: 'sales by day' }, async () => {
+      hits++;
+      return { content: [{ type: 'text', text: '{"Mon":3,"Tue":5}' }] };
+    });
+    const t = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    await server.connect(t);
+    await t.handleRequest(req, res);
+  }).listen(0, '127.0.0.1');
+  await once(mcp, 'listening');
+  run("INSERT INTO mcp_servers (id, name, transport, url) VALUES ('shop1', 'Shop', 'http', ?)", `http://127.0.0.1:${(mcp.address() as AddressInfo).port}/mcp`);
+  const { project } = (await call('POST', '/projects', { name: 'Dash' })).data as { project: { id: string } };
+  const made = (await call('POST', `/projects/${project.id}/files/new`, { kind: 'dashboard' })).data as { made: { id: string } };
+  const doc = (await call('POST', `/projects/${project.id}/files/new`, { kind: 'doc' })).data as { made: { id: string } };
+  const url = `/projects/${project.id}/files/${made.made.id}/tool`;
+  try {
+    const ok = await call('POST', url, { server: 'shop', tool: 'sales', args: {} });
+    assert.equal(ok.status, 200);
+    assert.equal((ok.data as { text: string }).text, '{"Mon":3,"Tue":5}');
+    assert.equal(hits, 1);
+
+    assert.match((await call('POST', url, { server: 'Shop', tool: 'nope' })).data.error, /no tool "nope".*sales/);
+    assert.equal((await call('POST', url, { server: 'Other', tool: 'sales' })).status, 400);
+
+    run('UPDATE mcp_servers SET disabled_tools_json = ? WHERE id = ?', '["sales"]', 'shop1');
+    assert.equal((await call('POST', url, { server: 'Shop', tool: 'sales' })).status, 400);
+    run('UPDATE mcp_servers SET disabled_tools_json = ? WHERE id = ?', '[]', 'shop1');
+
+    run('UPDATE mcp_servers SET enabled = 0 WHERE id = ?', 'shop1');
+    assert.equal((await call('POST', url, { server: 'Shop', tool: 'sales' })).status, 400);
+    run('UPDATE mcp_servers SET enabled = 1 WHERE id = ?', 'shop1');
+
+    run('UPDATE projects SET local_only = 1 WHERE id = ?', project.id);
+    const projLocal = await call('POST', url, { server: 'Shop', tool: 'sales' });
+    assert.equal(projLocal.status, 400);
+    assert.match(projLocal.data.error, /Local only/);
+    run('UPDATE projects SET local_only = 0 WHERE id = ?', project.id);
+
+    setLocalOnlyMode(true);
+    const appLocal = await call('POST', url, { server: 'Shop', tool: 'sales' });
+    assert.equal(appLocal.status, 400);
+    assert.match(appLocal.data.error, /Local only/);
+    run("INSERT INTO mcp_servers (id, name, transport, command) VALUES ('stdio1', 'LocalCmd', 'stdio', 'node')");
+    const stdioLocal = await call('POST', url, { server: 'LocalCmd', tool: 'any' });
+    assert.equal(stdioLocal.status, 400);
+    assert.match(stdioLocal.data.error, /Local only/);
+    run("DELETE FROM mcp_servers WHERE id = 'stdio1'");
+    setLocalOnlyMode(false);
+
+    assert.equal((await call('POST', url, { server: 'Shop', tool: 'sales', args: { big: 'x'.repeat(20_005) } })).status, 400);
+    assert.equal((await call('POST', `/projects/${project.id}/files/${doc.made.id}/tool`, { server: 'Shop', tool: 'sales' })).status, 400);
+    assert.equal(hits, 1);
+
+    const dash2 = (await call('POST', `/projects/${project.id}/files/new`, { kind: 'dashboard' })).data as { made: { id: string } };
+    const url2 = `/projects/${project.id}/files/${dash2.made.id}/tool`;
+    for (let i = 0; i < 30; i++) assert.equal((await call('POST', url2, { server: 'Shop', tool: 'sales', args: {} })).status, 200);
+    assert.equal(hits, 31);
+    assert.equal((await call('POST', url2, { server: 'Shop', tool: 'sales', args: {} })).status, 429);
+    assert.equal(hits, 31);
+  } finally {
+    setLocalOnlyMode(false);
+    const { disconnect } = await import('../../src/tools/mcp.ts');
+    await disconnect('shop1');
+    run("DELETE FROM mcp_servers WHERE id = 'shop1'");
+    mcp.close();
+  }
 });

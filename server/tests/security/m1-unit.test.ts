@@ -15,7 +15,7 @@ const { db, run } = await import('../../src/core/db.ts');
 const { HttpError, isSafeId } = await import('../../src/core/http.ts');
 const { audioDir, dropAudio, dropPictures, picturesDir } = await import('../../src/chat/studio.ts');
 const { dropSnapshots, gitDir } = await import('../../src/agent/snapshot.ts');
-const { agentTools, inDir, isGit, runKey } = await import('../../src/agent/tools.ts');
+const { agentTools, inDir, isGit, outwardGit, runKey } = await import('../../src/agent/tools.ts');
 const { subAgentTool } = await import('../../src/agent/sub.ts');
 const { isMetadataUrl, ownApp } = await import('../../src/agent/screenshot.ts');
 const { Custom, publicChoice } = await import('../../src/models/endpoint.ts');
@@ -256,4 +256,29 @@ test('M1.7: documents.ts blocks sparse xlsx column OOM, cumulative zip bomb, and
 
   const tooMany = Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [`s/f${i}.txt`, strToU8('a')]));
   assert.throws(() => installZip(zipSync(tooMany), 'many.zip'), /Too many files/);
+});
+
+test('M1.8: runKey, outwardGit, and inDir close quote/flag/symlink bypasses', async () => {
+  assert.equal(runKey('"cmd" /c dir'), '"cmd" /c dir');
+  assert.equal(runKey('python "-c" "import os"'), 'python "-c" "import os"');
+  assert.equal(runKey('node --no-warnings -e "console.log(1)"'), 'node --no-warnings -e "console.log(1)"');
+  assert.equal(runKey('python -u -c "import os"'), 'python -u -c "import os"');
+  assert.equal(outwardGit('git "push" origin main'), true);
+  assert.equal(outwardGit('git reset --"hard"'), true);
+  assert.equal(outwardGit('git branch --delete --force feat'), true);
+
+  const { symlinkSync } = await import('node:fs');
+  const realRoot = mkdtempSync(path.join(tmpdir(), 'webgenai-real-'));
+  const linkRoot = path.join(tmpdir(), `webgenai-link-${Date.now()}`);
+  writeFileSync(path.join(realRoot, 'ok.txt'), 'hi');
+  try {
+    symlinkSync(realRoot, linkRoot, process.platform === 'win32' ? 'junction' : 'dir');
+    assert.equal(inDir(linkRoot, 'ok.txt'), path.join(realRoot, 'ok.txt'));
+    assert.throws(() => inDir(linkRoot, '../outside.txt'), /outside the working folder/);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EPERM') throw e;
+  } finally {
+    rmSync(linkRoot, { recursive: true, force: true });
+    rmSync(realRoot, { recursive: true, force: true });
+  }
 });

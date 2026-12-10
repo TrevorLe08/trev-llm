@@ -125,7 +125,7 @@ conversations.post('/native-browser', (req, res) => {
 conversations.get('/native-browser-events', async (req, res) => {
   const ac = new AbortController();
   req.on('close', () => ac.abort());
-  const events = await nativeEvents();
+  const events = await nativeEvents(25_000, ac.signal);
   if (!res.writableEnded && !ac.signal.aborted) res.json(events);
 });
 
@@ -169,6 +169,7 @@ conversations.delete('/:id', (req, res) => {
   const row = get<Pick<ConversationRow, 'title' | 'agent_worktrees'>>('SELECT title, agent_worktrees FROM conversations WHERE id = ?', id);
   if (!row) return void res.json({ ok: true });
   activeJob(id)?.ac.abort();
+  cancelWait(id);
   const msgs = allMessages(id);
   const files = [...attachmentIdsOf(msgs), ...shotIdsOf(msgs)];
   run('DELETE FROM conversations WHERE id = ?', id);
@@ -438,10 +439,10 @@ messages.delete('/:id', async (req, res) => {
   const m = getMessage(req.params.id);
   const below = `WITH RECURSIVE sub(id) AS (SELECT ? UNION ALL SELECT messages.id FROM messages JOIN sub ON messages.parent_id = sub.id)`;
   const c = getConversation(m.conversation_id);
+  if (activeJob(c.id)) throw new HttpError(409, 'Stop the run first');
   let undone: { restored: string[]; removed: string[]; kept: string[] } | { skipped: string } | undefined;
   const convDirs = conversationDirs(c);
   if (convDirs.length && req.query.files !== 'keep') {
-    if (activeJob(c.id)) throw new HttpError(409, 'Stop the run first');
     const gone = all<Pick<MessageRow, 'id' | 'role' | 'created_at'>>(`${below} SELECT id, role, created_at FROM messages WHERE id IN (SELECT id FROM sub)`, m.id);
     const first = gone.filter((x) => x.role === 'assistant').sort((a, b) => a.created_at - b.created_at)[0]; // its snapshot is the folder before all of them
     // a reply kept in another branch that ran later: going back would take its work away too

@@ -9,7 +9,7 @@ import { after, test } from 'node:test';
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 const { db, get, run } = await import('../../src/core/db.ts');
-const { ensureIndexed } = await import('../../src/rag/chunks.ts');
+const { ensureIndexed, searchChunks } = await import('../../src/rag/chunks.ts');
 const { deleteVectors, embedStatus, fuse, hybridSearch, job, queueEmbedding, setEmbedChoice, storedVectors } = await import('../../src/rag/embed.ts');
 
 // A stand-in embedding server that knows one thing: "con trỏ" and "pointer" mean the same. Each input becomes a vector
@@ -96,5 +96,37 @@ test('a Vietnamese question finds the English passage by meaning; keyword search
   assert.deepEqual(storedVectors().map((v) => [v.model, v.count, v.inUse]), [['meaning-3', 1, true]]);
   assert.equal(deleteVectors(true), 1);
   assert.deepEqual(storedVectors(), []);
+
+  // deleting an attachment mid-embed never inserts orphan rows into rag_vec, and per-project local_only doesn't clobber job.error
+  job.error = '';
+  add('del-mid', 'Pointer arithmetic in C.');
+  await ensureIndexed(['del-mid']);
+  run("INSERT INTO providers (id, name, kind, base_url, api_key, location, icon) VALUES ('cloud-e', 'CloudE', 'openai', 'https://api.example.com/v1', 'k', 'cloud', '')");
+  setEmbedChoice({ providerId: 'cloud-e', model: 'embed-cloud' });
+  run('INSERT INTO projects (id, name, instructions, created_at, updated_at, local_only) VALUES (?, ?, ?, ?, ?, ?)', 'loc-p', 'Secret', '', Date.now(), Date.now(), 1);
+  assert.deepEqual(await hybridSearch('pointer', ['del-mid'], 8, { id: 'c1', project_id: 'loc-p' }), searchChunks('pointer', ['del-mid'], 8));
+  assert.equal(job.error, '');
+
+  // slow embedding server: delete attachment before response returns
+  let releaseSlow!: () => void;
+  const slowServer = createServer((_req, res) => {
+    new Promise<void>((r) => (releaseSlow = r)).then(() => {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ object: 'embedding', index: 0, embedding: [1, 0, 0] }] }));
+    });
+  });
+  await new Promise<void>((r) => slowServer.listen(0, '127.0.0.1', r));
+  try {
+    const slowPort = (slowServer.address() as { port: number }).port;
+    run("INSERT INTO providers (id, name, kind, base_url, api_key, location, icon) VALUES ('slow-e', 'Slow', 'openai', ?, '', 'local', '')", `http://127.0.0.1:${slowPort}/v1`);
+    setEmbedChoice({ providerId: 'slow-e', model: 'slow-1' });
+    queueEmbedding(['del-mid']);
+    await until(() => typeof releaseSlow === 'function');
+    run('DELETE FROM attachments WHERE id = ?', 'del-mid');
+    releaseSlow();
+    await until(() => !job.running);
+    assert.equal(get<{ n: number }>("SELECT count(*) AS n FROM rag_vec WHERE attachment_id = 'del-mid'")!.n, 0);
+  } finally {
+    slowServer.close();
+  }
   setEmbedChoice(null);
 });

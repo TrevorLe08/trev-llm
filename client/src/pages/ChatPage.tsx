@@ -70,6 +70,11 @@ export function ChatPage() {
   useEffect(() => {
     if (fileAsked && !showParams) toggleParams();
   }, [fileAsked]);
+  // a Trev document the AI starts writing here: the panel opens to show it growing (TrevPanel's LiveDraft)
+  const drafting = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming?.phase?.draft?.path : undefined));
+  useEffect(() => {
+    if (drafting && !showParams) toggleParams();
+  }, [drafting]);
   const [opened, setOpened] = useState<string[]>([]);
   useEffect(() => {
     if (helperId) setOpened((ids) => (ids.includes(helperId) ? ids : [...ids, helperId]));

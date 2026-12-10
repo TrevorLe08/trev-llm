@@ -133,9 +133,12 @@ const RUN_SUBCOMMANDS = /^(exec|dlx|x)$/; // npm exec / pnpm dlx / yarn dlx / bu
 export const runKey = (command: string) => {
   const c = command.trim().toLowerCase();
   if (/[;&|<>`\r\n(){}$]/.test(c)) return c;
-  const [program, first, second] = c.split(/\s+/);
-  if (FULL_CMD_PROGRAMS.has(program)) return c;
-  if (first && EXEC_FLAGS.test(first)) return c;
+  const rawTokens = c.split(/\s+/);
+  const stripQ = (s: string) => s.replace(/^["']|["']$/g, '');
+  const tokens = rawTokens.map(stripQ);
+  const [program, first, second] = tokens;
+  if (/^["']/.test(rawTokens[0] ?? '') || FULL_CMD_PROGRAMS.has(program)) return c;
+  if (tokens.slice(1).some((t) => EXEC_FLAGS.test(t))) return c;
   // the module or package is what runs, so "Always" covers that one only
   if (SCRIPT_RUNNERS.has(program) && first === '-m') return second ? `${program} -m ${second}` : c;
   if (PACKAGE_RUNNERS.has(program) && first) return `${program} ${first}`;
@@ -155,7 +158,7 @@ const GIT_BAD_ARG = /^(--output|-o$|--no-index|--ext-diff|--textconv|--open-file
 const GIT_RUNS = /fsmonitor|external|textconv|pager|include|filter|hookspath|sshcommand|askpass|editor|program|command|cmd\b|alias/i;
 export function readOnlyGit(command: string, cwd: string) {
   const c = command.trim();
-  if (/[;&|<>`\r\n(){}$%@]/.test(c)) return false;
+  if (/[;&|<>`\r\n(){}$%@"']/.test(c)) return false;
   const [program, sub, ...args] = c.split(/\s+/);
   if (!/^git(\.exe)?$/i.test(program) || !sub) return false;
   if (sub === 'branch' ? !args.every((x) => GIT_BRANCH_READS.test(x)) : !GIT_READS.has(sub)) return false;
@@ -180,8 +183,8 @@ export function readOnlyGit(command: string, cwd: string) {
 // What leaves this computer or cannot be taken back by Undo: a push, a pull request, a hard reset, a clean, a branch
 // forced away. Asked every time in every approval mode, with no "Always" (agent/worktree.ts lets the user do it from the
 // Git tab instead). Anywhere in the command: one chained after another still runs.
-const OUTWARD_GIT = /\bgit(?:\.exe)?\b[^;&|\r\n]*?\s(?:push|clean|reset\s+--hard|branch\s+-[a-z]*D|worktree\s+(?:remove|prune))\b|\bgh(?:\.exe)?\s+(?:pr|repo|release|api)\b/i;
-export const outwardGit = (command: string) => OUTWARD_GIT.test(command);
+const OUTWARD_GIT = /\bgit(?:\.exe)?\b[^;&|\r\n]*?\s(?:push|clean|reset\s+--hard|branch\s+(?:-[a-z]*D|--delete\s+--force|--force\s+--delete)|worktree\s+(?:remove|prune))\b|\bgh(?:\.exe)?\s+(?:pr|repo|release|api)\b/i;
+export const outwardGit = (command: string) => OUTWARD_GIT.test(command.replace(/["']/g, ''));
 
 // Whether a command can show that changed code works, for finish's self-check: a build, a run, a test, a request to a
 // server. One that only looks (git, a listing, a file printed), installs, moves files or prints a version shows nothing
@@ -346,7 +349,8 @@ const inside = (root: string, p: string) => {
 
 // `p` (relative to the folder) as a full path, refused when it leads out of the folder, also through a link.
 export function inDir(dir: string, p: unknown, write = false) {
-  const full = path.resolve(dir, String(p ?? '.'));
+  const base = existsSync(dir) ? realpathSync(dir) : path.resolve(dir);
+  const full = path.resolve(base, String(p ?? '.'));
   // a new file: check the nearest thing that exists. A link counts even when what it points to does not: writing
   // through it would make that file, wherever it is.
   let real = full;
@@ -360,8 +364,8 @@ export function inDir(dir: string, p: unknown, write = false) {
   } catch {
     throw new Error(`${String(p)} goes through a link to something that does not exist`);
   }
-  if (!inside(dir, real)) throw new Error(`${String(p)} is outside the working folder; use a path inside it`);
-  if (write && path.relative(dir, real).split(path.sep).some(isGit)) throw new Error('Files under .git cannot be changed');
+  if (!inside(base, real)) throw new Error(`${String(p)} is outside the working folder; use a path inside it`);
+  if (write && path.relative(base, real).split(path.sep).some(isGit)) throw new Error('Files under .git cannot be changed');
   return real;
 }
 

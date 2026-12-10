@@ -114,7 +114,8 @@ export function scanModels(dirs = settings().modelDirs): LocalModel[] {
     } catch {
       return;
     }
-    const mmproj = entries.find((e) => e.isFile() && /^mmproj.*\.gguf$/i.test(e.name));
+    const mmprojs = entries.filter((e) => e.isFile() && /^mmproj.*\.gguf$/i.test(e.name));
+    const dirModels: LocalModel[] = [];
     for (const e of entries) {
       const p = path.join(dir, e.name);
       if (e.isDirectory() && depth < 4) walk(p, depth + 1);
@@ -126,15 +127,32 @@ export function scanModels(dirs = settings().modelDirs): LocalModel[] {
           continue; // gone or unreadable since the folder was listed
         }
         // the id is a section name in the preset file: no brackets or line breaks
-        found.push({ id: e.name.replace(/(-00001-of-\d+)?\.gguf$/i, '').replace(/[[\]\r\n]/g, '_'), path: p, mmproj: mmproj && path.join(dir, mmproj.name), sizeBytes });
+        dirModels.push({ id: e.name.replace(/(-00001-of-\d+)?\.gguf$/i, '').replace(/[[\]\r\n]/g, '_'), path: p, sizeBytes });
       }
     }
+    if (dirModels.length === 1 && mmprojs.length > 0) {
+      dirModels[0].mmproj = path.join(dir, mmprojs[0].name);
+    } else if (dirModels.length > 1 && mmprojs.length > 0) {
+      for (const m of dirModels) {
+        const stem = m.id.replace(/-(?:[QI]\d[^-]*|F16|BF16|F32)$/i, '').toLowerCase();
+        const hit = stem.length >= 3 ? mmprojs.find((p) => p.name.toLowerCase().includes(stem)) : undefined;
+        if (hit) m.mmproj = path.join(dir, hit.name);
+      }
+    }
+    found.push(...dirModels);
   };
   for (const d of dirs) walk(d, 0);
-  // the same file name in two folders: tell them apart by folder
+  // the same file name in two folders: tell them apart by folder, then suffix if folders share a basename
   const seen = new Map<string, number>();
   for (const m of found) seen.set(m.id, (seen.get(m.id) ?? 0) + 1);
-  return found.map((m) => (seen.get(m.id)! > 1 ? { ...m, id: `${path.basename(path.dirname(m.path))}/${m.id}` } : m));
+  const disambiguated = found.map((m) => (seen.get(m.id)! > 1 ? { ...m, id: `${path.basename(path.dirname(m.path))}/${m.id}` } : m));
+  const used = new Set<string>();
+  return disambiguated.map((m) => {
+    let id = m.id;
+    for (let n = 2; used.has(id); n++) id = `${m.id}-${n}`;
+    used.add(id);
+    return id === m.id ? m : { ...m, id };
+  });
 }
 
 const iniValue = (v: unknown) => String(v).replace(/[\r\n]/g, ' ');

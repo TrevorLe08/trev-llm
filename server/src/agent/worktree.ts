@@ -27,7 +27,7 @@ export interface Worktree {
 }
 
 export const git = async (cwd: string, args: string[], timeout = 30_000) =>
-  (await run('git', args, { cwd, env: ENV, timeout, maxBuffer: 64 * 1024 * 1024, windowsHide: true })).stdout.trim();
+  (await run('git', ['-c', 'core.quotepath=false', ...args], { cwd, env: ENV, timeout, maxBuffer: 64 * 1024 * 1024, windowsHide: true })).stdout.trim();
 const tryGit = (cwd: string, args: string[]) => git(cwd, args).catch(() => null);
 
 const samePath = (a: string, b: string) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);

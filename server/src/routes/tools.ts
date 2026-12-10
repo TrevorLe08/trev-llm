@@ -222,7 +222,7 @@ tools.get('/search', (_req, res) => void res.json(searchView()));
 // the search tools of the connected MCP servers, to add as engines, and what OpenAlex says is left today (null when it does not answer)
 tools.get('/search/live', async (_req, res) => {
   const key = academicKeys().openalex;
-  const [candidates, budget] = await Promise.all([searchCandidates(), key ? openAlexLeft(key, AbortSignal.timeout(5000)).catch(() => undefined) : undefined]);
+  const [candidates, budget] = await Promise.all([searchCandidates(), !localOnlyMode() && key ? openAlexLeft(key, AbortSignal.timeout(5000)).catch(() => undefined) : undefined]);
   res.json({ candidates, budget: budget ?? null });
 });
 // the kinds a notebook's web search offers: those with an engine on (no MCP server is connected for it)

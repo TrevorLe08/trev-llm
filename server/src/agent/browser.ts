@@ -94,12 +94,23 @@ function emit(e: NativeEvent) {
   waiter = null;
 }
 // The events since the last call, or the next ones, waiting at most `ms` (then none).
-export function nativeEvents(ms = 25_000): Promise<NativeEvent[]> {
+export function nativeEvents(ms = 25_000, signal?: AbortSignal): Promise<NativeEvent[]> {
+  if (signal?.aborted) return Promise.resolve([]);
   if (queued.length) return Promise.resolve(queued.splice(0));
   waiter?.([]); // one page takes them: an older wait ends empty
   return new Promise((ok) => {
-    const t = setTimeout(() => (waiter === done ? ((waiter = null), ok([])) : undefined), ms);
-    const done = (e: NativeEvent[]) => (clearTimeout(t), ok(e));
+    const onAbort = () => {
+      clearTimeout(t);
+      if (waiter === done) waiter = null;
+      ok([]);
+    };
+    const done = (e: NativeEvent[]) => {
+      clearTimeout(t);
+      signal?.removeEventListener('abort', onAbort);
+      ok(e);
+    };
+    const t = setTimeout(() => (waiter === done ? ((waiter = null), done([])) : undefined), ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
     waiter = done;
   });
 }
@@ -111,6 +122,7 @@ async function nativePage(browser: Browser, label: string) {
   for (let t = Date.now(); Date.now() - t < 8000; await sleep(200)) {
     for (const page of await browser.pages()) if (page.url() === `about:blank#${label}`) return page; // its first address says which tab it is
   }
+  emit({ type: 'close', label });
   throw new Error("The desktop app did not open its browser's tab");
 }
 // The app's own shortcuts pressed in a tab go to the app (the webview has the keys, not the app's page). As a source

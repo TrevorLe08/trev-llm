@@ -9,8 +9,9 @@ import { estTokens } from '../chat/context.ts';
 import { buildFile, markdownDeck, renderFile } from '../chat/office.ts';
 import { layoutDeck, slidePng } from '../chat/slides.ts';
 import { OFFICE_MIME } from '../core/documents.ts';
-import { MAX_BYTES, MAX_FILES, forgetFiles, fileVersions, getProject, moveFileHistory, newVersion, projectFiles, projectFolders, replaceProjectFile, type ProjectFile } from '../chat/projects.ts';
-import { COMPLETE, RUNS_AS_PAGE, STORE, compilePage, pageComplete, pageStorage } from '../chat/pages.ts';
+import { MAX_BYTES, MAX_FILES, addProjectFile, forgetFiles, fileVersions, getProject, moveFileHistory, newVersion, projectFiles, projectFolders, replaceProjectFile, type ProjectFile } from '../chat/projects.ts';
+import { TEMPLATES, type TemplateKind } from '../chat/templates.ts';
+import { COMPLETE, RUNS_AS_PAGE, STORE, TOOL_CALLS, compilePage, pageComplete, pageStorage, pageTool } from '../chat/pages.ts';
 import { getProvider } from '../models/providers.ts';
 import { AUTO } from '../models/auto.ts';
 import { assertMayUse } from '../chat/privacy.ts';
@@ -37,6 +38,19 @@ projects.get('/', (_req, res) => {
        FROM projects p ORDER BY active_at DESC`,
     ),
   );
+});
+
+// A deck being edited (DeckEditor.tsx), read as the .pptx will be: its slides, and where each "## " part's first slide is
+// (a long list goes on to more slides). 400 with what is wrong while it does not read.
+projects.post('/deck-preview', (req, res) => {
+  const { head, parts } = z.object({ head: z.string().max(20_000), parts: z.array(z.string().max(50_000)).max(200) }).parse(req.body);
+  try {
+    const deck = markdownDeck(head + parts.join(''));
+    const counts = parts.map((p) => markdownDeck(`## x\n\n${p}`).slides.length - 1); // after a slide of its own: a part alone may read as none
+    res.json({ deck, first: counts.map((_, i) => counts.slice(0, i).reduce((a, b) => a + b, 0)) });
+  } catch (e) {
+    throw new HttpError(400, (e as Error).message);
+  }
 });
 
 projects.post('/', (req, res) => {
@@ -246,6 +260,32 @@ projects.post('/:id/files/:attachmentId/complete', async (req, res) => {
   res.json({ text: await pageComplete(req.params.id, f.path, provider, b.model, b.prompt, ac.signal) });
 });
 
+// A file to start from (the Files list's New menu), added under a free name: it never replaces a file.
+projects.post('/:id/files/new', async (req, res) => {
+  const { kind } = z.object({ kind: z.enum(Object.keys(TEMPLATES) as [TemplateKind, ...TemplateKind[]]) }).parse(req.body);
+  const p = getProject(req.params.id);
+  const t = TEMPLATES[kind];
+  const { bytes, mime } = await buildFile(t.path, t.text);
+  const made = (() => {
+    try {
+      return addProjectFile(p.id, t.path, bytes, mime, t.text);
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message);
+    }
+  })();
+  res.json({ ...view(p.id), made });
+});
+
+// window.trev.tool of a page: one call to a tool of an MCP server (the app asks the user before the first one).
+projects.post('/:id/files/:attachmentId/tool', async (req, res) => {
+  const b = z.object({ server: z.string().min(1).max(200), tool: z.string().min(1).max(200), args: z.record(z.string(), z.unknown()).default({}) }).parse(req.body);
+  if (JSON.stringify(b.args).length > TOOL_CALLS.args) throw new HttpError(400, 'The tool arguments are too long');
+  const f = pageFile(req.params.id, req.params.attachmentId);
+  const ac = new AbortController();
+  res.on('close', () => !res.writableEnded && ac.abort());
+  res.json(await pageTool(req.params.id, f.path, b.server, b.tool, b.args, ac.signal));
+});
+
 // A file the AI created becomes one of the project's sources (sent whole like the others).
 projects.post('/:id/files/:attachmentId/to-source', (req, res) => {
   const f = projectFile(req.params.id, req.params.attachmentId);
@@ -257,12 +297,16 @@ projects.post('/:id/files/:attachmentId/to-source', (req, res) => {
 const UserPath = FilePath.transform((s) => s.replace(/\/+$/, '').trim()).refine((s) => s !== '' && !s.split('/').some((part) => !part.trim()), 'Enter a name');
 
 const inFolder = (folder: string) => (p: string) => p === folder || p.startsWith(`${folder}/`);
+const conflicts = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 
 // Whether a file or folder already uses `p` (Windows ignores case, so neither does this).
-function taken(projectId: string, p: string) {
+function taken(projectId: string, p: string, ignoreFileId?: string) {
   const low = p.toLowerCase();
   const under = inFolder(low);
-  return projectFiles(projectId).some((f) => under(f.path.toLowerCase())) || projectFolders(projectId).some((d) => d.toLowerCase() === low);
+  return (
+    projectFiles(projectId).some((f) => f.id !== ignoreFileId && conflicts(f.path.toLowerCase(), low)) ||
+    projectFolders(projectId).some((d) => under(d.toLowerCase()))
+  );
 }
 
 const touch = (projectId: string) => run('UPDATE projects SET updated_at = ? WHERE id = ?', Date.now(), projectId);
@@ -271,7 +315,7 @@ const touch = (projectId: string) => run('UPDATE projects SET updated_at = ? WHE
 projects.patch('/:id/files/:attachmentId', (req, res) => {
   const { path: to } = z.object({ path: UserPath }).parse(req.body);
   const f = projectFile(req.params.id, req.params.attachmentId);
-  if (to.toLowerCase() !== f.path.toLowerCase() && taken(req.params.id, to)) throw new HttpError(400, `${to} already exists`);
+  if (to.toLowerCase() !== f.path.toLowerCase() && taken(req.params.id, to, f.id)) throw new HttpError(400, `${to} already exists`);
   tx(() => {
     run('UPDATE project_files SET path = ? WHERE project_id = ? AND attachment_id = ?', to, req.params.id, f.id);
     moveFileHistory(req.params.id, f.path, to);
@@ -295,7 +339,8 @@ projects.post('/:id/folders/rename', (req, res) => {
   const p = getProject(req.params.id);
   if (to.toLowerCase().startsWith(`${from.toLowerCase()}/`)) throw new HttpError(400, 'A folder cannot go inside itself');
   if (to.toLowerCase() !== from.toLowerCase() && taken(p.id, to)) throw new HttpError(400, `${to} already exists`);
-  const under = inFolder(from);
+  const lowFrom = from.toLowerCase();
+  const under = (s: string) => inFolder(lowFrom)(s.toLowerCase());
   const swap = (s: string) => to + s.slice(from.length);
   tx(() => {
     for (const f of projectFiles(p.id).filter((f) => under(f.path))) {
@@ -312,7 +357,8 @@ projects.post('/:id/folders/rename', (req, res) => {
 projects.post('/:id/files/remove-folder', (req, res) => {
   const { folder } = z.object({ folder: UserPath }).parse(req.body);
   const p = getProject(req.params.id);
-  const under = inFolder(folder);
+  const lowFolder = folder.toLowerCase();
+  const under = (s: string) => inFolder(lowFolder)(s.toLowerCase());
   const gone = projectFiles(p.id).filter((f) => under(f.path));
   let old: string[] = [];
   tx(() => {

@@ -70,7 +70,8 @@ export function projectContext(projectId: string | null, budget: number, vision:
     "A file the user added is never changed: written at its path, the new content is saved as a copy beside it (e.g. app (2).py); tell them the copy's name. Then say what you changed. " +
     'An .html file, or a React component in a .jsx file (export default; Tailwind classes work), opens in the app as a page in a sandbox with no network: no CDN links, no fetch. ' +
     'An .html page loads libraries from the app (the only scripts it may load): <script src="/api/page-libs/chart.js"></script>, d3.js, tailwind.js, react.js (React as window.React). A .jsx component imports react, chart.js or d3. ' +
-    'In both, window.trev.complete(prompt) asks the AI and resolves to its answer (the user allows it first; each call costs a model call), and window.trev.storage.get(key), .set(key, text), .delete(key), .list(prefix) keep its data between visits.';
+    'In both, window.trev.complete(prompt) asks the AI and resolves to its answer (the user allows it first; each call costs a model call), and window.trev.storage.get(key), .set(key, text), .delete(key), .list(prefix) keep its data between visits. ' +
+    "window.trev.tool(server, tool, args) calls a tool of an MCP server the user set up (the server and tool of your mcp__<server>__<tool> tools) and resolves to { text, data }: a dashboard reads its data this way each time it opens, and shows under each chart where the data came from and when it was read.";
   const empty = projectFolders(p.id).filter((d) => !files.some((f) => f.path.startsWith(`${d}/`)));
   const folders = empty.length ? `Empty folders: ${empty.join(', ')}` : '';
   if (!files.length) return { text: [head, folders, create].filter(Boolean).join('\n\n'), images: [] };
