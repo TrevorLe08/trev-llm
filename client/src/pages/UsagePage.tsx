@@ -67,6 +67,7 @@ const KINDS: Record<UsageKind, string> = {
   summary: 'Source summaries',
   embed: 'Embedding',
   image: 'Pictures',
+  video: 'Videos',
   speech: 'Voices (podcasts)',
   title: 'Chat titles',
   decision: 'Decisions (Auto)',
@@ -155,10 +156,12 @@ export default function UsagePage() {
   const ids = useMemo(() => [...new Set(r?.byModel.map((m) => m.providerId) ?? [])], [r]);
   const prices = usePriceBook(ids);
   const priceOf = (providerId: string, model: string): ModelPrice | undefined => prices.find((p) => p.providerId === providerId && p.model === model);
-  // the tokens at their price, plus a price per call (a picture counts no tokens)
+  // the tokens at their price, a picture's own tokens at theirs, plus a price per call (a picture that counts no tokens),
+  // plus what videos cost (worked out when made)
   const costOf = (s: UsageSums & { providerId: string; model: string }) => {
     const p = priceOf(s.providerId, s.model);
-    return p ? tokenCost({ input: n(s.input), cached: n(s.cached), output: n(s.output) }, p) + s.requests * (p.perCall ?? 0) : undefined;
+    const made = n(s.usd);
+    return p ? tokenCost({ input: n(s.input), cached: n(s.cached), output: n(s.output) }, p) + (n(s.picture) * (p.picture ?? 0)) / 1e6 + s.requests * (p.perCall ?? 0) + made : made || undefined;
   };
   const provider = (id: string) => providers.find((p) => p.id === id);
   const savedNames = useMemo(() => {

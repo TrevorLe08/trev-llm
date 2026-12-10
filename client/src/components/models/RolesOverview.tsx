@@ -1,11 +1,12 @@
 import type { ComponentType } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpDown, Bot, Brain, ChevronRight, Database, GitBranch, Image as ImageIcon, Sparkles, Tag, Volume2 } from 'lucide-react';
+import { ArrowUpDown, Bot, Brain, ChevronRight, Clapperboard, Database, GitBranch, Image as ImageIcon, Sparkles, Tag, Volume2 } from 'lucide-react';
 import { embeddingQuery, modelIconsQuery, modelPricesQuery, providersQuery } from '@/api/queries.ts';
 import { agentModelsQuery } from '@/components/models/AgentModelsPanel.tsx';
 import { decisionQuery } from '@/components/models/DecisionPanel.tsx';
 import { rerankQuery } from '@/components/models/EmbeddingPanel.tsx';
 import { imageQuery } from '@/components/models/ImagePanel.tsx';
+import { videoQuery } from '@/components/models/VideoPanel.tsx';
 import ModelIcon from '@/components/models/ModelIcon.tsx';
 import { choiceTarget, EP, subProvidersQuery, type ModelChoice, type PickerTab } from '@/components/models/ModelPicker.tsx';
 import { priceText } from '@/components/models/PriceEditor.tsx';
@@ -34,11 +35,12 @@ export function useConfiguredRolesCount() {
   const { data: embed } = useQuery(embeddingQuery);
   const { data: rerank } = useQuery(rerankQuery);
   const { data: image } = useQuery(imageQuery);
+  const { data: video } = useQuery(videoQuery);
   const { data: voice } = useQuery(voiceQuery);
   const { data: title } = useQuery(titleQuery);
   const { data: decision } = useQuery(decisionQuery);
   const { data: agent } = useQuery(agentModelsQuery);
-  const list = [embed?.choice, rerank?.choice, image?.choice, voice?.choice, title?.choice, decision?.choice, agent?.plan];
+  const list = [embed?.choice, rerank?.choice, image?.choice, video?.choice, voice?.choice, title?.choice, decision?.choice, agent?.plan];
   return { configured: list.filter(Boolean).length, total: list.length };
 }
 
@@ -52,6 +54,7 @@ export default function RolesOverview({ onOpen }: { onOpen: (tab: PickerTab, opt
   const { data: embed } = useQuery(embeddingQuery);
   const { data: rerank } = useQuery(rerankQuery);
   const { data: image } = useQuery(imageQuery);
+  const { data: video } = useQuery(videoQuery);
   const { data: voice } = useQuery(voiceQuery);
   const { data: title } = useQuery(titleQuery);
   const { data: decision } = useQuery(decisionQuery);
@@ -86,6 +89,15 @@ export default function RolesOverview({ onOpen }: { onOpen: (tab: PickerTab, opt
       choice: image?.choice,
       per: 'picture',
       extra: image?.choice ? image.aspect : undefined,
+    },
+    {
+      id: 'video',
+      tab: 'video',
+      title: 'Video',
+      desc: 'Make short video clips (video_create)',
+      icon: Clapperboard,
+      choice: video?.choice,
+      per: 'second',
     },
     {
       id: 'voice',

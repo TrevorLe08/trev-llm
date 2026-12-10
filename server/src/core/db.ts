@@ -164,7 +164,7 @@ CREATE TABLE IF NOT EXISTS agent_projects (
   updated_at INTEGER NOT NULL
 );
 `);
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 export const PROVIDER_MODEL_TABLES = [
   'model_settings',
   'model_prices',
@@ -256,6 +256,15 @@ if (userVersion < 2) {
 if (userVersion < 4) {
   // The git worktrees the run works in (agent/worktree.ts Worktree[] as JSON); NULL = it works in the folders themselves.
   if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('conversations', 'agent_worktrees')) db.exec('ALTER TABLE conversations ADD COLUMN agent_worktrees TEXT');
+}
+
+if (userVersion < 5) {
+  // A picture's own tokens (Google bills them apart from words, and more for a bigger picture) and their USD per 1M.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('usage_log', 'picture')) db.exec('ALTER TABLE usage_log ADD COLUMN picture INTEGER NOT NULL DEFAULT 0');
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('model_prices', 'picture')) db.exec('ALTER TABLE model_prices ADD COLUMN picture REAL');
+  // A video's price: USD per second by resolution (JSON, "*" for any), and the USD a call cost, known when it is made.
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('model_prices', 'per_second')) db.exec('ALTER TABLE model_prices ADD COLUMN per_second TEXT');
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('usage_log', 'usd')) db.exec('ALTER TABLE usage_log ADD COLUMN usd REAL');
 }
 
 if (userVersion < 3) {

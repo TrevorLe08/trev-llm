@@ -62,11 +62,11 @@ export function vendorParams<T extends Record<string, unknown>>(v: Vendor | null
 }
 
 // The lists of OpenAI and Google also hold models that can't chat (embeddings, speech, images, video).
-const NOT_CHAT = /embed|tts|whisper|transcribe|dall-e|imagen|veo|lyria|image|audio|realtime|moderation|aqa/i;
+const NOT_CHAT = /embed|tts|whisper|transcribe|dall-e|imagen|veo|gemini-omni|genie|lyria|image|banana|audio|realtime|moderation|aqa/i;
 export const isChatModel = (v: Vendor | null, id: string) => !v || !NOT_CHAT.test(id);
 
 const HOST_NOT_CHAT =
-  /embed|rerank|whisper|transcribe|tts|orpheus|dall-e|imagen|imagine|veo|lyria|diffusion|\bflux\b|image|video|audio|realtime|moderation|prompt-guard|llama-guard|nemoguard|safeguard|content-safety|reward|\bocr\b|nemoretriever|\bbge-|\baqa\b/i;
+  /embed|rerank|whisper|transcribe|tts|orpheus|dall-e|imagen|imagine|veo|lyria|diffusion|\bflux\b|image|banana|video|audio|realtime|moderation|prompt-guard|llama-guard|nemoguard|safeguard|content-safety|reward|\bocr\b|nemoretriever|\bbge-|\baqa\b/i;
 
 export interface RawModelMeta {
   active?: boolean;

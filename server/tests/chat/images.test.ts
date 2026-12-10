@@ -19,7 +19,7 @@ const { notebooks } = await import('../../src/routes/notebooks.ts');
 const { settings } = await import('../../src/routes/settings.ts');
 const { allowAlways } = await import('../../src/tools/index.ts');
 const { setLocalOnlyMode } = await import('../../src/chat/privacy.ts');
-const { geminiBody, geminiPicture, pictureName, pictureType } = await import('../../src/chat/images.ts');
+const { geminiBody, geminiOut, geminiPicture, pictureName, pictureType } = await import('../../src/chat/images.ts');
 type FinishReason = import('@google/genai').FinishReason;
 
 const work = mkdtempSync(path.join(tmpdir(), 'webgenai-pictures-'));
@@ -210,4 +210,12 @@ test('the Agent tab tests any model without keeping it', async () => {
   assert.equal((await call('POST', '/settings/agent/test', { choice: { providerId: 'lm', model: 'small' } })).data.sample, 'OK');
   assert.deepEqual((await call('GET', '/settings/agent-models')).data, before); // tried, not picked
   reply = () => ({ content: 'ok' });
+});
+
+test("a Gemini picture's own tokens are counted apart from its text output", () => {
+  const u = { candidatesTokenCount: 1150, thoughtsTokenCount: 200, candidatesTokensDetails: [{ modality: 'IMAGE', tokenCount: 1120 }, { modality: 'TEXT', tokenCount: 30 }] };
+  assert.deepEqual(geminiOut(u as Parameters<typeof geminiOut>[0]), { output: 230, picture: 1120 });
+  assert.deepEqual(geminiOut({ candidatesTokenCount: 40 }), { output: 40, picture: 0 });
+  assert.deepEqual(geminiOut(undefined), { output: 0, picture: 0 });
+  assert.equal(geminiBody('a fox', '1:1', [], '4K').config.imageConfig.imageSize, '4K');
 });

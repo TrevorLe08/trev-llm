@@ -557,12 +557,14 @@ export interface ProjectView {
 
 // System prompt + params saved for one model ('*', '*' = the defaults for every model).
 // The Usage page (server core/usage.ts): every model call's tokens, added up since the start of a range.
-export type UsageKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image' | 'speech' | 'title' | 'decision' | 'test';
+export type UsageKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image' | 'video' | 'speech' | 'title' | 'decision' | 'test';
 export interface UsageSums {
   requests: number;
   input: number | null; // null: no call in the range
   cached: number | null;
   output: number | null;
+  picture?: number | null; // a picture's own tokens (Google), priced apart
+  usd?: number | null; // what videos cost, known when made
 }
 // the chat a reply was for: an agent run, a notebook's or a Trev's chat, or an ordinary one
 export type ChatMode = 'agent' | 'notebook' | 'trev' | 'chat';
@@ -595,6 +597,8 @@ export interface ModelPrice {
   cached: number | null;
   output: number;
   perCall?: number | null; // USD per call, for a model that counts no tokens (a picture)
+  picture?: number | null; // USD per 1M of a picture's own tokens (Google: more of them for a bigger picture)
+  perSecond?: Record<string, number> | null; // a video's USD per second by resolution ('*': any)
 }
 
 export interface ModelSettings {

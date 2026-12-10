@@ -61,7 +61,9 @@ const WRITTEN = /\.(docx|xlsx|pdf)$/i;
 export const fileNote = (file: ProjectFile) =>
   !file.ai
     ? 'A source of this Trev.'
-    : isRichDeckPath(file.path)
+    : file.mime.startsWith('video/')
+      ? 'A video the AI made in this Trev.'
+      : isRichDeckPath(file.path)
       ? 'Custom HTML slide deck (16:9 sandbox). Double-click text on any slide to edit, or export to PDF / PowerPoint.'
       : /\.(docx|xlsx|pptx|pdf)$/i.test(file.path)
         ? 'Artifact in this Trev. Preview below, edit directly, or download the built file.'
@@ -113,7 +115,7 @@ export interface FileChrome {
 
 // A project file's buttons and content, in the dialog above (no chrome) or in the single-row workspace bar (chrome).
 export function FileBody({ projectId, file, onGone, onRevise, chrome, initialSlide, onSlideChange }: { projectId: string; file: ProjectFile; onGone: () => void; onRevise?: (message: string) => Promise<void>; chrome?: FileChrome; initialSlide?: number; onSlideChange?: (index: number) => void }) {
-  const image = file.mime.startsWith('image/'); // shown as the picture (as in the chat), not as its text
+  const image = file.mime.startsWith('image/') || file.mime.startsWith('video/'); // shown as the picture or played (as in the chat), not as its text
   const { data: hist } = useQuery({
     queryKey: ['project-file-versions', projectId, file.id],
     queryFn: () => api<Versions>(`/projects/${projectId}/files/${file.id}/versions`),
@@ -378,7 +380,11 @@ export function FileBody({ projectId, file, onGone, onRevise, chrome, initialSli
           </div>
         ) : image ? (
           <div className={cn(chrome && 'mx-auto flex max-w-4xl justify-center p-6')}>
-            <img src={`/api/uploads/${file.id}`} alt={file.path} className="mx-auto max-h-[75vh] max-w-full rounded-lg border object-contain" />
+            {file.mime.startsWith('video/') ? (
+              <video src={`/api/uploads/${file.id}`} controls autoPlay className="mx-auto max-h-[75vh] max-w-full rounded-lg border" />
+            ) : (
+              <img src={`/api/uploads/${file.id}`} alt={file.path} className="mx-auto max-h-[75vh] max-w-full rounded-lg border object-contain" />
+            )}
           </div>
         ) : error ? (
           <p className={cn('text-sm text-muted-foreground', chrome && 'p-6')}>{error.message}</p>
@@ -551,7 +557,7 @@ export function FileBody({ projectId, file, onGone, onRevise, chrome, initialSli
                           <Pencil /> Edit source
                         </DropdownMenuItem>
                       )}
-                      {file.ai && !old && (
+                      {file.ai && !old && !file.mime.startsWith('video/') && (
                         <DropdownMenuItem onSelect={async () => (await fileToSource(projectId, file.id)) && onGone()}>
                           <FileInput /> Use as a source
                         </DropdownMenuItem>
@@ -593,7 +599,7 @@ export function FileBody({ projectId, file, onGone, onRevise, chrome, initialSli
             <Download /> Download
           </a>
         </Button>
-        {file.ai && !old && draft === null && (
+        {file.ai && !old && draft === null && !file.mime.startsWith('video/') && ( // a model reads no video
           <Button
             variant="outline"
             size="sm"

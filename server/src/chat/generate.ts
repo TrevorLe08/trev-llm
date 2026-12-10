@@ -15,6 +15,7 @@ import { SKILL_TOKEN } from '../tools/skills.ts';
 import { AUTO_COMPACT_RATIO, aboutUser, estMessages, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
 import { chatPictures, folderPictures, imageTool, saveUpload, trevPictures } from './images.ts';
+import { videoTool } from './videos.ts';
 import { NOT_RUN, midRun, thoughtOf, toApiMessages, toolCallParams } from './history.ts';
 import { sendAssistantThoughts, vendorOf } from '../models/vendors.ts';
 import { checkCites, flagSuspectCites, getNotebook, notebookContext, notebookTools, withFound, type Cite, type NotebookPlan } from './notebooks.ts';
@@ -166,7 +167,7 @@ export const SKILL_ASKED = /\bskills?\b|skill\.md|kỹ năng/i;
 // with it. A picture saved in a Trev is the Trev's file instead.
 const created = (rounds: Round[]) =>
   loadAttachments(
-    rounds.flatMap((r) => r.calls.flatMap((c) => ((c.name === 'create_file' || c.name === 'image_create') && c.status === 'done' && c.file && !get('SELECT 1 FROM project_files WHERE attachment_id = ?', c.file.id) ? [c.file.id] : []))),
+    rounds.flatMap((r) => r.calls.flatMap((c) => ((c.name === 'create_file' || c.name === 'image_create' || c.name === 'video_create') && c.status === 'done' && c.file && !get('SELECT 1 FROM project_files WHERE attachment_id = ?', c.file.id) ? [c.file.id] : []))),
   ).map(({ id, name, mime }) => ({ id, name, mime }));
 
 // Streams one assistant reply under `parentId` as SSE:
@@ -422,7 +423,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const mustPlan = !!agent && planTask && !planShown;
     // a notebook's or Trev's tools; an agent run may have one of them to read from, besides its folder
     const attachedTools = () =>
-      conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false, assistantId), ...(agent ? [] : imageTool(trevPictures(conv.project_id), conv))]
+      conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false, assistantId), ...(agent ? [] : [...imageTool(trevPictures(conv.project_id), conv), ...videoTool(trevPictures(conv.project_id), conv)])]
       : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites, () => info?.vision !== false, conv), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui, conv), ...(localOnlyMode() ? [] : [findSourcesTool(conv.notebook_id, () => ({ provider, model }))])]
       : [];
     // an agent reads the web, unless nothing may leave this computer (local-only mode, or a local-only Trev attached)
@@ -525,8 +526,11 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             ...imageTool(hasFolders ? folderPictures(dirs) : chatPictures(conv.id), conv, {
               approval: () => (mustPlan ? `${PLAN_KEY}image_create` : liveApproval() === 'ask' ? 'image_create' : null),
             }),
+            ...videoTool(hasFolders ? folderPictures(dirs) : chatPictures(conv.id), conv, {
+              approval: () => (mustPlan ? `${PLAN_KEY}video_create` : liveApproval() === 'ask' ? 'video_create' : null),
+            }),
           ]
-      : [...(conv.project_id || conv.notebook_id ? attachedTools() : [createFileTool(), ...imageTool(chatPictures(conv.id), conv)]), ...(uiLazy ? [uiFormatTool()] : [])],
+      : [...(conv.project_id || conv.notebook_id ? attachedTools() : [createFileTool(), ...imageTool(chatPictures(conv.id), conv), ...videoTool(chatPictures(conv.id), conv)]), ...(uiLazy ? [uiFormatTool()] : [])],
     );
     const useTools = !!toolset?.defs.length;
     // tools that only show a picture, left out for a model that cannot see one: known only once the model is (Auto picks
@@ -1039,7 +1043,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             send('note', { content: round.content });
           }
           // "Drawing it now, wait…" written before image_create: the picture shows it, the words only clutter the reply
-          if (calls.every((c) => c.name === 'image_create')) round.content = '';
+          if (calls.every((c) => c.name === 'image_create' || c.name === 'video_create')) round.content = '';
           // a model (or gateway) may give two calls the same id: each gets its own, or the second would take the first's result
           round.calls = calls.map((c) => {
             const id = c.id && !usedIds.has(c.id) ? c.id : randomUUID();

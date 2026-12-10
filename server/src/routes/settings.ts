@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { ASPECTS, ImageChoice, defaultAspect, setDefaultAspect, imageChoice, imageModels, makeImage, setImageChoice } from '../chat/images.ts';
+import { MAX_SECONDS, MIN_SECONDS, RESOLUTIONS, VIDEO_ASPECTS, VideoChoice, makeVideo, setVideoChoice, videoChoice, videoModels } from '../chat/videos.ts';
+import { ASPECTS, PICTURE_SIZES, ImageChoice, saveUpload, defaultAspect, setDefaultAspect, imageChoice, imageModels, makeImage, setImageChoice } from '../chat/images.ts';
 import { checkPaidRequest } from '../chat/paid-guard.ts';
 import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.ts';
 import { streamRound } from '../chat/stream.ts';
@@ -153,6 +154,7 @@ settings.get('/embedding', (_req, res) => {
 const TABS = {
   embedding: { list: embeddingModels, saved: embedChoice },
   image: { list: imageModels, saved: imageChoice },
+  video: { list: videoModels, saved: videoChoice },
   voice: { list: voiceModels, saved: voiceChoice },
   title: { list: titleModels, saved: titleChoice },
   decision: { list: decisionModels, saved: decisionChoice },
@@ -278,6 +280,7 @@ settings.delete('/endpoints/:id', (req, res) => {
 // Endpoints typed on a tab before there were sub providers become sub providers; an embedding model's vectors move with it.
 for (const [saved, save] of [
   [imageChoice, setImageChoice],
+  [videoChoice, setVideoChoice],
   [voiceChoice, setVoiceChoice],
 ] as const) {
   const c = saved();
@@ -419,10 +422,31 @@ settings.put('/image', (req, res) => {
 
 // One picture to see what the model makes, not kept.
 settings.post('/image/test', async (req, res) => {
-  const b = z.object({ choice: ImageChoice, prompt: z.string().trim().min(1).max(4000), aspect: z.enum(ASPECTS).default('1:1') }).parse(req.body);
+  const b = z.object({ choice: ImageChoice, prompt: z.string().trim().min(1).max(4000), aspect: z.enum(ASPECTS).default('1:1'), size: z.enum(PICTURE_SIZES).default('1K') }).parse(req.body);
   try {
-    const p = await makeImage(withSavedKey(b.choice, imageChoice())!, { prompt: b.prompt, aspect: b.aspect }, AbortSignal.timeout(180_000));
+    const p = await makeImage(withSavedKey(b.choice, imageChoice())!, { prompt: b.prompt, aspect: b.aspect, size: b.size }, AbortSignal.timeout(180_000));
     res.json({ url: `data:${p.mime};base64,${Buffer.from(p.bytes).toString('base64')}`, bytes: p.bytes.length });
+  } catch (err) {
+    throw new HttpError(400, friendlyError(err, b.choice.model));
+  }
+});
+
+// The model video_create films with (chat/videos.ts). Checked only when tried: each clip costs money.
+settings.get('/video', (_req, res) => void res.json({ choice: publicChoice(videoChoice()) }));
+settings.put('/video', (req, res) => {
+  const choice = withSavedKey(z.object({ choice: VideoChoice.nullable() }).parse(req.body).choice, videoChoice());
+  if (choice) assertMayUse(choiceProvider(choice));
+  setVideoChoice(choice);
+  res.json({ choice: publicChoice(videoChoice()) });
+});
+// One clip to see what the model makes, kept as an upload so the page can play it (a data: URL of a long clip is too big).
+settings.post('/video/test', async (req, res) => {
+  const b = z
+    .object({ choice: VideoChoice, prompt: z.string().trim().min(1).max(4000), seconds: z.number().int().min(MIN_SECONDS).max(MAX_SECONDS).default(5), resolution: z.enum(RESOLUTIONS).default('720p'), aspect: z.enum(VIDEO_ASPECTS).default('16:9') })
+    .parse(req.body);
+  try {
+    const v = await makeVideo(withSavedKey(b.choice, videoChoice())!, { prompt: b.prompt, seconds: b.seconds, resolution: b.resolution, aspect: b.aspect }, AbortSignal.timeout(900_000));
+    res.json({ url: `/api/uploads/${saveUpload(`test${v.mime === 'video/webm' ? '.webm' : '.mp4'}`, v)}`, bytes: v.bytes.length, usd: v.usd });
   } catch (err) {
     throw new HttpError(400, friendlyError(err, b.choice.model));
   }

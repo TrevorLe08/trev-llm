@@ -5,6 +5,7 @@ import { CUSTOM, EP, endpoints } from '../models/endpoint.ts';
 import { ALL, listSettings, saveSettings } from '../models/model-settings.ts';
 import { getProvider } from '../models/providers.ts';
 import { Params } from '../chat/schema.ts';
+import { RESOLUTIONS } from '../chat/videos.ts';
 
 export const modelSettings = Router();
 
@@ -28,14 +29,15 @@ const assertOwner = (id: string) => {
 
 // What models cost (USD per million tokens, and per call for one that counts no tokens: a picture), for the cost shown
 // under replies and on the Usage page; the client works it out from the tokens and calls.
-const listPrices = () => all('SELECT provider_id AS providerId, model, input, cached, output, per_call AS perCall FROM model_prices');
+const listPrices = () =>
+  all<Record<string, unknown> & { perSecond: string | null }>('SELECT provider_id AS providerId, model, input, cached, output, per_call AS perCall, picture, per_second AS perSecond FROM model_prices').map((p) => ({ ...p, perSecond: p.perSecond ? JSON.parse(p.perSecond) : null }));
 modelSettings.get('/model-prices', (_req, res) => void res.json(listPrices()));
 
-// Several models of one provider at once; price null: forget it. perCall left out keeps the one saved (a model's
+// Several models of one provider at once; price null: forget it. perCall or picture left out keeps the one saved (a model's
 // Settings sends only the token prices).
 modelSettings.put('/model-prices', (req, res) => {
   const usd = z.number().min(0).max(10_000);
-  const price = z.object({ input: usd, cached: usd.nullable(), output: usd, perCall: usd.nullable().optional() }).nullable();
+  const price = z.object({ input: usd, cached: usd.nullable(), output: usd, perCall: usd.nullable().optional(), picture: usd.nullable().optional(), perSecond: z.partialRecord(z.enum([...RESOLUTIONS, '*']), usd).nullable().optional() }).nullable();
   const b = z.object({ providerId: z.string().min(1), prices: z.array(z.object({ model: z.string().min(1), price })).max(1000) }).parse(req.body);
   assertOwner(b.providerId);
   tx(() => {
@@ -44,10 +46,13 @@ modelSettings.put('/model-prices', (req, res) => {
         run('DELETE FROM model_prices WHERE provider_id = ? AND model = ?', b.providerId, p.model);
         continue;
       }
-      const perCall = p.price.perCall !== undefined ? p.price.perCall : (get<{ per_call: number | null }>('SELECT per_call FROM model_prices WHERE provider_id = ? AND model = ?', b.providerId, p.model)?.per_call ?? null);
+      const was = get<{ per_call: number | null; picture: number | null; per_second: string | null }>('SELECT per_call, picture, per_second FROM model_prices WHERE provider_id = ? AND model = ?', b.providerId, p.model);
+      const perCall = p.price.perCall !== undefined ? p.price.perCall : (was?.per_call ?? null);
+      const picture = p.price.picture !== undefined ? p.price.picture : (was?.picture ?? null);
+      const perSecond = p.price.perSecond !== undefined ? (p.price.perSecond && Object.keys(p.price.perSecond).length ? JSON.stringify(p.price.perSecond) : null) : (was?.per_second ?? null);
       run(
-        'INSERT INTO model_prices (provider_id, model, input, cached, output, per_call) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (provider_id, model) DO UPDATE SET input = excluded.input, cached = excluded.cached, output = excluded.output, per_call = excluded.per_call',
-        b.providerId, p.model, p.price.input, p.price.cached, p.price.output, perCall,
+        'INSERT INTO model_prices (provider_id, model, input, cached, output, per_call, picture, per_second) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (provider_id, model) DO UPDATE SET input = excluded.input, cached = excluded.cached, output = excluded.output, per_call = excluded.per_call, picture = excluded.picture, per_second = excluded.per_second',
+        b.providerId, p.model, p.price.input, p.price.cached, p.price.output, perCall, picture, perSecond,
       );
     }
   });

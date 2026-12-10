@@ -13,7 +13,7 @@ import { startOcr } from '../rag/ocr.ts';
 
 export const uploads = Router();
 
-const IMAGE = /^image\/(png|jpeg|webp|gif)$/;
+const IMAGE = /^(image\/(png|jpeg|webp|gif)|video\/(mp4|webm))$/; // and the clips video_create made
 const LEGACY_OFFICE = /\.(doc|xls|ppt)$/i;
 // Sizes a PC reads safely: pdf.js holds a few times the file in memory while it reads it, so files are read one at a
 // time; past MAX_PAGES a book is better split (its OCR alone would take hours). The client checks the same sizes.
@@ -209,7 +209,7 @@ uploads.get('/:id/download', (req, res) => {
   res.sendFile(path.join(UPLOAD_DIR, a.id));
 });
 
-// Only images are served back (for thumbnails); serving uploaded HTML from our origin would be an XSS hole.
+// Only images and videos are served back (to show them); serving uploaded HTML from our origin would be an XSS hole.
 uploads.get('/:id', (req, res) => {
   const a = get<AttachmentRow>('SELECT * FROM attachments WHERE id = ?', req.params.id);
   if (!a || !IMAGE.test(a.mime)) throw new HttpError(404, 'File not found');
