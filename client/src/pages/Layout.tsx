@@ -13,6 +13,7 @@ import Sidebar from '@/components/layout/Sidebar.tsx';
 import LockScreen from '@/components/privacy/LockScreen.tsx';
 import { RightClickMenu } from '@/components/layout/RightClickMenu.tsx';
 import { useChromiumPrompt } from '@/api/chromium.ts';
+import { useHotkeys } from '@/state/hotkeys.ts';
 
 // App shell shared by every page: sidebar, the routed page, dialogs and toasts.
 export function Layout() {
@@ -32,6 +33,7 @@ export function Layout() {
   useEffect(() => void document.documentElement.classList.toggle('dark', dark), [dark]);
   const locked = useStore((s) => s.locked);
   useChromiumPrompt(!locked); // asks to download the app's browser when a feature needs it
+  const hotkeys = useHotkeys();
   const { pathname } = useLocation();
   useEffect(() => void closeDrawer(), [pathname]); // narrow: opening a chat or page shows it
 
@@ -59,7 +61,7 @@ export function Layout() {
               className="absolute top-2 left-2.5 z-20 bg-background/70 text-muted-foreground backdrop-blur-sm hover:bg-accent/80 hover:text-foreground"
               onClick={toggleSidebar}
               aria-label="Open sidebar"
-              title="Open sidebar (Ctrl+B)"
+              title={`Open sidebar (${hotkeys.sidebar.join('+')})`}
             >
               <PanelLeftOpen />
             </Button>
