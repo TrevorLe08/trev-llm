@@ -1406,3 +1406,36 @@ test('agent commands and skill scripts do not get variables named like keys, tok
   assert.equal(process.env.GITHUB_TOKEN, 'x'); // the app's own env is left as it was
   assert.deepEqual(withoutSecrets({ API_KEY: 'a', HOME: 'h', session_id: 's' }), { HOME: 'h' });
 });
+
+test('the browser opens a site of the web only once the user says yes to it, also in Auto edits, and never in Local only mode', async () => {
+  const { decide } = await import('../../src/tools/index.ts');
+  const { setLocalOnlyMode } = await import('../../src/chat/privacy.ts');
+  const conv = await newRun({ agent: { approval: 'edits' } });
+  const tool = (name: string) => JSON.stringify(seen[0].tools!.find((t) => t.function.name === name));
+  reply = (b) => (b.messages.at(-1)?.role === 'tool' ? { call: { name: 'finish', args: { summary: 'ok' } } } : { call: { name: 'browser_open', args: { url: 'https://example.com/' } } });
+  seen.length = 0;
+  const running = ask(conv.id, 'Open https://example.com in the browser');
+  let replyId = '';
+  for (let i = 0; i < 50 && !replyId; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    replyId = (await (await fetch(`${base}/conversations/${conv.id}`)).json()).active ?? '';
+  }
+  await untilAsked(replyId); // Auto edits lets the browser through on this computer, not to a site of the web
+  decide(`${replyId}/c1`, 'deny');
+  await running;
+  assert.match(tool('browser_open'), /or a page of the web that needs one/);
+  assert.match(tool('screenshot'), /or of a page of the web/);
+  assert.equal((await lastReply(conv.id)).steps[0].calls[0].status, 'denied');
+
+  setLocalOnlyMode(true);
+  try {
+    seen.length = 0;
+    await ask(conv.id, 'Open https://example.com in the browser'); // nothing to ask: refused when run
+    assert.match(tool('browser_open'), /LOCALHOST AND WORKSPACE FILES ONLY \(the web is off: Local only mode\)/);
+    assert.doesNotMatch(tool('screenshot'), /page of the web/);
+    assert.ok(!seen[0].tools!.some((t) => t.function.name === 'web_fetch'));
+    assert.match(String(seen[1].messages.findLast((m) => m.role === 'tool')?.content), /the web is off for this chat \(Local only mode\)/);
+  } finally {
+    setLocalOnlyMode(false);
+  }
+});

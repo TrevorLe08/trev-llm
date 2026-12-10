@@ -4,8 +4,8 @@ import { pathToFileURL } from 'node:url';
 import type { Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
 import { PAGE, pagePicture } from '../chat/video-render.ts';
-import { inWorkspace, workspaceRoots } from './tools.ts';
-import { stopped } from './browser.ts';
+import { approvalOf, inWorkspace, workspaceRoots, type ApprovalSrc } from './tools.ts';
+import { siteOf, stopped, webHost } from './browser.ts';
 import { SCALE_PARAM, ZOOM_PARAM, scaleOf, scaledPicture, scaledText, zoomOf, zoomPicture, zoomText } from './zoom.ts';
 
 const PICTURES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
@@ -46,18 +46,18 @@ export const ownApp = (raw: string) => {
 const MAX_PICTURE = 5 * 1024 * 1024;
 
 // The agent's look at what it made: a page on this computer (a dev server, an HTML or SVG file of its folder) as a
-// headless browser shows it (chat/video-render.ts), or a picture file of its folder, sent to the model to see. Only
-// this computer's pages: it does not browse the web. `vision`: the model can see images.
-export function screenshotTool(dirs: string | string[] | null, vision: () => boolean): [string, Entry] {
+// headless browser shows it (chat/video-render.ts), or a picture file of its folder, sent to the model to see.
+// `web`: a page of the web too, its site asked for as web_fetch's (not in Local only mode). `vision`: the model can see images.
+export function screenshotTool(dirs: string | string[] | null, vision: () => boolean, web = false, approval: ApprovalSrc = 'ask'): [string, Entry] {
   const roots = workspaceRoots(dirs);
   return [
     'screenshot',
     {
       def: fn(
         'screenshot',
-        'See what you made: a picture of a page on this computer (a dev server at http://localhost:…, or an .html or .svg file of the working folder) as a browser shows it, with its script errors and failed loads; or a picture file of the folder (.png, .jpg, .gif, .webp). The image comes in the next message. Use it after changing a page, a layout or a chart, to check how it looks; start the dev server first if the page needs one. To read small text or check a detail, take it again with zoom on that part.',
+        `See what you made: a picture of a page on this computer (a dev server at http://localhost:…, or an .html or .svg file of the working folder)${web ? ', or of a page of the web (its site is asked for the first time)' : ''} as a browser shows it, with its script errors and failed loads; or a picture file of the folder (.png, .jpg, .gif, .webp). The image comes in the next message. Use it after changing a page, a layout or a chart, to check how it looks; start the dev server first if the page needs one. To read small text or check a detail, take it again with zoom on that part.`,
         {
-          target: { type: 'string', description: 'A local URL (e.g. http://localhost:5173/about) or a file path in the working folder' },
+          target: { type: 'string', description: `A local URL (e.g. http://localhost:5173/about)${web ? ', a web address (https://…)' : ''} or a file path in the working folder` },
           width: { type: 'number', description: 'Window width in pixels (default 1280; 390 to see it as on a phone)' },
           height: { type: 'number', description: 'Window height in pixels (default 800)' },
           whole_page: { type: 'boolean', description: 'The whole page down to 4000 px, not only the window (default false)' },
@@ -66,7 +66,11 @@ export function screenshotTool(dirs: string | string[] | null, vision: () => boo
         },
         ['target'],
       ),
-      approvalKey: () => null, // it only looks, and only at this computer
+      // it only looks; a site of the web is asked for by its name, as web_fetch (the same key), but in Full access
+      approvalKey: (a) => {
+        const host = web ? webHost(a.target) : null;
+        return host && approvalOf(approval) !== 'all' ? `agent:web:${host}` : null;
+      },
       run: async (a, signal) => {
         if (!vision()) return { ok: false, text: 'This model cannot see images: check the page with run_command (a test, curl) or by reading its files.' };
         const target = String(a.target ?? '').trim();
@@ -82,9 +86,10 @@ export function screenshotTool(dirs: string | string[] | null, vision: () => boo
           return { ok: true, text: `${text}${scaledText(p, scale)}${after}`, image: { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${Buffer.from(p.jpeg).toString('base64')}` } } };
         };
         let url: string;
+        const host = webHost(target);
         if (/^https?:\/\//i.test(target)) {
-          if (!LOCAL.test(new URL(target).hostname)) return { ok: false, text: 'Only pages on this computer (localhost, 127.0.0.1) can be photographed, not the web.' };
           if (ownApp(target)) return { ok: false, text: "This is the app's own page: the agent does not look at the app it runs in." };
+          if (host && !web) return { ok: false, text: 'Only pages on this computer (localhost, 127.0.0.1) can be photographed: the web is off for this chat (Local only mode).' };
           url = target;
         } else {
           if (!roots.length) return { ok: false, text: 'This run has no working folder: give a local URL (http://localhost:…).' };
@@ -102,8 +107,9 @@ export function screenshotTool(dirs: string | string[] | null, vision: () => boo
         }
         const width = Math.min(2560, Math.max(320, Number(a.width) || 1280));
         const height = Math.min(2000, Math.max(240, Number(a.height) || 800));
-        // a redirect or link to the web or to the app itself, and files outside the folder, are not loaded (as browser_open)
-        const shot = await pagePicture(url, { width, height, whole: a.whole_page === true || a.whole_page === 'true' }, signal, (u, main) => stopped(u, main, dirs));
+        // a redirect or link to another site or to the app itself, and files outside the folder, are not loaded (as browser_open)
+        const sites = host ? new Set([siteOf(host)]) : undefined;
+        const shot = await pagePicture(url, { width, height, whole: a.whole_page === true || a.whole_page === 'true' }, signal, (u, main) => stopped(u, main, dirs, sites));
         const problems = shot.problems.length ? `\nWhat went wrong on the page:\n${shot.problems.map((p) => `- ${p}`).join('\n')}` : '\nNo script errors or failed loads.';
         if (zoom) return closer(shot.jpeg, problems);
         if (scale < 1) return smaller(shot.jpeg, `${target} at ${width}×${shot.height} is shown in the next message.`, problems);

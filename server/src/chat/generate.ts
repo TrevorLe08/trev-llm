@@ -463,11 +463,11 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       : agent
         ? [
             ...agentTools(folders, liveApproval, mustPlan, check),
-            screenshotTool(folders, () => info?.vision !== false), // to see the pages it made
+            screenshotTool(folders, () => info?.vision !== false, web, liveApproval), // to see the pages it made (and of the web)
             // and to click through them: when the task asks for it, or a browser was already used in this chat
             // any message of the chat: after a plan, the user's "Proceed" names no page, though the task did
             ...(history.some((m) => (m.role === 'user' && BROWSER_ASKED.test(m.content)) || m.steps_json?.includes('"browser_'))
-              ? browserTools(folders, liveApproval, mustPlan, () => info?.vision !== false, conv.id)
+              ? browserTools(folders, liveApproval, mustPlan, () => info?.vision !== false, conv.id, web)
               : []),
             // a subagent reads the folder in a context of its own; a run in the app only has nothing for one to read.
             // Only when the user's last message asks for subagents, or the run is Ultracode (ULTRA_SPLIT says when to use one).

@@ -379,7 +379,7 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
             onFocus={(e) => (setDraft(url), e.target.select())}
             onBlur={() => setDraft(null)}
             onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.blur()}
-            placeholder="localhost:5173, or a file of the folder (index.html)"
+            placeholder="localhost:5173, https://…, or a file of the folder (index.html)"
             aria-label="Address"
             title={url}
             spellCheck={false}
@@ -396,7 +396,7 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
             <Globe className="size-8" />
             <span className="text-base font-medium text-foreground">New tab</span>
             <ServerList conversationId={conversationId} jobs={jobs} busy={busy} className="max-w-md" />
-            Type an address on this computer (localhost:5173) or a file of the folder (index.html) above.
+            Type an address above: on this computer (localhost:5173), of the web (https://…, not in Local only mode), or a file of the folder (index.html).
           </div>
         ) : native ? (
           // the desktop webview's place; the still picture shows while the app covers it
@@ -455,7 +455,7 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted-foreground">
             {working ? <Spinner kind="tool" className="size-6" /> : <Globe className="size-6" />}
             {!working && <ServerList conversationId={conversationId} jobs={jobs} busy={busy} className="max-w-md" />}
-            {working ? 'Opening the page…' : 'No page is open. Type an address on this computer, or a file of the folder, above.'}
+            {working ? 'Opening the page…' : 'No page is open. Type an address (localhost, https://…) or a file of the folder above.'}
           </div>
         )}
         {/* what it does now, or thinks: at the top, wrapped, never cut by the edge */}

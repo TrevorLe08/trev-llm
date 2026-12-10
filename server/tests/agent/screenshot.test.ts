@@ -109,3 +109,23 @@ test('scale: a picture sent smaller says how to turn its pixels back; out-of-ran
   const z = await run({ target: 'wide.png', zoom: [0, 0, 100, 50], scale: 0.5 });
   assert.match(z.text, /enlarged/);
 });
+
+test('screenshot with the web on: a site is asked for by name and photographed; off in Local only mode', async () => {
+  const tool = (web: boolean, approval: 'ask' | 'all' = 'ask') => screenshotTool(work, () => true, web, approval)[1];
+  assert.equal(tool(true).approvalKey({ target: 'https://example.com/' }), 'agent:web:example.com');
+  assert.equal(tool(true, 'all').approvalKey({ target: 'https://example.com/' }), null);
+  assert.equal(tool(true).approvalKey({ target: 'http://localhost:5173/' }), null);
+  assert.equal(tool(false).approvalKey({ target: 'https://example.com/' }), null); // refused when run, nothing to ask
+  assert.match((await tool(false).run({ target: 'https://example.com' } as never, new AbortController().signal)).text, /the web is off for this chat/);
+  if (!browser) return;
+  const http = await import('node:http');
+  const site = http.createServer((_q, res) => res.end('<title>Site</title><h1>Hello web</h1>'));
+  await new Promise<void>((ok) => site.listen(0, '127.0.0.2', ok));
+  try {
+    const shot = await tool(true).run({ target: `http://127.0.0.2:${(site.address() as { port: number }).port}/` } as never, new AbortController().signal);
+    assert.equal(shot.ok, true, shot.text);
+    assert.match(shot.text, /is shown in the next message\.\nNo script errors/);
+  } finally {
+    site.close();
+  }
+});
