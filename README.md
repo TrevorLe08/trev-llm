@@ -91,9 +91,7 @@ It is a web app served from your own computer (a Node.js server and a React page
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark, frosted side panels; your own palette, font and background picture or looping video; **Lite mode** for slower computers |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides in Vietnamese and English |
 
-## What's new since 1.4.0
-
-Not released yet: these come with the next version.
+## What's new in 1.5.0
 
 - **Trev files that keep versions:** a file the AI wrote gets a new version when it changes (up to 50), instead of a copy. It opens beside the chat (full screen with Ctrl + Shift + \\), where you go back through versions, restore one, **Undo** the last change and **Download** it as Word, PDF or Markdown.
 - **Edit in place:** documents open in the rich note editor (tables you can sort, checklists, **/Image** pictures that go into Word and PDF), spreadsheets as cells with formulas computed, slides as slides to reorder, copy or remove. Saving keeps what you did not touch as it was written.
@@ -115,6 +113,8 @@ Not released yet: these come with the next version.
 - **MCP:** servers connect when the app starts, so the first chat no longer waits for them; a big server's tools are sent as names first, with their arguments read only when used.
 - **Interactive answers** are drawn more often again, with practice problems after something you study.
 - **Search** of chats and usage matches letters with or without accents.
+- **Your own shortcuts:** in **Help → Keyboard shortcuts**, click the keys of a **Getting around** shortcut (search, new chat, Chat, Agent, sidebar) and press new ones; ↺ puts back the default.
+- **`pnpm dev`** opens the page once the API listens, so a page left open no longer fills the console with proxy errors at start.
 
 ## What's new in 1.4.0
 

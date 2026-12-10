@@ -90,9 +90,7 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; **Lite mode** cho máy yếu |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
 
-## Có gì mới từ sau 1.4.0
-
-Chưa phát hành: những thứ này sẽ có trong bản tới.
+## Có gì mới ở 1.5.0
 
 - **File Trev có phiên bản:** file do AI viết, khi đổi sẽ thành phiên bản mới (tối đa 50) thay vì bản sao. File mở cạnh khung chat (toàn màn hình bằng Ctrl + Shift + \\), ở đó bạn xem lại các phiên bản, khôi phục một bản, **Undo** lần sửa gần nhất và **Download** thành Word, PDF hoặc Markdown.
 - **Sửa tại chỗ:** văn bản mở trong trình soạn ghi chú (bảng sắp xếp được, checklist, ảnh chèn bằng **/Image** vào được Word và PDF), bảng tính mở thành ô có tính công thức, slide mở thành từng slide để đổi thứ tự, nhân bản hay xoá. Khi lưu, phần bạn không đụng tới giữ nguyên như đã viết.
@@ -114,6 +112,8 @@ Chưa phát hành: những thứ này sẽ có trong bản tới.
 - **MCP:** server kết nối ngay khi app khởi động, nên chat đầu tiên không phải chờ; server nhiều tool thì gửi tên trước, chỉ đọc tham số khi dùng tới.
 - **Giao diện thông minh** lại được vẽ thường hơn, kèm bài luyện tập sau phần bạn đang học.
 - **Tìm kiếm** chat và usage khớp chữ có dấu hay không dấu.
+- **Phím tắt của riêng bạn:** ở **Help → Keyboard shortcuts**, bấm vào phím của một phím tắt trong **Đi lại trong app** (tìm kiếm, chat mới, Chat, Agent, thanh bên) rồi nhấn tổ hợp mới; ↺ đưa về phím mặc định.
+- **`pnpm dev`** chỉ mở trang khi API đã chạy, nên trang để mở sẵn không còn làm console đầy lỗi proxy lúc khởi động.
 
 ## Có gì mới ở 1.4.0
 
