@@ -185,12 +185,15 @@ export function toolAction(c: ToolCall): ToolAction {
     // an agent's hands on a local page (server agent/browser.ts): the step's own description when it gave one, else what
     // the result says it did (a click's and a typing's result starts with what it was on)
     case 'browser_open':
+      if (!a.url && a.tab) return browserStep(c, a.tab === 'list' ? { kind: 'read', verb: 'Listed the tabs of', target: 'the browser' } : { kind: 'other', verb: a.tab === 'close' ? 'Closed' : 'Went to', target: a.tab === 'close' ? 'the tab' : `tab ${str(a.tab)}` });
       if (!a.url) return browserStep(c, { kind: 'other', verb: 'Resized the page to', target: a.device ? str(a.device) : `${str(a.width)}×${str(a.height)}` });
       return browserStep(c, { kind: 'read', verb: 'Opened page', target: str(a.url), noun: 'page' });
     case 'browser_snapshot':
       return browserStep(c, { kind: 'read', verb: a.zoom ? 'Zoomed into' : a.look === true ? 'Looked at' : 'Read', target: a.zoom ? `the open page ${zoomAt(a.zoom)}` : 'the open page', noun: 'page' });
     case 'ui_format': // a model on this computer reads the shapes of the blocks it is about to draw (server chat/ui-blocks.ts)
       return { kind: 'read', verb: 'Read the layout of', target: Array.isArray(a.types) ? a.types.map(str).join(', ') : 'a block' };
+    case 'browser_find':
+      return browserStep(c, { kind: 'search', verb: 'Found on page', target: `"${str(a.text)}"` });
     case 'browser_inspect':
       return browserStep(c, { kind: 'read', verb: a.kind === 'network' ? 'Checked the requests of' : 'Checked the console of', target: 'the open page', noun: 'page' });
     case 'screenshot': // zoom: a part up close (server agent/zoom.ts)

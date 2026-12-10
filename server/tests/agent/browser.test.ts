@@ -328,3 +328,76 @@ test('browser with the web on: a site is asked for by name, its links to another
     other.close();
   }
 });
+
+test('browser: the page is read as an outline with the numbers in place, and browser_find finds a word on a long page', { skip: !browser && 'no Edge or Chrome here' }, async () => {
+  writeFileSync(
+    path.join(work, 'outline.html'),
+    `<title>Shop</title>
+    <nav><a href="#home">Home</a> <a href="#cart">Cart</a></nav>
+    <h1>Shoes</h1>
+    <p>Fine shoes, as the study says[1].</p>
+    <ul><li>Red <b>runner</b></li><li>Blue<ul><li>Size 42</li></ul></li></ul>
+    <table><tr><th>Item</th><th>Price</th></tr><tr><td>Runner</td><td>$40</td></tr></table>
+    <p style="display:none">Hidden text</p><span aria-hidden="true">icon</span>
+    <button aria-label="Close"><svg></svg></button> <a href="#vote"><span title="upvote" style="display:inline-block;width:10px;height:10px"></span></a> <a href="/logo"><img src="x.png" width="20" height="20"></a>
+    <h2>Checkout</h2>
+    <label>Email <input placeholder="you@mail"></label> <button>Pay now</button>
+    ${'<p>filler line</p>'.repeat(400)}
+    <h2>Help</h2><p>Need a refund? <a href="#refund">Ask for it</a></p>`,
+  );
+  const opened = await run('browser_open', { url: 'outline.html' });
+  assert.equal(opened.ok, true, opened.text);
+  assert.match(
+    opened.text,
+    /Text of the page:\n\(navigation\)\n\[1\] link "Home" \[2\] link "Cart"\n# Shoes\nFine shoes, as the study says\(1\)\.\n- Red runner\n- Blue\n {2}- Size 42\nItem \| Price\nRunner \| \$40\n\[3\] button "Close" \[4\] link "upvote" \[5\] link "to \/logo"\n## Checkout\nEmail \[6\] input text "Email" = "" \[7\] button "Pay now"\nfiller line/,
+  );
+  assert.doesNotMatch(opened.text, /Hidden text|icon/);
+  // past the cut: only what the text shown has not numbered is listed again
+  assert.match(opened.text, /More you can click or type in, not in the text above[^\n]*:\n\[8\] link "Ask for it"$/m);
+  assert.doesNotMatch(opened.text.split('More you can')[1], /Pay now/);
+
+  const found = await run('browser_find', { text: 'REFUND' });
+  assert.equal(found.text, 'Found "REFUND" on 1 line of Shop:\nNeed a refund? [8] link "Ask for it"   (under "Help")');
+  assert.match((await run('browser_find', { text: 'close' })).text, /^Found "close" on 1 line of Shop:\n\[3\] button "Close"/); // an icon button, by its name
+  assert.match((await run('browser_find', { text: 'nowhere' })).text, /^"nowhere" is not on the page/);
+  assert.match((await run('browser_click', { ref: 8 })).text, /^Clicked "Ask for it"\./); // the numbers find gave are the page's
+});
+
+test('browser: a page that opens a new tab takes the agent to it; a sign-in window answers its opener and closes, back to it', { skip: !browser && 'no Edge or Chrome here' }, async () => {
+  const http = await import('node:http');
+  const site = http.createServer((_q, res) => res.end('<title>Away</title>'));
+  await new Promise<void>((ok) => site.listen(0, '127.0.0.2', ok));
+  const away = `http://127.0.0.2:${(site.address() as { port: number }).port}/`;
+  writeFileSync(
+    path.join(work, 'opener.html'),
+    `<title>Opener</title><p id="r">waiting</p><script>addEventListener('message', (e) => (r.textContent = e.data))</script><a href="next.html" target="_blank">Next</a>
+    <button onclick="window.open('sign.html', 'sign', 'width=400,height=300')">Sign in</button><a href="${away}" target="_blank">Away</a>`,
+  );
+  writeFileSync(path.join(work, 'next.html'), '<title>Next</title><p>second page</p>');
+  writeFileSync(path.join(work, 'sign.html'), `<title>Sign</title><button onclick="opener.postMessage('signed in as Trev', '*'); window.close()">Allow</button>`);
+  const t = new Map(browserTools(work, 'all', false, () => false, 'pop-chat', true));
+  const go = (name: string, args: object) => t.get(name)!.run(args as never, new AbortController().signal);
+  try {
+    const opened = await go('browser_open', { url: 'opener.html' });
+    const next = await go('browser_click', { ref: ref(opened.text, 'link "Next"') });
+    assert.match(next.text, /^Clicked "Next"\.\nThe page opened a new tab: you are on it now[^\n]*\n\nNext · file:[\s\S]*second page/);
+    assert.match((await go('browser_open', { tab: 'list' })).text, /^Open tabs \(\* the one you are on\):\n {2}tab \d+: Opener · file:.*opener\.html\n\* tab \d+: Next · /);
+    assert.match((await go('browser_open', { tab: 'close' })).text, /^Closed the tab\.[\s\S]*\n\nOpener · file:/);
+    assert.equal((await go('browser_open', { tab: '99' })).ok, false);
+
+    // a sign-in window: it answers the page that opened it (window.opener, as OAuth does) and closes itself
+    const sign = await go('browser_click', { ref: ref(opened.text, 'button "Sign in"') });
+    assert.match(sign.text, /The page opened a new tab[\s\S]*\n\nSign · file:/);
+    const done = await go('browser_click', { ref: ref(sign.text, 'button "Allow"') });
+    assert.match(done.text, /The tab file:.*sign\.html closed itself; you are back on the page before it\.\n\nOpener · file:[\s\S]*signed in as Trev/);
+    assert.equal((await pageState('pop-chat')).tabs?.length, 1);
+
+    // a new tab on a site not asked for is closed, and the agent stays where it was
+    const stopped = await go('browser_click', { ref: ref(done.text, 'link "Away"') });
+    assert.match(stopped.text, /The page opened a new tab at http:\/\/127\.0\.0\.2:\d+\/, which was closed: 127\.0\.0\.2 is another site[\s\S]*\n\nOpener · file:/);
+    assert.equal((await pageState('pop-chat')).tabs?.length, 1);
+  } finally {
+    await closeBrowser('pop-chat');
+    site.close();
+  }
+});
