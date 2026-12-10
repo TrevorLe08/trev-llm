@@ -188,7 +188,7 @@ test('search finds a chat by its title or a message in any case, accents include
   assert.ok(!(await find('1_0')).includes(b)); // _ is not "any letter"
 });
 
-test('every chat is told it runs in Trev LLM; Help is a tool only when the message is about the app', async () => {
+test('every chat is told it runs in Trev LLM; its Help is a tool only when the message names Trev LLM', async () => {
   const conv = await newChat();
   answer = () => ['Ok'];
   const tools = (b: Body) => ((b as Body & { tools?: { function: { name: string } }[] }).tools ?? []).map((t) => t.function.name);
@@ -198,6 +198,9 @@ test('every chat is told it runs in Trev LLM; Help is a tool only when the messa
   assert.match(sys, /^You run inside Trev LLM, .*Notebooks .*Agent .*This is a plain chat\./s);
   assert.ok(tools(seen.at(-1)!).length > 0, 'this chat has tools');
   assert.ok(!tools(seen.at(-1)!).includes('app_help'));
-  await post(`/conversations/${conv}/messages`, { ...model, content: 'How do I make a podcast in a notebook?' });
+  // while coding, "this app" and its settings or help are the user's own app: no Help of Trev LLM
+  await post(`/conversations/${conv}/messages`, { ...model, content: 'The settings page of this app crashes, help me fix the app' });
+  assert.ok(!tools(seen.at(-1)!).includes('app_help'));
+  await post(`/conversations/${conv}/messages`, { ...model, content: 'Làm podcast trong Trev LLM thế nào?' });
   assert.ok(tools(seen.at(-1)!).includes('app_help'));
 });

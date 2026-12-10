@@ -29,13 +29,14 @@ const HERE: Record<AppMode, string> = {
 export const appLine = (mode: AppMode) =>
   "You run inside Trev LLM, an app on the user's computer with four places: Chat (plain chats), Trevs (projects: files and instructions the AI reads in each of their chats), " +
   'Notebooks (study and research over sources, with a Studio that makes podcasts, videos, slides, quizzes, mind maps and more) and Agent (runs that work in folders: code, commands, a browser). ' +
-  `Pictures, videos and voices come from the models set under Manage → Models. ${HERE[mode]}`;
+  `Pictures, videos and voices come from the models set under Manage → Models. ${HERE[mode]} ` +
+  'When the user says "the app" or "this app" about code they work on, they mean their own project, not Trev LLM, unless they name Trev LLM.';
 
 export const appPrompt = (o: { app: boolean; skill: boolean }) =>
   [
     appLine('agent'),
-    o.app && 'app_overview lists what the user has in it: Trevs (projects), notebooks, MCP servers and skills.',
-    o.app && "app_help reads the app's Help guides: read the matching one before you explain how the app works or where to click, and say what it says rather than guess.",
+    o.app && 'app_overview lists what the user has in Trev LLM: Trevs (projects), notebooks, MCP servers and skills.',
+    o.app && "app_help reads Trev LLM's Help guides: read the matching one before you explain how Trev LLM works or where to click in it, and say what it says rather than guess. Both are about Trev LLM only, never about the user's own project.",
     o.skill && 'skill_create makes a skill (SKILL.md with optional scripts/ and references/) in Manage → Skills. Make one when the user asks, or offer it for a task they will repeat. Then test its scripts with skill_run and fix them until they work. To change a skill, read it with skill_read and save each file you change with skill_write; its other files stay.',
   ]
     .filter(Boolean)
@@ -62,7 +63,7 @@ export function appHelpTool(): [string, Entry] {
     {
       def: fn(
         'app_help',
-        `Read one of the app's Help guides (Markdown). Read the matching one before you explain how the app works or where to click, and say what it says rather than guess. Guides: ${guides.join(', ')} ("projects" is about Trevs).`,
+        `Read one of Trev LLM's Help guides (Markdown). Only for questions about Trev LLM itself, the app you run in, never about an app the user builds or any other app. Read the matching one before you explain how Trev LLM works or where to click in it, and say what it says rather than guess. Guides: ${guides.join(', ')} ("projects" is about Trevs).`,
         { guide: { type: 'string', enum: guides }, lang: { type: 'string', enum: ['en', 'vi'], description: 'Default en' } },
         ['guide'],
       ),

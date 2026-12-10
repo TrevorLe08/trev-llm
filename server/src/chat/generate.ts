@@ -160,7 +160,9 @@ export const SUBAGENT_ASKED = /sub[\s_-]?agents?/i;
 export const BROWSER_ASKED = /\b(browser|web|website|web ?page|web ?site|web ?app|html|css|game|localhost|https?:\/\/|url|click|log ?in|sign ?in|form|ui|frontend|front-end|dev server)\b|trình duyệt|trang web|giao diện|đăng nhập|trò chơi|bấm|nhấn/i;
 // A task about the app itself (its Trevs, notebooks, MCP, skills, Help): only then, or with no folder, does a run get
 // app_overview and app_help; a task about skills gets skill_create and skill_write. Their defs go with every round of a run.
-export const APP_ASKED = /\b(trevs?|notebooks?|mcp|skills?|help|settings?|manage|app)\b|trev llm|ứng dụng|cài đặt|hướng dẫn|cách dùng|sổ tay/i;
+// The message is about Trev LLM itself: it names the app, a Trev or MCP. Plain "app", "help" or "settings" are left out:
+// while the user codes, "this app" is their own.
+export const APP_ASKED = /trev[\s-]?llm|\btrevs?\b|\bmcp\b/i;
 export const SKILL_ASKED = /\bskills?\b|skill\.md|kỹ năng/i;
 
 // The files a reply made with create_file and the pictures of image_create: kept as its attachments, so they are deleted

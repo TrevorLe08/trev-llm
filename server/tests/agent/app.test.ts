@@ -25,7 +25,7 @@ test('a run gets the app tools and skill_create only when asked for, and their p
   assert.deepEqual([...new Map(appAgentTools({ approval: 'all', mustPlan: false, app: false, skill: false })).keys()], []);
   assert.deepEqual([...new Map(appAgentTools({ approval: 'all', mustPlan: false, app: false, skill: true })).keys()], ['skill_create', 'skill_write']);
   assert.equal(appPrompt({ app: false, skill: false }), appLine('agent'));
-  assert.match(appLine('agent'), /^You run inside Trev LLM, .*This is an Agent run\.$/);
+  assert.match(appLine('agent'), /^You run inside Trev LLM, .*This is an Agent run\. .*unless they name Trev LLM\.$/);
   assert.match(appPrompt({ app: true, skill: false }), /app_help reads/);
   assert.doesNotMatch(appPrompt({ app: true, skill: false }), /skill_create/);
 });
