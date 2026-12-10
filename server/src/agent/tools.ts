@@ -23,7 +23,6 @@ export const AgentOptions = z.object({
   maxSteps: z.number().int().min(0).max(100).default(0),
   maxTokens: z.number().int().min(0).max(10_000_000).refine((n) => n === 0 || n >= 10_000, 'at least 10,000, or 0 for no limit').default(0),
   maxUsd: z.number().positive().max(1000).optional(), // at the model's price (Models page, or the one the provider lists)
-  planFirst: z.boolean().default(false), // show the plan (ask_user) before changing anything
   planModel: z.string().trim().min(1).max(300).optional(), // the same provider's model for the planning rounds
   subModel: z.string().trim().min(1).max(300).optional(), // the same provider's model for the helpers (agent/sub.ts)
   notebooks: z.boolean().default(false), // it may change the user's notebooks; every run may read them (agent/notebooks.ts)
@@ -558,8 +557,7 @@ export function folderRuleItems(folders: string | string[] | null): { name: stri
 
 // Model-facing: what an agent run is told about its job and its folder (once per reply, so the start stays cached).
 // `dir` null: no folder, it works in the app only (its notebooks, Trevs, Help). `attached`: the notebook's or Trev's own lines, when the run
-// has one to read from (the notebooks' lines when it has them all). `planFirst`: the user wants to see the plan before
-// anything is changed.
+// has one to read from (the notebooks' lines when it has them all).
 // The user's local date, for plans and "since": e.g. Wednesday 11 November 2026.
 export const today = () => new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -584,14 +582,14 @@ function computer(roots: WorkspaceRoot[]) {
 
 // `notes`: it says in one sentence what it is about to do before its tool calls, as Claude Code does, for the user
 // following the run. Not for a small local model: told it may write text, Gemma 4 E4B wrote calls as text instead.
-export function agentPrompt(folders: string | string[] | null, attached = '', planFirst = false, notes = false) {
-  const { core, context } = agentParts(folders, attached, planFirst, notes);
+export function agentPrompt(folders: string | string[] | null, attached = '', notes = false) {
+  const { core, context } = agentParts(folders, attached, notes);
   return `${core}\n${context}`;
 }
 
 // `core` stays the same through a run and across days; `context` changes with the day, the rules files and the folder's
 // top level, so generate.ts puts it after the app's and the user's guidance, which then stay cached when it changes.
-export function agentParts(folders: string | string[] | null, attached = '', planFirst = false, notes = false) {
+export function agentParts(folders: string | string[] | null, attached = '', notes = false) {
   const roots = workspaceRoots(folders);
   const hasFolder = roots.length > 0;
   const multi = roots.length > 1;
@@ -614,11 +612,9 @@ export function agentParts(folders: string | string[] | null, attached = '', pla
     .join('\n');
   const core = [
     `# Agent\nYou work as an agent ${where}. Do the user's task yourself with the tools, step by step:`,
-    planFirst
-      ? `0. Plan first (the user turned it on): before you change anything, look at what you need (read, search, run checks), then write every step with todo_write (each step names the files it changes and how you will check it), and call ask_user with one short question whether to start, without "plan" (a plan document is only for /plan). Once they agree, send todo_write {"advance": true} with the call that starts each next step. A question or a check that changes nothing needs no todo list. Until they agree, every change and command asks the user first.`
-      : !hasFolder
-        ? '0. Plan: when the task needs more than one step, call todo_write in your first reply together with your first tool call, the steps in "todos", the first in_progress. Then put todo_write {"advance": true} in the reply that starts each next step, beside that step\'s call. A question gets no list. todo_write never asks the user and never ends your turn. Never write a plan for the user to approve (ask_user\'s "plan") unless they ran /plan: just do the task.'
-        : '0. Plan: when the task edits files or needs more than one command, call todo_write in your first reply together with your first tool call (e.g. with the first ws_read), the steps in "todos", the first in_progress. Then put todo_write {"advance": true} in the reply that starts each next step, beside that step\'s call. A question or a single command gets no list. todo_write never asks the user and never ends your turn. Never write a plan for the user to approve (ask_user\'s "plan") unless they ran /plan: just do the task.',
+    !hasFolder
+      ? '0. Plan: when the task needs more than one step, call todo_write in your first reply together with your first tool call, the steps in "todos", the first in_progress. Then put todo_write {"advance": true} in the reply that starts each next step, beside that step\'s call. A question gets no list. todo_write never asks the user and never ends your turn. Never write a plan for the user to approve (ask_user\'s "plan") unless they ran /plan: just do the task.'
+      : '0. Plan: when the task edits files or needs more than one command, call todo_write in your first reply together with your first tool call (e.g. with the first ws_read), the steps in "todos", the first in_progress. Then put todo_write {"advance": true} in the reply that starts each next step, beside that step\'s call. A question or a single command gets no list. todo_write never asks the user and never ends your turn. Never write a plan for the user to approve (ask_user\'s "plan") unless they ran /plan: just do the task.',
     hasFolder && '1. Look first: ws_list, ws_search and ws_read the files that matter. Never guess what a file holds.',
     // a model on Windows ran Select-String through run_command: a card to approve, a PowerShell start, output uncapped
     hasFolder && '   Look only with these tools, never with ls, dir, find, cat, type, Get-Content, grep, Select-String or findstr in run_command: they need no approval and keep the output short.',
@@ -662,7 +658,7 @@ export function agentParts(folders: string | string[] | null, attached = '', pla
 
 // The agent's tools over its folder. Reading runs freely; writing and commands ask first, unless "Always" was picked for
 // this folder or the run's approval mode lets them through.
-// `mustPlan`: plan-first is on and no plan has been OK'd yet, so every change and command asks the user (PLAN_KEY),
+// `mustPlan`: the task began with /plan and its plan has not been shown yet, so every change and command asks the user (PLAN_KEY),
 // whatever the approval mode: a small task goes with an OK per step, a big one with an OK of its plan. (Gemma 4 E4B,
 // only told so in the prompt, wrote and ran at once; refusing them instead made agents ask_user for every small thing.) `folder` null: a run in the app only, which
 // gets the plan, finish and ask_user tools.
@@ -1158,7 +1154,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
         // ends the run like finish: the user's reply comes as their next message, so a run never waits with the folder half done
         def: fn(
           'ask_user',
-          'Ask the user and wait for the answer, only when the answer changes what you do and you cannot pick a sensible default yourself: the request can mean two different things, a choice between ways with different costs, or a step that deletes data or reaches outside the project. Never ask whether to start or carry on with what the user asked for: do it (Plan first and /plan say when to ask for an OK). Ask 1 to 4 questions; give choices when you can, so they answer with a click (they may still write their own). The card shows the questions and choices: do not also write them in your reply.',
+          'Ask the user and wait for the answer, only when the answer changes what you do and you cannot pick a sensible default yourself: the request can mean two different things, a choice between ways with different costs, or a step that deletes data or reaches outside the project. Never ask whether to start or carry on with what the user asked for: do it (/plan says when to ask for an OK). Ask 1 to 4 questions; give choices when you can, so they answer with a click (they may still write their own). The card shows the questions and choices: do not also write them in your reply.',
           {
             questions: {
               type: 'array',
@@ -1174,7 +1170,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
                 required: ['question'],
               },
             },
-            plan: { type: 'string', description: 'Only after the user ran /plan: the plan to approve, in Markdown, shown under your question (Plan first wants a todo_write list, not this). Otherwise leave it out.' },
+            plan: { type: 'string', description: 'Only after the user ran /plan: the plan to approve, in Markdown, shown under your question. Otherwise leave it out.' },
           },
           [], // not required: a call with one `question` (as the tool took before) still asks it
         ),

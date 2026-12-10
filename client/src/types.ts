@@ -161,7 +161,7 @@ export interface ToolCall {
   file?: { id: string; path: string }; // a project file the call created (project_create_file)
   shot?: string; // the upload id of the picture it showed the model (screenshot): a thumbnail on its step
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height
-  once?: boolean; // asked by plan first before a plan was OK'd: its card has no Always allow (server PLAN_KEY)
+  once?: boolean; // asked before a /plan task's plan was OK'd: its card has no Always allow (server PLAN_KEY)
   risky?: boolean; // a command asked only because the decision model rated it risky (server models/decision.ts)
   sub?: { model: string; mode?: 'read' | 'write'; steps: ToolCall[] }; // a sub_agent call: its helper's model, mode and steps so far (the run panel's Helpers tab)
 }
@@ -297,7 +297,6 @@ export interface AgentOptions {
   maxSteps: number;
   maxTokens: number;
   maxUsd?: number; // at the model's price; none = no money limit
-  planFirst: boolean; // it shows its plan and waits for an OK before changing anything
   planModel?: string; // the same provider's model for the planning rounds; none = the run's model
   subModel?: string; // the same provider's model for the helpers it gives searches to (sub_agent); none = the run's model
   notebooks?: boolean; // it may read and change the user's notebooks

@@ -86,6 +86,9 @@ const VERIFY = `The user ran /verify: prove at runtime whether a change works, b
 4. Keep what each check showed: the exact command or step, its exit code and the lines of output or the page state that matter. Stop what you started (command_stop).
 5. Finish with Verdict: PASS (every check showed it works), FAIL (one did not: give its output) or BLOCKED (a check could not run: say why); when a result is unclear, it is FAIL. Then a table of the checks (step, expected, seen), and what you did not check.`;
 
+// A message that starts a /plan task: chat/generate.ts holds its changes until the plan is shown (mustPlan).
+export const PLAN_COMMAND = /^\/plan(?=\s|$)/;
+
 export function expandAgentCommand(text: string): string | null {
   const m = /^\/(init|review|browser|learn|plan|debug|verify)(?=\s|$)\s*/.exec(text);
   if (!m) return null;

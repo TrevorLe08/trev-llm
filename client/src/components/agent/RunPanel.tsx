@@ -421,7 +421,6 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
               <dt className="text-muted-foreground">Approval</dt>
               <dd>
                 {approvalMeta(limits.approval).title}
-                {limits.planFirst ? ' · plan first' : ''}
               </dd>
             </dl>
             <table className="w-full text-xs tabular-nums">

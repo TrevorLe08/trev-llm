@@ -773,12 +773,12 @@ test('Undo of one file leaves the others, and a later full Undo does only what i
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
 });
 
-test('AGENTS.md goes into the prompt; plan-first asks for every change until a plan is OKd; ids a gateway repeats are made new; finish after unrun code is sent back once', async (t) => {
+test('AGENTS.md goes into the prompt; a /plan task asks for every change until its plan is shown; ids a gateway repeats are made new; finish after unrun code is sent back once', async (t) => {
   const { awaitsDecision, decide } = await import('../../src/tools/index.ts');
   const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-rules-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(path.join(dir, 'AGENTS.md'), 'Build with: make test\nNever touch vendor/');
-  const conv = JSON.parse((await post('/conversations', { agentDir: dir, agent: { approval: 'all', planFirst: true } })).text).conversation;
+  const conv = JSON.parse((await post('/conversations', { agentDir: dir, agent: { approval: 'all', planFirst: true } })).text).conversation; // planFirst: a run saved before the switch went, ignored
   const results = (b: Body) => b.messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
   // the reply being written, once it waits for Allow / Deny
   const waiting = async () => {
@@ -790,15 +790,15 @@ test('AGENTS.md goes into the prompt; plan-first asks for every change until a p
     assert.ok(awaitsDecision(id), 'the run should wait for an approval');
     return id;
   };
-  // turn 1: writes at once, which asks even in "all" mode (no plan OKd yet); denied, it asks the user
+  // turn 1 (/plan): writes at once, which asks even in "all" mode (no plan shown yet); denied, it shows the plan
   seen.length = 0;
-  reply = (b) => (results(b).length ? { call: { name: 'ask_user', args: { question: 'Plan: write main.cpp. OK?' } } } : { call: { name: 'ws_write', args: { path: 'main.cpp', content: 'int main() {}' } } });
-  const turn1 = ask(conv.id);
+  reply = (b) => (results(b).length ? { call: { name: 'ask_user', args: { question: 'Proceed with this plan?', options: ['Proceed', 'Change the plan'], plan: '## Goal\nWrite main.cpp.' } } } : { call: { name: 'ws_write', args: { path: 'main.cpp', content: 'int main() {}' } } });
+  const turn1 = ask(conv.id, '/plan write main.cpp');
   decide(`${await waiting()}/c1`, 'deny');
   await turn1;
   const system = String(seen[0].messages[0].content);
   assert.match(system, /The user's rules for this folder \(AGENTS\.md\): follow them\.\nBuild with: make test/);
-  assert.match(system, /Plan first \(the user turned it on\): .*todo_write .*ask_user .*without "plan" \(a plan document is only for \/plan\)/);
+  assert.doesNotMatch(system, /Plan first/);
   const held = (await lastReply(conv.id)).steps[0].calls[0];
   assert.deepEqual([held.id, held.status, held.once], ['c1', 'denied', true]); // once: its card has no Always allow
   assert.ok(!existsSync(path.join(dir, 'main.cpp')));
@@ -807,7 +807,7 @@ test('AGENTS.md goes into the prompt; plan-first asks for every change until a p
   seen.length = 0;
   const before = (b: Body) => results(b).length - results(seen[0]).length; // this turn's results
   reply = (b) => (before(b) === 0 ? { call: { name: 'ws_write', args: { path: 'main.cpp', content: 'int main() {}' } } } : { call: { name: 'finish', args: { summary: `Done after ${before(b)}.` } } });
-  await ask(conv.id, 'OK');
+  await ask(conv.id, 'Proceed');
   assert.equal(readFileSync(path.join(dir, 'main.cpp'), 'utf8'), 'int main() {}');
   assert.equal(seen.length, 3);
   assert.match(String(seen[2].messages.at(-1)!.content), /^Not finished: you changed main\.cpp and have not built, run or tested it/);
@@ -815,14 +815,20 @@ test('AGENTS.md goes into the prompt; plan-first asks for every change until a p
   assert.equal(turn2.content, 'Done after 2.');
   // the mock gave this write the id c1 again, as DeepSeek through 9Router does: it gets one of its own
   assert.notEqual(turn2.steps[0].calls[0].id, 'c1');
-  // a new task in the same chat: its changes ask again until its plan is OKd
+  // a task without /plan goes ahead as the approval mode says, even with planFirst kept on the run
   seen.length = 0;
-  reply = () => ({ call: { name: 'ws_write', args: { path: 'b.cpp', content: '' } } });
-  const turn3 = ask(conv.id, 'Now add b.cpp');
-  const id3 = await waiting();
-  await post(`/messages/${id3}/stop`, {});
-  await turn3;
-  assert.ok(!existsSync(path.join(dir, 'b.cpp')));
+  reply = (b) => (before(b) === 0 ? { call: { name: 'ws_write', args: { path: 'b.txt', content: 'b' } } } : { call: { name: 'finish', args: { summary: 'Added.' } } });
+  await ask(conv.id, 'Now add b.txt');
+  assert.equal(readFileSync(path.join(dir, 'b.txt'), 'utf8'), 'b');
+  // a new /plan task: its changes ask again until its plan is shown, and a question without a plan does not count
+  seen.length = 0;
+  reply = (b) => (before(b) === 0 ? { call: { name: 'ask_user', args: { question: 'C or C++?', options: ['C', 'C++'] } } } : { call: { name: 'ws_write', args: { path: 'c.cpp', content: '' } } });
+  await ask(conv.id, '/plan add c.cpp');
+  const turn4 = ask(conv.id, 'C++');
+  const id4 = await waiting();
+  await post(`/messages/${id4}/stop`, {});
+  await turn4;
+  assert.ok(!existsSync(path.join(dir, 'c.cpp')));
   await fetch(`${base}/conversations/${conv.id}`, { method: 'DELETE' });
 });
 

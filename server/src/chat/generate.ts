@@ -33,6 +33,7 @@ import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT, UI_PROMPT_LAZY, uiFormatTool } from './ui-blocks.ts';
 import { screenshotTool } from '../agent/screenshot.ts';
 import { browserTools } from '../agent/browser.ts';
+import { PLAN_COMMAND } from '../agent/commands.ts';
 import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentParts, agentTools, dropOldResults, folderRuleItems, pruneOldImages, reminder, resolveCommandCwd, today, workspaceRoots, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { findSourcesTool } from './web-research.ts';
@@ -393,27 +394,32 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     };
     const nbChat = !!conv.notebook_id && !agent;
     if (!compact) history = await compactBefore(history, !!agent);
-    // plan-first: a reply of this task asked the user (ask_user) and they answered, so the plan has been shown. A reply
-    // that finished ends the task: the next message is a new one, whose plan is shown again.
+    // /plan: a task the user began with /plan; until a reply of it showed the plan (ask_user's "plan"), every change,
+    // command and page action asks the user whatever the approval mode (PLAN_KEY), so the plan is seen before anything
+    // changes even when the model does not wait. A reply that finished ends the task.
     // With it, the task's checklist as its last todo_write left them: a call of this reply with only "advance" moves on
     // from it, and finish checks the steps not done (agent/tools.ts).
+    let planTask = false;
     let planShown = false;
     let todo: Todo[] = [];
     // every tool call id this chat used: a gateway (DeepSeek through 9Router) sends the same id again in later rounds and
     // replies, and an approval or a saved plan keyed by it then belongs to two calls
     const usedIds = new Set<string>();
     for (const m of history) {
+      if (m.role === 'user' && PLAN_COMMAND.test(m.content)) (planTask = true), (planShown = false);
       if (m.role !== 'assistant') continue;
       for (const c of (m.steps_json ? (JSON.parse(m.steps_json) as Round[]) : []).flatMap((r) => r.calls)) {
         usedIds.add(c.id);
         if (c.name === 'todo_write' && c.status === 'done' && parses(c.args)) todo = todoList(JSON.parse(c.args || '{}'), todo) ?? todo;
+        if (c.name === 'ask_user' && c.status === 'done' && parses(c.args) && String(JSON.parse(c.args || '{}').plan ?? '').trim()) planShown = true;
       }
       const end = m.stats_json ? JSON.parse(m.stats_json).finishReason : undefined;
       if (end === 'stop') {
-        planShown = false;
+        planTask = planShown = false;
         todo = [];
-      } else planShown ||= end === 'ask';
+      }
     }
+    const mustPlan = !!agent && planTask && !planShown;
     // a notebook's or Trev's tools; an agent run may have one of them to read from, besides its folder
     const attachedTools = () =>
       conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false, assistantId), ...(agent ? [] : imageTool(trevPictures(conv.project_id), conv))]
@@ -452,16 +458,16 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const uiLazy = !!s.ui && !compact && !agent && conv.agent_dir === null && (provider.location === 'local' || provider.kind === 'llamacpp');
     const toolset = withEntries(
       // a notebook chat answers from its sources: no MCP, and a skill only once the user names it with /name
-      withTools ? await (nbChat ? buildToolset(false, invokedSkills, false) : buildToolset(agent ? { approval: liveApproval, mustPlan: agent.planFirst && !planShown, workspaceDirs: dirs } : false, undefined, true, invokedSkills, web)) : null,
+      withTools ? await (nbChat ? buildToolset(false, invokedSkills, false) : buildToolset(agent ? { approval: liveApproval, mustPlan: mustPlan, workspaceDirs: dirs } : false, undefined, true, invokedSkills, web)) : null,
       compact ? []
       : agent
         ? [
-            ...agentTools(folders, liveApproval, agent.planFirst && !planShown, check),
+            ...agentTools(folders, liveApproval, mustPlan, check),
             screenshotTool(folders, () => info?.vision !== false), // to see the pages it made
             // and to click through them: when the task asks for it, or a browser was already used in this chat
             // any message of the chat: after a plan, the user's "Proceed" names no page, though the task did
             ...(history.some((m) => (m.role === 'user' && BROWSER_ASKED.test(m.content)) || m.steps_json?.includes('"browser_'))
-              ? browserTools(folders, liveApproval, agent.planFirst && !planShown, () => info?.vision !== false, conv.id)
+              ? browserTools(folders, liveApproval, mustPlan, () => info?.vision !== false, conv.id)
               : []),
             // a subagent reads the folder in a context of its own; a run in the app only has nothing for one to read.
             // Only when the user's last message asks for subagents, or the run is Ultracode (ULTRA_SPLIT says when to use one).
@@ -511,13 +517,13 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                 ]
               : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
-            ...(nbTools ? notebookAgentTools({ dir: folders, approval: liveApproval, mustPlan: agent.planFirst && !planShown, conversationId: conv.id, conv, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks, cites, onUsage: (u, pid, m) => trackNbUsage?.(u, pid, m) }) : []),
-            ...appAgentTools({ approval: liveApproval, mustPlan: agent.planFirst && !planShown, ...appUse }),
+            ...(nbTools ? notebookAgentTools({ dir: folders, approval: liveApproval, mustPlan: mustPlan, conversationId: conv.id, conv, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks, cites, onUsage: (u, pid, m) => trackNbUsage?.(u, pid, m) }) : []),
+            ...appAgentTools({ approval: liveApproval, mustPlan: mustPlan, ...appUse }),
             ...(web ? webTools(liveApproval) : []),
             ...attachedTools(),
             // pictures go to its folder, else they are kept with the reply; asked for like a change to the folder
             ...imageTool(hasFolders ? folderPictures(dirs) : chatPictures(conv.id), conv, {
-              approval: () => (agent.planFirst && !planShown ? `${PLAN_KEY}image_create` : liveApproval() === 'ask' ? 'image_create' : null),
+              approval: () => (mustPlan ? `${PLAN_KEY}image_create` : liveApproval() === 'ask' ? 'image_create' : null),
             }),
           ]
       : [...(conv.project_id || conv.notebook_id ? attachedTools() : [createFileTool(), ...imageTool(chatPictures(conv.id), conv)]), ...(uiLazy ? [uiFormatTool()] : [])],
@@ -549,7 +555,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const notes = !!agent?.notes && provider.location !== 'local' && provider.kind !== 'llamacpp';
     const nbNote = nbTools ? notebooksPrompt(agent.notebooks) : hasAnyNb ? 'Turn on "My notebooks" on the Agent page if a task needs your notebooks.' : NO_NOTEBOOKS;
     const { core: agentText, context: agentContext } = agent
-      ? agentParts(folders, [attached(), worktreeNote(conv.agent_worktrees), appPrompt(appUse), web && WEB_PROMPT, nbNote, effort === 'ultra' && ULTRA_PROMPT + (hasFolders ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), agent.planFirst, notes)
+      ? agentParts(folders, [attached(), worktreeNote(conv.agent_worktrees), appPrompt(appUse), web && WEB_PROMPT, nbNote, effort === 'ultra' && ULTRA_PROMPT + (hasFolders ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), notes)
       : { core: '', context: '' };
     const uiGuideText = [ui ? (uiLazy ? UI_PROMPT_LAZY : UI_PROMPT) : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : ''].filter(Boolean).join('\n\n');
     const userProfileText = aboutUser(s.user);

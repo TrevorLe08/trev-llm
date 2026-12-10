@@ -490,7 +490,7 @@ The page remembers the last project and choices.
 
 | Setting | Meaning |
 |---|---|
-| **Plan first** | For a task of several steps the agent shows its plan and waits for your go. Until you OK a plan, every change, command and page action asks you first, whatever the approval mode (no **Always allow**), so a question or a small fix goes ahead without a plan, one OK at a time. Below it are the **Plan** and **Subagents** models, with **Configure in Models** (**Manage → Models → Agent**) |
+| **Models** | The **Plan** and **Subagents** models the run uses, with **Configure in Models** (**Manage → Models → Agent**) |
 | **Limits** | **Steps** (up to 100), **Tokens** (10,000 or more, cache not counted), **Money** ($). Empty or 0 means **no limit**. At a limit the agent stops and sums up |
 | **Progress notes** | Before each group of steps the agent says in one line what it is about to do. Never used with a model on this computer (Ollama, llama.cpp): a small model told it may write then forgets to call its tools |
 
@@ -574,7 +574,7 @@ Type **/review** in an agent chat: the agent reads the uncommitted changes (git 
 
 ## More agent commands
 
-- **/plan** with a task: the agent looks first, asks what is unclear (a card with choices), writes the steps and waits for your OK before it changes anything. The **Plan first** switch does the same for each new task of several steps.
+- **/plan** with a task: the agent looks first, asks what is unclear (a card with choices), writes the plan and waits for your OK before it changes anything. Until you OK it, every change, command and page action asks you first, whatever the approval mode (no **Always allow**).
 - **/browser** with a task: the agent opens the page in the browser (starting the dev server first), uses it and says what it saw: \`/browser check the login form\`. Without it, the browser tools come only when your message talks about a page, localhost or the UI.
 - **/debug** with the bug: the agent makes it happen, writes 3 to 5 guesses at the cause, adds a few log lines that test them, runs it again and fixes only what a log line proved. Then it removes the log lines and runs the checks again: \`/debug the total is wrong after a refund\`.
 - **/verify**: the agent runs what changed (the uncommitted changes, or what you name after it) the way it really runs, tries it with wrong or empty input too, and ends with **PASS**, **FAIL** or **BLOCKED** and a table of what it checked. It fixes nothing: \`/verify the refund flow\`.

@@ -66,7 +66,7 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
           const a = toolAction(c);
           const lead = owner ? `[${owner}] ` : '';
           // a command: the question, then the command itself as a highlighted block (toolParts' first part)
-          // plan first, before a plan was OK'd: this once or not (server PLAN_KEY), Always would let the next ones through
+          // a /plan task, before its plan was OK'd: this once or not (server PLAN_KEY), Always would let the next ones through
           const options = c.once ? APPROVE.filter((o) => o.label !== 'Always allow') : APPROVE;
           if (a.kind === 'run') return { title: `${lead}Allow to run this command?${c.risky ? ' The decision model rated it risky, so it asks this once.' : ''}`, options, multi: false, code: toolParts(c)[0] };
           return { title: `${lead}Allow: ${a.verb}${a.target ? ` ${a.target}` : ''}?`, options, multi: false };

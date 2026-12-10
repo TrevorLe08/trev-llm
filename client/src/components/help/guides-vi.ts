@@ -490,7 +490,7 @@ Trang nhớ project và lựa chọn của lần trước.
 
 | Mục | Ý nghĩa |
 |---|---|
-| **Plan first** | Với task nhiều bước, agent trình kế hoạch và chờ bạn đồng ý. Tới khi bạn OK một plan, mọi thay đổi, lệnh chạy và thao tác trên trang đều hỏi bạn trước, bất kể chế độ duyệt (không có **Always allow**), nên câu hỏi hay sửa nhỏ vẫn làm được mà không cần plan, mỗi bước một lần OK. Bên dưới ghi model **Plan** và **Subagents**, kèm **Configure in Models** (**Manage → Models → Agent**) |
+| **Models** | Model **Plan** và **Subagents** mà lượt chạy dùng, kèm **Configure in Models** (**Manage → Models → Agent**) |
 | **Limits** | **Steps** (tối đa 100), **Tokens** (từ 10.000, không tính cache), **Money** ($). Để trống hoặc 0 là **không giới hạn**. Chạm giới hạn thì agent dừng và tóm tắt |
 | **Progress notes** | Trước mỗi nhóm bước, agent nói một dòng nó sắp làm gì. Không dùng với model chạy trên máy (Ollama, llama.cpp): model nhỏ được phép viết thì hay quên gọi tool |
 
@@ -574,7 +574,7 @@ Gõ **/review** trong chat agent: agent đọc các thay đổi chưa commit (gi
 
 ## Các lệnh agent khác
 
-- **/plan** kèm việc cần làm: agent xem trước, hỏi điều chưa rõ (thẻ có lựa chọn), viết các bước rồi chờ bạn OK mới sửa. Công tắc **Plan first** làm việc này cho mỗi task mới nhiều bước.
+- **/plan** kèm việc cần làm: agent xem trước, hỏi điều chưa rõ (thẻ có lựa chọn), viết plan rồi chờ bạn OK mới sửa. Tới khi bạn OK, mọi thay đổi, lệnh chạy và thao tác trên trang đều hỏi bạn trước, bất kể chế độ duyệt (không có **Always allow**).
 - **/browser** kèm việc cần làm: agent mở trang trong trình duyệt (bật dev server trước nếu cần), dùng thử và kể lại những gì thấy: \`/browser kiểm tra form đăng nhập\`. Không có lệnh này thì tool trình duyệt chỉ bật khi tin nhắn nói tới trang web, localhost hay giao diện.
 - **/debug** kèm mô tả lỗi: agent làm lỗi xảy ra, viết 3 tới 5 giả thuyết về nguyên nhân, thêm vài dòng log để kiểm, chạy lại và chỉ sửa điều mà dòng log chứng minh. Xong thì gỡ dòng log và chạy kiểm lại: \`/debug tổng tiền sai sau khi hoàn tiền\`.
 - **/verify**: agent chạy phần đã đổi (các thay đổi chưa commit, hoặc phần bạn ghi sau lệnh) đúng như cách nó chạy thật, thử thêm với dữ liệu sai hoặc rỗng, rồi kết luận **PASS**, **FAIL** hoặc **BLOCKED** kèm bảng những gì đã kiểm. Agent không sửa gì: \`/verify luồng hoàn tiền\`.

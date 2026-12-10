@@ -17,7 +17,7 @@ export interface ToolCall {
   file?: { id: string; path: string }; // a project file the call created, for the chat to link to
   shot?: string; // the upload id of the picture the call showed the model (screenshot): a thumbnail on its step
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height (agent/browser.ts)
-  once?: boolean; // its approval was asked by plan first (PLAN_KEY): no "Always" on its card
+  once?: boolean; // its approval was asked before a /plan task's plan was OK'd (PLAN_KEY): no "Always" on its card
   risky?: boolean; // a command asked only because the decision model rated it risky (models/decision.ts)
   sub?: { model: string; mode?: 'read' | 'write'; steps: ToolCall[] }; // a sub_agent call: its helper's model, mode and steps so far, for the run panel's Helpers tab (agent/sub.ts)
 }
@@ -72,7 +72,7 @@ function fnName(raw: string, taken: Map<string, Entry>) {
 // `search`: the run has web_search (tools/search.ts), so the MCP tools in its engine lists marked hide are left out: the
 // model searches through it, which moves on when one is out of credit.
 // An agent run's `approval` and `mustPlan` (agent/tools.ts) hold MCP tools and skill scripts as they hold run_command:
-// "Never ask" asks nothing, and until a plan-first run's plan is OK'd every one not marked read-only asks (PLAN_KEY). An MCP
+// "Never ask" asks nothing, and until a /plan task's plan is OK'd every one not marked read-only asks (PLAN_KEY). An MCP
 // tool its server marks read-only (readOnlyHint: searches, page reads) follows the approval mode even then: looking around
 // is how the plan gets written.
 type ApprovalSrc = 'ask' | 'edits' | 'all' | (() => 'ask' | 'edits' | 'all');
@@ -348,6 +348,6 @@ export function deniedText(key: string) {
 
 export const isAlwaysAllowed = (key: string) => !!get('SELECT 1 FROM tool_allow WHERE key = ?', key);
 export const allowAlways = (key: string) => void (key.startsWith(PLAN_KEY) || run('INSERT OR IGNORE INTO tool_allow VALUES (?)', key));
-// Plan first (agent/tools.ts): before the user OKs a plan, every change, command and page action asks, whatever the
+// /plan (chat/generate.ts mustPlan): before the user OKs the plan, every change, command and page action asks, whatever the
 // approval mode, and "Always" is only this once. A key with this start is never kept.
 export const PLAN_KEY = 'plan-first:';

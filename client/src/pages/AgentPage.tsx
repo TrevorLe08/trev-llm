@@ -27,7 +27,7 @@ interface Setup extends AgentOptions {
   read: string; // '' | 'trev:<id>': a Trev it may read besides the project (the notebooks have their own switch)
 }
 const KEY = 'agent-setup';
-const DEFAULTS: Setup = { agentProjectId: '', read: '', approval: 'ask', maxSteps: 0, maxTokens: 0, planFirst: false, notebooks: false, notes: true, unlimited: false };
+const DEFAULTS: Setup = { agentProjectId: '', read: '', approval: 'ask', maxSteps: 0, maxTokens: 0, notebooks: false, notes: true, unlimited: false };
 const load = (): Setup => {
   try {
     return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
@@ -117,7 +117,6 @@ export default function AgentPage() {
   const limit = 'h-8 px-2 text-sm tabular-nums';
   // what Run settings changed from the defaults, on its button, so a limit set once is not forgotten
   const changed = [
-    setup.planFirst && 'plan first',
     worktree && 'worktree',
     setup.maxSteps && `${setup.maxSteps} steps`,
     setup.maxTokens && `${setup.maxTokens.toLocaleString('en')} tokens`,
@@ -201,7 +200,7 @@ export default function AgentPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setSettingsOpen(true)} title={`Plan first, limits, progress notes${changed.length ? `: ${changed.join(', ')}` : ''}`}>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setSettingsOpen(true)} title={`Models, limits, progress notes${changed.length ? `: ${changed.join(', ')}` : ''}`}>
                   <Settings2 /> Settings
                   {changed.length > 0 && <span className="size-1.5 rounded-full bg-primary" aria-label={`changed: ${changed.join(', ')}`} />}
                 </Button>
@@ -234,7 +233,7 @@ export default function AgentPage() {
       <Composer
         agentDir={selected ? (selected.dirs[0] ?? '') : ''}
         agentProjectId={selected?.id}
-        agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, planFirst: setup.planFirst, notebooks: !!setup.notebooks, notes: setup.notes !== false, unlimited: !!setup.unlimited, worktree, worktreeBases: worktree ? setup.worktreeBases : undefined, worktreePrefix: worktree ? setup.worktreePrefix : undefined }}
+        agent={{ approval: setup.approval, maxSteps: setup.maxSteps, maxTokens: setup.maxTokens, maxUsd: setup.maxUsd, notebooks: !!setup.notebooks, notes: setup.notes !== false, unlimited: !!setup.unlimited, worktree, worktreeBases: worktree ? setup.worktreeBases : undefined, worktreePrefix: worktree ? setup.worktreePrefix : undefined }}
         onApprovalChange={(approval) => pick({ approval })}
         projectId={read ? read.slice('trev:'.length) : undefined}
         // the project it works in, on the strip as a run's chat shows it (ChatPage's agentBar), to pick from all of them
@@ -279,8 +278,8 @@ export default function AgentPage() {
             <DialogTitle>Run settings</DialogTitle>
             <DialogDescription>For the next runs from this page. Approval is on the chat box.</DialogDescription>
           </DialogHeader>
-          <Panel icon={<ListChecks />} title="Plan first" action={<Switch checked={setup.planFirst} onCheckedChange={(v) => pick({ planFirst: v })} aria-label="Show me the plan before it changes anything" />}>
-            <p className="text-xs text-muted-foreground">{setup.planFirst ? 'It writes its to-do list first and waits for your go before it changes anything (a plan document is /plan).' : 'Off: it starts changing files as soon as it knows how.'}</p>
+          <Panel icon={<ListChecks />} title="Models" action={null}>
+            <p className="text-xs text-muted-foreground">It starts changing files as soon as it knows how. To see and OK a plan first, start the message with /plan.</p>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background/60 px-3 py-2 text-xs text-muted-foreground">
               <div className="space-y-0.5">
                 <div>

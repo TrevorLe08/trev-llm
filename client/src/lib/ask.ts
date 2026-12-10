@@ -38,7 +38,7 @@ export function askedIn(m: { role: string; stats?: { finishReason?: string } | n
 }
 const NONE: AskQuestion[] = []; // one array, so a memoised message is not drawn again for a new empty one
 
-// The plan an ask_user call carries (/plan and Plan first), as a card in the chat (components/chat/PlanCard.tsx).
+// The plan an ask_user call carries (/plan), as a card in the chat (components/chat/PlanCard.tsx).
 export interface AskPlan {
   id: string; // the call's: its saved file on the server (agent/plans.ts)
   text: string;
