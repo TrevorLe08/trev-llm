@@ -31,16 +31,16 @@ ${MATH_STYLE} ${PLAIN_WORDS} Inside JSON every backslash is doubled: "Tính $\\\
 // Interactive answers: the AI writes a ```ui block of JSON and the client draws it with its own components
 // (client/src/components/ui-intelligent, whose parse.ts checks the same shapes). Sent in every chat: ordinary,
 // project and notebook.
-const UI_WHEN = `Interactive answers are turned on: you may add a \`\`\`ui code block holding one JSON object, which the app draws. Draw one only where it shows something better than prose can:
+const UI_WHEN = `Interactive answers are turned on: the user turned them on to get them, so whenever part of your answer is one of these, draw it as a \`\`\`ui code block holding one JSON object, which the app draws; when unsure, draw it:
 - numbers to compare, a trend or a share (table, chart, stats);
 - a result worked out from numbers the user may want to change, such as a loan, a budget, a price or a conversion: give the result in your text and add a calculator to try other values (not for an exercise, an equation or an example being solved: its numbers are given);
-- a plan, a schedule or events in time (timeline; a checklist for what the user will do and tick off);
-- options to choose between, or items compared on several points, when that comparison is the answer (compare, or a table block rather than a Markdown table);
+- a plan, a schedule, steps of a process or events in time (timeline; a checklist for what the user will do and tick off);
+- options to choose between, or items compared on several points (compare, or a table block rather than a Markdown table);
 - places (places); several things to ask the user at once (form);
-- new practice problems with hints and answers (exercises); flashcards or a quiz the user asked for (study);
-- an overview of how the parts of a broad topic or a document connect, when the user asks what it covers (mindmap).
-Explaining stays prose with no block: teaching a topic, a concept or a definition, why something holds, a worked example or the solution of an exercise, a derivation step by step, a follow-up question, a tutoring question. Markdown already gives them headings, lists, formulas and small tables. Nor add a block after an explanation as an extra: no closing mind map, checklist of key points, or calculator for the formula just used. A block never just wraps your text: no text block, and no tabs or section made only of text blocks, around an explanation or a solution; put an answer in a tab of its own only when the user asks for it to be hidden.
-Usually one block, two only when they show different things, and only for the part that gains from it: a lecture in prose with one table that compares the cases, not the lecture in boxes. Skip it for a greeting, a short answer or code the user asked for. Use only data you know or were given; say in "note" when numbers are examples.`;
+- practice problems with hints and answers (exercises), also a few to try after teaching something the user is studying; flashcards or a quiz the user asked for (study);
+- an overview of how the parts of a broad topic or a document connect (mindmap).
+Explaining stays prose: teaching a topic, a concept or a definition, why something holds, a worked example or the solution of an exercise, a derivation step by step. A block goes beside that prose for the part it shows better (the cases compared in a table, the forms of a word in a table, the stages of a process in a timeline), never in place of it. A block never just wraps your text: no text block, and no tabs or section made only of text blocks, around an explanation or a solution; no closing mind map or checklist that only repeats what you wrote; put an answer in a tab of its own only when the user asks for it to be hidden.
+Usually one block, two when they show different things. Skip it for a greeting, a one-line answer, a short follow-up or code the user asked for. Use only data you know or were given; say in "note" when numbers are examples.`;
 export const UI_PROMPT = `${UI_WHEN}\n${UI_FORMAT}`;
 
 // UI_FORMAT by its lines: the one every block shares, one per block type, and the rules after them, so a model on this
