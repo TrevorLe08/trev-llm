@@ -425,7 +425,7 @@ Bấm một loại để mở hộp tuỳ chọn: số lượng (**Fewer / Stand
 - Chọn model đọc ở **Models → Voice**. **edge-tts** của 9Router miễn phí, có Hoài My (nữ) và Nam Minh (nam). Gemini TTS có 30 giọng. **⋯ → Test** để nghe thử.
 - Cần key riêng? Ở vai trò Embedding, Image, Voice chọn **Add a sub provider…**: đặt tên, chọn **OpenAI-compatible** hoặc **Google SDK**, nhập địa chỉ và key.
 - AI viết kịch bản trước rồi đọc từng câu (*Recording 12/40*). Lỗi giữa chừng hay chưa chọn giọng thì kịch bản vẫn giữ: menu **⋮** → **Record again**.
-- Video: đọc xong, app tự làm MP4 (*Making the video…*, khoảng 10–20 giây) bằng Edge hoặc Chrome chạy ngầm. Máy không có Edge/Chrome thì video không có cảnh logo cuối.
+- Video: đọc xong, app tự làm MP4 (*Making the video…*, khoảng 10–20 giây) bằng trình duyệt riêng của app chạy ngầm (Chromium, khoảng 200 MB, chỉ tải khi bạn đồng ý: app hỏi lần đầu cần tới, hoặc **Settings → Storage**). Khi chưa có nó thì video không có cảnh logo cuối.
 - Chỉ notebook có giọng đọc. Model đọc cloud nhận từng câu kịch bản; Local only chặn nó.
 
 ### Làm kèm trong Study guide
@@ -651,7 +651,7 @@ Model **chỉ biết tiếng Anh** gần như vô dụng khi bạn hỏi tiếng
 
 - **Đổi model** thì phải tạo lại toàn bộ (vector của hai model không so được). Cùng model qua provider khác cũng tính là model khác.
 - **Turn off:** về tìm theo từ khoá; vector vẫn giữ, bật lại đúng model đó thì không phải tạo lại.
-- Dòng **Stored** cho biết dung lượng; **Delete unused vectors** hoặc **Delete all vectors** để xoá. Khoảng 4 KB mỗi đoạn, ~150 MB cho 24 cuốn.
+- Dòng **Stored** cho biết dung lượng; **Delete unused vectors** hoặc **Delete all vectors** để xoá. Khoảng 4 KB mỗi đoạn, ~200 MB cho 24 cuốn.
 
 ## Reranker và câu hỏi nối tiếp
 

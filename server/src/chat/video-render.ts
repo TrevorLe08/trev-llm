@@ -1,35 +1,26 @@
 import { existsSync } from 'node:fs';
 import puppeteer from 'puppeteer-core';
 import { innerSession } from '../core/auth.ts';
+import { chromiumFor } from './chromium.ts';
 import { pageLib } from './page-libs.ts';
 import { OUTRO } from './video-file.ts';
 
-// Edge or Chrome on this computer (BROWSER_PATH, when set, is the only one tried), run headless to photograph slides.
-const BROWSERS = process.env.BROWSER_PATH
-  ? [process.env.BROWSER_PATH]
-  : [
-      'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-      'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
-      'C:/Program Files/Google/Chrome/Application/chrome.exe',
-      `${process.env.LOCALAPPDATA}/Google/Chrome/Application/chrome.exe`,
-      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-      '/usr/bin/microsoft-edge',
-      '/usr/bin/google-chrome',
-      '/usr/bin/chromium',
-    ];
 // The page's address: this server's own port when it serves the built page (pnpm app, the desktop app, which set
 // API_PORT), else Vite in dev on 7331 (client/vite.config.ts).
 export const PAGE = process.env.PAGE_URL ?? `http://localhost:${process.env.API_PORT ?? 7331}`;
 
-export const headless = () => {
-  const exe = BROWSERS.find((p) => existsSync(p));
-  if (!exe) throw new Error('no Edge or Chrome found (or set BROWSER_PATH)');
+// A headless browser for `need` (what wants it, named when the app asks to download it): the app's own Chromium
+// (chromium.ts), or BROWSER_PATH. Its profile is
+// a new empty one each time (puppeteer's, removed when it closes): chats run browsers side by side, and one profile
+// folder is locked by the first browser that opens it.
+export const headless = async (need: string) => {
+  const exe = await chromiumFor(need);
+  if (!existsSync(exe)) throw new Error(`no browser at BROWSER_PATH (${exe})`);
   // without __COMPAT_LAYER (an app started by its installer has it): with it Edge starts itself again without it and
   // quits, so the launch failed ("Code: 0") and left that Edge running
   const { __COMPAT_LAYER, ...env } = process.env;
   const launch = () => puppeteer.launch({ executablePath: exe, headless: true, args: ['--hide-scrollbars', '--mute-audio'], env });
-  // Edge now and then quits as it starts ("Failed to launch the browser process: Code: 0", e.g. while it updates): once more, a moment later
+  // a browser now and then quits as it starts ("Failed to launch the browser process: Code: 0", e.g. Edge while it updates): once more, a moment later
   return launch().catch(() => new Promise((ok) => setTimeout(ok, 1500)).then(launch));
 };
 
@@ -37,7 +28,7 @@ export const headless = () => {
 // `whole` the page down to at most 4000 px; with what went wrong on it (script errors, failed requests, console errors).
 // `stop`: why a request is not let through, or null (`main`: the top page is being sent there, a redirect too).
 export async function pagePicture(url: string, size: { width: number; height: number; whole: boolean }, signal: AbortSignal, stop: (url: string, main: boolean) => string | null) {
-  const browser = await headless();
+  const browser = await headless('A screenshot of a page');
   const quit = () => void browser.close().catch(() => undefined);
   signal.addEventListener('abort', quit);
   try {
@@ -74,7 +65,7 @@ export async function pagePicture(url: string, size: { width: number; height: nu
 // A video's slides as JPEGs, the cover first, as the app draws them (client pages/VideoFramesPage.tsx): only a browser
 // draws them (HTML, KaTeX, icons, the look's fonts), so a headless one opens the page and photographs each slide.
 export async function slideFrames(notebookId: string, outputId: string, count: number, signal: AbortSignal): Promise<{ slides: Uint8Array[]; outro: Uint8Array[] }> {
-  const browser = await headless();
+  const browser = await headless('The video');
   const stop = () => void browser.close().catch(() => undefined);
   signal.addEventListener('abort', stop);
   const session = innerSession(); // the app may be locked with a password
@@ -118,7 +109,7 @@ const inlineDeckLibs = (html: string) =>
 // all external network requests are aborted before they leave the browser.
 export async function renderHtmlDeck(html: string, signal: AbortSignal): Promise<{ images: Buffer[]; notes: string[] }> {
   const prepared = inlineDeckLibs(html);
-  const browser = await headless();
+  const browser = await headless('Exporting slides');
   const stop = () => void browser.close().catch(() => undefined);
   signal.addEventListener('abort', stop);
   try {

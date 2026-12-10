@@ -21,6 +21,7 @@
     "@google/genai": "2.32.0",
     "@modelcontextprotocol/sdk": "^1.32.1",
     "@napi-rs/canvas": "1.0.13",
+    "@puppeteer/browsers": "3.2.7",
     "@tailwindcss/browser": "^4.3.5",
     "@tesseract.js-data/vie": "1.0.0",
     "chart.js": "^4.6.3",

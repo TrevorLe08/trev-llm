@@ -40,7 +40,10 @@ const ref = (text: string, what: string) => Number(new RegExp(`\\[(\\d+)\\] ${wh
 const jpegSize = (b: Buffer) => {
   for (let i = 2; i < b.length; i += 2 + b.readUInt16BE(i + 2)) if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc2) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
 };
-const browser = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'].some(existsSync) || !!process.env.BROWSER_PATH;
+// an Edge or Chrome on this computer stands in for the app's own Chromium (BROWSER_PATH), so tests never download it
+const installed = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync);
+if (installed) process.env.BROWSER_PATH ??= installed; // an undefined would be kept as "undefined"
+const browser = !!process.env.BROWSER_PATH;
 
 test('browser: opens a page of the folder, types, picks, clicks, and does not follow a link to the web', { skip: !browser && 'no Edge or Chrome here' }, async () => {
   const opened = await run('browser_open', { url: 'page.html' });

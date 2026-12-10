@@ -425,7 +425,7 @@ Click a kind for its options: amount (**Fewer / Standard / More**) or **Length**
 - Pick a voice model under **Models → Voice**. 9Router's **edge-tts** is free, with Vietnamese voices Hoài My (female) and Nam Minh (male). Gemini TTS has 30 voices. **⋯ → Test** plays a sample.
 - Need your own key? On the Embedding, Image and Voice roles pick **Add a sub provider…**: a name, **OpenAI-compatible** or **Google SDK**, the address and key.
 - The AI writes the script first, then reads it line by line (*Recording 12/40*). If it fails midway or no voice is picked, the script is kept: **⋮** → **Record again**.
-- Videos: once read, the app makes the MP4 (*Making the video…*, about 10–20 seconds) with Edge or Chrome running unseen. Without Edge or Chrome the video has no closing logo scene.
+- Videos: once read, the app makes the MP4 (*Making the video…*, about 10–20 seconds) with the app's own browser running unseen (Chromium, about 200 MB, downloaded once when you agree: the app asks the first time it is needed, or **Settings → Storage**). Until it is there the video has no closing logo scene.
 - Only notebooks have voices. A cloud voice model receives each line of the script; Local only blocks it.
 
 ### Extras in a Study guide
@@ -651,7 +651,7 @@ There is no switch: just ask. The passages sent with a question and the \`source
 
 - **Switching model** remakes every vector (two models' vectors don't compare). The same model through another provider counts as another model.
 - **Turn off:** back to keywords; vectors are kept, so turning the same model on again needs no remaking.
-- **Stored** shows the space used; **Delete unused vectors** or **Delete all vectors** free it. About 4 KB per passage, ~150 MB for 24 books.
+- **Stored** shows the space used; **Delete unused vectors** or **Delete all vectors** free it. About 4 KB per passage, ~200 MB for 24 books.
 
 ## Reranker and follow-up questions
 

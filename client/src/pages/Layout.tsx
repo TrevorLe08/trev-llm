@@ -12,6 +12,7 @@ import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
 import Sidebar from '@/components/layout/Sidebar.tsx';
 import LockScreen from '@/components/privacy/LockScreen.tsx';
 import { RightClickMenu } from '@/components/layout/RightClickMenu.tsx';
+import { useChromiumPrompt } from '@/api/chromium.ts';
 
 // App shell shared by every page: sidebar, the routed page, dialogs and toasts.
 export function Layout() {
@@ -30,6 +31,7 @@ export function Layout() {
   useLegacySettings();
   useEffect(() => void document.documentElement.classList.toggle('dark', dark), [dark]);
   const locked = useStore((s) => s.locked);
+  useChromiumPrompt(!locked); // asks to download the app's browser when a feature needs it
   const { pathname } = useLocation();
   useEffect(() => void closeDrawer(), [pathname]); // narrow: opening a chat or page shows it
 

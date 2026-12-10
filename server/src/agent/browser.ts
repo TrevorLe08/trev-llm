@@ -551,7 +551,7 @@ async function session(key: string, dir: string | string[] | null, open: boolean
           }
         }
         const native = !!page;
-        browser ??= await headless();
+        browser ??= await headless("The agent's browser");
         page ??= await browser.newPage();
         const made: Session = {
           browser,

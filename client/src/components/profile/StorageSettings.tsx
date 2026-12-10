@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Cpu, HardDrive, MessagesSquare, RotateCcw, Trash2, TriangleAlert } from 'lucide-react';
+import { ChevronRight, Cpu, Download, Globe, HardDrive, MessagesSquare, RotateCcw, Trash2, TriangleAlert } from 'lucide-react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
+import { chromiumQuery, downloadChromium } from '@/api/chromium.ts';
 
 // Where the app keeps its data and llama.cpp (server core/config.ts): in use now, and the folders for the next start.
 type Storage = {
@@ -103,6 +104,8 @@ export function StorageSettings() {
         </p>
       )}
 
+      <AppBrowser />
+
       <section className="space-y-2">
         <h2 className="text-sm font-medium">All chats</h2>
         <p className="text-xs text-muted-foreground">Every chat in one list: plain chats, Trev and notebook chats, and agent tasks. Open, rename, or tick several and delete them together.</p>
@@ -115,6 +118,57 @@ export function StorageSettings() {
 
       <CleanUp />
     </div>
+  );
+}
+
+// The app's own Chromium (api/chromium.ts): downloaded only when the user says so, here or when a feature asks.
+function AppBrowser() {
+  const { data: c, error, refetch, isFetching } = useQuery(chromiumQuery);
+  const pct = c?.status === 'downloading' && c.total ? Math.floor((c.done / c.total) * 100) : 0;
+  return (
+    <section className="space-y-2">
+      <h2 className="flex items-center gap-2 text-sm font-medium">
+        <Globe className="size-4 shrink-0 text-muted-foreground" /> The app&apos;s browser
+      </h2>
+      <p className="text-xs text-muted-foreground">
+        Slides, videos and the agent&apos;s browser run in a Chromium of the app&apos;s own, kept in the data folder (about 200 MB to download, 450 MB on disk). It never uses the Edge or Chrome on this computer, nor their sign-ins.
+      </p>
+      {!c ? (
+        error && !isFetching ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-destructive">Its state could not be read: {error.message}</span>
+            <Button variant="outline" size="sm" onClick={() => void refetch()}>
+              <RotateCcw /> Try again
+            </Button>
+          </div>
+        ) : (
+          <p className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Spinner kind="busy" /> Loading…
+          </p>
+        )
+      ) : c.status === 'ready' ? (
+        <p className="text-xs">
+          Ready: <code>{c.build === 'BROWSER_PATH' ? `BROWSER_PATH (${c.path})` : `Chromium ${c.build}`}</code>
+        </p>
+      ) : c.status === 'downloading' ? (
+        <div className="space-y-1" role="status" aria-live="polite">
+          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+            <div className="h-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
+          </div>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            Downloading Chromium {c.build}… {c.total ? `${size(c.done)} of ${size(c.total)} (${pct}%)` : ''}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {c.status === 'error' && <p className="text-xs text-destructive">{c.error}</p>}
+          <Button variant="outline" size="sm" onClick={() => void downloadChromium()}>
+            <Download /> {c.status === 'error' ? 'Try again' : 'Download now'}
+          </Button>
+          {c.status === 'missing' && <p className="text-xs text-muted-foreground">Otherwise the app asks the first time slides, a video or the agent need it.</p>}
+        </div>
+      )}
+    </section>
   );
 }
 

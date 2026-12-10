@@ -24,6 +24,7 @@ import { EmbedChoice, deleteVectors, embed, embedAllSources, embedChoice, embedS
 import { rerank, rerankChoice, rerankModels, setRerankChoice, status as rerankStatus } from '../rag/rerank.ts';
 import { closeAllMcp } from '../tools/mcp.ts';
 import { closeAllBrowsers } from '../agent/browser.ts';
+import { chromiumState, downloadChromium, onChromium } from '../chat/chromium.ts';
 
 export const settings = Router();
 
@@ -62,6 +63,21 @@ const storage = () => {
   };
 };
 settings.get('/storage', (_req, res) => void res.json(storage()));
+
+// The app's own browser (chat/chromium.ts): its state; Download (the user's yes), which goes on after the answer; and
+// its changes as they happen (a feature needed it, download progress), for the app's prompt.
+settings.get('/chromium', (_req, res) => void res.json(chromiumState()));
+settings.post('/chromium', (_req, res) => {
+  downloadChromium().catch(() => undefined); // its error is in the state
+  res.json(chromiumState());
+});
+settings.get('/chromium/events', (req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+  const send = (s: unknown) => void res.write(`data: ${JSON.stringify(s)}\n\n`);
+  send(chromiumState());
+  const off = onChromium(send);
+  req.on('close', off);
+});
 
 // Start the server again, so a new data folder (and a move to it) takes effect; the page waits for it to answer again.
 settings.post('/restart', (_req, res) => {

@@ -21,7 +21,10 @@ writeFileSync(path.join(work, 'notes.txt'), 'text');
 writeFileSync(path.join(work, 'dot.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64'));
 
 const run = (args: object, vision = true, dir: string | null = work) => screenshotTool(dir, () => vision)[1].run(args as never, new AbortController().signal);
-const browser = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'].some(existsSync) || !!process.env.BROWSER_PATH;
+// an Edge or Chrome on this computer stands in for the app's own Chromium (BROWSER_PATH), so tests never download it
+const installed = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync);
+if (installed) process.env.BROWSER_PATH ??= installed; // an undefined would be kept as "undefined"
+const browser = !!process.env.BROWSER_PATH;
 
 test('screenshot: a page of the folder as a browser shows it, with its script errors', { skip: !browser && 'no Edge or Chrome here' }, async () => {
   const r = await run({ target: 'page.html', width: 390 });
