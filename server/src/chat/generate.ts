@@ -10,7 +10,7 @@ import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { EFFORTS, capEffort, effortParams, getProvider, oneLower, listModels, listModelsWithState, type Effort, type ModelInfo } from '../models/providers.ts';
 import { ThinkSplitter, isMisroutedProgressNote } from '../models/reasoning.ts';
-import { PLAN_KEY, allowAlways, approvalKey, buildToolset, deniedText, isAlwaysAllowed, runTool, waitDecision, withEntries, type Round, type ToolCall } from '../tools/index.ts';
+import { PLAN_KEY, allowAlways, approvalKey, buildToolset, deniedText, isAlwaysAllowed, runTool, waitDecision, withEntries, type Entry, type Round, type ToolCall } from '../tools/index.ts';
 import { SKILL_TOKEN } from '../tools/skills.ts';
 import { AUTO_COMPACT_RATIO, aboutUser, estMessages, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
@@ -48,7 +48,7 @@ import { WEB_PROMPT, webTools } from '../agent/web.ts';
 import { planChoice, resolveAgentModel, resolveRequestedSubModel, subChoice } from '../agent/models.ts';
 import { conversationDirs, projectDirs } from '../routes/agent-projects.ts';
 import { branchSlug, createWorktrees, worktreeNote } from '../agent/worktree.ts';
-import { localOnlyMode } from './privacy.ts';
+import { assertMayUse, localOnlyMode } from './privacy.ts';
 
 // run_command's command, '' when its arguments are not JSON (runTool then refuses it)
 const commandOf = (c: ToolCall) => {
@@ -255,9 +255,10 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       try {
         const now = getConversation(conv.id);
         if (activeJob(conv.id) || now.leaf_id !== assistantId) return;
-        void generate(null, now, insertUser(now, assistantId, text, []), s);
+        assertMayUse(getProvider(s.providerId), now);
+        void generate(null, now, insertUser(now, assistantId, text, []), s).catch(() => undefined);
       } catch {
-        // the chat was deleted
+        // the chat or provider was deleted, or local-only mode blocked it
       }
     };
     try {
@@ -315,7 +316,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const lastUsed = lastStats ? (lastStats.promptTokens ?? promptSum) + (lastStats.completionTokens ?? 0) : undefined;
     const lastChat = ctxParts ? ctxParts.chat + (lastStats?.completionTokens ?? 0) : undefined;
     const old = toApiMessages(rest, '', false, !!conv.notebook_id); // earlier answers, without their steps
-    const estHistory = estTokens(JSON.stringify(old)) + estTokens(summary);
+    const oldImages = old.reduce((n, m) => n + (Array.isArray(m.content) ? m.content.filter((p) => p.type === 'image_url').length : 0), 0);
+    const estHistory = estMessages(old) + oldImages * 1000 + estTokens(summary);
     cachedInfos ??= await listModels(provider).catch(() => []);
     const i = cachedInfos.find((m) => m.id === compactModel);
     const ctx = i?.loaded[0]?.contextLength ?? i?.maxContext ?? undefined;
@@ -415,33 +417,76 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // With it, the task's checklist as its last todo_write left them: a call of this reply with only "advance" moves on
     // from it, and finish checks the steps not done (agent/tools.ts).
     let planTask = false;
-    let planShown = false;
+    let planApproved = false;
+    let planPending: { proceedOption?: string; rejectOption?: string } | null = null;
     let todo: Todo[] = [];
     // every tool call id this chat used: a gateway (DeepSeek through 9Router) sends the same id again in later rounds and
     // replies, and an approval or a saved plan keyed by it then belongs to two calls
     const usedIds = new Set<string>();
     for (const m of history) {
-      if (m.role === 'user' && PLAN_COMMAND.test(m.content)) (planTask = true), (planShown = false);
+      if (m.role === 'user') {
+        if (PLAN_COMMAND.test(m.content)) (planTask = true), (planApproved = false), (planPending = null);
+        else if (planTask && planPending) {
+          const trimmed = m.content.trim();
+          const lower = trimmed.toLowerCase();
+          const rejected =
+            (!!planPending.rejectOption && lower.startsWith(planPending.rejectOption.toLowerCase())) ||
+            /\b(change\s+the\s+plan|revise|modify\s+the\s+plan|sửa\s+(lại\s+)?(plan|kế\s+hoạch)|đổi\s+(plan|kế\s+hoạch)|chưa\s+duyệt|không\s+đồng\s+ý)\b/i.test(trimmed);
+          const approved =
+            !rejected &&
+            ((!!planPending.proceedOption && lower.includes(planPending.proceedOption.toLowerCase())) ||
+              /^(proceed|yes|ok|okay|go ahead|approved?|lgtm|tiến hành|đồng ý|triển khai|chạy đi|làm đi)\b/i.test(trimmed));
+          planApproved = approved;
+          planPending = null;
+        }
+      }
       if (m.role !== 'assistant') continue;
       for (const c of (m.steps_json ? (JSON.parse(m.steps_json) as Round[]) : []).flatMap((r) => r.calls)) {
         usedIds.add(c.id);
         if (c.name === 'todo_write' && c.status === 'done' && parses(c.args)) todo = todoList(JSON.parse(c.args || '{}'), todo) ?? todo;
-        if (c.name === 'ask_user' && c.status === 'done' && parses(c.args) && String(JSON.parse(c.args || '{}').plan ?? '').trim()) planShown = true;
+        if (c.name === 'ask_user' && c.status === 'done' && parses(c.args)) {
+          const parsed = JSON.parse(c.args || '{}') as { plan?: unknown; questions?: { options?: unknown[] }[]; options?: unknown[] };
+          if (String(parsed.plan ?? '').trim()) {
+            const qs = Array.isArray(parsed.questions) ? parsed.questions : [parsed];
+            const opts = Array.isArray(qs[0]?.options) ? qs[0].options.map((x) => String(x ?? '').trim()).filter(Boolean) : [];
+            planPending = { proceedOption: opts[0], rejectOption: opts[1] };
+            planApproved = false;
+          }
+        }
       }
       const end = m.stats_json ? JSON.parse(m.stats_json).finishReason : undefined;
       if (end === 'stop') {
-        planTask = planShown = false;
+        planTask = planApproved = false;
+        planPending = null;
         todo = [];
       }
     }
-    const mustPlan = !!agent && planTask && !planShown;
-    // a notebook's or Trev's tools; an agent run may have one of them to read from, besides its folder
+    const mustPlan = !!agent && planTask && !planApproved;
+    const localOnly = localOnlyMode() || !!(conv.project_id && getProject(conv.project_id).local_only);
+    // a notebook's or Trev's tools; an agent run may have one of them to read from, besides its folder (write/cost calls
+    // follow the run's approval mode, /plan guard, and My notebooks toggle)
+    const ATTACHED_WRITES = new Set(['project_create_file', 'project_edit_file', 'project_replace', 'notebook_create_note']);
+    const wrapAttached = ([name, entry]: [string, Entry]): [string, Entry] => {
+      if (!agent) return [name, entry];
+      if (name === 'studio_create') return [name, { ...entry, approvalKey: () => (mustPlan ? `${PLAN_KEY}${name}` : liveApproval() === 'all' ? null : name) }];
+      if (ATTACHED_WRITES.has(name)) return [name, { ...entry, approvalKey: () => (mustPlan ? `${PLAN_KEY}${name}` : liveApproval() === 'ask' ? name : null) }];
+      return [name, entry];
+    };
     const attachedTools = () =>
-      conv.project_id ? [...projectTools(conv.project_id, () => info?.vision !== false, assistantId), ...(agent ? [] : [...imageTool(trevPictures(conv.project_id), conv), ...videoTool(trevPictures(conv.project_id), conv)])]
-      : conv.notebook_id ? [...notebookTools(conv.notebook_id, cites, () => info?.vision !== false, conv), studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui, conv), ...(localOnlyMode() ? [] : [findSourcesTool(conv.notebook_id, () => ({ provider, model }))])]
-      : [];
+      (conv.project_id
+        ? [...projectTools(conv.project_id, () => info?.vision !== false, assistantId), ...(agent ? [] : [...imageTool(trevPictures(conv.project_id), conv), ...videoTool(trevPictures(conv.project_id), conv)])]
+        : conv.notebook_id
+          ? [
+              ...notebookTools(conv.notebook_id, cites, () => info?.vision !== false, conv),
+              ...(agent && !agent.notebooks ? [] : [studioTool(conv.notebook_id, conv.id, () => ({ provider, model }), s.ui, conv)]),
+              ...(localOnly ? [] : [findSourcesTool(conv.notebook_id, () => ({ provider, model }))]),
+            ]
+          : []
+      )
+        .filter(([name]) => !agent || agent.notebooks || name !== 'notebook_create_note')
+        .map(wrapAttached);
     // an agent reads the web, unless nothing may leave this computer (local-only mode, or a local-only Trev attached)
-    const web = !!agent && !localOnlyMode() && !(conv.project_id && getProject(conv.project_id).local_only);
+    const web = !!agent && !localOnly;
     // the nb_ tools and their lines are a fifth of a run's prompt: load them only when notebooks are enabled, attached,
     // there is no folder, or the user's message explicitly refers to notebooks/study features.
     const lastUserText = history.findLast((m) => m.role === 'user')?.content ?? '';
@@ -480,7 +525,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const uiLazy = !!s.ui && !compact && !agent && conv.agent_dir === null && (provider.location === 'local' || provider.kind === 'llamacpp');
     const toolset = withEntries(
       // a notebook chat answers from its sources: no MCP, and a skill only once the user names it with /name
-      withTools ? await (nbChat ? buildToolset(false, invokedSkills, false) : buildToolset(agent ? { approval: liveApproval, mustPlan: mustPlan, workspaceDirs: dirs } : false, undefined, true, invokedSkills, web)) : null,
+      withTools ? await (nbChat ? buildToolset(false, invokedSkills, false, undefined, false, localOnly) : buildToolset(agent ? { approval: liveApproval, mustPlan: mustPlan, workspaceDirs: dirs } : false, undefined, true, invokedSkills, web, localOnly)) : null,
       compact ? []
       : agent
         ? [
@@ -504,6 +549,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                     context: () => subInfo?.loaded[0]?.contextLength ?? subInfo?.maxContext ?? info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
                     note: (label) => send('phase', { label }),
                     allowWrite: true,
+                    usedIds,
                     resolveTarget: async (req) => {
                       if (req.model) {
                         const r = await resolveRequestedSubModel(req.model, provider, infos, conv, { currentModel: model, subTarget });
@@ -540,7 +586,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                 ]
               : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
-            ...(nbTools ? notebookAgentTools({ dir: folders, approval: liveApproval, mustPlan: mustPlan, conversationId: conv.id, conv, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks, cites, onUsage: (u, pid, m) => trackNbUsage?.(u, pid, m) }) : []),
+            ...(nbTools ? notebookAgentTools({ dir: folders, approval: liveApproval, mustPlan: mustPlan, conversationId: conv.id, conv, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks, web, cites, onUsage: (u, pid, m) => trackNbUsage?.(u, pid, m) }) : []),
             ...appAgentTools({ approval: liveApproval, mustPlan: mustPlan, ...appUse }),
             ...(web ? webTools(liveApproval) : []),
             ...attachedTools(),
@@ -603,7 +649,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     let coverCheck: Promise<boolean | null> | undefined;
     const covers = compact ? undefined : (q: string, passages: string) => (coverCheck ??= passagesAnswer(q, passages, conv, ac.signal));
     const contextFor = async (budget: number, vision: boolean, model?: string): Promise<NotebookPlan> =>
-      agent ? projectContext(null, budget, vision)
+      compact || agent ? projectContext(null, budget, vision)
       : conv.notebook_id
         ? searchFirst
           ? notebookContext(conv.notebook_id, budget, [], cites, s.overview, [], undefined, conv)
@@ -612,6 +658,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     let project = await contextFor(fileBudget(), true); // until the model is known
     const asked = messages.findLastIndex((m) => m.role === 'user'); // the message being answered: what a notebook found for it goes with it
     const systemMessages = (): ChatCompletionMessageParam[] => {
+      if (compact) return earlier ? [{ role: 'system', content: earlier }] : [];
       // The app's guidance first, then the user's own (which wins where they disagree), then what changes with the files,
       // sources or summary, so the start stays the same and providers can cache it.
       // the date (an agent's context has it, with its rules files and top level): after what stays the same, so a new

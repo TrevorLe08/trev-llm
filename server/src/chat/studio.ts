@@ -1083,10 +1083,22 @@ async function filmVideo(id: string, v: Video, signal: AbortSignal) {
   }
 }
 
+function hasRecordableScript(kind: string, raw: string | null | undefined) {
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw) as { slides?: unknown; lines?: unknown };
+    return kind === 'video' ? Array.isArray(parsed?.slides) : kind === 'podcast' ? Array.isArray(parsed?.lines) : false;
+  } catch {
+    return false;
+  }
+}
+
 // Record again: a podcast whose script is there, read aloud anew (after a failure, or with other voices).
 export function recordAgain(id: string, voices?: string[]) {
   const row = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', id);
-  if ((row?.kind !== 'podcast' && row?.kind !== 'video') || !row.content) throw new HttpError(400, 'Only a podcast or a video with its script can be recorded again');
+  if ((row?.kind !== 'podcast' && row?.kind !== 'video') || row.status === 'outline' || !hasRecordableScript(row.kind, row.content)) {
+    throw new HttpError(400, 'Only a podcast or a video with its script can be recorded again');
+  }
   if (running.has(id)) throw new HttpError(409, 'It is being made now');
   const vc = voiceChoice();
   if (vc) {
@@ -1099,7 +1111,7 @@ export function recordAgain(id: string, voices?: string[]) {
   run("UPDATE studio_outputs SET status = 'running', error = NULL, options = ?, updated_at = ? WHERE id = ?", JSON.stringify(o), Date.now(), id);
   const ac = new AbortController();
   running.set(id, ac);
-  const content = JSON.parse(row.content);
+  const content = JSON.parse(row.content!);
   void (row.kind === 'video' ? recordInto(id, content as Video, o, ac.signal, narrateVideo) : recordInto(id, content as Podcast, o, ac.signal, recordPodcast)).finally(() => running.delete(id));
 }
 
@@ -1110,7 +1122,7 @@ export function retryStudio(id: string) {
   if (!row) throw new HttpError(404, 'Not found');
   if (running.has(id)) throw new HttpError(409, 'It is being made now');
   if (row.status !== 'error') throw new HttpError(400, 'Only an item that failed can be tried again');
-  if ((row.kind === 'podcast' || row.kind === 'video') && row.content) return recordAgain(id);
+  if ((row.kind === 'podcast' || row.kind === 'video') && hasRecordableScript(row.kind, row.content)) return recordAgain(id);
   const kind = KINDS[row.kind];
   if (!kind) throw new HttpError(400, `Unknown kind "${row.kind}"`);
   const provider = getProvider(row.provider_id); // gone: 404, and the item stays as it was

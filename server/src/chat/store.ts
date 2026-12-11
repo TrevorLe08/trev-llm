@@ -93,7 +93,7 @@ export function dropUnusedAttachments(ids: string[]) {
 // summary becomes the first one. Files the AI made in those replies move onto the summary, so they stay downloadable.
 export function keepOnlySummary(conversationId: string, summaryId: string) {
   const others = allMessages(conversationId).filter((m) => m.id !== summaryId);
-  const made = new Map(others.filter((m) => m.role === 'assistant').flatMap((m) => attachmentsOf(m).map((a) => [a.id, a])));
+  const made = new Map(others.filter((m) => m.role === 'assistant' || m.role === 'summary').flatMap((m) => attachmentsOf(m).map((a) => [a.id, a])));
   run('DELETE FROM messages WHERE conversation_id = ? AND id != ?', conversationId, summaryId);
   run('UPDATE messages SET parent_id = NULL, attachments_json = ? WHERE id = ?', JSON.stringify([...made.values()]), summaryId);
   dropUnusedAttachments([...attachmentIdsOf(others), ...shotIdsOf(others)]);

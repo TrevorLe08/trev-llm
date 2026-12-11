@@ -164,6 +164,7 @@ export function subAgentTool(o: {
   risky?: (command: string, cwd?: string) => Promise<boolean>; // the run's decision-model check (models/decision.ts riskyCommand)
   resolveTarget?: (req: { model?: string; effort: SubEffortChoice; writeMode: boolean }) => Promise<SubTarget | { error: string }>;
   modelName?: string; // the Subagent model the user set: named in the description, so "let DeepSeek code it" reaches a subagent
+  usedIds?: Set<string>;
 }): [string, Entry] {
   const props: Record<string, unknown> = {
     role: { type: 'string', description: 'A short name for this subagent by what it does, 2 to 4 words, e.g. "Price finder"' },
@@ -264,10 +265,19 @@ export function subAgentTool(o: {
           }
           if (last) break; // it was told to report and called something else
           // an id the gateway sent before (as generate.ts does for the run's own calls): its approval would be another's
-          const calls: ToolCall[] = r.calls.map((c) => ({ ...c, id: c.id && !steps.some((s) => s.id === c.id) ? c.id : randomUUID(), args: c.args || '{}', status: 'done' }));
+          const calls: ToolCall[] = r.calls.map((c) => {
+            const id = c.id && !steps.some((s) => s.id === c.id) && !o.usedIds?.has(c.id) ? c.id : randomUUID();
+            o.usedIds?.add(id);
+            return { ...c, id, args: c.args || '{}', status: 'done' };
+          });
           const shown = calls.map((c): ToolCall => ({ id: c.id, name: c.name, args: c.args, status: writeMode ? 'pending' : 'running', startedAt: writeMode ? undefined : Date.now() }));
-          steps.push(...shown);
-          show();
+          const reveal = (sCall: ToolCall) => {
+            if (!steps.includes(sCall)) steps.push(sCall);
+          };
+          if (!writeMode) {
+            steps.push(...shown);
+            show();
+          }
           o.note(`${writeMode ? 'Worker' : 'Helper'} (step ${step}): ${calls.map((c) => c.name).join(', ')}…`);
           messages.push({ role: 'assistant', content: r.text || null, tool_calls: toolCallParams(calls), ...r.thought });
           // a read that asks nothing (as in generate.ts): one that needs an OK is never started early, and a helper, which
@@ -297,6 +307,7 @@ export function subAgentTool(o: {
             const sCall = shown[i];
             if (!names.has(c.name)) {
               const text = `No tool named ${c.name} here: you have ${[...names].join(', ')} and report.`;
+              reveal(sCall);
               Object.assign(sCall, { status: 'error', result: text, startedAt: Date.now(), ms: 0 });
               messages.push({ role: 'tool', tool_call_id: c.id, content: text });
               show();
@@ -304,6 +315,7 @@ export function subAgentTool(o: {
             }
             const scopeErr = checkScope(c.name, c.args, scope, allowedScopes, roots);
             if (scopeErr) {
+              reveal(sCall);
               Object.assign(sCall, { status: 'error', result: scopeErr, startedAt: Date.now(), ms: 0 });
               messages.push({ role: 'tool', tool_call_id: c.id, content: scopeErr });
               show();
@@ -327,6 +339,7 @@ export function subAgentTool(o: {
             }
             let denied = false;
             if (key && !isAlwaysAllowed(key) && o.approve) {
+              reveal(sCall);
               sCall.status = 'pending';
               if (key.startsWith(PLAN_KEY)) sCall.once = true;
               show();
@@ -342,6 +355,7 @@ export function subAgentTool(o: {
                 for (const [j, x] of calls.slice(i, end < 0 ? undefined : end).entries()) {
                   if (checkScope(x.name, x.args, scope, allowedScopes, roots)) break; // never pre-start an out-of-scope call
                   const xShown = shown[i + j];
+                  reveal(xShown);
                   xShown.status = 'running';
                   xShown.startedAt = Date.now();
                   const exec = () => runTool(subTs, x, signal);

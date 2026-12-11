@@ -13,7 +13,8 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 // Isolated data dir; must be set before db.ts is loaded.
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
-const { disconnect, finishAuth, getServer, status } = await import('../../src/tools/mcp.ts');
+const { connect, disconnect, finishAuth, getServer, isLocalMcp, status } = await import('../../src/tools/mcp.ts');
+const { setLocalOnlyMode } = await import('../../src/chat/privacy.ts');
 const { db, run } = await import('../../src/core/db.ts');
 const { PLAN_KEY, approvalKey, buildToolset, MCP_LAZY } = await import('../../src/tools/index.ts');
 const { tools: toolsRoutes } = await import('../../src/routes/tools.ts');
@@ -64,7 +65,8 @@ await new Promise<void>((ok) => http.listen(0, '127.0.0.1', ok));
 const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`;
 
 after(async () => {
-  await disconnect('s1');
+  await Promise.all(['s1', 's2', 's3', 's4', 's-loc', 's-rem'].map((id) => disconnect(id)));
+  http.closeAllConnections();
   http.close();
   db.close();
   rmSync(dataDir, { recursive: true, force: true });
@@ -153,4 +155,31 @@ test('past the size limit, MCP tools are sent as a name and a line, and mcp_sche
   assert.equal((await schema.run({ tools: ['x'] }, new AbortController().signal)).ok, false);
   // the call itself still runs, against the full schema kept on the entry
   assert.equal((await ts.entries.get('mcp__lazy__ping')!.run({}, new AbortController().signal)).text, 'pong');
+});
+
+test('localOnly blocks remote HTTP MCP servers in connect and buildToolset while keeping local ones', async (t) => {
+  assert.equal(isLocalMcp({ transport: 'stdio', url: '' }), true);
+  assert.equal(isLocalMcp({ transport: 'http', url: 'http://127.0.0.1:8080/mcp' }), true);
+  assert.equal(isLocalMcp({ transport: 'http', url: 'http://localhost:8080/mcp' }), true);
+  assert.equal(isLocalMcp({ transport: 'http', url: 'https://mcp.example.com/sse' }), false);
+
+  run("INSERT INTO mcp_servers (id, name, transport, url) VALUES ('s-rem', 'remote', 'http', 'https://mcp.example.com/mcp')");
+  run("INSERT INTO mcp_servers (id, name, transport, url, oauth_json) VALUES ('s-loc', 'localhttp', 'http', ?, ?)", url, JSON.stringify({ tokens: { access_token: 'tok', token_type: 'Bearer' } }));
+  t.after(async () => {
+    setLocalOnlyMode(false);
+    await disconnect('s-loc');
+    await disconnect('s-rem');
+    run("DELETE FROM mcp_servers WHERE id IN ('s-rem', 's-loc')");
+  });
+
+  // localOnly=true on buildToolset filters out remote HTTP MCP servers (even if app-wide localOnlyMode is off)
+  const tsLocalOnly = await buildToolset(false, undefined, true, undefined, false, true);
+  assert.ok(!tsLocalOnly.defs.some((d) => 'function' in d && d.function.name.startsWith('mcp__remote__')));
+  assert.ok(tsLocalOnly.defs.some((d) => 'function' in d && d.function.name.startsWith('mcp__localhttp__')));
+
+  // app-wide localOnlyMode blocks connect() to remote HTTP MCP servers
+  setLocalOnlyMode(true);
+  await assert.rejects(connect(getServer('s-rem')!), /Local only mode is on/);
+  const loc = await connect(getServer('s-loc')!);
+  assert.ok(loc.tools.some((x) => x.name === 'ping'));
 });

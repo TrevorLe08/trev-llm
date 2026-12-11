@@ -25,6 +25,7 @@ export function startJob(id: string, conversationId: string): Job {
 
 export const getJob = (id: string) => jobs.get(id);
 export const activeJob = (conversationId: string) => [...jobs.values()].find((j) => j.conversationId === conversationId);
+export const listJobs = () => [...jobs.values()];
 
 function safeWrite(job: Job, r: Response, chunk: string): boolean {
   if (r.writableEnded || r.destroyed) {

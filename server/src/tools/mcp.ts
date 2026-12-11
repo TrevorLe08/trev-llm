@@ -94,14 +94,25 @@ function transportFor(r: McpRow) {
   return t;
 }
 
+export function isLocalMcp(r: Pick<McpRow, 'transport' | 'url'>): boolean {
+  if (r.transport !== 'http') return true;
+  try {
+    const h = new URL(r.url).hostname.toLowerCase();
+    return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]' || h.endsWith('.localhost');
+  } catch {
+    return false;
+  }
+}
+
 // Every enabled server, started in the background as the app starts: the first chat would otherwise wait for all of
 // them (an npx or uvx server takes seconds; Tavily 9 s here). In Local only mode only the ones on this computer.
 export function warmMcp() {
-  for (const s of listServers().filter((x) => x.enabled && !(localOnlyMode() && x.transport === 'http'))) void connect(s).catch(() => undefined); // a failure is tried again on use
+  for (const s of listServers().filter((x) => x.enabled && !(localOnlyMode() && !isLocalMcp(x)))) void connect(s).catch(() => undefined); // a failure is tried again on use
 }
 
 // One shared connection per server, opened on first use; a failed attempt is forgotten so the next use retries.
 export function connect(r: McpRow): Promise<Conn> {
+  if (localOnlyMode() && !isLocalMcp(r)) return Promise.reject(new Error('Local only mode is on: remote MCP servers are blocked.'));
   // waiting on the user's sign-in: trying again would start a new one and break the link they have open
   if (pending.has(r.id)) return Promise.reject(new UnauthorizedError('Sign-in needed'));
   let p = conns.get(r.id);
@@ -153,6 +164,10 @@ export async function disconnect(id: string) {
   pending.delete(id);
   const c = await p?.catch(() => null);
   await c?.client.close().catch(() => {});
+}
+
+export async function disconnectRemoteMcp() {
+  await Promise.all(listServers().filter((s) => !isLocalMcp(s)).map((s) => disconnect(s.id)));
 }
 
 export async function status(r: McpRow) {

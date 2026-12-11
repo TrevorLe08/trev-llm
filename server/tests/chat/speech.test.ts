@@ -9,8 +9,8 @@ import { after, test } from 'node:test';
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 const { db } = await import('../../src/core/db.ts');
-const { defaultVoices, joinSounds, soundMs, soundType, speak, speechMarks, voiceModels, voicesFor } = await import('../../src/chat/speech.ts');
-const { choiceProvider, fadePcm, pcmWav } = await import('../../src/models/endpoint.ts');
+const { cleanMp3, defaultVoices, joinSounds, normalizeSound, soundMs, soundType, speak, speechMarks, voiceModels, voicesFor } = await import('../../src/chat/speech.ts');
+const { choiceProvider, cleanWav, fadePcm, geminiAudioToWav, pcmWav } = await import('../../src/models/endpoint.ts');
 after(() => {
   db.close();
   rmSync(dataDir, { recursive: true, force: true });
@@ -73,6 +73,111 @@ test("Gemini's PCM is faded in and out (no click as a clip ends), an odd last by
   assert.equal(soundMs(pcmWav(out, 24000), 'audio/wav'), 1000);
 });
 
+test('geminiAudioToWav: wraps raw PCM, strips trailing WAV metadata chunks, and preserves non-mono WAVs', () => {
+  const rawPcm = Buffer.alloc(24000 * 2);
+  for (let i = 0; i < 24000; i++) rawPcm.writeInt16LE(15000, i * 2);
+  const fromPcm = geminiAudioToWav(rawPcm, 'audio/L16;codec=pcm;rate=24000');
+  assert.equal(soundType(fromPcm), 'audio/wav');
+  assert.equal(soundMs(fromPcm, 'audio/wav'), 1000);
+  assert.equal(Buffer.from(fromPcm).readInt16LE(44), 0);
+  assert.equal(Buffer.from(fromPcm).readInt16LE(fromPcm.length - 2), 0);
+
+  // 16 kHz mono WAV (0.5 s = 16,000 bytes) with a loud trailing LIST + c2pa metadata chunk (odd-sized LIST to test RIFF padding)
+  const pcm16k = Buffer.alloc(16000);
+  for (let i = 0; i < 8000; i++) pcm16k.writeInt16LE(12000, i * 2);
+  const baseWav = Buffer.from(pcmWav(pcm16k, 16000));
+  const listChunk = Buffer.concat([Buffer.from('LIST'), Buffer.from([5, 0, 0, 0]), Buffer.from('abcde'), Buffer.from([0])]);
+  const c2paChunk = Buffer.concat([Buffer.from('c2pa'), Buffer.from([16, 0, 0, 0]), Buffer.alloc(16, 0x7f)]);
+  const fullWav = Buffer.concat([baseWav, listChunk, c2paChunk]);
+  fullWav.writeUInt32LE(fullWav.length - 8, 4);
+
+  const normalized = Buffer.from(geminiAudioToWav(fullWav, 'audio/wav'));
+  assert.equal(soundType(normalized), 'audio/wav');
+  assert.equal(normalized.readUInt32LE(24), 16000); // sample rate read from fmt , not defaulted to 24000
+  assert.equal(soundMs(normalized, 'audio/wav'), 500);
+  assert.equal(normalized.length, 44 + 16000);
+  assert.equal(normalized.readInt16LE(44), 0); // real audio faded in
+  assert.equal(normalized.readInt16LE(normalized.length - 2), 0); // real audio faded out
+  assert.equal(normalized.readInt16LE(44 + 8000), 12000); // middle intact
+
+  // Stereo 16-bit PCM WAV (2 channels) keeps stereo channel count and sample rate while stripping trailing chunks and fading both channels
+  const stereoPcm = Buffer.alloc(24000 * 4);
+  for (let i = 0; i < 24000; i++) {
+    stereoPcm.writeInt16LE(10000, i * 4);
+    stereoPcm.writeInt16LE(-10000, i * 4 + 2);
+  }
+  const stereo = Buffer.concat([Buffer.from(pcmWav(stereoPcm, 24000, 2)), c2paChunk]);
+  stereo.writeUInt32LE(stereo.length - 8, 4);
+  const stereoOut = Buffer.from(geminiAudioToWav(stereo, 'audio/wav'));
+  assert.equal(stereoOut.readUInt16LE(22), 2);
+  assert.equal(stereoOut.readUInt32LE(24), 24000);
+  assert.equal(stereoOut.length, 44 + 24000 * 4);
+  assert.equal(stereoOut.readInt16LE(44), 0);
+  assert.equal(stereoOut.readInt16LE(46), 0);
+  assert.equal(stereoOut.readInt16LE(stereoOut.length - 2), 0);
+  assert.equal(stereoOut.readInt16LE(44 + 12000 * 4), 10000);
+  assert.equal(stereoOut.readInt16LE(44 + 12000 * 4 + 2), -10000);
+
+  // Non-PCM WAV (audioFormat = 3 IEEE float) is returned intact
+  const floatWav = Buffer.alloc(44 + 8);
+  floatWav.write('RIFF', 0);
+  floatWav.writeUInt32LE(36 + 8, 4);
+  floatWav.write('WAVEfmt ', 8);
+  floatWav.writeUInt32LE(16, 16);
+  floatWav.writeUInt16LE(3, 20);
+  floatWav.writeUInt16LE(2, 22);
+  floatWav.writeUInt32LE(24000, 24);
+  floatWav.writeUInt32LE(24000 * 8, 28);
+  floatWav.writeUInt16LE(8, 32);
+  floatWav.writeUInt16LE(32, 34);
+  floatWav.write('data', 36);
+  floatWav.writeUInt32LE(8, 40);
+  assert.deepEqual(Buffer.from(geminiAudioToWav(floatWav, 'audio/wav')), floatWav);
+});
+
+test('cleanWav, cleanMp3, and normalizeSound strip metadata chunks, unwrap nested WAVs, and accept raw PCM', () => {
+  // Double-wrapped WAV carrying a trailing c2pa chunk inside the inner WAV
+  const innerPcm = Buffer.alloc(24000 * 2);
+  for (let i = 0; i < 24000; i++) innerPcm.writeInt16LE(9000, i * 2);
+  const innerWav = Buffer.from(pcmWav(innerPcm, 24000));
+  const c2pa = Buffer.concat([Buffer.from('c2pa'), Buffer.from([16, 0, 0, 0]), Buffer.alloc(16, 0x7f)]);
+  const innerWithJunk = Buffer.concat([innerWav, c2pa]);
+  innerWithJunk.writeUInt32LE(innerWithJunk.length - 8, 4);
+  const doubleWrapped = Buffer.from(pcmWav(innerWithJunk, 24000));
+  const unwrapped = Buffer.from(cleanWav(doubleWrapped));
+  assert.equal(unwrapped.length, 44 + 24000 * 2);
+  assert.equal(soundMs(unwrapped, 'audio/wav'), 1000);
+  assert.equal(unwrapped.readInt16LE(44), 0);
+  assert.equal(unwrapped.readInt16LE(unwrapped.length - 2), 0);
+  assert.equal(unwrapped.readInt16LE(44 + 12000 * 2), 9000);
+
+  // Raw PCM via normalizeSound
+  const rawSound = normalizeSound(innerPcm, 'audio/L16;codec=pcm;rate=24000')!;
+  assert.equal(rawSound.mime, 'audio/wav');
+  assert.equal(rawSound.ms, 1000);
+  assert.equal(Buffer.from(rawSound.bytes).readInt16LE(44), 0);
+  assert.equal(Buffer.from(rawSound.bytes).readInt16LE(rawSound.bytes.length - 2), 0);
+
+  // MP3 with leading ID3v2, truncated trailing half-frame, APEv2 footer+header, and ID3v1 TAG
+  const validMp3 = mp3(4);
+  const halfFrame = Buffer.from([0xff, 0xf3, 0x64, 0xc4, 1, 2, 3]);
+  const apeBody = Buffer.alloc(64);
+  const apeFooter = Buffer.alloc(32);
+  apeFooter.write('APETAGEX', 0);
+  apeFooter.writeUInt32LE(2000, 8);
+  apeFooter.writeUInt32LE(32 + apeBody.length, 12); // tag size (items + footer)
+  apeFooter.writeUInt32LE(0x80000000, 20); // header present flag
+  const apeHeader = Buffer.alloc(32);
+  apeHeader.write('APETAGEX', 0);
+  const id3v1 = Buffer.alloc(128);
+  id3v1.write('TAG', 0);
+  const dirtyMp3 = Buffer.concat([validMp3, halfFrame, apeHeader, apeBody, apeFooter, id3v1]);
+  const cleanedMp3 = cleanMp3(dirtyMp3);
+  assert.equal(cleanedMp3.length, 4 * 144);
+  const mp3Sound = normalizeSound(dirtyMp3, 'audio/mpeg')!;
+  assert.deepEqual([mp3Sound.mime, mp3Sound.ms], ['audio/mpeg', 96]);
+});
+
 test("speech marks: a clip's first and last sound and the middle of each pause, in ms", () => {
   // 200 ms silence, 1 s tone, 400 ms pause, 500 ms tone, 300 ms silence (24 kHz)
   const parts: [number, boolean][] = [[200, false], [1000, true], [400, false], [500, true], [300, false]];
@@ -118,7 +223,11 @@ test('HeyGen: its voices are listed with the key, and a line is read through /v3
     }
     if (req.url === '/clip.wav') {
       assert.equal(req.headers['x-api-key'], undefined); // the key goes to HeyGen's API only, not to the audio link
-      return res.end(wav(500));
+      const base = wav(500);
+      const c2pa = Buffer.concat([Buffer.from('c2pa'), Buffer.from([16, 0, 0, 0]), Buffer.alloc(16, 0x7f)]);
+      const dirty = Buffer.concat([base, c2pa]);
+      dirty.writeUInt32LE(dirty.length - 8, 4);
+      return res.end(dirty);
     }
     res.statusCode = 404;
     res.end('{}');
@@ -137,6 +246,48 @@ test('HeyGen: its voices are listed with the key, and a line is read through /v3
     assert.equal(seen.key, 'hg-key');
     assert.deepEqual(seen.body, { model: 'heygen-voice-1-turbo-free', voice_id: 'v-linh', text: 'Xin chào', language: 'vi' });
     assert.deepEqual([s.mime, s.ms], ['audio/wav', 500]);
+    assert.equal(s.bytes.length, 44 + 48 * 500);
+  } finally {
+    server.close();
+  }
+});
+
+test('OpenAI-compatible /audio/speech cleans trailing WAV metadata chunks and wraps raw PCM', async () => {
+  let mode: 'wav' | 'pcm' = 'wav';
+  const server = http.createServer((req, res) => {
+    if (req.url === '/v1/audio/speech' && req.method === 'POST') {
+      req.resume();
+      return req.on('end', () => {
+        if (mode === 'wav') {
+          const base = wav(500);
+          const c2pa = Buffer.concat([Buffer.from('c2pa'), Buffer.from([32, 0, 0, 0]), Buffer.alloc(32, 0x7f)]);
+          const dirty = Buffer.concat([base, c2pa]);
+          dirty.writeUInt32LE(dirty.length - 8, 4);
+          res.setHeader('Content-Type', 'audio/wav');
+          return res.end(dirty);
+        }
+        const pcm = Buffer.alloc(48 * 250);
+        for (let i = 0; i < pcm.length / 2; i++) pcm.writeInt16LE(10000, i * 2);
+        res.setHeader('Content-Type', 'audio/pcm;rate=24000');
+        return res.end(pcm);
+      });
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  try {
+    const choice = { providerId: 'custom', model: 'gemini/gemini-3.8-flash-lite-tts', custom: { api: 'openai' as const, baseUrl: base, apiKey: 'sk-test' } };
+    const w = await speak(choice, 'Kore', 'Xin chào');
+    assert.deepEqual([w.mime, w.ms], ['audio/wav', 500]);
+    assert.equal(w.bytes.length, 44 + 48 * 500);
+
+    mode = 'pcm';
+    const p = await speak(choice, 'Kore', 'Xin chào');
+    assert.deepEqual([p.mime, p.ms], ['audio/wav', 250]);
+    assert.equal(Buffer.from(p.bytes).readInt16LE(44), 0);
+    assert.equal(Buffer.from(p.bytes).readInt16LE(p.bytes.length - 2), 0);
   } finally {
     server.close();
   }

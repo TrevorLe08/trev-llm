@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strFromU8, strToU8, zipSync } from 'fflate';
-import { garbled, officeImages, officeText } from '../../src/core/documents.ts';
+import { garbled, officeImages, officeText, pdfText } from '../../src/core/documents.ts';
 
 const zip = (files: Record<string, string>) => zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])));
 
@@ -71,4 +71,26 @@ test('officeImages: the pictures in the order they are used, per slide; other ki
   assert.equal(officeText(doc, 'a.docx').slice(pic.at), 'Two'); // where it is in the text
   // a file that is not a zip has no pictures; it does not throw (its text is refused on its own, above)
   assert.deepEqual(officeImages(strToU8('not a zip'), 'x.pptx'), []);
+});
+
+test('pdfText accepts a Node Buffer without throwing Uint8Array error', async () => {
+  const s = 'BT /F1 12 Tf 72 720 Td (Hello Buffer PDF) Tj ET';
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [4 0 R] /Count 1 >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>',
+    `<< /Length ${s.length} >>\nstream\n${s}\nendstream`,
+  ];
+  let out = '%PDF-1.4\n';
+  const at: number[] = [];
+  objs.forEach((o, i) => {
+    at.push(out.length);
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  const extracted = await pdfText(Buffer.from(out, 'latin1'));
+  assert.equal(extracted.text, 'Hello Buffer PDF');
 });

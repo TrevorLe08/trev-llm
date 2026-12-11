@@ -1,5 +1,5 @@
 import type { ConversationRow, ProviderRow } from '../core/db.ts';
-import { apiOf, asSaved, choiceProvider, resolveChoice, geminiModels, geminiSpeak, ModelChoice } from '../models/endpoint.ts';
+import { apiOf, asSaved, choiceProvider, cleanWav, fadePcm, geminiModels, geminiSpeak, ModelChoice, pcmWav, resolveChoice } from '../models/endpoint.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage, type Use } from '../core/usage.ts';
 import { openaiClient } from '../models/providers.ts';
@@ -94,7 +94,7 @@ export async function heygenVoicesOf(c: VoiceChoice | null) {
   await loadHeygenVoices(choiceProvider(c)).catch(() => undefined); // offline or a bad key: the voice is typed instead
 }
 
-async function heygenSpeak(p: ProviderRow, c: VoiceChoice, voice: string, text: string, signal?: AbortSignal): Promise<Response | Uint8Array> {
+async function heygenSpeak(p: ProviderRow, c: VoiceChoice, voice: string, text: string, signal?: AbortSignal): Promise<Response | { bytes: Uint8Array; contentType: string }> {
   const id = voice || heygenVoices[0]?.id || (await loadHeygenVoices(p))[0]?.id;
   if (!id) throw new Error('HeyGen lists no voice for this key: type a voice ID');
   const language = heygenVoices.find((x) => x.id === id)?.lang;
@@ -111,7 +111,7 @@ async function heygenSpeak(p: ProviderRow, c: VoiceChoice, voice: string, text: 
   if (!url) throw new Error('HeyGen answered without an audio link');
   const file = await fetch(url, { signal });
   if (!file.ok) throw new Error(`HeyGen's audio could not be downloaded (${file.status})`);
-  return new Uint8Array(await file.arrayBuffer());
+  return { bytes: new Uint8Array(await file.arrayBuffer()), contentType: file.headers.get('content-type') ?? '' };
 }
 
 // The voices a model reads with; [] when they are not known (the voice is then typed).
@@ -191,10 +191,82 @@ function wavParts(b: Uint8Array) {
   return { fmt, data, byteRate };
 }
 
-// Where an MP3's frames start: after an ID3v2 tag, if any.
-const id3End = (b: Uint8Array) => (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33 ? 10 + ((b[6] << 21) | (b[7] << 14) | (b[8] << 7) | b[9]) : 0);
+// Where an MP3's frames start: after an ID3v2 tag (including optional 10-byte ID3v2.4 footer), if any.
+const id3End = (b: Uint8Array) =>
+  b.length >= 10 && b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33
+    ? Math.min(b.length, 10 + (((b[6] & 0x7f) << 21) | ((b[7] & 0x7f) << 14) | ((b[8] & 0x7f) << 7) | (b[9] & 0x7f)) + (b[5] & 0x10 ? 10 : 0))
+    : 0;
 const BITRATES = { 1: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], 2: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160] };
 const RATES = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] } as Record<number, number[]>;
+
+function mp3Frame(b: Uint8Array, i: number) {
+  if (b[i] !== 0xff || (b[i + 1] & 0xe0) !== 0xe0) return null;
+  const version = (b[i + 1] >> 3) & 3; // 3 MPEG-1, 2 MPEG-2, 0 MPEG-2.5
+  const layer = (b[i + 1] >> 1) & 3; // 1 = layer III
+  const kbps = BITRATES[version === 3 ? 1 : 2][b[i + 2] >> 4];
+  const hz = RATES[version]?.[(b[i + 2] >> 2) & 3];
+  if (layer !== 1 || !kbps || !hz) return null;
+  const samples = version === 3 ? 1152 : 576;
+  const bytes = Math.floor(((samples / 8) * kbps * 1000) / hz) + ((b[i + 2] >> 1) & 1);
+  return bytes > 0 ? { samples, hz, bytes } : null;
+}
+
+// Strips leading ID3v2 tags, trailing ID3v1/APEv2/metadata chunks, and truncated trailing half-frames from an MP3.
+export function cleanMp3(b: Uint8Array): Uint8Array {
+  const start = id3End(b);
+  let limit = b.length;
+  if (limit >= start + 128 && b[limit - 128] === 0x54 && b[limit - 127] === 0x41 && b[limit - 126] === 0x47) limit -= 128;
+  if (
+    limit >= start + 32 &&
+    b[limit - 32] === 0x41 &&
+    b[limit - 31] === 0x50 &&
+    b[limit - 30] === 0x45 &&
+    b[limit - 29] === 0x54 &&
+    b[limit - 28] === 0x41 &&
+    b[limit - 27] === 0x47 &&
+    b[limit - 26] === 0x45 &&
+    b[limit - 25] === 0x58
+  ) {
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const total = dv.getUint32(limit - 20, true) + (dv.getUint32(limit - 12, true) & 0x80000000 ? 32 : 0);
+    if (total > 0 && total <= limit - start) limit -= total;
+  }
+  let firstStart = -1;
+  let lastEnd = -1;
+  for (let i = start; i + 4 <= limit; ) {
+    const f = mp3Frame(b, i);
+    if (!f) {
+      i++;
+      continue;
+    }
+    if (i + f.bytes > limit) break;
+    if (firstStart < 0) firstStart = i;
+    i += f.bytes;
+    lastEnd = i;
+  }
+  return firstStart >= 0 && lastEnd > firstStart ? b.subarray(firstStart, lastEnd) : b;
+}
+
+// Normalizes an audio payload from any speech provider (WAV, MP3, or raw 16-bit PCM) so trailing metadata chunks,
+// double-wrapped WAVs, or mid-wave clicks never reach playback or concatenation.
+export function normalizeSound(bytes: Uint8Array, contentType?: string): Sound | null {
+  const mime = soundType(bytes);
+  if (mime === 'audio/wav') {
+    const clean = cleanWav(Buffer.from(bytes));
+    return { bytes: clean, mime: 'audio/wav', ms: soundMs(clean, 'audio/wav') };
+  }
+  if (mime === 'audio/mpeg') {
+    const clean = cleanMp3(bytes);
+    return { bytes: clean, mime: 'audio/mpeg', ms: soundMs(clean, 'audio/mpeg') };
+  }
+  if (/audio\/(l16|pcm)\b/i.test(contentType ?? '')) {
+    const rate = Number(/rate=(\d+)/i.exec(contentType ?? '')?.[1] ?? 24000) || 24000;
+    const channels = Number(/channels?=(\d+)/i.exec(contentType ?? '')?.[1] ?? 1) || 1;
+    const clean = pcmWav(fadePcm(Buffer.from(bytes), rate, 25, channels), rate, channels);
+    return { bytes: clean, mime: 'audio/wav', ms: soundMs(clean, 'audio/wav') };
+  }
+  return null;
+}
 
 // The length of a sound in ms: a WAV from its header, an MP3 (layer III, what speech APIs send) by adding up its frames.
 export function soundMs(b: Uint8Array, mime: Sound['mime']): number {
@@ -205,22 +277,14 @@ export function soundMs(b: Uint8Array, mime: Sound['mime']): number {
   let samples = 0;
   let rate = 0;
   for (let i = id3End(b); i + 4 <= b.length; ) {
-    if (b[i] !== 0xff || (b[i + 1] & 0xe0) !== 0xe0) {
-      i++; // not a frame start (junk between frames): look further
+    const f = mp3Frame(b, i);
+    if (!f || i + f.bytes > b.length) {
+      i++; // not a complete frame start (junk between frames or truncated tail): look further
       continue;
     }
-    const version = (b[i + 1] >> 3) & 3; // 3 MPEG-1, 2 MPEG-2, 0 MPEG-2.5
-    const layer = (b[i + 1] >> 1) & 3; // 1 = layer III
-    const kbps = BITRATES[version === 3 ? 1 : 2][b[i + 2] >> 4];
-    const hz = RATES[version]?.[(b[i + 2] >> 2) & 3];
-    if (layer !== 1 || !kbps || !hz) {
-      i++;
-      continue;
-    }
-    const perFrame = version === 3 ? 1152 : 576;
-    samples += perFrame;
-    rate = hz;
-    i += Math.floor(((perFrame / 8) * kbps * 1000) / hz) + ((b[i + 2] >> 1) & 1);
+    samples += f.samples;
+    rate = f.hz;
+    i += f.bytes;
   }
   return rate ? Math.round((samples / rate) * 1000) : 0;
 }
@@ -260,7 +324,7 @@ export function speechMarks(b: Uint8Array): SpeechMarks | null {
 // Several sounds of one kind as one file: MP3 frames one after another (tags left out), WAV samples under one header.
 export function joinSounds(parts: Uint8Array[], mime: Sound['mime']): Uint8Array {
   if (!parts.length) throw new Error('No sound to join');
-  if (mime === 'audio/mpeg') return Buffer.concat(parts.map((b) => b.subarray(id3End(b), b.length >= 128 && b[b.length - 128] === 0x54 && b[b.length - 127] === 0x41 && b[b.length - 126] === 0x47 ? b.length - 128 : b.length)));
+  if (mime === 'audio/mpeg') return Buffer.concat(parts.map(cleanMp3));
   const ws = parts.map(wavParts);
   const data = Buffer.concat(ws.map((w) => w.data));
   const fmt = ws[0].fmt;
@@ -305,9 +369,13 @@ export async function speak(
   for (let t = 0; ; t++) {
     if (apiOf(p, c) === 'gemini') {
       try {
-        const { bytes, input, output } = await geminiSpeak(p, c.model, voice, text, signal);
+        const { bytes, mime, input, output } = await geminiSpeak(p, c.model, voice, text, signal);
         logUsage(use, p.id, c.model, { input: input || Math.round(estTokens(text)), output });
-        return { bytes, mime: 'audio/wav', ms: soundMs(bytes, 'audio/wav') };
+        if (mime === 'audio/mpeg') {
+          const sound = normalizeSound(bytes, mime);
+          if (sound) return sound;
+        }
+        return { bytes, mime, ms: soundMs(bytes, mime) };
       } catch (err) {
         if (![429, 503].includes((err as { status?: number }).status ?? 0) || t >= 4) throw err; // rate-limited or busy: wait and try again, then give up
         await wait(RETRY_MS * (t + 1), signal);
@@ -315,11 +383,11 @@ export async function speak(
       }
     }
     const heygen = apiOf(p, c) === 'heygen' ? await heygenSpeak(p, c, voice, text, signal) : null;
-    if (heygen instanceof Uint8Array) {
-      const mime = soundType(heygen);
-      if (!mime) throw new Error('HeyGen sent something that is not MP3 or WAV audio');
+    if (heygen && !(heygen instanceof Response)) {
+      const sound = normalizeSound(heygen.bytes, heygen.contentType);
+      if (!sound) throw new Error('HeyGen sent something that is not MP3 or WAV audio');
       logUsage(use, p.id, c.model, { input: Math.round(estTokens(text)), output: 0 });
-      return { bytes: heygen, mime, ms: soundMs(heygen, mime) };
+      return sound;
     }
     if (heygen && heygen.status !== 429) throw Object.assign(new Error(`HeyGen could not read it aloud (${heygen.status}): ${await heygenError(heygen)}`), { status: heygen.status });
     const res =
@@ -346,9 +414,9 @@ export async function speak(
       })();
       throw Object.assign(new Error(`${p.name} could not read it aloud (${res.status}): ${msg}`), { status: res.status });
     }
-    const mime = soundType(bytes);
-    if (!mime) throw new Error(`${p.name} sent something that is not MP3 or WAV audio`);
+    const sound = normalizeSound(bytes, res.headers.get('content-type') ?? '');
+    if (!sound) throw new Error(`${p.name} sent something that is not MP3 or WAV audio`);
     logUsage(use, p.id, c.model, { input: Math.round(estTokens(text)), output: 0 });
-    return { bytes, mime, ms: soundMs(bytes, mime) };
+    return sound;
   }
 }

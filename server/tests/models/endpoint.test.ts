@@ -13,7 +13,7 @@ process.env.DATA_DIR = dataDir;
 const { db } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { settings } = await import('../../src/routes/settings.ts');
-const { choiceProvider, publicChoice, withSavedKey } = await import('../../src/models/endpoint.ts');
+const { choiceProvider, pcmWav, publicChoice, withSavedKey } = await import('../../src/models/endpoint.ts');
 const { googleBase } = await import('../../src/models/gemini.ts');
 const { speak } = await import('../../src/chat/speech.ts');
 const { embed } = await import('../../src/rag/embed.ts');
@@ -40,6 +40,15 @@ const mock = http.createServer((req, res) => {
       });
     if (req.url!.endsWith(':batchEmbedContents')) return json({ embeddings: (JSON.parse(raw).requests as unknown[]).map((_, i) => ({ values: [3, 4 + i] })) });
     if (req.url!.endsWith('preview-tts:generateContent')) return json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: Buffer.alloc(48_000).toString('base64') } }] } }] });
+    if (req.url!.endsWith('3.8-flash-lite-tts:generateContent')) {
+      const wav = Buffer.from(pcmWav(Buffer.alloc(48_000), 24000));
+      const c2pa = Buffer.alloc(8 + 8000, 0x7f);
+      c2pa.write('c2pa', 0);
+      c2pa.writeUInt32LE(8000, 4);
+      const full = Buffer.concat([wav, c2pa]);
+      full.writeUInt32LE(full.length - 8, 4);
+      return json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/wav', data: full.toString('base64') } }] } }] });
+    }
     if (req.url!.endsWith('/images/generations')) return json({ data: [{ b64_json: PNG.toString('base64') }] });
     if (req.url!.endsWith('/models')) return json({ data: [{ id: 'dall-e-3' }, { id: 'gpt-4o' }] });
     json({ error: { message: `no ${req.url}` } }, 404);
@@ -95,6 +104,11 @@ test("Google's own API: each tab lists only its models, embeds in one call, spea
   const s = await speak({ providerId: 'custom', model: 'gemini-2.5-flash-preview-tts', custom: google }, 'Puck', 'Xin chào');
   assert.deepEqual([s.mime, s.ms], ['audio/wav', 1000]); // 48,000 bytes of 24 kHz 16-bit PCM
   assert.deepEqual((seen.at(-1)!.body.generationConfig as { speechConfig: unknown }).speechConfig, { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } } });
+
+  const s38 = await speak({ providerId: 'custom', model: 'gemini-3.8-flash-lite-tts', custom: google }, 'Kore', 'Xin chào');
+  assert.deepEqual([s38.mime, s38.ms], ['audio/wav', 1000]); // trailing c2pa chunk stripped, not counted as PCM
+  assert.equal(s38.bytes.length, 44 + 48_000);
+  assert.ok(Buffer.from(s38.bytes.subarray(44)).every((b) => b === 0));
 });
 
 test('an OpenAI-style endpoint with its own key: saved, never sent back, used again when saved without it', async () => {

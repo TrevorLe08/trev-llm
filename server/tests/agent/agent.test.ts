@@ -1443,3 +1443,19 @@ test('the browser opens a site of the web only once the user says yes to it, als
     setLocalOnlyMode(false);
   }
 });
+
+test('background command started in a subfolder is reachable from workspace root', async () => {
+  const { listBackground, readBackground, stopBackground } = await import('../../src/agent/background.ts');
+  const tools = agentTools(work);
+  const runCmd = tools.find(([n]) => n === 'run_command')![1];
+  const r = await runCmd.run({ command: 'node -e "console.log(\'sub-ok\'); setTimeout(() => {}, 400)"', folder: 'src', background: true }, new AbortController().signal);
+  assert.equal(r.ok, true);
+  const m = /as (bg\d+)/.exec(r.text);
+  assert.ok(m, r.text);
+  const id = m[1];
+  assert.match(listBackground(work), new RegExp(id));
+  const out = await readBackground(work, id, 1000);
+  assert.match(out, /sub-ok/);
+  const stopped = await stopBackground(work, id);
+  assert.match(stopped, /Stopped|already ended/);
+});

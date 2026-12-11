@@ -331,7 +331,7 @@ export default function Studio({ notebookId, sources, onOpenNote }: { notebookId
                         <DropdownMenuItem onSelect={() => setPrompt(o)}>
                           <Info /> Prompt and sources
                         </DropdownMenuItem>
-                        {(o.kind === 'podcast' || o.kind === 'video') && o.content && (
+                        {(o.kind === 'podcast' || o.kind === 'video') && o.content && o.status !== 'outline' && (
                           <DropdownMenuItem disabled={o.status === 'running'} onSelect={() => void record(o)}>
                             <Mic /> Record again
                           </DropdownMenuItem>

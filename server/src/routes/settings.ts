@@ -12,7 +12,8 @@ import { AgentModelChoice, planChoice, setPlanChoice, setSubChoice, subChoice } 
 import { HttpError, friendlyError } from '../core/http.ts';
 import { pickPath } from '../core/pick.ts';
 import { apiFitsTab, choiceProvider, Custom, CUSTOM, DECIDE_APIS, Endpoint, endpoints, EP, publicChoice, publicEndpoints, saveEndpoints, withSavedKey } from '../models/endpoint.ts';
-import { DATA_DIR, LLAMA_DIR, db, run } from '../core/db.ts';
+import { DATA_DIR, LLAMA_DIR, db, get, run, type ConversationRow, type ProviderRow } from '../core/db.ts';
+import { listJobs } from '../core/jobs.ts';
 import { cleanUp, findJunk } from '../core/cleanup.ts';
 import { CONFIG_FILE, DEFAULT_DATA_DIR, readConfig, writeConfig } from '../core/config.ts';
 import { randomUUID } from 'node:crypto';
@@ -23,7 +24,8 @@ import { stopEmbedRouter, stopRerankRouter } from '../models/llama.ts';
 import { getProvider } from '../models/providers.ts';
 import { EmbedChoice, deleteVectors, embed, embedAllSources, embedChoice, embedStatus, embeddingModels, job, setEmbedChoice } from '../rag/embed.ts';
 import { rerank, rerankChoice, rerankModels, setRerankChoice, status as rerankStatus } from '../rag/rerank.ts';
-import { closeAllMcp } from '../tools/mcp.ts';
+import { closeAllMcp, disconnectRemoteMcp } from '../tools/mcp.ts';
+import { abortAllWebResearch } from '../chat/web-research.ts';
 import { closeAllBrowsers } from '../agent/browser.ts';
 import { chromiumState, downloadChromium, onChromium } from '../chat/chromium.ts';
 
@@ -36,6 +38,15 @@ settings.get('/privacy', (_req, res) => {
 settings.put('/privacy', (req, res) => {
   const { localOnly } = z.object({ localOnly: z.boolean() }).parse(req.body);
   setLocalOnlyMode(localOnly);
+  if (localOnly) {
+    void disconnectRemoteMcp();
+    abortAllWebResearch();
+    for (const j of listJobs()) {
+      const conv = get<Pick<ConversationRow, 'provider_id'>>('SELECT provider_id FROM conversations WHERE id = ?', j.conversationId);
+      const prov = conv ? get<Pick<ProviderRow, 'location'>>('SELECT location FROM providers WHERE id = ?', conv.provider_id) : undefined;
+      if (prov?.location === 'cloud') j.ac.abort();
+    }
+  }
   res.json({ localOnly: localOnlyMode() });
 });
 

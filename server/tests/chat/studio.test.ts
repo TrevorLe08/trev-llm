@@ -728,3 +728,17 @@ test('slides with review: stop once written, made from the Markdown the person e
   assert.equal((await go(edited)).status, 400); // only once: it is no longer waiting
   assert.equal((await call('POST', `/notebooks/${id}/studio/nope/continue`, edited)).status, 404);
 });
+
+test('video in outline state refuses recordAgain instead of crashing and bricking the item', async () => {
+  const id = (await call('POST', '/notebooks', { name: 'VideoOutline' })).data.notebook.id as string;
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'vo1', 'vo.md', 'text/plain', 20, 'Cache nằm giữa CPU và RAM.', Date.now());
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'vo1' }] });
+  const written = { title: 'Video thử', markdown: '## Cache\n- Nằm giữa CPU và RAM\nNote: Giới thiệu cache.' };
+  const o = await make(id, [{ content: JSON.stringify(written) }], 'video', { review: true });
+  assert.equal(o.status, 'outline');
+
+  const rec = await call('POST', `/notebooks/${id}/studio/${o.id}/record`, {});
+  assert.equal(rec.status, 400);
+  const after = ((await call('GET', `/notebooks/${id}/studio`)).data as Out[]).find((x) => x.id === o.id)!;
+  assert.equal(after.status, 'outline');
+});

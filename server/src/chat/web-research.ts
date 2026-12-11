@@ -151,6 +151,11 @@ export function dropWebResearch(notebookId: string) {
   jobs.delete(notebookId);
 }
 
+export function abortAllWebResearch() {
+  for (const entry of jobs.values()) entry.ac.abort();
+  jobs.clear();
+}
+
 export function startWebResearch(notebookId: string, who: Who | null, b: { query: string; kind: SearchKind; mode: 'fast' | 'deep'; answers?: string }) {
   if (jobs.get(notebookId)?.job.status === 'running') throw new HttpError(409, 'A search is running in this notebook: wait for it or stop it.');
   if (b.mode === 'deep' && !who) throw new HttpError(400, 'Pick a model in the top bar: Deep research needs one to plan, read and write.');
@@ -169,6 +174,7 @@ const step = (job: WebResearch, n: number, label: string) => Object.assign(job, 
 
 // Every query searched at once, through the engines of Tools → Web search; the notes of those that found nothing kept.
 async function searchAll(job: WebResearch, queries: string[], signal: AbortSignal) {
+  if (localOnlyMode()) throw new Error('Local only mode is on: nothing is searched on the web.');
   job.searched.push(...queries);
   const answers = await Promise.all(queries.map((q) => searchLinks(q, job.kind, signal)));
   for (const a of answers) for (const n of a.notes) if (!job.notes.includes(n)) job.notes.push(n);
@@ -225,13 +231,14 @@ async function fast(notebookId: string, job: WebResearch, who: Who | null, signa
 type Page = Pick & { text: string };
 // A page's text to write from: a PDF's text, a page's; cut to PAGE_ROOM.
 async function read(p: Pick, signal: AbortSignal): Promise<Page | null> {
+  if (localOnlyMode()) throw new Error('Local only mode is on: nothing is read from the web.');
   try {
     const got = await fetchSource(p.paper?.pdfUrl ?? p.url, p.title, signal);
     const pdf = got.mime === 'application/pdf';
     const text = pdf ? (await pdfText(got.data)).text : got.data.toString('utf8');
     return text.trim() && (pdf || !thin(text)) ? { ...p, text: text.slice(0, PAGE_ROOM) } : null;
   } catch (err) {
-    if (signal.aborted) throw err;
+    if (signal.aborted || localOnlyMode()) throw err;
     return null; // a page that cannot be read: the next ones are
   }
 }

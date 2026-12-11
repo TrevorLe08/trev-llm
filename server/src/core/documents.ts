@@ -7,7 +7,8 @@ export const MAX_TEXT = 12_000_000;
 
 // The text layer of each page of a PDF, as extracted (empty for a page that is only a picture).
 export async function pdfPages(data: Uint8Array | Awaited<ReturnType<typeof getDocumentProxy>>) {
-  return (await extractText(data, { mergePages: false })).text;
+  const input = Buffer.isBuffer(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : data;
+  return (await extractText(input, { mergePages: false })).text;
 }
 
 export async function pdfText(data: Uint8Array) {

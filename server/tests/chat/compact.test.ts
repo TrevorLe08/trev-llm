@@ -40,4 +40,16 @@ test('after /compact only the summary is left, as the first message, keeping the
   assert.ok(get("SELECT 1 FROM attachments WHERE id = 'made'") && existsSync(path.join(UPLOAD_DIR, 'made')));
   assert.ok(!get("SELECT 1 FROM attachments WHERE id = 'upload'") && !existsSync(path.join(UPLOAD_DIR, 'upload'))); // the user's upload went with its message
   assert.ok(get("SELECT 1 FROM messages WHERE id = 'keep'")); // other chats untouched
+
+  // A second /compact keeps the AI-made attachments carried forward on the earlier summary
+  msg('u2', 'c', 's', 'user', file('upload2'));
+  msg('a2', 'c', 'u2', 'assistant', file('made2'));
+  msg('s2', 'c', 'a2', 'summary');
+  keepOnlySummary('c', 's2');
+  const s2 = get<{ parent_id: string | null; attachments_json: string }>("SELECT parent_id, attachments_json FROM messages WHERE id = 's2'")!;
+  assert.equal(s2.parent_id, null);
+  assert.deepEqual(JSON.parse(s2.attachments_json).map((a: { id: string }) => a.id), ['made', 'made2']);
+  assert.ok(get("SELECT 1 FROM attachments WHERE id = 'made'") && existsSync(path.join(UPLOAD_DIR, 'made')));
+  assert.ok(get("SELECT 1 FROM attachments WHERE id = 'made2'") && existsSync(path.join(UPLOAD_DIR, 'made2')));
+  assert.ok(!get("SELECT 1 FROM attachments WHERE id = 'upload2'") && !existsSync(path.join(UPLOAD_DIR, 'upload2')));
 });

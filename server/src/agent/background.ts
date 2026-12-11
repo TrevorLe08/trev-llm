@@ -1,4 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import path from 'node:path';
 import { noAnsi } from '../tools/skills.ts';
 
 // Commands an agent left running (a dev server, a watcher), as Claude Code's background Bash and DeepSeek Harness's
@@ -61,14 +62,12 @@ const state = (j: Bg) =>
     ? `running for ${span(Date.now() - j.startedAt)}${quiet(j) >= 60_000 ? `, nothing printed for ${span(quiet(j))}` : ''}`
     : `ended after ${span(j.endedAt! - j.startedAt)}, exit code: ${j.code}`;
 const keyOf = (d: string) => (process.platform === 'win32' ? d.toLowerCase() : d);
-const mine = (dirs: string | string[]) => {
-  const set = new Set((Array.isArray(dirs) ? dirs : [dirs]).map(keyOf));
-  return [...jobs.values()].filter((j) => set.has(keyOf(j.dir)));
+const inside = (root: string, dir: string) => {
+  const rel = path.relative(keyOf(path.resolve(root)), keyOf(path.resolve(dir)));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 };
-const inDirs = (dirs: string | string[], dir: string) => {
-  const k = keyOf(dir);
-  return (Array.isArray(dirs) ? dirs : [dirs]).some((d) => keyOf(d) === k);
-};
+const mine = (dirs: string | string[]) => [...jobs.values()].filter((j) => inDirs(dirs, j.dir));
+const inDirs = (dirs: string | string[], dir: string) => (Array.isArray(dirs) ? dirs : [dirs]).some((d) => inside(d, dir));
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((done) => {
     // the listener goes when the wait ends: a run's signal would otherwise collect one per wait (Node warns past 10)

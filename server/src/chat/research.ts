@@ -128,7 +128,11 @@ export const ResearchStart = z
   .refine(needsWords, CUSTOM_ASK);
 type Options = { topic: string; sources: string[]; language?: string; thinking?: 'none' | 'low' | 'medium' | 'high' }; // topic: the question, shown as its prompt
 
-const contentOf = (id: string) => JSON.parse(get<{ content: string }>('SELECT content FROM studio_outputs WHERE id = ?', id)!.content) as Research;
+const tryContentOf = (id: string) => {
+  const row = get<{ content: string | null }>('SELECT content FROM studio_outputs WHERE id = ?', id);
+  return row?.content ? (JSON.parse(row.content) as Research) : null;
+};
+const contentOf = (id: string) => tryContentOf(id)!;
 const save = (id: string, r: Research) => run('UPDATE studio_outputs SET content = ?, title = ?, updated_at = ? WHERE id = ?', JSON.stringify(r), r.title, Date.now(), id);
 const kindAsk = (r: { question: string; template: Template; instructions: string }) =>
   `The research question: ${r.question}\nThe report is ${TEMPLATES[r.template]}.${r.instructions ? `\nWhat the person asks of it: ${r.instructions}` : ''}\n`;
@@ -209,7 +213,11 @@ function launch(id: string) {
   run("UPDATE studio_outputs SET status = 'running', error = NULL, progress = '', updated_at = ? WHERE id = ?", Date.now(), id);
   const ac = new AbortController();
   running.set(id, ac);
-  void work(id, row, provider, ac.signal).finally(() => running.delete(id));
+  void work(id, row, provider, ac.signal)
+    .catch((err) => {
+      if (!ac.signal.aborted) run("UPDATE studio_outputs SET status = 'error', error = ?, updated_at = ? WHERE id = ?", err instanceof Error ? err.message : String(err), Date.now(), id);
+    })
+    .finally(() => running.delete(id));
 }
 
 const POINTS_EXAMPLE = '{"points": [{"text": "one point in one to three sentences", "source": "the file name", "quote": "words copied exactly from that source"}]}';
@@ -289,7 +297,9 @@ async function work(id: string, row: StudioOutputRow, provider: ProviderRow, sig
   } catch {
     // its settings could not be read: the defaults
   }
-  const r = contentOf(id);
+  if (signal.aborted) return;
+  const r = tryContentOf(id);
+  if (!r) return;
   const docs = notebookSources(row.notebook_id).filter((s) => o.sources.includes(s.id) && s.text !== null);
   const todo = r.sections.filter((s) => s.status !== 'done');
   for (const [i, s] of todo.entries()) {

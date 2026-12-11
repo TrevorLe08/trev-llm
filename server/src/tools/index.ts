@@ -1,6 +1,6 @@
 import type { ChatCompletionContentPartImage, ChatCompletionTool } from 'openai/resources/chat/completions';
 import { get, run } from '../core/db.ts';
-import { connect, listServers, offTools, resultText } from './mcp.ts';
+import { connect, isLocalMcp, listServers, offTools, resultText } from './mcp.ts';
 import { hiddenSearchTools } from './search.ts';
 import { readSkillFile, runSkillScript, scanSkills, skillAllowedIn } from './skills.ts';
 import { argsProblem } from '../agent/repair.ts';
@@ -95,8 +95,9 @@ export async function buildToolset(
   mcp = true,
   invoked?: Set<string>,
   search = false,
+  localOnly = false,
 ): Promise<Toolset> {
-  const hidden = search ? hiddenSearchTools() : new Set<string>();
+  const hidden = search || localOnly ? hiddenSearchTools() : new Set<string>();
   const asks = (key: string, readOnly = false) => (agent && agent.mustPlan && !readOnly ? PLAN_KEY + key : agent && approvalOf(agent.approval) === 'all' ? null : key);
   const entries = new Map<string, Entry>();
   const errors: string[] = [];
@@ -105,7 +106,7 @@ export async function buildToolset(
 
   await Promise.all(
     listServers()
-      .filter((s) => s.enabled && mcp)
+      .filter((s) => s.enabled && mcp && (!localOnly || isLocalMcp(s)))
       .map(async (s) => {
         try {
           const { client, tools, instructions } = await connect(s);

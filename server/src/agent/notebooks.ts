@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { all, get, run, type ConversationRow, type NotebookRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
+import { all, get, run, type ConversationRow, type NotebookRow, type ProjectRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import { PLAN_KEY, type Entry } from '../tools/index.ts';
 import { fileBudget, fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
@@ -142,8 +142,9 @@ function describe(nb: NotebookRow & { active_at: number }, full: boolean) {
 // The agent's notebook tools. Reading runs freely; writing asks in the "ask" approval mode, and a Studio item (which
 // costs a model's tokens) asks unless nothing asks; `mustPlan` asks for every change until a plan is OK'd, as for files.
 // `dir`: the run's folder, from which nb_add_source takes files (none: that tool is left out).
-export function notebookAgentTools(o: { dir: string | string[] | null; approval: ApprovalSrc; mustPlan: boolean; conversationId: string; conv?: Pick<ConversationRow, 'id' | 'project_id'>; who: () => { provider: ProviderRow; model: string }; ui: boolean; check?: SelfCheck; write?: boolean; cites?: Cite[]; onUsage?: (usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void }): [string, Entry][] {
+export function notebookAgentTools(o: { dir: string | string[] | null; approval: ApprovalSrc; mustPlan: boolean; conversationId: string; conv?: Pick<ConversationRow, 'id' | 'project_id'>; who: () => { provider: ProviderRow; model: string }; ui: boolean; check?: SelfCheck; write?: boolean; web?: boolean; cites?: Cite[]; onUsage?: (usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void }): [string, Entry][] {
   const roots = workspaceRoots(o.dir);
+  const webBlocked = () => o.web === false || localOnlyMode() || !!(o.conv?.project_id && get<Pick<ProjectRow, 'local_only'>>('SELECT local_only FROM projects WHERE id = ?', o.conv.project_id)?.local_only);
   const writeKey = () => (o.mustPlan ? `${PLAN_KEY}agent:notebooks:write` : approvalOf(o.approval) === 'ask' ? 'agent:notebooks:write' : null);
   const costKey = () => (o.mustPlan ? `${PLAN_KEY}agent:notebooks:studio` : approvalOf(o.approval) === 'all' ? null : 'agent:notebooks:studio');
   const ok = (text: string) => ({ ok: true, text: cap(text) });
@@ -462,6 +463,7 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
         ),
         approvalKey: () => null,
         run: async (a, signal) => {
+          if (webBlocked()) return { ok: false, text: 'Local only mode is on: nothing is searched on the web. The user can turn it off in Settings → Privacy.' };
           const nb = notebookOf(a.notebook);
           const r = await findSources(nb.id, o.who(), a, signal);
           if (typeof r === 'string') return { ok: false, text: r };
@@ -486,12 +488,13 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
         ),
         approvalKey: writeKey,
         run: async (a, signal) => {
+          if (webBlocked()) return { ok: false, text: 'Local only mode is on: nothing is searched on the web. The user can turn it off in Settings → Privacy.' };
           const nb = notebookOf(a.notebook);
           const room = MAX_SOURCES - notebookSources(nb.id).length;
           if (room <= 0) return { ok: false, text: `${nb.name} already holds ${MAX_SOURCES} sources, the most a notebook can.` };
           const urls = [a.urls, a.url].flat().filter(Boolean).map((u) => String(u).trim()); // url: the old one-page form
           if (urls.length) {
-            if (localOnlyMode()) return { ok: false, text: 'Local only mode is on: nothing is read from the web. The user can turn it off in Settings → Privacy.' };
+            if (webBlocked()) return { ok: false, text: 'Local only mode is on: nothing is read from the web. The user can turn it off in Settings → Privacy.' };
             const bad = urls.find((u) => !/^https?:\/\/\S+$/i.test(u) || u.length > 2000);
             if (bad) return { ok: false, text: `Not a web address: ${bad}` };
             if (urls.length > room) return { ok: false, text: `${nb.name} has room for ${room} more sources, not ${urls.length}.` };
@@ -566,6 +569,6 @@ export function notebookAgentTools(o: { dir: string | string[] | null; approval:
       },
     ],
   ];
-  // without the My notebooks switch, only reading
-  return tools.filter(([name]) => o.write !== false || READS.has(name));
+  // without the My notebooks switch, only reading; without web, no web source search
+  return tools.filter(([name]) => (o.write !== false || READS.has(name)) && (o.web !== false || name !== 'nb_find_sources'));
 }

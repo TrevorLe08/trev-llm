@@ -81,11 +81,16 @@ type Job = { sourceId: string; cols?: string[] }; // cols: only these columns (a
 export type Usage = { prompt_tokens?: number; cached?: number; completion_tokens?: number };
 
 const newId = () => randomUUID().slice(0, 8);
-const contentOf = (id: string) => JSON.parse(get<{ content: string }>('SELECT content FROM studio_outputs WHERE id = ?', id)!.content) as Compare;
+const tryContentOf = (id: string) => {
+  const row = get<{ content: string | null }>('SELECT content FROM studio_outputs WHERE id = ?', id);
+  return row?.content ? (JSON.parse(row.content) as Compare) : null;
+};
+const contentOf = (id: string) => tryContentOf(id)!;
 const save = (id: string, c: Compare) => run('UPDATE studio_outputs SET content = ?, updated_at = ? WHERE id = ?', JSON.stringify(c), Date.now(), id);
 // stale: the columns whose answers changed, so their groups no longer hold
 function saveRow(id: string, r: CompareRow, stale: string[] = []) {
-  const c = contentOf(id);
+  const c = tryContentOf(id);
+  if (!c) return;
   const i = c.rows.findIndex((x) => x.sourceId === r.sourceId);
   if (i < 0) return; // taken out meanwhile
   c.rows[i] = r;
@@ -238,7 +243,11 @@ function launch(id: string, jobs: Job[]) {
   run("UPDATE studio_outputs SET status = 'running', error = NULL, progress = '', updated_at = ? WHERE id = ?", Date.now(), id);
   const ac = new AbortController();
   running.set(id, ac);
-  void work(id, row, provider, jobs, ac.signal).finally(() => running.delete(id));
+  void work(id, row, provider, jobs, ac.signal)
+    .catch((err) => {
+      if (!ac.signal.aborted) run("UPDATE studio_outputs SET status = 'error', error = ?, updated_at = ? WHERE id = ?", err instanceof Error ? err.message : String(err), Date.now(), id);
+    })
+    .finally(() => running.delete(id));
 }
 
 async function work(id: string, row: StudioOutputRow, provider: ProviderRow, jobs: Job[], signal: AbortSignal) {
@@ -252,7 +261,8 @@ async function work(id: string, row: StudioOutputRow, provider: ProviderRow, job
   }
   for (const [i, job] of jobs.entries()) {
     if (signal.aborted) return;
-    const c = contentOf(id);
+    const c = tryContentOf(id);
+    if (!c) return;
     const r = c.rows.find((x) => x.sourceId === job.sourceId);
     if (!r) continue;
     const cols = c.columns.filter((col) => !job.cols || job.cols.includes(col.id));
@@ -264,7 +274,9 @@ async function work(id: string, row: StudioOutputRow, provider: ProviderRow, job
       const cells = await fillRow(doc, c.question, cols, o, provider, row.model, params, signal, use, (u) => addUsage(id, u));
       const { error: _e, ...rest } = r;
       // the columns as they are now: one taken out while this row was read is not put back
-      const now = new Set(contentOf(id).columns.map((col) => col.id));
+      const latest = tryContentOf(id);
+      if (!latest) return;
+      const now = new Set(latest.columns.map((col) => col.id));
       saveRow(id, { ...rest, status: 'done', cells: Object.fromEntries(Object.entries({ ...r.cells, ...cells }).filter(([k]) => now.has(k))) }, cols.map((col) => col.id));
     } catch (err) {
       if (signal.aborted) return;

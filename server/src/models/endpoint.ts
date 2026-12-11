@@ -121,7 +121,9 @@ export async function geminiEmbed(p: ProviderRow, model: string, input: string[]
   return r.embeddings.map((e) => e.values ?? []);
 }
 
-// Google's voices: raw 16-bit PCM back ("audio/L16;codec=pcm;rate=24000"), made a WAV here.
+// Google's voices: Gemini 2.5/3.1 return raw 16-bit PCM ("audio/L16;codec=pcm;rate=24000"), whereas Gemini 3.8 returns a
+// complete WAV ("audio/wav") that may carry trailing metadata chunks after `data` (e.g. C2PA provenance), and proxies
+// may return MP3.
 export async function geminiSpeak(p: ProviderRow, model: string, voice: string, text: string, signal?: AbortSignal) {
   const r = await googleClient(p).models.generateContent({
     model: modelId(model),
@@ -130,40 +132,95 @@ export async function geminiSpeak(p: ProviderRow, model: string, voice: string, 
   });
   const part = r.candidates?.[0]?.content?.parts?.find((x) => x.inlineData?.data)?.inlineData;
   if (!part?.data) throw new Error(`${p.name} sent no audio`);
-  const rate = Number(/rate=(\d+)/.exec(part.mimeType ?? '')?.[1] ?? 24000);
+  const raw = Buffer.from(part.data, 'base64');
+  const isMp3 = (raw.length >= 3 && raw.toString('ascii', 0, 3) === 'ID3') || (raw.length >= 2 && raw[0] === 0xff && (raw[1] & 0xe0) === 0xe0 && /mpeg|mp3/i.test(part.mimeType ?? ''));
   return {
-    bytes: pcmWav(fadePcm(Buffer.from(part.data, 'base64'), rate), rate),
+    bytes: isMp3 ? new Uint8Array(raw) : geminiAudioToWav(raw, part.mimeType),
+    mime: (isMp3 ? 'audio/mpeg' : 'audio/wav') as 'audio/mpeg' | 'audio/wav',
     input: r.usageMetadata?.promptTokenCount ?? 0,
     output: (r.usageMetadata?.candidatesTokenCount ?? 0) + (r.usageMetadata?.thoughtsTokenCount ?? 0),
   };
 }
 
-// Gemini's clips can stop mid-wave, which clicks loudly as a clip ends or the next one starts: a short fade at each end
-// (and an odd last byte, half a sample, dropped) makes every clip start and end at silence.
-export function fadePcm(pcm: Buffer, rate: number, ms = 25) {
-  const out = Buffer.from(pcm.subarray(0, pcm.length - (pcm.length % 2))); // a copy
-  const n = out.length / 2;
-  const k = Math.min(Math.round((rate * ms) / 1000), Math.floor(n / 2));
+const isRiffWav = (buf: Buffer) => buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WAVE';
+
+function parseWavChunks(buf: Buffer): { fmt: Buffer; data: Buffer } | null {
+  if (!isRiffWav(buf)) return null;
+  let fmt: Buffer | null = null;
+  let data: Buffer | null = null;
+  for (let i = 12; i + 8 <= buf.length; ) {
+    const id = buf.toString('ascii', i, i + 4);
+    const size = Math.min(buf.readUInt32LE(i + 4), buf.length - i - 8);
+    if (id === 'fmt ') fmt = buf.subarray(i + 8, i + 8 + size);
+    else if (id === 'data') data = buf.subarray(i + 8, i + 8 + size);
+    i += 8 + size + (size % 2);
+  }
+  return fmt && fmt.length >= 16 && data ? { fmt, data } : null;
+}
+
+// Strips trailing non-audio RIFF metadata chunks (e.g. C2PA/LIST/INFO), unwraps double-wrapped WAVs, fixes streamed
+// 0xFFFFFFFF sizes, and applies short edge fades on 16-bit PCM WAVs to prevent mid-wave end clicks.
+export function cleanWav(raw: Buffer): Uint8Array {
+  let cur = raw;
+  let parsed = parseWavChunks(cur);
+  if (!parsed) return new Uint8Array(raw);
+  for (let depth = 0; depth < 3 && isRiffWav(parsed.data); depth++) {
+    const inner = parseWavChunks(parsed.data);
+    if (!inner) break;
+    cur = parsed.data;
+    parsed = inner;
+  }
+  const audioFormat = parsed.fmt.readUInt16LE(0);
+  const channels = parsed.fmt.readUInt16LE(2);
+  const sampleRate = parsed.fmt.readUInt32LE(4);
+  const bitsPerSample = parsed.fmt.readUInt16LE(14);
+  if (audioFormat === 1 && bitsPerSample === 16 && channels >= 1 && sampleRate > 0) {
+    return pcmWav(fadePcm(parsed.data, sampleRate, 25, channels), sampleRate, channels);
+  }
+  return new Uint8Array(cur);
+}
+
+// Normalizes Gemini's audio payload (either headerless raw PCM or a complete WAV with optional trailing chunks) into a clean
+// 16-bit PCM WAV with edge fades, or keeps non-16-bit-PCM WAV containers intact.
+export function geminiAudioToWav(raw: Buffer, mimeType?: string): Uint8Array {
+  if (isRiffWav(raw)) return cleanWav(raw);
+  const rate = Number(/rate=(\d+)/i.exec(mimeType ?? '')?.[1] ?? 24000) || 24000;
+  const channels = Number(/channels?=(\d+)/i.exec(mimeType ?? '')?.[1] ?? 1) || 1;
+  return pcmWav(fadePcm(raw, rate, 25, channels), rate, channels);
+}
+
+// Clips can stop mid-wave, which clicks loudly as a clip ends or the next one starts: a short fade at each end
+// (and an odd trailing partial frame dropped) makes every clip start and end at silence.
+export function fadePcm(pcm: Buffer, rate: number, ms = 25, channels = 1) {
+  const frameBytes = channels * 2;
+  const out = Buffer.from(pcm.subarray(0, pcm.length - (pcm.length % frameBytes))); // a copy
+  const frames = out.length / frameBytes;
+  const k = Math.min(Math.round((rate * ms) / 1000), Math.floor(frames / 2));
   for (let i = 0; i < k; i++) {
-    const end = (n - 1 - i) * 2;
-    out.writeInt16LE(Math.round((out.readInt16LE(i * 2) * i) / k), i * 2);
-    out.writeInt16LE(Math.round((out.readInt16LE(end) * i) / k), end);
+    const endFrame = frames - 1 - i;
+    for (let ch = 0; ch < channels; ch++) {
+      const a = (i * channels + ch) * 2;
+      const b = (endFrame * channels + ch) * 2;
+      out.writeInt16LE(Math.round((out.readInt16LE(a) * i) / k), a);
+      out.writeInt16LE(Math.round((out.readInt16LE(b) * i) / k), b);
+    }
   }
   return out;
 }
 
-// 16-bit mono PCM under a WAV header.
-export function pcmWav(pcm: Uint8Array, rate: number) {
+// 16-bit PCM under a WAV header.
+export function pcmWav(pcm: Uint8Array, rate: number, channels = 1) {
+  const blockAlign = channels * 2;
   const h = Buffer.alloc(44);
   h.write('RIFF', 0);
   h.writeUInt32LE(36 + pcm.length, 4);
   h.write('WAVEfmt ', 8);
   h.writeUInt32LE(16, 16);
   h.writeUInt16LE(1, 20); // PCM
-  h.writeUInt16LE(1, 22); // mono
+  h.writeUInt16LE(channels, 22);
   h.writeUInt32LE(rate, 24);
-  h.writeUInt32LE(rate * 2, 28);
-  h.writeUInt16LE(2, 32);
+  h.writeUInt32LE(rate * blockAlign, 28);
+  h.writeUInt16LE(blockAlign, 32);
   h.writeUInt16LE(16, 34);
   h.write('data', 36);
   h.writeUInt32LE(pcm.length, 40);

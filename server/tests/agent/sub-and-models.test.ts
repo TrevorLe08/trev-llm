@@ -432,3 +432,130 @@ test('flexible subagent: default uses main model with same/lower effort, explici
   assert.ok(toolMsgs2.some((t) => t.includes('plan prov saw plan-m')));
   assert.ok(toolMsgs2.some((t) => t.includes('was not found')));
 });
+
+test('write-mode subAgentTool reveals one pending call at a time and deduplicates against usedIds', async () => {
+  const { subAgentTool } = await import('../../src/agent/sub.ts');
+  const { agentTools } = await import('../../src/agent/tools.ts');
+  const { withEntries } = await import('../../src/tools/index.ts');
+  const baseTs = withEntries(null, agentTools(work, 'ask', false))!;
+  const usedIds = new Set(['dup_1']);
+  const pendingAtApprove: number[] = [];
+  const approvedIds: string[] = [];
+  let round = 0;
+  const [, sub] = subAgentTool({
+    dir: work,
+    toolset: () => baseTs,
+    model: () => 'main-m',
+    context: () => 128_000,
+    note: () => {},
+    allowWrite: true,
+    usedIds,
+    round: async () => {
+      round++;
+      if (round === 1) {
+        return {
+          text: '',
+          calls: [
+            { id: 'dup_1', name: 'ws_write', args: JSON.stringify({ path: 'src/x1.txt', content: '1' }) },
+            { id: 'dup_2', name: 'ws_write', args: JSON.stringify({ path: 'src/x2.txt', content: '2' }) },
+          ],
+        };
+      }
+      return { text: '', calls: [{ id: 'rep_1', name: 'report', args: JSON.stringify({ findings: 'wrote both' }) }] };
+    },
+    approve: async (call) => {
+      approvedIds.push(call.id);
+      return 'allow';
+    },
+  });
+
+  let maxPendingSeen = 0;
+  const res = await sub.run(
+    { role: 'Writer', task: 'Write two files', mode: 'write' },
+    new AbortController().signal,
+    (patch) => {
+      const nPending = (patch.sub?.steps ?? []).filter((s) => s.status === 'pending').length;
+      if (nPending > maxPendingSeen) maxPendingSeen = nPending;
+      pendingAtApprove.push(nPending);
+    },
+  );
+  assert.equal(res.ok, true);
+  assert.equal(maxPendingSeen, 1); // never shows 2 pending calls at once
+  assert.equal(approvedIds.length, 2);
+  assert.notEqual(approvedIds[0], 'dup_1'); // collided with usedIds, so regenerated
+  assert.equal(approvedIds[1], 'dup_2');
+  rmSync(path.join(work, 'src', 'x1.txt'), { force: true });
+  rmSync(path.join(work, 'src', 'x2.txt'), { force: true });
+});
+
+test('/plan keeps mustPlan active after "Change the plan" even in approval: all mode', async (t) => {
+  const { awaitsDecision, decide } = await import('../../src/tools/index.ts');
+  const { getJob } = await import('../../src/core/jobs.ts');
+  const conv = await createRun({ approval: 'all' });
+  t.after(() => rmSync(path.join(work, 'src', 'b.txt'), { force: true }));
+
+  // Turn 1: /plan -> agent shows plan via ask_user
+  onMain = () => ({
+    call: {
+      name: 'ask_user',
+      args: { plan: '# Plan\n1. Edit a.txt', questions: [{ question: 'Proceed with this plan?', options: ['Proceed', 'Change the plan'] }] },
+    },
+  });
+  const t1 = await sendRun(conv.id, '/plan Edit src/a.txt');
+  assert.equal(t1.status, 200);
+
+  // Turn 2: user rejects the plan ("Change the plan"), then model tries to edit a file -> must still ask once (PLAN_KEY)
+  let t2Step = 0;
+  let deniedTextSaw = '';
+  onMain = (b) => {
+    t2Step++;
+    if (t2Step === 1) return { call: { name: 'ws_write', args: { path: 'src/b.txt', content: 'early' } } };
+    deniedTextSaw = String(b.messages.findLast((m) => m.role === 'tool')?.content ?? '');
+    return {
+      call: {
+        name: 'ask_user',
+        args: { plan: '# Revised Plan\n1. Create b.txt', questions: [{ question: 'Proceed with this plan?', options: ['Proceed', 'Change the plan'] }] },
+      },
+    };
+  };
+  const runningT2 = sendRun(conv.id, 'Change the plan: touch b.txt instead');
+  let replyId = '';
+  try {
+    for (let i = 0; i < 100 && !replyId; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+      const got = await apiReq('GET', `/conversations/${conv.id}`);
+      replyId = (got.json.active as string) ?? '';
+    }
+    assert.ok(replyId, 'expected turn 2 to be active waiting for plan-first approval');
+    for (let i = 0; i < 100 && !awaitsDecision(replyId); i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.equal(awaitsDecision(replyId), true, 'expected ws_write to pause for plan-first approval');
+    const pendingCall = (getJob(replyId)?.events ?? [])
+      .map((ev) => {
+        const m = /^event: tool\ndata: (.+)/m.exec(ev);
+        return m ? (JSON.parse(m[1]) as { id: string; status: string; once?: boolean }) : null;
+      })
+      .findLast((c) => c?.status === 'pending');
+    assert.ok(pendingCall, 'expected pending tool SSE event');
+    assert.equal(pendingCall.once, true);
+    decide(`${replyId}/${pendingCall.id}`, 'deny');
+  } finally {
+    if (replyId && awaitsDecision(replyId)) await apiReq('POST', `/messages/${replyId}/stop`, {}).catch(() => undefined);
+  }
+  const t2 = await runningT2;
+  assert.equal(t2.status, 200);
+  assert.match(deniedTextSaw, /denied/i);
+  assert.equal(existsSync(path.join(work, 'src', 'b.txt')), false);
+
+  // Turn 3: user approves the revised plan ("Proceed") -> ws_write runs without asking in approval: all mode
+  let t3Step = 0;
+  onMain = () => {
+    t3Step++;
+    if (t3Step === 1) return { call: { name: 'ws_write', args: { path: 'src/b.txt', content: 'approved' } } };
+    return { call: { name: 'finish', args: { summary: 'done' } } };
+  };
+  const t3 = await sendRun(conv.id, 'Proceed');
+  assert.equal(t3.status, 200);
+  assert.equal(existsSync(path.join(work, 'src', 'b.txt')), true);
+});

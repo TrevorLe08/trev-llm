@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions';
-import type { ProviderRow } from '../core/db.ts';
+import { get, type ConversationRow, type ProviderRow } from '../core/db.ts';
 import { BINDING_BETA, bindsThinking, claudeClient, finishOf, ownBlocks, toClaude, type ClaudeExtra } from '../models/anthropic.ts';
 import { GeminiTurn, googleClient, toGemini, type GeminiExtra } from '../models/gemini.ts';
 import { EFFORTS, effortRefused, lowerEffort, openaiClient, type Effort } from '../models/providers.ts';
@@ -8,6 +8,7 @@ import { supportsStreamOptions, vendorOf } from '../models/vendors.ts';
 import { logUsage, snapshotUse, type Use } from '../core/usage.ts';
 import { estMessages, estTokens } from './context.ts';
 import { checkPaidRequest } from './paid-guard.ts';
+import { assertMayUse } from './privacy.ts';
 
 const IDLE_MS = Number(process.env.STREAM_IDLE_MS ?? 90_000); // silence mid-answer treated as a dropped stream (before its first words the model may be thinking)
 // Before the first words, thinking or tool call: a model may think unseen for minutes, so the limit is long. A gateway
@@ -132,6 +133,8 @@ export async function streamRound(
   use: Use,
   onCall?: (name: string, args: string) => void,
 ): Promise<StreamedRound> {
+  const conv = use.conversationId ? get<Pick<ConversationRow, 'project_id'>>('SELECT project_id FROM conversations WHERE id = ?', use.conversationId) : undefined;
+  assertMayUse(provider, conv);
   if (use.kind !== 'test') {
     checkPaidRequest(provider, {
       kind: use.kind,
