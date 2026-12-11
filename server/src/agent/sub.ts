@@ -163,6 +163,7 @@ export function subAgentTool(o: {
   approve?: (call: ToolCall, key: string) => Promise<Decision>;
   risky?: (command: string, cwd?: string) => Promise<boolean>; // the run's decision-model check (models/decision.ts riskyCommand)
   resolveTarget?: (req: { model?: string; effort: SubEffortChoice; writeMode: boolean }) => Promise<SubTarget | { error: string }>;
+  modelName?: string; // the Subagent model the user set: named in the description, so "let DeepSeek code it" reaches a subagent
 }): [string, Entry] {
   const props: Record<string, unknown> = {
     role: { type: 'string', description: 'A short name for this subagent by what it does, 2 to 4 words, e.g. "Price finder"' },
@@ -188,9 +189,10 @@ export function subAgentTool(o: {
       description: 'For mode "write": the folder or file area this subagent owns (non-overlapping with other writing subagents), e.g. "frontend" or "server/src/routes/"',
     };
   }
-  const description = o.allowWrite
+  const named = o.modelName ? ` Subagents run on ${o.modelName}: when the user asks that model (by its name) to do something, give it to a subagent.` : '';
+  const description = (o.allowWrite
     ? 'Give a job to a subagent with a fresh context of its own. By default omit `model` (it runs on the subagent model the user set, else the main run model, with `effort` "same" or "lower"); only pass `model` if the user explicitly asked for another model. Use mode "read" (default) for parallel reading/searching, or mode "write" with a non-overlapping `scope` when it should edit files and run commands in that scope. Returns its report: review what it changed.'
-    : 'Give a search or reading job to a subagent with a fresh context of its own and the reading tools only, e.g. "find every place the price is computed and say how they differ". It cannot change anything and knows nothing of this conversation: say what to look for, where, and what to report back. By default omit `model` (it runs on the subagent model the user set, else the main run model, with `effort` "lower" or "same"); only pass `model` if the user explicitly asked for another model. Returns its report: work from it, and do not read the same files again unless something in it looks wrong. Use it to look through many files, so they do not fill your context (several jobs in one reply run at the same time); read one or two files yourself.';
+    : 'Give a search or reading job to a subagent with a fresh context of its own and the reading tools only, e.g. "find every place the price is computed and say how they differ". It cannot change anything and knows nothing of this conversation: say what to look for, where, and what to report back. By default omit `model` (it runs on the subagent model the user set, else the main run model, with `effort` "lower" or "same"); only pass `model` if the user explicitly asked for another model. Returns its report: work from it, and do not read the same files again unless something in it looks wrong. Use it to look through many files, so they do not fill your context (several jobs in one reply run at the same time); read one or two files yourself.') + named;
 
   return [
     NAME,

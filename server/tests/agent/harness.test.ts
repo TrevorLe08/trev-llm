@@ -222,6 +222,15 @@ test('subagents are given when the message asks to use them, not when they are t
   for (const no of ['làm tính năng subagent cho harness này', 'add a subagent feature', 'fix the sub_agent tool', 'subagent là gì']) assert.doesNotMatch(no, SUBAGENT_ASKED);
 });
 
+test('the Subagent model called by its name asks for subagents, unless the run is of the same family', async () => {
+  const { namesModel } = await import('../../src/chat/generate.ts');
+  const sub = 'river/deepseek-ai/DeepSeek-V4.1-Flash-1017';
+  assert.ok(namesModel('cho DeepSeek code phần client', sub, 'gemini-4-hydrogen'));
+  assert.ok(!namesModel('sửa phần client', sub, 'gemini-4-hydrogen'));
+  assert.ok(!namesModel('cho deepseek code phần client', sub, 'river/deepseek-ai/DeepSeek-V4.1-Pro')); // either model
+  assert.ok(!namesModel('deepseeker', sub, 'gemini-4-hydrogen'));
+});
+
 test('command_output waits for output matching until; command_wait checks the command; a watch wakes on until, its end or the time', async () => {
   const { watchBackground } = await import('../../src/agent/background.ts');
   // prints a tick every 400 ms and READY after the third: a wait for any line would end at the first tick

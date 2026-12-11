@@ -157,6 +157,13 @@ const SEES = new Set(['project_view_image', 'source_view_page']);
 // without one, the words: a verb of using right before them.
 // shortcut: "make my harness use subagents" still reads as asked without a decision model; add words if runs miss it.
 const SUBAGENT_NAMED = /sub[\s_-]?agents?/i;
+// The Subagent model called by name ("cho DeepSeek code phần client"): its family, the first word of its id, asks for
+// subagents with no decision model. Not when the run's own model is of that family: the name would mean either.
+const familyOf = (model: string) => model.split('/').pop()!.split(/[^a-z]+/i).find((w) => w.length >= 3)?.toLowerCase();
+export function namesModel(text: string, sub: string, main: string) {
+  const fam = familyOf(sub);
+  return !!fam && !main.toLowerCase().includes(fam) && new RegExp(`\\b${fam}\\b`, 'i').test(text);
+}
 export const SUBAGENT_ASKED =
   /(?:\b(?:use|using|spawn|launch|with|via|delegate(?: to)?)|dùng|xài|sử dụng|gọi|giao(?: việc)?(?: cho)?|chia(?: việc)?(?: cho)?|nhờ|bằng)\s+(?:(?:các|những|nhiều|vài|mấy|\d+|a|some|several|multiple|parallel)\s+){0,2}sub[\s_-]?agents?/i;
 // A task about pages, sites or a UI: only then does the agent get the browser_ tools (~1.5k tokens on every round).
@@ -443,8 +450,6 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const nbTools = !!agent && (agent.notebooks || !!conv.notebook_id || ((!hasFolders || mentionsNb) && hasAnyNb));
     // like the browser's: on when the task asks, or once a run of this chat used them
     const usedBefore = (re: RegExp) => history.some((m) => !!m.steps_json && re.test(m.steps_json));
-    const subagentsAsked =
-      !!agent && (effort === 'ultra' || (hasFolders && SUBAGENT_NAMED.test(lastUserText) && ((await asksForSubagents(lastUserText, conv, ac.signal)) ?? SUBAGENT_ASKED.test(lastUserText))));
     const appUse = { app: !hasFolders || APP_ASKED.test(lastUserText) || usedBefore(/"app_(overview|help)"/), skill: SKILL_ASKED.test(lastUserText) || usedBefore(/"skill_(create|write)"/) };
     const check: SelfCheck = { note: '', todo, todoLeft: todo.filter((i) => i.status !== 'completed').length }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
     let trackNbUsage: ((usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void) | undefined;
@@ -453,6 +458,12 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // Subagents run on the per-run subModel or Models → Agent's subagent model (a cheaper one can do the work the run
     // hands out, edits too), else on the run's own model.
     const subTarget = agent ? (agent.subModel ? { provider, model: agent.subModel } : resolveAgentModel(subChoice(), conv)) : null;
+    const subagentsAsked =
+      !!agent &&
+      (effort === 'ultra' ||
+        (hasFolders &&
+          ((!!subTarget && namesModel(lastUserText, subTarget.model, s.model)) ||
+            (SUBAGENT_NAMED.test(lastUserText) && ((await asksForSubagents(lastUserText, conv, ac.signal)) ?? SUBAGENT_ASKED.test(lastUserText))))));
     const paidGuard = guardOf(provider);
     const allowImplicitSubagents = !paidGuard || paidGuard.unrestricted || !paidGuard.manualOnly || !!subTarget;
     const applyPaidAgentDefaults = !!agent && !!paidGuard && !paidGuard.unrestricted && !agent.unlimited;
@@ -486,6 +497,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               ? [
                   subAgentTool({
                     dir: dirs,
+                    modelName: subTarget?.model.split('/').pop(),
                     toolset: () => toolset!,
                     round: (m, t, target) => subRound(m, t, target),
                     model: () => subTarget?.model ?? model,
