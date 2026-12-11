@@ -204,6 +204,28 @@ export async function passagesAnswer(question: string, passages: string, conv: C
   return p === null ? null : p >= 0.3;
 }
 
+// ---------- agent: does the user ask this run to use subagents ----------
+
+// false when the message only names subagents as the work's topic ("add a subagent feature to my harness"): asked only
+// when the message names them. null: not asked or no answer (chat/generate.ts then reads the words).
+export async function asksForSubagents(lastUser: string, conv: ConversationRow, signal: AbortSignal) {
+  const a = await tryAsk(
+    `User message to a coding agent:\n${lastUser.slice(0, CLIP)}`,
+    {
+      use: {
+        type: 'noul',
+        instructions:
+          'Does the user ask the agent itself to use subagents (helpers it gives parts of this task to) while doing this task? No when subagents are only what the task is about, such as building, fixing or explaining a subagent feature of some program.',
+      },
+    },
+    useOf(conv),
+    signal,
+    conv,
+  );
+  const p = (a?.use as number | null) ?? null;
+  return p === null ? null : p > 0.5;
+}
+
 // ---------- agent: a command that may do damage ----------
 
 // What the project's package scripts a command runs do ("npm test", "pnpm run dev"): the name alone told the model

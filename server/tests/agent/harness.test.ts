@@ -216,6 +216,12 @@ test('the prompt lists only the top level, and browser tools come only with a ta
   for (const no of ['rename this function', 'sửa lỗi build', 'build the uiux module']) assert.doesNotMatch(no, BROWSER_ASKED);
 });
 
+test('subagents are given when the message asks to use them, not when they are the topic (no decision model)', async () => {
+  const { SUBAGENT_ASKED } = await import('../../src/chat/generate.ts');
+  for (const yes of ['use subagents to read the server', 'dùng subagent sửa phần client', 'chia việc cho 3 subagent', 'spawn several sub-agents']) assert.match(yes, SUBAGENT_ASKED);
+  for (const no of ['làm tính năng subagent cho harness này', 'add a subagent feature', 'fix the sub_agent tool', 'subagent là gì']) assert.doesNotMatch(no, SUBAGENT_ASKED);
+});
+
 test('command_output waits for output matching until; command_wait checks the command; a watch wakes on until, its end or the time', async () => {
   const { watchBackground } = await import('../../src/agent/background.ts');
   // prints a tick every 400 ms and READY after the third: a wait for any line would end at the first tick

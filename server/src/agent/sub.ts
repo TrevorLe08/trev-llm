@@ -9,8 +9,8 @@ import { estTokens } from '../chat/context.ts';
 import { AFTER_DROP, dropOldResults, helperBudget, inWorkspace, reminder, resolveCommandCwd, workspaceRoots, type WorkspaceRoot } from './tools.ts';
 
 // A helper the agent gives a job to (Claude Code's Task tool, DeepSeek Harness's subagent): it works in a context of
-// its own and only its report comes back. In normal runs it is read-only; in Ultracode it can also run as a scoped
-// worker (`mode: "write"`) that edits files and runs commands inside its assigned folder/module scope.
+// its own and only its report comes back. It reads, or, when the agent asks (`mode: "write"`), runs as a scoped worker that
+// edits files and runs commands inside its assigned folder/module scope.
 const NAME = 'sub_agent';
 const SUB_STEPS = 15; // model requests a read-only helper may make before it must report
 const WORKER_STEPS = 25; // model requests a write worker may make before it must report

@@ -5,7 +5,7 @@ import { all, get, run, type ConversationRow, type ProviderRow } from '../core/d
 import { HttpError, friendlyError, transient } from '../core/http.ts';
 import { activeJob, emit, endJob, startJob, watch } from '../core/jobs.ts';
 import { AUTO, MAX_AUTO_TRIES, coolDown, needOf, rankModels } from '../models/auto.ts';
-import { decideAuto, passagesAnswer, riskyCommand } from '../models/decision.ts';
+import { asksForSubagents, decideAuto, passagesAnswer, riskyCommand } from '../models/decision.ts';
 import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { EFFORTS, capEffort, effortParams, getProvider, oneLower, listModels, listModelsWithState, type Effort, type ModelInfo } from '../models/providers.ts';
@@ -150,10 +150,15 @@ const answerOnly = () => {
   };
 };
 
-// The user asking for subagents in a task ("use subagents", "dùng sub-agent"): only then does the agent get sub_agent.
 const SEES = new Set(['project_view_image', 'source_view_page']);
 
-export const SUBAGENT_ASKED = /sub[\s_-]?agents?/i;
+// The user asking for subagents in a task ("use subagents", "dùng sub-agent"): only then does the agent get sub_agent
+// (Ultracode always). A message naming them is put to the decision model, as "build a subagent feature" names them too;
+// without one, the words: a verb of using right before them.
+// shortcut: "make my harness use subagents" still reads as asked without a decision model; add words if runs miss it.
+const SUBAGENT_NAMED = /sub[\s_-]?agents?/i;
+export const SUBAGENT_ASKED =
+  /(?:\b(?:use|using|spawn|launch|with|via|delegate(?: to)?)|dùng|xài|sử dụng|gọi|giao(?: việc)?(?: cho)?|chia(?: việc)?(?: cho)?|nhờ|bằng)\s+(?:(?:các|những|nhiều|vài|mấy|\d+|a|some|several|multiple|parallel)\s+){0,2}sub[\s_-]?agents?/i;
 // A task about pages, sites or a UI: only then does the agent get the browser_ tools (~1.5k tokens on every round).
 // shortcut: a task that needs a browser without saying so gets none; widen the words if runs miss it.
 // Kimi asked to "làm web game" got no browser_ tools: "web", "html" and "game" alone now count too.
@@ -438,6 +443,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const nbTools = !!agent && (agent.notebooks || !!conv.notebook_id || ((!hasFolders || mentionsNb) && hasAnyNb));
     // like the browser's: on when the task asks, or once a run of this chat used them
     const usedBefore = (re: RegExp) => history.some((m) => !!m.steps_json && re.test(m.steps_json));
+    const subagentsAsked =
+      !!agent && (effort === 'ultra' || (hasFolders && SUBAGENT_NAMED.test(lastUserText) && ((await asksForSubagents(lastUserText, conv, ac.signal)) ?? SUBAGENT_ASKED.test(lastUserText))));
     const appUse = { app: !hasFolders || APP_ASKED.test(lastUserText) || usedBefore(/"app_(overview|help)"/), skill: SKILL_ASKED.test(lastUserText) || usedBefore(/"skill_(create|write)"/) };
     const check: SelfCheck = { note: '', todo, todoLeft: todo.filter((i) => i.status !== 'completed').length }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
     let trackNbUsage: ((usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void) | undefined;
@@ -475,7 +482,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               : []),
             // a subagent reads the folder in a context of its own; a run in the app only has nothing for one to read.
             // Only when the user's last message asks for subagents, or the run is Ultracode (ULTRA_SPLIT says when to use one).
-            ...(hasFolders && allowImplicitSubagents && (effort === 'ultra' || SUBAGENT_ASKED.test(history.findLast((m) => m.role === 'user')?.content ?? ''))
+            ...(hasFolders && allowImplicitSubagents && subagentsAsked
               ? [
                   subAgentTool({
                     dir: dirs,
@@ -484,7 +491,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                     model: () => subTarget?.model ?? model,
                     context: () => subInfo?.loaded[0]?.contextLength ?? subInfo?.maxContext ?? info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
                     note: (label) => send('phase', { label }),
-                    allowWrite: effort === 'ultra',
+                    allowWrite: true,
                     resolveTarget: async (req) => {
                       if (req.model) {
                         const r = await resolveRequestedSubModel(req.model, provider, infos, conv, { currentModel: model, subTarget });
