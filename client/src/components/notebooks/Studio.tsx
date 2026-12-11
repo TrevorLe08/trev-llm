@@ -492,9 +492,9 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain, o
           ) : o.kind === 'research' && o.content ? (
             <ResearchView notebookId={notebookId} o={o} onOpenNote={onOpenNote} />
           ) : o.kind === 'video' && o.content?.slides && o.content.narration ? (
-            <VideoPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} deck={{ ...(o.content as DeckView), pictures: `/api/notebooks/${notebookId}/studio/${o.id}` }} narration={o.content.narration} marks={o.content.marks} />
+            <VideoPlayer key={`${o.id}-${o.updated_at}`} base={`/api/notebooks/${notebookId}/studio/${o.id}`} deck={{ ...(o.content as DeckView), pictures: `/api/notebooks/${notebookId}/studio/${o.id}` }} narration={o.content.narration} marks={o.content.marks} />
           ) : o.kind === 'podcast' && o.content?.lines ? (
-            <PodcastPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} title={o.title} p={o.content as unknown as PodcastContent} />
+            <PodcastPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} title={o.title} p={o.content as unknown as PodcastContent} version={o.updated_at} />
           ) : o.kind === 'infographic' && o.content ? (
             <Infographic title={o.title} data={o.content as unknown as InfographicContent} onStyle={restyle} />
           ) : o.content?.cards ? (

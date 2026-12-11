@@ -79,13 +79,13 @@ projects.patch('/:id', (req, res) => {
   res.json(view(p.id));
 });
 
-// "src\\a.ts", "/src/a.ts" -> "src/a.ts"; '' for a loose file (it goes by its name).
+// "src\\a.ts", "/src/a.ts/" -> "src/a.ts"; '' for a loose file (it goes by its name).
 const FilePath = z
   .string()
   .max(500)
   .default('')
-  .transform((s) => s.replaceAll('\\', '/').replace(/^\/+/, ''))
-  .refine((s) => !s.split('/').some((part) => part === '..' || part === '.'), 'Invalid file path');
+  .transform((s) => s.replaceAll('\\', '/').replace(/^\/+|\/+$/g, ''))
+  .refine((s) => !s.split('/').some((part) => part === '..' || part === '.' || (s !== '' && !part.trim())), 'Invalid file path');
 
 // Adds already-uploaded files (POST /api/uploads), loose or from a folder (with their path in it). A file at a path
 // the project already has replaces the old one, so uploading a folder again updates it.
@@ -93,14 +93,32 @@ projects.post('/:id/files', (req, res) => {
   const { files } = z.object({ files: z.array(z.object({ id: z.string(), path: FilePath })).min(1).max(MAX_FILES) }).parse(req.body);
   const p = getProject(req.params.id);
   const have = projectFiles(p.id);
-  const rows = files.map(({ id, path }) => {
+  const rawRows = files.map(({ id, path }) => {
     const a = get<AttachmentRow>('SELECT * FROM attachments WHERE id = ?', id);
     if (!a) throw new HttpError(400, 'File not found');
     return { a, path: path === a.name ? '' : path };
   });
+  const byPath = new Map<string, (typeof rawRows)[number]>();
+  const superseded: string[] = [];
+  for (const r of rawRows) {
+    const key = (r.path || r.a.name).toLowerCase();
+    const prev = byPath.get(key);
+    if (prev && prev.a.id !== r.a.id) superseded.push(prev.a.id);
+    byPath.set(key, r);
+  }
+  const rows = [...byPath.values()];
   const incoming = new Set(rows.map((r) => (r.path || r.a.name).toLowerCase())); // Readme.md replaces readme.md, as taken() sees it
-  const replaced = have.filter((f) => incoming.has(f.path.toLowerCase()) &&!rows.some((r) => r.a.id === f.id));
+  const replaced = have.filter((f) => incoming.has(f.path.toLowerCase()) && !rows.some((r) => r.a.id === f.id));
   const kept = have.filter((f) => !replaced.includes(f));
+  const folders = projectFolders(p.id).map((d) => d.toLowerCase());
+  const incomingList = [...incoming];
+  for (const low of incomingList) {
+    const clash =
+      kept.find((f) => conflicts(f.path.toLowerCase(), low) && f.path.toLowerCase() !== low)?.path ??
+      folders.find((d) => d === low || d.startsWith(`${low}/`)) ??
+      incomingList.find((other) => other !== low && conflicts(other, low));
+    if (clash) throw new HttpError(400, `${low} conflicts with ${clash}`);
+  }
   const count = kept.length + rows.filter((r) => !kept.some((f) => f.id === r.a.id)).length;
   const bytes = kept.reduce((n, f) => n + f.size, 0) + rows.reduce((n, r) => n + (kept.some((f) => f.id === r.a.id) ? 0 : r.a.size), 0);
   if (count > MAX_FILES) throw new HttpError(400, `A Trev holds up to ${MAX_FILES} files`);
@@ -113,7 +131,7 @@ projects.post('/:id/files', (req, res) => {
     for (const r of rows) run('INSERT OR REPLACE INTO project_files (project_id, attachment_id, added_at, path) VALUES (?, ?, ?, ?)', p.id, r.a.id, now, r.path);
     run('UPDATE projects SET updated_at = ? WHERE id = ?', now, p.id);
   });
-  dropUnusedAttachments([...replaced.map((f) => f.id), ...old]);
+  dropUnusedAttachments([...replaced.map((f) => f.id), ...superseded, ...old]);
   res.json(view(p.id));
 });
 
@@ -296,8 +314,13 @@ projects.post('/:id/files/:attachmentId/tool', async (req, res) => {
 
 // A file the AI created becomes one of the project's sources (sent whole like the others).
 projects.post('/:id/files/:attachmentId/to-source', (req, res) => {
-  const f = projectFile(req.params.id, req.params.attachmentId);
-  run('UPDATE project_files SET ai = 0 WHERE project_id = ? AND attachment_id = ?', req.params.id, f.id);
+  const f = liveFile(req.params.id, req.params.attachmentId);
+  let old: string[] = [];
+  tx(() => {
+    run('UPDATE project_files SET ai = 0 WHERE project_id = ? AND attachment_id = ?', req.params.id, f.id);
+    old = forgetFiles(req.params.id, [f.path]);
+  });
+  dropUnusedAttachments(old);
   res.json(view(req.params.id));
 });
 
@@ -322,7 +345,7 @@ const touch = (projectId: string) => run('UPDATE projects SET updated_at = ? WHE
 // Renames or moves a file (a path with folders moves it there). Its contents never change.
 projects.patch('/:id/files/:attachmentId', (req, res) => {
   const { path: to } = z.object({ path: UserPath }).parse(req.body);
-  const f = projectFile(req.params.id, req.params.attachmentId);
+  const f = liveFile(req.params.id, req.params.attachmentId);
   if (to.toLowerCase() !== f.path.toLowerCase() && taken(req.params.id, to, f.id)) throw new HttpError(400, `${to} already exists`);
   tx(() => {
     run('UPDATE project_files SET path = ? WHERE project_id = ? AND attachment_id = ?', to, req.params.id, f.id);

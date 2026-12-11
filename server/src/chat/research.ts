@@ -289,7 +289,7 @@ const Ends = z.object({
 
 async function work(id: string, row: StudioOutputRow, provider: ProviderRow, signal: AbortSignal) {
   const o = JSON.parse(row.options) as Options;
-  const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true };
+  const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true, bypassScope: id };
   const onUsage = (u?: Parameters<typeof addUsage>[1]) => addUsage(id, u);
   let params: object = {};
   try {

@@ -149,6 +149,7 @@ export const webResearchOf = (notebookId: string) => jobs.get(notebookId)?.job ?
 export function dropWebResearch(notebookId: string) {
   jobs.get(notebookId)?.ac.abort();
   jobs.delete(notebookId);
+  suggested.delete(notebookId);
 }
 
 export function abortAllWebResearch() {
@@ -246,8 +247,9 @@ async function read(p: Pick, signal: AbortSignal): Promise<Page | null> {
 // or in this list) left out. Every address tried goes in `tried`: one that could not be read is not offered either.
 async function readSome(list: Pick[], want: number, have: Page[], tried: Set<string>, signal: AbortSignal) {
   const out: Page[] = [];
-  for (let i = 0; i < list.length && out.length < want; i += 4) {
+  for (let i = 0; i < list.length && out.length < want; ) {
     const batch = list.slice(i, i + Math.min(4, want - out.length));
+    i += batch.length;
     for (const p of batch) tried.add(p.url);
     for (const x of await Promise.all(batch.map((p) => read(p, signal))))
       if (x && ![...have, ...out].some((o) => sameText(o.text, x.text))) out.push(x);

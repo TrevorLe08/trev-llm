@@ -362,6 +362,7 @@ export async function speak(
     conversationId: use.conversationId,
     isExplicit: use.explicit ?? true,
     consumeBypass: true,
+    bypassScope: use.bypassScope,
     recordBurst: true,
   });
   const edge = c.model === EDGE || c.model.startsWith(`${EDGE}/`);

@@ -926,7 +926,7 @@ export async function recordPodcast(id: string, p: Podcast, o: StudioOptions, si
   const voices = p.speakers.map((_, i) => voiceOf(choice.model, o.voices?.[i]) || auto[i]);
   const row = get<{ notebook_id: string; conversation_id: string | null }>('SELECT notebook_id, conversation_id FROM studio_outputs WHERE id = ?', id);
   const conv = convOf(row?.conversation_id);
-  const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id, explicit: true };
+  const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id, explicit: true, bypassScope: id };
   dropAudio(id);
   mkdirSync(audioDir(id), { recursive: true });
   let mime: Sound['mime'] | undefined;
@@ -960,7 +960,7 @@ export async function narrateVideo(id: string, v: Video, o: StudioOptions, signa
   const voice = voiceOf(choice.model, o.voices?.[0]) || defaultVoices(choice.model, 1, o.language)[0] || '';
   const row = get<{ notebook_id: string; conversation_id: string | null }>('SELECT notebook_id, conversation_id FROM studio_outputs WHERE id = ?', id);
   const conv = convOf(row?.conversation_id);
-  const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id, explicit: true };
+  const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id, explicit: true, bypassScope: id };
   dropAudio(id);
   mkdirSync(audioDir(id), { recursive: true });
   let mime: Sound['mime'] | undefined;
@@ -1185,8 +1185,8 @@ export async function reviseSlide(id: string, index: number, instruction: string
       },
     ];
     const info = (await listModels(provider).catch(() => [])).find((i) => i.id === row.model);
-    const params = { ...apiParams(Params.parse(settingsFor(provider.id, row.model).params), provider), ...effortParams(info, o.thinking ?? 'low', provider.kind) };
-    const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true };
+    const params = { ...apiParams({ ...Params.parse(settingsFor(provider.id, row.model).params), json_schema: undefined }, provider), ...effortParams(info, o.thinking ?? 'low', provider.kind) };
+    const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true, bypassScope: id };
     let messages = base;
     let tokens = 0;
     let inputTokens = 0;
@@ -1354,11 +1354,13 @@ export function studioTool(
           look: a.look || undefined,
           pictures: a.pictures || undefined,
           poster: a.poster || undefined,
+          review: a.review === true || a.review === 'true' || undefined,
           deckFormat: a.deckFormat || undefined, // not `format`: 9Router strips an argument of that name
           sources: sources.length ? sources : undefined,
           ui: ui || undefined,
         });
         if (!o.success) return { ok: false, text: `Wrong options: ${o.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}` };
+        if (o.data.review && kind !== 'slides' && kind !== 'video') return { ok: false, text: 'review is for slides and video only: leave it out for this kind.' };
         if (o.data.extend && kind !== 'quiz') return { ok: false, text: 'extend is for a quiz only: leave it out for this kind.' };
         if (o.data.questionTypes && kind !== 'quiz') return { ok: false, text: 'questionTypes is for a quiz only: leave it out for this kind.' };
         if (o.data.extras && kind !== 'studyguide') return { ok: false, text: 'extras is for a studyguide only: make each of those as its part of a studyguide.' };
@@ -1460,7 +1462,7 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
   ];
   // Low reasoning unless asked for more: left to its default a thinking model spent 120k tokens thinking over one quiz
   // from 12k of sources, and laying out what the sources say needs little of it. llama.cpp models only switch it off.
-  const params = { ...apiParams(Params.parse(settingsFor(provider.id, model).params), provider), ...effortParams(info, o.thinking ?? 'low', provider.kind) };
+  const params = { ...apiParams({ ...Params.parse(settingsFor(provider.id, model).params), json_schema: undefined }, provider), ...effortParams(info, o.thinking ?? 'low', provider.kind) };
   let messages = base;
   let tokens = 0;
   let inputTokens = 0;
@@ -1475,7 +1477,7 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
     outputTokens += out;
     tokens += inp + out;
   };
-  const use = { kind: 'studio' as const, notebookId, conversationId: get<{ c: string | null }>('SELECT conversation_id AS c FROM studio_outputs WHERE id = ?', id)?.c, explicit: true };
+  const use = { kind: 'studio' as const, notebookId, conversationId: get<{ c: string | null }>('SELECT conversation_id AS c FROM studio_outputs WHERE id = ?', id)?.c, explicit: true, bypassScope: id };
   let error = '';
   let paid = 0;
   let used = 0;

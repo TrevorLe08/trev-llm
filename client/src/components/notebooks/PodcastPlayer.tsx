@@ -19,29 +19,33 @@ export const podcastMarkdown = (title: string, p: Podcast) =>
 
 // The waveform of the whole podcast, from its clips decoded in the browser once (kept while the page is open).
 const waves = new Map<string, number[]>();
-function useWaveform(base: string, p: Podcast) {
-  const [bars, setBars] = useState(() => waves.get(base) ?? null);
+function useWaveform(base: string, p: Podcast, version?: number) {
+  const suffix = version ? `?v=${version}` : '';
+  const cacheKey = `${base}${suffix}`;
+  const [bars, setBars] = useState(() => waves.get(cacheKey) ?? null);
   useEffect(() => {
-    if (!p.audio || waves.has(base)) return;
+    const cached = waves.get(cacheKey) ?? null;
+    setBars(cached);
+    if (!p.audio || cached) return;
     let gone = false;
     const ac = new AbortController(); // leaving the podcast stops the downloads of the clips not fetched yet
     void (async () => {
       const ctx = new OfflineAudioContext(1, 1, 44_100);
       const clips: { samples: Float32Array; ms: number }[] = [];
       for (const [i, l] of p.lines.entries()) {
-        const sound = await ctx.decodeAudioData(await (await fetch(`${base}/audio/${i}`, { signal: ac.signal })).arrayBuffer());
+        const sound = await ctx.decodeAudioData(await (await fetch(`${base}/audio/${i}${suffix}`, { signal: ac.signal })).arrayBuffer());
         if (gone) return;
         clips.push({ samples: sound.getChannelData(0), ms: l.ms ?? sound.duration * 1000 });
       }
       const b = waveBars(clips, BARS);
-      waves.set(base, b);
+      waves.set(cacheKey, b);
       setBars(b);
     })().catch(() => {}); // no waveform: the bars stay as placeholders, the sound still plays
     return () => {
       gone = true;
       ac.abort();
     };
-  }, [base, p]);
+  }, [base, cacheKey, p, suffix]);
   return bars;
 }
 
@@ -76,7 +80,7 @@ function Waveform({ bars, at, onSeek }: { bars: number[] | null; at: number; onS
 
 // A podcast: the sound on one side (waveform, play, speed, volume), the script on the other with the line being said lit
 // up. One clip per line (server chat/studio.ts), played one after another. `base`: the output's address.
-export default function PodcastPlayer({ base, title, p }: { base: string; title: string; p: Podcast }) {
+export default function PodcastPlayer({ base, title, p, version }: { base: string; title: string; p: Podcast; version?: number }) {
   const audio = useRef<HTMLAudioElement>(null);
   const next = useRef<HTMLAudioElement | null>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -86,11 +90,12 @@ export default function PodcastPlayer({ base, title, p }: { base: string; title:
   const [rate, setRate] = useState('1');
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
-  const bars = useWaveform(base, p);
+  const bars = useWaveform(base, p, version);
   const recorded = !!p.audio;
   const starts = p.lines.reduce<number[]>((s, _l, i) => [...s, i ? s[i - 1] + (p.lines[i - 1].ms ?? 0) : 0], []);
   const total = p.lines.reduce((n, l) => n + (l.ms ?? 0), 0);
-  const clip = (i: number) => `${base}/audio/${i}`;
+  const suffix = version ? `?v=${version}` : '';
+  const clip = (i: number) => `${base}/audio/${i}${suffix}`;
   const speaker = p.lines[at]?.speaker;
 
   // a new line: its clip, from `seek` ms in, and the one after it loaded meanwhile so there is no gap
@@ -106,8 +111,14 @@ export default function PodcastPlayer({ base, title, p }: { base: string; title:
     if (p.lines[i + 1]) (next.current ??= new Audio()).src = clip(i + 1);
   };
   useEffect(() => {
-    if (recorded && audio.current && !audio.current.src) audio.current.src = clip(0);
-  });
+    if (!recorded || !audio.current) return;
+    audio.current.pause();
+    audio.current.src = `${base}/audio/0${suffix}`;
+    next.current = null;
+    setAt(0);
+    setOffset(0);
+    setPlaying(false);
+  }, [base, recorded, suffix]);
   useEffect(() => {
     if (audio.current) audio.current.playbackRate = Number(rate);
   }, [rate]);

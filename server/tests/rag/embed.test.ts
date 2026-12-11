@@ -9,7 +9,7 @@ import { after, test } from 'node:test';
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 const { db, get, run } = await import('../../src/core/db.ts');
-const { ensureIndexed, searchChunks } = await import('../../src/rag/chunks.ts');
+const { dropIndex, ensureIndexed, searchChunks } = await import('../../src/rag/chunks.ts');
 const { deleteVectors, embedStatus, fuse, hybridSearch, job, queueEmbedding, setEmbedChoice, storedVectors } = await import('../../src/rag/embed.ts');
 
 // A stand-in embedding server that knows one thing: "con trỏ" and "pointer" mean the same. Each input becomes a vector
@@ -107,8 +107,8 @@ test('a Vietnamese question finds the English passage by meaning; keyword search
   assert.deepEqual(await hybridSearch('pointer', ['del-mid'], 8, { id: 'c1', project_id: 'loc-p' }), searchChunks('pointer', ['del-mid'], 8));
   assert.equal(job.error, '');
 
-  // slow embedding server: delete attachment before response returns
-  let releaseSlow!: () => void;
+  // slow embedding server: delete attachment OR dropIndex before response returns
+  let releaseSlow: (() => void) | undefined;
   const slowServer = createServer((_req, res) => {
     new Promise<void>((r) => (releaseSlow = r)).then(() => {
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ object: 'embedding', index: 0, embedding: [1, 0, 0] }] }));
@@ -122,10 +122,22 @@ test('a Vietnamese question finds the English passage by meaning; keyword search
     queueEmbedding(['del-mid']);
     await until(() => typeof releaseSlow === 'function');
     run('DELETE FROM attachments WHERE id = ?', 'del-mid');
-    releaseSlow();
+    releaseSlow!();
     await until(() => !job.running);
     assert.equal(get<{ n: number }>("SELECT count(*) AS n FROM rag_vec WHERE attachment_id = 'del-mid'")!.n, 0);
+
+    // dropIndex while embedding is in-flight never writes stale vectors back into rag_vec
+    releaseSlow = undefined;
+    add('stale-mid', 'Original content before edit.');
+    await ensureIndexed(['stale-mid']);
+    queueEmbedding(['stale-mid']);
+    await until(() => typeof releaseSlow === 'function');
+    dropIndex('stale-mid');
+    releaseSlow!();
+    await until(() => !job.running);
+    assert.equal(get<{ n: number }>("SELECT count(*) AS n FROM rag_vec WHERE attachment_id = 'stale-mid'")!.n, 0);
   } finally {
+    slowServer.closeAllConnections();
     slowServer.close();
   }
   setEmbedChoice(null);

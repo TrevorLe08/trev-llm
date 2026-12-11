@@ -126,18 +126,30 @@ async function drain() {
         'SELECT rowid AS id, text, heading FROM rag_fts f WHERE attachment_id = ? AND NOT EXISTS (SELECT 1 FROM rag_vec v WHERE v.chunk_id = f.rowid AND v.model = ?)',
         id, model,
       );
+      let stale = false;
       for (let i = 0; i < todo.length && embedChoice() && tag(embedChoice()!) === model; i += BATCH) {
         const part = todo.slice(i, i + BATCH);
         const vecs = await embedPatiently(c, part.map((p) => (p.heading ? `${p.heading}\n${p.text}` : p.text)), explicit);
         if (vecs.length !== part.length) throw new Error(`The embedding model sent ${vecs.length} vectors for ${part.length} passages`);
         tx(() => {
-          if (!get('SELECT 1 FROM attachments WHERE id = ?', id)) return;
-          part.forEach((p, j) => run('INSERT OR REPLACE INTO rag_vec (chunk_id, attachment_id, model, vec) VALUES (?, ?, ?, ?)', p.id, id, model, new Uint8Array(vecs[j].buffer)));
+          if (!get('SELECT 1 FROM attachments WHERE id = ?', id)) {
+            stale = true;
+            return;
+          }
+          part.forEach((p, j) => {
+            const cur = get<{ text: string }>('SELECT text FROM rag_fts WHERE rowid = ? AND attachment_id = ?', p.id, id);
+            if (!cur || cur.text !== p.text) {
+              stale = true;
+              return;
+            }
+            run('INSERT OR REPLACE INTO rag_vec (chunk_id, attachment_id, model, vec) VALUES (?, ?, ?, ?)', p.id, id, model, new Uint8Array(vecs[j].buffer));
+          });
         });
+        if (stale) break;
       }
-      // the model changed half-way: keep the upload queued, the next round embeds it with the new one
+      // the model changed half-way, or the source was re-indexed/dropped while awaiting embeddings: keep queued if still indexed
       const now = embedChoice();
-      if (!now || tag(now) === model) queue.delete(id);
+      if (!now || (tag(now) === model && !stale)) queue.delete(id);
     }
   } catch (err) {
     job.error = friendlyError(err, 'Embedding');

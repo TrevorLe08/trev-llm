@@ -56,10 +56,14 @@ export function ChatPage() {
   const applied = useRef<string | null>(null);
   // Restore that conversation's model/settings once when it is opened, not on every update while chatting.
   useEffect(() => {
+    if (!conversationId) {
+      applied.current = null;
+      return;
+    }
     if (!data || applied.current === data.conversation.id) return;
     applied.current = data.conversation.id;
     applyConversationSettings(data);
-  }, [data]);
+  }, [conversationId, data]);
   // The server is still writing a reply here (page was reloaded, or we came back): follow it.
   const active = data?.active;
   useEffect(() => {

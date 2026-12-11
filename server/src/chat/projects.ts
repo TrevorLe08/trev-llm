@@ -136,9 +136,18 @@ export function addProjectFile(projectId: string, want: string, bytes: Uint8Arra
   const size = bytes.length;
   if (files.length >= MAX_FILES) throw new Error(`The project is full (${MAX_FILES} files)`);
   if (files.reduce((n, f) => n + f.size, 0) + size > MAX_BYTES) throw new Error(`The project is full (${MAX_BYTES / 1024 / 1024} MB)`);
-  const taken = new Set(files.map((f) => f.path.toLowerCase())); // Windows paths ignore case
+  const folders = projectFolders(projectId).map((d) => d.toLowerCase());
+  const clash = (p: string) => {
+    const low = p.toLowerCase();
+    return (
+      files.some((f) => {
+        const fp = f.path.toLowerCase();
+        return fp === low || fp.startsWith(`${low}/`) || low.startsWith(`${fp}/`);
+      }) || folders.some((d) => d === low || d.startsWith(`${low}/`))
+    );
+  };
   let path = want;
-  for (let n = 2; taken.has(path.toLowerCase()); n++) path = want.replace(/(\.[^./]+)?$/, ` (${n})$1`);
+  for (let n = 2; clash(path); n++) path = want.replace(/(\.[^./]+)?$/, ` (${n})$1`);
   const id = randomUUID();
   const now = Date.now();
   writeFileSync(join(UPLOAD_DIR, id), bytes);

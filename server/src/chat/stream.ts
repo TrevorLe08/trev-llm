@@ -143,6 +143,7 @@ export async function streamRound(
       estimatedTokens: estBodyInput(body),
       confirmLargePrompt: use.confirmLargePrompt,
       consumeBypass: true,
+      bypassScope: use.bypassScope,
       recordBurst: true,
     });
   }

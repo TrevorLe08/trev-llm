@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { ChevronDown, Minimize2, RefreshCw, Trash2 } from 'lucide-react';
-import { deleteMessage, regenerate } from '@/state/chat.ts';
+import { ChevronDown, ChevronLeft, ChevronRight, Minimize2, RefreshCw, Trash2 } from 'lucide-react';
+import { deleteMessage, regenerate, switchBranch } from '@/state/chat.ts';
 import type { Message } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -13,6 +13,7 @@ import { ReplyFiles } from '@/components/projects/CreatedFiles.tsx';
 // messages above it.
 export default function SummaryItem({ m, content, live, busy }: { m: Message; content: string; live: { startedAt: number; phase?: { label: string } } | null; busy: boolean }) {
   const [open, setOpen] = useState(false);
+  const idx = m.siblings.indexOf(m.id);
   const from = m.stats?.promptTokens;
   const to = m.stats?.completionTokens;
   const label = live
@@ -36,7 +37,24 @@ export default function SummaryItem({ m, content, live, busy }: { m: Message; co
         <div className="flex flex-1 items-center gap-1">
           <div className="h-px flex-1 bg-border" />
           {!live && (
-            <span className="flex opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+            <span className="flex items-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+              {m.siblings.length > 1 && (
+                <span className="mr-1 flex items-center tabular-nums">
+                  <Button variant="ghost" size="icon-xs" disabled={busy || idx === 0} onClick={() => void switchBranch(m.conversation_id, m.siblings[idx - 1])} aria-label="Previous branch">
+                    <ChevronLeft />
+                  </Button>
+                  {idx + 1}/{m.siblings.length}
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={busy || idx === m.siblings.length - 1}
+                    onClick={() => void switchBranch(m.conversation_id, m.siblings[idx + 1])}
+                    aria-label="Next branch"
+                  >
+                    <ChevronRight />
+                  </Button>
+                </span>
+              )}
               {m.parent_id && !m.stats?.auto && ( // deleted messages: nothing to summarize again; an agent's summary sits between runs that a rewrite would delete
                 <Button variant="ghost" size="icon-xs" disabled={busy} onClick={() => void regenerate(m.id)} aria-label="Write the summary again" title="Write the summary again">
                   <RefreshCw />

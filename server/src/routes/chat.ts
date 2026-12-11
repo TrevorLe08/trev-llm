@@ -4,6 +4,7 @@ import { get, type ConversationRow, type ProviderRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { activeJob, getJob, watch } from '../core/jobs.ts';
 import { getProvider } from '../models/providers.ts';
+import { settingsFor } from '../models/model-settings.ts';
 import { generate } from '../chat/generate.ts';
 import { estTokens } from '../chat/context.ts';
 import { readable } from '../chat/notebooks.ts';
@@ -22,9 +23,12 @@ function estimateChatPromptTokens(
   parentId: string | null,
   content: string,
   attachmentIds: string[],
-  opts: { overview?: boolean; searchFirst?: boolean } = {},
+  opts: { overview?: boolean; searchFirst?: boolean; systemPrompt?: string; providerId?: string; model?: string; tools?: boolean } = {},
 ): number {
   let total = estTokens(content);
+  const sys = opts.systemPrompt ?? (opts.providerId && opts.model ? settingsFor(opts.providerId, opts.model).systemPrompt : '');
+  if (sys) total += estTokens(sys);
+  total += conv.agent_dir !== null ? 2500 : opts.tools !== false ? 500 : 0;
   if (parentId) {
     const history = pathTo(allMessages(conv.id), parentId);
     const { summary, rest } = afterSummary(history);

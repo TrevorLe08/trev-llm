@@ -109,7 +109,7 @@ export const addUsage = (id: string, u?: Usage) =>
 
 export async function paramsFor(provider: ProviderRow, model: string, thinking: Options['thinking']) {
   const info = (await listModels(provider).catch(() => [])).find((i) => i.id === model);
-  return { ...apiParams(Params.parse(settingsFor(provider.id, model).params), provider), ...effortParams(info, thinking ?? 'low', provider.kind) };
+  return { ...apiParams({ ...Params.parse(settingsFor(provider.id, model).params), json_schema: undefined }, provider), ...effortParams(info, thinking ?? 'low', provider.kind) };
 }
 
 // One request whose answer must have `shape`, tried again as studio.ts make() does: an outage up to MAX_TRIES times, an
@@ -252,7 +252,7 @@ function launch(id: string, jobs: Job[]) {
 
 async function work(id: string, row: StudioOutputRow, provider: ProviderRow, jobs: Job[], signal: AbortSignal) {
   const o = JSON.parse(row.options) as Options;
-  const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true };
+  const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true, bypassScope: id };
   let params: object = {};
   try {
     params = await paramsFor(provider, row.model, o.thinking);
@@ -449,7 +449,7 @@ export async function reconcileColumn(id: string, colId: string, signal: AbortSi
   signal.addEventListener('abort', () => ac.abort());
   running.set(id, ac); // deleting the table meanwhile stops it (stopStudio)
   try {
-    const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true };
+    const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true, bypassScope: id };
     const v = await askJson(provider, row.model, await paramsFor(provider, row.model, o.thinking), base, shape, GROUPS_EXAMPLE, ac.signal, use, (u) => addUsage(id, u));
     const seen = new Set<number>();
     const groups = v.groups

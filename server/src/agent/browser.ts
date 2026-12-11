@@ -10,7 +10,9 @@ import { headless, PAGE } from '../chat/video-render.ts';
 import { LOCAL, isMetadataUrl, ownApp } from './screenshot.ts';
 import { approvalOf, inWorkspace, workspaceRoots, type ApprovalSrc } from './tools.ts';
 import { COOKIE } from '../core/auth.ts';
+import { get, type ConversationRow, type ProjectRow } from '../core/db.ts';
 import { activeJob } from '../core/jobs.ts';
+import { localOnlyMode } from '../chat/privacy.ts';
 
 // The agent's hands on a page it made: a headless browser that stays open between calls, read as text with a number
 // on each thing to click or type in (Claude Code's read_page and click by ref), so a model that cannot see images uses
@@ -149,6 +151,18 @@ const viewSize = new Map<string, { width: number; height: number; deviceScaleFac
 // Each chat's sites of the web its pages may go to: the ones browser_open was let open (asked per site, as web_fetch)
 // or the user opened. No entry: the web is off for that chat (Local only mode). A site covers its subdomains and www.
 const webSites = new Map<string, Set<string>>();
+function webAllowedFor(key: string): boolean {
+  if (localOnlyMode()) return false;
+  const conv = get<Pick<ConversationRow, 'project_id'>>('SELECT project_id FROM conversations WHERE id = ?', key);
+  return !(conv?.project_id && get<Pick<ProjectRow, 'local_only'>>('SELECT local_only FROM projects WHERE id = ?', conv.project_id)?.local_only);
+}
+function liveSites(key: string): Set<string> | undefined {
+  if (!webAllowedFor(key)) {
+    webSites.delete(key);
+    return undefined;
+  }
+  return webSites.get(key);
+}
 export const siteOf = (host: string) => host.toLowerCase().replace(/^www\./, '');
 const onSite = (host: string, sites: Set<string>) => [...sites].some((s) => siteOf(host) === s || siteOf(host).endsWith(`.${s}`));
 // The site an address of the web is on, or null for this computer, the app itself or a bad address.
@@ -238,6 +252,7 @@ export async function closeBrowser(key: string) {
   viewSize.delete(key);
   holds.delete(key);
   acting.delete(key);
+  webSites.delete(key);
   if (s) {
     for (const clean of s.cleanups) clean();
     s.cleanups.clear();
@@ -530,7 +545,7 @@ async function setUp(s: Session, page: Page, key: string, dir: string | string[]
   await page.setRequestInterception(true);
   // the app's own server and files outside the folder are refused in every frame and every request (stopped)
   page.on('request', (r) => {
-    const sites = webSites.get(key);
+    const sites = liveSites(key);
     const leaves = r.isNavigationRequest() && r.frame() === page.mainFrame() && !!refusal(r.url(), dir, sites);
     if (leaves && s.native && !acting.has(key)) s.refused = refusal(r.url(), dir, sites) ?? undefined;
     else if (leaves) s.blocked = r.url();
@@ -556,7 +571,7 @@ async function holdPopups(s: Session, key: string, dir: string | string[] | null
       return void root.send('Target.detachFromTarget', { sessionId: e.sessionId }).catch(() => undefined);
     }
     child.on('Fetch.requestPaused', (r: { requestId: string; frameId: string; request: { url: string } }) => {
-      const no = r.frameId === e.targetInfo.targetId && !!refusal(r.request.url, dir, webSites.get(key));
+      const no = r.frameId === e.targetInfo.targetId && !!refusal(r.request.url, dir, liveSites(key));
       if (no) hold.stopped = r.request.url;
       void child.send(no ? 'Fetch.failRequest' : 'Fetch.continueRequest', no ? { requestId: r.requestId, errorReason: 'BlockedByClient' } : { requestId: r.requestId }).catch(() => undefined);
     });
@@ -1487,7 +1502,7 @@ export async function pageState(key: string) {
 
 // Answered as soon as the page has the input, so the next one is not held up: a link it led to that leaves this
 // computer is stopped meanwhile, and pageState says so.
-export async function userInput(key: string, dir: string | string[] | null, i: z.infer<typeof UserInput>) {
+export async function userInput(key: string, dir: string | string[] | null, i: z.infer<typeof UserInput>, web?: boolean) {
   if (i.kind === 'size') {
     // the view's size, kept for a browser not started yet; the open one's window follows it unless the agent set one
     const size = { width: i.width, height: i.height, deviceScaleFactor: Math.min(2, i.scale) }; // sharper costs more per frame
@@ -1569,7 +1584,14 @@ export async function userInput(key: string, dir: string | string[] | null, i: z
     return closeTab(s, t, key);
   }
   if (i.kind === 'open') {
-    const sites = webSites.get(key);
+    let sites: Set<string> | undefined;
+    if (web === false || !webAllowedFor(key)) {
+      webSites.delete(key);
+    } else if (web === true) {
+      sites = webSites.get(key) ?? (webSites.set(key, new Set()), webSites.get(key)!);
+    } else {
+      sites = liveSites(key);
+    }
     const to = addressOf(i.url, dir, sites && 'any');
     if ('why' in to) throw new Error(to.why);
     const host = webHost(to.url);

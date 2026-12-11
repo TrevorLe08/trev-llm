@@ -332,12 +332,12 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           messages: [...(summary ? [{ role: 'system' as const, content: earlierText(summary) }] : []), ...old, { role: 'user', content: COMPACT_PROMPT }],
           stream: true,
           stream_options: { include_usage: true },
-          ...apiParams(cfgFor(compactModel).params, provider),
+          ...apiParams({ ...cfgFor(compactModel).params, json_schema: undefined }, provider),
         } as ChatCompletionCreateParamsStreaming,
         ac.signal,
         () => {},
         said.add,
-        { kind: 'compact', conversationId: conv.id, notebookId: conv.notebook_id, explicit: false },
+        { kind: 'compact', conversationId: conv.id, notebookId: conv.notebook_id, explicit: false, bypassScope: assistantId },
       );
       const { text } = said.done();
       if (!text.trim()) return path;
@@ -653,7 +653,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       : conv.notebook_id
         ? searchFirst
           ? notebookContext(conv.notebook_id, budget, [], cites, s.overview, [], undefined, conv)
-          : notebookContext(conv.notebook_id, budget, questions, cites, s.overview, model && !compact ? await (rewrites ??= searchQueries(provider, model, info, history, ac.signal, { kind: 'search', conversationId: conv.id, notebookId: conv.notebook_id, explicit: false })) : [], covers, conv)
+          : notebookContext(conv.notebook_id, budget, questions, cites, s.overview, model && !compact ? await (rewrites ??= searchQueries(provider, model, info, history, ac.signal, { kind: 'search', conversationId: conv.id, notebookId: conv.notebook_id, explicit: false, bypassScope: assistantId })) : [], covers, conv)
         : projectContext(conv.project_id, budget, vision, provider.location === 'cloud');
     let project = await contextFor(fileBudget(), true); // until the model is known
     const asked = messages.findLastIndex((m) => m.role === 'user'); // the message being answered: what a notebook found for it goes with it
@@ -877,7 +877,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             ac.signal,
             () => {},
             said.add,
-            { kind: 'chat', conversationId: conv.id, notebookId: conv.notebook_id, explicit: true, confirmLargePrompt: s.confirmLargePrompt },
+            { kind: 'chat', conversationId: conv.id, notebookId: conv.notebook_id, explicit: true, confirmLargePrompt: true, bypassScope: assistantId },
           );
           const { text, thought } = said.done();
           usd += costOf(r.usage, subProvider.id, subModel, subTargetInfo);
@@ -934,11 +934,11 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               try {
                 summary = await streamRound(
                   provider,
-                  { model, messages: [...systemMessages(), ...apiMessages, { role: 'user', content: AGENT_SUMMARY }], stream: true, stream_options: { include_usage: true }, ...apiParams(cfg.params, provider), tools: defs(), tool_choice: 'none' } as ChatCompletionCreateParamsStreaming,
+                  { model, messages: [...systemMessages(), ...apiMessages, { role: 'user', content: AGENT_SUMMARY }], stream: true, stream_options: { include_usage: true }, ...apiParams({ ...cfg.params, json_schema: undefined }, provider), tools: defs(), tool_choice: 'none' } as ChatCompletionCreateParamsStreaming,
                   ac.signal,
                   () => {},
                   said.add,
-                  { kind: 'compact', conversationId: conv.id, notebookId: conv.notebook_id, explicit: false },
+                  { kind: 'compact', conversationId: conv.id, notebookId: conv.notebook_id, explicit: false, confirmLargePrompt: true, bypassScope: assistantId },
                 );
               } catch (err) {
                 if (!(err instanceof HttpError && err.extra?.code === 'PAID_MANUAL_ONLY')) throw err;
@@ -993,7 +993,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             messages: stepMessages,
             stream: true,
             stream_options: { include_usage: true },
-            ...apiParams(stepParams, stepProvider), // the plan model's own settings (Models page)
+            ...apiParams(compact ? { ...stepParams, json_schema: undefined } : stepParams, stepProvider), // the plan model's own settings (Models page)
             ...(planning && stepProvider.kind === 'llamacpp' ? { chat_template_kwargs: { enable_thinking: true } } : effortParams(stepInfo, planning ? 'low' : stepEffort, stepProvider.kind)),
             // an agent must answer with a tool call (its answer is finish's summary): llama.cpp then cannot write the call as text
             // (not with notes: Claude and Gemini forced to call write no words before it; a reply without one is nudged)
@@ -1019,7 +1019,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                   const split = splitter.push(c);
                   add(split.content, r + split.reasoning);
                 },
-                { kind: compact ? 'compact' : 'chat', conversationId: conv.id, notebookId: conv.notebook_id, explicit: true, confirmLargePrompt: s.confirmLargePrompt },
+                { kind: compact ? 'compact' : 'chat', conversationId: conv.id, notebookId: conv.notebook_id, explicit: true, confirmLargePrompt: s.confirmLargePrompt || step > 1, bypassScope: assistantId },
                 writing,
               );
               break;
@@ -1289,7 +1289,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       setLeaf(conv.id, parentId);
     } else {
       const stats = {
-        context: splitContext(parts, usage?.prompt_tokens),
+        context: splitContext({ ...parts, chat: chatNow() }, usage?.prompt_tokens),
         promptTokens: usage?.prompt_tokens,
         completionTokens: completionTokens || undefined,
         billed: billed.prompt ? { ...billed, provider: provider.id } : undefined, // for its cost (model prices, on the client)

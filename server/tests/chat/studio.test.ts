@@ -742,3 +742,35 @@ test('video in outline state refuses recordAgain instead of crashing and brickin
   const after = ((await call('GET', `/notebooks/${id}/studio`)).data as Out[]).find((x) => x.id === o.id)!;
   assert.equal(after.status, 'outline');
 });
+
+test('studioTool forwards review for slides/video, rejects it for other kinds, and make strips saved json_schema', async () => {
+  const { studioTool } = await import('../../src/chat/studio.ts');
+  const { saveSettings } = await import('../../src/models/model-settings.ts');
+  const id = (await call('POST', '/notebooks', { name: 'ToolReview' })).data.notebook.id as string;
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'tr1', 'tr.md', 'text/plain', 20, 'Cache nằm giữa CPU và RAM.', Date.now());
+  await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'tr1' }] });
+  const convId = 'conv-studio-test';
+  run('INSERT INTO conversations (id, title, notebook_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', convId, 'Studio chat', id, Date.now(), Date.now());
+  const provider = { id: 'p-studio', name: 'Mock', kind: 'openai' as const, base_url: `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`, api_key: '', location: 'local' as const, icon: '' };
+  run('INSERT OR IGNORE INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', provider.id, provider.name, provider.kind, provider.base_url, provider.api_key, provider.location);
+  saveSettings(provider.id, 'main', '', { json_schema: JSON.stringify({ name: 'custom_user_schema', schema: { type: 'object', properties: { foo: { type: 'string' } } } }) });
+
+  const [, tool] = studioTool(id, convId, () => ({ provider, model: 'main' }), false);
+  const bad = await tool.run({ kind: 'quiz', review: true }, new AbortController().signal);
+  assert.equal(bad.ok, false);
+  assert.match(bad.text, /review is for slides and video only/);
+
+  script = [{ content: JSON.stringify({ title: 'Slide review', markdown: '## Cache\n- Nhanh\nNote: Ghi chú.' }) }];
+  seen.length = 0;
+  const ok = await tool.run({ kind: 'slides', review: true }, new AbortController().signal);
+  assert.equal(ok.ok, true);
+
+  let found: Out | undefined;
+  for (let i = 0; i < 100 && !found?.status?.match(/outline|done|error/); i++) {
+    found = ((await call('GET', `/notebooks/${id}/studio`)).data as Out[]).at(0);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.equal(found?.status, 'outline');
+  assert.equal((seen[0] as unknown as { response_format?: unknown }).response_format, undefined);
+  saveSettings(provider.id, 'main', '', {});
+});

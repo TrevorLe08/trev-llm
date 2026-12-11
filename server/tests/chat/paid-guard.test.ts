@@ -132,3 +132,27 @@ test('largePromptThreshold blocks unconfirmed oversized prompts and allows expli
   );
   assert.deepEqual(checkPaidRequest(p, { kind: 'chat', isExplicit: true, estimatedTokens: 5001, confirmLargePrompt: true }), {});
 });
+
+test('bypassScope shares a single allow-once across multi-step calls in one logical job', () => {
+  const now = new Date();
+  const p = mkProvider({ guard_json: JSON.stringify({ manualOnly: false, dailyTokenLimit: 100 }) });
+  run('INSERT INTO usage_log (at, kind, provider_id, model, input, cached, output) VALUES (?, ?, ?, ?, ?, ?, ?)', now.getTime(), 'chat', p.id, 'm', 100, 0, 0);
+
+  grantAllowOnce(p.id);
+  // First step consumes allow-once and binds it to bypassScope='job-1'
+  const first = checkPaidRequest(p, { kind: 'search', isExplicit: false, consumeBypass: true, bypassScope: 'job-1', now });
+  assert.match(first.warning ?? '', /Allowed once past daily quota/);
+  // Subsequent steps in the same job pass without re-consuming
+  assert.deepEqual(checkPaidRequest(p, { kind: 'chat', isExplicit: true, consumeBypass: true, bypassScope: 'job-1', now }), {});
+  assert.deepEqual(checkPaidRequest(p, { kind: 'studio', isExplicit: true, peekBypass: true, bypassScope: 'job-1', now }), {});
+
+  // A different logical job or un-scoped call is still blocked by daily quota
+  assert.throws(
+    () => checkPaidRequest(p, { kind: 'chat', isExplicit: true, consumeBypass: true, bypassScope: 'job-2', now }),
+    (err: unknown) => err instanceof HttpError && err.status === 429 && err.extra?.code === 'PAID_DAILY_QUOTA',
+  );
+  assert.throws(
+    () => checkPaidRequest(p, { kind: 'chat', isExplicit: true, consumeBypass: true, now }),
+    (err: unknown) => err instanceof HttpError && err.status === 429 && err.extra?.code === 'PAID_DAILY_QUOTA',
+  );
+});

@@ -7,6 +7,7 @@ import { activeJob } from '../core/jobs.ts';
 import { allMessages, attachmentIdsOf, dropUnusedAttachments, flushDeleted, getConversation, getMessage, setLeaf, shotIdsOf, view } from '../chat/store.ts';
 import { closeBrowser } from '../agent/browser.ts';
 import { getNotebook } from '../chat/notebooks.ts';
+import { localOnlyMode } from '../chat/privacy.ts';
 import { getProject } from '../chat/projects.ts';
 import { children, descend } from '../chat/tree.ts';
 import { existsSync } from 'node:fs';
@@ -322,7 +323,8 @@ conversations.post('/:id/browser/input', async (req, res) => {
   if (!['size', 'hold', 'release', 'thinking'].includes(input.kind) && activeJob(c.id)) throw new HttpError(409, 'The agent is using the page: wait for it, or press Stop');
   try {
     const dirs = conversationDirs(c);
-    await userInput(c.id, dirs.length ? dirs : null, input);
+    const allowWeb = !localOnlyMode() && !(c.project_id && getProject(c.project_id).local_only);
+    await userInput(c.id, dirs.length ? dirs : null, input, allowWeb);
     res.json({});
   } catch (err) {
     throw new HttpError(400, (err as Error).message);

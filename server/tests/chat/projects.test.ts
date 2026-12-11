@@ -10,12 +10,12 @@ import express, { type ErrorRequestHandler } from 'express';
 // Isolated data dir; must be set before db.ts is loaded.
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
-const { db, get, run, UPLOAD_DIR } = await import('../../src/core/db.ts');
+const { db, all, get, run, UPLOAD_DIR } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { projects } = await import('../../src/routes/projects.ts');
 const { conversations } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { draftOf, MAX_VERSIONS, projectContext, projectTools, replaceSection, withProjectImages } = await import('../../src/chat/projects.ts');
+const { draftOf, MAX_VERSIONS, projectContext, projectFiles, projectTools, replaceSection, withProjectImages } = await import('../../src/chat/projects.ts');
 
 const app = express().use(express.json()).use('/projects', projects).use('/conversations', conversations).use('/', chat);
 app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
@@ -554,4 +554,53 @@ test('window.trev.tool: a page calls a tool of an MCP server the user set up; of
     run("DELETE FROM mcp_servers WHERE id = 'shop1'");
     mcp.close();
   }
+});
+
+test('Trev files: deduplicate batch paths, reject file/folder clashes and empty segments, rename/to-source resolve live file and clean history', async () => {
+  const { id } = (await call('POST', '/projects', { name: 'EdgeCases' })).data.project as { id: string };
+  const addAtt = (aid: string, name: string, text = 'hello') => {
+    run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', aid, name, 'text/plain', text.length, text, Date.now());
+    writeFileSync(path.join(UPLOAD_DIR, aid), text);
+  };
+
+  // Empty segment rejected
+  addAtt('e1', 'bad.txt');
+  assert.equal((await call('POST', `/projects/${id}/files`, { files: [{ id: 'e1', path: 'a//b.txt' }] })).status, 400);
+
+  // Batch duplicate paths (case-insensitive) keeps last and drops superseded
+  addAtt('d1', 'Readme.md', 'first');
+  addAtt('d2', 'readme.md', 'second');
+  const dupRes = await call('POST', `/projects/${id}/files`, { files: [{ id: 'd1', path: 'Readme.md' }, { id: 'd2', path: 'readme.md' }] });
+  assert.equal(dupRes.status, 200);
+  assert.equal(dupRes.data.files.length, 1);
+  assert.equal(dupRes.data.files[0].id, 'd2');
+  assert.equal(get('SELECT 1 FROM attachments WHERE id = ?', 'd1'), undefined);
+
+  // Folder / file collision rejected (cannot upload file "docs" when folder "docs" or "docs/sub" exists)
+  await call('POST', `/projects/${id}/folders`, { path: 'docs' });
+  addAtt('c1', 'docs');
+  assert.equal((await call('POST', `/projects/${id}/files`, { files: [{ id: 'c1', path: 'docs' }] })).status, 400);
+
+  // AI multi-version file: rename via stale v1 id renames live file + moves history; to-source drops version history
+  await tool(id, 'project_create_file', { path: 'notes/rep.md', content: 'v1' });
+  const v1Id = projectFiles(id).find((f) => f.path === 'notes/rep.md')!.id;
+  await tool(id, 'project_create_file', { path: 'notes/rep.md', content: 'v2' });
+  const v2Id = projectFiles(id).find((f) => f.path === 'notes/rep.md')!.id;
+  assert.notEqual(v1Id, v2Id);
+
+  // Rename using stale v1Id
+  const renamed = await call('PATCH', `/projects/${id}/files/${v1Id}`, { path: 'notes/final.md' });
+  assert.equal(renamed.status, 200);
+  const liveAfterRename = projectFiles(id).find((f) => f.id === v2Id)!;
+  assert.equal(liveAfterRename.path, 'notes/final.md');
+  assert.equal(all('SELECT 1 FROM file_versions WHERE project_id = ? AND path = ?', id, 'notes/final.md').length, 2);
+  assert.equal(all('SELECT 1 FROM file_versions WHERE project_id = ? AND path = ?', id, 'notes/rep.md').length, 0);
+
+  // to-source using stale v1Id flips live row ai=0 and cleans up v1 blob + file_versions
+  const srcRes = await call('POST', `/projects/${id}/files/${v1Id}/to-source`);
+  assert.equal(srcRes.status, 200);
+  assert.equal(projectFiles(id).find((f) => f.id === v2Id)?.ai, 0);
+  assert.equal(all('SELECT 1 FROM file_versions WHERE project_id = ? AND path = ?', id, 'notes/final.md').length, 0);
+  assert.equal(get('SELECT 1 FROM attachments WHERE id = ?', v1Id), undefined);
+  assert.equal(existsSync(path.join(UPLOAD_DIR, v1Id)), false);
 });

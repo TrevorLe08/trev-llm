@@ -11,6 +11,7 @@ export interface Use {
   providerName?: string | null;
   explicit?: boolean;
   confirmLargePrompt?: boolean;
+  bypassScope?: string;
 }
 
 const resolveMode = (use: Use) =>

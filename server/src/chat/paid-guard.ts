@@ -82,6 +82,7 @@ export function dailyUsageOf(
 }
 
 const allowOnceUntil = new Map<string, number>();
+const activeBypassScope = new Map<string, { scope: string; exp: number }>();
 const burstWindow = new Map<string, number[]>();
 
 /** Grants a single-use bypass past daily quota for `providerId`, expiring after `ttlMs`. */
@@ -110,6 +111,7 @@ export function consumeAllowOnce(providerId: string, nowMs = Date.now()): boolea
 /** Clears in-memory Paid guard state (used by unit tests). */
 export function resetPaidGuardState(): void {
   allowOnceUntil.clear();
+  activeBypassScope.clear();
   burstWindow.clear();
 }
 
@@ -124,6 +126,7 @@ export interface PaidCheckOptions {
   confirmLargePrompt?: boolean;
   consumeBypass?: boolean;
   peekBypass?: boolean;
+  bypassScope?: string;
   recordBurst?: boolean;
   now?: Date;
 }
@@ -177,9 +180,14 @@ export function checkPaidRequest(provider: ProviderRow, opts: PaidCheckOptions):
   if (g.dailyTokenLimit > 0 && opts.kind !== 'test') {
     const used = dailyBillableTokens(provider.id, now);
     if (used >= g.dailyTokenLimit) {
-      if (opts.consumeBypass && consumeAllowOnce(provider.id, nowMs)) {
+      const scoped = opts.bypassScope ? activeBypassScope.get(provider.id) : undefined;
+      const scopeActive = !!scoped && scoped.scope === opts.bypassScope && scoped.exp >= nowMs;
+      if (opts.consumeBypass && scopeActive) {
+        // already allowed once for this logical job/reply
+      } else if (opts.consumeBypass && consumeAllowOnce(provider.id, nowMs)) {
+        if (opts.bypassScope) activeBypassScope.set(provider.id, { scope: opts.bypassScope, exp: nowMs + 10 * 60_000 });
         warning = `Allowed once past daily quota for ${provider.name} (${used.toLocaleString('en')} / ${g.dailyTokenLimit.toLocaleString('en')} tokens today).`;
-      } else if (!(opts.peekBypass && hasAllowOnce(provider.id, nowMs))) {
+      } else if (!(opts.peekBypass && (hasAllowOnce(provider.id, nowMs) || scopeActive))) {
         throw new HttpError(
           429,
           `Daily token limit reached for Paid provider "${provider.name}" (${used.toLocaleString('en')} / ${g.dailyTokenLimit.toLocaleString('en')} tokens today). Allow once or adjust limits in Settings → Providers.`,

@@ -487,6 +487,7 @@ export interface StudioOutput {
   options: StudioOptions;
   conversation_id: string | null; // the chat it was made in (its tokens are counted there); none: made on the notebook's page
   created_at: number;
+  updated_at?: number;
 }
 
 // What was chosen in the Studio dialog (server/src/chat/studio.ts StudioOptions); absent = the default.

@@ -522,7 +522,7 @@ notebooks.get('/:id/studio/:outputId/slides/:n.png', async (req, res) => {
   const { deck, picture } = deckOf(req.params.id, req.params.outputId);
   const slide = layoutDeck(deck, picture)[Number(req.params.n) - 1];
   if (!slide) throw new HttpError(404, 'Slide not found');
-  res.set({ 'Content-Type': 'image/png', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=31536000, immutable' });
+  res.set({ 'Content-Type': 'image/png', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-cache' });
   res.send(await slidePng(slide));
 });
 
@@ -538,9 +538,10 @@ notebooks.patch('/:id/studio/:outputId', (req, res) => {
   const styles: readonly string[] | undefined = o.kind === 'slides' ? LOOKS : o.kind === 'infographic' ? POSTER_STYLES : undefined;
   if (b.style && !o.content) throw new HttpError(400, 'Not made yet');
   if (b.style && !styles?.includes(b.style)) throw new HttpError(400, styles ? 'No such style' : 'Only a slide deck or an infographic changes style');
-  if (b.title) run('UPDATE studio_outputs SET title = ? WHERE id = ?', b.title, o.id);
-  if (b.cards) run('UPDATE studio_outputs SET content = ? WHERE id = ?', JSON.stringify({ ...o.content, cards: b.cards }), o.id);
-  if (b.style) run('UPDATE studio_outputs SET content = ? WHERE id = ?', JSON.stringify({ ...o.content, style: b.style }), o.id);
+  const now = Date.now();
+  if (b.title) run('UPDATE studio_outputs SET title = ?, updated_at = ? WHERE id = ?', b.title, now, o.id);
+  if (b.cards) run('UPDATE studio_outputs SET content = ?, updated_at = ? WHERE id = ?', JSON.stringify({ ...o.content, cards: b.cards }), now, o.id);
+  if (b.style) run('UPDATE studio_outputs SET content = ?, updated_at = ? WHERE id = ?', JSON.stringify({ ...o.content, style: b.style }), now, o.id);
   res.json(studioOutputs(n.id));
 });
 
@@ -558,7 +559,7 @@ notebooks.get('/:id/studio/:outputId/audio/:n', (req, res) => {
   const { p, clip } = podcastOf(req.params.id, req.params.outputId);
   const i = Number(req.params.n);
   if (!Number.isInteger(i) || !p.lines[i] || !existsSync(clip(i))) throw new HttpError(404, 'No such line');
-  res.set({ 'Content-Type': SOUND[p.audio!], 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=3600' });
+  res.set({ 'Content-Type': SOUND[p.audio!], 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-cache' });
   res.sendFile(clip(i));
 });
 
@@ -578,7 +579,7 @@ notebooks.get('/:id/studio/:outputId/narration/:n', (req, res) => {
   const i = Number(req.params.n);
   const file = o && v?.audio && path.join(audioDir(o.id), `${i}.${v.audio}`);
   if (o?.kind !== 'video' || !file || !Number.isInteger(i) || v?.narration?.[i] === undefined || !existsSync(file)) throw new HttpError(404, 'No such clip');
-  res.set({ 'Content-Type': SOUND[v.audio!], 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=3600' });
+  res.set({ 'Content-Type': SOUND[v.audio!], 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-cache' });
   res.sendFile(file);
 });
 
@@ -688,6 +689,7 @@ notebooks.delete('/:id/studio/:outputId', (req, res) => {
 // Deletes the notebook and every chat in it (the UI asks first). Files still used elsewhere stay.
 notebooks.delete('/:id', (req, res) => {
   const n = getNotebook(req.params.id);
+  dropWebResearch(n.id);
   for (const o of studioOutputs(n.id)) stopStudio(o.id), dropAudio(o.id), dropPictures(o.id);
   for (const { id } of all<{ id: string }>('SELECT id FROM conversations WHERE notebook_id = ?', n.id)) activeJob(id)?.ac.abort();
   const files = [

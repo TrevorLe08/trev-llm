@@ -84,7 +84,7 @@ export function StudioItem({ id, notebookId, map = false }: { id: string; notebo
           {mindMap ? (
             <MindMap title={o.title} root={mindMap} onAsk={compose} />
           ) : podcast ? (
-            <PodcastPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} title={o.title} p={podcast} />
+            <PodcastPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} title={o.title} p={podcast} version={o.updated_at} />
           ) : o.content?.questions ? (
             <Quiz id={o.id} questions={o.content.questions} onExplain={compose} onResults={compose} />
           ) : (
