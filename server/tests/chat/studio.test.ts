@@ -507,7 +507,7 @@ test('slides: written as the same Markdown as a .pptx made in a chat; a mind map
 
   o = await make(id, [{ content: JSON.stringify({ title: 'Bài giảng', markdown: '## Cache\n- một\n- hai\nNote: Giải thích.' }) }], 'slides', { count: 'more' });
   assert.deepEqual([o.status, o.title], ['done', 'Bài giảng']);
-  assert.match(seen[0].messages[1].content, /slide deck[\s\S]*13 to 18 slides[\s\S]*Theme: ocean\|forest[\s\S]*at most 6 bullets[\s\S]*Leave out the `# Deck title` line/);
+  assert.match(seen[0].messages[1].content, /slide deck[\s\S]*13 to 18 slides[\s\S]*Style: whiteboard\|warm[\s\S]*at most 6 bullets[\s\S]*Leave out the `# Deck title` line/);
 });
 
 test('slides: the .pptx has a title slide and every slide with its text and notes; the preview is a 1280 x 720 PNG; other outputs are 404', async () => {
@@ -621,10 +621,10 @@ test('infographic: charts of numbers the sources give, checked like the rest; th
   const point = (i: number) => ({ icon: 'cpu', heading: `Ý ${i}`, text: 'Một câu.', ...cite });
   const base = { title: 'T', points: [point(1), point(2), point(3)], takeaway: 'x' };
   const chart = { heading: 'Thời gian truy cập', kind: 'column', unit: 'ns', items: [{ label: 'L1', value: 1 }, { label: 'RAM', value: 100 }], ...cite };
-  const ok = shape.safeParse({ ...base, style: 'report', charts: [chart], pointsHeading: 'Ý chính' });
+  const ok = shape.safeParse({ ...base, style: 'warm', charts: [chart], pointsHeading: 'Ý chính' });
   assert.equal(ok.success, true);
   assert.deepEqual((shape.safeParse(base) as unknown as { data: { charts: unknown[] } }).data.charts, []); // none is fine
-  assert.equal((shape.safeParse({ ...base, style: 'neon', charts: [{ ...chart, kind: 'radar' }] }) as unknown as { data: { style: unknown; charts: { kind: string }[] } }).data.style, null); // unknown: the default
+  assert.equal((shape.safeParse({ ...base, style: 'midnight', charts: [{ ...chart, kind: 'radar' }] }) as unknown as { data: { style: unknown; charts: { kind: string }[] } }).data.style, null); // unknown: the default
   assert.equal((shape.safeParse({ ...base, charts: [{ ...chart, kind: 'radar' }] }) as unknown as { data: { charts: { kind: string }[] } }).data.charts[0].kind, 'column');
   const err = (v: unknown) => (parseShape(JSON.stringify(v), shape) as { ok: boolean; error: string }).error;
   assert.match(err({ ...base, charts: [{ ...chart, items: [{ label: 'L1', value: '1 ns' }, chart.items[1]] }] }), /charts\.0\.items\.0\.value: a number, without its unit/);
@@ -637,8 +637,8 @@ test('infographic: charts of numbers the sources give, checked like the rest; th
   assert.match(err({ ...base, groups: [{ ...group, points: [point(4)] }] }), /groups\.0\.points: at least 2 points/);
 
   // the model picks the style, or is not asked when it was picked in Studio, which then wins
-  assert.match(request(KINDS.infographic, {}), /"style": the poster's look[\s\S]*"insights"[\s\S]*"pop"/);
-  assert.doesNotMatch(request(KINDS.infographic, { poster: 'report' }), /"style": the poster's look/);
+  assert.match(request(KINDS.infographic, {}), /"style": the poster's look[\s\S]*whiteboard\|warm[\s\S]*chalk: chalk on a green board/);
+  assert.doesNotMatch(request(KINDS.infographic, { poster: 'warm' }), /"style": the poster's look/);
   // the detail level: Concise, Standard or Detailed
   assert.match(request(KINDS.infographic, { count: 'fewer' }), /"points": 3 to 4 main ideas[\s\S]*Keep it concise[\s\S]*"groups" left empty/);
   assert.match(request(KINDS.infographic, { count: 'more' }), /"points": 5 to 6 main ideas[\s\S]*Make it detailed/);
@@ -656,13 +656,13 @@ test('infographic: charts of numbers the sources give, checked like the rest; th
   run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'ig2', 'a.md', 'text/markdown', text.length, text, Date.now());
   await call('POST', `/notebooks/${id}/sources`, { files: [{ id: 'ig2' }] });
   const cited = (quote: string) => ({ source: 'a.md', quote });
-  const answer = { ...base, style: 'insights', points: base.points.map((p) => ({ ...p, ...cited('RAM mất 100 ns') })), groups: [{ heading: 'Khác', points: [{ ...point(4), ...cited('Truy cập L1 mất 1 ns, còn RAM') }, { ...point(5), ...cited('L1 mất 9 ns') }] }], charts: [{ ...chart, ...cited('L1 mất 1 ns, còn RAM mất 100 ns') }, { ...chart, ...cited('L1 mất 5 ns') }] };
+  const answer = { ...base, style: 'chalk', points: base.points.map((p) => ({ ...p, ...cited('RAM mất 100 ns') })), groups: [{ heading: 'Khác', points: [{ ...point(4), ...cited('Truy cập L1 mất 1 ns, còn RAM') }, { ...point(5), ...cited('L1 mất 9 ns') }] }], charts: [{ ...chart, ...cited('L1 mất 1 ns, còn RAM mất 100 ns') }, { ...chart, ...cited('L1 mất 5 ns') }] };
   const own = await make(id, [{ content: JSON.stringify(answer) }], 'infographic');
   const c = own.content as unknown as { style: string; charts: { verified: boolean; unit?: string }[] };
-  assert.deepEqual([c.style, c.charts.map((x) => x.verified)], ['insights', [true, false]]);
+  assert.deepEqual([c.style, c.charts.map((x) => x.verified)], ['chalk', [true, false]]);
   assert.deepEqual((own.content as unknown as { groups: { points: { verified: boolean }[] }[] }).groups[0].points.map((p) => p.verified), [true, false]);
-  const picked = await make(id, [{ content: JSON.stringify(answer) }], 'infographic', { poster: 'report' });
-  assert.equal((picked.content as unknown as { style: string }).style, 'report');
+  const picked = await make(id, [{ content: JSON.stringify(answer) }], 'infographic', { poster: 'warm' });
+  assert.equal((picked.content as unknown as { style: string }).style, 'warm');
 });
 
 test('reports: a ```ui block in a body is checked by the same parser as a chat one', () => {

@@ -14,15 +14,28 @@ export function captionsOf(text: string) {
   return pieces;
 }
 
-// Clips played one after another (their texts and ms) as subtitles, in ms: each piece shown for its share of its clip, by length.
-export function captionCues(texts: string[], ms: number[]) {
+type Marks = { start: number; end: number; pauses: number[] } | null | undefined; // server chat/speech.ts speechMarks
+
+// Clips played one after another (their texts and ms) as subtitles, in ms: each piece shown for its share of its clip's
+// speech, by length. With a clip's marks (where it really speaks and pauses) that share is measured from its first sound
+// to its last, and each change moved to the nearest pause, so the subtitles keep up with the voice.
+export function captionCues(texts: string[], ms: number[], marks: Marks[] = []) {
   const cues: { start: number; end: number; text: string }[] = [];
   let start = 0;
   texts.forEach((text, n) => {
     const pieces = captionsOf(text);
     const total = pieces.reduce((a, p) => a + p.length, 0);
+    const m = marks[n];
+    const from = m?.start ?? 0;
+    const span = (m?.end ?? ms[n]) - from;
+    const at = [0]; // where each piece starts in the clip; the last ends with it
     let seen = 0;
-    for (const p of pieces) cues.push({ start: start + (seen / total) * ms[n], end: start + ((seen += p.length) / total) * ms[n], text: p });
+    for (const p of pieces.slice(0, -1)) {
+      const guess = from + ((seen += p.length) / total) * span;
+      const near = m?.pauses.filter((x) => x > at.at(-1)! + 300).sort((x, y) => Math.abs(x - guess) - Math.abs(y - guess))[0];
+      at.push(near !== undefined && Math.abs(near - guess) < Math.min(1500, (0.6 * span) / pieces.length) ? near : Math.max(guess, at.at(-1)!));
+    }
+    pieces.forEach((p, i) => cues.push({ start: start + at[i], end: start + (at[i + 1] ?? ms[n]), text: p }));
     start += ms[n] ?? 0;
   });
   return cues;

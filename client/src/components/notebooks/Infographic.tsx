@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AlertTriangle, ArrowRightLeft, BookOpen, Binary, Calculator, CheckCircle, Clock, Code, Cpu, Database, Download, FlaskConical, Gauge, GitBranch, Globe, GraduationCap, HardDrive, Layers, Lightbulb, ListChecks, MemoryStick, Network, Puzzle, Scale, Shield, Sigma, Target, Timer, TrendingUp, Users, Zap, type LucideIcon } from 'lucide-react';
 import type { InfographicContent } from '@/types.ts';
-import { STYLES, layoutPoster, planSections } from '@/lib/infographic.ts';
+import { STYLES, layoutPoster, planSections, posterStyle } from '@/lib/infographic.ts';
 import type { Card } from '@/components/notebooks/antv.ts';
 import { downloadBlob } from '@/lib/study-export.ts';
 import { fontStack, useAppearance } from '@/state/appearance.ts';
@@ -72,7 +72,7 @@ async function embeddedFont(font: string) {
 // or a card drawn by AntV Infographic (loaded with the first poster). A passage the app could not find in its source has an amber mark or a ⚠, in the files
 // too: the picture carries nothing else to say that it was not checked.
 export function Infographic({ title, data, onStyle }: { title: string; data: InfographicContent; onStyle?: (style: string) => void }) {
-  const style = data.style && Object.hasOwn(STYLES, data.style) ? data.style : 'dashboard'; // one saved by a newer or older app: the default look, not a crash
+  const style = posterStyle(data.style); // an old name as the look it became; one from a newer app: the default, not a crash
   const c = STYLES[style].colors;
   const sections = useMemo(() => planSections(data, iconUri), [data]);
   const font = useFont();

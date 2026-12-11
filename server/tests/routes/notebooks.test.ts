@@ -199,10 +199,10 @@ test("a notebook chat reads only the selected sources: the passages matching the
   put('i1', 'infographic');
   put('v1', 'video');
   const restyle = (oid: string, style: string) => call('PATCH', `/notebooks/${id}/studio/${oid}`, { style });
-  assert.equal(((await restyle('d1', 'glass')).data as { id: string; content: { style: string; slides: unknown[] } }[]).find((x) => x.id === 'd1')?.content.style, 'glass');
-  assert.deepEqual(JSON.parse(get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', 'd1')!.content!), { title: 'T', style: 'glass', slides: [] });
-  assert.equal(JSON.parse(get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', (await restyle('i1', 'ocean'), 'i1'))!.content!).style, 'ocean');
-  assert.equal((await restyle('d1', 'ocean')).status, 400); // a poster's style, not a deck's
+  assert.equal(((await restyle('d1', 'pastel')).data as { id: string; content: { style: string; slides: unknown[] } }[]).find((x) => x.id === 'd1')?.content.style, 'pastel');
+  assert.deepEqual(JSON.parse(get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', 'd1')!.content!), { title: 'T', style: 'pastel', slides: [] });
+  assert.equal(JSON.parse(get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', (await restyle('i1', 'chalk'), 'i1'))!.content!).style, 'chalk');
+  assert.equal((await restyle('d1', 'dashboard')).status, 400); // an old poster style, not a deck's look
   assert.equal((await restyle('i1', 'glass')).status, 400);
   assert.match((await restyle('v1', 'glass')).data.error, /Only a slide deck or an infographic/);
 

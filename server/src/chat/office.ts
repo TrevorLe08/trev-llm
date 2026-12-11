@@ -9,7 +9,7 @@ import pptxgen from 'pptxgenjs';
 import { dataDir } from '../core/config.ts';
 import { OFFICE_MIME, TEXT_EXT } from '../core/documents.ts';
 import { mathToText } from './latex-text.ts';
-import { deckPptx, ICON_NAMES, LOOKS, THEMES, type Body, type Deck, type DeckSlide, type Look } from './slides.ts';
+import { deckPptx, ICON_NAMES, LAYOUTS, LOOKS, lookName, type Body, type Deck, type DeckSlide, type Item, type Layout } from './slides.ts';
 import { renderHtmlDeck } from './video-render.ts';
 
 const PptxGenJS = pptxgen as unknown as typeof pptxgen.default;
@@ -443,18 +443,55 @@ function xlsx(md: string) {
 
 const firstLine = (r: Run[]) => plain(r).split('\n')[0].trim();
 
+// "- :icon: **head** text" as an item of a layout; each part may be left out.
+function itemOf(r: Run[]): Item {
+  const rs = [...r];
+  const icon = !rs[0]?.code ? /^\s*:([a-z0-9-]{2,40}):\s*/.exec(rs[0]?.t ?? '') : null;
+  if (icon) rs[0] = { ...rs[0], t: rs[0].t.slice(icon[0].length) };
+  while (rs.length && !rs[0].t.trim()) rs.shift();
+  const bold = rs.findIndex((x) => x.t.trim() && !x.b);
+  const head = rs[0]?.b ? firstLine(rs.slice(0, bold < 0 ? rs.length : bold)) : '';
+  const text = firstLine(head ? rs.slice(bold < 0 ? rs.length : bold) : rs).replace(/^[:–—-]\s*/, '');
+  return { head, text, ...(icon && { icon: icon[1] }) };
+}
+const number = (x: string) => Number(/-?\d+(?:[.,]\d+)?/.exec(x)?.[0].replace(',', '.'));
+
+// What each Layout: needs, as items (how many) or as columns; content that does not fit gets the layout it shows instead.
+const ITEMS: Partial<Record<Layout, [number, number]>> = { agenda: [2, 6], icons: [3, 6], bento: [3, 5], takeaways: [2, 4], timeline: [3, 6], roadmap: [3, 6], stack: [3, 5], cycle: [3, 5], matrix: [4, 4], quiz: [2, 4], pictures: [2, 4], split: [1, 4], chart: [2, 8], parts: [2, 5] };
+function layoutOf(want: Layout, bs: Block[], body: Body | undefined): { layout: Layout; body?: Body } | undefined {
+  if (want === 'picture') return body ? undefined : { layout: want };
+  if (want === 'change' || want === 'venn') return body?.k === 'columns' && body.cols.length === (want === 'venn' ? 3 : 2) ? { layout: want, body } : undefined;
+  const code = bs[0]?.k === 'code' && want === 'quiz' ? bs[0].t.replace(/\s+$/, '') : undefined;
+  const lis = (code ? bs.slice(1) : bs).filter((b): b is Extract<Block, { k: 'li' }> => b.k === 'li');
+  if (lis.length !== (code ? bs.length - 1 : bs.length)) return;
+  if (want === 'hub' || want === 'tree') {
+    const kids = lis.filter((b) => b.lv === 1);
+    if (lis[0]?.lv !== 0 || lis.slice(1).some((b) => b.lv !== 1) || kids.length < 2 || kids.length > 6) return;
+    return { layout: want, body: { k: 'items', root: firstLine(lis[0].r), items: kids.map((b) => itemOf(b.r)) } };
+  }
+  const [min, max] = ITEMS[want] ?? [0, 0];
+  const items = lis.filter((b) => b.lv === 0).map((b) => itemOf(b.r));
+  if (items.length < min || items.length > max) return;
+  if ((want === 'chart' || want === 'parts') && !items.every((x) => Number.isFinite(number(x.head)) && number(x.head) >= 0)) return; // "- **24 B** label"
+  if (want === 'split' && !items[0].head) return;
+  return { layout: want, body: { k: 'items', items, ...(code && { code }) } };
+}
+
 // A layout of its own when the slide's content asks for one (see FORMATS); none: bullets.
 function bodyOf(bs: Block[]): Body | undefined {
   if (bs.length === 1 && bs[0].k === 'table') return { k: 'table', rows: bs[0].rows.map((r) => r.map((c) => plain(c).trim())) };
-  if (bs.length === 1 && bs[0].k === 'code') return { k: 'code', text: bs[0].t.replace(/\s+$/, '') };
+  if (bs[0]?.k === 'code' && bs.slice(1).every((b) => b.k === 'li' && b.lv === 0)) {
+    const notes = bs.slice(1, 5).map((b) => itemOf((b as { r: Run[] }).r)); // code, then notes on it
+    return { k: 'code', text: bs[0].t.replace(/\s+$/, ''), ...(notes.length && { notes }) };
+  }
   if (bs.length && bs.every((b) => b.q && (b.k === 'p' || b.k === 'li'))) {
     const lines = bs.flatMap((b) => ('r' in b ? plain(b.r).split('\n') : [])).map((l) => l.trim()).filter((l) => l && !META.test(l)); // a Note: under the quote joins it
     const by = lines.length > 1 ? /^[—–-]\s*(.+)$/.exec(lines.at(-1)!) : null;
     return { k: 'quote', text: (by ? lines.slice(0, -1) : lines).join(' '), by: by?.[1] ?? '' };
   }
   const heads = bs.flatMap((b, i) => (b.k === 'h' ? [i] : []));
-  if (heads.length === 2 && heads[0] === 0) {
-    const cols = [bs.slice(0, heads[1]), bs.slice(heads[1])].map(([h, ...rest]) => ({ heading: firstLine((h as { r: Run[] }).r), items: rest.flatMap((b) => (b.k === 'li' || b.k === 'p' ? [firstLine(b.r)] : [])).filter(Boolean) }));
+  if ((heads.length === 2 || heads.length === 3) && heads[0] === 0) {
+    const cols = heads.map((h, i) => bs.slice(h, heads[i + 1])).map(([h, ...rest]) => ({ heading: firstLine((h as { r: Run[] }).r), items: rest.flatMap((b) => (b.k === 'li' || b.k === 'p' ? [firstLine(b.r)] : [])).filter(Boolean) }));
     if (cols.every((c) => c.items.length)) return { k: 'columns', cols };
   }
   if (!bs.length || !bs.every((b) => b.k === 'li' && b.lv === 0)) return;
@@ -467,13 +504,14 @@ function bodyOf(bs: Block[]): Body | undefined {
 
 // The lines a slide's Markdown holds for the app rather than the screen: the speaker notes, its icon and picture, and
 // boxes at its foot (a tip, a common mistake, a question to think about).
-const META = /^(notes?|icon|image|tip|warning|think):\s*(.*)$/i;
+const META = /^(notes?|icon|image|layout|tip|warning|think):\s*(.*)$/i;
 const CALLOUTS = 3;
 
 // One slide from what follows its "## " heading: the META lines are taken out, every other line is a bullet.
 function slideOf(title: string, raw: Block[]): DeckSlide {
   const s: DeckSlide = { title, bullets: [], notes: '' };
   const keep: Block[] = [];
+  let want: Layout | undefined;
   // a Note: line written right under a table, with no blank line, is read by Markdown as one more row of it
   const bs = raw.flatMap((b): Block[] => {
     if (b.k !== 'table') return [b];
@@ -489,7 +527,10 @@ function slideOf(title: string, raw: Block[]): DeckSlide {
       const what = meta?.[1].toLowerCase() ?? '';
       const value = meta?.[2] ?? '';
       if (what === 'icon') s.icon = value.trim().toLowerCase();
-      else if (what === 'image') s.image = value.trim().slice(0, 400) || undefined;
+      else if (what === 'image' && value.trim()) {
+        if (!s.image) s.image = value.trim().slice(0, 600);
+        else if ((s.images ??= []).length < 3) s.images.push(value.trim().slice(0, 600)); // the pictures layout: one for each item
+      } else if (what === 'layout') want = value.trim().toLowerCase() as Layout;
       else if (what === 'tip' || what === 'warning' || what === 'think') {
         if (value.trim() && (s.callouts ??= []).length < CALLOUTS) s.callouts.push({ k: what, text: value.trim().slice(0, 200) });
       } else if (meta) s.notes = `${s.notes}${s.notes ? '\n' : ''}${value}`;
@@ -497,8 +538,12 @@ function slideOf(title: string, raw: Block[]): DeckSlide {
     }
     if (own) keep.push(b);
   }
-  const body = bodyOf(keep);
-  return body ? { ...s, body } : s;
+  let body = bodyOf(keep);
+  // hub and tree are nested lists, which are not a body of their own; a heading alone is not two columns
+  const asked = want && (LAYOUTS as readonly string[]).includes(want) ? layoutOf(want, keep, body) : undefined;
+  if (asked) body = asked.body;
+  if (asked?.layout !== 'pictures') delete s.images;
+  return { ...s, ...(asked && { layout: asked.layout }), ...(body && { body }) };
 }
 
 // Also used to preview a created deck (its slide images), so both read the Markdown the same way.
@@ -524,7 +569,7 @@ function readDeck(md: string) {
         const theme = /^theme:\s*([\w-]+)/i.exec(t);
         const icons = /^icons:\s*(.+)$/i.exec(t);
         const look = /^style:\s*([\w-]+)/i.exec(t)?.[1].toLowerCase();
-        if (look) deck.style = (LOOKS as readonly string[]).includes(look) ? (look as Look) : undefined;
+        if (look) deck.style = lookName(look);
         else if (theme) deck.theme = theme[1].toLowerCase();
         else if (icons) deck.icons = [...new Set(icons[1].toLowerCase().split(/[,\s]+/).filter((x) => /^[a-z0-9-]{2,40}$/.test(x)))].slice(0, 8);
         else deck.subtitle = deck.subtitle ? `${deck.subtitle} ${t}` : t;
@@ -583,7 +628,7 @@ export async function renderHtmlDeckExport(format: 'pdf' | 'pptx', html: string,
 const MAX_CREATE = 500_000; // characters per file the AI creates
 
 // How a deck is written, for create_file and for Studio's slides alike: both read it with markdownDeck.
-export const SLIDES_FORMAT = `\`# Deck title\`, then optionally a subtitle line, \`Theme: ${Object.keys(THEMES).join('|')}\` and \`Icons: name, name, …\` (4 to 8 lucide icon names on the subject, drawn faintly around the slides, e.g. for counting: dice-5, shuffle, hash, grid-3x3, layers); each \`## \` starts a slide. Under a slide: \`- \` bullets (2-4 short ones show as cards), or a numbered list (steps), or \`> quote\` (last line \`— who\`), or one table, or two \`### \` headings with bullets (two columns), or \`- **95%** label\` items (big numbers), or one fenced code block (shown as written), or one short sentence alone (a big statement). A \`## \` with nothing under it is a section divider, or a big question when its title ends with "?". \`==word==\` highlights a key word or two in a title or a line. A \`Tip: …\`, \`Warning: …\` or \`Think: …\` line adds a box at the slide's foot (a hint, a common mistake, a question to think about): one short sentence, at most 2 a slide. Put a blank line before Note:, Tip: and the like after a table or a quote. \`Icon: name\` adds an icon by its title (a lucide name; PowerPoint draws only ${ICON_NAMES.join(', ')}); \`Note: …\` is the speaker notes. Maths goes in LaTeX between $…$ (never Unicode like x² or ⁄), so it is drawn properly. A good deck: the first slide gives the goal or the problem, the last concludes (key points, next step); one idea per slide; at most 6 bullets of about 7 words each (keywords, not sentences), the details in Note:.`;
+export const SLIDES_FORMAT = `\`# Deck title\`, then optionally a subtitle line, \`Style: ${LOOKS.join('|')}\` (how the slides look) and \`Icons: name, name, …\` (4 to 8 lucide icon names on the subject, drawn faintly around the slides, e.g. for counting: dice-5, shuffle, hash, grid-3x3, layers); each \`## \` starts a slide. Under a slide: \`- \` bullets (2-4 short ones show as cards), or a numbered list (steps), or \`> quote\` (last line \`— who\`), or one table, or two \`### \` headings with bullets (two columns), or \`- **95%** label\` items (big numbers), or one fenced code block (shown as written), or one short sentence alone (a big statement). Or a \`Layout: name\` line under the slide picks a layout for its list: agenda (the parts of the talk, 2-6 items), timeline (dated events in order, 3-6, \`- **1998** what happened\`), roadmap (the stages of a journey, 3-6), cycle (steps that repeat, 3-5), stack (layers, the top one first, 3-5), hub (one \`- centre\` line and 2-6 indented \`  - **part** what it is\` lines under it), tree (the same, for a whole and its kinds), matrix (exactly 4 items: the quadrants of two criteria, top left, top right, bottom left, bottom right), chart (2-8 \`- **24** label\` items, real figures drawn as bars), parts (2-5 \`- **4 B** label\` items, the shares of one whole drawn as one bar), bento (3-5 items, the first the main one), icons (3-6 short examples), takeaways (2-4 points to remember), quiz (an optional code block, then 2-4 answers, the right one ending with ✓), split (a \`- **16 B** label\` item then 1-3 short lines: one figure and what it means), change (two ### columns, Before and After), venn (three ### columns: the first thing, what both share, the second thing), picture (one short sentence over its picture, which fills the slide), pictures (2-4 items, each with its own Image: line, in order). Items are \`- **head** text\`; \`- :lucide-name: **head** text\` gives one an icon; ==…== in an item draws it highlighted. A code block followed by 1-4 \`- **4** note\` lines shows the notes beside the code (a head that is a line number highlights that line). In a table, a cell starting with ✓ or ✗ shows as a good or a bad mark. A \`## \` with nothing under it is a section divider, or a big question when its title ends with "?". \`==word==\` highlights a key word or two in a title or a line. A \`Tip: …\`, \`Warning: …\` or \`Think: …\` line adds a box at the slide's foot (a hint, a common mistake, a question to think about): one short sentence, at most 2 a slide. Put a blank line before Note:, Tip: and the like after a table or a quote. \`Icon: name\` adds an icon by its title (a lucide name; PowerPoint draws only ${ICON_NAMES.join(', ')}); \`Note: …\` is the speaker notes. Maths goes in LaTeX between $…$ (never Unicode like x² or ⁄), so it is drawn properly. A good deck: the first slide gives the goal or the problem, the last concludes (key points, next step); one idea per slide; at most 6 bullets of about 7 words each (keywords, not sentences), the details in Note:.`;
 
 // For the tools' descriptions: how the AI writes each format.
 export const FORMATS =

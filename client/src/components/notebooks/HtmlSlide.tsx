@@ -1,142 +1,53 @@
 import { forwardRef, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
-import { ChevronRight } from 'lucide-react';
 import { DynamicIcon, iconNames, type IconName } from 'lucide-react/dynamic';
-import type { StudioSlide } from '@/types.ts';
+import type { SlideItem, StudioSlide } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Tex } from '@/components/ui-intelligent/Tex.tsx';
+import './slides.css';
 
-// A slide of a deck drawn as HTML, so its maths shows as KaTeX draws it (the server's images and .pptx can only give it
-// as text). Sizes are in em of a font that is a share of the slide's width (cqw), so a thumbnail is the same slide smaller.
-export interface Theme {
-  bg: string;
-  ink: string;
-  body: string;
-  accent: string;
-  deep: string;
-  soft: string;
-  faint: string;
-  onAccent: string;
-}
-// the same list, in the same order, as the server's THEMES (chat/slides.ts): a deck without a theme gets the same one there
-export const THEMES: Record<string, Theme> = {
-  ocean: { bg: '#FFFFFF', ink: '#0F172A', body: '#334155', accent: '#2563EB', deep: '#1E3A8A', soft: '#EFF6FF', faint: '#93C5FD', onAccent: '#FFFFFF' },
-  forest: { bg: '#FFFFFF', ink: '#052E16', body: '#374151', accent: '#047857', deep: '#064E3B', soft: '#ECFDF5', faint: '#6EE7B7', onAccent: '#FFFFFF' },
-  sunset: { bg: '#FFFBF5', ink: '#1C1917', body: '#44403C', accent: '#C2410C', deep: '#7C2D12', soft: '#FFEDD5', faint: '#FDBA74', onAccent: '#FFFFFF' },
-  midnight: { bg: '#0F172A', ink: '#F8FAFC', body: '#CBD5E1', accent: '#38BDF8', deep: '#020617', soft: '#1E293B', faint: '#7DD3FC', onAccent: '#0F172A' },
-  grape: { bg: '#FAF5FF', ink: '#2E1065', body: '#4B5563', accent: '#7C3AED', deep: '#4C1D95', soft: '#F3E8FF', faint: '#C4B5FD', onAccent: '#FFFFFF' },
-  coral: { bg: '#FFF7F5', ink: '#1F2937', body: '#4B5563', accent: '#BE123C', deep: '#881337', soft: '#FFE4E6', faint: '#FDA4AF', onAccent: '#FFFFFF' },
-  paper: { bg: '#FAFAF9', ink: '#1C1917', body: '#44403C', accent: '#1C1917', deep: '#0C0A09', soft: '#F0EFEC', faint: '#A8A29E', onAccent: '#FAFAF9' },
-  aurora: { bg: '#042F2E', ink: '#F0FDFA', body: '#99F6E4', accent: '#2DD4BF', deep: '#022C22', soft: '#134E4A', faint: '#5EEAD4', onAccent: '#042F2E' },
-};
-// A deck's look (server chat/slides.ts LOOKS): its own colours and type; classic keeps the deck's theme. The rest of a
-// look (cards, background, glow) is CSS on [data-look] (index.css).
+// A slide of a deck drawn as HTML, so its maths shows as KaTeX draws it. Its look is a set of CSS variables
+// (slides.css), its layout what the slide's content or its Layout: line asks for (server chat/office.ts layoutOf).
+// c: the look's main colours, for what is drawn outside a slide (Studio's style picker, a video's last scene).
 export const LOOKS = {
-  classic: { label: 'Classic', hint: 'Clean and calm', theme: null, font: '', head: '', mark: '' },
-  whiteboard: {
-    label: 'Whiteboard',
-    hint: 'Hand-drawn, like a teacher at a board',
-    theme: { bg: '#FCFCFA', ink: '#1F2937', body: '#374151', accent: '#1D4ED8', deep: '#1E3A8A', soft: '#FFFFFF', faint: '#93C5FD', onAccent: '#FFFFFF' },
-    font: "'Patrick Hand', 'Segoe Print', cursive",
-    head: "'Patrick Hand', 'Segoe Print', cursive",
-    mark: '#FDE68A',
-  },
-  neon: {
-    label: 'Neon',
-    hint: 'Dark and techy, glowing lines',
-    theme: { bg: '#0B0B1A', ink: '#F5F3FF', body: '#C4B5FD', accent: '#22D3EE', deep: '#05050F', soft: '#16162E', faint: '#A78BFA', onAccent: '#0B0B1A' },
-    font: "'Space Grotesk', system-ui, sans-serif",
-    head: "'Space Grotesk', system-ui, sans-serif",
-    mark: '#22D3EE55',
-  },
-  editorial: {
-    label: 'Editorial',
-    hint: 'A magazine, with serif type',
-    theme: { bg: '#F7F3EA', ink: '#1C1917', body: '#44403C', accent: '#9F1239', deep: '#1C1917', soft: '#EFE7D6', faint: '#C9B79C', onAccent: '#FFFFFF' },
-    font: "Lora, Georgia, serif",
-    head: "'Playfair Display', Georgia, serif",
-    mark: '#FDE68A',
-  },
-  pop: {
-    label: 'Pop',
-    hint: 'Bold outlines and bright colours',
-    theme: { bg: '#FFF4CC', ink: '#111111', body: '#262626', accent: '#D6246E', deep: '#111111', soft: '#FFFFFF', faint: '#FFC83D', onAccent: '#FFFFFF' },
-    font: "Lexend, system-ui, sans-serif",
-    head: "Lexend, system-ui, sans-serif",
-    mark: '#67E8F9',
-  },
-  chalkboard: {
-    label: 'Chalkboard',
-    hint: 'Chalk on a green board, like a classroom',
-    theme: { bg: '#1F3A2E', ink: '#F7F7F2', body: '#D6E2D9', accent: '#FDE68A', deep: '#13261D', soft: '#2A4A3B', faint: '#A7C4B5', onAccent: '#1F3A2E' },
-    font: "'Patrick Hand', 'Segoe Print', cursive",
-    head: "'Patrick Hand', 'Segoe Print', cursive",
-    mark: '#FDE68A55',
-  },
-  blueprint: {
-    label: 'Blueprint',
-    hint: "White lines on blueprint blue, like an engineer's drawing",
-    theme: { bg: '#0F3B7A', ink: '#FFFFFF', body: '#D6E4FA', accent: '#7DD3FC', deep: '#0A2A57', soft: '#164A93', faint: '#93C5FD', onAccent: '#0F3B7A' },
-    font: "'Be Vietnam Pro', system-ui, sans-serif",
-    head: "'JetBrains Mono', ui-monospace, monospace",
-    mark: '#7DD3FC55',
-  },
-  notebook: {
-    label: 'Notebook',
-    hint: 'Lined school paper with a red margin',
-    theme: { bg: '#FFFEF7', ink: '#1E293B', body: '#334155', accent: '#B91C1C', deep: '#7F1D1D', soft: '#FFFFFF', faint: '#FCA5A5', onAccent: '#FFFFFF' },
-    font: "Itim, 'Segoe Print', cursive",
-    head: "Itim, 'Segoe Print', cursive",
-    mark: '#FDE68A',
-  },
-  minimal: {
-    label: 'Minimal',
-    hint: 'Black on white, big type and one red',
-    theme: { bg: '#FFFFFF', ink: '#0A0A0A', body: '#404040', accent: '#C81E1E', deep: '#0A0A0A', soft: '#F5F5F5', faint: '#A3A3A3', onAccent: '#FFFFFF' },
-    font: 'Inter, system-ui, sans-serif',
-    head: 'Inter, system-ui, sans-serif',
-    mark: '#FDE68A',
-  },
-  glass: {
-    label: 'Glass',
-    hint: 'Soft colour glows behind frosted cards',
-    theme: { bg: '#F5F3FF', ink: '#1E1B4B', body: '#3F3D62', accent: '#4F46E5', deep: '#312E81', soft: 'rgba(255, 255, 255, 0.78)', faint: '#A5B4FC', onAccent: '#FFFFFF' },
-    font: 'Nunito, system-ui, sans-serif',
-    head: 'Nunito, system-ui, sans-serif',
-    mark: '#C7D2FE',
-  },
-} as const satisfies Record<string, { label: string; hint: string; theme: Theme | null; font: string; head: string; mark: string }>;
+  whiteboard: { label: 'Whiteboard', hint: 'Hand-drawn on a white grid, like a teacher at a board', c: { bg: '#fbfaf6', ink: '#1f2937', accent: '#2563eb', soft: '#eef2ff' } },
+  warm: { label: 'Warm', hint: 'Cosy orange and cream', c: { bg: '#fdf1de', ink: '#5b3415', accent: '#e0702a', soft: '#fbe2c0' } },
+  fresh: { label: 'Fresh', hint: 'Light mint and sky blue', c: { bg: '#f4fbf7', ink: '#173f35', accent: '#239a74', soft: '#dff3ea' } },
+  pastel: { label: 'Pastel', hint: 'Soft pink and lavender, friendly', c: { bg: '#fff7fb', ink: '#4a3b5c', accent: '#ec4899', soft: '#fdeaf5' } },
+  earthy: { label: 'Earthy', hint: 'Muted sage and terracotta, calm', c: { bg: '#f1ece4', ink: '#3b3a36', accent: '#6f8566', soft: '#e4ddd1' } },
+  bold: { label: 'Bold', hint: 'Thick outlines, hard shadows, bright colours', c: { bg: '#fffaf0', ink: '#111111', accent: '#ff4d2e', soft: '#fff1c2' } },
+  swiss: { label: 'Swiss', hint: 'Black type and one blue on a precise grid', c: { bg: '#f6f5f1', ink: '#141414', accent: '#0038b8', soft: '#e9e8e3' } },
+  neon: { label: 'Neon', hint: 'Dark navy with glowing cyan', c: { bg: '#0a0f1f', ink: '#e2e8f0', accent: '#22d3ee', soft: '#16203a' } },
+  blueprint: { label: 'Blueprint', hint: 'A white grid on blueprint blue', c: { bg: '#0f3b6b', ink: '#eaf3ff', accent: '#ffd166', soft: '#164a80' } },
+  chalk: { label: 'Chalkboard', hint: 'Chalk on a green board', c: { bg: '#243b30', ink: '#f1f5e9', accent: '#fde68a', soft: '#30493d' } },
+} as const;
 export type Look = keyof typeof LOOKS;
-const lookOf = (deck: { style?: string }) => LOOKS[(deck.style ?? 'classic') as Look] ?? LOOKS.classic;
-// the looks' fonts, from Google Fonts once a deck needs them (offline: the fallbacks in each look)
-const FONTS = 'https://fonts.googleapis.com/css2?family=Patrick+Hand&family=Space+Grotesk:wght@400;600;700&family=Playfair+Display:wght@700;800&family=Lora:wght@400;600&family=Lexend:wght@400;600;800&family=Be+Vietnam+Pro:wght@400;600&family=JetBrains+Mono:wght@700&family=Itim&family=Inter:wght@400;600;800&family=Nunito:wght@400;700;800&display=swap';
-const loadFonts = () => {
-  if (typeof document === 'undefined' || document.querySelector(`link[href="${FONTS}"]`)) return;
-  document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: FONTS, crossOrigin: 'anonymous' }));
-};
-
-export const themeOf = (name: string | undefined, title: string) => {
-  const names = Object.keys(THEMES);
-  return THEMES[name ?? ''] ?? THEMES[names[[...title].reduce((n, ch) => n + ch.charCodeAt(0), 0) % names.length]];
+// the looks decks had before (saved decks and options keep them): the one each became; none: picked from the title
+const OLD: Record<string, Look> = { classic: 'fresh', editorial: 'warm', pop: 'bold', chalkboard: 'chalk', notebook: 'whiteboard', minimal: 'swiss', glass: 'pastel' };
+export const lookName = (style: string | undefined, title = ''): Look => {
+  if (style && style in LOOKS) return style as Look;
+  if (style && OLD[style]) return OLD[style];
+  const names = Object.keys(LOOKS) as Look[];
+  return names[[...title].reduce((n, ch) => n + ch.charCodeAt(0), 0) % names.length];
 };
 
 export interface DeckView {
   title: string;
   subtitle?: string;
-  theme?: string;
+  theme?: string; // the .pptx's colours (server chat/slides.ts THEMES); the slides here have their look's
   slides: StudioSlide[];
-  style?: string; // its look (LOOKS); none: classic
+  style?: string; // its look (LOOKS)
   pictures?: string; // where its drawn pictures are: <pictures>/picture/<slide index> (a Studio output's API path)
-  icons?: string[]; // lucide icons on its subject (the Markdown's Icons: line), drawn faintly around the slides
+  icons?: string[]; // lucide icons on its subject (the Markdown's Icons: line)
 }
 
-// Text with its maths, and ==key words== marked like a highlighter (the colour: --mark, set by the slide). A mark hugs
-// its words: the == operator of code ("use == for C strings? No: strcmp == 0") has spaces round it and is left as text.
+// Text with its maths, and ==key words== marked like a highlighter. A mark hugs its words: the == operator of code
+// ("use == for C strings? No: strcmp == 0") has spaces round it and is left as text.
 const MARK = /(?<![=!<>])==(?=[^\s=])([^=\n]*?[^\s=])==(?!=)/;
 const T = ({ children }: { children: string }) => (
   <>
     {children.split(MARK).map((part, i) =>
       i % 2 ? (
-        <mark key={i} className="rounded-[0.15em] px-[0.12em] [box-decoration-break:clone]" style={{ background: 'var(--mark)', color: 'inherit' }}>
+        <mark key={i}>
           <Tex text={part} />
         </mark>
       ) : (
@@ -145,234 +56,35 @@ const T = ({ children }: { children: string }) => (
     )}
   </>
 );
-const num = (n: number) => String(n).padStart(2, '0');
-// a light theme marks with yellow, a dark one with its accent
-const markOf = (th: Theme) => (th.bg.toLowerCase() < '#5' ? `${th.accent}55` : '#FDE68A');
+const pad = (n: number) => String(n).padStart(2, '0');
+const isKey = (x: SlideItem) => MARK.test(x.head + x.text);
 const isQuestion = (s: StudioSlide) => !s.body && !s.bullets.length && /\?\s*$/.test(s.title);
-
-// The slides of a content slide, by its layout; 2 to 4 short bullets become cards, as on the server.
-function Body({ s, th, variant, narrow }: { s: StudioSlide; th: Theme; variant: number; narrow?: boolean }) {
-  const b = s.body;
-  if (b?.k === 'steps') {
-    // across in cards with arrows between; down a line when there are many or they are long, and on every other slide
-    const down = narrow || b.items.length > 4 || b.items.some((x) => x.length > 60) || variant === 1;
-    if (down)
-      return (
-        <div className="flex flex-1 items-center">
-          <ol className="relative w-full space-y-[0.9em]">
-            <span className="absolute top-[1.2em] bottom-[1.2em] left-[1.15em] w-[0.15em] rounded-full" style={{ background: th.soft }} />
-            {b.items.map((x, i) => (
-              <li key={i} className="relative flex items-center gap-[1em]">
-                <span className="flex size-[2.4em] shrink-0 items-center justify-center rounded-full text-[1em] font-bold" style={{ background: th.accent, color: th.onAccent }}>
-                  {i + 1}
-                </span>
-                <span className="text-[1.2em] leading-snug" style={{ color: th.ink }}>
-                  <T>{x}</T>
-                </span>
-              </li>
-            ))}
-          </ol>
-        </div>
-      );
-    return (
-      <div className="flex flex-1 items-center">
-        <ol className="grid w-full items-stretch gap-x-[1.6em]" style={{ gridTemplateColumns: `repeat(${b.items.length}, 1fr)` }}>
-          {b.items.map((x, i) => (
-            <li key={i} className="slide-card relative flex flex-col gap-[0.8em] rounded-[0.8em] p-[1em]" style={{ background: th.soft }}>
-              <span className="flex size-[2.4em] items-center justify-center rounded-full text-[1.05em] font-bold" style={{ background: th.accent, color: th.onAccent }}>
-                {i + 1}
-              </span>
-              <span className="text-[1.15em] leading-snug" style={{ color: th.ink }}>
-                <T>{x}</T>
-              </span>
-              {i < b.items.length - 1 && (
-                <ChevronRight className="absolute top-1/2 -right-[1.45em] size-[1.3em] -translate-y-1/2" style={{ color: th.accent }} aria-hidden />
-              )}
-            </li>
-          ))}
-        </ol>
-      </div>
-    );
-  }
-  if (b?.k === 'quote') {
-    // a formula alone is shown as one, upright and centred, not as a quotation
-    if (/\$/.test(b.text) && b.text.replace(/\$\$?[^$]+\$\$?/g, '').replace(/[\s=+\-−,.:;]/g, '').length < 6)
-      return (
-        <div className="flex flex-1 items-center justify-center">
-          <div className="slide-card rounded-[1em] border-l-[0.3em] px-[2em] py-[1.4em] text-[2em] whitespace-nowrap" style={{ background: th.soft, borderColor: th.accent, color: th.ink }}>
-            <T>{b.text}</T>
-          </div>
-        </div>
-      );
-    return (
-      <figure className="flex flex-1 flex-col justify-center px-[6%]">
-        <span className="text-[6em] leading-[0.6] font-bold" style={{ color: th.faint }}>
-          “
-        </span>
-        <blockquote className="text-[2em] leading-snug font-medium italic" style={{ color: th.ink }}>
-          <T>{b.text}</T>
-        </blockquote>
-        {b.by && <figcaption className="mt-[0.8em] text-[1.1em]" style={{ color: th.body }}>— {b.by}</figcaption>}
-      </figure>
-    );
-  }
-  if (b?.k === 'stats') {
-    // one figure: as big as the slide allows; more: cards, the figure never broken over lines
-    if (b.items.length === 1)
-      return (
-        <div className="flex flex-1 flex-col items-center justify-center text-center">
-          <div className="text-[7em] leading-none font-black whitespace-nowrap" style={{ color: th.accent }}>
-            <T>{b.items[0].value}</T>
-          </div>
-          <div className="mt-[0.4em] max-w-[80%] text-[1.6em] leading-snug" style={{ color: th.ink }}>
-            <T>{b.items[0].label}</T>
-          </div>
-        </div>
-      );
-    const size = (v: string) => (v.length <= 4 ? 3.2 : v.length <= 7 ? 2.4 : 1.8);
-    return (
-      <div className="grid flex-1 content-center gap-[1.2em]" style={{ gridTemplateColumns: `repeat(${narrow ? Math.min(2, b.items.length) : Math.min(4, b.items.length)}, 1fr)` }}>
-        {b.items.map((x, i) => (
-          <div key={i} className="slide-card rounded-[0.8em] p-[1em]" style={{ background: th.soft }}>
-            <div className="leading-none font-extrabold whitespace-nowrap" style={{ color: th.accent, fontSize: `${size(x.value)}em` }}>
-              <T>{x.value}</T>
-            </div>
-            <div className="mt-[0.5em] text-[1.05em] leading-snug" style={{ color: th.body }}>
-              <T>{x.label}</T>
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  }
-  if (b?.k === 'columns')
-    return (
-      // the gap wider than the VS badge, so it sits between the cards, not on them
-      <div className="relative grid flex-1 grid-cols-2 content-center gap-[4em]">
-        {b.cols.map((c, i) => (
-          <div key={i} className="slide-card rounded-[0.8em] border-t-[0.25em] p-[1em]" style={{ background: th.soft, borderColor: i ? th.faint : th.accent }}>
-            <h3 className="slide-head mb-[0.6em] text-[1.4em] font-bold" style={{ color: th.ink }}>
-              <T>{c.heading}</T>
-            </h3>
-            <ul className="space-y-[0.4em] text-[1.1em]" style={{ color: th.body }}>
-              {c.items.map((x, k) => (
-                <li key={k} className="flex gap-[0.5em]">
-                  <span style={{ color: th.accent }}>▸</span>
-                  <span>
-                    <T>{x}</T>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-        {/* the two set side by side */}
-        <span className="absolute top-1/2 left-1/2 flex size-[2.6em] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-[0.2em] text-[0.9em] font-black" style={{ background: th.accent, color: th.onAccent, borderColor: th.bg }}>
-          VS
-        </span>
-      </div>
-    );
-  if (b?.k === 'table')
-    return (
-      <div className="flex flex-1 items-center">
-        {/* solid: the look's dots or grid behind would run through the rows' text */}
-        <div className="slide-card w-full overflow-hidden rounded-[0.6em] border" style={{ borderColor: th.soft, background: th.bg }}>
-          <table className="w-full text-left text-[1em]">
-            <thead style={{ background: th.accent, color: th.onAccent }}>
-              <tr>
-                {b.rows[0]?.map((c, i) => (
-                  <th key={i} className="px-[0.8em] py-[0.5em] font-semibold">
-                    <T>{c}</T>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody style={{ color: th.ink }}>
-              {b.rows.slice(1).map((r, k) => (
-                <tr key={k} style={{ background: k % 2 ? th.soft : 'transparent' }}>
-                  {r.map((c, i) => (
-                    <td key={i} className="px-[0.8em] py-[0.45em]">
-                      <T>{c}</T>
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    );
-  if (b?.k === 'code') {
-    const lines = b.text.split('\n');
-    return (
-      <pre
-        className="flex-1 overflow-hidden rounded-[0.8em] p-[1.2em] font-mono leading-[1.45] whitespace-pre"
-        style={{ background: '#0F172A',color: '#E2E8F0', border: `0.08em solid ${th.faint}55`, fontSize: `${Math.min(1.4, 15 / Math.max(lines.length, 1), 60 / Math.max(...lines.map((l) => l.length), 1))}em` }}
-      >
-        {b.text}
-      </pre>
-    );
-  }
-  // one sentence alone: a statement, big
-  if (s.bullets.length === 1)
-    return (
-      <p className="flex flex-1 items-center text-[2.3em] leading-snug font-semibold" style={{ color: th.ink }}>
-        <span>
-          <T>{s.bullets[0]}</T>
-        </span>
+const LUCIDE = new Set<string>(iconNames);
+const known = (x?: string): x is IconName => !!x && LUCIDE.has(x); // a name the model made up is left out, not an error
+const Ico = ({ name, className, style }: { name?: string; className?: string; style?: CSSProperties }) => (known(name) ? <DynamicIcon name={name} className={cn('ico', className)} style={style} aria-hidden /> : null);
+const Arrow = ({ down }: { down?: boolean }) => (
+  <svg className="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden style={down ? { transform: 'rotate(90deg)', width: '1.6em', height: '1.6em' } : undefined}>
+    <path d="M4 12h15M13 6l6 6-6 6" />
+  </svg>
+);
+// an item's bold head and its line under it
+const Head = ({ x, size = 1.5, text = 1.2 }: { x: SlideItem; size?: number; text?: number }) => (
+  <>
+    {x.head && (
+      <b style={{ fontSize: `${size}em`, lineHeight: 1.2, display: 'block' }}>
+        <T>{x.head}</T>
+      </b>
+    )}
+    {x.text && (
+      <p className="muted" style={{ fontSize: `${text}em`, lineHeight: 1.35, marginTop: x.head ? '.25em' : 0 }}>
+        <T>{x.text}</T>
       </p>
-    );
-  if (s.bullets.length >= 2 && s.bullets.length <= 4 && s.bullets.every((x) => x.length <= 110))
-    return (
-      <div className="grid flex-1 content-center gap-[1em]" style={{ gridTemplateColumns: `repeat(${narrow ? 1 : s.bullets.length === 4 && variant % 2 ? 2 : s.bullets.length}, 1fr)` }}>
-        {s.bullets.map((x, i) => (
-          <div key={i} className="slide-card flex flex-col gap-[0.5em] rounded-[0.8em] p-[1em]" style={{ background: th.soft, borderTop: `0.2em solid ${th.accent}` }}>
-            <span className="text-[1em] font-bold" style={{ color: th.accent }}>
-              {num(i + 1)}
-            </span>
-            <span className="text-[1.25em] leading-snug" style={{ color: th.ink }}>
-              <T>{x}</T>
-            </span>
-          </div>
-        ))}
-      </div>
-    );
-  return (
-    <ul className="flex flex-1 flex-col justify-center gap-[0.7em]">
-      {s.bullets.map((x, i) => (
-        <li key={i} className="flex items-baseline gap-[0.7em] text-[1.3em] leading-snug" style={{ color: th.ink }}>
-          <span className="size-[0.45em] shrink-0 translate-y-[-0.15em] rounded-full" style={{ background: th.accent }} />
-          <span>
-            <T>{x}</T>
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-// A box at the slide's foot: a hint, the usual mistake, or a question to think about. Light whatever the theme.
-const CALLOUT = {
-  tip: { icon: 'lightbulb', bg: '#E0E7FF', dot: '#1E40AF' },
-  warning: { icon: 'triangle-alert', bg: '#FEE2E2', dot: '#B91C1C' },
-  think: { icon: 'circle-help', bg: '#F3E8FF', dot: '#6D28D9' },
-} as const;
-function Callout({ k, text }: { k: keyof typeof CALLOUT; text: string }) {
-  const c = CALLOUT[k] ?? CALLOUT.tip;
-  return (
-    <div className="slide-card flex items-center gap-[0.7em] rounded-[0.5em] px-[0.8em] py-[0.45em] text-[1.05em] leading-snug" style={{ background: c.bg, color: '#1F2937' }}>
-      <span className="flex size-[1.9em] shrink-0 items-center justify-center rounded-full text-white" style={{ background: c.dot }}>
-        <DynamicIcon name={c.icon} className="size-[1.1em]" />
-      </span>
-      <span className="min-w-0">
-        <T>{text}</T>
-      </span>
-    </div>
-  );
-}
+    )}
+  </>
+);
 
 // The content of a slide, its text made smaller until it fits (a long table or sentence would run off the slide).
-function Fit({ children }: { children: ReactNode }) {
+function Fit({ children, className, style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = box.current;
@@ -391,204 +103,914 @@ function Fit({ children }: { children: ReactNode }) {
     };
   });
   return (
-    <div ref={box} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    <div ref={box} className={cn('body', className)} style={{ overflow: 'hidden', ...style }}>
       {children}
     </div>
   );
 }
 
-const LUCIDE = new Set<string>(iconNames);
-const known = (x?: string): x is IconName => !!x && LUCIDE.has(x); // a name the model made up is left out, not an error
-
-// Where the faint icons go on each kind of slide (em of the slide's font; clear of the title and most of the content).
-type Spot = { top?: string; bottom?: string; left?: string; right?: string; size: number; rot: number };
-const SPOTS: Record<'content' | 'cover' | 'question' | 'section', Spot[][]> = {
-  content: [
-    [{ top: '4%', right: '3%', size: 4.4, rot: -12 }, { bottom: '9%', right: '2.5%', size: 2.6, rot: 14 }],
-    [{ top: '5%', right: '4%', size: 3.4, rot: 10 }, { top: '6%', right: '14%', size: 2, rot: -8 }],
-    [{ top: '4%', right: '3%', size: 3.8, rot: 8 }, { bottom: '10%', right: '3%', size: 3, rot: -14 }],
-  ],
-  cover: [[{ top: '12%', right: '8%', size: 7, rot: -10 }, { bottom: '14%', right: '30%', size: 4, rot: 12 }, { top: '48%', right: '4%', size: 3.4, rot: 6 }]],
-  question: [[{ top: '10%', left: '8%', size: 4, rot: -14 }, { bottom: '12%', right: '9%', size: 4.4, rot: 12 }, { top: '14%', right: '14%', size: 2.6, rot: 8 }, { bottom: '16%', left: '16%', size: 2.4, rot: -6 }]],
-  section: [[{ top: '10%', right: '6%', size: 5, rot: 10 }, { bottom: '12%', right: '18%', size: 3, rot: -12 }]],
-};
-function Decor({ pool, n, at, color, opacity }: { pool: IconName[]; n: number; at: keyof typeof SPOTS; color: string; opacity: number }) {
-  if (!pool.length) return null;
-  const spots = SPOTS[at][n % SPOTS[at].length];
+// A box at the slide's foot: a hint, the usual mistake, or a question to think about.
+const CALLOUT = { tip: { icon: 'lightbulb', c: '#2563eb' }, warning: { icon: 'triangle-alert', c: '#dc2626' }, think: { icon: 'circle-help', c: '#7c3aed' } } as const;
+const Callout = ({ k, text }: { k: keyof typeof CALLOUT; text: string }) => {
+  const c = CALLOUT[k] ?? CALLOUT.tip;
   return (
-    <>
-      {spots.map((p, k) => (
-        <DynamicIcon
-          key={k}
-          name={pool[(n * 2 + k) % pool.length]}
-          aria-hidden
-          strokeWidth={1.6}
-          className="pointer-events-none absolute"
-          style={{ top: p.top, bottom: p.bottom, left: p.left, right: p.right, width: `${p.size}em`, height: `${p.size}em`, transform: `rotate(${p.rot}deg)`, color, opacity }}
-        />
-      ))}
-    </>
+    <div className="callout" style={{ ['--c' as string]: c.c }}>
+      <span className="dot">
+        <DynamicIcon name={c.icon} style={{ width: '1.1em', height: '1.1em' }} />
+      </span>
+      <span style={{ minWidth: 0 }}>
+        <T>{text}</T>
+      </span>
+    </div>
+  );
+};
+
+// ---------- the layouts of a content slide's body ----------
+
+const cardsOf = (items: SlideItem[], numbered: boolean) => (
+  <div className="row grow" style={{ alignItems: 'center' }}>
+    <div className="row grow" style={{ alignItems: 'stretch' }}>
+    {items.map((x, i) => (
+      <div key={i} className={cn('card grow', isKey(x) && 'hl')} style={{ padding: '1.2em' }}>
+        {numbered ? <span className="num">{i + 1}</span> : <Ico name={x.icon} style={{ color: 'var(--accent)', width: '2em', height: '2em' }} />}
+        <div style={{ marginTop: '.6em' }}>
+          <Head x={x} size={1.7} />
+        </div>
+      </div>
+    ))}
+    </div>
+  </div>
+);
+
+function Timeline({ items }: { items: SlideItem[] }) {
+  const w = `${Math.min(22, 92 / items.length)}%`;
+  return (
+    <div className="grow col" style={{ justifyContent: 'center', gap: '.5em' }}>
+      <div className="tl-row">
+        {items.map((x, i) => (
+          <div key={i} style={{ width: w, fontSize: '2.4em', fontWeight: 800, color: isKey(x) ? 'var(--accent)' : undefined }}>
+            <T>{x.head || String(i + 1)}</T>
+          </div>
+        ))}
+      </div>
+      <div className="tl-row tl-track">
+        {items.map((x, i) => (
+          <div key={i} className="center" style={{ width: w, position: 'relative' }}>
+            <span className="num" style={isKey(x) ? { width: '1.9em', height: '1.9em', boxShadow: '0 0 0 .3em var(--hl)' } : { width: '1.3em', height: '1.3em' }} />
+          </div>
+        ))}
+      </div>
+      <div className="tl-row" style={{ alignItems: 'flex-start' }}>
+        {items.map((x, i) => (
+          <p key={i} style={{ width: w, fontSize: '1.35em', lineHeight: 1.35 }}>
+            <T>{x.text}</T>
+          </p>
+        ))}
+      </div>
+    </div>
   );
 }
 
-const frame = (th: Theme, bg: string, children: ReactNode, style?: CSSProperties) => (
-  <div className="slide-bg relative flex size-full flex-col overflow-hidden" style={{ backgroundColor: bg, color: th.ink, ...style }}>
-    {children}
-  </div>
+// the stops of a winding road, the one with ==…== where the learner is
+function Roadmap({ items }: { items: SlideItem[] }) {
+  const n = items.length;
+  const pts = items.map((_, i) => ({ x: 60 + (880 * i) / (n - 1), y: i % 2 ? 80 : 200 }));
+  const d = pts.map((p, i) => (i ? `C ${pts[i - 1].x + (p.x - pts[i - 1].x) / 2.2} ${pts[i - 1].y}, ${p.x - (p.x - pts[i - 1].x) / 2.2} ${p.y}, ${p.x} ${p.y}` : `M ${p.x} ${p.y}`)).join(' ');
+  return (
+    <div className="grow" style={{ position: 'relative', marginTop: '.6em' }}>
+      <svg viewBox="0 0 1000 300" preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} aria-hidden>
+        <path d={d} fill="none" style={{ stroke: 'var(--soft)', strokeWidth: 30, strokeLinecap: 'round' }} />
+        <path d={d} fill="none" vectorEffect="non-scaling-stroke" style={{ stroke: 'var(--accent)', strokeWidth: 3, strokeDasharray: '12 10' }} />
+      </svg>
+      {items.map((x, i) => {
+        const p = pts[i];
+        const left = `${p.x / 10}%`;
+        const top = `${p.y / 3}%`;
+        const end = i === 0 ? 'left' : i === n - 1 ? 'right' : 'center';
+        return (
+          <div key={i}>
+            <span className="num" style={{ position: 'absolute', left, top, transform: 'translate(-50%,-50%)', ...(isKey(x) && { width: '3em', height: '3em', fontSize: '1.1em', boxShadow: '0 0 0 .3em var(--hl)' }) }}>
+              {i + 1}
+            </span>
+            <div
+              style={{
+                position: 'absolute',
+                width: '11em',
+                fontSize: '1.2em',
+                lineHeight: 1.3,
+                textAlign: end,
+                ...(end === 'left' ? { left: `calc(${left} - 1.2em)` } : end === 'right' ? { right: `calc(${100 - p.x / 10}% - 1.2em)` } : { left, transform: 'translateX(-50%)' }),
+                ...(p.y > 150 ? { top: `calc(${top} + 1.9em)` } : { bottom: `calc(${100 - p.y / 3}% + 1.7em)` }),
+              }}
+            >
+              {x.head && (
+                <b style={{ display: 'block' }}>
+                  <T>{x.head}</T>
+                </b>
+              )}
+              {x.text && (
+                <span className="muted">
+                  <T>{x.text}</T>
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// steps around a ring, each arrow to the next, the last back to the first
+function Cycle({ items }: { items: SlideItem[] }) {
+  const n = items.length;
+  const at = (i: number) => (-Math.PI / 2 + (2 * Math.PI * i) / n);
+  const R = 120; // in a 400 x 300 box centred at 200, 150
+  const gap = 0.42; // radians left clear at each box
+  const pt = (a: number) => `${200 + R * Math.cos(a)} ${150 + R * Math.sin(a) * 0.95}`;
+  return (
+    <div className="grow center">
+      <div style={{ position: 'relative', height: '100%', aspectRatio: '4 / 3', maxHeight: '24em' }}>
+        <svg viewBox="0 0 400 300" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', color: 'var(--accent)', overflow: 'visible' }} aria-hidden>
+          <defs>
+            <marker id="ds-ah" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+              <path d="M0 0 L10 5 L0 10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          {items.map((_, i) => (
+            <path key={i} d={`M ${pt(at(i) + gap)} A ${R} ${R * 0.95} 0 0 1 ${pt(at(i + 1) - gap)}`} fill="none" stroke="currentColor" strokeWidth={4} strokeLinecap="round" markerEnd="url(#ds-ah)" />
+          ))}
+        </svg>
+        {items.map((x, i) => {
+          const a = at(i);
+          return (
+            <div
+              key={i}
+              className={cn('card center', isKey(x) && 'hl')}
+              style={{ position: 'absolute', left: `${50 + 30 * Math.cos(a)}%`, top: `${50 + 38 * Math.sin(a)}%`, transform: 'translate(-50%,-50%)', width: '11em', padding: '.6em .8em', textAlign: 'center', flexDirection: 'column', fontSize: '.95em' }}
+            >
+              <Head x={x} size={1.35} />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// a whole in the middle, its parts around it
+function Hub({ root, items, icon }: { root: string; items: SlideItem[]; icon?: string }) {
+  const left = items.slice(0, Math.ceil(items.length / 2));
+  const right = items.slice(left.length);
+  const ys = (k: number) => Array.from({ length: k }, (_, i) => (k === 1 ? 50 : 14 + (72 * i) / (k - 1)));
+  return (
+    <div className="grow" style={{ position: 'relative' }}>
+      <svg viewBox="0 0 1000 400" preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} aria-hidden>
+        <g style={{ stroke: 'var(--accent)', strokeWidth: 3, strokeDasharray: '8 8' }} vectorEffect="non-scaling-stroke">
+          {ys(left.length).map((y, i) => (
+            <path key={`l${i}`} d={`M500 200 L300 ${y * 4}`} vectorEffect="non-scaling-stroke" />
+          ))}
+          {ys(right.length).map((y, i) => (
+            <path key={`r${i}`} d={`M500 200 L700 ${y * 4}`} vectorEffect="non-scaling-stroke" />
+          ))}
+        </g>
+      </svg>
+      <div className="center" style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: '10em', height: '10em', borderRadius: '50%', background: 'var(--accent)', color: 'var(--onNum, var(--bg))', flexDirection: 'column', textAlign: 'center', padding: '1em', fontWeight: 800 }}>
+        <Ico name={icon} style={{ width: '2.2em', height: '2.2em' }} />
+        <span style={{ fontSize: '1.5em', lineHeight: 1.15 }}>
+          <T>{root}</T>
+        </span>
+      </div>
+      {[left, right].map((side, s) =>
+        side.map((x, i) => (
+          <div key={`${s}${i}`} className={cn('card', isKey(x) && 'hl')} style={{ position: 'absolute', [s ? 'right' : 'left']: '1%', top: `${ys(side.length)[i]}%`, transform: 'translateY(-50%)', width: '31%', padding: '.7em 1em', display: 'flex', gap: '.7em', alignItems: 'center' }}>
+            <Ico name={x.icon} style={{ color: 'var(--accent)' }} />
+            <div style={{ minWidth: 0 }}>
+              <Head x={x} size={1.4} />
+            </div>
+          </div>
+        )),
+      )}
+    </div>
+  );
+}
+
+function Tree({ root, items }: { root: string; items: SlideItem[] }) {
+  const n = items.length;
+  const xs = items.map((_, i) => ((i + 0.5) * 1000) / n);
+  return (
+    <div className="grow col" style={{ alignItems: 'center', justifyContent: 'center' }}>
+      <div className="card" style={{ padding: '.6em 1.6em', fontSize: '1.5em', fontWeight: 700 }}>
+        <T>{root}</T>
+      </div>
+      <svg viewBox="0 0 1000 80" preserveAspectRatio="none" style={{ width: '100%', height: '3.4em' }} aria-hidden>
+        <path d={`M500 0 V30 M${xs[0]} 30 H${xs.at(-1)} ${xs.map((x) => `M${x} 30 V80`).join(' ')}`} fill="none" vectorEffect="non-scaling-stroke" style={{ stroke: 'var(--muted)', strokeWidth: 3 }} />
+      </svg>
+      <div className="row" style={{ width: '97%', gap: '.8em' }}>
+        {items.map((x, i) => (
+          <div key={i} className={cn('card grow', isKey(x) && 'hl')} style={{ padding: '.8em', textAlign: 'center', background: isKey(x) ? 'var(--soft)' : undefined }}>
+            <Ico name={x.icon} style={{ color: 'var(--accent)', margin: '0 auto .3em' }} />
+            <Head x={x} size={1.4} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Bento({ items }: { items: SlideItem[] }) {
+  const [main, ...rest] = items;
+  const cols = rest.length <= 2 ? 1 : 2;
+  return (
+    <div className="grow" style={{ display: 'grid', gridTemplateColumns: `1.4fr repeat(${cols}, 1fr)`, gridTemplateRows: '1fr 1fr', gap: '.8em' }}>
+      <div className={cn('card', isKey(main) && 'hl')} style={{ gridRow: 'span 2', padding: '1.2em', background: 'var(--soft)', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+        <Ico name={main.icon} style={{ width: '2.6em', height: '2.6em', color: 'var(--accent)' }} />
+        <div style={{ marginTop: '.5em' }}>
+          <Head x={main} size={2.2} text={1.45} />
+        </div>
+      </div>
+      {rest.map((x, i) => (
+        <div key={i} className={cn('card', isKey(x) && 'hl')} style={{ padding: '1em', gridColumn: rest.length === 3 && i === 0 ? 'span 2' : undefined, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+          <Ico name={x.icon} style={{ color: 'var(--accent)' }} />
+          <div style={{ marginTop: '.3em' }}>
+            <Head x={x} size={1.35} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Icons({ items }: { items: SlideItem[] }) {
+  const cols = items.length === 4 ? 2 : 3;
+  return (
+    <div className="grow" style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: '.9em', alignContent: 'center' }}>
+      {items.map((x, i) => (
+        <div key={i} className={cn('card', isKey(x) && 'hl')} style={{ padding: '.9em 1.1em', display: 'flex', gap: '.9em', alignItems: 'center' }}>
+          <div className="center" style={{ width: '3.4em', height: '3.4em', borderRadius: '1em', background: isKey(x) ? 'var(--accent)' : 'var(--soft)', flexShrink: 0 }}>
+            <Ico name={x.icon ?? 'sparkles'} style={{ color: isKey(x) ? 'var(--bg)' : 'var(--accent)', width: '1.8em', height: '1.8em' }} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <Head x={x} size={1.45} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// layers, the first item on top; the bottom one is the foundation
+function Stack({ items }: { items: SlideItem[] }) {
+  const n = items.length;
+  return (
+    <div className="grow col" style={{ alignItems: 'center', justifyContent: 'center', gap: '.45em' }}>
+      {items.map((x, i) => {
+        const base = i === n - 1;
+        return (
+          <div key={i} className={cn('card center', isKey(x) && 'hl')} style={{ width: `${46 + (54 * i) / (n - 1)}%`, padding: '.6em 1em', gap: '.8em', background: base ? 'var(--accent)' : isKey(x) ? 'var(--soft)' : undefined, color: base ? 'var(--onNum, var(--bg))' : undefined }}>
+            <b style={{ fontSize: '1.3em' }}>
+              <T>{x.head || x.text}</T>
+            </b>
+            {x.head && x.text && (
+              <span style={{ fontSize: '1.1em', opacity: 0.8 }}>
+                <T>{x.text}</T>
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Matrix({ items }: { items: SlideItem[] }) {
+  return (
+    <div className="grow" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr', gap: '.7em' }}>
+      {items.map((x, i) => (
+        <div key={i} className={cn('card col', isKey(x) && 'hl')} style={{ padding: '1em', justifyContent: 'center', background: isKey(x) ? 'var(--soft)' : undefined }}>
+          <Ico name={x.icon} style={{ color: 'var(--accent)' }} />
+          <Head x={x} size={1.8} text={1.45} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const value = (x: string) => Number(/-?\d+(?:[.,]\d+)?/.exec(x)?.[0].replace(',', '.')) || 0;
+
+// bars of real figures; the highlighted one (or the biggest) in the accent
+function Chart({ items }: { items: SlideItem[] }) {
+  const max = Math.max(...items.map((x) => value(x.head)), 1);
+  const top = items.some(isKey) ? items.findIndex(isKey) : items.findIndex((x) => value(x.head) === max);
+  return (
+    <div className="row grow" style={{ alignItems: 'flex-end', gap: items.length > 5 ? '1em' : '2.4em', padding: '1em 2em 0' }}>
+      {items.map((x, i) => (
+        <div key={i} className="grow col" style={{ alignItems: 'center', justifyContent: 'flex-end', height: '100%', textAlign: 'center' }}>
+          <b style={{ fontSize: '1.8em', color: i === top ? 'var(--accent)' : undefined }}>
+            <T>{x.head}</T>
+          </b>
+          <div style={{ width: '100%', height: `${Math.max(3, (70 * value(x.head)) / max)}%`, background: i === top ? 'var(--accent)' : 'var(--accent2)', opacity: i === top ? 1 : 0.55, borderRadius: '.4em .4em 0 0' }} />
+          <span style={{ fontSize: '1.2em', marginTop: '.4em', lineHeight: 1.25 }}>
+            <T>{x.text}</T>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// the shares of one whole, as one bar cut into parts
+function Parts({ items }: { items: SlideItem[] }) {
+  const fills = ['var(--accent)', 'var(--accent2)', 'var(--warn)', 'var(--muted)', 'var(--ink)'];
+  return (
+    <div className="grow col" style={{ justifyContent: 'center' }}>
+      <div className="row" style={{ gap: 0, minHeight: '9em' }}>
+        {items.map((x, i) => (
+          <div
+            key={i}
+            className="center col"
+            style={{ flex: Math.max(value(x.head), 0.0001), minWidth: '4em', padding: '1em .4em', background: fills[i % fills.length], color: 'var(--bg)', textAlign: 'center', borderRadius: i === 0 ? '.6em 0 0 .6em' : i === items.length - 1 ? '0 .6em .6em 0' : 0, outline: isKey(x) ? '.22em solid var(--hl)' : undefined, zIndex: isKey(x) ? 1 : undefined }}
+          >
+            <b style={{ fontSize: '1.7em' }}>
+              <T>{x.text || x.head}</T>
+            </b>
+            {x.text && (
+              <span style={{ fontSize: '1.3em', opacity: 0.85 }}>
+                <T>{x.head}</T>
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// a chain of items for each state; what the second adds is highlighted, what it drops is struck out
+function Change({ cols }: { cols: { heading: string; items: string[] }[] }) {
+  const [a, b] = cols;
+  const chain = (c: typeof a, other: string[], after: boolean) => (
+    <div className="row" style={{ alignItems: 'center', gap: '.5em', flexWrap: 'wrap' }}>
+      {c.items.map((x, i) => {
+        const odd = !other.includes(x);
+        return (
+          <div key={i} className="row" style={{ alignItems: 'center', gap: '.5em' }}>
+            {i > 0 && <Arrow />}
+            <span className="card" style={{ padding: '.5em 1em', fontSize: '1.3em', fontWeight: 600, background: odd && after ? 'var(--accent)' : undefined, color: odd && after ? 'var(--onNum, var(--bg))' : undefined, textDecoration: odd && !after ? 'line-through' : undefined, opacity: odd && !after ? 0.6 : 1 }}>
+              <T>{x}</T>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+  return (
+    <div className="grow" style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gridTemplateRows: '1fr 1fr', alignItems: 'center', gap: '.6em 1.4em' }}>
+      <span className="pill" style={{ fontSize: '1.3em', fontWeight: 700, justifySelf: 'start' }}>
+        <T>{a.heading}</T>
+      </span>
+      {chain(a, b.items, false)}
+      <span className="pill" style={{ fontSize: '1.3em', fontWeight: 700, justifySelf: 'start', background: 'var(--accent)', color: 'var(--onNum, var(--bg))' }}>
+        <T>{b.heading}</T>
+      </span>
+      {chain(b, a.items, true)}
+    </div>
+  );
+}
+
+function Venn({ cols }: { cols: { heading: string; items: string[] }[] }) {
+  const part = (c: (typeof cols)[number], left: string, shared?: boolean) => (
+    <div className="venn-text" style={{ left, width: shared ? '7.5em' : '9em' }}>
+      <b style={shared ? { fontSize: '1.1em', letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--muted)' } : { fontSize: '1.6em' }}>
+        <T>{c.heading}</T>
+      </b>
+      {c.items.slice(0, 3).map((x, i) => (
+        <p key={i} style={{ fontSize: '1.15em', lineHeight: 1.3 }}>
+          <T>{x}</T>
+        </p>
+      ))}
+    </div>
+  );
+  return (
+    <div className="grow" style={{ position: 'relative' }}>
+      <div className="venn" style={{ left: 'calc(50% - 7.5em)', background: 'color-mix(in srgb, var(--accent2) 16%, transparent)', borderColor: 'var(--accent2)' }} />
+      <div className="venn" style={{ left: 'calc(50% + 7.5em)', background: 'color-mix(in srgb, var(--accent) 16%, transparent)', borderColor: 'var(--accent)' }} />
+      {part(cols[0], 'calc(50% - 12em)')}
+      {part(cols[1], '50%', true)}
+      {part(cols[2], 'calc(50% + 12em)')}
+    </div>
+  );
+}
+
+function Quiz({ items, code, flip }: { items: SlideItem[]; code?: string; flip: boolean }) {
+  const right = (x: SlideItem) => /✓\s*$/.test(x.text || x.head);
+  return (
+    <div className={cn('row grow', flip && 'flip')} style={{ alignItems: 'center', gap: '1.6em' }}>
+      {code && (
+        <pre className="code" style={{ flex: 1.2, fontSize: `${Math.min(1.35, 16 / Math.max(...code.split('\n').map((l) => l.length), 1) * 2.2)}em` }}>
+          {code}
+        </pre>
+      )}
+      <div className="grow" style={{ display: 'grid', gridTemplateColumns: items.length > 2 || code ? '1fr 1fr' : '1fr', gap: '.8em' }}>
+        {items.map((x, i) => (
+          <div key={i} className={cn('card center', right(x) && 'hl')} style={{ padding: '1em', gap: '.6em', fontSize: '1.4em', fontWeight: 700, background: right(x) ? 'var(--soft)' : undefined }}>
+            <span className="pill" style={right(x) ? { background: 'var(--accent)', color: 'var(--onNum, var(--bg))' } : undefined}>
+              {'ABCD'[i]}
+            </span>
+            <span>
+              <T>{[x.head, x.text].filter(Boolean).join(' ')}</T>
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Takeaways({ items }: { items: SlideItem[] }) {
+  return (
+    <div className="row grow" style={{ gap: '2em', alignItems: 'flex-start', marginTop: '1em' }}>
+      {items.map((x, i) => (
+        <div key={i} className="grow" style={{ borderTop: '.25em solid var(--accent)', paddingTop: '.8em' }}>
+          <div style={{ fontSize: '5em', fontWeight: 900, lineHeight: 1, color: 'var(--accent)' }}>{i + 1}</div>
+          <p style={{ fontSize: '1.5em', lineHeight: 1.4, marginTop: '.3em' }}>
+            {x.head && (
+              <b>
+                <T>{x.head}</T>{' '}
+              </b>
+            )}
+            <T>{x.text}</T>
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Pictures({ items, urls }: { items: SlideItem[]; urls: (string | null)[] }) {
+  return (
+    <div className="grow" style={{ display: 'grid', gridTemplateColumns: `repeat(${items.length}, 1fr)`, gap: '1.2em', alignContent: 'center' }}>
+      {items.map((x, i) => (
+        <div key={i} className="col" style={{ gap: '.4em' }}>
+          <div className={cn('slot card', isKey(x) && 'hl')} style={{ aspectRatio: '4 / 3' }}>
+            {urls[i] ? <img src={urls[i]!} alt="" /> : <div className="center" style={{ height: '100%' }}><Ico name={x.icon ?? 'image'} style={{ width: '3em', height: '3em', color: 'var(--muted)' }} /></div>}
+          </div>
+          <Head x={x} size={1.45} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// a table: ✓ and ✗ cells as good and bad marks, a row with ==…== in it picked out
+function Table({ rows }: { rows: string[][] }) {
+  const cell = (c: string) => {
+    const m = /^([✓✔✗✘])\s*(.*)$/.exec(c);
+    if (!m) return <T>{c}</T>;
+    const good = m[1] === '✓' || m[1] === '✔';
+    return (
+      <span className={cn('score', good ? 'good' : 'bad')}>
+        {good ? '✓' : '✗'} <T>{m[2]}</T>
+      </span>
+    );
+  };
+  return (
+    <div className="grow center">
+      <table className="sc" style={{ fontSize: rows.length > 6 ? '1.05em' : '1.25em' }}>
+        <thead>
+          <tr>
+            {rows[0]?.map((c, i) => (
+              <th key={i}>
+                <T>{c}</T>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.slice(1).map((r, k) => (
+            <tr key={k} className={cn(r.some((c) => MARK.test(c)) && 'key')}>
+              {r.map((c, i) => (
+                <td key={i} style={i ? undefined : { fontWeight: 600 }}>
+                  {cell(c)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// code as it is written; notes beside it, a note headed by a line number marks that line
+function Code({ text, notes, flip }: { text: string; notes?: SlideItem[]; flip: boolean }) {
+  const lines = text.split('\n');
+  const marked = new Set((notes ?? []).map((x) => Number(x.head)).filter(Number.isInteger));
+  const size = Math.min(1.45, 16 / Math.max(lines.length, 1), (notes?.length ? 36 : 64) / Math.max(...lines.map((l) => l.length), 1));
+  return (
+    <div className={cn('row grow', flip && 'flip')} style={{ alignItems: 'center', gap: '1.6em' }}>
+      <pre className="code" style={{ flex: 1.3, fontSize: `${size}em` }}>
+        {lines.map((l, i) => (
+          <span key={i} className={cn('line', marked.has(i + 1) && 'on')}>
+            {l || ' '}
+          </span>
+        ))}
+      </pre>
+      {!!notes?.length && (
+        <div className="grow col" style={{ gap: '1em' }}>
+          {notes.map((x, i) => (
+            <div key={i} className="card" style={{ padding: '.8em 1.1em', borderLeft: marked.has(Number(x.head)) ? '.4em solid #facc15' : undefined }}>
+              {Number.isInteger(Number(x.head)) ? (
+                <p style={{ fontSize: '1.25em', lineHeight: 1.35 }}>
+                  <span className="pill mono" style={{ marginRight: '.5em', fontSize: '.85em' }}>
+                    {x.head}
+                  </span>
+                  <T>{x.text}</T>
+                </p>
+              ) : (
+                <Head x={x} size={1.25} />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Body({ s, flip }: { s: StudioSlide; flip: boolean }) {
+  const b = s.body;
+  if (b?.k === 'items') {
+    const it = b.items;
+    switch (s.layout) {
+      case 'agenda':
+        return cardsOf(it, true);
+      case 'timeline':
+        return <Timeline items={it} />;
+      case 'roadmap':
+        return <Roadmap items={it} />;
+      case 'cycle':
+        return <Cycle items={it} />;
+      case 'hub':
+        return <Hub root={b.root ?? ''} items={it} icon={s.icon} />;
+      case 'tree':
+        return <Tree root={b.root ?? ''} items={it} />;
+      case 'bento':
+        return <Bento items={it} />;
+      case 'stack':
+        return <Stack items={it} />;
+      case 'matrix':
+        return <Matrix items={it} />;
+      case 'chart':
+        return <Chart items={it} />;
+      case 'parts':
+        return <Parts items={it} />;
+      case 'quiz':
+        return <Quiz items={it} code={b.code} flip={flip} />;
+      case 'takeaways':
+        return <Takeaways items={it} />;
+      default:
+        return <Icons items={it} />;
+    }
+  }
+  if (b?.k === 'columns' && s.layout === 'change') return <Change cols={b.cols} />;
+  if (b?.k === 'columns' && s.layout === 'venn') return <Venn cols={b.cols} />;
+  if (b?.k === 'columns')
+    return (
+      <div className="row grow" style={{ alignItems: 'center', gap: '1.4em' }}>
+        {b.cols.map((c, i) => (
+          <div key={i} className="row grow" style={{ alignItems: 'center', gap: '1.4em' }}>
+            {i > 0 && b.cols.length === 2 && (
+              <div className="center">
+                <span className="num" style={{ width: '3em', height: '3em', fontSize: '1.1em' }}>
+                  VS
+                </span>
+              </div>
+            )}
+            <div className={cn('card grow', MARK.test(c.heading) && 'hl')} style={{ padding: '1.1em 1.4em' }}>
+              <h3 style={{ fontSize: '1.7em', fontWeight: 700, marginBottom: '.5em' }}>
+                <T>{c.heading}</T>
+              </h3>
+              {c.items.map((x, k) => (
+                <p key={k} style={{ fontSize: '1.5em', lineHeight: 1.5, display: 'flex', gap: '.5em' }}>
+                  <span style={{ color: 'var(--accent)' }}>▸</span>
+                  <span>
+                    <T>{x}</T>
+                  </span>
+                </p>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  if (b?.k === 'steps') {
+    const down = b.items.length > 4 || b.items.some((x) => x.length > 60);
+    if (down)
+      return (
+        <ol className="grow col" style={{ justifyContent: 'center', gap: '.8em' }}>
+          {b.items.map((x, i) => (
+            <li key={i} className="row" style={{ alignItems: 'center', gap: '1em' }}>
+              <span className="num">{i + 1}</span>
+              <span style={{ fontSize: '1.4em', lineHeight: 1.35 }}>
+                <T>{x}</T>
+              </span>
+            </li>
+          ))}
+        </ol>
+      );
+    return (
+      <div className="row grow" style={{ alignItems: 'center', gap: '.6em' }}>
+        {b.items.map((x, i) => (
+          <div key={i} className="row grow" style={{ alignItems: 'center', gap: '.6em' }}>
+            {i > 0 && <Arrow />}
+            <div className={cn('card grow', MARK.test(x) && 'hl')} style={{ padding: '1.2em', alignSelf: 'stretch' }}>
+              <span className="num">{i + 1}</span>
+              <p style={{ fontSize: '1.45em', lineHeight: 1.3, marginTop: '.5em', fontWeight: 600 }}>
+                <T>{x}</T>
+              </p>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (b?.k === 'quote') {
+    // a formula alone is shown as one, upright and centred, not as a quotation
+    if (/\$/.test(b.text) && b.text.replace(/\$\$?[^$]+\$\$?/g, '').replace(/[\s=+\-−,.:;]/g, '').length < 6)
+      return (
+        <div className="grow center">
+          <div className="card" style={{ padding: '1.4em 2em', fontSize: '2em', whiteSpace: 'nowrap', borderLeft: '.3em solid var(--accent)' }}>
+            <T>{b.text}</T>
+          </div>
+        </div>
+      );
+    return (
+      <figure className="grow col" style={{ justifyContent: 'center', padding: '0 6%' }}>
+        <span style={{ fontSize: '6em', lineHeight: 0.6, fontWeight: 800, color: 'var(--accent)', opacity: 0.5 }}>“</span>
+        <blockquote style={{ fontSize: '2.2em', lineHeight: 1.3, fontWeight: 500, fontStyle: 'italic' }}>
+          <T>{b.text}</T>
+        </blockquote>
+        {b.by && (
+          <figcaption className="muted" style={{ marginTop: '.8em', fontSize: '1.2em' }}>
+            — {b.by}
+          </figcaption>
+        )}
+      </figure>
+    );
+  }
+  if (b?.k === 'stats') {
+    if (b.items.length === 1)
+      return (
+        <div className="grow center col" style={{ textAlign: 'center' }}>
+          <div style={{ fontSize: '9em', fontWeight: 900, lineHeight: 1, color: 'var(--accent)', whiteSpace: 'nowrap' }}>
+            <T>{b.items[0].value}</T>
+          </div>
+          <p style={{ fontSize: '1.7em', marginTop: '.3em', maxWidth: '80%' }}>
+            <T>{b.items[0].label}</T>
+          </p>
+        </div>
+      );
+    const size = (v: string) => (v.length <= 4 ? 4 : v.length <= 7 ? 3 : 2.2);
+    return (
+      <div className="row grow" style={{ alignItems: 'center' }}>
+        {b.items.map((x, i) => (
+          <div key={i} className="card grow" style={{ padding: '1.2em', textAlign: 'center' }}>
+            <div style={{ fontSize: `${size(x.value)}em`, fontWeight: 900, lineHeight: 1, color: 'var(--accent)', whiteSpace: 'nowrap' }}>
+              <T>{x.value}</T>
+            </div>
+            <p className="muted" style={{ fontSize: '1.25em', marginTop: '.5em' }}>
+              <T>{x.label}</T>
+            </p>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (b?.k === 'table') return <Table rows={b.rows} />;
+  if (b?.k === 'code') return <Code text={b.text} notes={b.notes} flip={flip} />;
+  // one sentence alone: a statement, big
+  if (s.bullets.length === 1)
+    return (
+      <p className="grow center" style={{ justifyContent: 'flex-start', fontSize: '2.4em', lineHeight: 1.3, fontWeight: 700 }}>
+        <span>
+          <T>{s.bullets[0]}</T>
+        </span>
+      </p>
+    );
+  if (s.bullets.length >= 2 && s.bullets.length <= 4 && s.bullets.every((x) => x.length <= 110)) return cardsOf(s.bullets.map((text) => ({ head: '', text })), true);
+  return (
+    <ul className="grow col" style={{ justifyContent: 'center', gap: '.7em' }}>
+      {s.bullets.map((x, i) => (
+        <li key={i} className="row" style={{ alignItems: 'baseline', gap: '.7em', fontSize: '1.4em', lineHeight: 1.35 }}>
+          <span style={{ width: '.45em', height: '.45em', borderRadius: '50%', background: 'var(--accent)', flexShrink: 0, transform: 'translateY(-.15em)' }} />
+          <span>
+            <T>{x}</T>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const Title = ({ s, big }: { s: StudioSlide; big?: boolean }) => (
+  <>
+    <div className="title" style={big ? { fontSize: '3em' } : undefined}>
+      <Ico name={s.icon} />
+      <span>
+        <T>{s.title}</T>
+      </span>
+    </div>
+    <div className="under" />
+  </>
 );
 
 // Slide n of the deck: 0 is the cover, made from the deck's title. The ref is the slide's own box (for a picture of it).
 // brand: a video's slide, marked Trev LLM in its bottom corner (not the cover), where a content slide has its number.
 export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number; className?: string; style?: CSSProperties; brand?: boolean }>(function HtmlSlide({ deck, n, className, style, brand }, ref) {
-  const look = lookOf(deck);
-  const th = look.theme ?? themeOf(deck.theme, deck.title);
-  if (look.font) loadFonts();
+  const look = lookName(deck.style, deck.title);
   const s = n ? deck.slides[n - 1] : null;
+  const url = (k = 0) => (deck.pictures ? `${deck.pictures}/picture/${k ? `${n - 1}-${k}` : n - 1}` : null);
+  const picture = s?.picture ? url() : null;
+  const flip = n % 2 === 0; // which side a picture or the code's notes go: slides of one deck do not all lean the same way
   // which divider number a section slide is (a big question is not one)
-  const isDivider = (x: StudioSlide) => !x.body && !x.bullets.length && !isQuestion(x);
+  const isDivider = (x: StudioSlide) => !x.body && !x.bullets.length && !isQuestion(x) && x.layout !== 'picture';
   const section = s && isDivider(s) ? deck.slides.slice(0, n).filter(isDivider).length : 0;
-  const classic = !deck.style || deck.style === 'classic';
-  const variant = n % 3; // where the decoration goes, so slides of one deck do not all look alike
-  const picture = s?.picture && deck.pictures ? `${deck.pictures}/picture/${n - 1}` : null;
-  // the deck's own icons first, then those of its slides
-  const own = [...new Set([...(deck.icons ?? []), ...deck.slides.map((x) => x.icon)])].filter(known);
-  const pool: IconName[] = own.length ? own : ['sparkles', 'lightbulb', 'star', 'pencil-line']; // a deck made before Icons: still gets a few
-  const icon = known(s?.icon) ? s.icon : undefined;
-  const img = picture && (
-    <img src={picture} alt="" className="slide-card aspect-[4/3] w-[40%] shrink-0 self-center rounded-[0.8em] object-contain shadow-sm" style={{ order: variant === 1 ? -1 : 1, background: th.bg }} />
+  const pool = [...new Set([...(deck.icons ?? []), ...deck.slides.map((x) => x.icon)])].filter(known);
+  const foot = (
+    <div className="foot">
+      <span>
+        <T>{deck.title}</T>
+      </span>
+      {!brand && <span>{n + 1}</span>}
+    </div>
+  );
+  const callouts = !!s?.callouts?.length && (
+    <div className="col" style={{ gap: '.4em', marginTop: '.8em', flexShrink: 0 }}>
+      {s.callouts.map((c, k) => (
+        <Callout key={k} {...c} />
+      ))}
+    </div>
   );
 
   let inner: ReactNode;
   if (!s)
-    inner = frame(
-      th,
-      th.deep,
-      <>
-        <span className="absolute -top-[25%] -right-[10%] aspect-square w-[55%] rounded-full" style={{ background: th.accent, opacity: 0.9 }} />
-        <span className="absolute -right-[4%] -bottom-[18%] aspect-square w-[28%] rounded-full" style={{ background: th.faint, opacity: 0.5 }} />
-        <Decor pool={pool} n={n} at="cover" color="#FFFFFF" opacity={0.28} />
-        <div className="relative z-10 flex h-full max-w-[62%] flex-col justify-center px-[6%]">
-          <span className="mb-[1em] h-[0.3em] w-[3em] rounded-full" style={{ background: th.accent }} />
-          <h1 className="slide-head text-[3.4em] leading-[1.1] font-extrabold text-white">
-            <T>{deck.title}</T>
-          </h1>
-          {deck.subtitle && (
-            <p className="mt-[0.8em] text-[1.4em]" style={{ color: th.faint }}>
-              <T>{deck.subtitle}</T>
-            </p>
-          )}
+    // the cover: the title, and the deck's icons drawn large at the right
+    inner = (
+      <div className="s inv">
+        <div className="paper" />
+        <div className="row grow" style={{ alignItems: 'center' }}>
+          <div style={{ flex: '0 0 58%' }}>
+            <div className="title" style={{ fontSize: '4em', lineHeight: 1.05, display: 'block' }}>
+              <T>{deck.title}</T>
+            </div>
+            {deck.subtitle && (
+              <p style={{ fontSize: '1.5em', marginTop: '.7em', opacity: 0.85 }}>
+                <T>{deck.subtitle}</T>
+              </p>
+            )}
+            <div style={{ width: '4em', height: '.3em', borderRadius: '1em', background: 'var(--accent)', marginTop: '1.4em' }} />
+          </div>
+          <div className="grow" style={{ position: 'relative', height: '100%' }} aria-hidden>
+            {(pool.length ? pool : (['sparkles', 'lightbulb', 'book-open'] as IconName[])).slice(0, 3).map((name, k) => (
+              <div key={k} className="center" style={{ position: 'absolute', left: ['30%', '4%', '62%'][k], top: ['14%', '56%', '60%'][k], width: `${[12, 8, 7][k]}em`, height: `${[12, 8, 7][k]}em`, borderRadius: '50%', background: k ? '#ffffff14' : 'var(--accent)', color: k ? 'var(--accent)' : 'var(--deep)' }}>
+                <DynamicIcon name={name} style={{ width: '50%', height: '50%' }} strokeWidth={1.8} />
+              </div>
+            ))}
+          </div>
         </div>
-      </>,
+      </div>
+    );
+  else if (s.layout === 'picture' && picture)
+    inner = (
+      <div className="s" style={{ padding: 0 }}>
+        <div className="slot" style={{ position: 'absolute', inset: 0 }}>
+          <img src={picture} alt="" />
+        </div>
+        <div className="bleed" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '6em 3em 3.4em', background: 'linear-gradient(transparent, #000000cc)', color: '#fff', zIndex: 2 }}>
+          <div className="kicker" style={{ color: '#fff', opacity: 0.8 }}>
+            <T>{s.title}</T>
+          </div>
+          <div className="title" style={{ fontSize: '2.8em', display: 'block', color: '#fff' }}>
+            <T>{s.bullets[0] ?? ''}</T>
+          </div>
+        </div>
+        {foot}
+      </div>
     );
   else if (isQuestion(s))
-    inner = frame(
-      th,
-      th.bg,
-      <>
-        <span className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-[22em] leading-none font-black select-none" style={{ color: th.faint, opacity: 0.35 }}>
-          ?
-        </span>
-        <Decor pool={pool} n={n} at="question" color={th.accent} opacity={0.22} />
-        <div className="relative z-10 flex h-full items-center gap-[4%] px-[8%]">
-          <h2 className="slide-head flex-1 text-[3.2em] leading-tight font-bold" style={{ color: th.ink, textAlign: picture ? 'left' : 'center' }}>
-            <T>{s.title}</T>
-          </h2>
-          {img}
-        </div>
-      </>,
-    );
-  // one kind of divider for the whole deck, picked by its title (not the theme's pick): the same each time it is drawn
-  else if (section && [...deck.title].reduce((h, ch, i) => h + ch.charCodeAt(0) * (i + 1), 0) % 2)
-    // a big solid number on the accent, the title on a card (an outline showed the font's overlapping strokes)
-    inner = frame(
-      th,
-      th.accent,
-      <div className="flex h-full items-center gap-[3%] pl-[5%]">
-        <span className="text-[13em] leading-none font-black" style={{ color: th.onAccent }}>
-          {section}
-        </span>
-        <div className="flex h-[58%] flex-1 flex-col justify-center rounded-l-[2em] px-[5%]" style={{ background: th.bg }}>
-          <h2 className="slide-head text-[2.8em] leading-tight font-bold" style={{ color: th.ink }}>
-            <T>{s.title}</T>
-          </h2>
-          {icon && <DynamicIcon name={icon} className="mt-[0.6em] size-[2.4em]" style={{ color: th.accent }} />}
-        </div>
-      </div>,
-    );
-  else if (section)
-    inner = frame(
-      th,
-      th.deep,
-      <div className="relative flex h-full flex-col justify-center px-[6%]" style={{ color: '#FFFFFF' }}>
-        <Decor pool={pool} n={n} at="section" color={th.faint} opacity={0.3} />
-        <span className="text-[6em] leading-none font-black" style={{ color: th.faint }}>
-          {num(section)}
-        </span>
-        <span className="my-[0.8em] h-[0.25em] w-[4em] rounded-full" style={{ background: '#FFFFFF99' }} />
-        <h2 className="slide-head text-[3em] leading-tight font-bold">
-          <T>{s.title}</T>
-        </h2>
-      </div>,
-    );
-  else
-    inner = frame(
-      th,
-      th.bg,
-      <>
-        {/* the two circles are classic's; the other looks have their own background (lines, grid, dots, chalk, glow: index.css) */}
-        {variant === 0 && classic && <span className="absolute -top-[30%] -right-[12%] aspect-square w-[45%] rounded-full" style={{ background: th.soft }} />}
-        {variant === 1 && deck.style !== 'notebook' && deck.style !== 'chalkboard' && <span className="absolute inset-y-0 left-0 w-[1.2%]" style={{ background: th.accent }} />}
-        {variant === 2 && classic && <span className="absolute -bottom-[35%] -left-[10%] aspect-square w-[40%] rounded-full" style={{ background: th.soft }} />}
-        <Decor pool={pool} n={n} at="content" color={th.accent} opacity={0.16} />
-        <div className="relative z-10 flex h-full flex-col px-[6%] pt-[4.5%] pb-[3%]">
-          <div className="mb-[1.2em] flex items-center gap-[0.7em]">
-            {icon && (
-              <span className="flex size-[2.2em] shrink-0 items-center justify-center rounded-[0.5em]" style={{ background: th.soft, color: th.accent }}>
-                <DynamicIcon name={icon} className="size-[1.3em]" />
-              </span>
-            )}
-            <div>
-              <h2 className="slide-head text-[2.1em] leading-tight font-bold" style={{ color: th.ink }}>
-                <T>{s.title}</T>
-              </h2>
-              <span className="mt-[0.35em] block h-[0.2em] w-[3em] rounded-full" style={{ background: th.accent }} />
+    inner = (
+      <div className="s inv">
+        <div className="paper" />
+        <div className={cn('row grow', flip && 'flip')} style={{ alignItems: 'center', gap: '3em' }}>
+          <div className="grow center col" style={{ textAlign: picture ? 'left' : 'center', alignItems: picture ? 'flex-start' : 'center' }}>
+            <DynamicIcon name="circle-help" style={{ width: '4em', height: '4em', color: 'var(--accent)' }} />
+            <div className="title" style={{ fontSize: '3.4em', display: 'block', marginTop: '.4em' }}>
+              <T>{s.title}</T>
             </div>
           </div>
-          <div className="flex min-h-0 flex-1 gap-[4%]">
-            <Fit>
-              <Body s={s} th={th} variant={variant} narrow={!!img} />
-              {!!s.callouts?.length && (
-                <div className="mt-[0.8em] flex shrink-0 flex-col gap-[0.4em]">
-                  {s.callouts.map((c, k) => (
-                    <Callout key={k} {...c} />
-                  ))}
-                </div>
-              )}
-            </Fit>
-            {img}
-          </div>
-          <div className="mt-[1em] flex justify-between text-[0.75em]" style={{ color: th.body }}>
-            <span className="truncate">{deck.title}</span>
-            {!brand && <span>{n + 1}</span>}
+          {picture && <img src={picture} alt="" className="card" style={{ width: '42%', aspectRatio: '4 / 3', objectFit: 'cover' }} />}
+        </div>
+      </div>
+    );
+  else if (section)
+    inner = (
+      <div className="s inv">
+        <div className="paper" />
+        <div className="row grow" style={{ alignItems: 'center', gap: '3em' }}>
+          <div style={{ fontSize: '13em', fontWeight: 900, lineHeight: 0.8, color: 'var(--accent)' }}>{pad(section)}</div>
+          <div className="grow">
+            <Ico name={s.icon} style={{ width: '3em', height: '3em', color: 'var(--accent)', marginBottom: '.6em' }} />
+            <div className="title" style={{ fontSize: '3.6em', display: 'block' }}>
+              <T>{s.title}</T>
+            </div>
           </div>
         </div>
-      </>,
+      </div>
     );
+  else if (s.layout === 'split' && s.body?.k === 'items') {
+    // one figure on a block of colour, what it means beside it
+    const [big, ...lines] = s.body.items;
+    inner = (
+      <div className={cn('s bare', flip && 'flip')}>
+        <div className="paper" />
+        <div className="col" style={{ flex: '0 0 42%', background: 'var(--accent)', color: 'var(--onNum, var(--bg))', justifyContent: 'center', padding: '2.4em 2.6em' }}>
+          <div style={{ fontSize: big.head.length > 4 ? '7em' : '11em', fontWeight: 900, lineHeight: 0.9, overflowWrap: 'anywhere' }}>
+            <T>{big.head}</T>
+          </div>
+          <div style={{ fontSize: '1.8em', fontWeight: 700, marginTop: '.4em' }}>
+            <T>{big.text}</T>
+          </div>
+        </div>
+        <Fit className="grow" style={{ justifyContent: 'center', padding: '2.4em 3em 3.4em', margin: 0 }}>
+          <div className="title" style={{ fontSize: '2.8em', display: 'block' }}>
+            <T>{s.title}</T>
+          </div>
+          {lines.map((x, i) => (
+            <p key={i} className="muted" style={{ fontSize: '1.6em', lineHeight: 1.45, marginTop: '.6em' }}>
+              {x.head && (
+                <b style={{ color: 'var(--ink)' }}>
+                  <T>{x.head}</T>{' '}
+                </b>
+              )}
+              <T>{x.text}</T>
+            </p>
+          ))}
+          {callouts}
+        </Fit>
+        {foot}
+      </div>
+    );
+  } else if (picture && s.bullets.length === 1 && !s.body)
+    // a picture and the one sentence it shows, side by side
+    inner = (
+      <div className={cn('s bare', flip && 'flip')}>
+        <div className="paper" />
+        <div className="slot" style={{ flex: 1.15 }}>
+          <img src={picture} alt="" />
+        </div>
+        <Fit className="grow" style={{ justifyContent: 'center', padding: '2.4em 3em 3.4em', margin: 0 }}>
+          <div className="kicker">
+            <T>{s.title}</T>
+          </div>
+          <div className="title" style={{ fontSize: '2.8em', display: 'block' }}>
+            <T>{s.bullets[0]}</T>
+          </div>
+          {callouts}
+        </Fit>
+        {foot}
+      </div>
+    );
+  else {
+    const takeaways = s.layout === 'takeaways';
+    const pics = s.layout === 'pictures' && s.body?.k === 'items' ? s.body.items.map((_, k) => (k ? (s.more?.[k - 1] ? url(k) : null) : picture)) : null;
+    const side = picture && !pics && !['picture', 'cycle', 'hub', 'roadmap', 'venn', 'timeline', 'change', 'chart'].includes(s.layout ?? '');
+    inner = (
+      <div className={cn('s', takeaways && 'inv')}>
+        <div className="paper" />
+        <Title s={s} big={takeaways} />
+        <div className={cn('row grow', flip && 'flip')} style={{ gap: '2em', minHeight: 0 }}>
+          <Fit className="grow">
+            {pics ? <Pictures items={(s.body as { items: SlideItem[] }).items} urls={pics} /> : <Body s={s} flip={flip} />}
+            {callouts}
+          </Fit>
+          {side && <img src={picture} alt="" className="card" style={{ width: '40%', aspectRatio: '4 / 3', objectFit: 'cover', alignSelf: 'center', marginTop: '1.2em' }} />}
+        </div>
+        {foot}
+      </div>
+    );
+  }
 
   return (
-    <div ref={ref} className={cn('select-none', className)} data-look={deck.style ?? 'classic'}
-      style={{ containerType: 'inline-size', aspectRatio: '16 / 9', overflow: 'hidden', ['--mark' as string]: look.mark || markOf(th), ['--accent' as string]: th.accent, ['--ink' as string]: th.ink, ['--slide-head' as string]: look.head || 'inherit', ...style }}
-    >
-      <div className="relative size-full" style={{ fontSize: '1.9cqw', fontFamily: look.font || undefined }}>
-        {inner}
-        {brand && n > 0 && (
-          // a light pill, to read on any slide's colours
-          <span className="absolute right-[5.5%] bottom-[2.4%] z-30 flex items-center gap-[0.35em] rounded-full bg-white/85 py-[0.2em] pr-[0.7em] pl-[0.25em] text-[0.7em] font-semibold text-[#1f2937] shadow-sm">
-            <img src="/logo/logo.png" alt="" className="size-[1.7em]" />
-            Trev LLM
-          </span>
-        )}
-      </div>
+    <div ref={ref} className={cn('ds select-none', className)} data-look={look} style={style}>
+      {inner}
+      {brand && n > 0 && (
+        // a light pill, to read on any slide's colours
+        <span className="absolute z-30 flex items-center gap-[0.35em] rounded-full bg-white/85 py-[0.2em] pr-[0.7em] pl-[0.25em] font-semibold text-[#1f2937] shadow-sm" style={{ right: '3%', bottom: '2.4%', fontSize: '1.1cqw' }}>
+          <img src="/logo/logo.png" alt="" className="size-[1.7em]" />
+          Trev LLM
+        </span>
+      )}
     </div>
   );
 });
@@ -597,8 +1019,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
 // letter by letter under it, sparks fly. Its CSS animations (index.css: outro-*) run on one clock from 0, which the
 // server's headless browser steps through frame by frame (server chat/video-render.ts), so it is made, not recorded.
 export function VideoOutro({ deck }: { deck: DeckView }) {
-  const look = lookOf(deck);
-  const th = look.theme ?? themeOf(deck.theme, deck.title);
+  const th = LOOKS[lookName(deck.style, deck.title)].c;
   const word = 'Trev LLM';
   const sparks = Array.from({ length: 10 }, (_, i) => {
     const a = (i / 10) * 2 * Math.PI;
@@ -607,7 +1028,7 @@ export function VideoOutro({ deck }: { deck: DeckView }) {
   const anim = (name: string, s: number, d: number, extra = '') => ({ animation: `${name} ${s}s cubic-bezier(.2,.8,.2,1) ${d}s both ${extra}` });
   return (
     <div className="select-none" style={{ containerType: 'inline-size', aspectRatio: '16 / 9', overflow: 'hidden' }}>
-      <div className="relative flex size-full flex-col items-center justify-center" style={{ fontSize: '1.9cqw', background: `radial-gradient(circle at 50% 42%, ${th.soft}, ${th.bg} 70%)`, fontFamily: look.head || look.font || undefined }}>
+      <div className="relative flex size-full flex-col items-center justify-center" style={{ fontSize: '1.9cqw', background: `radial-gradient(circle at 50% 42%, ${th.soft}, ${th.bg} 70%)` }}>
         {/* rings that spread from the logo as it lands */}
         {[0.5, 0.75].map((d) => (
           <span key={d} className="absolute top-[38%] left-1/2 size-[12em] rounded-full border-[0.25em]" style={{ borderColor: th.accent, ...anim('outro-ring', 1.3, d) }} />
