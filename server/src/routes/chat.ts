@@ -15,6 +15,7 @@ import { afterSummary, pathTo } from '../chat/tree.ts';
 import { assertMayUse } from '../chat/privacy.ts';
 import { checkPaidRequest } from '../chat/paid-guard.ts';
 import { AUTO } from '../models/auto.ts';
+import { stopHelper } from '../agent/sub.ts';
 
 export const chat = Router();
 
@@ -182,6 +183,12 @@ chat.get('/messages/:id/stream', (req, res) => {
 
 chat.post('/messages/:id/stop', (req, res) => {
   getJob(req.params.id)?.ac.abort();
+  res.json({ ok: true });
+});
+
+// The user's Stop for one subagent of a run (its id, from the Helpers tab): it ends with what it has, the run goes on.
+chat.post('/helpers/:id/stop', (req, res) => {
+  if (!stopHelper(req.params.id)) throw new HttpError(409, 'That subagent is not working any more');
   res.json({ ok: true });
 });
 

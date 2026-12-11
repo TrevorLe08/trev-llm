@@ -165,6 +165,7 @@ test('GET/PUT /settings/agent-models and sub-provider delete protection', async 
       custom: { api: 'openai', apiKey: '', baseUrl: `http://127.0.0.1:${planPort}/v1`, hasKey: false },
     },
     sub: { providerId: 'p-main', model: 'sub-m' },
+    more: [],
   });
 
   // Deleting sub-provider while used by agent tab fails 409
@@ -174,7 +175,15 @@ test('GET/PUT /settings/agent-models and sub-provider delete protection', async 
   // Clear plan & sub
   const cleared = await apiReq('PUT', '/settings/agent-models', { plan: null, sub: null });
   assert.equal(cleared.status, 200);
-  assert.deepEqual(cleared.json, { plan: null, sub: null });
+  assert.deepEqual(cleared.json, { plan: null, sub: null, more: [] });
+
+  // a second subagent model on the endpoint also keeps it, and comes back without its key
+  const more = await apiReq('PUT', '/settings/agent-models', { more: [{ providerId: epId, model: 'sub-2' }, { providerId: 'p-main', model: 'sub-3' }] });
+  const list = more.json.more as { model: string; custom?: { apiKey: string } }[];
+  assert.deepEqual(list.map((c) => c.model), ['sub-2', 'sub-3']);
+  assert.equal(list[0].custom?.apiKey, '');
+  assert.equal((await apiReq('DELETE', `/settings/endpoints/${epId}`)).status, 409);
+  assert.deepEqual((await apiReq('PUT', '/settings/agent-models', { more: [] })).json.more, []);
 
   const delOk = await apiReq('DELETE', `/settings/endpoints/${epId}`);
   assert.equal(delOk.status, 200);
@@ -486,6 +495,65 @@ test('write-mode subAgentTool reveals one pending call at a time and deduplicate
   assert.equal(approvedIds[1], 'dup_2');
   rmSync(path.join(work, 'src', 'x1.txt'), { force: true });
   rmSync(path.join(work, 'src', 'x2.txt'), { force: true });
+});
+
+test('a subagent that reported takes a follow-up with what it read, reports its usage, can be stopped alone and closed', async () => {
+  const { subAgentTool, subAgentCloseTool, stopHelper } = await import('../../src/agent/sub.ts');
+  const { agentTools } = await import('../../src/agent/tools.ts');
+  const { withEntries } = await import('../../src/tools/index.ts');
+  const baseTs = withEntries(null, agentTools(work, 'ask', false))!;
+  const seen: string[][] = []; // the user messages each request had
+  let hang: ((v: void) => void) | undefined;
+  const [, sub] = subAgentTool({
+    dir: work,
+    toolset: () => baseTs,
+    model: () => 'main-m',
+    context: () => 1000,
+    note: () => {},
+    chatId: 'chat-follow',
+    round: async (messages, _tools, _target, signal) => {
+      const asks = messages.filter((m) => m.role === 'user').map((m) => String(m.content));
+      seen.push(asks);
+      if (asks.at(-1) === 'never ends') {
+        await new Promise<void>((resolve) => {
+          hang = resolve;
+          signal?.addEventListener('abort', () => resolve());
+        });
+        return { text: '', calls: [] };
+      }
+      return { text: '', calls: [{ id: `r${seen.length}`, name: 'report', args: JSON.stringify({ findings: `answer ${seen.length}` }) }], usage: { prompt: 400, cached: 100, out: 20, usd: 0.5 } };
+    },
+  });
+  const ups: { id?: string; usage?: { prompt: number; usd: number; last?: number }; window?: number; continues?: boolean }[] = [];
+  const first = await sub.run({ task: 'find the price' }, new AbortController().signal, (p) => p.sub && ups.push(p.sub));
+  const id = /^\[subagent (\w+)\] answer 1$/.exec(first.text)?.[1];
+  assert.ok(id, first.text);
+  assert.deepEqual({ ...ups.at(-1)!.usage }, { prompt: 400, cached: 100, out: 20, usd: 0.5, last: 400 });
+  assert.equal(ups.at(-1)!.window, 1000);
+
+  const again = await sub.run({ task: 'and the tax?', continue: id }, new AbortController().signal, (p) => p.sub && ups.push(p.sub));
+  assert.equal(again.text, `[subagent ${id}] answer 2`);
+  assert.deepEqual(seen[1], ['find the price', 'and the tax?']); // it still has its first job and report
+  assert.equal(ups.at(-1)!.id, id);
+  assert.equal(ups.at(-1)!.continues, true);
+
+  // the user's Stop for this one subagent: it ends, without stopping the run
+  const run = new AbortController();
+  let busyId = '';
+  const stopped = sub.run({ task: 'never ends' }, run.signal, (p) => void (busyId = p.sub?.id ?? busyId));
+  while (!hang) await new Promise((r) => setTimeout(r, 5));
+  assert.ok(busyId && busyId !== id);
+  assert.ok(stopHelper(busyId));
+  const end = await stopped;
+  assert.equal(end.ok, false);
+  assert.match(end.text, /user stopped this subagent/);
+  assert.equal(run.signal.aborted, false);
+
+  const [, close] = subAgentCloseTool('chat-follow');
+  assert.match((await close.run({ ids: [id] }, new AbortController().signal)).text, new RegExp(`Closed ${id}`));
+  const gone = await sub.run({ task: 'more', continue: id }, new AbortController().signal);
+  assert.equal(gone.ok, false);
+  assert.match(gone.text, /No subagent/);
 });
 
 test('/plan keeps mustPlan active after "Change the plan" even in approval: all mode', async (t) => {

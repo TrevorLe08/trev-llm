@@ -11,7 +11,7 @@ export interface ArtifactDraft {
 }
 
 // UI state and the live stream only; anything that comes from the server is a query (see queries.ts).
-interface Streaming {
+export interface Streaming {
   conversationId: string;
   id: string; // assistant message being written
   reasoning: string;
@@ -22,7 +22,11 @@ interface Streaming {
   phase?: { label: string; key?: string; at: number; draft?: ArtifactDraft }; // what it waits on before tokens flow (loading model, upstream…); draft: a Trev artifact being written/edited
   ctx?: Stats; // the window as the server last reported it during this reply ('context' event)
   live: number; // estimated tokens streamed / tool results since that report
+  spent?: { prompt: number; cached: number; out: number; usd: number }; // the run's tokens and cost so far ('spent' event)
+  pending?: string[]; // said to the agent run (Ctrl+Enter) and not read by it yet: shown at once, under the reply
 }
+
+export const MAX_QUEUED = 5; // messages waiting for a chat's run to end
 
 interface State {
   showParams: boolean;
@@ -55,8 +59,11 @@ interface State {
   legacy: { systemPrompt: string; params: Params } | null;
   profile: Profile;
   style: Style;
+  notify: boolean; // a notification when an agent run ends or needs the user while they look elsewhere (lib/notify.ts)
+  notifySound: boolean; // and a short tone with it
   intelligentUi: boolean; // the AI may answer with interactive blocks (components/ui-intelligent); its format costs tokens
   streaming: Streaming | null;
+  queued: Record<string, string[]>; // per chat: messages that go out one by one once its run ends (Enter while it works; not kept)
   narrow: boolean; // a window of half a PC screen or an iPad: side panels open over the page instead of beside it
   drawer: DrawerId | null; // narrow: the one panel open over the page (not kept; showSidebar & co. stay the wide choices)
   taskTemplates: { name: string; text: string }[]; // agent tasks kept to give again (the chat box's + menu)
@@ -144,7 +151,10 @@ export const useStore = create<State>()(
       profile: { name: '', avatar: '', email: '', bio: '' },
       style: DEFAULT_STYLE,
       intelligentUi: true,
+      notify: true,
+      notifySound: true,
       streaming: null,
+      queued: {},
       narrow: NARROW.matches,
       drawer: null,
       taskTemplates: [],
@@ -153,8 +163,8 @@ export const useStore = create<State>()(
     {
       name: 'web-genai',
       version: 3,
-      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates }) =>
-        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates }),
+      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates, notify, notifySound }) =>
+        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates, notify, notifySound }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
       // Before v2 a light/dark choice was stored as `dark`. Before v3 Personalization had its own custom instructions:
       // they join the default system prompt too.
@@ -192,6 +202,8 @@ export const toggleParams = () => (get().narrow ? toggleDrawer('info') : set((s)
 export const saveProfile = (profile: Profile) => set({ profile });
 export const setStyle = (patch: Partial<Style>) => set((s) => ({ style: { ...s.style, ...patch } }));
 export const setIntelligentUi = (intelligentUi: boolean) => set({ intelligentUi });
+export const setNotify = (notify: boolean) => set({ notify });
+export const setNotifySound = (notifySound: boolean) => set({ notifySound });
 // a template of the same name is replaced
 export const saveTaskTemplate = (name: string, text: string) => set((s) => ({ taskTemplates: [...s.taskTemplates.filter((t) => t.name !== name), { name, text }].sort((a, b) => a.name.localeCompare(b.name)) }));
 export const dropTaskTemplate = (name: string) => set((s) => ({ taskTemplates: s.taskTemplates.filter((t) => t.name !== name) }));

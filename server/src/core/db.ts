@@ -267,6 +267,11 @@ if (userVersion < 5) {
   if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('usage_log', 'usd')) db.exec('ALTER TABLE usage_log ADD COLUMN usd REAL');
 }
 
+if (userVersion < 6) {
+  // The Studio item a picture or a voice was made for, so its list counts what they cost too (chat/studio.ts)
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('usage_log', 'studio_id')) db.exec('ALTER TABLE usage_log ADD COLUMN studio_id TEXT');
+}
+
 if (userVersion < 3) {
   // Where a source found on the web came from (routes/notebooks.ts web/import): {url, title, engine, fetched_at}; NULL = a file
   if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('notebook_sources', 'meta_json')) db.exec('ALTER TABLE notebook_sources ADD COLUMN meta_json TEXT');

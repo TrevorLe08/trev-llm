@@ -133,7 +133,9 @@ export interface PaidCheckOptions {
 
 /** Enforces Paid API protections (`manualOnly`, daily token quota, large-prompt threshold, and per-minute burst limit) before a call runs. */
 export function checkPaidRequest(provider: ProviderRow, opts: PaidCheckOptions): { warning?: string } {
-  const g = guardOf(provider);
+  // the saved limits, not the row a long run loaded at its start: a limit raised mid-run takes effect at its next request
+  const saved = get<Pick<ProviderRow, 'guard_json'>>('SELECT guard_json FROM providers WHERE id = ?', provider.id);
+  const g = guardOf(saved ? { ...provider, guard_json: saved.guard_json } : provider);
   if (!g || g.unrestricted) return {};
 
   if (g.manualOnly) {

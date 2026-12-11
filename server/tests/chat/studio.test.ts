@@ -774,3 +774,20 @@ test('studioTool forwards review for slides/video, rejects it for other kinds, a
   assert.equal((seen[0] as unknown as { response_format?: unknown }).response_format, undefined);
   saveSettings(provider.id, 'main', '', {});
 });
+
+test('the Studio list gives each item the pictures and voices made for it, per model, apart from its words', async () => {
+  const nb = (await call('POST', '/notebooks', { name: 'Media' })).data.notebook.id as string;
+  const { logUsage } = await import('../../src/core/usage.ts');
+  run("INSERT INTO studio_outputs (id, notebook_id, kind, title, status, provider_id, model, options, created_at, updated_at) VALUES ('so-m', ?, 'video', 'V', 'done', 'lm', 'main', '{}', 1, 1)", nb);
+  logUsage({ kind: 'studio', studioId: 'so-m' }, 'lm', 'main', { input: 100, output: 10 }); // its words: counted by the item's own tokens
+  logUsage({ kind: 'image', studioId: 'so-m' }, 'cloud', 'banana', { input: 20, output: 0, picture: 1290 });
+  logUsage({ kind: 'image', studioId: 'so-m' }, 'cloud', 'banana', { input: 20, output: 0, picture: 1290 });
+  logUsage({ kind: 'speech', studioId: 'so-m' }, 'cloud', 'tts', { input: 50, output: 400 });
+  logUsage({ kind: 'image' }, 'cloud', 'banana', { input: 20, output: 0, picture: 1290 }); // a chat's picture: not this item's
+  const item = (await call('GET', `/notebooks/${nb}/studio`)).data.find((o: { id: string }) => o.id === 'so-m');
+  const media = [...item.media].sort((a: { model: string }, b: { model: string }) => a.model.localeCompare(b.model));
+  assert.deepEqual(
+    media.map((m: { model: string; requests: number; picture: number; output: number }) => [m.model, m.requests, m.picture, m.output]),
+    [['banana', 2, 2580, 0], ['tts', 1, 0, 400]],
+  );
+});

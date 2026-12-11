@@ -1,5 +1,4 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import path from 'node:path';
 import { noAnsi } from '../tools/skills.ts';
 
 // Commands an agent left running (a dev server, a watcher), as Claude Code's background Bash and DeepSeek Harness's
@@ -17,7 +16,7 @@ const TAIL = 1500; // characters of its last output a read shows again when it w
 
 interface Bg {
   id: string;
-  dir: string;
+  dir: string; // the working folder of the run that started it, even when it runs in a subfolder
   command: string;
   child: ChildProcess;
   out: string;
@@ -62,12 +61,9 @@ const state = (j: Bg) =>
     ? `running for ${span(Date.now() - j.startedAt)}${quiet(j) >= 60_000 ? `, nothing printed for ${span(quiet(j))}` : ''}`
     : `ended after ${span(j.endedAt! - j.startedAt)}, exit code: ${j.code}`;
 const keyOf = (d: string) => (process.platform === 'win32' ? d.toLowerCase() : d);
-const inside = (root: string, dir: string) => {
-  const rel = path.relative(keyOf(path.resolve(root)), keyOf(path.resolve(dir)));
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-};
+// the same folder only: a run opened on a parent folder must not reach another chat's commands
+const inDirs = (dirs: string | string[], dir: string) => (Array.isArray(dirs) ? dirs : [dirs]).some((d) => keyOf(d) === keyOf(dir));
 const mine = (dirs: string | string[]) => [...jobs.values()].filter((j) => inDirs(dirs, j.dir));
-const inDirs = (dirs: string | string[], dir: string) => (Array.isArray(dirs) ? dirs : [dirs]).some((d) => inside(d, dir));
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((done) => {
     // the listener goes when the wait ends: a run's signal would otherwise collect one per wait (Node warns past 10)
@@ -98,17 +94,18 @@ function makeRoom(dir: string) {
   for (const j of mine(dir)) if (j.code !== null && j.seen >= j.out.length) jobs.delete(j.id); // ended and read to its end
 }
 
-// Starts `command` (already wrapped for the shell as cmd + args) and returns its id; `signal`: the reply's Stop.
-export function startBackground(dir: string, command: string, cmd: string, args: string[], env: NodeJS.ProcessEnv, signal?: AbortSignal) {
+// Starts `command` (already wrapped for the shell as cmd + args) in `cwd` and returns its id; `signal`: the reply's
+// Stop; `dir`: the run's working folder that owns it (defaults to `cwd`).
+export function startBackground(cwd: string, command: string, cmd: string, args: string[], env: NodeJS.ProcessEnv, signal?: AbortSignal, dir = cwd) {
   makeRoom(dir);
-  const child = spawn(cmd, args, { cwd: dir, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(cmd, args, { cwd, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
   return track(dir, command, child, '', signal);
 }
 
 // A command run_command started in the foreground that outran its time limit, kept running as a background one
 // instead of being killed. `shown`: what it printed so far, which the model gets with the move (marked as read).
 // Throws when the folder already runs the most it may: the caller then stops it as before.
-export function adoptBackground(dir: string, command: string, child: ChildProcess, shown: string, since: number, signal?: AbortSignal) {
+export function adoptBackground(dir: string, command: string, child: ChildProcess, shown: string, since: number, signal?: AbortSignal) { // dir: the owning working folder
   makeRoom(dir);
   return track(dir, command, child, shown, signal, since);
 }

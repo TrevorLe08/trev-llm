@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 export interface AgentModelsConfig {
   plan: ModelChoice | null;
   sub: ModelChoice | null;
+  more?: ModelChoice[]; // more subagent models: the run picks one of them all per job
 }
 
 export const agentModelsQuery = queryOptions({
@@ -43,6 +44,7 @@ export default function AgentModelsPanel() {
       const payload: Partial<AgentModelsConfig> = {};
       if ('plan' in patch) payload.plan = patch.plan ? { ...patch.plan, model: patch.plan.model.trim() } : null;
       if ('sub' in patch) payload.sub = patch.sub ? { ...patch.sub, model: patch.sub.model.trim() } : null;
+      if (patch.more) payload.more = patch.more;
       const res = await api<AgentModelsConfig>('/settings/agent-models', 'PUT', payload);
       queryClient.setQueryData(agentModelsQuery.queryKey, res);
       setDraft(null);
@@ -57,6 +59,9 @@ export default function AgentModelsPanel() {
   const name = role === 'plan' ? 'Planning model' : 'Subagent model';
   const savePlan = (choice: ModelChoice | null) =>
     save({ [role]: choice }, choice ? `${name} set to ${choice.model.trim()}` : `${name} now uses the run's chat model`);
+  const more = data?.more ?? [];
+  const setMore = (list: ModelChoice[], msg: string) => save({ more: list }, msg);
+  const settingsFor = (c: ModelChoice) => setConfig({ providerId: c.providerId, model: c.model, title: `Settings: ${c.model}`, llama: providers.find((p) => p.id === c.providerId)?.kind === 'llamacpp' });
 
   return (
     <div className="space-y-4">
@@ -65,6 +70,7 @@ export default function AgentModelsPanel() {
           <Button key={r} size="sm" variant={role === r ? 'default' : 'outline'} aria-pressed={role === r} onClick={() => (setRole(r), setDraft(null))}>
             {r === 'plan' ? 'Planning' : 'Subagents'}
             {data?.[r] && <Badge variant="secondary">{data[r]!.model}</Badge>}
+            {r === 'sub' && more.length > 0 && <Badge variant="secondary">+{more.length}</Badge>}
           </Button>
         ))}
       </div>
@@ -87,7 +93,7 @@ export default function AgentModelsPanel() {
           summary="Model for the subagents the run gives jobs to (sub_agent), each in a context of its own."
           details={
             <p>
-              A cheaper or free model can do the searching (and in Ultracode, scoped edits) while the run's model plans and checks the work. Same as chat model runs them on the run's model, one effort level lower for reading. Naming a model in your message (&quot;use gemini flash for the subagents&quot;) overrides this for that run.
+              A cheaper or free model can do the searching (and in Ultracode, scoped edits) while the run's model plans and checks the work. Same as chat model runs them on the run's model, one effort level lower for reading. Add more models (⋯ → Add as another one) and the run picks one of them for each job, by what the job needs. Naming a model in your message (&quot;use gemini flash for the subagents&quot;) overrides this for that run.
             </p>
           }
           warning={target?.location === 'cloud' ? <>Cloud: subagents' jobs and the files they read are sent to {target.name}.</> : undefined}
@@ -122,6 +128,21 @@ export default function AgentModelsPanel() {
         </div>
       )}
 
+      {role === 'sub' &&
+        more.map((c) => (
+          <ModelCard
+            key={`${c.providerId}:${c.model}`}
+            choice={c}
+            provider={choiceTarget(c, providers)?.name}
+            busy={saving}
+            offLabel="Remove"
+            testTitle="Send a short prompt to see that it answers"
+            onTest={async () => `"${(await api<{ sample: string }>('/settings/agent/test', 'POST', { choice: c })).sample}"`}
+            onSettings={providers.some((p) => p.id === c.providerId) ? () => settingsFor(c) : undefined}
+            onOff={() => void setMore(more.filter((x) => x !== c), `${c.model} removed from the subagent models`)}
+          />
+        ))}
+
       <RoleModels
         tab="agent"
         browse={pick}
@@ -136,7 +157,8 @@ export default function AgentModelsPanel() {
         }}
         onUse={(c) => void savePlan(c)}
         onOff={() => void savePlan(null)}
-        onSettings={(c) => setConfig({ providerId: c.providerId, model: c.model, title: `Settings: ${c.model}`, llama: providers.find((p) => p.id === c.providerId)?.kind === 'llamacpp' })}
+        onSettings={settingsFor}
+        {...(role === 'sub' && { added: more, onAdd: (c: ModelChoice) => void setMore([...more, c], `${c.model.trim()} added: the run picks a subagent model per job`) })}
       />
 
       <ModelConfigDialog target={config} onClose={() => setConfig(null)} />

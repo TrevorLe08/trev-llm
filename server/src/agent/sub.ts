@@ -113,7 +113,42 @@ export interface SubTarget {
   context?: number;
   effort?: string;
 }
-export type SubRound = (messages: ChatCompletionMessageParam[], tools: ChatCompletionTool[], target?: SubTarget) => Promise<{ calls: PendingCall[]; text: string; thought?: object }>; // thought: sent back with the calls (history.ts thoughtOf)
+export interface SubUsage {
+  prompt: number; // input tokens over all its requests (cached ones included)
+  cached: number;
+  out: number;
+  usd: number; // at its own model's price (0: no price known)
+  last?: number; // its last request's prompt: how full its context is
+}
+export type SubRound = (
+  messages: ChatCompletionMessageParam[],
+  tools: ChatCompletionTool[],
+  target?: SubTarget,
+  signal?: AbortSignal, // the helper's own (its Stop), on top of the run's
+) => Promise<{ calls: PendingCall[]; text: string; thought?: object; usage?: Omit<SubUsage, 'last'> }>; // thought: sent back with the calls (history.ts thoughtOf)
+
+// A helper that reported is kept, so the agent can give it a follow-up (`continue`) with all it already read, until the
+// agent closes it (sub_agent_close).
+// shortcut: in memory, so a restart of the server forgets them; save them to the database if follow-ups across restarts matter.
+interface Kept {
+  messages: ChatCompletionMessageParam[];
+  target?: SubTarget;
+  writeMode: boolean;
+  scope: string;
+  allowedScopes: string[];
+  usage: SubUsage;
+}
+const KEEP = 8; // per chat: the oldest goes first
+const kept = new Map<string, Map<string, Kept>>(); // chat id → helper id → its conversation
+const keptOf = (chat: string) => kept.get(chat) ?? kept.set(chat, new Map()).get(chat)!;
+const running = new Map<string, AbortController>(); // helper id → its Stop
+
+// The user's Stop for one helper (POST /helpers/:id/stop): it ends with what it had, and the run goes on.
+export function stopHelper(id: string) {
+  const ac = running.get(id);
+  ac?.abort();
+  return !!ac;
+}
 
 const REPORT = fn('report', 'End the job: everything you found or did, with file paths and line numbers.', { findings: { type: 'string' } }, ['findings']);
 // Model-facing: all a helper knows besides its job.
@@ -164,14 +199,26 @@ export function subAgentTool(o: {
   risky?: (command: string, cwd?: string) => Promise<boolean>; // the run's decision-model check (models/decision.ts riskyCommand)
   resolveTarget?: (req: { model?: string; effort: SubEffortChoice; writeMode: boolean }) => Promise<SubTarget | { error: string }>;
   modelName?: string; // the Subagent model the user set: named in the description, so "let DeepSeek code it" reaches a subagent
+  choices?: string[]; // every subagent model the user set, the default first, when there are several: the agent picks per job
   usedIds?: Set<string>;
+  chatId?: string; // where its helpers are kept for follow-ups
 }): [string, Entry] {
   const props: Record<string, unknown> = {
     role: { type: 'string', description: 'A short name for this subagent by what it does, 2 to 4 words, e.g. "Price finder"' },
     task: { type: 'string', description: 'The whole job, in full sentences' },
-    model: {
+    model: o.choices?.length
+      ? {
+          type: 'string',
+          enum: o.choices,
+          description: `Which of the subagent models the user set does this job (omitted: ${o.modelName ?? 'the main run model'}). Pick by the job: a cheaper or faster one for reading and searching, a stronger one for hard changes; the user naming one for it decides.`,
+        }
+      : {
+          type: 'string',
+          description: 'Optional. ONLY set this if the user explicitly asked to run the subagent on a specific different model (pass the requested model name/id). Omit otherwise to use the subagent model the user set (else the main run model).',
+        },
+    continue: {
       type: 'string',
-      description: 'Optional. ONLY set this if the user explicitly asked to run the subagent on a specific different model (pass the requested model name/id). Omit otherwise to use the subagent model the user set (else the main run model).',
+      description: 'The id of a subagent that reported earlier in this chat ("[subagent ab12cd34]" starts its report): it gets `task` as a follow-up and still has everything it read and did, on the same model, mode and scope. Omit for a new subagent.',
     },
     effort: {
       type: 'string',
@@ -190,10 +237,16 @@ export function subAgentTool(o: {
       description: 'For mode "write": the folder or file area this subagent owns (non-overlapping with other writing subagents), e.g. "frontend" or "server/src/routes/"',
     };
   }
-  const named = o.modelName ? ` Subagents run on ${o.modelName}: when the user asks that model (by its name) to do something, give it to a subagent.` : '';
-  const description = (o.allowWrite
+  const named = o.choices?.length
+    ? ` The user set several subagent models (${o.choices.join(', ')}): choose one per job with \`model\`; when the user asks one of them (by its name) to do something, give it to a subagent on that one.`
+    : o.modelName
+      ? ` Subagents run on ${o.modelName}: when the user asks that model (by its name) to do something, give it to a subagent.`
+      : '';
+  // with several models to pick from, the default-model lines would contradict choosing one
+  const byModel = (s: string) => (o.choices?.length ? s.replace(/ By default omit `model` \([^)]*\); only pass `model` if the user explicitly asked for another model\./, '') : s);
+  const description = byModel(o.allowWrite
     ? 'Give a job to a subagent with a fresh context of its own. By default omit `model` (it runs on the subagent model the user set, else the main run model, with `effort` "same" or "lower"); only pass `model` if the user explicitly asked for another model. Use mode "read" (default) for parallel reading/searching, or mode "write" with a non-overlapping `scope` when it should edit files and run commands in that scope. Returns its report: review what it changed.'
-    : 'Give a search or reading job to a subagent with a fresh context of its own and the reading tools only, e.g. "find every place the price is computed and say how they differ". It cannot change anything and knows nothing of this conversation: say what to look for, where, and what to report back. By default omit `model` (it runs on the subagent model the user set, else the main run model, with `effort` "lower" or "same"); only pass `model` if the user explicitly asked for another model. Returns its report: work from it, and do not read the same files again unless something in it looks wrong. Use it to look through many files, so they do not fill your context (several jobs in one reply run at the same time); read one or two files yourself.') + named;
+    : 'Give a search or reading job to a subagent with a fresh context of its own and the reading tools only, e.g. "find every place the price is computed and say how they differ". It cannot change anything and knows nothing of this conversation: say what to look for, where, and what to report back. By default omit `model` (it runs on the subagent model the user set, else the main run model, with `effort` "lower" or "same"); only pass `model` if the user explicitly asked for another model. Returns its report: work from it, and do not read the same files again unless something in it looks wrong. Use it to look through many files, so they do not fill your context (several jobs in one reply run at the same time); read one or two files yourself.') + named + ' A subagent that reported can be given a follow-up with `continue` and its id; close the ones you no longer need with sub_agent_close.';
 
   return [
     NAME,
@@ -201,22 +254,36 @@ export function subAgentTool(o: {
       def: fn(NAME, description, props, ['task']),
       approvalKey: () => null,
       parallel: true,
-      run: async (a, signal, update) => {
-        const writeMode = !!o.allowWrite && a.mode === 'write';
-        const requestedModel = typeof a.model === 'string' ? a.model.trim() : '';
+      run: async (a, runSignal, update) => {
+        const chat = o.chatId ? keptOf(o.chatId) : undefined;
+        const followUp = String(a.continue ?? '').trim();
+        const before = followUp ? chat?.get(followUp) : undefined;
+        if (followUp && !before) return { ok: false, text: `No subagent "${followUp}" to continue: it was closed, never reported, or the app restarted. Start a new one (omit continue).` };
+        const id = followUp || randomUUID().slice(0, 8);
+        const own = new AbortController(); // its Stop, from the Helpers tab
+        running.set(id, own);
+        const signal = AbortSignal.any([runSignal, own.signal]);
+        try {
+          return await work();
+        } finally {
+          running.delete(id);
+        }
+        async function work(): Promise<ToolResult> {
+        const writeMode = before ? before.writeMode : !!o.allowWrite && a.mode === 'write';
+        const requestedModel = !before && typeof a.model === 'string' ? a.model.trim() : '';
         const requestedEffort: SubEffortChoice = a.effort === 'same' || a.effort === 'lower' ? a.effort : writeMode ? 'same' : 'lower';
-        let target: SubTarget | undefined;
-        if (o.resolveTarget) {
+        let target: SubTarget | undefined = before?.target;
+        if (o.resolveTarget && !before) {
           const resolved = await o.resolveTarget({ model: requestedModel || undefined, effort: requestedEffort, writeMode });
           if ('error' in resolved) return { ok: false, text: resolved.error };
           target = resolved;
         }
         const activeModel = target?.model ?? o.model();
         const activeContext = target ? target.context : o.context();
-        const scope = String(a.scope ?? '').trim();
+        const scope = before ? before.scope : String(a.scope ?? '').trim();
         const roots = workspaceRoots(o.dir);
-        let allowedScopes: string[] = [];
-        if (writeMode && scope) {
+        let allowedScopes: string[] = before?.allowedScopes ?? [];
+        if (writeMode && scope && !before) {
           const resolvedScope = resolveScopes(scope, roots);
           if (!resolvedScope.allowed.length || resolvedScope.bad.length) {
             return {
@@ -228,7 +295,8 @@ export function subAgentTool(o: {
         }
         const maxSteps = writeMode ? WORKER_STEPS : SUB_STEPS;
         const steps: ToolCall[] = []; // what the Helpers tab shows, without the providers' extras
-        const show = () => update?.({ sub: { model: activeModel, ...(writeMode ? { mode: 'write' as const } : {}), steps } });
+        const usage: SubUsage = { prompt: 0, cached: 0, out: 0, usd: 0 }; // this job's; a follow-up's earlier ones are its own calls'
+        const show = () => update?.({ sub: { id, model: activeModel, ...(writeMode ? { mode: 'write' as const } : {}), steps, usage, window: activeContext, ...(before ? { continues: true } : {}) } });
         const task = String(a.task ?? '').trim();
         if (!task) return { ok: false, text: 'task is empty: say what to look for, where, and what to report back' };
         const ts = o.toolset();
@@ -238,10 +306,13 @@ export function subAgentTool(o: {
         const subTs: Toolset = { ...ts, entries: new Map(allowed), defs: allowed.map(([, e]) => e.def) };
         const names = new Set(allowed.map(([name]) => name));
         const defs = [...subTs.defs, REPORT];
-        const messages: ChatCompletionMessageParam[] = [
-          { role: 'system', content: prompt(o.dir, writeMode, scope) },
-          { role: 'user', content: task },
-        ];
+        const messages: ChatCompletionMessageParam[] = before
+          ? [...before.messages, { role: 'user', content: task }]
+          : [
+              { role: 'system', content: prompt(o.dir, writeMode, scope) },
+              { role: 'user', content: task },
+            ];
+        show();
         // A reading helper never drops what it read: with its results gone it forgot them and read the same files again
         // until the step limit, then reported nothing (an "API mapper" of 12 files, 31 reads). It may fill most of the
         // model's context instead, and reports when that is full. A worker's changes are on disk, so it drops and goes on.
@@ -251,7 +322,16 @@ export function subAgentTool(o: {
           else if (!writeMode && estTokens(JSON.stringify(messages)) > helperBudget(activeContext)) last = 'Your context is nearly full';
           else if (writeMode && dropOldResults(messages, activeContext)) messages.push({ role: 'user', content: reminder(AFTER_DROP) });
           if (last) messages.push({ role: 'user', content: reminder(`${last}: call report now with everything you found or did (file paths, line numbers, the lines that matter), and say what you did not get to.`) });
-          const r = await o.round(messages, last ? [REPORT] : defs, target);
+          const r = await o.round(messages, last ? [REPORT] : defs, target, signal);
+          if (r.usage) {
+            usage.prompt += r.usage.prompt;
+            usage.cached += r.usage.cached;
+            usage.out += r.usage.out;
+            usage.usd += r.usage.usd;
+            usage.last = r.usage.prompt;
+            show();
+          }
+          if (signal.aborted) break;
           const done = r.calls.find((c) => c.name === 'report');
           if (done || !r.calls.length) {
             // a helper that answered in words instead of calling report: its words are the report
@@ -261,7 +341,14 @@ export function subAgentTool(o: {
             } catch {
               // report's arguments cut off: nothing to read
             }
-            return found.trim() ? { ok: true, text: found.trim() } : { ok: false, text: `The helper ended without a report.${readSoFar(steps)} Do the job yourself, or give it a smaller job.` };
+            if (!found.trim()) return { ok: false, text: `The helper ended without a report.${readSoFar(steps)} Do the job yourself, or give it a smaller job.` };
+            if (chat) {
+              messages.push({ role: 'assistant', content: found.trim() }); // its own report, for a follow-up
+              chat.delete(id); // a follow-up moves it to the newest
+              chat.set(id, { messages, target, writeMode, scope, allowedScopes, usage });
+              for (const old of [...chat.keys()].slice(0, Math.max(0, chat.size - KEEP))) chat.delete(old);
+            }
+            return { ok: true, text: chat ? `[subagent ${id}] ${found.trim()}` : found.trim() };
           }
           if (last) break; // it was told to report and called something else
           // an id the gateway sent before (as generate.ts does for the run's own calls): its approval would be another's
@@ -374,8 +461,27 @@ export function subAgentTool(o: {
             if (signal.aborted) break;
           }
         }
+        if (own.signal.aborted && !runSignal.aborted) return { ok: false, text: `The user stopped this subagent.${readSoFar(steps)} Go on without it, or do what is left yourself.` };
         if (signal.aborted) return { ok: false, text: 'Stopped by the user' };
         return { ok: false, text: `The helper did not report (${last.toLowerCase()}).${readSoFar(steps)} Read what you still need yourself, or give it a smaller job (fewer files each).` };
+        }
+      },
+    },
+  ];
+}
+
+// The agent's tidy-up: subagents it is done with are forgotten (no follow-up any more) and fold away in the Helpers tab.
+export function subAgentCloseTool(chatId: string): [string, Entry] {
+  return [
+    'sub_agent_close',
+    {
+      def: fn('sub_agent_close', 'Close subagents you no longer need, by the ids their reports start with: they can no longer be given a follow-up, and they fold away in the Helpers list.', { ids: { type: 'array', items: { type: 'string' } } }, ['ids']),
+      approvalKey: () => null,
+      run: async (a) => {
+        const ids: string[] = Array.isArray(a.ids) ? a.ids.map(String) : [];
+        const chat = kept.get(chatId);
+        const gone = ids.filter((x) => chat?.delete(x));
+        return { ok: true, text: gone.length ? `Closed ${gone.join(', ')}.` : 'None of them was open (closed already, or the app restarted).' };
       },
     },
   ];

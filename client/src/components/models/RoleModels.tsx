@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Check, FlaskConical, MoreHorizontal, Power, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { Check, FlaskConical, MoreHorizontal, Plus, Power, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { modelIconsQuery, modelsQuery, providersQuery, queryClient } from '@/api/queries.ts';
 import IconPicker from '@/components/models/IconPicker.tsx';
@@ -39,6 +39,8 @@ export default function RoleModels({
   testBody,
   shown,
   onSettings,
+  added,
+  onAdd,
 }: {
   tab: PickerTab;
   browse: ModelChoice;
@@ -52,6 +54,8 @@ export default function RoleModels({
   testBody?: (c: ModelChoice) => Record<string, unknown>;
   shown?: (r: Record<string, unknown>) => { text: string; extra?: ReactNode };
   onSettings?: (c: ModelChoice) => void;
+  added?: ModelChoice[]; // with onAdd: more models in use besides `inUse` (the Agent tab's subagent models)
+  onAdd?: (c: ModelChoice) => void;
 }) {
   const { providerId } = browse;
   const { data: providers = [] } = useQuery(providersQuery);
@@ -188,7 +192,7 @@ export default function RoleModels({
             )}
             {rows.slice(page * PAGE, (page + 1) * PAGE).map((id) => {
               const m = meta.find((x) => x.id === id);
-              const used = same(inUse, providerId, id);
+              const used = same(inUse, providerId, id) || !!added?.some((a) => same(a, providerId, id));
               const label = modelLabel(id, m?.name);
               const r = tests[keyOf(id)];
               return (
@@ -236,6 +240,11 @@ export default function RoleModels({
                           {!used && (
                             <DropdownMenuItem disabled={busy} onSelect={() => onUse(choiceOf(id))}>
                               <Check /> Use this model
+                            </DropdownMenuItem>
+                          )}
+                          {!used && onAdd && (
+                            <DropdownMenuItem disabled={busy} onSelect={() => onAdd(choiceOf(id))}>
+                              <Plus /> Add as another one
                             </DropdownMenuItem>
                           )}
                           <DropdownMenuItem disabled={r?.status === 'busy'} onSelect={() => void test(id)}>

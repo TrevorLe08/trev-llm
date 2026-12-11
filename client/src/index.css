@@ -596,6 +596,11 @@ code,
 .dark.has-app-image .composer-frame {
   background: color-mix(in oklab, var(--primary) 14%, var(--card));
 }
+/* the right panels (bg-sidebar/50) were twice as see-through as the chat list over a picture or video: one shade for
+   both sides. Outside @layer, so it wins over the utility. */
+.has-app-image [class*='bg-sidebar/'] {
+  background-color: var(--sidebar);
+}
 /* Over a picture or video, text that sits straight on it (not on a card) vanished where the picture is bright: it gets a
    halo of the background colour, and grey text comes closer to the text colour. See-through fields get a card's frosted
    surface. Outside @layer, so it wins over the utilities' bg-transparent. */
@@ -605,8 +610,9 @@ code,
 .has-app-image main .text-muted-foreground {
   color: color-mix(in oklab, var(--foreground) 82%, var(--background));
 }
-/* nor on what has a surface of its own: cards, code blocks and intelligent UI (not-prose), fields, the chat box */
-.has-app-image main :is(.bg-primary, .bg-card, [class*='bg-card/'], .filter-pill, .not-prose, pre, .border-input, .composer-frame) {
+/* nor on what has a surface of its own: cards, code blocks and intelligent UI (not-prose), fields, the chat box, and the
+   opaque panes (a file or artifact open beside the chat, a slide, a white page): a dark halo there blurred dark text */
+.has-app-image main :is(.bg-primary, .bg-card, [class*='bg-card/'], .filter-pill, .not-prose, pre, .border-input, .composer-frame, .bg-background, [class*='bg-background/'], .bg-popover, .bg-muted, [class*='bg-muted/'], .bg-secondary, .bg-white, .ds, svg) {
   text-shadow: none;
 }
 /* text painted with a clipped gradient (Ultracode, the shimmer): a text-shadow is drawn over the gradient and hid it, so

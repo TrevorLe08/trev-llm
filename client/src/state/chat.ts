@@ -4,7 +4,7 @@ import { isLocal, isOnline } from '@/api/network.ts';
 import type { AgentOptions, ConvView, Round, Stats, ToolCall } from '@/types.ts';
 import { effortOf } from '@/types.ts';
 import { estTokens } from '@/lib/tokens.ts';
-import { get, guard, set, showError } from '@/state/store.ts';
+import { get, guard, MAX_QUEUED, set, showError, type Streaming } from '@/state/store.ts';
 import { AUTO, currentProvider, loadModels, selectedModel } from '@/state/models.ts';
 import { confirmLargePaidPrompt } from '@/state/privacy.ts';
 import { askToNotify, notifyAgent } from '@/lib/notify.ts';
@@ -141,6 +141,7 @@ let turn = 0; // which follow() owns `streaming`, `abort` and `following`: an ol
 async function follow(path: string, body: object | null, onFail: (message: string) => void = showError, allowQuotaPrompt = true, allowLargePrompt = true) {
   const ac = new AbortController();
   const mine = ++turn;
+  let ranOut = false; // the reply ended by itself (not Stop, not an error): the chat's queue may go on
   abort = ac;
   following = true;
   const release = () => {
@@ -251,9 +252,10 @@ async function follow(path: string, body: object | null, onFail: (message: strin
           if (pid) void queryClient.invalidateQueries({ queryKey: ['project', pid] });
         }
         const pendingSub = call.sub?.steps.find((s) => s.status === 'pending');
-        if ((call.status === 'pending' || pendingSub) && run && queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation.agent_dir != null) {
+        const runConv = run ? queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation : undefined;
+        if ((call.status === 'pending' || pendingSub) && run && runConv?.agent_dir != null) {
           const target = pendingSub ?? call;
-          notifyAgent('Agent: waiting for your approval', `${target.name} ${target.args}`);
+          notifyAgent(`Agent needs your OK · ${runConv.title || 'New task'}`, `${target.name} ${target.args}`, { key: `ok:${target.id}`, path: `/agent/${run}` });
         }
         let grow = 0;
         const argsKey = `${call.id}:args`;
@@ -276,9 +278,17 @@ async function follow(path: string, body: object | null, onFail: (message: strin
           grow,
         );
       } else if (event === 'round') set((s) => (s.streaming ? { streaming: { ...s.streaming, rounds: [...s.streaming.rounds, { content: '', calls: [] }] } } : {}));
+      else if (event === 'spent') set((s) => (s.streaming ? { streaming: { ...s.streaming, spent: data as NonNullable<Streaming['spent']> } } : {}));
       else if (event === 'context') set((s) => (s.streaming ? { streaming: { ...s.streaming, ctx: data as Stats, live: 0 } } : {}));
       else if (event === 'model') set((s) => (s.streaming ? { streaming: { ...s.streaming, model: data.model, effort: data.effort } } : {}));
-      else if (event === 'said') lastRound((r) => ({ ...r, said: [...(r.said ?? []), data.text] }));
+      else if (event === 'said') {
+        lastRound((r) => ({ ...r, said: [...(r.said ?? []), data.text] }));
+        set((s) => (s.streaming?.pending ? { streaming: { ...s.streaming, pending: dropFirst(s.streaming.pending, data.text) } } : {}));
+      } else if (event === 'unread') {
+        // the run ended before a step read it: it goes out as the next message instead
+        const st = get().streaming;
+        if (st) (set({ streaming: { ...st, pending: dropFirst(st.pending ?? [], data.text) } }), setQueue(st.conversationId, [data.text, ...queueOf(st.conversationId)]));
+      }
       else if (event === 'note')
         set((s) => {
           if (!s.streaming) return {};
@@ -296,11 +306,16 @@ async function follow(path: string, body: object | null, onFail: (message: strin
       else if (event === 'warning') toast.warning(data.message);
       else if (event === 'error') showError(data.message);
       else if (event === 'done' && data) {
+        ranOut = (data as ConvView).messages?.at(-1)?.stats?.finishReason !== 'stopped'; // after Stop the queue waits
         setConversation(data); // null: the chat was deleted meanwhile
         // the AI may have created files in the project
         if (data.conversation.project_id) void queryClient.invalidateQueries({ queryKey: ['project', data.conversation.project_id] });
         const end = (data as ConvView).messages.at(-1);
-        if (data.conversation.agent_dir != null && end?.role === 'assistant') notifyAgent(end.stats?.finishReason === 'ask' ? 'Agent: it asked you a question' : 'Agent: the run ended', end.content);
+        if (data.conversation.agent_dir != null && end?.role === 'assistant' && end.stats?.finishReason !== 'stopped')
+          notifyAgent(`${end.stats?.finishReason === 'ask' ? 'Agent asks you' : 'Agent finished'} · ${data.conversation.title || 'New task'}`, end.content || 'The run ended.', {
+            key: `end:${end.id}`,
+            path: `/agent/${data.conversation.id}`,
+          });
       }
     });
   } catch (e) {
@@ -343,6 +358,7 @@ async function follow(path: string, body: object | null, onFail: (message: strin
     }
     if (!ac.signal.aborted) onFail(err.message);
   } finally {
+    const ended = turn === mine ? get().streaming?.conversationId : undefined;
     if (turn === mine) {
       flush();
       // After Stop the server saves the partial reply; mirror it locally to avoid racing that save.
@@ -360,6 +376,8 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         );
       release();
     }
+    // the next queued message of that chat, once this reply has let go of the stream
+    if (ended && ranOut && queueOf(ended).length) setTimeout(() => void sendQueued(ended));
     void refreshConversations();
     void loadModels(); // model error flags may have changed, and so may what llama.cpp has loaded
     if (currentProvider()?.category === 'paid') void queryClient.invalidateQueries({ queryKey: providersQuery.queryKey });
@@ -377,10 +395,51 @@ export async function stop() {
     });
 }
 
-// A message to the agent run being written, without stopping it: it shows in the steps once the run takes it in.
+// A message to the agent run being written, without stopping it (Ctrl+Enter): it shows under the reply at once, and in
+// the steps once the run reads it before its next step. One the run ended before reading goes out as the next message.
 export async function say(content: string) {
   const st = get().streaming;
-  if (st) await guard(() => api(`/messages/${st.id}/say`, 'POST', { content }));
+  if (!st) return;
+  set({ streaming: { ...st, pending: [...(st.pending ?? []), content] } });
+  try {
+    await api(`/messages/${st.id}/say`, 'POST', { content });
+  } catch (e) {
+    const now = get().streaming;
+    if (now?.id === st.id) set({ streaming: { ...now, pending: dropFirst(now.pending ?? [], content) } });
+    if ((e as { status?: number }).status === 409) setQueue(st.conversationId, [content, ...queueOf(st.conversationId)]);
+    else showError((e as Error).message);
+  }
+}
+
+const dropFirst = (list: string[], text: string) => {
+  const i = list.indexOf(text);
+  return i < 0 ? list : [...list.slice(0, i), ...list.slice(i + 1)];
+};
+
+// Enter while a chat's run works: the message waits, and goes out as a new one when the run ends (MAX_QUEUED at most).
+export const queueOf = (conversationId: string) => get().queued[conversationId] ?? [];
+const setQueue = (conversationId: string, list: string[]) => set((s) => ({ queued: { ...s.queued, [conversationId]: list } }));
+export function queueMessage(conversationId: string, text: string) {
+  const list = queueOf(conversationId);
+  if (list.length >= MAX_QUEUED) return false;
+  setQueue(conversationId, [...list, text]);
+  return true;
+}
+export const unqueue = (conversationId: string, index: number) => setQueue(conversationId, queueOf(conversationId).filter((_, i) => i !== index));
+// → on a queued one: tell the run now if it still works, else send it now
+export function sendQueuedNow(conversationId: string, index: number) {
+  const text = queueOf(conversationId)[index];
+  if (text === undefined) return;
+  unqueue(conversationId, index);
+  if (get().streaming?.conversationId === conversationId) void say(text);
+  else void send(conversationId, text, []);
+}
+async function sendQueued(conversationId: string) {
+  if (get().streaming || following) return; // another reply started meanwhile: it sends the queue when it ends
+  const [next, ...rest] = queueOf(conversationId);
+  if (next === undefined) return;
+  setQueue(conversationId, rest);
+  await send(conversationId, next, []);
 }
 
 // Answers a pending tool call; the server is waiting on it inside the open stream. `note`: what the user typed with a
@@ -416,7 +475,7 @@ async function sendNow(
       }
     }
   }
-  if (agentDir !== undefined || agentProjectId !== undefined) askToNotify(); // an agent run takes a while: say when it ends or waits, if the user lets us
+  if (agentDir !== undefined || agentProjectId !== undefined) void askToNotify(); // an agent run takes a while: say when it ends or waits, if the user lets us
   if (!id) {
     // agentDir '': an agent run with no folder, in the app only
     const v = await guard(() =>

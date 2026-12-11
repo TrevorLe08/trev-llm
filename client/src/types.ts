@@ -137,7 +137,8 @@ export interface Stats {
     estimated: boolean;
   };
   promptTokens?: number;
-  billed?: { prompt: number; cached: number; provider: string }; // input tokens paid for over all rounds, for the cost (lib/cost.ts)
+  billed?: { prompt: number; cached: number; provider: string };
+  usd?: number; // what the run cost, each request at its own model's price (subagents' and planning's too); 0: no price known // input tokens paid for over all rounds, for the cost (lib/cost.ts)
   completionTokens?: number;
   tokensPerSec?: number;
   ttftMs?: number;
@@ -163,7 +164,8 @@ export interface ToolCall {
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height
   once?: boolean; // asked before a /plan task's plan was OK'd: its card has no Always allow (server PLAN_KEY)
   risky?: boolean; // a command asked only because the decision model rated it risky (server models/decision.ts)
-  sub?: { model: string; mode?: 'read' | 'write'; steps: ToolCall[] }; // a sub_agent call: its helper's model, mode and steps so far (the run panel's Helpers tab)
+  // id: the helper's, the same on its follow-ups (continues); usage: its own tokens and cost; window: its context size
+  sub?: { id?: string; model: string; mode?: 'read' | 'write'; steps: ToolCall[]; usage?: { prompt: number; cached: number; out: number; usd: number; last?: number }; window?: number; continues?: boolean }; // a sub_agent call: its helper's model, mode and steps so far (the run panel's Helpers tab)
 }
 
 // One model turn of a tool-using reply: its text, then the tools it called.
@@ -482,12 +484,24 @@ export interface StudioOutput {
   input_tokens?: number;
   cached_tokens?: number;
   output_tokens?: number;
+  media?: StudioMedia[]; // its pictures and voices, per model (server chat/studio.ts mediaOf)
   tries: number;
   sources: { id: string; name: string; part: 'all' | 'part' | 'none' }[];
   options: StudioOptions;
   conversation_id: string | null; // the chat it was made in (its tokens are counted there); none: made on the notebook's page
   created_at: number;
   updated_at?: number;
+}
+
+export interface StudioMedia {
+  provider_id: string;
+  model: string;
+  requests: number;
+  input: number;
+  cached: number;
+  output: number;
+  picture: number;
+  usd: number | null; // known when made (a video)
 }
 
 // What was chosen in the Studio dialog (server/src/chat/studio.ts StudioOptions); absent = the default.

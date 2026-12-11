@@ -19,7 +19,8 @@ export interface ToolCall {
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height (agent/browser.ts)
   once?: boolean; // its approval was asked before a /plan task's plan was OK'd (PLAN_KEY): no "Always" on its card
   risky?: boolean; // a command asked only because the decision model rated it risky (models/decision.ts)
-  sub?: { model: string; mode?: 'read' | 'write'; steps: ToolCall[] }; // a sub_agent call: its helper's model, mode and steps so far, for the run panel's Helpers tab (agent/sub.ts)
+  // id: the helper's, kept for a follow-up (`continue`, then `continues`); usage: its tokens and cost; window: its context size
+  sub?: { id?: string; model: string; mode?: 'read' | 'write'; steps: ToolCall[]; usage?: { prompt: number; cached: number; out: number; usd: number; last?: number }; window?: number; continues?: boolean }; // a sub_agent call: its helper's model, mode and steps so far, for the run panel's Helpers tab (agent/sub.ts)
 }
 
 // One model turn: the text it wrote, then the tools it called (empty for the final answer).

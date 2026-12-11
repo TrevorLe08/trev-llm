@@ -16,6 +16,7 @@
     "allow-browser-new",
     "allow-browser-close",
     "allow-browser-place",
-    "allow-browser-focus-app"
+    "allow-browser-focus-app",
+    "notification:default"
   ]
 }

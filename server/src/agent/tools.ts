@@ -993,9 +993,10 @@ export function agentTools(folders: string | string[] | null, approval: Approval
           const command = String(a.command ?? '').trim();
           if (!command) return { ok: false, text: 'command is empty' };
           const cwd = resolveCommandCwd(roots, a.folder);
+          const owner = String(a.folder ?? '').trim() ? inWorkspace(roots, a.folder).root.dir : roots[0].dir; // its background job belongs to the root, not the subfolder
           const [cmd, args] = shell(command);
           if (a.background === true || a.background === 'true') {
-            const id = startBackground(cwd, command, cmd, args, RUN_ENV(), signal); // started is not checked: its end or the page it serves is
+            const id = startBackground(cwd, command, cmd, args, RUN_ENV(), signal, owner); // started is not checked: its end or the page it serves is
             return ok(`Started in the background as ${id}. Read what it prints with command_output, end it with command_stop.\n${await readBackground(dirs, id, START_MS, signal)}`);
           }
           const timeout = Math.min(MAX_RUN_S, Math.max(1, Number(a.timeout_s) || RUN_MS / 1000)) * 1000;
@@ -1004,7 +1005,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
           const slow = a.timeout_s
             ? undefined
             : (child: ChildProcess, soFar: string) => {
-                const id = adoptBackground(cwd, command, child, soFar, Date.now() - timeout, signal);
+                const id = adoptBackground(owner, command, child, soFar, Date.now() - timeout, signal);
                 return `Still running after ${timeout / 1000} s, so it goes on in the background as ${id}: read it with command_output (wait_s to wait for more), wait for its end with command_wait, or end it with command_stop.\n${soFar.trim() ? `So far:\n${soFar.trim()}` : '(nothing printed yet)'}`;
               };
           const res = await runProcess(cmd, args, { cwd, env: RUN_ENV(), timeout, max: MAX_OUT, signal, slow });

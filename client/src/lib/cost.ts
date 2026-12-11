@@ -3,6 +3,8 @@ import type { ModelPrice, Stats, StudioOutput } from '@/types.ts';
 // What a reply cost in USD, from the tokens the provider counted over all its rounds and the price typed in for its
 // model; undefined when the price or the counts are unknown. Cached input is charged at its own price, else the input one.
 export function replyCost(stats: Stats | null | undefined, model: string | null, prices: ModelPrice[]): number | undefined {
+  // the server's, each request at its own model's price: the billed tokens below also hold the subagents' and planning's
+  if (stats?.usd) return stats.usd;
   const b = stats?.billed;
   const p = b && prices.find((x) => x.providerId === b.provider && x.model === model);
   return b && p ? tokenCost({ input: b.prompt, cached: b.cached, output: stats.completionTokens ?? 0 }, p) : undefined;

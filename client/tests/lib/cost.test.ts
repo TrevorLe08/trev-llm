@@ -11,6 +11,8 @@ test('a reply costs its billed input (cached part at the cache price) and output
   assert.equal(replyCost({ ...stats, billed: { ...stats.billed, cached: 0 } }, 'claude-haiku-5-5', [{ ...prices[0], cached: null }])?.toFixed(6), '0.002500');
   assert.equal(replyCost(stats, 'other', prices), undefined); // no price
   assert.equal(replyCost({ completionTokens: 5 }, 'claude-haiku-5-5', prices), undefined); // no counts
+  // the server's sum, each request at its own model's price (a subagent's tokens are not the run model's)
+  assert.equal(replyCost({ ...stats, usd: 0.42 }, 'claude-haiku-5-5', prices), 0.42);
 });
 
 test('USD amounts keep the digits that matter', () => {

@@ -156,3 +156,14 @@ test('bypassScope shares a single allow-once across multi-step calls in one logi
     (err: unknown) => err instanceof HttpError && err.status === 429 && err.extra?.code === 'PAID_DAILY_QUOTA',
   );
 });
+
+test('a daily limit raised while a run goes on is used at its next request, not the one the run loaded', () => {
+  const now = new Date();
+  const p = mkProvider({ id: 'paid-raise', guard_json: JSON.stringify({ dailyTokenLimit: 1000 }) });
+  run('INSERT INTO providers (id, name, kind, base_url, api_key, location, category, guard_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', p.id, p.name, p.kind, p.base_url, '', p.location, 'paid', p.guard_json ?? '{}');
+  run('INSERT INTO usage_log (at, provider_id, model, kind, input, cached, output) VALUES (?, ?, ?, ?, ?, ?, ?)', now.getTime(), p.id, 'gpt-5', 'chat', 1200, 0, 0);
+  assert.throws(() => checkPaidRequest(p, { kind: 'chat', isExplicit: true, now }), /Daily token limit reached/);
+  run('UPDATE providers SET guard_json = ? WHERE id = ?', JSON.stringify({ dailyTokenLimit: 2000 }), p.id);
+  assert.doesNotThrow(() => checkPaidRequest(p, { kind: 'chat', isExplicit: true, now })); // `p` still holds the old 1000
+  run('DELETE FROM providers WHERE id = ?', p.id);
+});

@@ -926,7 +926,7 @@ export async function recordPodcast(id: string, p: Podcast, o: StudioOptions, si
   const voices = p.speakers.map((_, i) => voiceOf(choice.model, o.voices?.[i]) || auto[i]);
   const row = get<{ notebook_id: string; conversation_id: string | null }>('SELECT notebook_id, conversation_id FROM studio_outputs WHERE id = ?', id);
   const conv = convOf(row?.conversation_id);
-  const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id, explicit: true, bypassScope: id };
+  const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id, explicit: true, bypassScope: id, studioId: id };
   dropAudio(id);
   mkdirSync(audioDir(id), { recursive: true });
   let mime: Sound['mime'] | undefined;
@@ -960,7 +960,7 @@ export async function narrateVideo(id: string, v: Video, o: StudioOptions, signa
   const voice = voiceOf(choice.model, o.voices?.[0]) || defaultVoices(choice.model, 1, o.language)[0] || '';
   const row = get<{ notebook_id: string; conversation_id: string | null }>('SELECT notebook_id, conversation_id FROM studio_outputs WHERE id = ?', id);
   const conv = convOf(row?.conversation_id);
-  const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id, explicit: true, bypassScope: id };
+  const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id, explicit: true, bypassScope: id, studioId: id };
   dropAudio(id);
   mkdirSync(audioDir(id), { recursive: true });
   let mime: Sound['mime'] | undefined;
@@ -1031,7 +1031,7 @@ export async function illustrate<T extends Deck>(id: string, deck: T, o: StudioO
     run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Drawing ${n + 1}/${want.length}`, Date.now(), id);
     const aspect = s.layout === 'picture' ? '16:9' : '4:3'; // the picture layout fills the slide
     try {
-      const p = await makeImage(choice, { prompt: look + FILL(aspect) + LABELS + scene, aspect, conv }, signal);
+      const p = await makeImage(choice, { prompt: look + FILL(aspect) + LABELS + scene, aspect, conv, studioId: id }, signal);
       const ext = p.mime.split('/')[1]; // png, jpeg or webp: makeImage checked the bytes
       writeFileSync(path.join(picturesDir(id), `${pictureName(i, k)}.${ext}`), p.bytes);
       slides[i] = k ? { ...s, more: Array.from({ length: s.images!.length }, (_, x) => (x === k - 1 ? ext : (s.more?.[x] ?? null))) } : { ...s, picture: ext };
@@ -1186,7 +1186,7 @@ export async function reviseSlide(id: string, index: number, instruction: string
     ];
     const info = (await listModels(provider).catch(() => [])).find((i) => i.id === row.model);
     const params = { ...apiParams({ ...Params.parse(settingsFor(provider.id, row.model).params), json_schema: undefined }, provider), ...effortParams(info, o.thinking ?? 'low', provider.kind) };
-    const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true, bypassScope: id };
+    const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true, bypassScope: id, studioId: id };
     let messages = base;
     let tokens = 0;
     let inputTokens = 0;
@@ -1259,13 +1259,27 @@ run("UPDATE studio_outputs SET status = 'error', error = 'Stopped: the app was r
 // the Interactive kind is gone (reports hold ```ui blocks instead); its items would show as empty lists
 run("DELETE FROM studio_outputs WHERE kind = 'interactive'");
 
-export const studioOutputs = (notebookId: string) =>
-  all<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ? ORDER BY created_at DESC', notebookId).map(({ content, sources, options, ...o }) => ({
+// What each item's pictures and voices cost (its words are its own tokens): per model, for the list's total to price
+const mediaOf = (notebookId: string) => {
+  const rows = all<{ studio_id: string; provider_id: string; model: string; requests: number; input: number; cached: number; output: number; picture: number; usd: number | null }>(
+    `SELECT u.studio_id, u.provider_id, u.model, count(*) AS requests, sum(u.input) AS input, sum(u.cached) AS cached, sum(u.output) AS output, sum(u.picture) AS picture, sum(u.usd) AS usd
+     FROM usage_log u JOIN studio_outputs s ON s.id = u.studio_id WHERE s.notebook_id = ? AND u.kind != 'studio' GROUP BY u.studio_id, u.provider_id, u.model`,
+    notebookId,
+  );
+  const by = new Map<string, Omit<(typeof rows)[number], 'studio_id'>[]>();
+  for (const { studio_id, ...r } of rows) by.set(studio_id, [...(by.get(studio_id) ?? []), r]);
+  return by;
+};
+export const studioOutputs = (notebookId: string) => {
+  const media = mediaOf(notebookId);
+  return all<StudioOutputRow>('SELECT * FROM studio_outputs WHERE notebook_id = ? ORDER BY created_at DESC', notebookId).map(({ content, sources, options, ...o }) => ({
     ...o,
+    ...(media.has(o.id) && { media: media.get(o.id) }),
     content: content ? JSON.parse(content) : null,
     options: JSON.parse(options) as StudioOptions,
     sources: JSON.parse(sources) as ReturnType<typeof studioInput>['used'],
   }));
+};
 
 // Starts making one output in the background; the row says how it went (running → done or error).
 export function startStudio(notebookId: string, kind: string, provider: ProviderRow, model: string, options: StudioOptions = {}, conversationId: string | null = null) {
@@ -1477,7 +1491,7 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
     outputTokens += out;
     tokens += inp + out;
   };
-  const use = { kind: 'studio' as const, notebookId, conversationId: get<{ c: string | null }>('SELECT conversation_id AS c FROM studio_outputs WHERE id = ?', id)?.c, explicit: true, bypassScope: id };
+  const use = { kind: 'studio' as const, notebookId, conversationId: get<{ c: string | null }>('SELECT conversation_id AS c FROM studio_outputs WHERE id = ?', id)?.c, explicit: true, bypassScope: id, studioId: id };
   let error = '';
   let paid = 0;
   let used = 0;

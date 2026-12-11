@@ -98,7 +98,7 @@ export default function StepsGroup({ rounds, live, perRound, onBack, back }: { r
     const now: LiveSegment[] = [];
     for (const seg of splitLiveSteps(steps, perRound)) {
       if (!todo) before.push(seg);
-      else if (seg.kind === 'note') (seg.round < lastRoundIdx ? before : now).push(seg);
+      else if (seg.kind !== 'work') (seg.round < lastRoundIdx ? before : now).push(seg);
       else {
         const part = (items: typeof seg.items, key: string) => ({ ...seg, key, items, calls: items.flatMap((it) => (it.kind === 'call' ? [it.call] : [])) });
         const old = seg.items.filter((it) => it.round < lastRoundIdx);
@@ -108,6 +108,14 @@ export default function StepsGroup({ rounds, live, perRound, onBack, back }: { r
       }
     }
     const show = (seg: LiveSegment) => {
+      if (seg.kind === 'said') {
+        return (
+          <div key={seg.key} className="ml-auto w-fit max-w-[85%] rounded-xl bg-primary/10 px-3 py-1.5 text-sm whitespace-pre-wrap" title="You said this while the agent worked; it read it before this step">
+            <span className="text-xs text-muted-foreground">You, while it worked: </span>
+            {seg.text}
+          </div>
+        );
+      }
       if (seg.kind === 'note') {
         return (
           <div key={seg.key} className="w-full min-w-0">

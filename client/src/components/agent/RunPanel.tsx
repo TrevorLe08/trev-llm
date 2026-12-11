@@ -23,7 +23,7 @@ import { runReport, type ChangedFile } from '@/lib/run-report.ts';
 import { downloadBlob } from '@/lib/study-export.ts';
 import { Button } from '@/components/ui/button';
 import { Elapsed } from '@/components/chat/Thinking.tsx';
-import { HelperIcon, helperBusy, helperName } from '@/components/agent/HelperChat.tsx';
+import { groupHelpers, HelperIcon, helperBusy, helperName, helperUsage, usageText, type Helper } from '@/components/agent/HelperChat.tsx';
 import type { ConvView, Message, ToolCall } from '@/types.ts';
 import PanelHeader from '@/components/layout/PanelHeader.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
@@ -144,10 +144,13 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
   const fileShown = () => setParams((p) => (p.delete('file'), p), { replace: true });
   const streaming = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming : null));
   const prices = usePrices();
+  // the reply being written: its tokens and cost so far, as the server reports them after each request
+  const spent = streaming?.spent;
+  const liveStats = spent ? ({ billed: { prompt: spent.prompt, cached: spent.cached, provider: '' }, completionTokens: spent.out, usd: spent.usd } as Message['stats']) : null;
   const replies: (Pick<Message, 'id' | 'stats' | 'model'> & { calls: ToolCall[] })[] = data.messages
     .filter((m) => m.role === 'assistant')
-    .map((m) => ({ id: m.id, stats: m.stats, model: m.model, calls: (streaming?.id === m.id ? streaming.rounds : (m.steps ?? [])).flatMap((r) => r.calls) }));
-  if (streaming && !replies.some((r) => r.id === streaming.id)) replies.push({ id: streaming.id, stats: null, model: null, calls: streaming.rounds.flatMap((r) => r.calls) });
+    .map((m) => ({ id: m.id, stats: streaming?.id === m.id ? (liveStats ?? m.stats) : m.stats, model: m.model, calls: (streaming?.id === m.id ? streaming.rounds : (m.steps ?? [])).flatMap((r) => r.calls) }));
+  if (streaming && !replies.some((r) => r.id === streaming.id)) replies.push({ id: streaming.id, stats: liveStats, model: null, calls: streaming.rounds.flatMap((r) => r.calls) });
   const busy = !!streaming || !!data.active;
   const calls = replies.flatMap((r) => r.calls);
   const browserSteps = useBrowserSteps(conversationId, data);
@@ -165,7 +168,46 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
     ...(c.name === 'run_command' ? [{ c, owner: '' }] : []),
     ...(c.sub?.steps.filter((s) => s.name === 'run_command').map((s) => ({ c: s, owner: helperName(c) })) ?? []),
   ]);
-  const helpers = calls.filter((c) => c.name === 'sub_agent');
+  const helpers = groupHelpers(calls); // a subagent with its follow-ups is one row; the ones the agent closed fold away
+  const helperRow = (c: Helper) => {
+    const steps = c.turns.reduce((n, t) => n + (t.sub?.steps.length ?? 0), 0);
+    const used = helperUsage(c);
+    const on = params.get('helper') === c.key;
+    return (
+      <li key={c.key}>
+        {/* opens the helper's own page in place of the chat, with its tab under the top bar (ChatPage) */}
+        <button
+          onClick={() => {
+            setParams((p) => (p.set('helper', c.key), p));
+            closeDrawer(); // on a narrow screen this panel covers the chat
+          }}
+          aria-current={on ? 'page' : undefined}
+          className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-lg border bg-background px-3 py-2 text-left transition-colors hover:bg-accent/50', on && 'border-primary/50 bg-accent/50')}
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full border bg-muted">
+            <HelperIcon call={c} className="size-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className={cn('block truncate font-medium', c.status === 'error' && 'text-destructive')}>{helperName(c)}</span>
+            <span className="block truncate text-xs text-muted-foreground">
+              {[c.sub?.mode === 'write' && 'Changes files', c.sub?.model, c.sub && `${steps} step${steps === 1 ? '' : 's'}`, c.turns.length > 1 && `${c.turns.length} jobs`, c.status === 'error' && 'no report'].filter(Boolean).join(' · ')}
+            </span>
+            {used && <span className="block truncate text-xs text-muted-foreground tabular-nums">{usageText(used)}</span>}
+          </span>
+          <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
+            {helperBusy(c) ? (
+              <>
+                <Spinner kind="helper" className="size-3.5" />
+                {c.startedAt && <Elapsed start={c.startedAt} />}
+              </>
+            ) : (
+              c.ms !== undefined && fmtDuration(c.ms)
+            )}
+          </span>
+        </button>
+      </li>
+    );
+  };
   // commands left running (a dev server, a watcher)
   const bg = useBackground(conversationId, busy, !!data.conversation.agent_dir || (data.conversation.agent_dirs?.length ?? 0) > 0);
   const jobs = bg.data ?? [];
@@ -361,45 +403,15 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
 
         {tab === 'helpers' &&
           (helpers.length ? (
-            <ul className="space-y-1">
-              {helpers.map((c) => {
-                const steps = c.sub?.steps.length ?? 0;
-                const on = params.get('helper') === c.id;
-                return (
-                  <li key={c.id}>
-                    {/* opens the helper's own page in place of the chat, with its tab under the top bar (ChatPage) */}
-                    <button
-                      onClick={() => {
-                        setParams((p) => (p.set('helper', c.id), p));
-                        closeDrawer(); // on a narrow screen this panel covers the chat
-                      }}
-                      aria-current={on ? 'page' : undefined}
-                      className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-lg border bg-background px-3 py-2 text-left transition-colors hover:bg-accent/50', on && 'border-primary/50 bg-accent/50')}
-                    >
-                      <span className="flex size-8 shrink-0 items-center justify-center rounded-full border bg-muted">
-                        <HelperIcon call={c} className="size-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className={cn('block truncate font-medium', c.status === 'error' && 'text-destructive')}>{helperName(c)}</span>
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {[c.sub?.mode === 'write' && 'Changes files', c.sub?.model, c.sub && `${steps} step${steps === 1 ? '' : 's'}`, c.status === 'error' && 'no report'].filter(Boolean).join(' · ')}
-                        </span>
-                      </span>
-                      <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
-                        {helperBusy(c) ? (
-                          <>
-                            <Spinner kind="helper" className="size-3.5" />
-                            {c.startedAt && <Elapsed start={c.startedAt} />}
-                          </>
-                        ) : (
-                          c.ms !== undefined && fmtDuration(c.ms)
-                        )}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <>
+              <ul className="space-y-1">{helpers.filter((c) => !c.closed).map(helperRow)}</ul>
+              {helpers.some((c) => c.closed) && (
+                <details>
+                  <summary className="cursor-pointer py-1 text-xs text-muted-foreground select-none">Closed by the agent ({helpers.filter((c) => c.closed).length})</summary>
+                  <ul className="space-y-1 opacity-70">{helpers.filter((c) => c.closed).map(helperRow)}</ul>
+                </details>
+              )}
+            </>
           ) : (
             <Empty icon={<Bot />}>No subagent yet. Subagents read files in normal mode and can also edit and run commands as workers in Ultracode: each shows here, click it to read its work.</Empty>
           ))}
@@ -448,7 +460,7 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
                 })}
               </tbody>
             </table>
-            {busy && <p className="text-muted-foreground">The run being written shows its tokens when it ends.</p>}
+            {busy && <p className="text-muted-foreground">The run being written counts up after each model request, its subagents' at their own model's price.</p>}
           </>
         )}
 

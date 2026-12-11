@@ -5,9 +5,10 @@ import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { ArrowUp, BookOpenText, BookmarkPlus, Cloud, FileText, Paperclip, Plus, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X, type LucideIcon } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { dropTaskTemplate, saveTaskTemplate, showError, toggleOverview, toggleSearchFirst, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
+import { dropTaskTemplate, MAX_QUEUED, saveTaskTemplate, showError, toggleOverview, toggleSearchFirst, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
-import { compact, say, send, setConversationApproval, stop } from '@/state/chat.ts';
+import { compact, queueMessage, say, send, setConversationApproval, stop } from '@/state/chat.ts';
+import QueuedMessages from '@/components/chat/QueuedMessages.tsx';
 import { selectedModel } from '@/state/models.ts';
 import { conversationQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
 import { confirmCloudSend, confirmLargePaidPrompt, confirmSecretSend, useDestination } from '@/state/privacy.ts';
@@ -219,10 +220,13 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const { dragging, dropProps } = useFileDrop((list) => void upload(list), !!inProject);
 
   const skillsAhead = chosen.map((n) => `/${n} `).join('');
-  const submit = async () => {
+  // while the run works: Enter queues the message for after it, Ctrl+Enter (`now`) tells the run at once
+  const submit = async (now = false) => {
     if (runBusy && text.trim() && !files.length) {
       if (!(await confirmSecretSend(provider, text))) return;
-      void say(skillsAhead + text.trim());
+      const body = skillsAhead + text.trim();
+      if (now) void say(body);
+      else if (!queueMessage(conversationId!, body)) return showError(`${MAX_QUEUED} messages already wait for the run: send one now (→) or remove one first. Ctrl+Enter tells the agent at once.`);
       setText('');
       setChosen([]);
       return;
@@ -335,6 +339,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       )}
       {/* the strip and the box in one frame, as Antigravity's: three layers apart, the page, the frame and the box,
           tinted softly by the theme's accent while keeping background-picture blur intact */}
+      {conversationId && <QueuedMessages conversationId={conversationId} onEdit={(t) => setText((cur) => (cur.trim() ? `${cur}\n${t}` : t))} />}
       <div className="composer-frame mx-auto max-w-4xl rounded-[1.75rem] border p-1">
       <ChatStrip lockedProviderId={conversationId ? chat?.provider_id : null} projectId={inProject}>
         {strip}
@@ -413,7 +418,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           aria-controls={menuOpen ? 'skill-menu' : undefined}
           aria-activedescendant={menuOpen && options.length ? `slash-opt-${active}` : undefined}
           value={text}
-          placeholder={runBusy ? 'Tell the agent something while it works (it reads it before its next step)…' : quote ? 'Reply…' : (placeholder ?? 'Message…  / for commands and skills')}
+          placeholder={runBusy ? 'Enter: queue it for after the run · Ctrl+Enter: tell the agent now…' : quote ? 'Reply…' : (placeholder ?? 'Message…  / for commands and skills')}
           aria-label="Message"
           title="Enter to send, Shift+Enter for a new line, / for commands and skills; drop or paste files"
           className="field-sizing-content block max-h-60 min-h-12 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[0.9375rem] outline-none placeholder:text-muted-foreground/80"
@@ -446,7 +451,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
             }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              void submit();
+              void submit(e.ctrlKey || e.metaKey);
             }
           }}
           onPaste={(e) => {
@@ -544,7 +549,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           {streaming ? (
             <>
               {runBusy && text.trim() && (
-                <Button size="icon" className="shrink-0 rounded-full shadow-sm shadow-primary/30" onClick={() => void submit()} aria-label="Send to the agent while it works" title="The agent reads it before its next step">
+                <Button size="icon" className="shrink-0 rounded-full shadow-sm shadow-primary/30" onClick={() => void submit()} aria-label="Queue it for after the run" title="Queue it for after the run (Enter) · Ctrl+Enter tells the agent now">
                   <ArrowUp />
                 </Button>
               )}

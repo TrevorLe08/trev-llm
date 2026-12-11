@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { agentSettings } from '@/lib/approval.ts';
 import HelperChat, { HelperIcon, helperBusy, helperName, useHelpers } from '@/components/agent/HelperChat.tsx';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { closeDrawer, setArtifactFull, setArtifactWidth, setParamsWidth, sidebarVisible, toggleParams, useStore } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { applyConversationSettings, resume, send } from '@/state/chat.ts';
@@ -31,6 +32,8 @@ const CONTINUE = 'Continue the task from where you stopped.';
 const CHAT_ROOM = 460;
 const TREV_CHAT_WIDTH = 410;
 const ARTIFACT_MIN = 480;
+
+const MAX_HELPER_TABS = 2; // subagent tabs over the chat box before "+N"
 
 export function ChatPage() {
   const { conversationId, notebookId } = useParams();
@@ -74,9 +77,9 @@ export function ChatPage() {
   const [params, setParams] = useSearchParams();
   const helpers = useHelpers(conversationId ?? '', data);
   const helperId = params.get('helper');
-  const helper = helpers.find((c) => c.id === helperId);
+  const helper = helpers.find((c) => c.key === helperId);
   // the model of the reply that gave the helper its job (a reply being written: the run's model)
-  const parentModel = helper && (data?.messages.find((m) => m.steps?.some((r) => r.calls.some((c) => c.id === helper.id)))?.model ?? data?.conversation.model);
+  const parentModel = helper && (data?.messages.find((m) => m.steps?.some((r) => r.calls.some((c) => c.id === helper.turns[0].id)))?.model ?? data?.conversation.model);
   // a file named in the chat (?file=, RunPanel's Files tab): the panel opens for it when it was hidden
   const fileAsked = !!params.get('file') || !!params.get('tab') || !!params.get('plan'); // ?tab=: a run panel tab asked for (the browser's menu); ?plan=: a plan opened from the chat
   const fullAsked = params.get('full') === '1';
@@ -98,7 +101,12 @@ export function ChatPage() {
   useEffect(() => {
     if (helperId) setOpened((ids) => (ids.includes(helperId) ? ids : [...ids, helperId]));
   }, [helperId]);
-  const tabs = helpers.filter((c) => opened.includes(c.id)); // another run's ids match none
+  const tabs = helpers.filter((c) => opened.includes(c.key)); // another run's ids match none
+  // a few tabs beside the Agent's: the one shown and the latest opened; the others wait in "+N" (they crowded the strip)
+  const recent = [...opened].reverse().filter((k) => k !== helperId);
+  const keep = new Set([helperId, ...recent].filter((k): k is string => !!k).slice(0, MAX_HELPER_TABS));
+  const shownTabs = tabs.filter((c) => keep.has(c.key));
+  const moreTabs = tabs.filter((c) => !keep.has(c.key));
   // The agent's browser: the run panel's Browser tab (RunPanel.tsx), shown with ?browser=live, the panel opening for it.
   // It never opens by itself: the user opens it, or allows the agent's browser_open (AskCard.tsx); a run using it unseen
   // puts a dot on the button.
@@ -211,24 +219,43 @@ export function ChatPage() {
           <button role="tab" aria-selected={!helper} onClick={() => openHelper(null)} className={cn(tabClass, 'px-2.5', !helper && tabOn)}>
             <Bot className="size-3.5 shrink-0" /> Agent
           </button>
-          {tabs.map((c) => (
-            <div key={c.id} role="tab" aria-selected={helper?.id === c.id} className={cn(tabClass, 'pr-1 pl-2.5', helper?.id === c.id && tabOn)}>
-              <button className="flex min-w-0 cursor-pointer items-center gap-1.5" onClick={() => openHelper(c.id)} title={helperName(c)}>
+          {shownTabs.map((c) => (
+            <div key={c.key} role="tab" aria-selected={helper?.key === c.key} className={cn(tabClass, 'pr-1 pl-2.5', helper?.key === c.key && tabOn)}>
+              <button className="flex min-w-0 cursor-pointer items-center gap-1.5" onClick={() => openHelper(c.key)} title={helperName(c)}>
                 {helperBusy(c) ? <Spinner kind="helper" className="size-3.5 shrink-0" /> : <HelperIcon call={c} className="size-3.5 shrink-0" />}
-                <span className="max-w-48 truncate">{helperName(c)}</span>
+                <span className="max-w-36 truncate">{helperName(c)}</span>
               </button>
               <button
                 className="cursor-pointer rounded p-0.5 hover:bg-foreground/10"
                 aria-label={`Close ${helperName(c)}`}
                 onClick={() => {
-                  setOpened((ids) => ids.filter((id) => id !== c.id));
-                  if (helper?.id === c.id) openHelper(null);
+                  setOpened((ids) => ids.filter((id) => id !== c.key));
+                  if (helper?.key === c.key) openHelper(null);
                 }}
               >
                 <X className="size-3" />
               </button>
             </div>
           ))}
+          {moreTabs.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger className={cn(tabClass, 'px-2')} title="More subagent tabs">
+                {moreTabs.some(helperBusy) && <Spinner kind="helper" className="size-3.5 shrink-0" />}+{moreTabs.length}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="max-w-72">
+                {moreTabs.map((c) => (
+                  <DropdownMenuItem key={c.key} onSelect={() => openHelper(c.key)}>
+                    {helperBusy(c) ? <Spinner kind="helper" className="size-3.5 shrink-0" /> : <HelperIcon call={c} className="size-3.5 shrink-0" />}
+                    <span className="truncate">{helperName(c)}</span>
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => setOpened((ids) => ids.filter((id) => keep.has(id)))}>
+                  <X className="size-3.5" /> {moreTabs.length === 1 ? 'Close this tab' : `Close these ${moreTabs.length} tabs`}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
       )}
       <Button
@@ -281,7 +308,7 @@ export function ChatPage() {
         <div className={helper || (paneFull && !narrow) ? 'hidden' : 'contents'}>
           <ChatView conversationId={conversationId} strip={agentBar || undefined} />
         </div>
-        {helper && !(paneFull && !narrow) && <HelperChat key={helper.id} call={helper} parent={parentModel} onBack={() => openHelper(null)} />}
+        {helper && !(paneFull && !narrow) && <HelperChat key={helper.key} helper={helper} parent={parentModel} onBack={() => openHelper(null)} />}
         {!inNotebook && !narrow && showParams && !paneFull && trevFixedSplit && (() => {
           const room = winWidth - (sidebarOpen ? sidebarWidth : 0);
           const max = Math.max(ARTIFACT_MIN, room - TREV_CHAT_WIDTH);

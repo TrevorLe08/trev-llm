@@ -39,7 +39,8 @@ export default function ToolsPage() {
             </NavLink>
           ))}
         </div>
-        {tab === 'skills' ? <SkillSettings embedded /> : tab === 'search' ? <SearchSettings /> : <McpSettings embedded />}
+        {/* a panel behind the lists, so they read over a background picture or video like the other pages' cards */}
+        <div className="rounded-xl border bg-card p-5">{tab === 'skills' ? <SkillSettings embedded /> : tab === 'search' ? <SearchSettings /> : <McpSettings embedded />}</div>
       </div>
     </div>
   );

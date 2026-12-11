@@ -27,6 +27,9 @@ test('toolAction: verbs, targets and line counts', () => {
   assert.deepEqual([call('run_command', { command: 'npm run dev', background: true }), call('command_stop', { id: 'bg1' })].map((c) => toolAction(c).verb), ['Started', 'Stopped']);
   assert.deepEqual(toolAction(call('web_fetch', { url: 'https://e.com/a' })), { kind: 'read', verb: 'Read page', target: 'https://e.com/a', noun: 'page' });
   assert.equal(stepsSummary([call('web_fetch', { url: 'https://e.com/a' }), call('web_search', { query: 'x' })]).text, 'Read a web page, searched once');
+  // a subagent is not a search, and its follow-up is the same subagent
+  const job = (id: string, sub: string) => ({ ...call('sub_agent', { task: 't' }), id, sub: { id: sub, model: 'm', steps: [] } });
+  assert.equal(stepsSummary([job('1', 'a'), job('2', 'b'), job('3', 'a'), call('sub_agent_close', { ids: ['b'] })]).text, 'Asked 2 subagents');
   assert.equal(toolAction({ ...call('ws_read', {}), args: '{broken' }).target, '');
   assert.deepEqual(toolAction(call('nb_note_edit', { note: 'Plan', old_str: 'a', new_str: 'a\nb' })), { kind: 'edit', verb: 'Edited note', target: 'Plan', noun: 'note', add: 1, del: 0 });
   assert.equal(toolAction(call('nb_tick', { sources: ['x.pdf', 'y.pdf'], ticked: false })).target, 'x.pdf, y.pdf');
@@ -104,13 +107,15 @@ test('splitLiveSteps: splits work segments at intermediate progress notes and pr
   ];
 
   const segs = splitLiveSteps(rounds, true);
-  assert.equal(segs.length, 5);
+  assert.equal(segs.length, 7);
   assert.deepEqual(
-    segs.map((s) => (s.kind === 'note' ? ['note', s.text] : ['work', s.items.map((it) => it.kind), s.calls.map((c) => c.name)])),
+    segs.map((s) => (s.kind !== 'work' ? [s.kind, s.text] : ['work', s.items.map((it) => it.kind), s.calls.map((c) => c.name)])),
     [
       ['work', ['think'], []],
       ['note', 'Checking the config first.'],
-      ['work', ['call', 'think', 'call', 'said', 'think'], ['ws_read', 'ws_edit']],
+      ['work', ['call', 'think', 'call'], ['ws_read', 'ws_edit']],
+      ['said', 'hurry up'], // what the user said stands outside the folded steps
+      ['work', ['think'], []],
       ['note', 'Running tests now.'],
       ['work', ['call'], ['run_command']],
     ],

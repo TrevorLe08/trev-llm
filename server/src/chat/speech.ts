@@ -345,6 +345,11 @@ const wait = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener('abort', () => (clearTimeout(t), reject(new Error('Stopped'))), { once: true });
   });
 const RETRY_MS = Number(process.env.SPEECH_RETRY_MS ?? 15_000); // a free tier that said 429 (too many) is waited out this long, times the try
+// Google says how long its per-minute limit lasts ("Please retry in 37.2s", "retryDelay": "37s"): wait that, plus a second
+export const retryAfterMs = (err: unknown, t: number) => {
+  const s = /retry(?:Delay"?\s*:\s*"|\s+in\s+)(\d+(?:\.\d+)?)s/i.exec(String((err as Error)?.message ?? ''))?.[1];
+  return s ? Math.min(Number(s) * 1000 + 1000, 120_000) : RETRY_MS * (t + 1);
+};
 
 // `text` read by `voice`. Refused for a cloud provider in local-only mode, like every request to a model.
 export async function speak(
@@ -378,8 +383,8 @@ export async function speak(
         }
         return { bytes, mime, ms: soundMs(bytes, mime) };
       } catch (err) {
-        if (![429, 503].includes((err as { status?: number }).status ?? 0) || t >= 4) throw err; // rate-limited or busy: wait and try again, then give up
-        await wait(RETRY_MS * (t + 1), signal);
+        if (![429, 503].includes((err as { status?: number }).status ?? 0) || t >= 5) throw err; // rate-limited or busy: wait and try again, then give up
+        await wait(retryAfterMs(err, t), signal);
         continue;
       }
     }

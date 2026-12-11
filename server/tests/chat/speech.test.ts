@@ -9,7 +9,7 @@ import { after, test } from 'node:test';
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 const { db } = await import('../../src/core/db.ts');
-const { cleanMp3, defaultVoices, joinSounds, normalizeSound, soundMs, soundType, speak, speechMarks, voiceModels, voicesFor } = await import('../../src/chat/speech.ts');
+const { cleanMp3, defaultVoices, joinSounds, normalizeSound, retryAfterMs, soundMs, soundType, speak, speechMarks, voiceModels, voicesFor } = await import('../../src/chat/speech.ts');
 const { choiceProvider, cleanWav, fadePcm, geminiAudioToWav, pcmWav } = await import('../../src/models/endpoint.ts');
 after(() => {
   db.close();
@@ -291,4 +291,11 @@ test('OpenAI-compatible /audio/speech cleans trailing WAV metadata chunks and wr
   } finally {
     server.close();
   }
+});
+
+test('a rate-limited Gemini voice waits as long as Google says, else the usual schedule', () => {
+  assert.equal(retryAfterMs(new Error('429 RESOURCE_EXHAUSTED. Please retry in 37.2s.'), 0), 38_200);
+  assert.equal(retryAfterMs(new Error('{"error":{"details":[{"retryDelay": "12s"}]}}'), 2), 13_000);
+  assert.equal(retryAfterMs(new Error('Please retry in 900s'), 0), 120_000); // capped
+  assert.equal(retryAfterMs(new Error('quota exceeded'), 1), Number(process.env.SPEECH_RETRY_MS ?? 15_000) * 2);
 });

@@ -8,7 +8,7 @@ import { streamRound } from '../chat/stream.ts';
 import { heygenVoicesOf, loadHeygenVoices, setVoiceChoice, speak, VoiceChoice, voiceChoice, voiceModels, voicesFor } from '../chat/speech.ts';
 import { TitleChoice, setTitleChoice, titleChoice, titleModels, writeTitle } from '../chat/titles.ts';
 import { DecisionChoice, NEED_ASK, NEEDS, choose, decisionChoice, decisionModels, secretIn, setDecisionChoice } from '../models/decision.ts';
-import { AgentModelChoice, planChoice, setPlanChoice, setSubChoice, subChoice } from '../agent/models.ts';
+import { AgentModelChoice, planChoice, setPlanChoice, setSubChoice, setSubMoreChoices, subChoice, subMoreChoices } from '../agent/models.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { pickPath } from '../core/pick.ts';
 import { apiFitsTab, choiceProvider, Custom, CUSTOM, DECIDE_APIS, Endpoint, endpoints, EP, publicChoice, publicEndpoints, saveEndpoints, withSavedKey } from '../models/endpoint.ts';
@@ -282,7 +282,7 @@ settings.delete('/endpoints/:id', (req, res) => {
   const used =
     Object.entries(TABS).find(([, t]) => t.saved()?.providerId === req.params.id)?.[0] ??
     (rerankChoice()?.providerId === req.params.id ? 'rerank' : undefined) ??
-    (planChoice()?.providerId === req.params.id || subChoice()?.providerId === req.params.id ? 'agent' : undefined);
+    ([planChoice(), subChoice(), ...subMoreChoices()].some((c) => c?.providerId === req.params.id) ? 'agent' : undefined);
   if (used) throw new HttpError(409, `The ${used} tab uses it: pick another model there first`);
   saveEndpoints(endpoints().filter((e) => EP + e.id !== req.params.id));
   res.json({ list: publicEndpoints() });
@@ -383,10 +383,11 @@ settings.post('/decision/secret', async (req, res) => {
 });
 
 // Models for Agent planning rounds and read-only subagents (Models → Agent tab).
-settings.get('/agent-models', (_req, res) => void res.json({ plan: publicChoice(planChoice()), sub: publicChoice(subChoice()) }));
+const agentModels = () => ({ plan: publicChoice(planChoice()), sub: publicChoice(subChoice()), more: subMoreChoices().map((c) => publicChoice(c)) });
+settings.get('/agent-models', (_req, res) => void res.json(agentModels()));
 
 settings.put('/agent-models', (req, res) => {
-  const b = z.object({ plan: AgentModelChoice.nullable().optional(), sub: AgentModelChoice.nullable().optional() }).parse(req.body ?? {});
+  const b = z.object({ plan: AgentModelChoice.nullable().optional(), sub: AgentModelChoice.nullable().optional(), more: z.array(AgentModelChoice).max(8).optional() }).parse(req.body ?? {});
   if (b.plan !== undefined) {
     const c = withSavedKey(b.plan, planChoice());
     if (c) assertMayUse(choiceProvider(c));
@@ -397,7 +398,14 @@ settings.put('/agent-models', (req, res) => {
     if (c) assertMayUse(choiceProvider(c));
     setSubChoice(c);
   }
-  res.json({ plan: publicChoice(planChoice()), sub: publicChoice(subChoice()) });
+  if (b.more !== undefined) {
+    const before = subMoreChoices();
+    // a typed endpoint sent without its key keeps the one saved for the same address
+    const list = b.more.map((c) => withSavedKey(c, before.find((x) => x.custom?.baseUrl === c.custom?.baseUrl) ?? null)!).filter(Boolean);
+    for (const c of list) assertMayUse(choiceProvider(c));
+    setSubMoreChoices(list);
+  }
+  res.json(agentModels());
 });
 
 // One tiny prompt through any Agent model, not kept (the Agent tab's Test).

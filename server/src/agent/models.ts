@@ -25,6 +25,21 @@ export const setPlanChoice = (c: AgentModelChoice | null) => setSetting('agent_p
 export const subChoice = () => readChoice('agent_sub');
 export const setSubChoice = (c: AgentModelChoice | null) => setSetting('agent_sub', c && JSON.stringify(asSaved(c)));
 
+// More subagent models besides that one: the run's agent picks one of them all per job (sub_agent's `model`)
+export function subMoreChoices(): AgentModelChoice[] {
+  try {
+    const list = JSON.parse(getSetting('agent_sub_more') ?? '[]') as unknown[];
+    return list.flatMap((x) => {
+      const c = AgentModelChoice.safeParse(x);
+      const r = c.success ? resolveChoice(c.data) : null;
+      return r ? [r] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+export const setSubMoreChoices = (list: AgentModelChoice[]) => setSetting('agent_sub_more', list.length ? JSON.stringify(list.map(asSaved)) : null);
+
 // Resolves a global Agent model choice against current providers and local-only policy; falls back cleanly to null if unavailable.
 export function resolveAgentModel(choice: AgentModelChoice | null, conv?: ConversationRow): { provider: ProviderRow; model: string } | null {
   if (!choice) return null;

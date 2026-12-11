@@ -82,7 +82,8 @@ export type StepItem =
 
 export type LiveSegment =
   | { kind: 'work'; key: string; items: StepItem[]; calls: ToolCall[] }
-  | { kind: 'note'; key: string; text: string; round: number };
+  | { kind: 'note'; key: string; text: string; round: number }
+  | { kind: 'said'; key: string; text: string; round: number }; // what the user told the run: outside the folded steps
 
 function workKey(first: StepItem) {
   const suffix = first.kind === 'call' ? first.call.id : first.kind === 'said' ? String(first.index) : '0';
@@ -106,7 +107,8 @@ export function splitLiveSteps(rounds: Round[], perRound: boolean): LiveSegment[
   for (let i = 0; i < rounds.length; i++) {
     const r = rounds[i];
     if (r.said?.length) {
-      for (let n = 0; n < r.said.length; n++) items.push({ kind: 'said', text: r.said[n], round: i, index: n });
+      flush();
+      for (let n = 0; n < r.said.length; n++) segments.push({ kind: 'said', key: `said-${i}-${n}`, text: r.said[n], round: i });
     }
     if (perRound && r.reasoning) {
       items.push({ kind: 'think', text: r.reasoning, ms: r.thinkMs, start: r.thinkStart, round: i });
@@ -216,7 +218,9 @@ export function toolAction(c: ToolCall): ToolAction {
     case 'browser_batch':
       return browserStep(c, { kind: 'other', verb: 'Ran browser actions', target: Array.isArray(a.actions) ? `${a.actions.length} steps` : 'batch' });
     case 'sub_agent': // a helper with its own context (server agent/sub.ts)
-      return { kind: 'search', verb: 'Asked a subagent', target: str(a.task) };
+      return { kind: 'other', verb: a.continue ? `Followed up with subagent ${str(a.continue)}` : 'Asked a subagent', target: str(a.task) };
+    case 'sub_agent_close':
+      return { kind: 'other', verb: 'Closed subagents', target: Array.isArray(a.ids) ? a.ids.map(str).join(', ') : '' };
     case 'skill_run':
       return { kind: 'run', verb: `Ran script of skill ${str(a.skill)}`, target: [a.script, ...(Array.isArray(a.args) ? a.args : [])].map(str).join(' ') };
     case 'skill_read':
@@ -290,7 +294,8 @@ export function stepsSummary(calls: ToolCall[]) {
         .map((x) => x.a.target),
     ).size;
   const searches = of('search').length;
-  const others = of('other').filter((x) => !['finish', 'ask_user'].includes(x.c.name)).length;
+  const others = of('other').filter((x) => !['finish', 'ask_user', 'sub_agent', 'sub_agent_close'].includes(x.c.name)).length;
+  const subs = new Set(calls.filter((c) => c.name === 'sub_agent').map((c) => c.sub?.id ?? c.id)).size; // a follow-up is the same one
   const parts = [
     count('read') && `read ${some(count('read'), 'file')}`,
     count('read', 'chat') && `read ${some(count('read', 'chat'), 'chat')}`,
@@ -304,6 +309,7 @@ export function stepsSummary(calls: ToolCall[]) {
     count('edit', 'note') && `wrote ${some(count('edit', 'note'), 'note')}`,
     of('run').length && `ran ${some(of('run').length, 'command')}`,
     of('plan').length && 'planned',
+    subs && `asked ${some(subs, 'subagent')}`,
     others && `used ${some(others, 'tool')}`,
     acts.some((x) => x.c.name === 'ask_user') && 'asked you',
   ].filter((p): p is string => !!p);

@@ -43,9 +43,9 @@ import { callFromText, canonicalCall, normalizeToolResult } from '../agent/repai
 import { gitDir, markEnd, READ_ONLY_TOOL, snapshot, stepTag } from '../agent/snapshot.ts';
 import { existsSync } from 'node:fs';
 import { savePlan } from '../agent/plans.ts';
-import { subAgentTool, type SubRound } from '../agent/sub.ts';
+import { subAgentCloseTool, subAgentTool, type SubRound } from '../agent/sub.ts';
 import { WEB_PROMPT, webTools } from '../agent/web.ts';
-import { planChoice, resolveAgentModel, resolveRequestedSubModel, subChoice } from '../agent/models.ts';
+import { matchModelInfo, planChoice, resolveAgentModel, resolveRequestedSubModel, subChoice, subMoreChoices } from '../agent/models.ts';
 import { conversationDirs, projectDirs } from '../routes/agent-projects.ts';
 import { branchSlug, createWorktrees, worktreeNote } from '../agent/worktree.ts';
 import { assertMayUse, localOnlyMode } from './privacy.ts';
@@ -243,8 +243,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
   // without it Undo treats later changes as the run's (snapshot.ts); a chat deleted while it ran has none to keep
   if (snapped && get('SELECT 1 FROM conversations WHERE id = ?', conv.id))
     await markEnd(conv.id, conversationDirs(conv), assistantId).catch((err: Error) => send('error', { message: `The end of this run could not be saved for Undo (${err.message}): Undo will keep the files changed since it started.` }));
-  // said too late for any step (no await from here to endJob, after which /say answers 409)
-  for (const text of job.inbox.splice(0)) send('error', { message: `The run ended before it read your message "${text.slice(0, 80)}": send it again as a new message.` });
+  // said too late for any step (no await from here to endJob, after which /say answers 409): the page sends it next
+  for (const text of job.inbox.splice(0)) send('unread', { text });
   if (parked && !ac.signal.aborted) park(parked); // before `done`, so the view it sends says the run waits
   endJob(job, () => (get('SELECT 1 FROM conversations WHERE id = ?', conv.id) ? view(conv.id) : null)); // null: chat was deleted meanwhile
 
@@ -503,11 +503,16 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // Subagents run on the per-run subModel or Models → Agent's subagent model (a cheaper one can do the work the run
     // hands out, edits too), else on the run's own model.
     const subTarget = agent ? (agent.subModel ? { provider, model: agent.subModel } : resolveAgentModel(subChoice(), conv)) : null;
+    // the other subagent models set there: the agent picks one of them all for each job (sub_agent's `model`)
+    const moreSubs = agent && !agent.subModel ? subMoreChoices().flatMap((c) => resolveAgentModel(c, conv) ?? []).filter((t) => t.provider.id !== subTarget?.provider.id || t.model !== subTarget?.model) : [];
+    const subNames = moreSubs.length ? [...(subTarget ? [subTarget.model] : []), ...moreSubs.map((t) => t.model)].map((m) => m.split('/').pop()!) : [];
     const subagentsAsked =
       !!agent &&
       (effort === 'ultra' ||
+        // like the browser's: a run of this chat that already used one keeps it, so "chạy tiếp" after a stop still has it
+        (hasFolders && usedBefore(/"sub_agent"/)) ||
         (hasFolders &&
-          ((!!subTarget && namesModel(lastUserText, subTarget.model, s.model)) ||
+          ([subTarget, ...moreSubs].some((t) => !!t && namesModel(lastUserText, t.model, s.model)) ||
             (SUBAGENT_NAMED.test(lastUserText) && ((await asksForSubagents(lastUserText, conv, ac.signal)) ?? SUBAGENT_ASKED.test(lastUserText))))));
     const paidGuard = guardOf(provider);
     const allowImplicitSubagents = !paidGuard || paidGuard.unrestricted || !paidGuard.manualOnly || !!subTarget;
@@ -543,6 +548,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                   subAgentTool({
                     dir: dirs,
                     modelName: subTarget?.model.split('/').pop(),
+                    choices: subNames,
                     toolset: () => toolset!,
                     round: (m, t, target) => subRound(m, t, target),
                     model: () => subTarget?.model ?? model,
@@ -550,7 +556,15 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                     note: (label) => send('phase', { label }),
                     allowWrite: true,
                     usedIds,
+                    chatId: conv.id,
                     resolveTarget: async (req) => {
+                      const picked = req.model ? matchModelInfo(req.model, moreSubs.map((t) => ({ id: t.model, loaded: [] }) as ModelInfo)) : null;
+                      const t = picked && moreSubs.find((x) => x.model === picked.id);
+                      if (t) {
+                        const list = t.provider.id === provider.id ? infos : await listModels(t.provider).catch(() => [] as ModelInfo[]);
+                        const tInfo = list?.find((i) => i.id === t.model);
+                        return { provider: t.provider, model: t.model, info: tInfo, context: tInfo?.loaded[0]?.contextLength ?? tInfo?.maxContext ?? undefined, effort: req.effort === 'lower' ? oneLower(tInfo?.reasoning, effort) : effort };
+                      }
                       if (req.model) {
                         const r = await resolveRequestedSubModel(req.model, provider, infos, conv, { currentModel: model, subTarget });
                         if ('error' in r) return r;
@@ -583,6 +597,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                     },
                     risky: (command, cwd) => riskyCommand(command, conv, ac.signal, cwd),
                   }),
+                  subAgentCloseTool(conv.id),
                 ]
               : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
@@ -723,6 +738,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     let usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined; // of the latest round
     let completionTokens = 0;
     const billed = { prompt: 0, cached: 0 }; // over all rounds: each one sends the prompt again
+    let usd = 0; // over all rounds, each at its own model's price
+    // the run's tokens and cost so far, for the run panel while it works
+    const spent = () => send('spent', { prompt: billed.prompt, cached: billed.cached, out: completionTokens, usd });
     let genMs = 0; // time spent streaming, excluding time waiting on tools/approvals
     let finish: string | null = null;
     let cut: ReturnType<typeof cutOff>; // how the last round ended, when not normally
@@ -855,15 +873,15 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           const p = priceOf(pid, m, fallbackInfo);
           return p && u ? ((u.prompt_tokens - (u.cached ?? 0)) * p.input + (u.cached ?? 0) * (p.cached ?? p.input) + u.completion_tokens * p.output) / 1e6 : 0;
         };
-        let usd = 0;
         trackNbUsage = (u, pid, m) => {
           usd += costOf(u, pid, m);
           billed.prompt += u?.prompt_tokens ?? 0;
           billed.cached += u?.cached ?? 0;
           completionTokens += u?.completion_tokens ?? 0;
+          spent();
         };
         // a helper's request: no thinking shown and nothing streamed to the page, but paid for like the run's own
-        subRound = async (messages, tools, target) => {
+        subRound = async (messages, tools, target, own) => {
           const said = answerOnly();
           const subProvider = (target?.provider as ProviderRow | undefined) ?? subTarget?.provider ?? provider;
           const subModel = target?.model ?? subTarget?.model ?? model; // a cheaper or faster one may do the reading
@@ -874,17 +892,24 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           const r = await streamRound(
             subProvider,
             { model: subModel, messages, stream: true, stream_options: { include_usage: true }, ...apiParams(subParams, subProvider), ...effortParams(subTargetInfo, subEffort, subProvider.kind), tools, tool_choice: 'required' } as ChatCompletionCreateParamsStreaming,
-            ac.signal,
+            own ? AbortSignal.any([ac.signal, own]) : ac.signal,
             () => {},
             said.add,
             { kind: 'chat', conversationId: conv.id, notebookId: conv.notebook_id, explicit: true, confirmLargePrompt: true, bypassScope: assistantId },
-          );
+          ).catch((err) => {
+            if (own?.aborted && !ac.signal.aborted) return null; // its own Stop: sub.ts ends it, the run goes on
+            throw err;
+          });
           const { text, thought } = said.done();
-          usd += costOf(r.usage, subProvider.id, subModel, subTargetInfo);
+          if (!r) return { calls: [], text: '' };
+          const cost = costOf(r.usage, subProvider.id, subModel, subTargetInfo);
+          usd += cost;
           billed.prompt += r.usage?.prompt_tokens ?? 0;
           billed.cached += r.usage?.cached ?? 0;
           completionTokens += r.usage?.completion_tokens ?? 0;
-          return { calls: r.calls, text, thought: thoughtOf({ reasoning: thought }, subThoughts) };
+          spent();
+          const u = r.usage && { prompt: r.usage.prompt_tokens, cached: r.usage.cached ?? 0, out: r.usage.completion_tokens, usd: cost };
+          return { calls: r.calls, text, thought: thoughtOf({ reasoning: thought }, subThoughts), usage: u };
         };
         if (agent?.maxUsd) {
           const checked = new Set<string>();
@@ -949,6 +974,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                 billed.prompt += summary.usage?.prompt_tokens ?? 0; // it counts towards the run's cost and limits
                 billed.cached += summary.usage?.cached ?? 0;
                 completionTokens += summary.usage?.completion_tokens ?? 0;
+                spent();
                 const task = history.findLast((m) => m.role === 'user')?.content ?? '';
                 // the plan goes along as it was last written, so the steps it ticks stay the same ones
                 const plan = rounds.flatMap((r) => r.calls).findLast((c) => c.name === 'todo_write' && c.status === 'done')?.result;
@@ -1054,6 +1080,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           billed.prompt += usage?.prompt_tokens ?? 0;
           billed.cached += usage?.cached ?? 0;
           usd += costOf(usage, stepProvider.id, stepModel);
+          spent();
 
           // The upstream (a gateway, or the model's own server) sometimes closes a stream early without an error. Ask the
           // model to carry on from what it wrote; its words go on in the same round, so the answer reads as one.
@@ -1293,6 +1320,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         promptTokens: usage?.prompt_tokens,
         completionTokens: completionTokens || undefined,
         billed: billed.prompt ? { ...billed, provider: provider.id } : undefined, // for its cost (model prices, on the client)
+        usd: usd || undefined, // each request at its own model's price: a subagent's at the subagent's, not the run model's
         tokensPerSec: completionTokens && genSec > 0 ? completionTokens / genSec : undefined,
         ttftMs: ttft,
         thinkMs: rounds.reduce((n, r) => n + (r.thinkMs ?? 0), 0) || undefined,

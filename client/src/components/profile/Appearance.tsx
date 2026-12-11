@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { ImagePlus, Monitor, Moon, Plus, RotateCcw, Sun, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { setTextSize, setTheme, useStore, type Theme } from '@/state/store.ts';
+import { setNotify, setNotifySound, setTextSize, setTheme, useStore, type Theme } from '@/state/store.ts';
+import { askToNotify, notifyAgent, notifyPermission } from '@/lib/notify.ts';
 import {
   CUSTOM,
   DEFAULT_FONT,
@@ -278,6 +279,44 @@ function FontRow({ font }: { font: string }) {
   );
 }
 
+// Agent notifications (lib/notify.ts): on by default, shown only while the user looks elsewhere.
+function NotifyCard() {
+  const on = useStore((s) => s.notify);
+  const sound = useStore((s) => s.notifySound);
+  const [perm, setPerm] = useState(notifyPermission);
+  const turn = async (v: boolean) => {
+    setNotify(v);
+    if (v) await askToNotify();
+    setPerm(notifyPermission());
+  };
+  const blocked = perm === 'denied' ? 'This browser blocks notifications for this site: allow them in the site settings (the lock icon by the address), then reload.' : perm === 'unsupported' ? 'This browser cannot show notifications: only the sound plays.' : '';
+  return (
+    <div className="divide-y rounded-lg border bg-card px-4 shadow-xs">
+      <Row id="notify" label="Agent notifications" help={blocked || 'When an agent run finishes, asks you something or waits for your OK while you are in another tab or app. Clicking one opens that chat.'}>
+        <Switch id="notify" className="shrink-0" checked={on} onCheckedChange={(v) => void turn(v)} />
+      </Row>
+      <Row id="notify-sound" label="Sound" help="A short tone with each notification">
+        <Switch id="notify-sound" className="shrink-0" checked={sound} onCheckedChange={setNotifySound} disabled={!on} />
+      </Row>
+      <Row label="Try it" help={perm === 'default' ? 'The browser asks first whether this site may show notifications.' : 'Shows one now, even with this window in front.'}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="shrink-0"
+          disabled={!on}
+          onClick={async () => {
+            await askToNotify();
+            setPerm(notifyPermission());
+            notifyAgent('Agent finished · Test', 'This is how a finished run is told.', { force: true });
+          }}
+        >
+          Send a test
+        </Button>
+      </Row>
+    </div>
+  );
+}
+
 export function AppearanceSettings() {
   const theme = useStore((s) => s.theme);
   const textSize = useStore((s) => s.textSize);
@@ -315,6 +354,7 @@ export function AppearanceSettings() {
           <Switch id="lite-mode" className="shrink-0" checked={lite} onCheckedChange={setLite} />
         </Row>
       </div>
+      <NotifyCard />
       <BackgroundCard />
       <div className="grid gap-6 md:grid-cols-2">
         <PaletteCard mode="light" />

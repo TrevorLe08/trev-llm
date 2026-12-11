@@ -234,7 +234,7 @@ test('sub_agent gives a job to a helper with the reading tools only, and only it
   };
   const sent = await ask(conv.id, 'Use a subagent: what does main return?'); // the agent gets sub_agent only when asked
   // the page is told of the helper's step while it runs, not only at the end
-  assert.match(sent.text, /"name":"sub_agent"[^\n]*"sub":\{"model":"cheap","steps":\[\{[^\]\n]*"status":"running"/);
+  assert.match(sent.text, /"name":"sub_agent"[^\n]*"sub":\{"id":"\w{8}","model":"cheap","steps":\[\{[^\]\n]*"status":"running"/);
   assert.equal(seen.length, 4); // the run, the helper twice, the run again
   assert.deepEqual(
     seen.map((b) => b.model),
@@ -243,7 +243,7 @@ test('sub_agent gives a job to a helper with the reading tools only, and only it
   assert.deepEqual(seen[1].tools!.map((t) => t.function.name).sort(), ['report', 'ws_list', 'ws_read', 'ws_search']); // nothing that changes, no helper of its own
   assert.equal(seen[1].messages[1].content, 'What does main return? Look in src/main.cpp.');
   assert.match(String(seen[2].messages.at(-1)!.content), /2:   return 1;/); // the helper read the file
-  assert.equal(seen[3].messages.at(-1)!.content, 'main gives back 1 (src/main.cpp:2)');
+  assert.match(String(seen[3].messages.at(-1)!.content), /^\[subagent \w{8}\] main gives back 1 \(src\/main\.cpp:2\)$/); // its id, for a follow-up
   assert.ok(!JSON.stringify(seen[3].messages).includes('return 1;')); // what it read stays out of the run's context
   const answer = await lastReply(conv.id);
   assert.equal(answer.content, 'It gives 1.');
@@ -255,6 +255,35 @@ test('sub_agent gives a job to a helper with the reading tools only, and only it
     [['ws_read', 'done', '{"path":"src/main.cpp"}']],
   );
   assert.match(sub.steps[0].result, /^1: int main\(\) \{/);
+  // once a run of the chat used one, "go on" after a stop still gets sub_agent without naming subagents again
+  seen.length = 0;
+  reply = () => ({ call: { name: 'finish', args: { summary: 'Done.' } } });
+  await ask(conv.id, 'chạy tiếp đi');
+  assert.ok(seen[0].tools!.some((t) => t.function.name === 'sub_agent'));
+});
+
+test('with several subagent models set, the run is told them and picks one per job', async () => {
+  const { setSubChoice, setSubMoreChoices } = await import('../../src/agent/models.ts');
+  setSubChoice({ providerId: 'lm', model: 'cheap' });
+  setSubMoreChoices([{ providerId: 'lm', model: 'strong' }]);
+  try {
+    const conv = await newRun({ agent: { approval: 'all' } });
+    seen.length = 0;
+    reply = (b) => {
+      const n = b.messages.filter((m) => m.role === 'tool').length;
+      if (String(b.messages[0].content).startsWith('You are a helper')) return { call: { name: 'report', args: { findings: 'done' } } };
+      return n ? { call: { name: 'finish', args: { summary: 'Done.' } } } : { call: { name: 'sub_agent', args: { task: 'Refactor main.', model: 'strong' } } };
+    };
+    await ask(conv.id, 'Use a subagent to look at main');
+    const def = seen[0].tools!.find((t) => t.function.name === 'sub_agent')!.function as unknown as { description: string; parameters: { properties: { model: { enum?: string[] } } } };
+    assert.deepEqual(def.parameters.properties.model.enum, ['cheap', 'strong']);
+    assert.match(def.description, /several subagent models \(cheap, strong\)/);
+    assert.doesNotMatch(def.description, /only pass `model` if the user explicitly asked/);
+    assert.deepEqual(seen.map((b) => b.model), ['small', 'strong', 'small']); // the helper ran on the one picked
+  } finally {
+    setSubChoice(null);
+    setSubMoreChoices([]);
+  }
 });
 
 test('DeepSeek is not forced to call a tool, and gets its thinking back with its calls', async () => {

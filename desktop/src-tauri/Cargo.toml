@@ -1,6 +1,6 @@
 [package]
 name = "trev-llm"
-version = "1.6.0"
+version = "1.6.1"
 description = "Trev LLM desktop app"
 license = "MIT"
 edition = "2021"
@@ -11,6 +11,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["unstable"] } # unstable: a second webview in the window (the agent's browser)
 tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2" # an agent run that ended or needs the user (client lib/notify.ts)
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }

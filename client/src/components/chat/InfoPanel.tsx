@@ -169,7 +169,9 @@ export default function InfoPanel({ conversationId, notebook: inPanel, sources: 
   const studio = useStudioSpend(notebookId ?? '', conversationId ?? '');
   // What the replies on screen cost, for those whose model has a price (Models page → its Settings)
   const prices = usePrices();
-  const costs = messages.flatMap((m) => (m.role === 'assistant' ? (replyCost(m.stats, m.model, prices) ?? []) : []));
+  // the reply being written counts as it goes (the server's 'spent' after each request)
+  const liveUsd = useStore((s) => (conversationId && s.streaming?.conversationId === conversationId ? s.streaming.spent?.usd : undefined));
+  const costs = [...messages.flatMap((m) => (m.role === 'assistant' ? (replyCost(m.stats, m.model, prices) ?? []) : [])), ...(liveUsd ? [liveUsd] : [])];
 
   const sections = (
     <>

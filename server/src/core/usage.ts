@@ -12,6 +12,7 @@ export interface Use {
   explicit?: boolean;
   confirmLargePrompt?: boolean;
   bypassScope?: string;
+  studioId?: string | null; // the Studio item a picture or voice is for
 }
 
 const resolveMode = (use: Use) =>
@@ -42,8 +43,8 @@ export function logUsage(use: Use, providerId: string, model: string, t: { input
   const output = Math.round(Math.max(0, Number.isFinite(t.output) ? t.output : 0));
   const picture = Math.round(Math.max(0, Number.isFinite(t.picture ?? 0) ? (t.picture ?? 0) : 0));
   run(
-    'INSERT INTO usage_log (at, provider_id, provider_name, model, kind, input, cached, output, picture, usd, conversation_id, notebook_id, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    Date.now(), providerId, providerName, model, use.kind, input, cached, output, picture, t.usd != null && Number.isFinite(t.usd) ? t.usd : null, use.conversationId ?? null, use.notebookId ?? null, mode,
+    'INSERT INTO usage_log (at, provider_id, provider_name, model, kind, input, cached, output, picture, usd, conversation_id, notebook_id, mode, studio_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    Date.now(), providerId, providerName, model, use.kind, input, cached, output, picture, t.usd != null && Number.isFinite(t.usd) ? t.usd : null, use.conversationId ?? null, use.notebookId ?? null, mode, use.studioId ?? null,
   );
 }
 

@@ -110,13 +110,13 @@ export function geminiOut(u: GenerateContentResponse['usageMetadata']): { output
 
 // One picture from `prompt`, starting from `inputs` when given (an edit). Refused for a cloud provider in local-only
 // mode or a local-only Trev, like every request to a model.
-export async function makeImage(c: ImageChoice, o: { prompt: string; aspect?: Aspect; size?: PictureSize; inputs?: Picture[]; conv?: Pick<ConversationRow, 'id' | 'project_id'> }, signal?: AbortSignal): Promise<Picture> {
+export async function makeImage(c: ImageChoice, o: { prompt: string; aspect?: Aspect; size?: PictureSize; inputs?: Picture[]; conv?: Pick<ConversationRow, 'id' | 'project_id'>; studioId?: string }, signal?: AbortSignal): Promise<Picture> {
   const p = choiceProvider(c);
   assertMayUse(p, o.conv);
   checkPaidRequest(p, { kind: 'image', conversationId: o.conv?.id, isExplicit: true, consumeBypass: true });
   const aspect = o.aspect ?? defaultAspect();
   const inputs = o.inputs ?? [];
-  const use = { kind: 'image' as const, conversationId: o.conv?.id };
+  const use = { kind: 'image' as const, conversationId: o.conv?.id, studioId: o.studioId };
   let bytes: Uint8Array;
   const vendor = vendorOf(p);
   if (apiOf(p, c) === 'gemini') {
