@@ -28,7 +28,6 @@ interface RoleCard {
   per?: string;
   extra?: string;
   offLabel?: string;
-  flexible?: { badge: string; title: string; subtitle: string };
 }
 
 export function useConfiguredRolesCount() {
@@ -139,11 +138,7 @@ export default function RolesOverview({ onOpen }: { onOpen: (tab: PickerTab, opt
       desc: 'Parallel helpers & Ultracode workers',
       icon: Bot,
       choice: agent?.sub,
-      flexible: {
-        badge: 'Flexible',
-        title: 'Flexible (AI-chosen)',
-        subtitle: 'Same model (same / −1 effort) · or model you name',
-      },
+      offLabel: 'Same model',
     },
   ];
 
@@ -182,9 +177,9 @@ export default function RolesOverview({ onOpen }: { onOpen: (tab: PickerTab, opt
                 </div>
                 <p className="truncate text-xs text-muted-foreground">{r.desc}</p>
               </div>
-              <Badge variant={c || r.flexible ? 'secondary' : 'outline'} className={cn('shrink-0 gap-1.5 text-[11px]', c || r.flexible ? 'text-foreground' : 'text-muted-foreground')}>
-                <span className={cn('size-1.5 rounded-full', c || r.flexible ? 'bg-emerald-500' : 'bg-muted-foreground/50')} />
-                {c ? 'Active' : r.flexible ? r.flexible.badge : (r.offLabel ?? 'Off')}
+              <Badge variant={c ? 'secondary' : 'outline'} className={cn('shrink-0 gap-1.5 text-[11px]', c ? 'text-foreground' : 'text-muted-foreground')}>
+                <span className={cn('size-1.5 rounded-full', c ? 'bg-emerald-500' : 'bg-muted-foreground/50')} />
+                {c ? 'Active' : (r.offLabel ?? 'Off')}
               </Badge>
             </div>
 
@@ -200,16 +195,6 @@ export default function RolesOverview({ onOpen }: { onOpen: (tab: PickerTab, opt
                       {provider}
                       {price ? ` · ${price}` : ''}
                     </div>
-                  </div>
-                </>
-              ) : r.flexible ? (
-                <>
-                  <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10">
-                    <Sparkles className="size-4 text-primary" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium">{r.flexible.title}</div>
-                    <div className="truncate text-xs text-muted-foreground">{r.flexible.subtitle}</div>
                   </div>
                 </>
               ) : r.offLabel === 'Same model' ? (

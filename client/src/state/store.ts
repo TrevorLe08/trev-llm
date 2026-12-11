@@ -38,6 +38,7 @@ interface State {
   agentEffort: Effort | ''; // the same for agent runs (up to ultra)
   sidebarWidth: number;
   paramsWidth: number;
+  artifactWidth: number; // a Trev artifact's width the user dragged; 0 = 60% of the place (ChatPage.tsx)
   panelWide: boolean; // a file is read in the right panel made wide (agent/FilesTab.tsx); not kept
   artifactFull: boolean; // Trev artifact expanded over the chat column too (not kept)
   artifactFocus: boolean; // a Trev artifact is open: sidebar collapses out of the way (not kept)
@@ -126,6 +127,7 @@ export const useStore = create<State>()(
       agentEffort: '',
       sidebarWidth: 256,
       paramsWidth: 340, // PanelHeader's PANEL_MIN
+      artifactWidth: 0,
       panelWide: false,
       artifactFull: false,
       artifactFocus: false,
@@ -151,8 +153,8 @@ export const useStore = create<State>()(
     {
       name: 'web-genai',
       version: 3,
-      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates }) =>
-        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates }),
+      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates }) =>
+        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
       // Before v2 a light/dark choice was stored as `dark`. Before v3 Personalization had its own custom instructions:
       // they join the default system prompt too.
@@ -203,6 +205,7 @@ export const toggleSidebar = () =>
       : set((s) => ({ showSidebar: !s.showSidebar }));
 export const setSidebarWidth = (sidebarWidth: number) => set({ sidebarWidth });
 export const setParamsWidth = (paramsWidth: number) => set({ paramsWidth });
+export const setArtifactWidth = (artifactWidth: number) => set({ artifactWidth });
 export const setPanelWide = (panelWide: boolean) => set({ panelWide });
 export const setArtifactFull = (artifactFull: boolean) => set({ artifactFull });
 export const setArtifactFocus = (artifactFocus: boolean) => set({ artifactFocus, sidebarPeek: false });
