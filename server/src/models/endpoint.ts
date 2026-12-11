@@ -132,10 +132,24 @@ export async function geminiSpeak(p: ProviderRow, model: string, voice: string, 
   if (!part?.data) throw new Error(`${p.name} sent no audio`);
   const rate = Number(/rate=(\d+)/.exec(part.mimeType ?? '')?.[1] ?? 24000);
   return {
-    bytes: pcmWav(Buffer.from(part.data, 'base64'), rate),
+    bytes: pcmWav(fadePcm(Buffer.from(part.data, 'base64'), rate), rate),
     input: r.usageMetadata?.promptTokenCount ?? 0,
     output: (r.usageMetadata?.candidatesTokenCount ?? 0) + (r.usageMetadata?.thoughtsTokenCount ?? 0),
   };
+}
+
+// Gemini's clips can stop mid-wave, which clicks loudly as a clip ends or the next one starts: a short fade at each end
+// (and an odd last byte, half a sample, dropped) makes every clip start and end at silence.
+export function fadePcm(pcm: Buffer, rate: number, ms = 25) {
+  const out = Buffer.from(pcm.subarray(0, pcm.length - (pcm.length % 2))); // a copy
+  const n = out.length / 2;
+  const k = Math.min(Math.round((rate * ms) / 1000), Math.floor(n / 2));
+  for (let i = 0; i < k; i++) {
+    const end = (n - 1 - i) * 2;
+    out.writeInt16LE(Math.round((out.readInt16LE(i * 2) * i) / k), i * 2);
+    out.writeInt16LE(Math.round((out.readInt16LE(end) * i) / k), end);
+  }
+  return out;
 }
 
 // 16-bit mono PCM under a WAV header.

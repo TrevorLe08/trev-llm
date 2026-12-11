@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { agentSettings } from '@/lib/approval.ts';
 import HelperChat, { HelperIcon, helperBusy, helperName, useHelpers } from '@/components/agent/HelperChat.tsx';
 import { Button } from '@/components/ui/button';
-import { closeDrawer, setArtifactFull, setParamsWidth, sidebarVisible, toggleParams, useStore } from '@/state/store.ts';
+import { closeDrawer, setArtifactFull, setArtifactWidth, setParamsWidth, sidebarVisible, toggleParams, useStore } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { applyConversationSettings, resume, send } from '@/state/chat.ts';
 import { agentProjectsQuery, conversationQuery, notebooksQuery } from '@/api/queries.ts';
@@ -26,9 +26,11 @@ const CONTINUE = 'Continue the task from where you stopped.';
 
 // / (new chat), /chat/:conversationId, /trevs/:projectId/chat/:conversationId and /notebooks/:notebookId/chat/:conversationId
 // the chat column's least width beside a wide right panel: Agent needs more room (ApprovalPicker); Trev artifact split
-// pins the chat column cleanly to ~380px like Claude Artifacts.
+// gives the artifact 60% of the place, or the width the user dragged (at least ARTIFACT_MIN), the chat column at least
+// TREV_CHAT_WIDTH.
 const CHAT_ROOM = 460;
 const TREV_CHAT_WIDTH = 410;
+const ARTIFACT_MIN = 480;
 
 export function ChatPage() {
   const { conversationId, notebookId } = useParams();
@@ -39,6 +41,7 @@ export function ChatPage() {
   const panelWide = useStore((s) => s.panelWide); // a file open wide in the run panel
   const left = useStore((s) => s.panelSide === 'left'); // the panel on the chat's left
   const sidebarWidth = useStore((s) => s.sidebarWidth);
+  const artifactWidth = useStore((s) => s.artifactWidth);
   const winWidth = useSyncExternalStore((on) => (addEventListener('resize', on), () => removeEventListener('resize', on)), () => innerWidth); // for the panel's widest
   const inAgent = !!useMatch('/agent/*');
   const sidebarOpen = useStore(sidebarVisible); // always called: see Layout
@@ -275,6 +278,12 @@ export function ChatPage() {
           <ChatView conversationId={conversationId} strip={agentBar || undefined} />
         </div>
         {helper && !(paneFull && !narrow) && <HelperChat key={helper.id} call={helper} parent={parentModel} onBack={() => openHelper(null)} />}
+        {!inNotebook && !narrow && showParams && !paneFull && trevFixedSplit && (() => {
+          const room = winWidth - (sidebarOpen ? sidebarWidth : 0);
+          const max = Math.max(ARTIFACT_MIN, room - TREV_CHAT_WIDTH);
+          const value = Math.min(max, Math.max(ARTIFACT_MIN, artifactWidth || room * 0.6)); // as the panel's width below
+          return <ResizeHandle label="Artifact width" edge={left ? 'right' : 'left'} value={value} onChange={setArtifactWidth} min={ARTIFACT_MIN} max={max} reset={0} />;
+        })()}
         {!inNotebook && !narrow && showParams && !paneFull && !trevFixedSplit && <ResizeHandle label="Info panel width" edge={left ? 'right' : 'left'} value={paramsWidth} onChange={setParamsWidth} min={PANEL_MIN} max={Math.max(560, winWidth - (sidebarOpen ? sidebarWidth : 0) - CHAT_ROOM)} reset={PANEL_MIN} />}
         {/* Stays mounted so closing can animate; inert while closed so it is out of the tab order. */}
         {!inNotebook && narrow && (
@@ -291,7 +300,7 @@ export function ChatPage() {
                 : paneFull
                   ? undefined
                   : trevFixedSplit
-                    ? `max(480px, calc(100% - ${TREV_CHAT_WIDTH}px))`
+                    ? `max(${ARTIFACT_MIN}px, min(${artifactWidth ? `${artifactWidth}px` : '60%'}, calc(100% - ${TREV_CHAT_WIDTH}px)))`
                     : panelWide || browserShown
                       ? `min(max(${paramsWidth}px, 60vw), calc(100% - ${CHAT_ROOM}px))`
                       : `min(${paramsWidth}px, max(${PANEL_MIN}px, calc(100% - ${CHAT_ROOM}px)))`,

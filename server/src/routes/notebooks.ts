@@ -11,8 +11,8 @@ import { MAX_SOURCES, addNote, getNotebook, keepNoteVersion, notebookSources, no
 import { checkPaidRequest } from '../chat/paid-guard.ts';
 import { assertMayUse, localOnlyMode } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
-import { attachment, deckPptx, fileName, layoutDeck, LOOKS, slidePng, type Deck } from '../chat/slides.ts';
-import { audioDir, continueStudio, dropAudio, dropPictures, EditedCard, KINDS, picturesDir, POSTER_STYLES, recordAgain, retryStudio, reviseSlide, undoRevise, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
+import { attachment, deckPptx, fileName, layoutDeck, LOOKS, slidePng, type Deck, type Pictures } from '../chat/slides.ts';
+import { audioDir, continueStudio, dropAudio, dropPictures, EditedCard, KINDS, pictureName, picturesDir, POSTER_STYLES, recordAgain, retryStudio, reviseSlide, undoRevise, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
 import { compareAction, CompareAction, compareNote, CompareStart, reconcileColumn, startCompare, suggestColumns, suggestQuestions } from '../chat/compare.ts';
 import { OutlineAsk, ResearchStart, retryResearch, setMade, startResearch, suggestOutline } from '../chat/research.ts';
 import { joinSounds } from '../chat/speech.ts';
@@ -497,26 +497,33 @@ function deckOf(notebookId: string, outputId: string) {
   const o = studioOutputs(getNotebook(notebookId).id).find((x) => x.id === outputId);
   // a video's slides show once made, also while (or after failing) to read them aloud
   if (!((o?.kind === 'slides' && o.status === 'done') || o?.kind === 'video') || !o.content?.slides) throw new HttpError(404, 'Slides not found');
-  return { title: o.title, deck: o.content as unknown as Deck };
+  const deck = o.content as unknown as Deck;
+  // its drawn pictures, for the .pptx and the slide images
+  const picture: Pictures = (i, k) => {
+    const ext = k ? deck.slides[i]?.more?.[k - 1] : deck.slides[i]?.picture;
+    const file = ext && /^(png|jpeg|webp)$/.test(ext) && path.join(picturesDir(o.id), `${pictureName(i, k)}.${ext}`);
+    return file && existsSync(file) ? readFileSync(file) : null;
+  };
+  return { title: o.title, deck, picture };
 }
 
 notebooks.get('/:id/studio/:outputId/slides.pptx', async (req, res) => {
-  const { title, deck } = deckOf(req.params.id, req.params.outputId);
+  const { title, deck, picture } = deckOf(req.params.id, req.params.outputId);
   res.set({
     'Content-Type': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     'Content-Disposition': attachment(fileName(title, 'pptx')),
     'X-Content-Type-Options': 'nosniff',
   });
-  res.send(await deckPptx(deck));
+  res.send(await deckPptx(deck, picture));
 });
 
 // Slide n as an image; 1 is the title slide.
-notebooks.get('/:id/studio/:outputId/slides/:n.png', (req, res) => {
-  const { deck } = deckOf(req.params.id, req.params.outputId);
-  const slide = layoutDeck(deck)[Number(req.params.n) - 1];
+notebooks.get('/:id/studio/:outputId/slides/:n.png', async (req, res) => {
+  const { deck, picture } = deckOf(req.params.id, req.params.outputId);
+  const slide = layoutDeck(deck, picture)[Number(req.params.n) - 1];
   if (!slide) throw new HttpError(404, 'Slide not found');
   res.set({ 'Content-Type': 'image/png', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=31536000, immutable' });
-  res.send(slidePng(slide));
+  res.send(await slidePng(slide));
 });
 
 // Renames an output, records the Studio item made from a research report section's suggestion, saves the cards of a deck of flashcards as edited in the app (added, changed, deleted), or gives a
@@ -575,11 +582,13 @@ notebooks.get('/:id/studio/:outputId/narration/:n', (req, res) => {
   res.sendFile(file);
 });
 
-// The picture drawn for slide n of a deck (0 is the first slide after the cover).
+// The picture drawn for slide n of a deck (0 is the first slide after the cover); n-k: item k's of a pictures slide.
 notebooks.get('/:id/studio/:outputId/picture/:n', (req, res) => {
   const o = studioOutputs(getNotebook(req.params.id).id).find((x) => x.id === req.params.outputId);
-  const s = (o?.content as unknown as Deck | null)?.slides?.[Number(req.params.n)];
-  const file = o && s?.picture && /^(png|jpeg|webp)$/.test(s.picture) && path.join(picturesDir(o.id), `${Number(req.params.n)}.${s.picture}`);
+  const [n, k] = (/^(\d+)(?:-([1-3]))?$/.exec(req.params.n) ?? []).slice(1).map(Number);
+  const s = (o?.content as unknown as Deck | null)?.slides?.[n];
+  const ext = k ? s?.more?.[k - 1] : s?.picture;
+  const file = o && ext && /^(png|jpeg|webp)$/.test(ext) && path.join(picturesDir(o.id), `${pictureName(n, k)}.${ext}`);
   if (!file || !existsSync(file)) throw new HttpError(404, 'No such picture');
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=3600' });
   res.sendFile(file);

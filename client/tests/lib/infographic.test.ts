@@ -103,12 +103,12 @@ test('layout: every style, and every layout of a part, inside the poster, which 
   const base = planSections(full, icon);
   for (const variant of ['grid', 'list', 'trio', 'timeline', 'numbered', 'spotlight']) {
     const s: Section[] = [{ key: 'g', heading: 'Ý', variant, points: [point(1), { ...point(2), verified: false }, point(3)] }];
-    const l = layoutPoster(minimal, 'dashboard', s, {}, measure);
+    const l = layoutPoster(minimal, 'fresh', s, {}, measure);
     assert.ok(inside(l), variant);
     assert.equal(of(l.items, 'mark').length, 1, variant); // the unverified point
   }
-  for (const variant of ['across', 'down']) assert.ok(inside(layoutPoster(full, 'report', [{ key: 's', heading: 'B', variant, steps: full.steps!.items }], {}, measure)), variant);
-  assert.ok(inside(layoutPoster(full, 'midnight', [{ key: 'c', heading: 'C', variant: 'table', compare: full.compare }], {}, measure)));
+  for (const variant of ['across', 'down']) assert.ok(inside(layoutPoster(full, 'warm', [{ key: 's', heading: 'B', variant, steps: full.steps!.items }], {}, measure)), variant);
+  assert.ok(inside(layoutPoster(full, 'neon', [{ key: 'c', heading: 'C', variant: 'table', compare: full.compare }], {}, measure)));
   assert.ok(base.length > 0);
 });
 
@@ -118,7 +118,7 @@ test('layout: parts that fit half the page two to a row, ending level; one too w
     { key: 'b', heading: 'B', variant: 'list-grid-candy-card-lite', antv: { data: { items: [] } } },
     { key: 'c', heading: 'C', variant: 'chart-bar-plain-text', antv: { data: { items: [] } } },
   ];
-  const l = layoutPoster(minimal, 'dashboard', s, { b: { w: 420, h: 300 }, c: { w: 760, h: 200 } }, measure);
+  const l = layoutPoster(minimal, 'fresh', s, { b: { w: 420, h: 300 }, c: { w: 760, h: 200 } }, measure);
   const half = (WIDTH - 96 - 24) / 2;
   const panels = of(l.items, 'rect').filter((r) => r.fill === 'panel');
   assert.deepEqual(panels.map((p) => Math.round(p.w)), [half, half, WIDTH - 96]);
@@ -128,26 +128,26 @@ test('layout: parts that fit half the page two to a row, ending level; one too w
   assert.ok(Math.abs(b.y + b.h / 2 - (panels[1].y + panels[1].h / 2)) < 30); // its card kept in the middle
   assert.ok(panels[2].y > panels[0].y + panels[0].h);
   // a part that fits half the page with none beside it goes across, an AntV grid in its three-column design
-  const lone = layoutPoster(minimal, 'dashboard', s.slice(0, 1), {}, measure);
+  const lone = layoutPoster(minimal, 'fresh', s.slice(0, 1), {}, measure);
   assert.equal(Math.round(of(lone.items, 'rect').find((r) => r.fill === 'panel')!.w), WIDTH - 96);
   // an AntV card is never shrunk to save height: only to fit the width
-  const tall = layoutPoster(minimal, 'dashboard', [{ ...s[2], key: 't' }], { t: { w: 900, h: 2000 } }, measure);
+  const tall = layoutPoster(minimal, 'fresh', [{ ...s[2], key: 't' }], { t: { w: 900, h: 2000 } }, measure);
   assert.equal(Math.round(of(tall.items, 'embed')[0].h), Math.round(2000 * Math.min((WIDTH - 96 - 40) / 900, 1.15)));
   // two halves of very different heights would leave half a panel empty: each goes across
-  const uneven = layoutPoster(minimal, 'dashboard', s.slice(0, 2), { b: { w: 420, h: 60 } }, measure);
+  const uneven = layoutPoster(minimal, 'fresh', s.slice(0, 2), { b: { w: 420, h: 60 } }, measure);
   assert.deepEqual(of(uneven.items, 'rect').filter((r) => r.fill === 'panel').map((p) => Math.round(p.w)), [WIDTH - 96, WIDTH - 96]);
   // an AntV card that would be shrunk in half the page goes across
-  const shrunk = layoutPoster(minimal, 'dashboard', s.slice(0, 2), { b: { w: 560, h: 300 } }, measure);
+  const shrunk = layoutPoster(minimal, 'fresh', s.slice(0, 2), { b: { w: 560, h: 300 } }, measure);
   assert.equal(of(shrunk.items, 'rect').filter((r) => r.fill === 'panel').length, 2);
   assert.ok(of(shrunk.items, 'rect').filter((r) => r.fill === 'panel').every((p) => Math.round(p.w) === WIDTH - 96));
 });
 
 test('layout: the headline numbers, a percentage as a ring; unverified ones marked; the sources once each with their pages', () => {
   const s = planSections(full, icon);
-  const l = layoutPoster(full, 'report', s, sizes(s), measure);
+  const l = layoutPoster(full, 'warm', s, sizes(s), measure);
   assert.deepEqual(of(l.items, 'ring').map((r) => r.pct), [0.95]);
   const bad = { ...full, charts: [{ ...full.charts![0], verified: false }] };
-  const marks = (d: InfographicContent) => of(layoutPoster(d, 'report', planSections(d, icon), sizes(s), measure).items, 'mark').length;
+  const marks = (d: InfographicContent) => of(layoutPoster(d, 'warm', planSections(d, icon), sizes(s), measure).items, 'mark').length;
   assert.equal(marks(bad), marks(full) + 1); // the chart too
   const footer = of(l.items, 'text').filter((t) => t.size === 15 && t.weight === 400 && t.color === 'muted').at(-1)!;
   assert.deepEqual(footer.lines, ['a.pdf, pages 2, 5']);
@@ -156,14 +156,14 @@ test('layout: the headline numbers, a percentage as a ring; unverified ones mark
   assert.equal(pills.length, s.filter((x) => x.heading).length);
   assert.deepEqual(pills.slice(0, 2).map((p) => p.fill), ['accent', 'accent2']);
   // one number is not stretched across the page: it sits in the middle
-  const one = layoutPoster({ ...minimal, stats: [full.stats[0]] }, 'dashboard', planSections(minimal, icon), {}, measure);
+  const one = layoutPoster({ ...minimal, stats: [full.stats[0]] }, 'fresh', planSections(minimal, icon), {}, measure);
   const value = of(one.items, 'text').find((t) => t.lines[0] === '32 bit')!;
   assert.equal(value.x, WIDTH / 2);
 });
 
 test('layout: insights labels its parts with their number, on the side of their column, and has no cards', () => {
   const s = planSections(full, icon);
-  const l = layoutPoster(full, 'insights', s, sizes(s), measure);
+  const l = layoutPoster(full, 'whiteboard', s, sizes(s), measure);
   const labels = of(l.items, 'text').filter((t) => t.spacing === 4);
   assert.deepEqual(labels.map((t) => t.lines[0].slice(0, 2)), s.map((_, i) => String(i + 1).padStart(2, '0')));
   assert.equal(of(l.items, 'rect').filter((r) => r.fill === 'panel').length, 0);

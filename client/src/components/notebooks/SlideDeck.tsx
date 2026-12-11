@@ -11,7 +11,7 @@ import { guard } from '@/state/store.ts';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { HtmlSlide, LOOKS, type DeckView } from '@/components/notebooks/HtmlSlide.tsx';
+import { HtmlSlide, LOOKS, lookName, type DeckView } from '@/components/notebooks/HtmlSlide.tsx';
 
 const WIDTH = 1920; // pixels of a saved slide
 const saveAs = (blob: Blob, name: string) => downloadBlob(name, blob);
@@ -128,7 +128,7 @@ export function SlideDeck({ deck, onStyle, onRevise, onUndo }: { deck: DeckView;
         )}
         <span className="flex-1" />
         {onStyle && (
-          <Select value={deck.style ?? 'classic'} onValueChange={onStyle} disabled={!!saving}>
+          <Select value={lookName(deck.style, deck.title)} onValueChange={onStyle} disabled={!!saving}>
             <SelectTrigger size="sm" aria-label="Style" title={deck.slides.some((s) => s.picture) ? 'Pictures keep the style they were drawn in' : undefined}>
               <SelectValue />
             </SelectTrigger>

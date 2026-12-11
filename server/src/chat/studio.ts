@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { all, DATA_DIR, get, run, type ConversationRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import { pageAt } from '../core/documents.ts';
 import { friendlyError, HttpError, isSafeId, outOfCredit, transient } from '../core/http.ts';
-import { defaultVoices, heygenVoicesOf, speak, voiceChoice, voiceOf, voicesFor, type Sound } from './speech.ts';
+import { defaultVoices, heygenVoicesOf, speak, speechMarks, voiceChoice, voiceOf, voicesFor, type Sound, type SpeechMarks } from './speech.ts';
 import { imageChoice, makeImage } from './images.ts';
 import { choiceProvider } from '../models/endpoint.ts';
 import { settingsFor } from '../models/model-settings.ts';
@@ -20,7 +20,7 @@ import type { Entry } from '../tools/index.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
 import { estTokens } from './context.ts';
 import { markdownDeck, SLIDES_FORMAT } from './office.ts';
-import { LOOKS, type Deck, type DeckSlide, type Look } from './slides.ts';
+import { LOOKS, lookName, type Deck, type DeckSlide, type Look } from './slides.ts';
 import { mathAsText } from './latex-text.ts';
 import { notebookSources, readable, type Source } from './notebooks.ts';
 import { fileBudget, fn } from './projects.ts';
@@ -51,7 +51,7 @@ const TOPIC_MIN_SCORE = 0.3; // of the best passage's score, for the passages th
 // What the person chose in the Studio dialog; all optional (the dialog's defaults). count: how many cards or questions
 // (kinds with `counts`); language: a language name, none = the sources' own; topic: what to focus on, in their words;
 // sources: the ids to use, none = the ticked ones; ui: Interactive answers is on, so reports may hold ```ui blocks.
-export const POSTER_STYLES = ['dashboard', 'report', 'insights', 'midnight', 'pastel', 'editorial', 'pop', 'forest', 'ocean', 'blueprint', 'minimal'] as const; // an infographic's styles (client lib/infographic.ts STYLES)
+export const POSTER_STYLES = LOOKS; // an infographic's styles: the slides' looks (client lib/infographic.ts STYLES draws them)
 export const StudioOptions = z.object({
   count: z.enum(['brief', 'fewer', 'standard', 'more']).optional(), // brief: a video of about a minute (any other kind: standard)
   difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
@@ -401,38 +401,46 @@ const DELIVERY =
   'No filler ("in this part we will look at", "it is important to note", "great question"), no reading out headings or lists: every sentence teaches something or moves the story on.';
 // The slide layouts a deck picks from (slides and video alike; how each is written: SLIDES_FORMAT).
 const LAYOUTS_ASK =
-  'Pick each slide\'s layout from its content, so the deck does not look the same slide after slide: a process or an order as a numbered list, two things set against each other as two ### columns, items with the same attributes as a table, ' +
-  'figures from the sources as big numbers, a definition or a key sentence as a > quote, one striking idea as a big statement (one short sentence alone), a question to think about as a ## title ending with "?", code as a code block, 2 to 4 short ideas as cards, a new part as a divider; plain bullets only when none of these fits. ' +
+  'Pick each slide\'s layout from its content, so the deck does not look the same slide after slide: a process or an order as a numbered list, two things set against each other as two ### columns, items with the same attributes as a table (✓ and ✗ for good and bad cells), ' +
+  'figures from the sources as big numbers or a chart, a definition or a key sentence as a > quote, one striking idea as a big statement (one short sentence alone) or a split, a question to think about as a ## title ending with "?", code as a code block (with notes beside it on the lines that matter), a new part as a divider; ' +
+  'and with a Layout: line: the parts of the talk as an agenda after the first slide, dated events as a timeline, the stages of learning as a roadmap, a loop as a cycle, layers as a stack, a whole and its parts as a hub, kinds of a thing as a tree, two criteria as a matrix, shares of one whole as parts, a change as change (Before, After), what two things share as a venn, many short examples as icons, one main point and smaller ones as bento, a question to check understanding as a quiz, the key points to remember near the end as takeaways; plain bullets only when none of these fits. ' +
   'Big numbers are figures only (a number with its unit, like 66 or 9%); a formula is a big statement or a $$…$$ line alone. ' +
-  'On some slides (not all) add a Tip:, Warning: or Think: box where a hint, the usual mistake or a question to think about helps the student. Keep table cells to a few words: the explanation goes in Note:. ' +
+  'On some slides (not all) add a Tip:, Warning: or Think: box where a hint, the usual mistake or a question to think about helps the student. Keep table cells and items to a few words: the explanation goes in Note:. ' +
   'Before the first slide put an Icons: line, and give every content slide an Icon: that fits it. On the slides write maths in LaTeX between $…$ (Note: says it in words). ';
 // A deck's format, picked in Studio: slides behind a speaker who explains them, or slides that explain themselves.
 const FORMAT_ASK = {
   presenter: ' Presenter format, shown behind a speaker: slide titles of at most 7 words, at most 3 or 4 bullets of a few words each, and the explanation in Note:.',
   detailed: ` Detailed format, read on its own with no one presenting: each bullet a full sentence that explains its point (at most ${MAX_BULLET} characters), callouts where they help, and Note: for what a reader may want added.`,
 };
-// A deck's pictures, only when there is a model to draw them (the Image tab): each a scene with no text, so nothing is misspelt.
+// A deck's pictures, only when there is a model to draw them (the Image tab): each shows how the idea works (an action, a
+// before and after), with a few short quoted labels at most, so little can be misspelt.
 const picturesMax = (o: StudioOptions) => (o.pictures === 'more' ? 12 : 6);
 const imageAsk = (o: StudioOptions) =>
   imageChoice()
-    ? ` Pictures: an illustration can be drawn for up to ${picturesMax(o)} slides. ${o.pictures === 'more' ? 'Use them on most slides where a picture shows the idea' : 'On the slides a picture helps most (the hook, an idea that can be shown, a big statement)'}, add a line \`Image: …\` describing in English one picture that shows what that slide teaches, so a learner who looks at it sees the idea: ` +
-      'the real thing it is about when it can be seen (a pharmacist checking a pill bottle against a prescription, the four chambers of a heart, a laptop running a program next to its output), or else a simple diagram of it made of shapes, arrows and colours (memory as a row of boxes with the last one marked red as the end; a tree of circles; two stacks side by side, one taller). ' +
-      'Never a metaphor from another world (beads, ribbons, paths, doors, toolboxes, suitcases): it reads as decoration and teaches nothing. Draw an idea the same way each time it comes back in the deck (memory is always that row of boxes). ' +
-      'Never words, letters, numbers or code in it (they come out misspelled), and none on tables or code slides: leave a slide without a picture rather than give it a vague one.'
+    ? ` Pictures: an illustration can be drawn for up to ${picturesMax(o)} slides. ${o.pictures === 'more' ? 'Use them on most slides where a picture shows the idea' : 'On the slides a picture helps most (the hook, an idea that can be shown, a big statement)'}, add a line \`Image: …\` describing in English, in at most 500 characters, one picture that shows how what that slide teaches works, so a learner who looks at it understands it: ` +
+      'show an action or a change, never objects standing still: a before and after, the step that matters highlighted in one accent colour, or what something costs (a direct jump against a walk through every step). Never repeat the slide\'s words: the picture shows why or how. ' +
+      'Say the layout: what is on the left and on the right, where each arrow goes, what is highlighted. ' +
+      'It may hold at most 4 labels, each 1 to 3 words or a name from the code (\'head\', \'next\', \'nullptr\', \'arr[2]\'), written in single quotes; never a sentence, a line of code or a formula. ' +
+      'For the hook and a new idea, a real-life scene whose every part stands for one part of the idea and carries its label, best the one the narration of that slide tells (a row of cinema seats, the third labelled \'arr[2]\', a viewer walking straight to it; train cars joined by couplings, the first labelled \'head\', a conductor walking through each car), with ordinary things, never a logo or brand. ' +
+      'For how something works step by step (inserting a node, moving a pointer), a diagram of a few big shapes and arrows with its labels instead. Never a decoration that stands for nothing (beads, ribbons, paths, doors). ' +
+      'Draw an idea the same way each time it comes back in the deck (a node is always a box of two parts, its value and a \'next\' arrow; yellow is the one looked at, red is removed or wrong). ' +
+      'None on tables or code slides: leave a slide without a picture rather than give it a vague one.'
     : '';
 // An infographic's style: picked in Studio, or left to the model.
 const posterAsk = (o: StudioOptions) =>
   o.poster && o.poster !== 'auto'
     ? ''
-    : ' "style": the poster\'s look, what fits the subject and its audience: "dashboard" (white cards of charts and figures on a light page, for data and overviews), "report" (outlined cards with pill headings on cream, for processes, progress and studies), "insights" (a bold title and numbered sections on squared paper, for a few striking facts), "midnight" (glowing colours on dark navy, for tech, computing and data), "pastel" (soft colours, friendly, for beginners and everyday topics), "editorial" (black, white and red, like a newspaper, for history, society and arguments), "pop" (bright and bold, for a lively subject or a young audience), "forest" (greens on a light page, for nature, biology, health and the environment), "ocean" (blues with outlined cards, for geography, physics and step-by-step processes), "blueprint" (white on blueprint blue with squared paper, for engineering, systems and how things work), "minimal" (black and white with one blue, for business, design and clear comparisons).';
+    : ` "style": the poster's look, what fits the subject and its audience, one of ${LOOKS.join('|')}. ${LOOK_HINTS}`;
 
 // How the slides look: picked in Studio, or left to the model, who knows the subject (the deck's Style: line).
+// the looks, what each is like and what it suits: slides and infographics pick from the same ones
+const LOOK_HINTS =
+  'whiteboard: hand-drawn on a white grid, like a teacher at a board (maths, science, programming); ' +
+  'warm: cosy orange and cream (history, literature, everyday life); fresh: light mint and sky blue (beginners, biology, anything); pastel: soft pink and lavender, cute (young learners, friendly topics); earthy: muted sage and terracotta (nature, humanities, calm topics); ' +
+  'bold: thick black outlines, hard shadows, tomato red and cobalt (lively topics, a young audience, strong claims); swiss: off-white, black type and one blue on a precise grid (business, design, a few strong ideas); neon: dark navy with glowing cyan (computing, data, technology); ' +
+  'blueprint: a white grid on blueprint blue (engineering, systems, how things work); chalk: chalk on a green board (school lessons, maths).';
 const lookAsk = (o: StudioOptions) =>
-  o.look && o.look !== 'auto'
-    ? ''
-    : ` Before the first slide put a Style: line picking how the slides look, what fits the subject and its audience: ${LOOKS.join('|')}. classic: clean and calm, for anything; whiteboard: hand-drawn, like a teacher at a board (maths, science, programming); ` +
-      'neon: dark and techy (computing, data, technology); editorial: a magazine, with serif type (history, literature, society, business); pop: bold and playful, thick outlines and bright colours (young audiences, lively topics); ' +
-      'chalkboard: chalk on a green board (school lessons, maths); blueprint: white lines on blue, like a technical drawing (engineering, architecture, systems); notebook: lined school paper (study notes, revision); minimal: black on white with big type (design, business, a few strong ideas); glass: soft colour glows and frosted cards (products, modern topics, overviews).';
+  o.look && o.look !== 'auto' ? '' : ` Before the first slide put a Style: line picking how the slides look, what fits the subject and its audience: ${LOOKS.join('|')}. ${LOOK_HINTS}`;
 const podcastAsk = (o: StudioOptions) => {
   const n = podcastSpeakers(o);
   const guests = n - 1 === 1 ? 'a guest who knows the subject well' : `${n - 1} guests, one who knows the subject well and the ${n - 1 === 2 ? 'other who asks' : 'others who ask'} what a student would ask, gives their own take or an example`;
@@ -651,9 +659,9 @@ export const KINDS: Record<string, Kind> = {
           const deck = { ...markdownDeck(v.markdown), title: v.title };
           const long = deck.slides.flatMap((s) => (s.body ? [] : s.bullets)).find((b) => b.length > MAX_BULLET);
           if (long) throw new Error(`a bullet is longer than ${MAX_BULLET} characters ("${long.slice(0, 40)}…"): keep to about 7 words and put the rest in Note:`);
-          const layouts = new Set(deck.slides.map((s) => s.body?.k ?? (s.bullets.length ? 'bullets' : 'divider')));
+          const layouts = new Set(deck.slides.map((s) => s.layout ?? s.body?.k ?? (s.bullets.length ? 'bullets' : 'divider')));
           if (deck.slides.length >= VARIED_FROM && layouts.size < VARIED_LAYOUTS)
-            throw new Error(`every slide has the same layout (${[...layouts].join(', ')}): use at least ${VARIED_LAYOUTS} kinds, each slide the one its content fits (steps, two columns, table, big numbers, quote, divider)`);
+            throw new Error(`every slide has the same layout (${[...layouts].join(', ')}): use at least ${VARIED_LAYOUTS} kinds, each slide the one its content fits (steps, two columns, table, big numbers, quote, divider, or a Layout: such as timeline, hub, cycle, takeaways)`);
           return deck;
         } catch (err) {
           ctx.addIssue({ code: 'custom', path: ['markdown'], message: (err as Error).message });
@@ -661,7 +669,7 @@ export const KINDS: Record<string, Kind> = {
         }
       }),
     example:
-      '{"title": "a short title for the deck", "markdown": "Theme: ocean\\n\\n## The problem\\nIcon: target\\n- a short point\\n- another point\\nNote: what to say about this slide\\n\\n## How it works\\n1. first step\\n2. second step\\nNote: what to say\\n\\n## Conclusion\\n- the key point\\nNote: what to say"}',
+      '{"title": "a short title for the deck", "markdown": "## The problem\\nIcon: target\\n- a short point\\n- another point\\nNote: what to say about this slide\\n\\n## How it works\\n1. first step\\n2. second step\\nNote: what to say\\n\\n## Conclusion\\n- the key point\\nNote: what to say"}',
   },
   podcast: {
     label: 'Podcast',
@@ -937,6 +945,7 @@ export async function recordPodcast(id: string, p: Podcast, o: StudioOptions, si
 // ---------- a video's narration: one clip per slide in data/studio-audio/<output id>/<n>.<ext>, the cover first ----------
 export interface Video extends Deck {
   narration?: number[]; // ms of each clip, once read aloud: the title over the cover, then each slide's note
+  marks?: (SpeechMarks | null)[]; // where each clip speaks and pauses (a WAV's): the subtitles follow them
   audio?: 'mp3' | 'wav';
   voiceModel?: string;
   voice?: string;
@@ -957,6 +966,7 @@ export async function narrateVideo(id: string, v: Video, o: StudioOptions, signa
   let mime: Sound['mime'] | undefined;
   const texts = narrationOf(v);
   const narration: number[] = [];
+  const marks: (SpeechMarks | null)[] = [];
   for (const [i, text] of texts.entries()) {
     run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Recording ${i + 1}/${texts.length}`, Date.now(), id);
     const s = await speak(choice, voice, text, signal, use, conv);
@@ -964,11 +974,13 @@ export async function narrateVideo(id: string, v: Video, o: StudioOptions, signa
     mime = s.mime;
     writeFileSync(path.join(audioDir(id), `${i}.${mime === 'audio/wav' ? 'wav' : 'mp3'}`), s.bytes);
     narration.push(s.ms);
+    marks.push(s.mime === 'audio/wav' ? speechMarks(s.bytes) : null);
   }
-  return { ...v, narration, audio: mime === 'audio/wav' ? 'wav' : 'mp3', voiceModel: choice.model, voice };
+  return { ...v, narration, marks, audio: mime === 'audio/wav' ? 'wav' : 'mp3', voiceModel: choice.model, voice };
 }
 
-// ---------- a deck's pictures: data/studio-pictures/<output id>/<slide index>.<ext> ----------
+// ---------- a deck's pictures: data/studio-pictures/<output id>/<slide index>.<ext>, a pictures slide's others <slide index>-<k>.<ext> ----------
+export const pictureName = (slide: number, k = 0) => (k ? `${slide}-${k}` : String(slide));
 const PICTURES_DIR = path.resolve(DATA_DIR, 'studio-pictures');
 export const picturesDir = (id: string) => {
   if (!isSafeId(id)) throw new HttpError(400, 'Invalid output id');
@@ -981,42 +993,48 @@ export const dropPictures = (id: string) => {
   rmSync(picturesDir(id), { recursive: true, force: true });
 };
 if (existsSync(PICTURES_DIR)) for (const d of readdirSync(PICTURES_DIR)) if (!get('SELECT 1 FROM studio_outputs WHERE id = ?', d)) dropPictures(d);
-// A picture drawn in the deck's look, never with text in it (a model misspells it).
+// A picture drawn in the deck's look, its only text a few short quoted labels (a model misspells more).
+// Its subject fills the frame (FILL): "plenty of empty space" drew a tiny diagram lost in a big white card.
 const DRAW_STYLE: Record<Look, string> = {
-  classic: 'A clean, friendly flat vector illustration with soft colours on a plain white background, with plenty of empty space.',
-  whiteboard: 'A clean hand-drawn sketch illustration: black ink lines with a few soft colour accents, on a plain white background, with plenty of empty space.',
-  neon: 'Glowing neon line art in cyan and violet on a plain near-black background, minimal and futuristic, with plenty of empty space.',
-  editorial: 'An elegant editorial illustration in ink and muted watercolour on plain cream paper, like a magazine, with plenty of empty space.',
-  pop: 'A bold pop-art comic illustration: thick black outlines, flat bright colours (pink, yellow, cyan), on a plain light background.',
-  chalkboard: 'A chalk drawing on a dark green school chalkboard: white and soft yellow chalk lines, slightly smudged, with plenty of empty space.',
-  blueprint: 'A technical blueprint drawing: thin white lines on a plain blueprint-blue background, precise and schematic, with plenty of empty space.',
-  notebook: "A friendly doodle in blue ballpoint pen with a little red, on plain white paper, like a student's notebook sketch, with plenty of empty space.",
-  minimal: 'A minimal flat illustration of simple geometric shapes in black and one red accent, on a plain white background, with lots of empty space.',
-  glass: 'A soft modern 3D illustration of frosted glass shapes with gentle pink, blue and violet gradients, on a plain very light background, with plenty of empty space.',
+  whiteboard: "A hand-drawn sketch-note illustration: confident black ink lines with loose watercolour fills in sage green, sky blue and warm yellow, on a clean white background, like a teacher's explainer video.",
+  warm: 'A cosy storybook illustration in soft watercolour and coloured pencil, warm orange, cream and brown tones, rounded friendly shapes, on a warm cream background.',
+  fresh: 'A light, airy watercolour illustration in mint green and sky blue with a soft paper texture, on a near-white background.',
+  pastel: 'A cute illustration in soft pastel pink, lavender and baby blue, rounded shapes and a few small sparkles, on a light pink background.',
+  earthy: 'A calm gouache illustration in muted Morandi tones (sage green, dusty terracotta, warm grey) with a soft paper texture, on a warm beige background.',
+  bold: 'A bold neo-brutalist poster illustration: thick black outlines, flat tomato red, cobalt blue and lemon yellow, hard offset shadows, on an off-white background.',
+  swiss: 'A Swiss-style geometric illustration: flat shapes in Klein blue and black on an off-white background, on a precise grid, no shading.',
+  neon: 'A glowing neon line illustration in cyan and violet on a deep navy background with a faint grid, futuristic.',
+  blueprint: 'A technical blueprint drawing: crisp white lines on blueprint blue with a faint grid, precise and schematic.',
+  chalk: 'A chalk drawing on a dark green chalkboard: white and pastel chalk lines, slightly smudged, with chalk dust.',
 };
-const NO_TEXT = ' Absolutely no words, letters, numbers, labels or code anywhere in the picture. The scene: ';
+const FILL = (aspect: string) => ` Landscape ${aspect}. The subject is drawn large and fills most of the picture, edge to edge with only a small margin; a diagram's shapes are big and bold, never a small figure in the middle of empty space. No border, frame or card drawn around it.`;
+const LABELS = ' One clear focal point and at most about 6 parts, with thick lines that read when the picture fills half a slide. The only text in it is the labels in single quotes below, copied letter for letter in large, clear handwriting; no other words, letters, numbers or code anywhere. The scene: ';
 
 // Draws the slides' Image: lines with the Image tab's model (none picked: the deck stays as it is). A picture that fails
 // is left out, the slide shows without it: only stopping throws. One already drawn is kept. Once the model is out of
 // credit or quota (or fails twice running) there is no other model to fall back on: the rest of the deck goes without.
 export async function illustrate<T extends Deck>(id: string, deck: T, o: StudioOptions, signal: AbortSignal): Promise<T> {
   const choice = imageChoice();
-  const want = deck.slides.flatMap((s, i) => (s.image ? [i] : [])).slice(0, picturesMax(o));
+  // k 0: the slide's picture; 1 on: the other items' of a pictures slide
+  const want = deck.slides.flatMap((s, i) => [s.image, ...(s.images ?? [])].flatMap((scene, k) => (scene ? [{ i, k, scene }] : []))).slice(0, picturesMax(o));
   if (!choice || !want.length) return deck;
   const row = get<{ conversation_id: string | null }>('SELECT conversation_id FROM studio_outputs WHERE id = ?', id);
   const conv = convOf(row?.conversation_id);
   mkdirSync(picturesDir(id), { recursive: true });
   const slides = [...deck.slides];
+  const look = DRAW_STYLE[lookName(deck.style) ?? 'whiteboard'];
   let failed = 0; // misses in a row
-  for (const [k, i] of want.entries()) {
+  for (const [n, { i, k, scene }] of want.entries()) {
     const s = slides[i];
-    if (s.picture && existsSync(path.join(picturesDir(id), `${i}.${s.picture}`))) continue;
-    run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Drawing ${k + 1}/${want.length}`, Date.now(), id);
+    const had = k ? s.more?.[k - 1] : s.picture;
+    if (had && existsSync(path.join(picturesDir(id), `${pictureName(i, k)}.${had}`))) continue;
+    run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Drawing ${n + 1}/${want.length}`, Date.now(), id);
+    const aspect = s.layout === 'picture' ? '16:9' : '4:3'; // the picture layout fills the slide
     try {
-      const p = await makeImage(choice, { prompt: DRAW_STYLE[deck.style ?? 'classic'] + NO_TEXT + s.image, aspect: '4:3', conv }, signal);
+      const p = await makeImage(choice, { prompt: look + FILL(aspect) + LABELS + scene, aspect, conv }, signal);
       const ext = p.mime.split('/')[1]; // png, jpeg or webp: makeImage checked the bytes
-      writeFileSync(path.join(picturesDir(id), `${i}.${ext}`), p.bytes);
-      slides[i] = { ...s, picture: ext };
+      writeFileSync(path.join(picturesDir(id), `${pictureName(i, k)}.${ext}`), p.bytes);
+      slides[i] = k ? { ...s, more: Array.from({ length: s.images!.length }, (_, x) => (x === k - 1 ? ext : (s.more?.[x] ?? null))) } : { ...s, picture: ext };
       failed = 0;
     } catch (err) {
       if (signal.aborted) throw err;
@@ -1180,7 +1198,7 @@ export async function reviseSlide(id: string, index: number, instruction: string
       if (p.ok) {
         // read again: a style change may have come in while the model wrote
         const now = JSON.parse(get<{ content: string }>('SELECT content FROM studio_outputs WHERE id = ?', id)!.content) as Revised;
-        now.slides[index] = { ...p.value, ...(old.image && { image: old.image }), ...(old.picture && { picture: old.picture }) };
+        now.slides[index] = { ...p.value, ...(old.image && { image: old.image }), ...(old.picture && { picture: old.picture }), ...(old.images && { images: old.images, more: old.more }) };
         now.undo = { index, slide: old };
         run(
           'UPDATE studio_outputs SET content = ?, tokens = ?, input_tokens = ?, cached_tokens = ?, output_tokens = ?, updated_at = ? WHERE id = ?',
@@ -1276,7 +1294,7 @@ export const STUDIO_PARAMS = {
   speakers: { type: 'number', description: 'podcast only: brief 1, lesson 1-2, critique 2-3, others 2-4' },
   look: { type: 'string', enum: ['auto', ...LOOKS], description: 'slides and video: only when the user asks for a look' },
   pictures: { type: 'string', enum: ['default', 'more'], description: 'slides and video: more = a drawn picture on most slides' },
-  poster: { type: 'string', enum: ['auto', ...POSTER_STYLES], description: 'infographic only, when the user asks for a style: midnight dark navy, editorial black/white/red, forest greens, ocean and blueprint blues, minimal black and white, pop bright, pastel soft; dashboard, report and insights are light layouts' },
+  poster: { type: 'string', enum: ['auto', ...POSTER_STYLES], description: 'infographic only, when the user asks for a style: the same looks as slides (see look)' },
   review: { type: 'boolean', description: 'slides and video: stop after writing the slides so the user checks them before pictures and voice; only when asked' },
   deckFormat: { type: 'string', enum: ['presenter', 'detailed'], description: 'slides only: presenter = few words, explanation in speaker notes; detailed = full sentences to read alone. Only when asked' },
   voices: { type: 'array', items: { type: 'string' }, description: "Only when the user names voices: podcast one per speaker in order, video the narrator; a voice id or name of the Voice tab's model, '' for a default" },
@@ -1372,7 +1390,7 @@ export function studioTool(
 // recorded, then saved as done.
 async function finishMaking(id: string, kind: Kind, made: { title: string }, o: StudioOptions, signal: AbortSignal) {
   let value = made;
-  if (kind.illustrate && o.look && o.look !== 'auto') (value as Deck).style = o.look; // picked in Studio: whatever the model wrote
+  if (kind.illustrate && o.look && o.look !== 'auto') (value as Deck).style = lookName(o.look); // picked in Studio: whatever the model wrote
   if (kind === KINDS.infographic && o.poster && o.poster !== 'auto') (value as { style?: string }).style = o.poster; // likewise
   if (kind.illustrate) value = await illustrate(id, value as Deck, o, signal);
   if (kind.record) return await recordInto(id, value as Podcast, o, signal, recordPodcast);

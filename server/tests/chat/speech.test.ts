@@ -9,8 +9,8 @@ import { after, test } from 'node:test';
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 const { db } = await import('../../src/core/db.ts');
-const { defaultVoices, joinSounds, soundMs, soundType, speak, voiceModels, voicesFor } = await import('../../src/chat/speech.ts');
-const { choiceProvider } = await import('../../src/models/endpoint.ts');
+const { defaultVoices, joinSounds, soundMs, soundType, speak, speechMarks, voiceModels, voicesFor } = await import('../../src/chat/speech.ts');
+const { choiceProvider, fadePcm, pcmWav } = await import('../../src/models/endpoint.ts');
 after(() => {
   db.close();
   rmSync(dataDir, { recursive: true, force: true });
@@ -58,6 +58,34 @@ test('sounds join into one file: MP3 frames without their tags, WAV samples unde
   const w = joinSounds([wav(100), wav(300)], 'audio/wav');
   assert.equal(soundMs(w, 'audio/wav'), 400);
   assert.equal(Buffer.from(w).readUInt32LE(4), w.length - 8); // the RIFF size is right
+});
+
+test("Gemini's PCM is faded in and out (no click as a clip ends), an odd last byte dropped", () => {
+  const pcm = Buffer.alloc(24000 * 2 + 1); // 1 s at 24 kHz, a stray half sample at the end
+  for (let i = 0; i < 24000; i++) pcm.writeInt16LE(20000, i * 2); // loud to the very last sample
+  const out = fadePcm(pcm, 24000);
+  assert.equal(out.length, 48000);
+  assert.equal(out.readInt16LE(0), 0);
+  assert.equal(out.readInt16LE(out.length - 2), 0);
+  assert.ok(Math.abs(out.readInt16LE(out.length - 4)) < 50); // the step into silence is tiny
+  assert.equal(out.readInt16LE(24000), 20000); // the middle untouched
+  assert.equal(pcm.readInt16LE(0), 20000); // the input untouched
+  assert.equal(soundMs(pcmWav(out, 24000), 'audio/wav'), 1000);
+});
+
+test("speech marks: a clip's first and last sound and the middle of each pause, in ms", () => {
+  // 200 ms silence, 1 s tone, 400 ms pause, 500 ms tone, 300 ms silence (24 kHz)
+  const parts: [number, boolean][] = [[200, false], [1000, true], [400, false], [500, true], [300, false]];
+  const pcm = Buffer.concat(parts.map(([ms, on]) => {
+    const b = Buffer.alloc(48 * ms);
+    if (on) for (let i = 0; i < b.length / 2; i++) b.writeInt16LE(Math.round(8000 * Math.sin(i / 5)), i * 2);
+    return b;
+  }));
+  const m = speechMarks(pcmWav(pcm, 24000))!;
+  assert.ok(Math.abs(m.start - 200) <= 20 && Math.abs(m.end - 2100) <= 20, JSON.stringify(m));
+  assert.equal(m.pauses.length, 1);
+  assert.ok(Math.abs(m.pauses[0] - 1400) <= 20);
+  assert.equal(speechMarks(wav(500)), null); // all silence
 });
 
 test('voices: each model its own; speakers take turns female and male in the language asked', () => {

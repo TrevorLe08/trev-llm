@@ -91,6 +91,17 @@ It is a web app served from your own computer (a Node.js server and a React page
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark, frosted side panels; your own palette, font and background picture or looping video; **Lite mode** for slower computers |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides in Vietnamese and English |
 
+## What's new in 1.6.0
+
+- **Ten slide looks:** Whiteboard, Warm, Fresh, Pastel, Earthy, Bold, Swiss, Neon, Blueprint and Chalk, in Studio slides, videos, the downloaded .pptx and the AI's PowerPoint files. Decks made with an old look open in the one closest to it.
+- **New slide layouts:** besides cards, steps, quotes, big numbers, columns and tables, a slide can be an agenda, timeline, roadmap, cycle, stack, hub, tree, 2×2 matrix, bar chart, parts of a whole, bento, icon grid, before/after, Venn, quiz, one big figure, a full-bleed picture or a row of pictures. Code can have notes beside it that mark its lines; table cells show ✓ and ✗ marks. The AI picks the layout that fits each slide.
+- **A real .pptx:** the downloaded deck draws the same looks and layouts with PowerPoint shapes you can edit (lines, arrows, rounded cards), with the slides' pictures.
+- **Infographics in the same ten looks**, picked in Studio or by the AI and changed afterwards from the toolbar; older posters open in the closest one.
+- **Smoother videos:** no click at the end of each spoken part, subtitles that follow the voice, and pictures that fill their place.
+- **Subagents only when you ask:** an agent run uses subagents when your message asks for them (or names the **Subagent model**, "let DeepSeek code the client"), and any run with subagents may give one files to change, with the same locks and approval cards as Ultracode. **Models → Agent** has a picker each for **Planning** and **Subagents**.
+- **A wider Trev artifact:** it takes 60% of the window and can be dragged wider or narrower; double-click puts it back.
+- The chat box no longer shows the paid-API protection and daily quota banners.
+
 ## What's new in 1.5.1
 
 - **Videos:** a new **Video** role (**Models → Video**) makes short clips with Gemini Omni (Google key) or a 9Router/xAI video model, 3 to 15 seconds, 360p to 4K, landscape or portrait, also from a picture. Ask in a chat, a Trev or an agent run; clips play under the answer, in the Trev's **Files** or in the folder. **⋯ → Test** makes a short one that is not kept.

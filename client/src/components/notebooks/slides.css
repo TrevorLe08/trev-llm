@@ -1,0 +1,95 @@
+/* Studio slides (HtmlSlide.tsx): a deck's look is its variables, every layout draws with them. Sizes are em of a font
+   that is a share of the slide's width, so a thumbnail is the same slide smaller. Cards and soft fills are opaque, so a
+   look's paper and the lines of a diagram never show through them. */
+.ds {
+  --app: var(--font-sans);
+  --mono: var(--font-mono);
+  container-type: inline-size;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  position: relative;
+}
+.ds .s { position: absolute; inset: 0; font-size: 1.6cqw; background: var(--bg); color: var(--ink); font-family: var(--app); padding: 2.4em 3em 3.4em; display: flex; flex-direction: column; text-align: left; line-height: 1.3; }
+.ds .s.inv { background: var(--deep); color: var(--onDeep); --accent: var(--deepAccent); --ink: var(--onDeep); --muted: color-mix(in srgb, var(--onDeep) 72%, transparent); }
+.ds .s.bare { padding: 0; flex-direction: row; }
+.ds .paper { position: absolute; inset: 0; pointer-events: none; background: var(--paper, none); background-size: var(--paperSize, auto); }
+.ds .s > *:not(.paper, .foot, .bleed) { position: relative; }
+.ds .foot { position: absolute; left: 3em; right: 3em; bottom: 1.1em; display: flex; justify-content: space-between; gap: 2em; font-size: .8em; opacity: .55; z-index: 3; }
+.ds .foot span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds .title { font-weight: var(--headW); font-size: 2.6em; line-height: 1.12; letter-spacing: var(--track, 0); display: flex; align-items: center; gap: .4em; }
+.ds .title .ico { width: .8em; height: .8em; color: var(--accent); flex-shrink: 0; }
+.ds .under { width: 2.6em; height: .22em; border-radius: 1em; background: var(--accent); margin-top: .5em; flex-shrink: 0; }
+.ds .kicker { font-size: 1em; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); font-weight: 700; margin-bottom: .6em; }
+.ds mark { background: var(--hl); color: inherit; padding: 0 .18em; border-radius: .2em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.ds code, .ds .mono { font-family: var(--mono); }
+.ds .card { background: var(--card); border: var(--cardBorder); border-radius: var(--r); box-shadow: var(--shadow); color: var(--ink); }
+.ds .muted { color: var(--muted); }
+.ds .ico { width: 1.4em; height: 1.4em; flex-shrink: 0; }
+.ds .row { display: flex; gap: 1.4em; }
+.ds .col { display: flex; flex-direction: column; }
+.ds .grow { flex: 1; min-width: 0; min-height: 0; }
+.ds .center { display: flex; align-items: center; justify-content: center; }
+.ds .num { display: inline-flex; align-items: center; justify-content: center; width: 2.2em; height: 2.2em; border-radius: 50%; background: var(--accent); color: var(--onNum, var(--bg)); font-weight: 800; flex-shrink: 0; }
+.ds .pill { display: inline-block; padding: .2em .8em; border-radius: 1em; background: var(--soft); }
+.ds .arrow { color: var(--accent); width: 2.4em; height: 2.4em; flex-shrink: 0; }
+.ds .hl { outline: .22em solid var(--accent); outline-offset: .15em; }
+.ds .flip { flex-direction: row-reverse; }
+.ds .body { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 1.2em; }
+.ds .slot { position: relative; overflow: hidden; background: var(--soft); }
+.ds .slot > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ds pre.code { background: #0f172a; color: #e2e8f0; border-radius: .8em; padding: 1.1em 1.3em; line-height: 1.6; white-space: pre; overflow: hidden; }
+.ds pre.code .line { display: block; margin: 0 -1.3em; padding: 0 1.3em; }
+.ds pre.code .line.on { background: #facc1533; border-left: .25em solid #facc15; padding-left: 1.05em; }
+.ds svg.draw { overflow: visible; }
+.ds .callout { display: flex; align-items: center; gap: .7em; border-radius: .6em; padding: .45em .8em; font-size: 1.1em; background: var(--card); border: var(--cardBorder); border-left: .35em solid var(--c); color: var(--ink); }
+.ds .callout .dot { display: flex; align-items: center; justify-content: center; width: 1.9em; height: 1.9em; border-radius: 50%; background: var(--c); color: #fff; flex-shrink: 0; }
+
+/* layouts */
+.ds .tl-row { display: flex; justify-content: space-between; text-align: center; }
+.ds .tl-track { position: relative; height: 2.4em; align-items: center; }
+.ds .tl-track::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: .25em; margin-top: -.125em; border-radius: 1em; background: var(--accent); opacity: .45; }
+.ds .venn { position: absolute; top: 50%; height: 24em; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; border: .15em solid; }
+.ds .venn-text { position: absolute; top: 50%; transform: translate(-50%, -50%); width: 9em; text-align: center; display: flex; flex-direction: column; gap: .35em; }
+.ds .score { display: inline-flex; align-items: center; gap: .35em; padding: .25em .8em; border-radius: 2em; font-weight: 700; }
+.ds .score.good { background: color-mix(in srgb, #22c55e 20%, var(--card)); border: .1em solid color-mix(in srgb, #22c55e 65%, var(--card)); }
+.ds .score.bad { background: color-mix(in srgb, var(--warn) 14%, var(--card)); border: .1em solid color-mix(in srgb, var(--warn) 45%, var(--card)); color: var(--muted); font-weight: 600; }
+.ds table.sc { width: 100%; border-collapse: separate; border-spacing: 0 .35em; }
+.ds table.sc th { text-align: left; font-size: .85em; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 0 .8em; }
+.ds table.sc td { padding: .45em .8em; background: var(--card); border-top: var(--cardBorder); border-bottom: var(--cardBorder); }
+.ds table.sc td:first-child { border-left: var(--cardBorder); border-radius: var(--r) 0 0 var(--r); }
+.ds table.sc td:last-child { border-right: var(--cardBorder); border-radius: 0 var(--r) var(--r) 0; }
+.ds table.sc tr.key td { background: var(--soft); }
+
+/* the looks */
+.ds[data-look='whiteboard'] { --deepAccent: #fde68a; --bg: #fbfaf6; --ink: #1f2937; --muted: #4b5563; --accent: #2563eb; --accent2: #16a34a; --warn: #dc2626; --hl: #fde68a; --soft: #eef2ff; --card: #fff; --deep: #1e3a8a; --onDeep: #fff;
+  --headW: 700; --cardBorder: .12em solid #1f2937; --r: .9em .4em .8em .5em / .5em .9em .4em .8em; --shadow: none;
+  --paper: linear-gradient(#0f172a0b 1px, transparent 1px), linear-gradient(90deg, #0f172a0b 1px, transparent 1px); --paperSize: 2.2em 2.2em; }
+.ds[data-look='warm'] { --deepAccent: #ffe0b3; --bg: #fdf1de; --ink: #5b3415; --muted: #8a5a33; --accent: #e0702a; --accent2: #c2410c; --warn: #b91c1c; --hl: #ffd29c; --soft: #fbe2c0; --card: #fffaf2; --deep: #c2571d; --onDeep: #fff7ed;
+  --headW: 700; --cardBorder: .14em dashed #e0a36b; --r: 1.4em; --shadow: 0 .3em 0 #f2c79a;
+  --paper: radial-gradient(circle at 100% 0%, #ffd9a855 0 20%, transparent 21%), radial-gradient(circle at 0% 100%, #ffc98a44 0 16%, transparent 17%); }
+.ds[data-look='fresh'] { --deepAccent: #c6f1dc; --bg: #f4fbf7; --ink: #173f35; --muted: #4a7366; --accent: #239a74; --accent2: #3b91c7; --warn: #e0603c; --hl: #c6f1dc; --soft: #dff3ea; --card: #fff; --deep: #1f7a5e; --onDeep: #f0fdf7;
+  --headW: 900; --cardBorder: .1em solid #bfe6d4; --r: 1.2em; --shadow: 0 .4em 1.2em #239a7418;
+  --paper: radial-gradient(ellipse at 95% 8%, #bfe9ff88 0 14%, transparent 30%), radial-gradient(ellipse at 4% 96%, #c9f2dd 0 12%, transparent 28%); }
+.ds[data-look='pastel'] { --deepAccent: #fde2f3; --bg: #fff7fb; --ink: #4a3b5c; --muted: #7d6e90; --accent: #ec4899; --accent2: #60a5fa; --warn: #f43f5e; --hl: #fde2f3; --soft: #fdeaf5; --card: #fff; --deep: #a855f7; --onDeep: #fff; --onNum: #fff;
+  --headW: 800; --cardBorder: .12em solid #f9c6e3; --r: 1.4em; --shadow: 0 .3em 0 #f9c6e3;
+  --paper: radial-gradient(circle at 92% 12%, #e9d5ff88 0 9%, transparent 10%), radial-gradient(circle at 6% 88%, #bfdbfe88 0 7%, transparent 8%); }
+.ds[data-look='earthy'] { --deepAccent: #e8d9c4; --bg: #f1ece4; --ink: #3b3a36; --muted: #6f6b62; --accent: #6f8566; --accent2: #b0705a; --warn: #b0705a; --hl: #e3d5bf; --soft: #e4ddd1; --card: #faf7f2; --deep: #4f5f49; --onDeep: #f6f2ea; --onNum: #fff;
+  --headW: 700; --cardBorder: .08em solid #d6cdbf; --r: .9em; --shadow: 0 .25em .8em #3b3a3612; }
+.ds[data-look='bold'] { --deepAccent: #ffe14d; --bg: #fffaf0; --ink: #111; --muted: #4b4b4b; --accent: #ff4d2e; --accent2: #2f5cff; --warn: #ff4d2e; --hl: #ffe14d; --soft: #fff1c2; --card: #fff; --deep: #111; --onDeep: #fff; --onNum: #fff;
+  --headW: 900; --track: -.02em; --cardBorder: .18em solid #111; --r: .6em; --shadow: .3em .3em 0 #111;
+  --paper: radial-gradient(#11111114 .12em, transparent .13em); --paperSize: 1.6em 1.6em; }
+.ds[data-look='swiss'] { --deepAccent: #ffe14d; --bg: #f6f5f1; --ink: #141414; --muted: #6b6b6b; --accent: #0038b8; --accent2: #141414; --warn: #e63312; --hl: #d6e0ff; --soft: #e9e8e3; --card: #fff; --deep: #0038b8; --onDeep: #fff; --onNum: #fff;
+  --headW: 800; --track: -.035em; --cardBorder: .06em solid #d4d3ce; --r: 0; --shadow: none; }
+.ds[data-look='neon'] { --deepAccent: #22d3ee; --bg: #0a0f1f; --ink: #e2e8f0; --muted: #94a3b8; --accent: #22d3ee; --accent2: #a78bfa; --warn: #fb7185; --hl: #22d3ee33; --soft: #16203a; --card: #101830; --deep: #020617; --onDeep: #e2e8f0;
+  --headW: 700; --cardBorder: .06em solid #22d3ee66; --r: .8em; --shadow: 0 0 1.2em #22d3ee22;
+  --paper: radial-gradient(ellipse at 85% 0%, #7c3aed33, transparent 55%), radial-gradient(ellipse at 0% 100%, #0891b233, transparent 50%); }
+.ds[data-look='blueprint'] { --deepAccent: #ffd166; --bg: #0f3b6b; --ink: #eaf3ff; --muted: #a9c6e8; --accent: #ffd166; --accent2: #7cc4ff; --warn: #ff8a7a; --hl: #ffd16640; --soft: #164a80; --card: #124477; --deep: #0a2a4d; --onDeep: #eaf3ff;
+  --headW: 700; --cardBorder: .08em solid #9cc4ff; --r: .2em; --shadow: none;
+  --paper: linear-gradient(#ffffff14 1px, transparent 1px), linear-gradient(90deg, #ffffff14 1px, transparent 1px); --paperSize: 2em 2em; }
+.ds[data-look='chalk'] { --deepAccent: #fde68a; --bg: #243b30; --ink: #f1f5e9; --muted: #c9d6c2; --accent: #fde68a; --accent2: #93c5fd; --warn: #fca5a5; --hl: #fde68a40; --soft: #30493d; --card: #2b4337; --deep: #1a2b23; --onDeep: #fde68a;
+  --headW: 700; --cardBorder: .12em solid #f1f5e9aa; --r: .9em .4em .8em .5em / .5em .9em .4em .8em; --shadow: none;
+  --paper: radial-gradient(ellipse at 50% 50%, #ffffff08, transparent 70%); }
+/* on a dark slide a light highlighter would leave light text unreadable */
+.ds .s.inv mark { background: var(--accent); color: var(--deep); }
+.ds .s.bare.flip { flex-direction: row-reverse; }
+.ds .bleed mark { background: #fde68a; color: #111; }

@@ -187,12 +187,12 @@ projects.get('/:id/files/:attachmentId/text', (req, res) => {
 });
 
 // Slide n of an AI .pptx as an image; 1 is the title slide. A file never changes in place (an edit is a new id), so the image is cached for good.
-projects.get('/:id/files/:attachmentId/slides/:n.png', (req, res) => {
+projects.get('/:id/files/:attachmentId/slides/:n.png', async (req, res) => {
   const deck = deckOf(projectFile(req.params.id, req.params.attachmentId));
   const slide = deck && layoutDeck(deck)[Number(req.params.n) - 1];
   if (!slide) throw new HttpError(404, 'Slide not found');
   res.set({ 'Content-Type': 'image/png', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=31536000, immutable' });
-  res.send(slidePng(slide));
+  res.send(await slidePng(slide));
 });
 
 // Always a download, never shown by the browser: a created .html file must not run inside this app.

@@ -59,7 +59,7 @@ const ROLES = [
   ['voice', 'Voice', 'Speech models that read notebook podcasts aloud.'],
   ['title', 'Title', 'Automatic chat naming after the first exchange.'],
   ['decision', 'Decision', 'Auto routing, notebook retries, risky commands & secret checks.'],
-  ['agent', 'Agent', 'Dedicated models for Agent planning rounds and read-only subagents.'],
+  ['agent', 'Agent', 'Dedicated models for Agent planning rounds and subagents.'],
 ] as const;
 type RoleTab = (typeof ROLES)[number][0];
 

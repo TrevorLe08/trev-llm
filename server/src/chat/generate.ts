@@ -5,7 +5,7 @@ import { all, get, run, type ConversationRow, type ProviderRow } from '../core/d
 import { HttpError, friendlyError, transient } from '../core/http.ts';
 import { activeJob, emit, endJob, startJob, watch } from '../core/jobs.ts';
 import { AUTO, MAX_AUTO_TRIES, coolDown, needOf, rankModels } from '../models/auto.ts';
-import { decideAuto, passagesAnswer, riskyCommand } from '../models/decision.ts';
+import { asksForSubagents, decideAuto, passagesAnswer, riskyCommand } from '../models/decision.ts';
 import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { EFFORTS, capEffort, effortParams, getProvider, oneLower, listModels, listModelsWithState, type Effort, type ModelInfo } from '../models/providers.ts';
@@ -150,10 +150,22 @@ const answerOnly = () => {
   };
 };
 
-// The user asking for subagents in a task ("use subagents", "dùng sub-agent"): only then does the agent get sub_agent.
 const SEES = new Set(['project_view_image', 'source_view_page']);
 
-export const SUBAGENT_ASKED = /sub[\s_-]?agents?/i;
+// The user asking for subagents in a task ("use subagents", "dùng sub-agent"): only then does the agent get sub_agent
+// (Ultracode always). A message naming them is put to the decision model, as "build a subagent feature" names them too;
+// without one, the words: a verb of using right before them.
+// shortcut: "make my harness use subagents" still reads as asked without a decision model; add words if runs miss it.
+const SUBAGENT_NAMED = /sub[\s_-]?agents?/i;
+// The Subagent model called by name ("cho DeepSeek code phần client"): its family, the first word of its id, asks for
+// subagents with no decision model. Not when the run's own model is of that family: the name would mean either.
+const familyOf = (model: string) => model.split('/').pop()!.split(/[^a-z]+/i).find((w) => w.length >= 3)?.toLowerCase();
+export function namesModel(text: string, sub: string, main: string) {
+  const fam = familyOf(sub);
+  return !!fam && !main.toLowerCase().includes(fam) && new RegExp(`\\b${fam}\\b`, 'i').test(text);
+}
+export const SUBAGENT_ASKED =
+  /(?:\b(?:use|using|spawn|launch|with|via|delegate(?: to)?)|dùng|xài|sử dụng|gọi|giao(?: việc)?(?: cho)?|chia(?: việc)?(?: cho)?|nhờ|bằng)\s+(?:(?:các|những|nhiều|vài|mấy|\d+|a|some|several|multiple|parallel)\s+){0,2}sub[\s_-]?agents?/i;
 // A task about pages, sites or a UI: only then does the agent get the browser_ tools (~1.5k tokens on every round).
 // shortcut: a task that needs a browser without saying so gets none; widen the words if runs miss it.
 // Kimi asked to "làm web game" got no browser_ tools: "web", "html" and "game" alone now count too.
@@ -446,6 +458,12 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // Subagents run on the per-run subModel or Models → Agent's subagent model (a cheaper one can do the work the run
     // hands out, edits too), else on the run's own model.
     const subTarget = agent ? (agent.subModel ? { provider, model: agent.subModel } : resolveAgentModel(subChoice(), conv)) : null;
+    const subagentsAsked =
+      !!agent &&
+      (effort === 'ultra' ||
+        (hasFolders &&
+          ((!!subTarget && namesModel(lastUserText, subTarget.model, s.model)) ||
+            (SUBAGENT_NAMED.test(lastUserText) && ((await asksForSubagents(lastUserText, conv, ac.signal)) ?? SUBAGENT_ASKED.test(lastUserText))))));
     const paidGuard = guardOf(provider);
     const allowImplicitSubagents = !paidGuard || paidGuard.unrestricted || !paidGuard.manualOnly || !!subTarget;
     const applyPaidAgentDefaults = !!agent && !!paidGuard && !paidGuard.unrestricted && !agent.unlimited;
@@ -475,16 +493,17 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               : []),
             // a subagent reads the folder in a context of its own; a run in the app only has nothing for one to read.
             // Only when the user's last message asks for subagents, or the run is Ultracode (ULTRA_SPLIT says when to use one).
-            ...(hasFolders && allowImplicitSubagents && (effort === 'ultra' || SUBAGENT_ASKED.test(history.findLast((m) => m.role === 'user')?.content ?? ''))
+            ...(hasFolders && allowImplicitSubagents && subagentsAsked
               ? [
                   subAgentTool({
                     dir: dirs,
+                    modelName: subTarget?.model.split('/').pop(),
                     toolset: () => toolset!,
                     round: (m, t, target) => subRound(m, t, target),
                     model: () => subTarget?.model ?? model,
                     context: () => subInfo?.loaded[0]?.contextLength ?? subInfo?.maxContext ?? info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
                     note: (label) => send('phase', { label }),
-                    allowWrite: effort === 'ultra',
+                    allowWrite: true,
                     resolveTarget: async (req) => {
                       if (req.model) {
                         const r = await resolveRequestedSubModel(req.model, provider, infos, conv, { currentModel: model, subTarget });

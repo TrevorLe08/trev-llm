@@ -415,13 +415,13 @@ export interface ResearchContent {
   noteId?: string;
 }
 
-export type PosterStyle = 'dashboard' | 'report' | 'insights' | 'midnight' | 'pastel' | 'editorial' | 'pop' | 'forest' | 'ocean' | 'blueprint' | 'minimal';
+export type PosterStyle = 'whiteboard' | 'warm' | 'fresh' | 'pastel' | 'earthy' | 'bold' | 'swiss' | 'neon' | 'blueprint' | 'chalk'; // the slides' looks too
 // What Studio makes for an infographic (server/src/chat/studio.ts): the app lays it out and draws it
 // (lib/infographic.ts). Every stat and point carries the passage it came from, checked like a flashcard's.
 export interface InfographicContent {
   title: string;
   subtitle?: string;
-  style?: PosterStyle; // picked in Studio, else by the AI; absent (made before there were styles) = dashboard
+  style?: PosterStyle | (string & {}); // picked in Studio, else by the AI; an older poster's may be an old name (lib/infographic.ts posterStyle)
   stats: (Cited & { value: string; label: string })[];
   charts?: (Cited & { heading: string; kind: 'column' | 'bar' | 'line' | 'pie'; unit?: string; items: { label: string; value: number }[] })[];
   pointsHeading?: string;
@@ -443,13 +443,25 @@ export type SlideBody =
   | { k: 'stats'; items: { value: string; label: string }[] }
   | { k: 'columns'; cols: { heading: string; items: string[] }[] }
   | { k: 'table'; rows: string[][] }
-  | { k: 'code'; text: string };
+  | { k: 'code'; text: string; notes?: SlideItem[] }
+  | { k: 'items'; items: SlideItem[]; root?: string; code?: string };
+// an item of a layout (server chat/slides.ts Item); one with ==…== in it is drawn highlighted
+export interface SlideItem {
+  head: string;
+  text: string;
+  icon?: string;
+}
+// what a slide's Layout: line asked for (server chat/slides.ts LAYOUTS)
+export type SlideLayout = 'agenda' | 'timeline' | 'cycle' | 'hub' | 'tree' | 'matrix' | 'chart' | 'bento' | 'icons' | 'change' | 'stack' | 'quiz' | 'roadmap' | 'venn' | 'parts' | 'takeaways' | 'split' | 'picture' | 'pictures';
 export interface StudioSlide {
   title: string;
   icon?: string; // a lucide icon's name
+  layout?: SlideLayout;
   body?: SlideBody;
   image?: string; // what its picture shows (asked for when an Image model is picked)
   picture?: string; // the picture's file extension once drawn
+  images?: string[]; // a pictures slide: what its other items' pictures show
+  more?: (string | null)[]; // their extensions once drawn (picture/<slide>-<k>)
   callouts?: { k: 'tip' | 'warning' | 'think'; text: string }[]; // boxes at its foot
   bullets: string[];
   notes: string; // what the speaker says
@@ -461,7 +473,7 @@ export interface StudioOutput {
   kind: string;
   title: string;
   status: 'running' | 'done' | 'error' | 'outline'; // outline: slides waiting for review, content { title, markdown }
-  content: { title: string; markdown?: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[]; undo?: { index: number; slide: StudioSlide }; narration?: number[]; summary?: { sections: StudioSection[] }; faq?: StudioSection[]; table?: { columns: string[]; rows: StudioRow[] } } & Partial<Podcast> | null; // by kind; a study guide may also have points, summary, faq, table (StudioOptions.extras)
+  content: { title: string; markdown?: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[]; undo?: { index: number; slide: StudioSlide }; narration?: number[]; marks?: ({ start: number; end: number; pauses: number[] } | null)[]; summary?: { sections: StudioSection[] }; faq?: StudioSection[]; table?: { columns: string[]; rows: StudioRow[] } } & Partial<Podcast> | null; // by kind; a study guide may also have points, summary, faq, table (StudioOptions.extras)
   error: string | null;
   progress: string; // how far a long job has got ("Recording 12/40"); '' = nothing to say
   provider_id?: string;
@@ -490,7 +502,7 @@ export interface StudioOptions {
   questionTypes?: ('single' | 'multi' | 'cloze' | 'match')[]; // quiz: the kinds of question; absent = single
   extras?: StudioExtra[]; // study guide: parts made in the same call
   style?: 'talk' | 'brief' | 'critique' | 'debate' | 'talkshow' | 'lesson'; // podcast: its format (talk: the deep dive)
-  look?: 'auto' | 'classic' | 'whiteboard' | 'neon' | 'editorial' | 'pop' | 'chalkboard' | 'blueprint' | 'notebook' | 'minimal' | 'glass'; // slides, video: how the slides look
+  look?: 'auto' | 'whiteboard' | 'warm' | 'fresh' | 'pastel' | 'earthy' | 'bold' | 'swiss' | 'neon' | 'blueprint' | 'chalk' | (string & {}); // slides, video: how the slides look (older outputs keep an old name: HtmlSlide lookName)
   poster?: 'auto' | PosterStyle; // infographic: its style
   pictures?: 'default' | 'more'; // slides, video: how many drawn pictures
   deckFormat?: 'presenter' | 'detailed'; // slides: for a talk, or to read on their own

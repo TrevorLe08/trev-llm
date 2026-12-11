@@ -90,6 +90,17 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; **Lite mode** cho máy yếu |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
 
+## Có gì mới ở 1.6.0
+
+- **Mười phong cách slide:** Whiteboard, Warm, Fresh, Pastel, Earthy, Bold, Swiss, Neon, Blueprint và Chalk, dùng cho slide và video của Studio, file .pptx tải về và file PowerPoint do AI làm. Deck làm bằng phong cách cũ mở bằng phong cách gần nhất.
+- **Bố cục slide mới:** ngoài thẻ, các bước, trích dẫn, số lớn, các cột và bảng, một slide có thể là mục lục, dòng thời gian, lộ trình, vòng lặp, các tầng, sơ đồ tỏa tia, cây, ma trận 2×2, biểu đồ cột, các phần của một tổng thể, bento, lưới icon, trước/sau, Venn, quiz, một con số lớn, ảnh tràn slide hoặc một hàng ảnh. Code có thể kèm ghi chú bên cạnh, tô sáng đúng dòng; ô bảng hiện dấu ✓ và ✗. AI chọn bố cục hợp với từng slide.
+- **File .pptx thật sự:** deck tải về vẽ đúng các phong cách và bố cục đó bằng shape của PowerPoint, sửa được (đường, mũi tên, thẻ bo góc), kèm ảnh của slide.
+- **Infographic dùng cùng mười phong cách**, chọn trong Studio hoặc để AI chọn, đổi được sau khi tạo trên thanh công cụ; poster cũ mở bằng phong cách gần nhất.
+- **Video mượt hơn:** hết tiếng click ở cuối mỗi đoạn đọc, phụ đề chạy theo giọng đọc, ảnh lấp đầy chỗ của nó.
+- **Subagent chỉ khi bạn nhờ:** agent dùng subagent khi tin nhắn nhờ dùng (hoặc gọi tên **Subagent model**, "để DeepSeek code phần client"), và mọi lượt có subagent đều giao được việc sửa file cho chúng, với cùng khoá và thẻ duyệt như Ultracode. **Models → Agent** có bộ chọn riêng cho **Planning** và **Subagents**.
+- **Artifact của Trev rộng hơn:** chiếm 60% cửa sổ và kéo rộng hẹp được; bấm đúp để trả lại như cũ.
+- Ô chat không còn hiện banner bảo vệ API trả phí và hạn mức trong ngày.
+
 ## Có gì mới ở 1.5.1
 
 - **Video:** vai trò **Video** mới (**Models → Video**) tạo clip ngắn bằng Gemini Omni (key Google) hoặc model video của 9Router/xAI, dài 3 đến 15 giây, 360p đến 4K, ngang hoặc dọc, có thể làm từ một ảnh. Nhờ trong chat, Trev hoặc agent; clip phát ngay dưới câu trả lời, trong **Files** của Trev hoặc trong folder. **⋯ → Test** làm thử một clip ngắn, không lưu.

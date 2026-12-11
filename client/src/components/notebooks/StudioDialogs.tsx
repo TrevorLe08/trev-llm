@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Popover } from 'radix-ui';
 import { Check, ChevronDown, ChevronRight, Copy, FileText, FolderOpen, Info, ListChecks, MessageSquare, Sparkles, Table2, WandSparkles, type LucideIcon } from 'lucide-react';
 import type { NotebookView, PosterStyle, StudioExtra, StudioOptions, StudioOutput } from '@/types.ts';
-import { STYLES as POSTERS } from '@/lib/infographic.ts';
+import { posterStyle, STYLES as POSTERS } from '@/lib/infographic.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -14,7 +14,7 @@ import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
 import { voiceLabel, voiceQuery, voicesQuery } from '@/components/models/VoicePanel.tsx';
 import { imageQuery } from '@/components/models/ImagePanel.tsx';
-import { LOOKS, THEMES, type Look } from '@/components/notebooks/HtmlSlide.tsx';
+import { LOOKS, lookName, type Look } from '@/components/notebooks/HtmlSlide.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 
 // One thing Studio makes, as its tile shows it, and what its dialog asks (components/notebooks/Studio.tsx).
@@ -272,7 +272,7 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
               <p className="text-sm font-medium">Poster style</p>
               <div role="radiogroup" aria-label="Poster style" className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pt-1 pb-2">
                 {(['auto', ...(Object.keys(POSTERS) as PosterStyle[])] as const).map((p) => {
-                  const v = POSTERS[p === 'auto' ? 'dashboard' : p];
+                  const v = POSTERS[p === 'auto' ? 'fresh' : p];
                   const c = v.colors;
                   return (
                     <button
@@ -319,7 +319,6 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
                 <div role="radiogroup" aria-label="Visual style" className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pt-1 pb-2">
                   {(['auto', ...(Object.keys(LOOKS) as Look[])] as const).map((l) => {
                     const v = l === 'auto' ? null : LOOKS[l];
-                    const th = v?.theme ?? THEMES.ocean;
                     return (
                       <button
                         key={l}
@@ -331,17 +330,18 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
                         className={cn('w-40 shrink-0 snap-start overflow-hidden rounded-xl border text-left transition-colors hover:border-primary/60', look === l && 'border-primary ring-2 ring-primary/40')}
                       >
                         {/* a tiny slide in that look */}
-                        <span data-look={l === 'auto' ? 'classic' : l} className="block" style={{ ['--accent' as string]: th.accent, ['--ink' as string]: th.ink, ['--slide-head' as string]: v?.head || 'inherit' }}>
-                          <span className="slide-bg flex aspect-video flex-col justify-center gap-1 px-2" style={{ backgroundColor: th.bg }}>
+                        <span data-look={l === 'auto' ? 'fresh' : l} className="ds block" style={{ aspectRatio: '16 / 9' }}>
+                          <span className="s" style={{ fontSize: '9cqw', padding: '.5em .6em', justifyContent: 'center', gap: '.25em' }}>
+                            <span className="paper" />
                             {l === 'auto' ? (
                               <Sparkles className="mx-auto size-5 text-primary" />
                             ) : (
                               <>
-                                <span className="slide-head text-sm leading-none font-bold" style={{ color: th.ink }}>
+                                <span className="title" style={{ fontSize: '1.4em' }}>
                                   Aa
                                 </span>
-                                <span className="h-1 w-6 rounded-full" style={{ background: th.accent }} />
-                                <span className="slide-card h-2.5 w-10 rounded" style={{ background: th.soft }} />
+                                <span className="under" style={{ marginTop: 0 }} />
+                                <span className="card" style={{ height: '1em', width: '4.5em' }} />
                               </>
                             )}
                           </span>
@@ -562,8 +562,8 @@ export function PromptDialog({ o, k, onClose }: { o: StudioOutput; k: StudioKind
   const choices = [
     options.style && FORMATS[options.style]?.label,
     options.style && options.speakers && speakerOptions(options.style)[options.speakers],
-    options.look && options.look !== 'auto' && `${LOOKS[options.look].label} style`,
-    options.poster && options.poster !== 'auto' && `${POSTERS[options.poster].label} poster`,
+    options.look && options.look !== 'auto' && `${LOOKS[lookName(options.look)].label} style`,
+    options.poster && options.poster !== 'auto' && `${POSTERS[posterStyle(options.poster)].label} poster`,
     options.pictures === 'more' && 'More pictures',
     options.deckFormat && `${DECK_FORMATS[options.deckFormat]} format`,
     k.podcast && options.count && LENGTHS[options.count as keyof typeof LENGTHS],

@@ -225,6 +225,38 @@ export function soundMs(b: Uint8Array, mime: Sound['mime']): number {
   return rate ? Math.round((samples / rate) * 1000) : 0;
 }
 
+// Where a 16-bit PCM WAV clip (what Gemini sends) is speaking, in ms: its first and last sound and the middle of each
+// pause of 200 ms or more, so subtitles change where the voice does (client lib/captions.ts). Null for other sounds.
+export type SpeechMarks = { start: number; end: number; pauses: number[] };
+export function speechMarks(b: Uint8Array): SpeechMarks | null {
+  const w = wavParts(b);
+  const f = new DataView(w.fmt.buffer, w.fmt.byteOffset, w.fmt.byteLength);
+  if (f.getUint16(0, true) !== 1 || f.getUint16(14, true) !== 16) return null;
+  const step = 2 * f.getUint16(2, true); // bytes per frame (every channel)
+  const win = Math.max(step, Math.round(w.byteRate / 50 / step) * step); // about 20 ms
+  const winMs = (win / w.byteRate) * 1000;
+  const d = new DataView(w.data.buffer, w.data.byteOffset, w.data.byteLength);
+  const loud: number[] = [];
+  for (let i = 0; i + win <= w.data.length; i += win) {
+    let sum = 0;
+    for (let j = i; j < i + win; j += step) sum += d.getInt16(j, true) ** 2;
+    loud.push(Math.sqrt(sum / (win / step)));
+  }
+  const quiet = Math.max(300, loud.reduce((a, v) => Math.max(a, v), 0) * 0.05); // about 26 dB under the loudest
+  const on = loud.map((v) => v > quiet);
+  const first = on.indexOf(true);
+  const last = on.lastIndexOf(true);
+  if (first < 0) return null;
+  const pauses: number[] = [];
+  for (let i = first; i <= last; ) {
+    let j = i;
+    while (!on[j]) j++;
+    if (j - i >= 200 / winMs) pauses.push(Math.round(((i + j) / 2) * winMs));
+    i = j + 1;
+  }
+  return { start: Math.round(first * winMs), end: Math.round((last + 1) * winMs), pauses };
+}
+
 // Several sounds of one kind as one file: MP3 frames one after another (tags left out), WAV samples under one header.
 export function joinSounds(parts: Uint8Array[], mime: Sound['mime']): Uint8Array {
   if (!parts.length) throw new Error('No sound to join');

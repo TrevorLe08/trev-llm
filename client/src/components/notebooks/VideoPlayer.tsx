@@ -10,7 +10,7 @@ import { captionCues } from '@/lib/captions.ts';
 // A Studio video (server chat/studio.ts: KINDS.video) as one MP4: the first time it opens, a picture of each slide
 // (HtmlSlide, drawn off screen) goes to the server, whose ffmpeg shows each as long as its narration and keeps the file.
 // Then it plays as a video (Player), the narration as subtitles, and downloads as that file.
-export default function VideoPlayer({ base, deck, narration }: { base: string; deck: DeckView; narration: number[] }) {
+export default function VideoPlayer({ base, deck, narration, marks }: { base: string; deck: DeckView; narration: number[]; marks?: Parameters<typeof captionCues>[2] }) {
   const src = `${base}/video.mp4`;
   const [state, setState] = useState<'checking' | 'making' | 'ready' | { error: string }>('checking');
   const [attempt, setAttempt] = useState(0);
@@ -37,7 +37,7 @@ export default function VideoPlayer({ base, deck, narration }: { base: string; d
     return () => ac.abort();
   }, [src, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (state === 'ready') return <Player src={src} cues={captionCues([deck.title, ...deck.slides.map((s) => s.notes)], narration)} />;
+  if (state === 'ready') return <Player src={src} cues={captionCues([deck.title, ...deck.slides.map((s) => s.notes)], narration, marks)} />;
   return (
     <div className="mx-auto flex h-full max-w-5xl flex-col">
       <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border bg-black p-6 text-center text-sm text-white" role="status">

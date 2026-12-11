@@ -16,3 +16,15 @@ test('subtitles: one sentence at a time, a long one cut at word breaks, decimals
     { start: 2500, end: 3500, text: 'Ba.' },
   ]);
 });
+
+test("subtitles follow the voice: a clip's speech from its first sound to its last, changes moved to its pauses", () => {
+  // by length alone "Một. Hai." would change at 1000; the voice starts at 400, pauses at 1500 and stops at 1800
+  const cues = captionCues(['Một. Hai.', 'Ba.'], [2000, 1000], [{ start: 400, end: 1800, pauses: [1500] }, null]);
+  assert.deepEqual(cues, [
+    { start: 0, end: 1500, text: 'Một.' },
+    { start: 1500, end: 2000, text: 'Hai.' },
+    { start: 2000, end: 3000, text: 'Ba.' },
+  ]);
+  // a pause far from where the change should be is not taken
+  assert.equal(captionCues(['Một. Hai.'], [2000], [{ start: 0, end: 2000, pauses: [1900] }])[0].end, 1000);
+});
