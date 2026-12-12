@@ -13,14 +13,20 @@ export interface Job {
   eventBytes: number;
   viewers: Set<Response>;
   inbox: string[]; // an agent run: what the user said while it works, taken in at its next step
+  inboxListeners: Set<() => void>;
 }
 
 const jobs = new Map<string, Job>();
 
 export function startJob(id: string, conversationId: string): Job {
-  const job: Job = { id, conversationId, ac: new AbortController(), events: [], eventBytes: 0, viewers: new Set(), inbox: [] };
+  const job: Job = { id, conversationId, ac: new AbortController(), events: [], eventBytes: 0, viewers: new Set(), inbox: [], inboxListeners: new Set() };
   jobs.set(id, job);
   return job;
+}
+
+export function addInbox(job: Job, text: string) {
+  job.inbox.push(text);
+  for (const fn of [...job.inboxListeners]) fn();
 }
 
 export const getJob = (id: string) => jobs.get(id);

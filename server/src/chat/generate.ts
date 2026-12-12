@@ -43,7 +43,7 @@ import { callFromText, canonicalCall, normalizeToolResult } from '../agent/repai
 import { gitDir, markEnd, READ_ONLY_TOOL, snapshot, stepTag } from '../agent/snapshot.ts';
 import { existsSync } from 'node:fs';
 import { savePlan } from '../agent/plans.ts';
-import { subAgentCloseTool, subAgentTool, type SubRound } from '../agent/sub.ts';
+import { SubJobs, subAgentCloseTool, subAgentTool, subAgentWaitTool, type SubRound } from '../agent/sub.ts';
 import { WEB_PROMPT, webTools } from '../agent/web.ts';
 import { matchModelInfo, planChoice, resolveAgentModel, resolveRequestedSubModel, subChoice, subMoreChoices } from '../agent/models.ts';
 import { conversationDirs, projectDirs } from '../routes/agent-projects.ts';
@@ -499,6 +499,23 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const check: SelfCheck = { note: '', todo, todoLeft: todo.filter((i) => i.status !== 'completed').length }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
     let trackNbUsage: ((usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void) | undefined;
     let subRound!: SubRound; // a helper's model request (agent/sub.ts): set below, once the model and its price are known
+    const subJobs = new SubJobs(); // this run's subagents working in the background
+    let waitingForSubs = false;
+    let pendingWaitNote = '';
+    const inboxWake = {
+      has: () => job.inbox.length > 0,
+      listen: (fn: () => void) => (job.inboxListeners.add(fn), () => void job.inboxListeners.delete(fn)),
+    };
+    const waitForSubagents = async (sig: AbortSignal = ac.signal) => {
+      if (agent) run('UPDATE messages SET content = ?, steps_json = ? WHERE id = ?', contentOf(), stepsOf(), assistantId);
+      waitingForSubs = true;
+      if (subJobs.running().length) send('phase', { key: 'sub_wait', label: subJobs.waitLabel() });
+      try {
+        await subJobs.wait(sig, inboxWake);
+      } finally {
+        waitingForSubs = false;
+      }
+    };
     const planTarget = agent ? (agent.planModel ? { provider, model: agent.planModel } : resolveAgentModel(planChoice(), conv)) : null;
     // Subagents run on the per-run subModel or Models → Agent's subagent model (a cheaper one can do the work the run
     // hands out, edits too), else on the run's own model.
@@ -550,13 +567,16 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                     modelName: subTarget?.model.split('/').pop(),
                     choices: subNames,
                     toolset: () => toolset!,
-                    round: (m, t, target) => subRound(m, t, target),
+                    round: (m, t, target, sig) => subRound(m, t, target, sig),
                     model: () => subTarget?.model ?? model,
                     context: () => subInfo?.loaded[0]?.contextLength ?? subInfo?.maxContext ?? info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
-                    note: (label) => send('phase', { label }),
+                    note: (label) => {
+                      if (waitingForSubs) send('phase', { key: 'sub_wait', label: subJobs.waitLabel(label) });
+                    },
                     allowWrite: true,
                     usedIds,
                     chatId: conv.id,
+                    jobs: subJobs,
                     resolveTarget: async (req) => {
                       const picked = req.model ? matchModelInfo(req.model, moreSubs.map((t) => ({ id: t.model, loaded: [] }) as ModelInfo)) : null;
                       const t = picked && moreSubs.find((x) => x.model === picked.id);
@@ -589,8 +609,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                         effort: subEffort,
                       };
                     },
-                    approve: async (subCall, key) => {
-                      const d = await waitDecision(`${assistantId}/${subCall.id}`, ac.signal);
+                    approve: async (subCall, key, subSignal) => {
+                      const sig = subSignal ? AbortSignal.any([ac.signal, subSignal]) : ac.signal;
+                      const d = await waitDecision(`${assistantId}/${subCall.id}`, sig);
                       if (d === 'always') allowAlways(key);
                       if (d === 'deny') subCall.result = deniedText(`${assistantId}/${subCall.id}`); // sub.ts keeps it
                       return d;
@@ -598,6 +619,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                     risky: (command, cwd) => riskyCommand(command, conv, ac.signal, cwd),
                   }),
                   subAgentCloseTool(conv.id),
+                  subAgentWaitTool(subJobs, (sig) => waitForSubagents(sig)),
                 ]
               : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
@@ -933,6 +955,11 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             rounds.at(-1)!.said = said;
             for (const text of said) send('said', { text });
           }
+          // reports of subagents that worked in the background while it went on
+          const reports = subJobs.take();
+          const subParts = [...reports, ...(pendingWaitNote ? [pendingWaitNote] : [])];
+          pendingWaitNote = '';
+          if (subParts.length) apiMessages.push({ role: 'user', content: subParts.join('\n\n') });
           if (agent && rounds.length - todoNudgedAt > TODO_NUDGE && toolset?.defs.some((d) => 'function' in d && d.function.name === 'todo_write')) {
             const nudge = todoNudge(rounds, check.todo);
             if (nudge) {
@@ -1106,6 +1133,13 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             if (fixed) {
               calls = [{ id: '', ...fixed }];
               rounds.at(-1)!.content = '';
+            } else if (subJobs.pending()) {
+              if (said) apiMessages.push({ role: 'assistant' as const, content: said, ...thoughtOf(rounds.at(-1)!, thoughts && stepProvider.id === provider.id) });
+              rounds.push({ content: '', calls: [] });
+              send('round', {});
+              await waitForSubagents();
+              if (ac.signal.aborted) break;
+              continue;
             } else if (nudges < MAX_NUDGES) {
               nudges++;
               apiMessages.push(...(said ? [{ role: 'assistant' as const, content: said, ...thoughtOf(rounds.at(-1)!, thoughts && stepProvider.id === provider.id) }] : []), { role: 'user', content: reminder(NUDGE) });
@@ -1162,6 +1196,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           const early = new Map<string, ReturnType<typeof runTool>>(); // calls already started, by id
           for (const [i, c] of round.calls.entries()) {
             if (ac.signal.aborted) break;
+            let toModel: string | undefined; // a background subagent's "started": its call stays running for its report
             let key = approvalKey(toolset!, c);
             // a command the approval mode or an "Always" lets through is still asked, this once, when the decision model
             // rates it risky (models/decision.ts); never the other way round
@@ -1223,7 +1258,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                 text += '\n\n[You are alternating between the same two calls with the same results. Break the loop: try a different approach or call ask_user.]';
               }
               if (r.args) c.args = r.args; // todo_write's whole list in place of its move: the saved and shown call (the model's own goes on in apiMessages)
-              Object.assign(c, { status: r.ok ? 'done' : 'error', result: text, ms: Date.now() - c.startedAt! });
+              if (r.running) toModel = text; // sub.ts patches the call with the report when it comes
+              else Object.assign(c, { status: r.ok ? 'done' : 'error', result: text, ms: Date.now() - c.startedAt! });
               if (!r.ok && !ENDS_RUN.includes(c.name)) check.fails = (check.fails ?? 0) + 1; // finish asks what they taught (agent/tools.ts)
               if (r.ok && /^(browser_\w+|screenshot)$/.test(c.name)) check.tried = (check.tried ?? 0) + 1; // a page looked at: finish takes it as a check of the code before it
               // what a browser call left on the page, for the user to watch: not sent to the model
@@ -1241,7 +1277,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               }
             }
             send('tool', c);
-            apiMessages.push({ role: 'tool', tool_call_id: c.id, content: c.result ?? '' });
+            apiMessages.push({ role: 'tool', tool_call_id: c.id, content: toModel ?? c.result ?? '' });
             if (ac.signal.aborted) {
               for (const x of round.calls) if (x.status === 'running') x.status = 'pending'; // reads started with this one, never waited for
               break;
@@ -1258,6 +1294,20 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           send('round', {});
           // An agent's finish or ask_user: its text is the answer, and the run ends here ('ask': it waits for the user).
           const done = agent ? round.calls.find((c) => ENDS_RUN.includes(c.name) && c.status === 'done') : undefined;
+          // it would end while subagents still work: what it said shows, and it waits for their reports and goes on with them
+          if (done && subJobs.pending()) {
+            const said = (done.result ?? '').trim();
+            if (said) {
+              rounds.at(-1)!.content = said;
+              send('note', { content: said });
+              rounds.push({ content: '', calls: [] });
+              send('round', {});
+            }
+            await waitForSubagents();
+            if (ac.signal.aborted) break;
+            pendingWaitNote = reminder(`You called ${done.name} while subagents still worked, so the run did not end: it waited for them. Work from what came in, then call ${done.name} again (or sub_agent_wait for the ones still working).`);
+            continue;
+          }
           if (done) {
             if (done.name === 'ask_user') savePlan(conv.id, done);
             const summary = done.result ?? '';
@@ -1295,9 +1345,13 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
 
     if (!error && model !== AUTO) clearModelError(provider.id, model);
 
+    await subJobs.stopAll(); // the run ended (an error, a limit, Stop) with subagents still working: they end with it
     // Always persist what was generated, including after Stop. A call Stop caught waiting for approval or running is
     // saved as not run: the page stops showing it as busy, and the next message does not tell the model it ran.
-    for (const c of rounds.flatMap((r) => r.calls)) if (c.status === 'pending' || c.status === 'running') Object.assign(c, { status: 'error', result: NOT_RUN });
+    for (const c of rounds.flatMap((r) => r.calls)) {
+      if (c.status === 'pending' || c.status === 'running') Object.assign(c, { status: 'error', result: NOT_RUN });
+      for (const s of c.sub?.steps ?? []) if (s.status === 'pending' || s.status === 'running') Object.assign(s, { status: 'error', result: NOT_RUN });
+    }
     const content = contentOf();
     const steps = stepsOf();
     const totalMs = Date.now() - t0;
@@ -1356,7 +1410,10 @@ export function markInterruptedRuns() {
   for (const m of cut) {
     // the calls it was waiting on or running never finished: shown as not run, not as busy forever
     const rounds = JSON.parse(m.steps_json) as Round[];
-    for (const c of rounds.flatMap((r) => r.calls)) if (c.status === 'pending' || c.status === 'running') Object.assign(c, { status: 'error', result: NOT_RUN });
+    for (const c of rounds.flatMap((r) => r.calls)) {
+      if (c.status === 'pending' || c.status === 'running') Object.assign(c, { status: 'error', result: NOT_RUN });
+      for (const s of c.sub?.steps ?? []) if (s.status === 'pending' || s.status === 'running') Object.assign(s, { status: 'error', result: NOT_RUN });
+    }
     run(`UPDATE messages SET stats_json = '{"finishReason":"interrupted"}', steps_json = ? WHERE id = ?`, JSON.stringify(rounds), m.id);
   }
   // their end was never marked: the folder now is the nearest to how they left it, so Undo can still take them back

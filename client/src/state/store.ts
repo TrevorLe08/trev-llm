@@ -61,6 +61,7 @@ interface State {
   style: Style;
   notify: boolean; // a notification when an agent run ends or needs the user while they look elsewhere (lib/notify.ts)
   notifySound: boolean; // and a short tone with it
+  showPet: boolean; // show Trev the banana cat mascot sitting on the chat bar
   intelligentUi: boolean; // the AI may answer with interactive blocks (components/ui-intelligent); its format costs tokens
   streaming: Streaming | null;
   queued: Record<string, string[]>; // per chat: messages that go out one by one once its run ends (Enter while it works; not kept)
@@ -153,6 +154,7 @@ export const useStore = create<State>()(
       intelligentUi: true,
       notify: true,
       notifySound: true,
+      showPet: true,
       streaming: null,
       queued: {},
       narrow: NARROW.matches,
@@ -163,8 +165,8 @@ export const useStore = create<State>()(
     {
       name: 'web-genai',
       version: 3,
-      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates, notify, notifySound }) =>
-        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates, notify, notifySound }),
+      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates, notify, notifySound, showPet }) =>
+        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates, notify, notifySound, showPet }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
       // Before v2 a light/dark choice was stored as `dark`. Before v3 Personalization had its own custom instructions:
       // they join the default system prompt too.
@@ -194,7 +196,7 @@ export async function guard<T>(fn: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
-export const showError = (message: string) => void toast.error(message);
+export const showError = (message: string | Error) => void toast.error(message instanceof Error ? message.message : String(message));
 export type DrawerId = 'sidebar' | 'info' | 'sources' | 'studio';
 export const closeDrawer = () => set({ drawer: null });
 const toggleDrawer = (d: DrawerId) => set((s) => ({ drawer: s.drawer === d ? null : d }));
@@ -204,6 +206,8 @@ export const setStyle = (patch: Partial<Style>) => set((s) => ({ style: { ...s.s
 export const setIntelligentUi = (intelligentUi: boolean) => set({ intelligentUi });
 export const setNotify = (notify: boolean) => set({ notify });
 export const setNotifySound = (notifySound: boolean) => set({ notifySound });
+export const setShowPet = (showPet: boolean) => set({ showPet });
+export const toggleShowPet = () => set((s) => ({ showPet: !s.showPet }));
 // a template of the same name is replaced
 export const saveTaskTemplate = (name: string, text: string) => set((s) => ({ taskTemplates: [...s.taskTemplates.filter((t) => t.name !== name), { name, text }].sort((a, b) => a.name.localeCompare(b.name)) }));
 export const dropTaskTemplate = (name: string) => set((s) => ({ taskTemplates: s.taskTemplates.filter((t) => t.name !== name) }));

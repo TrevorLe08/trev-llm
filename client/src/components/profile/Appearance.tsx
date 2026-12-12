@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { ImagePlus, Monitor, Moon, Plus, RotateCcw, Sun, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { setNotify, setNotifySound, setTextSize, setTheme, useStore, type Theme } from '@/state/store.ts';
+import { setNotify, setNotifySound, setShowPet, setTextSize, setTheme, useStore, type Theme } from '@/state/store.ts';
 import { askToNotify, notifyAgent, notifyPermission } from '@/lib/notify.ts';
 import {
   CUSTOM,
@@ -322,6 +322,7 @@ export function AppearanceSettings() {
   const textSize = useStore((s) => s.textSize);
   const font = useAppearance((s) => s.font);
   const lite = useAppearance((s) => s.lite);
+  const showPet = useStore((s) => s.showPet);
 
   return (
     <section className="space-y-6">
@@ -352,6 +353,9 @@ export function AppearanceSettings() {
         </Row>
         <Row id="lite-mode" label="Lite mode" help="For slow computers: no animations or frosted glass, and a background video stays still">
           <Switch id="lite-mode" className="shrink-0" checked={lite} onCheckedChange={setLite} />
+        </Row>
+        <Row id="show-pet" label="Mascot pet" help="Show Trev the banana cat sitting on the chat bar">
+          <Switch id="show-pet" className="shrink-0" checked={showPet} onCheckedChange={setShowPet} />
         </Row>
       </div>
       <NotifyCard />

@@ -230,21 +230,24 @@ test('sub_agent gives a job to a helper with the reading tools only, and only it
   reply = (b) => {
     const n = b.messages.filter((m) => m.role === 'tool').length;
     if (String(b.messages[0].content).startsWith('You are a helper')) return n ? { call: { name: 'report', args: { findings: 'main gives back 1 (src/main.cpp:2)' } } } : { call: { name: 'ws_read', args: { path: 'src/main.cpp' } } };
-    return n ? { call: { name: 'finish', args: { summary: 'It gives 1.' } } } : { call: { name: 'sub_agent', args: { task: 'What does main return? Look in src/main.cpp.' } } };
+    // it works in the background: the run waits for its report (sub_agent_wait), which comes as a message
+    const report = b.messages.find((m) => m.role === 'user' && String(m.content).startsWith('[Subagent report]'));
+    if (report) return { call: { name: 'finish', args: { summary: 'It gives 1.' } } };
+    return n ? { call: { name: 'sub_agent_wait', args: {} } } : { call: { name: 'sub_agent', args: { task: 'What does main return? Look in src/main.cpp.' } } };
   };
   const sent = await ask(conv.id, 'Use a subagent: what does main return?'); // the agent gets sub_agent only when asked
   // the page is told of the helper's step while it runs, not only at the end
   assert.match(sent.text, /"name":"sub_agent"[^\n]*"sub":\{"id":"\w{8}","model":"cheap","steps":\[\{[^\]\n]*"status":"running"/);
-  assert.equal(seen.length, 4); // the run, the helper twice, the run again
-  assert.deepEqual(
-    seen.map((b) => b.model),
-    ['small', 'cheap', 'cheap', 'small'],
-  ); // the helper has its own model
-  assert.deepEqual(seen[1].tools!.map((t) => t.function.name).sort(), ['report', 'ws_list', 'ws_read', 'ws_search']); // nothing that changes, no helper of its own
-  assert.equal(seen[1].messages[1].content, 'What does main return? Look in src/main.cpp.');
-  assert.match(String(seen[2].messages.at(-1)!.content), /2:   return 1;/); // the helper read the file
-  assert.match(String(seen[3].messages.at(-1)!.content), /^\[subagent \w{8}\] main gives back 1 \(src\/main\.cpp:2\)$/); // its id, for a follow-up
-  assert.ok(!JSON.stringify(seen[3].messages).includes('return 1;')); // what it read stays out of the run's context
+  const helper = seen.filter((b) => String(b.messages[0].content).startsWith('You are a helper'));
+  const runs = seen.filter((b) => !helper.includes(b));
+  assert.equal(helper.length, 2);
+  assert.ok(helper.every((b) => b.model === 'cheap') && runs.every((b) => b.model === 'small')); // the helper has its own model
+  assert.deepEqual(helper[0].tools!.map((t) => t.function.name).sort(), ['report', 'ws_list', 'ws_read', 'ws_search']); // nothing that changes, no helper of its own
+  assert.equal(helper[0].messages[1].content, 'What does main return? Look in src/main.cpp.');
+  assert.match(String(helper[1].messages.at(-1)!.content), /2:   return 1;/); // the helper read the file
+  const got = JSON.stringify(runs.at(-1)!.messages);
+  assert.match(got, /\[subagent \w{8}\] Subagent reported:\\nmain gives back 1 \(src\/main\.cpp:2\)/); // its id, for a follow-up
+  assert.ok(!got.includes('return 1;')); // what it read stays out of the run's context
   const answer = await lastReply(conv.id);
   assert.equal(answer.content, 'It gives 1.');
   // the helper's model and steps are kept with its call, for the Helpers tab

@@ -88,8 +88,13 @@ It is a web app served from your own computer (a Node.js server and a React page
 | 📝 **Notes** | A rich note editor in notebooks: slash menu, Markdown shortcuts, a selection toolbar, citation pills that open the passage, a Markdown source view and autosave |
 | 🔒 **Privacy** | Every provider is labelled Local, Cloud or Paid, Local only mode refuses the cloud, an optional app lock, and a line under the chat box that says where each message goes |
 | 💸 **Usage and guardrails** | Every model call with its tokens and cost, charted over time and split by model, provider, use or chat mode; prices you type right in the Models table; paid API keys get a daily token limit, agent limits, a large-prompt check and a loop guard |
-| 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark, frosted side panels; your own palette, font and background picture or looping video; **Lite mode** for slower computers |
+| 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark, frosted side panels; your own palette, font and background picture or looping video; an optional animated banana cat mascot pet on the chat bar; **Lite mode** for slower computers |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides in Vietnamese and English |
+
+## What's new in 1.6.2
+
+- **Background subagents:** subagents now work in the background while the agent continues other work, and their reports arrive as messages before its next step. When nothing else is left, the agent waits cleanly (**Waiting for subagents…**) until one reports — or wakes right away if you send a message with **Ctrl + Enter**. **Stop this subagent** shows **Stopping…**, aborts pending approvals immediately, and lets the run keep going; background updates stay on their original round.
+- **Mascot pet on the chat bar:** Trev the banana cat sits animated (8 fps) on top of the chat box with six states (idle, blink, thinking, working, happy, sleepy), reacting as you type, as the AI thinks, works or finishes, when idle, or when clicked; pauses in **Lite mode** and reduced motion, and toggles on or off from the **`+` menu** or **Settings → Appearance**.
 
 ## What's new in 1.6.1
 

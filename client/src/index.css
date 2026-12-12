@@ -895,3 +895,17 @@ code,
     animation: none;
   }
 }
+
+/* Mascot sprite strip (components/mascot/Mascot.tsx): shifts an N-frame horizontal strip one frame at a time. */
+@keyframes mascot-strip {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-100%, 0, 0); }
+}
+.mascot-strip {
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascot-strip {
+    animation: none !important;
+  }
+}

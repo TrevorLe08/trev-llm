@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { get, type ConversationRow, type ProviderRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
-import { activeJob, getJob, watch } from '../core/jobs.ts';
+import { activeJob, addInbox, getJob, watch } from '../core/jobs.ts';
 import { getProvider } from '../models/providers.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { generate } from '../chat/generate.ts';
@@ -198,6 +198,6 @@ chat.post('/messages/:id/say', (req, res) => {
   const job = getJob(req.params.id);
   if (!job) throw new HttpError(409, 'The run has ended: send it as a new message');
   if (getConversation(job.conversationId).agent_dir === null) throw new HttpError(400, 'Only an agent run takes messages while it works');
-  job.inbox.push(content);
+  addInbox(job, content);
   res.json({ ok: true });
 });

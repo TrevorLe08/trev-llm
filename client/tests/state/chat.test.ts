@@ -3,7 +3,8 @@ import { after, test } from 'node:test';
 import '../browser-globals.ts';
 
 const { queryClient, providersQuery } = await import('@/api/queries.ts');
-const { get, set } = await import('@/state/store.ts');
+const { get, set, showError } = await import('@/state/store.ts');
+const { toast } = await import('sonner');
 const { send, stop } = await import('@/state/chat.ts');
 const { answerAsk, askShowing } = await import('@/components/layout/AskDialog.tsx');
 
@@ -103,4 +104,52 @@ test('M5.1: the daily-limit prompt: "allow once" sends the message again and the
   assert.equal(tries, 2);
   assert.equal(get().streaming, null);
   assert.equal(queryClient.getQueryData<{ conversation: { id: string } }>(['conversation', 'c4'])?.conversation.id, 'c4');
+});
+
+test('background subagent SSE tool patch updates earlier round in place without clearing sub_wait phase', async () => {
+  let stream!: ReturnType<typeof eventStream>;
+  routes((url, init) => {
+    if (url === '/api/conversations/c5/messages') {
+      stream = eventStream(init?.signal);
+      return stream.res;
+    }
+  });
+  const sending = send('c5', 'hi', []);
+  await until(() => !!stream, 'stream opened');
+  stream.send('start', view('c5'));
+  stream.send('tool', { id: 'sub1', name: 'sub_agent', args: '{"role":"Reader","task":"check"}', status: 'running', startedAt: 1000, sub: { id: 'h1', model: 'm', steps: [] } });
+  stream.send('round', {});
+  stream.send('phase', { key: 'sub_wait', label: 'Waiting for subagent: Reader…' });
+  await until(() => get().streaming?.phase?.key === 'sub_wait', 'sub_wait phase');
+
+  // Patch for sub1 in round 0 arrives while round 1 is active and waiting
+  stream.send('tool', { id: 'sub1', name: 'sub_agent', args: '{"role":"Reader","task":"check"}', status: 'done', result: 'found it', ms: 50, sub: { id: 'h1', model: 'm', steps: [] } });
+  await until(() => get().streaming?.rounds[0]?.calls[0]?.status === 'done', 'round 0 patched');
+
+  const st = get().streaming!;
+  assert.equal(st.rounds.length, 2);
+  assert.equal(st.rounds[0].calls.length, 1);
+  assert.equal(st.rounds[0].calls[0].result, 'found it');
+  assert.equal(st.rounds[1].calls.length, 0);
+  assert.equal(st.phase?.key, 'sub_wait');
+
+  stream.send('done', view('c5'));
+  stream.end();
+  await sending;
+});
+
+test('showError unwraps Error objects before calling toast.error', () => {
+  const seen: unknown[] = [];
+  const orig = toast.error;
+  toast.error = ((msg: unknown) => {
+    seen.push(msg);
+    return '';
+  }) as typeof toast.error;
+  try {
+    showError(new Error('boom'));
+    showError('plain');
+    assert.deepEqual(seen, ['boom', 'plain']);
+  } finally {
+    toast.error = orig;
+  }
 });

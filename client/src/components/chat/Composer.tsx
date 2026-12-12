@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { ArrowUp, BookOpenText, BookmarkPlus, Cloud, FileText, Paperclip, Plus, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X, type LucideIcon } from 'lucide-react';
+import { ArrowUp, BookOpenText, BookmarkPlus, Cat, Cloud, FileText, Paperclip, Plus, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X, type LucideIcon } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { dropTaskTemplate, MAX_QUEUED, saveTaskTemplate, showError, toggleOverview, toggleSearchFirst, toggleShareProfile, toggleTools, useStore } from '@/state/store.ts';
+import { dropTaskTemplate, MAX_QUEUED, saveTaskTemplate, showError, toggleOverview, toggleSearchFirst, toggleShareProfile, toggleShowPet, toggleTools, useStore } from '@/state/store.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { compact, queueMessage, say, send, setConversationApproval, stop } from '@/state/chat.ts';
 import QueuedMessages from '@/components/chat/QueuedMessages.tsx';
@@ -35,6 +35,7 @@ import ModelPicker from '@/components/chat/ModelPicker.tsx';
 import ChatStrip from '@/components/chat/ChatStrip.tsx';
 import EffortPicker from '@/components/chat/EffortPicker.tsx';
 import AskCard from '@/components/chat/AskCard.tsx';
+import { ComposerPet } from '@/components/mascot/Mascot.tsx';
 
 // A chip above the text: a picked skill or command, in the accent colour.
 const CHIP = 'inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary';
@@ -48,6 +49,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const searchFirst = useStore((s) => s.searchFirst);
   const shareProfile = useStore((s) => s.shareProfile);
   const shareWithCloud = useStore((s) => s.shareWithCloud);
+  const showPet = useStore((s) => s.showPet);
   const convData = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId }).data;
   const chat = convData?.conversation;
   const inProject = projectId ?? chat?.project_id ?? undefined; // files dropped here go to this project, not into a message
@@ -67,6 +69,8 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   // an agent run working here takes messages without being stopped: they go in before its next step
   const runBusy = useStore((s) => chat?.agent_dir != null && !!conversationId && s.streaming?.conversationId === conversationId);
   const [text, setText] = useState('');
+  const [userTyping, setUserTyping] = useState(false);
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const templates = useStore((s) => s.taskTemplates);
   const [quote, setQuote] = useState(''); // Reply in the chat's right-click menu: sent as a Markdown quote before the text
   const [files, setFiles] = useState<Attachment[]>([]);
@@ -145,7 +149,23 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       setText(d);
       requestAnimationFrame(() => (area.current?.focus(), area.current?.setSelectionRange(d.length, d.length)));
     }
+    return () => {
+      if (typingTimer.current) clearTimeout(typingTimer.current);
+    };
   }, []);
+  const markTyping = () => {
+    setUserTyping(true);
+    if (typingTimer.current) clearTimeout(typingTimer.current);
+    typingTimer.current = setTimeout(() => {
+      setUserTyping(false);
+      typingTimer.current = null;
+    }, 1200);
+  };
+  const clearTyping = () => {
+    if (typingTimer.current) clearTimeout(typingTimer.current);
+    typingTimer.current = null;
+    setUserTyping(false);
+  };
   // Typing after Esc brings the menu back; Esc only hides it for the current text.
   useEffect(() => {
     setActive(0);
@@ -227,6 +247,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       const body = skillsAhead + text.trim();
       if (now) void say(body);
       else if (!queueMessage(conversationId!, body)) return showError(`${MAX_QUEUED} messages already wait for the run: send one now (→) or remove one first. Ctrl+Enter tells the agent at once.`);
+      clearTyping();
       setText('');
       setChosen([]);
       return;
@@ -260,6 +281,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       confirmedLargePrompt = true;
     }
     void send(conversationId, said, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId, notebookId, agentDir)), projectId, notebookId, agentDir, agent, agentProjectId, confirmedLargePrompt || undefined);
+    clearTyping();
     setText('');
     setQuote('');
     setFiles([]);
@@ -296,6 +318,14 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       icon: UserRound,
       on: shareProfile,
       flip: toggleShareProfile,
+    },
+    {
+      label: 'Mascot pet',
+      hint: 'Banana cat on the chat bar',
+      title: showPet ? 'Hide Trev the banana cat on the chat bar.' : 'Show Trev the banana cat on the chat bar.',
+      icon: Cat,
+      on: showPet,
+      flip: toggleShowPet,
     },
     ...(inNotebook
       ? [
@@ -339,8 +369,10 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       )}
       {/* the strip and the box in one frame, as Antigravity's: three layers apart, the page, the frame and the box,
           tinted softly by the theme's accent while keeping background-picture blur intact */}
-      {conversationId && <QueuedMessages conversationId={conversationId} onEdit={(t) => setText((cur) => (cur.trim() ? `${cur}\n${t}` : t))} />}
-      <div className="composer-frame mx-auto max-w-4xl rounded-[1.75rem] border p-1">
+      <div className="relative mx-auto max-w-4xl">
+        <ComposerPet conversationId={conversationId} typing={userTyping} />
+        {conversationId && <QueuedMessages conversationId={conversationId} onEdit={(t) => setText((cur) => (cur.trim() ? `${cur}\n${t}` : t))} />}
+        <div className="composer-frame rounded-[1.75rem] border p-1">
       <ChatStrip lockedProviderId={conversationId ? chat?.provider_id : null} projectId={inProject}>
         {strip}
       </ChatStrip>
@@ -425,6 +457,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           onChange={(e) => {
             setText(e.target.value);
             setCaret(e.target.selectionStart);
+            markTyping();
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={(e) => {
@@ -570,6 +603,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
             </Button>
           )}
         </div>
+      </div>
       </div>
       </div>
       {provider && (

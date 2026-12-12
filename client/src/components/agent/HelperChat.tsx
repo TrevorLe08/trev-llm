@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bot, Lock, Square } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { showError } from '@/state/store.ts';
@@ -40,7 +40,18 @@ export const HelperIcon = ({ call, className }: { call: ToolCall; className?: st
 export default function HelperChat({ helper, parent, onBack }: { helper: Helper; parent?: string | null; onBack: () => void }) {
   const busy = helperBusy(helper);
   const used = helperUsage(helper);
-  const stopOne = () => void api(`/helpers/${helper.key}/stop`, 'POST').catch(showError);
+  const [stopping, setStopping] = useState(false);
+  useEffect(() => {
+    setStopping(false);
+  }, [busy, helper.key]);
+  const stopOne = () => {
+    if (stopping) return;
+    setStopping(true);
+    void api(`/helpers/${helper.key}/stop`, 'POST').catch((e: Error) => {
+      setStopping(false);
+      showError(e.message);
+    });
+  };
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -56,8 +67,8 @@ export default function HelperChat({ helper, parent, onBack }: { helper: Helper;
           <Lock className="size-3.5 shrink-0" /> Only the agent talks to a subagent: you cannot write here.
         </span>
         {busy && helper.sub?.id && (
-          <Button variant="outline" size="sm" className="h-7 text-xs" onClick={stopOne} title="Stops only this subagent: it ends with what it has and the agent goes on">
-            <Square className="size-3" /> Stop this subagent
+          <Button variant="outline" size="sm" className="h-7 text-xs" disabled={stopping} onClick={stopOne} title="Stops only this subagent: it ends with what it has and the agent goes on">
+            <Square className="size-3" /> {stopping ? 'Stopping…' : 'Stop this subagent'}
           </Button>
         )}
         <Button variant="outline" size="sm" className="h-7 text-xs" onClick={onBack}>

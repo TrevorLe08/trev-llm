@@ -235,8 +235,11 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         // the model is writing a tool call (generate.ts `writing`): its thinking is over
         if (String(data.key ?? '').startsWith('call:')) lastRound((r) => ({ ...r, thinkMs: r.thinkMs ?? (r.thinkStart !== undefined ? at - r.thinkStart : undefined) }));
       } else if (event === 'tool') {
-        clearPhase();
         const call = data as ToolCall;
+        const prevRounds = get().streaming?.rounds ?? [];
+        const existingIdx = prevRounds.findLastIndex((r) => r.calls.some((c) => c.id === call.id));
+        const isBackgroundPatch = existingIdx >= 0 && existingIdx < prevRounds.length - 1;
+        if (!isBackgroundPatch) clearPhase();
         // the AI started a Studio output from a notebook chat: show it in Studio now (it then polls itself until done)
         if (call.name === 'studio_create' && call.status === 'done') void queryClient.invalidateQueries({ queryKey: ['studio'] });
         // …or saved a note: it shows in Sources at once
@@ -268,15 +271,42 @@ async function follow(path: string, body: object | null, onFail: (message: strin
           counted.add(resultKey);
           grow += estTokens(call.result);
         }
-        lastRound(
-          (r) => ({
-            ...r,
-            thinkMs: r.thinkMs ?? (r.thinkStart !== undefined ? at - r.thinkStart : undefined), // a tool call also ends thinking
-            calls: r.calls.some((c) => c.id === call.id) ? r.calls.map((c) => (c.id === call.id ? call : c)) : [...r.calls, call],
-          }),
-          '',
-          grow,
-        );
+        set((s) => {
+          if (!s.streaming) return {};
+          const idx = s.streaming.rounds.findLastIndex((r) => r.calls.some((c) => c.id === call.id));
+          if (idx < 0) {
+            return {
+              streaming: {
+                ...s.streaming,
+                live: s.streaming.live + grow,
+                rounds: [
+                  ...s.streaming.rounds.slice(0, -1),
+                  {
+                    ...s.streaming.rounds.at(-1)!,
+                    thinkMs: s.streaming.rounds.at(-1)!.thinkMs ?? (s.streaming.rounds.at(-1)!.thinkStart !== undefined ? at - s.streaming.rounds.at(-1)!.thinkStart! : undefined),
+                    calls: [...s.streaming.rounds.at(-1)!.calls, call],
+                  },
+                ],
+              },
+            };
+          }
+          const lastIdx = s.streaming.rounds.length - 1;
+          return {
+            streaming: {
+              ...s.streaming,
+              live: s.streaming.live + grow,
+              rounds: s.streaming.rounds.map((r, i) =>
+                i === idx
+                  ? {
+                      ...r,
+                      ...(i === lastIdx ? { thinkMs: r.thinkMs ?? (r.thinkStart !== undefined ? at - r.thinkStart : undefined) } : {}),
+                      calls: r.calls.map((c) => (c.id === call.id ? call : c)),
+                    }
+                  : r,
+              ),
+            },
+          };
+        });
       } else if (event === 'round') set((s) => (s.streaming ? { streaming: { ...s.streaming, rounds: [...s.streaming.rounds, { content: '', calls: [] }] } } : {}));
       else if (event === 'spent') set((s) => (s.streaming ? { streaming: { ...s.streaming, spent: data as NonNullable<Streaming['spent']> } } : {}));
       else if (event === 'context') set((s) => (s.streaming ? { streaming: { ...s.streaming, ctx: data as Stats, live: 0 } } : {}));

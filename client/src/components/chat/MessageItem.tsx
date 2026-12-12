@@ -292,7 +292,7 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
               ))}
               {live?.phase && (
                 <div className="flex items-center gap-2 py-1 text-sm text-muted-foreground" role="status">
-                  <Spinner kind="think" className="size-3.5 shrink-0" />
+                  <Spinner kind={live.phase.key === 'sub_wait' ? 'helper' : 'think'} className="size-3.5 shrink-0" />
                   <span>{live.phase.label}</span>
                   <Elapsed start={live.phase.at} />
                 </div>

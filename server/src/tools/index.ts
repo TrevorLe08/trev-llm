@@ -35,7 +35,7 @@ export interface Round {
 type Args = Record<string, unknown>;
 // image: shown to the model in a message after the tool results (a tool result itself can only be text).
 // picture: a JPEG for the user only (the step's thumbnail and the run panel's Browser tab), never sent to the model.
-export type ToolResult = { ok: boolean; text: string; image?: ChatCompletionContentPartImage; picture?: Uint8Array; pointer?: ToolCall['pointer']; file?: ToolCall['file']; args?: string }; // args: what the call is kept as (todo_write's resolved list)
+export type ToolResult = { ok: boolean; text: string; image?: ChatCompletionContentPartImage; picture?: Uint8Array; pointer?: ToolCall['pointer']; file?: ToolCall['file']; args?: string; running?: boolean }; // args: what the call is kept as (todo_write's resolved list); running: it goes on in the background (sub_agent)
 export interface Entry {
   def: ChatCompletionTool;
   approvalKey: (args: Args) => string | null; // null = safe, runs without asking

@@ -29,7 +29,8 @@ type Body = {
   reasoning_effort?: string;
 };
 type Call = { name: string; args: unknown; extra?: unknown };
-type MockHandler = (b: Body) => { content?: string; call?: Call; calls?: Call[]; thinking?: string };
+type MockReply = { content?: string; call?: Call; calls?: Call[]; thinking?: string };
+type MockHandler = (b: Body, signal?: AbortSignal) => MockReply | Promise<MockReply>;
 
 let onMain: MockHandler = () => ({ call: { name: 'finish', args: { summary: 'done' } } });
 let onPlan: MockHandler = () => ({ call: { name: 'finish', args: { summary: 'plan done' } } });
@@ -48,11 +49,14 @@ function makeMock(seen: Body[], handler: () => MockHandler, models: { id: string
     }
     let raw = '';
     req.on('data', (d) => (raw += d));
-    req.on('end', () => {
+    req.on('end', async () => {
       try {
         const b = JSON.parse(raw) as Body;
         seen.push(b);
-        const r = handler()(b);
+        const ac = new AbortController();
+        res.on('close', () => ac.abort());
+        const r = await handler()(b, ac.signal);
+        if (ac.signal.aborted || res.destroyed) return;
         const calls = r.calls ?? (r.call ? [r.call] : []);
         const delta = calls.length
           ? {
@@ -429,7 +433,7 @@ test('flexible subagent: default uses main model with same/lower effort, explici
         ],
       };
     }
-    toolMsgs2 = b.messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
+    toolMsgs2 = b.messages.filter((m) => m.role === 'tool' || m.role === 'user').map((m) => String(m.content)); // reports come as messages (background subagents)
     return { call: { name: 'finish', args: { summary: 'explicit model and error handled' } } };
   };
 
@@ -626,4 +630,182 @@ test('/plan keeps mustPlan active after "Change the plan" even in approval: all 
   const t3 = await sendRun(conv.id, 'Proceed');
   assert.equal(t3.status, 200);
   assert.equal(existsSync(path.join(work, 'src', 'b.txt')), true);
+});
+
+test('background subagent lets main agent work concurrently, then waits via sub_agent_wait', async () => {
+  mainSeen.length = 0;
+  let releaseSub!: () => void;
+  const subGate = new Promise<void>((r) => (releaseSub = r));
+  let subStarted!: () => void;
+  const subStartedP = new Promise<void>((r) => (subStarted = r));
+  let mainStep = 0;
+  const events: string[] = [];
+
+  onMain = async (b) => {
+    const sys = String(b.messages[0]?.content ?? '');
+    if (sys.startsWith('You are a helper')) {
+      events.push('sub:start');
+      subStarted();
+      await subGate;
+      events.push('sub:finish');
+      return { call: { name: 'report', args: { findings: 'sub checked a.txt' } } };
+    }
+    mainStep++;
+    if (mainStep === 1) {
+      events.push('main:spawn');
+      return { call: { name: 'sub_agent', args: { role: 'Checker', task: 'Inspect workspace' } } };
+    }
+    if (mainStep === 2) {
+      await subStartedP;
+      events.push('main:read');
+      return { call: { name: 'ws_read', args: { path: 'src/a.txt' } } };
+    }
+    if (mainStep === 3) {
+      events.push('main:wait');
+      // Release subagent shortly after main enters sub_agent_wait
+      setTimeout(() => releaseSub(), 60);
+      return { call: { name: 'sub_agent_wait', args: {} } };
+    }
+    events.push('main:finish');
+    return { call: { name: 'finish', args: { summary: 'all done' } } };
+  };
+
+  const conv = await createRun({ approval: 'all' });
+  const res = await sendRun(conv.id, 'Use subagents to inspect while you read src/a.txt');
+  assert.equal(res.status, 200);
+  assert.match(res.text, /"key":"sub_wait"/);
+  assert.ok(events.indexOf('main:read') < events.indexOf('sub:finish'), `expected main:read before sub:finish, got ${events.join(', ')}`);
+  assert.ok(events.indexOf('sub:finish') < events.indexOf('main:finish'), `expected sub:finish before main:finish, got ${events.join(', ')}`);
+});
+
+test('text-only pause while background subagent works waits without failing, then resumes with report', async () => {
+  mainSeen.length = 0;
+  let releaseSub!: () => void;
+  const subGate = new Promise<void>((r) => (releaseSub = r));
+  let mainStep = 0;
+  let sawReport = false;
+
+  onMain = async (b) => {
+    const sys = String(b.messages[0]?.content ?? '');
+    if (sys.startsWith('You are a helper')) {
+      await subGate;
+      return { call: { name: 'report', args: { findings: 'helper result 42' } } };
+    }
+    mainStep++;
+    if (mainStep === 1) return { call: { name: 'sub_agent', args: { role: 'Scout', task: 'Find answer' } } };
+    if (mainStep === 2) {
+      setTimeout(() => releaseSub(), 60);
+      return { content: 'I delegated the search to Scout and am waiting for the result.' };
+    }
+    sawReport = b.messages.some((m) => m.role === 'user' && String(m.content).includes('helper result 42'));
+    return { call: { name: 'finish', args: { summary: 'got 42' } } };
+  };
+
+  const conv = await createRun({ approval: 'all' });
+  const res = await sendRun(conv.id, 'Use a subagent to find the answer');
+  assert.equal(res.status, 200);
+  assert.equal(sawReport, true);
+  assert.match(res.text, /"key":"sub_wait"/);
+  assert.doesNotMatch(res.text, /kept answering without calling a tool/);
+});
+
+test('stopping one running subagent via POST /helpers/:id/stop aborts its request immediately and wakes waiting agent', async () => {
+  mainSeen.length = 0;
+  let mainStep = 0;
+  let subAborted = false;
+  let sawStoppedReport = false;
+  let subEntered!: () => void;
+  const subEnteredP = new Promise<void>((r) => (subEntered = r));
+
+  onMain = async (b, signal) => {
+    const sys = String(b.messages[0]?.content ?? '');
+    if (sys.startsWith('You are a helper')) {
+      subEntered();
+      await new Promise<void>((resolve) => {
+        if (signal?.aborted) {
+          subAborted = true;
+          return resolve();
+        }
+        signal?.addEventListener('abort', () => {
+          subAborted = true;
+          resolve();
+        }, { once: true });
+      });
+      return { content: '' };
+    }
+    mainStep++;
+    if (mainStep === 1) return { call: { name: 'sub_agent', args: { role: 'HangingHelper', task: 'Hang until stopped' } } };
+    if (mainStep === 2) return { call: { name: 'sub_agent_wait', args: {} } };
+    sawStoppedReport = b.messages.some((m) => m.role === 'user' && String(m.content).includes('The user stopped this subagent'));
+    return { call: { name: 'finish', args: { summary: 'continued after subagent stop' } } };
+  };
+
+  const conv = await createRun({ approval: 'all' });
+  const running = sendRun(conv.id, 'Use a subagent to hang');
+  await subEnteredP;
+
+  const { getJob } = await import('../../src/core/jobs.ts');
+  let replyId = '';
+  let subId = '';
+  for (let i = 0; i < 100 && !subId; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+    const got = await apiReq('GET', `/conversations/${conv.id}`);
+    replyId = (got.json.active as string) ?? '';
+    const events = replyId ? (getJob(replyId)?.events ?? []) : [];
+    for (const ev of events) {
+      const m = /^event: tool\ndata: (.+)/m.exec(ev);
+      if (!m) continue;
+      const call = JSON.parse(m[1]) as { name?: string; sub?: { id?: string } };
+      if (call.name === 'sub_agent' && call.sub?.id) subId = call.sub.id;
+    }
+  }
+  assert.ok(subId, 'expected sub.id in SSE tool event immediately');
+  const stopRes = await apiReq('POST', `/helpers/${subId}/stop`, {});
+  assert.equal(stopRes.status, 200);
+
+  const res = await running;
+  assert.equal(res.status, 200);
+  assert.equal(subAborted, true);
+  assert.equal(sawStoppedReport, true);
+});
+
+test('POST /messages/:id/say wakes sub_agent_wait promptly while subagent still runs', async () => {
+  mainSeen.length = 0;
+  let releaseSub!: () => void;
+  const subGate = new Promise<void>((r) => (releaseSub = r));
+  let mainStep = 0;
+  let sawMidRun = false;
+
+  onMain = async (b) => {
+    const sys = String(b.messages[0]?.content ?? '');
+    if (sys.startsWith('You are a helper')) {
+      await subGate;
+      return { call: { name: 'report', args: { findings: 'late report' } } };
+    }
+    mainStep++;
+    if (mainStep === 1) return { call: { name: 'sub_agent', args: { role: 'SlowWorker', task: 'Slow work' } } };
+    if (mainStep === 2) return { call: { name: 'sub_agent_wait', args: {} } };
+    sawMidRun = b.messages.some((m) => m.role === 'user' && String(m.content).includes('skip waiting'));
+    releaseSub();
+    return { call: { name: 'finish', args: { summary: 'woke on user message' } } };
+  };
+
+  const conv = await createRun({ approval: 'all' });
+  const running = sendRun(conv.id, 'Use a subagent to work slowly');
+  const { getJob } = await import('../../src/core/jobs.ts');
+  let replyId = '';
+  for (let i = 0; i < 100; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+    const got = await apiReq('GET', `/conversations/${conv.id}`);
+    replyId = (got.json.active as string) ?? '';
+    const events = replyId ? (getJob(replyId)?.events ?? []) : [];
+    if (events.some((ev) => ev.includes('"key":"sub_wait"'))) break;
+  }
+  assert.ok(replyId);
+  const sayRes = await apiReq('POST', `/messages/${replyId}/say`, { content: 'skip waiting' });
+  assert.equal(sayRes.status, 200);
+
+  const res = await running;
+  assert.equal(res.status, 200);
+  assert.equal(sawMidRun, true);
 });

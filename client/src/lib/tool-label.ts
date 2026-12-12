@@ -219,6 +219,8 @@ export function toolAction(c: ToolCall): ToolAction {
       return browserStep(c, { kind: 'other', verb: 'Ran browser actions', target: Array.isArray(a.actions) ? `${a.actions.length} steps` : 'batch' });
     case 'sub_agent': // a helper with its own context (server agent/sub.ts)
       return { kind: 'other', verb: a.continue ? `Followed up with subagent ${str(a.continue)}` : 'Asked a subagent', target: str(a.task) };
+    case 'sub_agent_wait':
+      return { kind: 'other', verb: c.status === 'running' ? 'Waiting for subagents' : 'Waited for subagents', target: '' };
     case 'sub_agent_close':
       return { kind: 'other', verb: 'Closed subagents', target: Array.isArray(a.ids) ? a.ids.map(str).join(', ') : '' };
     case 'skill_run':
@@ -294,7 +296,7 @@ export function stepsSummary(calls: ToolCall[]) {
         .map((x) => x.a.target),
     ).size;
   const searches = of('search').length;
-  const others = of('other').filter((x) => !['finish', 'ask_user', 'sub_agent', 'sub_agent_close'].includes(x.c.name)).length;
+  const others = of('other').filter((x) => !['finish', 'ask_user', 'sub_agent', 'sub_agent_close', 'sub_agent_wait'].includes(x.c.name)).length;
   const subs = new Set(calls.filter((c) => c.name === 'sub_agent').map((c) => c.sub?.id ?? c.id)).size; // a follow-up is the same one
   const parts = [
     count('read') && `read ${some(count('read'), 'file')}`,

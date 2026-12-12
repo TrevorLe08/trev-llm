@@ -152,3 +152,9 @@ test('todoOf: the checklist a todo_write call is kept with, new and old shapes; 
   assert.deepEqual(toolAction(list), { kind: 'plan', verb: 'Updated the plan', target: '1/3 steps' });
   assert.deepEqual(todoOf(call('todo_write', { todos: [{ text: 'Build', status: 'waiting', note: 'bg1' }] })), [{ text: 'Build', status: 'waiting', note: 'bg1' }]);
 });
+
+test('toolAction and stepsSummary: sub_agent_wait', () => {
+  assert.deepEqual(toolAction(call('sub_agent_wait', {}, 'running')), { kind: 'other', verb: 'Waiting for subagents', target: '' });
+  assert.deepEqual(toolAction(call('sub_agent_wait', {}, 'done')), { kind: 'other', verb: 'Waited for subagents', target: '' });
+  assert.equal(stepsSummary([call('sub_agent', { task: 'check' }, 'done'), call('sub_agent_wait', {}, 'done')]).text, 'Asked a subagent');
+});

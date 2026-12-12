@@ -87,8 +87,13 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 📝 **Ghi chú** | Trình soạn ghi chú trong notebook: menu `/`, phím tắt Markdown, thanh công cụ khi bôi đen, trích dẫn dạng nhãn bấm mở đoạn nguồn, chế độ xem Markdown gốc và tự lưu |
 | 🔒 **Riêng tư** | Mỗi provider gắn nhãn Local, Cloud hay Paid, chế độ Local only chặn cloud, khóa app tùy chọn, và dòng dưới ô chat cho biết tin nhắn đi đâu |
 | 💸 **Chi phí và giới hạn** | Mọi lần gọi model kèm token và tiền, biểu đồ theo thời gian, tách theo model, provider, việc hay chế độ chat; giá gõ thẳng trong bảng Models; API key trả phí có hạn mức token mỗi ngày, giới hạn cho agent, hỏi trước prompt lớn và chặn vòng lặp |
-| 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; **Lite mode** cho máy yếu |
+| 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; kèm bé mèo chuối động tuỳ chọn ngồi trên thanh chat; **Lite mode** cho máy yếu |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
+
+## Có gì mới ở 1.6.2
+
+- **Subagent chạy nền:** subagent làm việc ngầm trong khi agent tiếp tục các việc độc lập khác, rồi gửi báo cáo về như tin nhắn trước bước kế tiếp. Khi không còn việc gì khác để làm, agent tự tạm chờ gọn gàng (**Waiting for subagents…**) tới khi có báo cáo — hoặc tỉnh dậy ngay nếu bạn nhắn xen bằng **Ctrl + Enter**. Bấm **Stop this subagent** hiện **Stopping…**, huỷ ngay cả các bước đang chờ duyệt mà lượt chạy chính vẫn tiếp tục; cập nhật của subagent chạy nền được vá đúng vào vòng gọi ban đầu.
+- **Mascot pet trên thanh chat:** bé mèo chuối Trev ngồi động (8 fps) trên mép thanh chat với sáu trạng thái (idle, blink, thinking, working, happy, sleepy), phản ứng khi bạn gõ, khi AI nghĩ/làm/xong, lúc rảnh hoặc khi bấm vào để cưng; tự dừng ở **Lite mode** và chế độ giảm chuyển động, bật tắt ở **Menu `+`** hoặc **Settings → Appearance**.
 
 ## Có gì mới ở 1.6.1
 

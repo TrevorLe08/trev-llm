@@ -150,6 +150,94 @@ export function stopHelper(id: string) {
   return !!ac;
 }
 
+// Subagents working in the background of one run (generate.ts makes one per run): sub_agent returns at once, the agent
+// goes on with other work, and each report reaches it as a message before its next step. When it has nothing left to do
+// it waits (sub_agent_wait, or finish/ask_user while one still works) and goes on when a report comes.
+export const SUB_LEAD = '[Subagent report]';
+export class SubJobs {
+  private jobs = new Map<string, { role: string; result?: ToolResult; done: Promise<void> }>();
+  private wake = new Set<() => void>();
+  add(id: string, role: string, job: Promise<ToolResult>) {
+    const entry: { role: string; result?: ToolResult; done: Promise<void> } = { role, done: Promise.resolve() };
+    this.jobs.set(id, entry);
+    entry.done = job.then((r) => {
+      entry.result = r;
+      this.wake.forEach((w) => w());
+    });
+  }
+  running = () => [...this.jobs].filter(([, j]) => !j.result).map(([id, j]) => `${id} (${j.role})`);
+  names(): string[] {
+    const active = [...this.jobs].filter(([, j]) => !j.result);
+    const counts = new Map<string, number>();
+    for (const [, j] of active) counts.set(j.role, (counts.get(j.role) ?? 0) + 1);
+    return active.map(([id, j]) => (j.role === 'Subagent' || (counts.get(j.role) ?? 0) > 1 ? `${j.role} (${id})` : j.role));
+  }
+  waitLabel(detail?: string): string {
+    const list = this.names();
+    if (!list.length) return 'Waiting for subagents…';
+    if (list.length === 1) return `Waiting for subagent: ${list[0]}${detail ? ` (${detail})` : ''}…`;
+    return `Waiting for ${list.length} subagents (${list.join(', ')})${detail ? ` · ${detail}` : ''}…`;
+  }
+  pending = () => this.jobs.size > 0; // running, or reported and not yet given to the agent
+  // the reports in, as messages for the agent; taken once
+  take(): string[] {
+    const out: string[] = [];
+    for (const [id, j] of this.jobs) {
+      if (!j.result) continue;
+      this.jobs.delete(id);
+      const text = j.result.text.replace(/^\[subagent \w+\] /, '');
+      out.push(`${SUB_LEAD} [subagent ${id}] ${j.role} ${j.result.ok ? 'reported' : 'ended without a report'}:\n${text}`);
+    }
+    const still = this.running();
+    if (out.length && still.length) out.push(`Still working: ${still.join(', ')}.`);
+    return out;
+  }
+  // until a report is in, `wake` holds (the user wrote), or `signal` aborts
+  wait(signal: AbortSignal, wake?: { has: () => boolean; listen: (fn: () => void) => () => void } | (() => boolean)) {
+    const hasWake = typeof wake === 'function' ? wake : wake ? wake.has : () => false;
+    return new Promise<void>((done) => {
+      const check = () => void ((signal.aborted || hasWake() || !this.jobs.size || [...this.jobs.values()].some((j) => j.result)) && end());
+      const timer = typeof wake === 'function' ? setInterval(check, 500) : undefined;
+      const unlisten = typeof wake === 'object' && wake ? wake.listen(check) : undefined;
+      const end = () => {
+        if (timer) clearInterval(timer);
+        unlisten?.();
+        this.wake.delete(check);
+        signal.removeEventListener('abort', check);
+        done();
+      };
+      this.wake.add(check);
+      signal.addEventListener('abort', check, { once: true });
+      check();
+    });
+  }
+  // the run ends (an error, a limit, Stop): every one still working is stopped, and its call settles before it is saved
+  async stopAll() {
+    for (const id of this.jobs.keys()) stopHelper(id);
+    await Promise.race([Promise.allSettled([...this.jobs.values()].map((j) => j.done)), new Promise((r) => setTimeout(r, 5000))]);
+    this.jobs.clear();
+  }
+}
+
+// The agent waits for its background subagents: nothing else to do until one reports.
+export function subAgentWaitTool(jobs: SubJobs, wait: (signal: AbortSignal) => Promise<void>): [string, Entry] {
+  return [
+    'sub_agent_wait',
+    {
+      def: fn('sub_agent_wait', 'Wait for the subagents working in the background when you have nothing else to do until one reports: first say in a short line what you gave them and what you wait for. Returns the reports that came in (several may come together); call it again for the ones still working.', {}, []),
+      approvalKey: () => null,
+      run: async (_a, signal) => {
+        if (!jobs.pending()) return { ok: false, text: 'No subagent works in the background: there is nothing to wait for.' };
+        await wait(signal);
+        if (signal.aborted) return { ok: false, text: 'Stopped by the user' };
+        const got = jobs.take();
+        if (got.length) return { ok: true, text: got.join('\n\n') };
+        return { ok: true, text: `The user wrote meanwhile (the next message). Still working: ${jobs.running().join(', ')}.` };
+      },
+    },
+  ];
+}
+
 const REPORT = fn('report', 'End the job: everything you found or did, with file paths and line numbers.', { findings: { type: 'string' } }, ['findings']);
 // Model-facing: all a helper knows besides its job.
 const prompt = (dir: string | string[], writeMode = false, scope = '') => {
@@ -195,13 +283,14 @@ export function subAgentTool(o: {
   context: () => number | undefined;
   note: (label: string) => void;
   allowWrite?: boolean;
-  approve?: (call: ToolCall, key: string) => Promise<Decision>;
+  approve?: (call: ToolCall, key: string, signal?: AbortSignal) => Promise<Decision>;
   risky?: (command: string, cwd?: string) => Promise<boolean>; // the run's decision-model check (models/decision.ts riskyCommand)
   resolveTarget?: (req: { model?: string; effort: SubEffortChoice; writeMode: boolean }) => Promise<SubTarget | { error: string }>;
   modelName?: string; // the Subagent model the user set: named in the description, so "let DeepSeek code it" reaches a subagent
   choices?: string[]; // every subagent model the user set, the default first, when there are several: the agent picks per job
   usedIds?: Set<string>;
   chatId?: string; // where its helpers are kept for follow-ups
+  jobs?: SubJobs; // run them in the background of the run (omitted: the call waits for the report)
 }): [string, Entry] {
   const props: Record<string, unknown> = {
     role: { type: 'string', description: 'A short name for this subagent by what it does, 2 to 4 words, e.g. "Price finder"' },
@@ -246,7 +335,7 @@ export function subAgentTool(o: {
   const byModel = (s: string) => (o.choices?.length ? s.replace(/ By default omit `model` \([^)]*\); only pass `model` if the user explicitly asked for another model\./, '') : s);
   const description = byModel(o.allowWrite
     ? 'Give a job to a subagent with a fresh context of its own. By default omit `model` (it runs on the subagent model the user set, else the main run model, with `effort` "same" or "lower"); only pass `model` if the user explicitly asked for another model. Use mode "read" (default) for parallel reading/searching, or mode "write" with a non-overlapping `scope` when it should edit files and run commands in that scope. Returns its report: review what it changed.'
-    : 'Give a search or reading job to a subagent with a fresh context of its own and the reading tools only, e.g. "find every place the price is computed and say how they differ". It cannot change anything and knows nothing of this conversation: say what to look for, where, and what to report back. By default omit `model` (it runs on the subagent model the user set, else the main run model, with `effort` "lower" or "same"); only pass `model` if the user explicitly asked for another model. Returns its report: work from it, and do not read the same files again unless something in it looks wrong. Use it to look through many files, so they do not fill your context (several jobs in one reply run at the same time); read one or two files yourself.') + named + ' A subagent that reported can be given a follow-up with `continue` and its id; close the ones you no longer need with sub_agent_close.';
+    : 'Give a search or reading job to a subagent with a fresh context of its own and the reading tools only, e.g. "find every place the price is computed and say how they differ". It cannot change anything and knows nothing of this conversation: say what to look for, where, and what to report back. By default omit `model` (it runs on the subagent model the user set, else the main run model, with `effort` "lower" or "same"); only pass `model` if the user explicitly asked for another model. Returns its report: work from it, and do not read the same files again unless something in it looks wrong. Use it to look through many files, so they do not fill your context (several jobs in one reply run at the same time); read one or two files yourself.') + named + (o.jobs ? ' It works in the background: the call returns at once, so go on with work that does not need its report; the report comes to you as a message. When you have nothing else to do until reports arrive, tell the user briefly what you delegated and call sub_agent_wait (or pause until reports arrive); do not call finish with a final answer before background subagents you depend on have reported.' : '') + ' A subagent that reported can be given a follow-up with `continue` and its id; close the ones you no longer need with sub_agent_close.';
 
   return [
     NAME,
@@ -257,20 +346,39 @@ export function subAgentTool(o: {
       run: async (a, runSignal, update) => {
         const chat = o.chatId ? keptOf(o.chatId) : undefined;
         const followUp = String(a.continue ?? '').trim();
+        if (followUp && running.has(followUp)) return { ok: false, text: `Subagent ${followUp} is still working: wait for its report (sub_agent_wait) before you give it a follow-up.` };
         const before = followUp ? chat?.get(followUp) : undefined;
         if (followUp && !before) return { ok: false, text: `No subagent "${followUp}" to continue: it was closed, never reported, or the app restarted. Start a new one (omit continue).` };
+        const task = String(a.task ?? '').trim();
+        if (!task) return { ok: false, text: 'task is empty: say what to look for, where, and what to report back' };
         const id = followUp || randomUUID().slice(0, 8);
+        const role = String(a.role ?? '').trim() || 'Subagent';
+        const writeMode = before ? before.writeMode : !!o.allowWrite && a.mode === 'write';
+        const requestedModel = !before && typeof a.model === 'string' ? a.model.trim() : '';
+        if (o.jobs) {
+          update?.({
+            sub: {
+              id,
+              model: before?.target?.model ?? (requestedModel || o.model()),
+              ...(writeMode ? { mode: 'write' as const } : {}),
+              steps: [],
+              usage: { prompt: 0, cached: 0, out: 0, usd: 0 },
+              ...(before ? { continues: true } : {}),
+            },
+          });
+        }
         const own = new AbortController(); // its Stop, from the Helpers tab
         running.set(id, own);
         const signal = AbortSignal.any([runSignal, own.signal]);
-        try {
-          return await work();
-        } finally {
-          running.delete(id);
-        }
+        const t0 = Date.now();
+        const job = work()
+          .catch((err: Error) => ({ ok: false, text: err.message }))
+          .finally(() => running.delete(id));
+        if (!o.jobs) return job;
+        // in the background: the call stays running in the run (generate.ts) until this patch gives it the report
+        o.jobs.add(id, role, job.then((r) => (update?.({ status: r.ok ? 'done' : 'error', result: r.text, ms: Date.now() - t0 }), r)));
+        return { ok: true, running: true, text: `[subagent ${id}] ${role} is working in the background. Go on with other work meanwhile; its report comes to you as a message. When you have nothing else to do until it reports, say so in a short line and call sub_agent_wait.` };
         async function work(): Promise<ToolResult> {
-        const writeMode = before ? before.writeMode : !!o.allowWrite && a.mode === 'write';
-        const requestedModel = !before && typeof a.model === 'string' ? a.model.trim() : '';
         const requestedEffort: SubEffortChoice = a.effort === 'same' || a.effort === 'lower' ? a.effort : writeMode ? 'same' : 'lower';
         let target: SubTarget | undefined = before?.target;
         if (o.resolveTarget && !before) {
@@ -297,12 +405,10 @@ export function subAgentTool(o: {
         const steps: ToolCall[] = []; // what the Helpers tab shows, without the providers' extras
         const usage: SubUsage = { prompt: 0, cached: 0, out: 0, usd: 0 }; // this job's; a follow-up's earlier ones are its own calls'
         const show = () => update?.({ sub: { id, model: activeModel, ...(writeMode ? { mode: 'write' as const } : {}), steps, usage, window: activeContext, ...(before ? { continues: true } : {}) } });
-        const task = String(a.task ?? '').trim();
-        if (!task) return { ok: false, text: 'task is empty: say what to look for, where, and what to report back' };
         const ts = o.toolset();
         // never recursive, never ask_user/finish, nor the run's checklist; the web stays with the run, where the user
         // sees what it searches and reads (web_ tools run in parallel, but are not a helper's reading tools)
-        const allowed = [...ts.entries].filter(([name, e]) => (e.parallel || (writeMode && WORKER_TOOLS.has(name))) && name !== NAME && name !== 'todo_write' && !name.startsWith('web_'));
+        const allowed = [...ts.entries].filter(([name, e]) => (e.parallel || (writeMode && WORKER_TOOLS.has(name))) && name !== NAME && name !== 'sub_agent_wait' && name !== 'todo_write' && !name.startsWith('web_'));
         const subTs: Toolset = { ...ts, entries: new Map(allowed), defs: allowed.map(([, e]) => e.def) };
         const names = new Set(allowed.map(([name]) => name));
         const defs = [...subTs.defs, REPORT];
@@ -365,7 +471,7 @@ export function subAgentTool(o: {
             steps.push(...shown);
             show();
           }
-          o.note(`${writeMode ? 'Worker' : 'Helper'} (step ${step}): ${calls.map((c) => c.name).join(', ')}…`);
+          o.note(`${role}: ${calls.map((c) => c.name).join(', ')}`);
           messages.push({ role: 'assistant', content: r.text || null, tool_calls: toolCallParams(calls), ...r.thought });
           // a read that asks nothing (as in generate.ts): one that needs an OK is never started early, and a helper, which
           // cannot ask, never runs it
@@ -430,7 +536,8 @@ export function subAgentTool(o: {
               sCall.status = 'pending';
               if (key.startsWith(PLAN_KEY)) sCall.once = true;
               show();
-              const d = await o.approve(sCall, key);
+              // its own Stop ends the wait too, not only the run's
+              const d = await Promise.race([o.approve(sCall, key, signal), new Promise<Decision>((r) => (signal.aborted ? r('deny') : signal.addEventListener('abort', () => r('deny'), { once: true })))]);
               if (d === 'deny' || signal.aborted) {
                 denied = true;
                 Object.assign(sCall, { status: 'denied', result: sCall.result ?? 'The user denied this tool call.' }); // approve may have put the user's words there
@@ -460,6 +567,16 @@ export function subAgentTool(o: {
             show();
             if (signal.aborted) break;
           }
+        }
+        if (signal.aborted) {
+          let settled = false;
+          for (const s of steps) {
+            if (s.status === 'running' || s.status === 'pending') {
+              Object.assign(s, { status: 'error', result: 'Stopped by the user', ...(s.startedAt ? { ms: Date.now() - s.startedAt } : {}) });
+              settled = true;
+            }
+          }
+          if (settled) show();
         }
         if (own.signal.aborted && !runSignal.aborted) return { ok: false, text: `The user stopped this subagent.${readSoFar(steps)} Go on without it, or do what is left yourself.` };
         if (signal.aborted) return { ok: false, text: 'Stopped by the user' };
